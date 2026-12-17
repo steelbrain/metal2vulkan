@@ -27,6 +27,10 @@
 //! `xr2p_read_float` reads back — the whole read rather than a rounded alpha byte, since the read
 //! is Metal's answer.
 //!
+//! Four more cases ([`raw_masked`]) draw the same sources into the `BGR10_XR` target's same
+//! destination under a write mask of some of its channels, and record what Metal's store leaves in
+//! the two top bits under a mask ([`RawMaskedDraw`]).
+//!
 //! The target generator is the probe's own, rebuilt here, and `the_targets_are_the_probes` checks it
 //! against all eight digests the probe printed. Note that it is a **different** xorshift from the
 //! one in [`super::extended_range_targets`]: this one stores the shifted state and multiplies
@@ -44,7 +48,7 @@ use crate::render::{
     RenderStep, RenderWork, TargetSpec,
 };
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
-use metal2vulkan::metal::{BlendFactor, PixelFormat};
+use metal2vulkan::metal::{BlendFactor, ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
     blend_notices, fixture, fixture_inputs, half_bytes, not_read, program, read_layout,
@@ -152,6 +156,19 @@ fn padding_layout() -> ByteLayout {
         images: 1,
         gaps: Gaps::Ignored,
     }
+}
+
+/// A `BGR10_XR` target's words read apart: their three codes, the two top bits cleared, and those
+/// two bits, a byte a texel ([`padding_layout`]).
+fn codes_and_padding(stored: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let words: Vec<u32> = (stored.as_chunks::<4>().0.iter())
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    let codes = (words.iter())
+        .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
+        .collect();
+    let tops = words.iter().map(|word| (word >> 30) as u8).collect();
+    (codes, tops)
 }
 
 /// The `float4`s the alpha-plane write feeds: `(0, 0, 0, byte / 255)` a texel, as the probe wrote
@@ -439,13 +456,7 @@ impl Case for ExtendedRangeBlend {
         )?;
         let (stored, padding) = match self.padding_apart() {
             true => {
-                let words: Vec<u32> = (stored.as_chunks::<4>().0.iter())
-                    .map(|word| u32::from_le_bytes(*word))
-                    .collect();
-                let codes: Vec<u8> = (words.iter())
-                    .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
-                    .collect();
-                let tops: Vec<u8> = words.iter().map(|word| (word >> 30) as u8).collect();
+                let (codes, tops) = codes_and_padding(&stored);
                 (codes, Some(tops))
             }
             false => (stored, None),
@@ -472,6 +483,196 @@ impl Case for ExtendedRangeBlend {
                 Observed::bytes(got, read_layout(WIDTH, HEIGHT)),
             ));
         }
+        Ok(())
+    }
+}
+
+// ---- The masked writes over raw padding ---------------------------------------------------------
+
+/// The `BGR10_XR` format, whose destination words are `xr-blend-bgr10xr-premul`'s.
+fn bgr10() -> Format {
+    FORMATS[2]
+}
+
+/// One case: the `BGR10_XR` target `xr-blend-bgr10xr-premul` blends into, holding the same
+/// destination words, and one draw of the same sources under a write mask of some of its channels,
+/// under premultiplied source-over or unblended.
+///
+/// The question is what Metal's store leaves in the format's two top bits, its padding, under a
+/// mask. `xr-masked-bgr10xr-red-over` draws over a target whose first, unmasked draw stored ones
+/// there, so its record reads 3 whether Metal's masked store writes the padding as ones or keeps
+/// the destination's. Here the destination's top bits are 0, 1, 2 and 3 alike
+/// (`the_raw_destination_holds_every_padding`), so the record tells the two apart, and the masks
+/// tell which of the mask's bits decides: red alone, blended and unblended; the three color
+/// channels without alpha; red with alpha. `xr-blend-bgr10xr-premul` is the same draw under the
+/// full mask. Each case records its words' codes (`texels`) and their top bits (`padding`) apart.
+pub struct RawMaskedDraw {
+    name: &'static str,
+    mask: ColorWriteMask,
+    /// The draw's blend, where it blends.
+    blend: Option<Blend>,
+}
+
+/// The four masked draws over the raw destination.
+pub fn raw_masked() -> Vec<RawMaskedDraw> {
+    use ColorWriteMask as M;
+    let over = Blend::added(BlendFactor::One, BlendFactor::OneMinusSourceAlpha);
+    let rgb = M::RED.union(M::GREEN).union(M::BLUE);
+    vec![
+        RawMaskedDraw {
+            name: "xr-masked-bgr10xr-raw-red-over",
+            mask: M::RED,
+            blend: Some(over),
+        },
+        RawMaskedDraw {
+            name: "xr-masked-bgr10xr-raw-red",
+            mask: M::RED,
+            blend: None,
+        },
+        RawMaskedDraw {
+            name: "xr-masked-bgr10xr-raw-rgb-over",
+            mask: rgb,
+            blend: Some(over),
+        },
+        RawMaskedDraw {
+            name: "xr-masked-bgr10xr-raw-red-alpha-over",
+            mask: M::RED.union(M::ALPHA),
+            blend: Some(over),
+        },
+    ]
+}
+
+impl RawMaskedDraw {
+    /// `xr-blend-bgr10xr-premul`'s target: shared, because its destination words go in through
+    /// `replaceRegion:`, and shader-written as that case's is.
+    fn target() -> TargetSpec {
+        TargetSpec::read(bgr10().format, [WIDTH, HEIGHT])
+            .written()
+            .shared()
+    }
+
+    /// The attachment: the target's format under the case's mask and blend.
+    fn colors(&self) -> [Option<ColorState>; 1] {
+        let state = ColorState::new(bgr10().format).masked(self.mask);
+        [Some(match self.blend {
+            Some(blend) => state.blended(blend),
+            None => state,
+        })]
+    }
+
+    /// The pipeline: the `half4` fill into the one attachment.
+    fn pipeline<'a>(colors: &'a [Option<ColorState>]) -> RenderPipelineSpec<'a> {
+        RenderPipelineSpec::new(VERTEX, FILL_HALF, colors)
+    }
+}
+
+impl Case for RawMaskedDraw {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    /// `xr-blend-bgr10xr-premul`'s notices: the fast-math fill's store, and the blend of the codes
+    /// where the draw blends (`blend_notices`).
+    fn allowances(&self) -> Vec<Allowance> {
+        let mut allowances = vec![crate::replay::notice_allowance(
+            Degradation::HalfOutputFastMathBlend.code(),
+        )];
+        allowances.extend(blend_notices(bgr10().format, self.blend.as_ref()));
+        allowances
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        shader_refs(FILLS, &[VERTEX, FILL_HALF])
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let mut inputs = fixture_inputs("fills", FILLS)?;
+        let (plane, _) = destination(&bgr10());
+        let colors = self.colors();
+        inputs.extend([
+            Input::bytes("format", &bgr10().format.as_raw().to_le_bytes()),
+            Input::bytes("pipeline", &Self::pipeline(&colors).words()),
+            Input::bytes("target", &Self::target().words()),
+            Input::bytes("texture:plane0", &plane),
+            Input::bytes("buffer:values", &half_bytes()),
+            Input::bytes("buffer:shape", &shape(WIDTH, 1)),
+        ]);
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let format = bgr10();
+        let (plane, _) = destination(&format);
+        let fills = fixture(FILLS, VERTEX)
+            .loaded()
+            .map_err(|why| not_read("library/fills", why))?;
+        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let colors = self.colors();
+        let pipeline = made(
+            sites,
+            "pipeline",
+            side.render_pipeline(library, &Self::pipeline(&colors)),
+        )?;
+        let values = made(sites, "buffer/values", side.buffer(&half_bytes()))?;
+        let extent = made(sites, "buffer/shape", side.buffer(&shape(WIDTH, 1)))?;
+        let target = made(sites, "target", side.target(&Self::target()))?;
+        call(
+            sites,
+            "replace-region",
+            side.replace_region(target, [WIDTH, HEIGHT], WIDTH * format.texel, &plane),
+            |_| Value::Absent,
+        )?;
+        let pass = RenderWork::Pass(
+            RenderPass::clearing(vec![PassColor::loaded(target)]).drawing(vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::FragmentBuffer {
+                    buffer: values,
+                    offset: 0,
+                    index: 0,
+                },
+                RenderStep::FragmentBuffer {
+                    buffer: extent,
+                    offset: 0,
+                    index: 1,
+                },
+                RenderStep::triangle(),
+            ]),
+        );
+        let texel_bytes = (WIDTH * HEIGHT * format.texel) as usize;
+        let texels_buffer = made(sites, "buffer/texels", side.zeroed_buffer(texel_bytes))?;
+        let work = vec![
+            pass,
+            RenderWork::ReadTexture {
+                texture: target,
+                into: texels_buffer,
+                offset: 0,
+                row_pitch: WIDTH * format.texel,
+                size: [WIDTH, HEIGHT],
+                plane: Plane::Whole,
+                at: ReadAt::BASE,
+            },
+        ];
+        let outcome = call(sites, "render", side.render(&work), |_| Value::Absent)?;
+        program(sites, "program", &outcome, &work);
+        let stored = call(
+            sites,
+            "read-back/texels",
+            side.read_buffer(texels_buffer, 0, texel_bytes),
+            |_| Value::Absent,
+        )?;
+        let (codes, tops) = codes_and_padding(&stored);
+        sites.push(Node::leaf(
+            "texels",
+            Observed::bytes(codes, texel_layout(&format, [WIDTH, HEIGHT])),
+        ));
+        sites.push(Node::leaf(
+            "padding",
+            Observed::bytes(tops, padding_layout()),
+        ));
         Ok(())
     }
 }
@@ -609,6 +810,46 @@ mod tests {
             );
         }
         assert_eq!(padding_layout().extent(), COUNT);
+    }
+
+    /// The raw masked draws' destination is `BGR10_XR`'s, and its words' top bits take all four
+    /// values, each in about a quarter of the words: what lets the record tell a padding the
+    /// draw writes from one it keeps.
+    #[test]
+    fn the_raw_destination_holds_every_padding() {
+        assert_eq!(bgr10().format, PixelFormat::BGR10XR);
+        let (plane, alpha) = destination(&bgr10());
+        assert!(alpha.is_empty());
+        let mut tops = [0; 4];
+        for word in plane.as_chunks::<4>().0 {
+            tops[(u32::from_le_bytes(*word) >> 30) as usize] += 1;
+        }
+        assert_eq!(tops, [2118, 2095, 1959, 2020]);
+    }
+
+    /// The raw masked draws ask four distinct questions, none under the full mask (that is
+    /// `xr-blend-bgr10xr-premul`), each writing red, and each blend premultiplied source-over, the
+    /// blend of `xr-blend-bgr10xr-premul`.
+    #[test]
+    fn the_raw_masked_draws_ask_distinct_masks() {
+        let cases = raw_masked();
+        let named: BTreeSet<&str> = cases.iter().map(|case| case.name).collect();
+        assert_eq!(named.len(), cases.len());
+        let asked: BTreeSet<Vec<u8>> = cases
+            .iter()
+            .map(|case| case.colors()[0].unwrap().words())
+            .collect();
+        assert_eq!(asked.len(), cases.len());
+        let premul = (all().into_iter())
+            .find(|case| case.name == "xr-blend-bgr10xr-premul")
+            .unwrap();
+        for case in &cases {
+            assert_ne!(case.mask, ColorWriteMask::ALL, "{}", case.name);
+            assert!(case.mask.contains(ColorWriteMask::RED), "{}", case.name);
+            if let Some(blend) = case.blend {
+                assert_eq!(blend, premul.blend, "{}", case.name);
+            }
+        }
     }
 }
 

@@ -458,6 +458,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in extended_range_blends::all() {
         cases.push(Box::new(case));
     }
+    for case in extended_range_blends::raw_masked() {
+        cases.push(Box::new(case));
+    }
     for case in extended_range_multiply::all() {
         cases.push(Box::new(case));
     }
