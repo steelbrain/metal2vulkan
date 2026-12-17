@@ -95,6 +95,15 @@ pub(crate) fn unvalidated() -> bool {
 /// through its variables, or, where `unvalidated`, says on the process's standard error that the
 /// run is unvalidated. The loader ignores a layer it cannot find; [`instance`] checks that it
 /// found one.
+///
+/// The layer's synchronization validation is on in an unoptimised build alone. An optimised build
+/// is the instruction budgets' (`crate::tests::budget`), and five budget tests open their devices
+/// under the layer (`each_device`), so its code is in their counts: the stage-in region's
+/// dispatch, the patch draw, the draw and dispatch past kept textures over buffers, the dispatch
+/// past many written buffers while a texture over a buffer lives, and the kept tiled texture. With
+/// synchronization validation on in every build, those counts read 1.3 to 3.1 times their counts
+/// without it on lavapipe (jobs m3-max-104102 and m3-max-104104), and their bars were set without
+/// it.
 fn ready(unvalidated: bool) {
     static READY: Once = Once::new();
     READY.call_once(|| {
@@ -119,9 +128,7 @@ fn ready(unvalidated: bool) {
             "VK_DBG_LAYER_ACTION_LOG_MSG",
         );
         std::env::set_var("VK_KHRONOS_VALIDATION_LOG_FILENAME", &log);
-        // Synchronization validation in an unoptimised build alone: an optimised build is the
-        // instruction budgets' (`crate::tests::budget`), whose counts take in the layer's code and
-        // whose bars were set without synchronization validation.
+        // Synchronization validation in an unoptimised build alone (the doc comment says why).
         if cfg!(debug_assertions) {
             std::env::set_var("VK_KHRONOS_VALIDATION_VALIDATE_SYNC", "true");
         }
