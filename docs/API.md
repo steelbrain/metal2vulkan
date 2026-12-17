@@ -1119,9 +1119,11 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   kernel write's code) as its field's value a little up over the field's maximum (a quarter of a
   16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
   zero, or through 16 bits stores as the code (`BGRA10_XR`'s six low bits zero, `BGR10_XR`'s two
-  top bits ones), Metal's mask applies to the image's channels, a clear stores the code of the
-  clear color through `half` (Metal clears a plain private target of 16 by 16 in a pass with no
-  draw from the `float`, another code at a tie and at a NaN), and a resolve averages the codes.
+  top bits ones), Metal's mask applies to the image's color channels (`BGR10_XR`'s two top bits
+  written with any color channel the mask holds, as Metal's store writes them under every color
+  mask, full or partial), a clear stores the code of the clear color through `half` (Metal clears
+  a plain private target of 16 by 16 in a pass with no draw from the `float`, another code at a
+  tie and at a NaN), and a resolve averages the codes.
   A read of one fetches the image's texel and decodes each lane: its code taken whole, clamped to
   codes 0 and 1022 (alpha to the codes of `[0, 1]`, `BGR10_XR`'s alpha kept at 1), times the
   `f32` nearest `1/510`, rounded to `half` by the device's narrowing, six instructions on the
@@ -1142,11 +1144,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where `X` can
   leave `[0, 1]` for a source in Metal's range. `BGR10_XR`'s two top bits are padding whose value
   is 0 by Apple's documentation of the format (`MTLPixelFormat.bgr10_xr`), and Metal's store on the
-  measured device writes them as ones: a blend that reads the source's alpha from the first output
-  writes them as zeros (alpha factors of zero), with
-  `PrecisionNote::ExtendedRangeDocumentedPadding`; every other store writes ones. A blend whose factors read the destination's colour,
-  `BGRA10_XR`'s destination alpha, the blend colour or a second output of the function's own, or a
-  reverse subtraction, is refused (`Unsupported{Format}` at the color attachment).
+  measured device writes them as ones under every color mask, full or partial: a blend that reads
+  the source's alpha from the first output writes them as zeros (alpha factors of zero), with
+  `PrecisionNote::ExtendedRangeDocumentedPadding`; every other store writes ones. A blend whose
+  factors read the destination's colour, `BGRA10_XR`'s destination alpha, the blend colour or a
+  second output of the function's own, or a reverse subtraction, is refused (`Unsupported{Format}`
+  at the color attachment).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
   of set 2's array at the texture's index. A function lowered for it
@@ -2700,12 +2703,15 @@ category, and says what makes an operation carry the note and what may differ. E
 - `metal2vulkan-degrade-extended-range-documented-padding` (precision).
   `PrecisionNote::ExtendedRangeDocumentedPadding`: A `BGR10_XR` color attachment's blend whose
   destination factor is the source's alpha or one minus it, added or subtracted (premultiplied and
-  straight source-over among them), on every device. Vulkan reads that alpha from the first
-  output's alpha lane, and the blend's alpha factors of zero write the format's two top bits as
-  zeros. Apple's documentation page for `MTLPixelFormat.bgr10_xr` says "Bits 30 and 31 are
-  padding, and their value is `0`." Metal's store on an Apple M3 Max (macOS 27.0.1) writes them as
-  ones, under this blend too (the conformance case `xr-blend-bgr10xr-premul`: 8,192 of 8,192
-  words), and every other store of the format here writes ones. No read of the format sees the two
+  straight source-over among them), on every device, whatever the write mask. Vulkan reads that
+  alpha from the first output's alpha lane, and the blend's alpha factors of zero write the format's
+  two top bits as zeros wherever the mask holds a color channel. Apple's documentation page for
+  `MTLPixelFormat.bgr10_xr` says "Bits 30 and 31 are padding, and their value is `0`." Metal's store
+  on an Apple M3 Max (macOS 27.0.1) writes them as ones under this blend too, under every color
+  mask, full or partial: 8,192 of 8,192 words in the conformance case `xr-blend-bgr10xr-premul` (the
+  full mask) and in each of the cases `xr-masked-bgr10xr-raw-*` (red, red and alpha, and red, green
+  and blue under source-over; red unblended), over destination words whose top bits held every value
+  from 0 to 3. Every other store of the format here writes ones. No read of the format sees the two
   bits; the texture's bytes (`getBytes:`, a copy into a buffer) hold 0 there where that device's
   hold 3.
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A

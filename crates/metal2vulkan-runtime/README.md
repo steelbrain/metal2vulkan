@@ -3171,8 +3171,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `BGRA10_XR`'s source alpha, reads it from a second output, which needs dual-source blending at
   attachment 0. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
   the first output, beside any other attachment, and writes the format's two top bits as zeros,
-  the padding's value Apple's documentation gives, where Metal's measured store writes ones
-  (`PrecisionNote::ExtendedRangeDocumentedPadding`).
+  the padding's value Apple's documentation gives, where Metal's measured store writes ones under
+  every color mask, full or partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
 - An `RGB10A8_2P_XR10` attachment's colour plane blends as `BGR10_XR`'s, reading the source's
   alpha from the first output (Vulkan takes no dual-source factor past colour attachment 0), and
   its alpha plane blends its byte in the device's precision, rounded at every draw
