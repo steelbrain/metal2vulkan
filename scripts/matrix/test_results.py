@@ -1361,6 +1361,22 @@ class RecordOnlyTests(unittest.TestCase):
         times = dict(bases, **{self.CARD: {p50_49: 38800.0}})
         self.assertEqual(results.time_outliers(times, bases)[0], {})
 
+    def test_the_5080_s_sampling_deep_512x512x16_takes_no_time_bar_there(self):
+        # Its steady takes one of two levels a process on the 5080 at every commit, so a tip process at
+        # the higher level over a base process at the lower (81.3 over 51.2 us, pin 2868a1c5a4's first
+        # pass) is no outlier there and retimes nothing; on the RTX 3090 the same ratio stays one.
+        row = results.HARNESS_NEW + "sampling_deep_512x512x16"
+        bases = {leg: {row: 51.2} for leg in self.LEGS}
+        times = dict(bases, **{self.CARD: {row: 81.3}})
+        self.assertEqual(results.time_outliers(times, bases), ({}, {}))
+        self.assertEqual(results.outliers_to_retime(results.outlier_keys(times, bases)), {})
+        times = dict(bases, **{"10de:2204": {row: 81.3}})
+        self.assertEqual(list(results.time_outliers(times, bases)[0]), ["10de:2204"])
+        # Its entry names the pins' readings, the alternated jobs and what removes it.
+        why = results.RECORD_ONLY_TIMES[self.CARD]["sampling_deep_512x512x16"]
+        for name in ("2868a1c5a4", "1d75f200c1", "m3-max-104208", "104234", "6 of 12", "one level in 3 processes"):
+            self.assertIn(name, why)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -456,9 +456,12 @@ What the matrix does not judge yet:
   every time field of `row_tail_49`, `row_tail_27729` and `row_tail_27730`, whose word stores into
   Shared memory vary in time from run to run: in one process of 200 timed runs `row_tail_49`
   took 7.5 to 21.6 ms of GPU time a run, and across seven processes no band or floor of it held
-  to 5% (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms). The three leave the list once a
-  round on a newer driver shows one level in 3 processes. They joined it by the planner's ruling,
-  under the shrink-only rule below;
+  to 5% (steady 8.0 to 13.4 ms, p10 8.1 to 10.5 ms); and every time field of
+  `sampling_deep_512x512x16`, whose steady time in one process sits at one of two levels, about
+  50 to 67 us or about 78 to 98 us, at every commit: 24 processes alternated between two commits
+  put each commit's per-process p50 at the higher level in 6 of 12. The four leave the list once
+  a round on a newer driver shows one level in 3 processes. They joined it by the planner's
+  ruling, under the shrink-only rule below;
 - the return row's time (`harness-new/returns_to_fixed/took`): how soon an idle device is back at
   no Private memory, held by the row's check to a minute, the minute being the check's guard
   against a device that never comes back, no bound on how soon;

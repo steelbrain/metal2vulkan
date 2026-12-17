@@ -138,6 +138,14 @@ RECORD_ONLY_TIMES = {
                            "read; across six processes of 200 timed runs (rounds 9d92813f53, 83d11b129c, "
                            "5607136977) steady 1.45 to 1.68 ms, p10 1.44 to 2.39 ms, p50 2.42 to 2.45 ms"
                            + RECORD_ONLY_REMOVED),
+        "sampling_deep_512x512x16": ("one process's steady time at one of two levels, about 50 to 67 us or about 78 "
+                                     "to 98 us, at every commit: the two harness processes of eight pins read "
+                                     "59.3 and 71.6 (a8ff253277), 80.1 and 67.4 (ca112378d2), 91.2 and 67.3 "
+                                     "(13d88d6e63), 83.4 and 53.5 (910b1df471), 75.2 and 97.6 (951f9fe8df), 62.9 "
+                                     "and 93.9 (44bce65f9c), 51.2 and 84.4 (1d75f200c1), 81.3 and 83.2 us "
+                                     "(2868a1c5a4); 24 processes alternated between 1d75f200c1 and 2868a1c5a4 "
+                                     "(jobs m3-max-104208, 104213, 104216, 104230, 104232 and 104234) put each "
+                                     "build's per-process p50 at the higher level in 6 of 12" + RECORD_ONLY_REMOVED),
     },
 }
 
