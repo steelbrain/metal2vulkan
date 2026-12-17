@@ -278,9 +278,9 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// window; an addition of one and one and premultiplied source-over do not. A `BGR10_XR` blend
 /// whose destination factor is one minus the source's alpha (straight and premultiplied
 /// source-over) reads that alpha from the first output and writes the two top bits as zeros,
-/// `extended-range-documented-padding`. A blend the family does not draw is a panic here, so a new
-/// one is classified before it is recorded. Every texel still compares exactly: a difference is
-/// the gap the notes describe.
+/// `extended-range-documented-padding` ([`padding_apart`]). A blend the family does not draw is a
+/// panic here, so a new one is classified before it is recorded. Every texel still compares
+/// exactly: a difference is the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
     let codes = matches!(
@@ -303,13 +303,62 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
     if window {
         notes.push(Degradation::ExtendedRangeBlendWindow);
     }
-    if format == PixelFormat::BGR10XR && blend.destination_rgb == F::OneMinusSourceAlpha {
+    if padding_apart(format, Some(blend)) {
         notes.push(Degradation::ExtendedRangeDocumentedPadding);
     }
     notes
         .into_iter()
         .map(|kind| crate::replay::notice_allowance(kind.code()))
         .collect()
+}
+
+/// Whether a target of `format` drawn under `blend` records its words' two top bits apart from
+/// their codes: a `BGR10_XR` target under a blend whose destination factor is one minus the
+/// source's alpha, under any write mask. Its pipeline may announce
+/// `extended-range-documented-padding` ([`blend_notices`]): the runtime writes those bits as zeros
+/// where Metal's store writes ones under every color mask, so the codes compare at `texels` and the
+/// padding at `padding` ([`codes_and_padding`]), each with rows of its own.
+pub(super) fn padding_apart(format: PixelFormat, blend: Option<&Blend>) -> bool {
+    use metal2vulkan::metal::BlendFactor as F;
+    format == PixelFormat::BGR10XR
+        && blend.is_some_and(|blend| blend.destination_rgb == F::OneMinusSourceAlpha)
+}
+
+/// A `BGR10_XR` target's words read apart: their three codes, the two top bits cleared, and those
+/// two bits, a byte a texel ([`padding_layout`]).
+pub(super) fn codes_and_padding(stored: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let words: Vec<u32> = (stored.as_chunks::<4>().0.iter())
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    let codes = (words.iter())
+        .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
+        .collect();
+    let tops = words.iter().map(|word| (word >> 30) as u8).collect();
+    (codes, tops)
+}
+
+/// The layout of a `BGR10_XR` target's padding read apart from its codes ([`codes_and_padding`]):
+/// one byte a texel of a target of `size`, a row of the layout per row of texels.
+pub(super) fn padding_layout(size: [u32; 2]) -> ByteLayout {
+    let [width, height] = size;
+    ByteLayout {
+        region: Region::Texture {
+            level: 0,
+            slice: 0,
+            aspect: Aspect::Color,
+            sample: 0,
+            origin: [0, 0, 0],
+            size: [width, height, 1],
+        },
+        element: Element::U8,
+        row_offset: 0,
+        row_elements: width,
+        row_pitch: width,
+        rows: height,
+        image_pitch: width * height,
+        images: 1,
+        gaps: Gaps::Ignored,
+    }
 }
 
 /// The buffer the fills read their extent from: the row's width and the samples of a pixel, as the

@@ -47,13 +47,13 @@ use crate::render::{
     Blend, ColorState, Dispatch, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, TargetSpec,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
-use metal2vulkan::metal::{BlendFactor, ColorWriteMask, PixelFormat};
+use crate::transcript::{Node, Observed, Sites, Value};
+use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
 
 use super::extended_range_targets::{
-    blend_notices, fixture, fixture_inputs, half_bytes, not_read, program, read_layout,
-    shader_refs, shape, texel_layout, Format, FILLS, FILL_HALF, FORMATS, HEIGHT, PLANES,
-    READ_FLOAT, VERTEX, WIDTH,
+    blend_notices, codes_and_padding, fixture, fixture_inputs, half_bytes, not_read, padding_apart,
+    padding_layout, program, read_layout, shader_refs, shape, texel_layout, Format, FILLS,
+    FILL_HALF, FORMATS, HEIGHT, PLANES, READ_FLOAT, VERTEX, WIDTH,
 };
 
 /// The kernel that writes a `float4` into a two-plane extended-range texture, which is how the
@@ -133,42 +133,6 @@ fn destination(format: &Format) -> (Vec<u8>, Vec<u8>) {
         }
     }
     (plane, alpha)
-}
-
-/// The layout of a `BGR10_XR` target's padding read apart from its codes: one byte a texel, the
-/// word's two top bits, a row of the layout per row of texels.
-fn padding_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: WIDTH,
-        row_pitch: WIDTH,
-        rows: HEIGHT,
-        image_pitch: WIDTH * HEIGHT,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
-}
-
-/// A `BGR10_XR` target's words read apart: their three codes, the two top bits cleared, and those
-/// two bits, a byte a texel ([`padding_layout`]).
-fn codes_and_padding(stored: &[u8]) -> (Vec<u8>, Vec<u8>) {
-    let words: Vec<u32> = (stored.as_chunks::<4>().0.iter())
-        .map(|word| u32::from_le_bytes(*word))
-        .collect();
-    let codes = (words.iter())
-        .flat_map(|word| (word & 0x3fff_ffff).to_le_bytes())
-        .collect();
-    let tops = words.iter().map(|word| (word >> 30) as u8).collect();
-    (codes, tops)
 }
 
 /// The `float4`s the alpha-plane write feeds: `(0, 0, 0, byte / 255)` a texel, as the probe wrote
@@ -261,14 +225,6 @@ impl ExtendedRangeBlend {
     /// The pipeline: the `half4` fill into one blended attachment of the target's format.
     fn pipeline<'a>(&self, colors: &'a [Option<ColorState>]) -> RenderPipelineSpec<'a> {
         RenderPipelineSpec::new(VERTEX, FILL_HALF, colors)
-    }
-
-    /// Whether the target's words record their two top bits apart from their codes: a `BGR10_XR`
-    /// target under premultiplied source-over, whose blend writes that padding as zeros where
-    /// Metal's measured store writes ones (`PrecisionNote::ExtendedRangeDocumentedPadding`).
-    fn padding_apart(&self) -> bool {
-        self.format.format == PixelFormat::BGR10XR
-            && self.blend.destination_rgb == BlendFactor::OneMinusSourceAlpha
     }
 
     /// The attachment state the pipeline blends with.
@@ -454,7 +410,7 @@ impl Case for ExtendedRangeBlend {
             side.read_buffer(texels_buffer, 0, texel_bytes),
             |_| Value::Absent,
         )?;
-        let (stored, padding) = match self.padding_apart() {
+        let (stored, padding) = match padding_apart(self.format.format, Some(&self.blend)) {
             true => {
                 let (codes, tops) = codes_and_padding(&stored);
                 (codes, Some(tops))
@@ -468,7 +424,7 @@ impl Case for ExtendedRangeBlend {
         if let Some(tops) = padding {
             sites.push(Node::leaf(
                 "padding",
-                Observed::bytes(tops, padding_layout()),
+                Observed::bytes(tops, padding_layout([WIDTH, HEIGHT])),
             ));
         }
         if let Some((buffer, bytes)) = reads_buffer {
@@ -671,7 +627,7 @@ impl Case for RawMaskedDraw {
         ));
         sites.push(Node::leaf(
             "padding",
-            Observed::bytes(tops, padding_layout()),
+            Observed::bytes(tops, padding_layout([WIDTH, HEIGHT])),
         ));
         Ok(())
     }
@@ -680,6 +636,7 @@ impl Case for RawMaskedDraw {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use metal2vulkan::metal::PixelFormat;
     use std::collections::BTreeSet;
 
     /// The probe's digests of each format's destination texels before the draw (its `.dst0` and
@@ -809,7 +766,7 @@ mod tests {
                 format.slug
             );
         }
-        assert_eq!(padding_layout().extent(), COUNT);
+        assert_eq!(padding_layout([WIDTH, HEIGHT]).extent(), COUNT);
     }
 
     /// The raw masked draws' destination is `BGR10_XR`'s, and its words' top bits take all four
@@ -864,6 +821,7 @@ mod lane_alpha {
     use crate::cases::extended_range_targets::outputs;
     use crate::device::Venues;
     use crate::rt_side::{RtDevice, RtSide};
+    use metal2vulkan::metal::PixelFormat;
 
     const VENUE: Venues = if cfg!(m2v_gpu) {
         Venues::Gpu

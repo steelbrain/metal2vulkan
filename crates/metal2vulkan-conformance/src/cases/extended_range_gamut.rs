@@ -26,7 +26,9 @@
 //!   other values under a mask of some of the channels (red; alpha; red, green and blue; blue and
 //!   green), unblended, and under the mask of red, green and blue with source-over blending.
 //!   `BGR10_XR` and its twin, whose three codes share one word, take red and blue-and-green
-//!   unblended and red under source-over.
+//!   unblended and red under source-over. `BGR10_XR` under source-over records its words' codes
+//!   (`texels`) and their two top bits (`padding`) apart, as `xr-blend-bgr10xr-premul` does
+//!   (`extended_range_targets::padding_apart`).
 //!
 //! The values are the family's own: each a `half` (so the `half4` and `float4` fills carry the
 //! same value), an alpha on a grid of thirty-seconds in `[0, 1]` and each color its alpha times a
@@ -50,8 +52,9 @@ use crate::values::StoreAction;
 use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    blend_notices, fixture, fixture_inputs, half_bits, not_read, program, shader_refs, shape,
-    texel_layout, Format, FILLS, FILL_FLOAT, FILL_HALF, FORMATS, VERTEX,
+    blend_notices, codes_and_padding, fixture, fixture_inputs, half_bits, not_read, padding_apart,
+    padding_layout, program, shader_refs, shape, texel_layout, Format, FILLS, FILL_FLOAT,
+    FILL_HALF, FORMATS, VERTEX,
 };
 
 /// The fixture's fill that writes depth alone (`[[depth(any)]]`), reading a `float` a sample.
@@ -156,11 +159,14 @@ fn notices() -> Vec<Allowance> {
     )]
 }
 
-/// Read `target` (one sample, `format`) back into a buffer after `work`, and record its texels.
+/// Read `target` (one sample, `format`) back into a buffer after `work`, and record its texels:
+/// where `blend`, the one the last draw stores under, keys it ([`padding_apart`]), its words' codes
+/// at `texels` and their two top bits at `padding`.
 fn read_back(
     side: &mut dyn Side,
     sites: &mut Sites,
     format: &Format,
+    blend: Option<&Blend>,
     target: Handle,
     mut work: Vec<RenderWork>,
 ) -> Result<(), Abort> {
@@ -180,10 +186,23 @@ fn read_back(
     let texels = call(sites, "read-back", side.read_buffer(out, 0, bytes), |_| {
         Value::Absent
     })?;
+    let (texels, padding) = match padding_apart(format.format, blend) {
+        true => {
+            let (codes, tops) = codes_and_padding(&texels);
+            (codes, Some(tops))
+        }
+        false => (texels, None),
+    };
     sites.push(Node::leaf(
         "texels",
         Observed::bytes(texels, texel_layout(format, [SIDE, SIDE])),
     ));
+    if let Some(tops) = padding {
+        sites.push(Node::leaf(
+            "padding",
+            Observed::bytes(tops, padding_layout([SIDE, SIDE])),
+        ));
+    }
     Ok(())
 }
 
@@ -395,6 +414,7 @@ impl Case for GamutDraw {
             side,
             sites,
             &self.format,
+            Some(&self.blend),
             read,
             vec![RenderWork::Pass(pass)],
         )
@@ -610,6 +630,7 @@ impl Case for UnwrittenDraw {
             side,
             sites,
             &self.format,
+            None,
             target,
             vec![RenderWork::Pass(pass)],
         )
@@ -737,7 +758,8 @@ impl Case for MaskedDraw {
     }
 
     /// The family's notices, and the second draw's blend of a `BGR10_XR` or `BGRA10_XR` target's
-    /// codes (`blend_notices`): every texel compares exactly.
+    /// codes (`blend_notices`): every texel compares exactly, a `BGR10_XR` word's codes and its two
+    /// top bits apart where the blend keys it (`padding_apart`).
     fn allowances(&self) -> Vec<Allowance> {
         let mut allowances = notices();
         allowances.extend(blend_notices(self.format.format, self.blend.as_ref()));
@@ -807,6 +829,7 @@ impl Case for MaskedDraw {
             side,
             sites,
             &self.format,
+            self.blend.as_ref(),
             target,
             vec![RenderWork::Pass(pass)],
         )
