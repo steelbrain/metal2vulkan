@@ -1,7 +1,8 @@
 //! [`window_holds`] and [`notes`] against a dense numeric model of the source term: every factor
 //! pair and operation Metal names, at the three formats, so a factor or an operation that is added
-//! later is classified here before it reaches a pipeline; and `RGB10A8_2P_XR10`'s two planes'
-//! blends ([`extended_blend`], [`plane_blend`]).
+//! later is classified here before it reaches a pipeline; the figure `ExtendedRangeBlendWindow`
+//! states, against a model of both blends' stores over the same grid; and `RGB10A8_2P_XR10`'s two
+//! planes' blends ([`extended_blend`], [`plane_blend`]).
 
 use super::*;
 
@@ -210,6 +211,245 @@ fn the_named_blends_hold_the_window_or_not() {
         assert!(identity.stores_source(pf), "{pf:?}");
         assert!(notes(pf, &identity).is_empty(), "{pf:?}");
     }
+}
+
+/// The figure `PrecisionNote::ExtendedRangeBlendWindow` states for a blend outside the window: the
+/// most codes a channel Vulkan's blend stores lies from Metal's, the worst blend's
+/// ([`the_window_note_bounds_every_blend_it_covers`]). The note's doc (`pipeline::artifact`) and
+/// docs/API.md's catalogue entry `metal2vulkan-degrade-extended-range-blend-window` state it.
+const WINDOW_WORST: u32 = 386;
+
+/// The figure the note states for `RGB10A8_2P_XR10`'s multiply ([`plane_multiply`]).
+const MULTIPLY_WORST: u32 = 384;
+
+/// One term of a blend at one source point as linear functions of the destination's code `d`
+/// before either blend clamps its result ([`term_line`]): Metal's result in codes,
+/// `metal.0 + metal.1 d`, and Vulkan's in the field's fraction, `vulkan.0 + vulkan.1 d`.
+#[derive(Clone, Copy, Debug)]
+struct Line {
+    metal: (f64, f64),
+    vulkan: (f64, f64),
+}
+
+impl Line {
+    /// The codes Metal's blend and Vulkan's store at the destination code `d` of an attachment of
+    /// `pf`: Metal's result rounded to nearest even and clamped to codes 0 to 1023; Vulkan's
+    /// clamped to `[0, 1]` and rounded to the field, the code its field's top ten bits hold.
+    fn codes(self, pf: PixelFormat, d: u32) -> (f64, f64) {
+        let d = f64::from(d);
+        let metal = (self.metal.0 + self.metal.1 * d)
+            .round_ties_even()
+            .clamp(0.0, 1023.0);
+        let fraction = (self.vulkan.0 + self.vulkan.1 * d).clamp(0.0, 1.0);
+        let vulkan = match pf == PixelFormat::BGRA10XR {
+            true => ((fraction * 65535.0).round() / 64.0).floor(),
+            false => (fraction * 1023.0).round(),
+        };
+        (metal, vulkan)
+    }
+
+    /// The destination codes, as reals, where Metal's or Vulkan's clamp of the result engages.
+    fn kinks(self) -> Vec<f64> {
+        let mut out = Vec::new();
+        if self.metal.1.abs() > 0.0 {
+            out.extend([0.0, 1023.0].map(|t| (t - self.metal.0) / self.metal.1));
+        }
+        if self.vulkan.1.abs() > 0.0 {
+            out.extend([0.0, 1.0].map(|t| (t - self.vulkan.0) / self.vulkan.1));
+        }
+        out
+    }
+}
+
+/// [`Line`] of the term of Metal's `(src, dst, op)` of the color (`alpha` false) or the alpha at an
+/// attachment of `pf` for the clamped source `(s, a)`, or of `RGB10A8_2P_XR10`'s multiply where
+/// `product` ([`plane_multiply`]). Metal (the module docs): `Fs s + Fd v_d` (`Fs s - Fd v_d` under a
+/// subtraction), `v_d = (d - 384) / 510` the destination's value. Vulkan: the function's `X`
+/// (`lower::stage_io::extended_unorm_color`), clamped to `[0, 1]` as the device clamps its source,
+/// plus (minus) Metal's destination factor clamped to `[0, 1]` as the device clamps a factor (a
+/// constant zero or one, or the value a second output or the first output's alpha lane holds)
+/// times the destination field's fraction. The multiply: Metal's `s v_d`; Vulkan's `c o + (1 - o)
+/// u` over the complement `o = 1 - s` clamped to `[0, 1]` and `c = 384 / 1023` in the alpha lane.
+/// `None` for a factor or an operation not modelled.
+fn term_line(
+    pf: PixelFormat,
+    (src, dst, op): (BlendFactor, BlendFactor, BlendOperation),
+    alpha: bool,
+    (s, a): (f64, f64),
+    product: bool,
+) -> Option<Line> {
+    // The destination field's fraction per code: a code over 1023, or `BGRA10_XR`'s field of the
+    // code times 64 over 65535.
+    let (m, per_code) = match pf == PixelFormat::BGRA10XR {
+        true => (65535.0 / 64.0, 64.0 / 65535.0),
+        false => (1023.0, 1.0 / 1023.0),
+    };
+    let unit = |x: f64| x.clamp(0.0, 1.0);
+    if product {
+        let o = unit(1.0 - s);
+        return Some(Line {
+            metal: (384.0 - 384.0 * s, s),
+            vulkan: (384.0 / 1023.0 * o, (1.0 - o) * per_code),
+        });
+    }
+    let fs = metal_factor(pf, src, alpha, s, a)?;
+    let fd = metal_factor(pf, dst, alpha, s, a)?;
+    let (sign, weight) = match op {
+        BlendOperation::Add => (1.0, 1.0 - fd),
+        BlendOperation::Subtract => (-1.0, 1.0 + fd),
+        _ => return None,
+    };
+    let x = (fs * s * 510.0 + weight * 384.0) / m;
+    Some(Line {
+        metal: (510.0 * fs * s + 384.0 - sign * 384.0 * fd, sign * fd),
+        vulkan: (unit(x), sign * unit(fd) * per_code),
+    })
+}
+
+/// The destination codes the sweep reads for `line` in `lo..=hi`: both ends, every 64th code
+/// between, and the codes within two of each point where Metal's or Vulkan's clamp of the result
+/// engages ([`Line::kinks`]), between which both stores are linear in the code but for their
+/// rounding.
+fn destinations(line: Line, (lo, hi): (u32, u32)) -> Vec<u32> {
+    let mut out: Vec<u32> = (lo..=hi).step_by(64).chain([hi]).collect();
+    for k in line.kinks() {
+        if !(f64::from(lo) - 2.0..=f64::from(hi) + 2.0).contains(&k) {
+            continue;
+        }
+        let k = k.round() as i64;
+        out.extend(
+            ((k - 2)..=(k + 2))
+                .filter_map(|d| u32::try_from(d).ok())
+                .filter(|d| (lo..=hi).contains(d)),
+        );
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Where one blend's channel lies furthest from Metal's: the codes, the source and alpha, the
+/// destination code, and whether in the alpha term.
+#[derive(Clone, Copy, Debug, Default)]
+struct Worst {
+    codes: u32,
+    source: f64,
+    alpha: f64,
+    destination: u32,
+    alpha_term: bool,
+}
+
+/// `ExtendedRangeBlendWindow`'s figure against a model of both blends ([`term_line`]): for every
+/// factor pair and operation Metal names that the module covers outside the window
+/// ([`window_holds`] false), at the three formats, the most codes the channel Vulkan's blend
+/// stores lies from the one Metal's stores, over [`dense_holds`]' grid of sources (201 color
+/// values across Metal's clamped range by 21 alphas; an alpha term's channel its alpha) and the
+/// destination codes Metal's blend reads as they are (color codes 0 to 1022, `BGRA10_XR`'s alpha
+/// codes 384 to 894; a code Metal reads clamped is `ExtendedRangeBlend`'s), read at
+/// [`destinations`]. Every blend's figure is printed, worst first; the worst of them is the
+/// figure the note states ([`WINDOW_WORST`]), which so bounds every one, and the multiply's lies
+/// within the figure its own sentence states ([`MULTIPLY_WORST`]).
+#[test]
+fn the_window_note_bounds_every_blend_it_covers() {
+    let factors: Vec<BlendFactor> = BlendFactor::ALL
+        .iter()
+        .copied()
+        .filter(|f| *f != BlendFactor::Unspecialized)
+        .collect();
+    let operations: Vec<BlendOperation> = BlendOperation::ALL
+        .iter()
+        .copied()
+        .filter(|o| *o != BlendOperation::Unspecialized)
+        .collect();
+    let (low, high) = (-384.0 / 510.0, 638.0 / 510.0);
+    let mut figures: Vec<(u32, String)> = Vec::new();
+    let mut multiply = 0;
+    for pf in [
+        PixelFormat::BGR10XR,
+        PixelFormat::BGRA10XR,
+        PixelFormat::RGB10A82PXR10,
+    ] {
+        let before = figures.len();
+        for &src in &factors {
+            for &dst in &factors {
+                for &op in &operations {
+                    let b = blend(src, dst, op);
+                    if !covered(pf, &b) || window_holds(pf, &b) {
+                        continue;
+                    }
+                    let what = format!("{pf:?} {src:?} {dst:?} {op:?}");
+                    let product = plane_multiply(pf, &b);
+                    let mut terms = vec![(false, 200u32, (0u32, 1022u32))];
+                    if pf == PixelFormat::BGRA10XR {
+                        terms.push((true, 0, (384, 894)));
+                    }
+                    let mut worst = Worst::default();
+                    for (alpha, channels, range) in terms {
+                        for i in 0..=channels {
+                            for j in 0..=20u32 {
+                                let a = f64::from(j) / 20.0;
+                                let s = match alpha {
+                                    true => a,
+                                    false => low + (high - low) * f64::from(i) / 200.0,
+                                };
+                                let line = term_line(pf, (src, dst, op), alpha, (s, a), product)
+                                    .unwrap_or_else(|| panic!("{what}: modelled"));
+                                for d in destinations(line, range) {
+                                    let (metal, vulkan) = line.codes(pf, d);
+                                    let codes = (vulkan - metal).abs() as u32;
+                                    if codes > worst.codes {
+                                        worst = Worst {
+                                            codes,
+                                            source: s,
+                                            alpha: a,
+                                            destination: d,
+                                            alpha_term: alpha,
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if product {
+                        multiply = multiply.max(worst.codes);
+                    }
+                    let term = match worst.alpha_term {
+                        true => ", the alpha term",
+                        false => "",
+                    };
+                    figures.push((
+                        worst.codes,
+                        format!(
+                            "{what}: {} codes (source {:.4}, alpha {:.2}, destination code {}{term})",
+                            worst.codes, worst.source, worst.alpha, worst.destination
+                        ),
+                    ));
+                }
+            }
+        }
+        assert!(
+            figures.len() > before,
+            "{pf:?}: no blend outside the window"
+        );
+    }
+    figures.sort_by(|x, y| y.0.cmp(&x.0).then_with(|| x.1.cmp(&y.1)));
+    for (_, text) in &figures {
+        println!("WINDOW {text}");
+    }
+    let (most, which) = &figures[0];
+    println!(
+        "WINDOW worst of {} blends outside the window: {which}",
+        figures.len()
+    );
+    println!("WINDOW multiply worst: {multiply} codes");
+    assert_eq!(
+        *most, WINDOW_WORST,
+        "the worst blend outside the window ({which}) against the figure the note states"
+    );
+    assert!(
+        multiply <= MULTIPLY_WORST,
+        "the multiply: {multiply} codes, where the note states {MULTIPLY_WORST}"
+    );
 }
 
 /// An `RGB10A8_2P_XR10` attachment of `(src, dst, op)` for the color and the alpha alike.
