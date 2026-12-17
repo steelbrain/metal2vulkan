@@ -3158,8 +3158,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
   hold the fraction (`PrecisionNote::ExtendedRangeBlend`, docs/API.md). Where the blend's corrected
   source term can leave the code range (an addition with a negative source; premultiplied
-  source-over with a source below `-0.7529` times its alpha), Vulkan clamps it, and a channel
-  stores a code up to 386 from Metal's (`PrecisionNote::ExtendedRangeBlendWindow`). Trigger: a
+  source-over with a source below `-0.7529` times its alpha), Vulkan clamps it, and a channel stores
+  a code up to 386 from Metal's under those two, and up to 770 under the worst blend outside the
+  window, `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`
+  (`PrecisionNote::ExtendedRangeBlendWindow`). Trigger: a
   kept stream or a walk in which a pipeline carrying `ExtendedRangeBlendWindow` blends an
   extended-range target and a picture differs from Metal's; the exact form, an ordered read of
   the attachment where the device has the pixel interlock, then goes back to the planner. A blend

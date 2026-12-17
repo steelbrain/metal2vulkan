@@ -2126,13 +2126,15 @@ pub enum PrecisionNote {
     /// source term can leave `[0, 1]` for a source in Metal's range, or whose destination factor
     /// Vulkan reads from a second output Metal's value of which can leave `[0, 1]`
     /// (`pipeline::extended_blend::window_holds`, from the blend's factors and operations): Vulkan
-    /// clamps both to `[0, 1]`, so a source outside the window stores a code up to 386 from
-    /// Metal's. An addition of one and one with a negative source, and premultiplied source-over
-    /// with a source below `-0.7529` times its alpha, are outside it: on the conformance suite's
-    /// random sources, 12,450 of 32,768 `BGRA10_XR` channels and 8,421 of 24,576 `BGR10_XR` ones
-    /// under the addition, and 4,724 of 32,768 and 4,233 of 24,576 under premultiplied
-    /// source-over, lie more than 32 codes from Metal's (a model of the blend whose count of
-    /// differing elements is lavapipe's replay's to within 11 of 32,768).
+    /// clamps both to `[0, 1]`, so a source outside the window stores a code up to 770 from
+    /// Metal's, under `OneMinusSourceAlpha` and `SourceColor`, subtracted, into `BGR10_XR`, the
+    /// worst blend the note covers (a model of both blends' stores over a grid of sources and
+    /// destination codes). An addition of one and one with a negative source, and premultiplied
+    /// source-over with a source below `-0.7529` times its alpha, are outside it: on the
+    /// conformance suite's random sources, 12,450 of 32,768 `BGRA10_XR` channels and 8,421 of
+    /// 24,576 `BGR10_XR` ones under the addition, and 4,724 of 32,768 and 4,233 of 24,576 under
+    /// premultiplied source-over, lie more than 32 codes from Metal's, up to 386 (a model of the
+    /// blend whose count of differing elements is lavapipe's replay's to within 11 of 32,768).
     /// Premultiplied source-over of a premultiplied extended-range source stays inside it.
     /// An `RGB10A8_2P_XR10` multiply (`DestinationColor` and `Zero`, added) is outside it for a
     /// mask outside `[0, 1]`: the color output carries the mask's complement, which Vulkan clamps
