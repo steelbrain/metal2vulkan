@@ -5315,12 +5315,23 @@ pub(crate) mod on_device {
                     .add_completed_handler(move |_| log.push(label))
                     .expect("a completed handler");
             };
+            // Each fill after a barrier on the one before it, which writes the same bytes.
             let fills = |command_buffer: &CommandBuffer| {
                 let (target, offset) = work.device_range();
                 let size = work.length();
+                let barrier = [vk::MemoryBarrier2::default()
+                    .src_stage_mask(vk::PipelineStageFlags2::CLEAR)
+                    .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+                    .dst_stage_mask(vk::PipelineStageFlags2::CLEAR)
+                    .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)];
+                let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
                 command_buffer
                     .record_for_test(&[&work], |device, command| {
                         for word in 0..64 {
+                            if word > 0 {
+                                // SAFETY: recording, outside any render pass.
+                                unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+                            }
                             // SAFETY: the command buffer is recording; the range is the
                             // buffer's, in whole words.
                             unsafe { device.cmd_fill_buffer(command, target, offset, size, word) };
