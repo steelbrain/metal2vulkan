@@ -553,3 +553,178 @@ mod tests {
         }
     }
 }
+
+/// On `metal2vulkan-runtime`, on the first device of the cfg's kind: `BGR10_XR`'s source-over
+/// blends against `RGB10A8_2P_XR10`'s color plane, which blends as `BGR10_XR` does but reads the
+/// source's alpha from the first output's alpha lane, with alpha factors of zero, where
+/// `BGR10_XR` reads it from a second output (`pipeline::extended_blend`).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+mod lane_alpha {
+    use super::*;
+    use crate::case::Answer;
+    use crate::cases::extended_range_targets::outputs;
+    use crate::device::Venues;
+    use crate::rt_side::{RtDevice, RtSide};
+    use metal2vulkan::metal::PixelFormat;
+
+    const VENUE: Venues = if cfg!(m2v_gpu) {
+        Venues::Gpu
+    } else {
+        Venues::Cpu
+    };
+
+    /// A word's three 10-bit codes, below its two top bits.
+    const CODES: u32 = 0x3fff_ffff;
+
+    /// The blends asked: premultiplied source-over (the `premul` cases') and straight source-over.
+    const OVERS: [(&str, Blend); 2] = [
+        (
+            "premul",
+            Blend::added(BlendFactor::One, BlendFactor::OneMinusSourceAlpha),
+        ),
+        (
+            "straight",
+            Blend::added(BlendFactor::SourceAlpha, BlendFactor::OneMinusSourceAlpha),
+        ),
+    ];
+
+    /// `answer`'s value, or a panic naming the format and the call.
+    fn ok<T>(format: PixelFormat, at: &str, answer: Answer<T>) -> T {
+        answer.unwrap_or_else(|failure| panic!("{format:?}: {at}: {failure:?}"))
+    }
+
+    /// The red, green and blue codes of a word of `A2R10G10B10`.
+    fn codes(word: u32) -> [u32; 3] {
+        [(word >> 20) & 0x3ff, (word >> 10) & 0x3ff, word & 0x3ff]
+    }
+
+    /// The words a shared target of `format` holds after the cases' draw under `blend` over the
+    /// color words `words`: the cases' fill of the probe's outputs, in one pass that loads the
+    /// target, and the blit of its words.
+    fn stored(side: &mut RtSide<'_>, format: PixelFormat, blend: Blend, words: &[u8]) -> Vec<u32> {
+        let fills =
+            (fixture(FILLS, VERTEX).loaded()).unwrap_or_else(|why| panic!("library/fills: {why}"));
+        let library = ok(format, "library", side.library(&fills.source()));
+        let colors = [Some(ColorState::new(format).blended(blend))];
+        let spec = RenderPipelineSpec::new(VERTEX, FILL_HALF, &colors);
+        let pipeline = ok(format, "pipeline", side.render_pipeline(library, &spec));
+        let values = ok(format, "buffer/values", side.buffer(&half_bytes()));
+        let extent = ok(format, "buffer/shape", side.buffer(&shape(WIDTH, 1)));
+        let asked = side.target(&TargetSpec::read(format, [WIDTH, HEIGHT]).shared());
+        let target = ok(format, "target", asked);
+        let replaced = side.replace_region(target, [WIDTH, HEIGHT], WIDTH * 4, words);
+        ok(format, "replace-region", replaced);
+        let bytes = COUNT * 4;
+        let texels = ok(format, "buffer/texels", side.zeroed_buffer(bytes));
+        let work = [
+            RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::loaded(target)]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::FragmentBuffer {
+                        buffer: values,
+                        offset: 0,
+                        index: 0,
+                    },
+                    RenderStep::FragmentBuffer {
+                        buffer: extent,
+                        offset: 0,
+                        index: 1,
+                    },
+                    RenderStep::triangle(),
+                ]),
+            ),
+            RenderWork::ReadTexture {
+                texture: target,
+                into: texels,
+                offset: 0,
+                row_pitch: WIDTH * 4,
+                size: [WIDTH, HEIGHT],
+                plane: Plane::Whole,
+                at: ReadAt::BASE,
+            },
+        ];
+        let outcome = ok(format, "render", side.render(&work));
+        assert!(
+            outcome.refused.iter().all(Option::is_none)
+                && outcome.error.is_none()
+                && format!("{:?}", outcome.status).contains("Completed"),
+            "{format:?}: the pass: {outcome:?}"
+        );
+        let read = ok(format, "read-back", side.read_buffer(texels, 0, bytes));
+        (read.chunks_exact(4))
+            .map(|word| u32::from_le_bytes(word.try_into().expect("a word")))
+            .collect()
+    }
+
+    /// Under premultiplied and straight source-over of the probe's 8,192 outputs over the
+    /// `BGR10_XR` cases' color words, a `BGR10_XR` target and an `RGB10A8_2P_XR10` target store the
+    /// same three codes in every word. Each texel whose codes differ prints a `LANEDIFF` line (its
+    /// output, as `f32` and as the `half` bits the fill reads, the destination's codes, each
+    /// target's codes and their difference), and each blend a `LANECODES` line with its count, the
+    /// largest difference and each target's top bits.
+    #[test]
+    fn bgr10_xr_and_the_color_plane_store_the_same_codes_under_source_over() {
+        let device = RtDevice::open(VENUE).unwrap_or_else(|why| panic!("{why}"));
+        let bgr10 = (FORMATS.iter())
+            .find(|format| format.format == PixelFormat::BGR10XR)
+            .copied()
+            .expect("BGR10_XR is one of the formats");
+        let (words, _) = destination(&bgr10);
+        let sources = outputs();
+        let halves = half_bytes();
+        let mut moved = 0;
+        for (name, blend) in OVERS {
+            let mut side = RtSide::new(&device);
+            let dual = stored(&mut side, PixelFormat::BGR10XR, blend, &words);
+            let single = stored(&mut side, PixelFormat::RGB10A82PXR10, blend, &words);
+            assert_eq!(dual.len(), COUNT, "{name}: BGR10_XR's words");
+            assert_eq!(single.len(), COUNT, "{name}: the color plane's words");
+            let (mut differing, mut largest) = (0, 0);
+            let mut tops = [[0usize; 4]; 2];
+            for (at, (&ours, &plane)) in dual.iter().zip(&single).enumerate() {
+                tops[0][(ours >> 30) as usize] += 1;
+                tops[1][(plane >> 30) as usize] += 1;
+                if ours & CODES == plane & CODES {
+                    continue;
+                }
+                differing += 1;
+                let (a, b) = (codes(ours), codes(plane));
+                let difference: [i64; 3] =
+                    std::array::from_fn(|c| i64::from(b[c]) - i64::from(a[c]));
+                let most = difference.iter().map(|d| d.unsigned_abs()).max();
+                largest = largest.max(most.unwrap_or(0));
+                let half: [u16; 4] = std::array::from_fn(|c| {
+                    let i = at * 8 + c * 2;
+                    u16::from_le_bytes([halves[i], halves[i + 1]])
+                });
+                let held = u32::from_le_bytes(
+                    words[at * 4..at * 4 + 4]
+                        .try_into()
+                        .expect("a destination word"),
+                );
+                let width = WIDTH as usize;
+                println!(
+                    "LANEDIFF {name} texel {at} (x {}, y {}) output {:?} half {half:x?} \
+                     destination {:?} BGR10_XR {a:?} plane {b:?} plane-BGR10_XR {difference:?}",
+                    at % width,
+                    at / width,
+                    sources[at],
+                    codes(held),
+                );
+            }
+            println!(
+                "LANECODES {name} on {}: {} texels, {differing} whose codes differ, the largest by \
+                 {largest} codes; top bits 0/1/2/3: BGR10_XR {:?}, plane {:?}",
+                device.venue().device,
+                dual.len(),
+                tops[0],
+                tops[1],
+            );
+            moved += differing;
+        }
+        assert_eq!(
+            moved, 0,
+            "texels whose codes differ between BGR10_XR and the color plane (the LANEDIFF lines)"
+        );
+    }
+}
