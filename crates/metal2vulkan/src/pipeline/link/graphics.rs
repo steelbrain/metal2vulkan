@@ -1237,8 +1237,8 @@ fn check_outputs(
             return Err(over(u64::from(a) + 1).at_attachment(Attachment::Color(a)));
         }
     }
-    // VUID-RuntimeSpirv-Fragment-06427: with dual-source blending, the attachments written stay
-    // within the dual-source limit.
+    // VUID-vkCmdDraw-maxFragmentDualSrcAttachments-09239 (and its twin of every draw command): with
+    // dual-source blending, the attachments written stay within the dual-source limit.
     if written.len() as u64 > u64::from(max) {
         return Err(over(written.len() as u64));
     }
