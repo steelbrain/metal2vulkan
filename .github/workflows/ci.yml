@@ -294,9 +294,11 @@ jobs:
 
       # The runtime's device tests again, the step above's archive, with llvmpipe at 128-bit vectors
       # (LP_NATIVE_VECTOR_WIDTH=128): the width arm64 lavapipe runs at, where a fragment or compute
-      # subgroup is 4 lanes. The leg's Mesa shader cache is a directory of its own in the workspace:
-      # llvmpipe keys its disk cache without the vector width (Mesa 26.2.4), so a cache it shared
-      # with a 256-bit run would hand a 128-bit shader a 256-bit texture function. vulkaninfo's
+      # subgroup is 4 lanes. The leg's Mesa shader cache is a directory of its own in the workspace,
+      # which the step empties before it runs: llvmpipe keys its disk cache without the vector width
+      # (Mesa 26.2.4), so a cache it shared with a 256-bit run would hand a 128-bit shader a 256-bit
+      # texture function, and the step does not lean on the Rust cache action's cleanup of target/
+      # to start it empty. vulkaninfo's
       # device name and subgroup sizes are printed first, and the step fails unless they show 128
       # bits and subgroups of 4.
       - name: Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)
@@ -305,6 +307,7 @@ jobs:
           set -euo pipefail
           out=$RUNNER_TEMP/cpu-icd
           cache=$PWD/target/mesa-shader-cache-128
+          rm -rf "$cache"
           mkdir -p "$cache"
           scripts/lavapipe-image/lavapipe-image run --env LP_NATIVE_VECTOR_WIDTH=128 -- vulkaninfo > "$out/vulkaninfo-128.txt"
           grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$out/vulkaninfo-128.txt" | sort -u
