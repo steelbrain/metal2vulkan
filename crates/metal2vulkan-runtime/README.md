@@ -4931,7 +4931,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   which is what an Apple M3 Max gives. No `vkCmdCopyImage` reads a texel it writes, so the region
   is cut into slabs along one axis it is shifted on, the axis that takes the fewest. Each slab is
   no thicker than the shift there, and the slab at the far end of the shift goes first. Each slab
-  is one `vkCmdCopyImage`, with an execution barrier between two slabs. A shift of one texel takes
+  is one `vkCmdCopyImage`, with a barrier between two slabs. A shift of one texel takes
   one slab and one barrier per texel of the region's extent on that axis.
 - Regions of two textures in place over one buffer whose bytes meet copy the same way, each shift
   that from a destination row to a source row on its bytes, by the row pitch the device reports
@@ -4942,9 +4942,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   whose source its destination lies on, the last row first where each destination row lies on a
   source row after its own, else the first. A row whose destination meets its own source is cut
   across in slabs no wider than the shift between the two, the far end first; a row on its own
-  bytes copies nothing. Each row's slab is one `vkCmdCopyImage`, with an execution barrier between
-  two. Where one destination row lies on a source row before its own and another on one after
-  its own (rows of two pitches that cross), no such order is taken, and the copy is
+  bytes copies nothing. Each row's slab is one `vkCmdCopyImage`, with a barrier between two.
+  Where one destination row lies on a source row before its own and another on one after its own
+  (rows of two pitches that cross), no such order is taken, and the copy is
   `Gap::OverlappingCopy` (below).
 - Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`) are
   aliases. Metal's validation layer takes a copy between aliases in a placement heap only of
@@ -5008,8 +5008,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A region whose bytes meet those of a texture in place over the buffer (`Buffer::new_texture`),
   either way, copies as two textures over one buffer do: in slabs, each shift that from a
   destination row to a source row on its bytes, the region's rows its `bytes_per_row` apart and
-  the texture's at the row pitch the device reports, as from the source before the copy, an
-  execution barrier between two slabs. The region on the texture's own texels copies nothing.
+  the texture's at the row pitch the device reports, as from the source before the copy, a
+  barrier between two slabs. The region on the texture's own texels copies nothing.
   Where the rows meet in no order a cut along one axis keeps, they go one at a time, as between
   two textures over one buffer. An exported surface's buffer (`Surface::buffer`) and its own
   plane in place are a buffer and a texture in place over it so: an Apple M3 Max gives the
@@ -5051,7 +5051,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   "-[MTLDebugBuffer width]: unrecognized selector"). No `vkCmdCopyBuffer` reads a byte it writes
   (`VUID-vkCmdCopyBuffer-pRegions-00117`), so the copy goes in chunks no longer than the shift
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
-  first, an execution barrier between two: a shift of n bytes takes the size over n commands,
+  first, a barrier between two: a shift of n bytes takes the size over n commands,
   rounded up. Two ranges on the same bytes copy nothing.
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
   word of the range in the bytes shaders reach (in one shape the first word by a

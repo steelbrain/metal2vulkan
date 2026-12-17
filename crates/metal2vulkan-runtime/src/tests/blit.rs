@@ -3305,8 +3305,8 @@ pub(crate) mod on_device {
     /// destination 4 or 4096 bytes past the source and the source past the destination (probe
     /// `overlapping_alias_copies.m` in the conformance crate, job m3-max-81544), where Metal's
     /// validation names a copy between buffers among the defined copies between aliases. Each
-    /// shift takes chunks no longer than itself, one copy command a chunk, an execution barrier
-    /// between two: a blit barrier a chunk more than a copy's one. Two ranges on the same bytes
+    /// shift takes chunks no longer than itself, one copy command a chunk, a barrier between
+    /// two: a blit barrier a chunk more than a copy's one. Two ranges on the same bytes
     /// copy nothing. One buffer's ranges whose bytes meet stay refused
     /// (`Refusal::BufferCopyOverlap`), and record nothing.
     #[test]
