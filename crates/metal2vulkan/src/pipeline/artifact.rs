@@ -2106,9 +2106,13 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it, and builds none, though one could bound the
     /// difference: a difference is noted, which the note explains.
     RoundedSampleDepthCopy,
-    /// A fragment function writes a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment
-    /// the pipeline blends by more than storing its source as it is
-    /// (`LoweringInputs::extended_unorm_colors`): the device blends the image's UNORM codes, with a
+    /// A fragment function blends an XR attachment by more than storing the source
+    /// (`LoweringInputs::extended_unorm_colors`). For `BGR10_XR_sRGB` it blends linear
+    /// values in `float`, decoding the destination when needed (`ExtendedRangeFetch`).
+    /// Each draw encodes the result, so later draws see quantized codes where Metal's
+    /// tile keeps `half` values. A fetch also carries its own ordering note.
+    ///
+    /// For `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM codes, with a
     /// source term the function corrects so the blend is Metal's blend of the values
     /// (`pipeline::extended_blend`), in its own precision, and rounds the result to the field at
     /// every draw, where Metal blends `half` values and its tile keeps them through the pass;
@@ -2175,14 +2179,15 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it, and builds none, though one could bound the
     /// difference: a difference is noted, which the note explains.
     PlaneSampleConversion,
-    /// A fragment function reads a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment
-    /// (`[[color(n)]]`, `lower::fragment::color`): the read decodes the code the attachment's
+    /// A fragment function reads either `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10`
+    /// as a color input or the destination of a shader blend. The sRGB form also applies
+    /// the signed transfer (`DevicePackConversion`). The read decodes the code the attachment's
     /// image holds and rounds its value to `half`, and an `RGB10A8_2P_XR10` read's alpha is its
     /// alpha plane's byte over 255, rounded to `half`, where Metal's tile holds, through the
     /// render pass, the `half` each draw or clear wrote, its color clamped to the halves of codes
     /// 0 and 1022 and its alpha to `[0, 1]`, and rounds it to a code (and a byte) only at the
     /// store. So a function that reads and rewrites the attachment many times in one pass rounds
-    /// to a code at each draw, where Metal rounds once at the store. Measured on an Apple M3 Max
+    /// to a code at each draw, where Metal rounds once at the store. Measured for linear XR on an Apple M3 Max
     /// (macOS 27.0.1, the conformance suite's `xr-fetch-*`): after a load the read is Metal's for
     /// every code; after a draw or a clear of the same pass a channel reads within half a code
     /// (`1 / 1020`) of Metal's, and an `RGB10A8_2P_XR10` alpha within `1 / 510 + 2^-11` (half a

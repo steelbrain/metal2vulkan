@@ -5506,7 +5506,8 @@ impl RenderCommandEncoder {
             // Without the loop, a colour the pass renders as its own input attachment, which the
             // function reads through that input where its word says so, is read in place: where
             // its image holds the format itself, so the input, an attachment view, reads what the
-            // element reads (or its alpha in red, which the read moves to alpha). On a device with
+            // element reads. The shader moves an alpha held in red, or exchanges red and blue
+            // and supplies alpha one when decoding `BGR10_XR_sRGB`. On a device with
             // coherent tile-image reads (`Core::tile_image_color_read`), a colour attachment the
             // pass renders itself, not through a stand-in, of one plane, is read so through its
             // tile image, which needs no usage and no layout of its image.
@@ -5518,7 +5519,8 @@ impl RenderCommandEncoder {
                     && draws.planes_fetched.binary_search(&color).is_err());
             if in_place_pass
                 && draws.in_place_colors.binary_search(&color).is_ok()
-                && matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
+                && (matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
+                    || target.texture.descriptor().pixel_format == crate::PixelFormat::BGR10XRSRGB)
             {
                 found.in_place.colors.push(color);
                 continue;

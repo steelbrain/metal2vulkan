@@ -2525,9 +2525,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   writes the codes and a pass clears to them. For linear XR a pass can resolve the codes, and a
   blend whose source the function can correct is Vulkan's blend of the codes (docs/API.md).
   For `BGR10_XR_sRGB` the shader applies the signed sRGB transfer to the colour channels.
-  Only direct replacement (One, Zero, Add) is supported with blending enabled. The translator
-  refuses other blends (`NotImplemented(Format)`) and the runtime refuses resolves
-  (`RenderPassKind::Resolve`) because the codes are nonlinear.
+  It blends in linear light and fetches the destination only when needed. The runtime
+  refuses resolves (`RenderPassKind::Resolve`) because averaging the stored codes
+  would mix nonlinear values.
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -3158,6 +3158,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
+- A `BGR10_XR_sRGB` shader blend decodes any required destination, blends in `float`
+  and stores the encoded result at each draw. Metal keeps `half` values through the pass
+  (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,
+  with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
+  Without ordered reads, overlapping fragments of one draw can miss earlier writes.
+  An RGB equation that needs a blend constant or second source is refused
+  (`NotImplemented(Format)`). Minimum and maximum ignore the factors.
 - A blended `BGR10_XR` or `BGRA10_XR` attachment blends its codes in the device's precision,
   rounding to the field at every draw, where Metal's tile blends `half` values through the pass:
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
@@ -7341,7 +7348,8 @@ cache is answered compile-required on both.
   copied, where the pass is of the own inputs form (above), the colour is below 4, and the read
   is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
-  `A8Unorm`'s alpha in red, which the read moves to alpha), or a texture slot the fragment
+  `A8Unorm`'s alpha in red, which the read moves to alpha), a `BGR10_XR_sRGB` colour
+  input or blend destination whose red and blue the shader exchanges, or a texture slot the fragment
   function reads only at its own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
   attachment's, which the pass renders as no other attachment. Such a pipeline's fragment
@@ -7380,7 +7388,8 @@ cache is answered compile-required on both.
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
   where the colour is below 4, the read is a fragment function's colour read (`[[color(n)]]`) of
   the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
-  red), and the pass renders the attachment itself, of one plane, not through a stand-in. The
+  red, or a `BGR10_XR_sRGB` colour input or blend destination decoded by the shader),
+  and the pass renders the attachment itself, of one plane, not through a stand-in. The
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
   the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
   rendering does not end, and the read records no `unordered-fetch-within-draw`; it records

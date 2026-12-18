@@ -454,6 +454,8 @@ labels! {
     ExtendedRangeArgumentBuffer = "extended_range_argument_buffer",
     ExtendedRangeKernels = "extended_range_kernels",
     ExtendedRangePrivate = "extended_range_private",
+    ExtendedRangeSrgbBlend = "extended_range_srgb_blend",
+    ExtendedRangeSrgbInput = "extended_range_srgb_input",
     ExtendedRangeSrgbTwins = "extended_range_srgb_twins",
     ExtendedRangeTargets = "extended_range_targets",
     ExtendedRangeViews = "extended_range_views",

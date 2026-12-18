@@ -413,14 +413,27 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// Whether Vulkan blends attachment `c`, of `BGR10_XR` or `BGRA10_XR`, or `RGB10A8_2P_XR10`'s
-/// color plane: the pipeline blends there by more than storing its source as it is
-/// (`ExtendedUnormBlend::stores_source`), placeholders resolved.
-pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
-    c.blending_enabled && !ExtendedUnormBlend::of(c).stores_source(c.pixel_format)
+/// A shader blend must not add an attachment read for a masked-out write.
+/// `BGR10_XR_sRGB` has no alpha to write. A specialization bit keeps every
+/// channel, as in `metal::state::color_write_mask`.
+fn extended_unorm_blend(c: &ColorAttachmentDescriptor) -> Option<ExtendedUnormBlend> {
+    use metal::ColorWriteMask as M;
+    let rgb = M::RED
+        .union(M::GREEN)
+        .union(M::BLUE)
+        .union(M::UNSPECIALIZED);
+    if c.pixel_format == metal::PixelFormat::BGR10XRSRGB && (c.write_mask & rgb).is_empty() {
+        return None;
+    }
+    c.blending_enabled.then(|| ExtendedUnormBlend::of(c))
 }
 
-/// The color attachments of `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` of a render pipeline
+/// Whether this attachment blends by more than storing its source as it is.
+pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
+    extended_unorm_blend(c).is_some_and(|b| !b.stores_source(c.pixel_format))
+}
+
+/// The extended UNORM color attachments of a render pipeline
 /// whose color attachments are `colors`, by color index (`LoweringInputs::extended_unorm_colors`):
 /// each with Metal's blend where the pipeline blends there, and an `RGB10A8_2P_XR10` attachment
 /// with its alpha plane's Vulkan color attachment (`metal::format::second_plane_attachments`).
@@ -441,9 +454,9 @@ pub(crate) fn extended_unorm_colors(
                 return None;
             }
             let write = ExtendedUnormColor::new(c.pixel_format);
-            let write = match c.blending_enabled {
-                true => write.with_blend(ExtendedUnormBlend::of(c)),
-                false => write,
+            let write = match extended_unorm_blend(c) {
+                Some(blend) => write.with_blend(blend),
+                None => write,
             };
             let write = match planes.get(&(i as u32)) {
                 Some(&plane) => write.with_plane(plane),
@@ -454,7 +467,7 @@ pub(crate) fn extended_unorm_colors(
         .collect()
 }
 
-/// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` writes and reads the fragment stage
+/// The extended UNORM writes and reads the fragment stage
 /// `fragment` compiles under in a render pipeline whose color attachments are `colors`:
 /// [`extended_unorm_colors`]'s, for the attachments it writes through output variables of
 /// dual-source index 0 or reads through the element pushed for them (`PushField::FetchedColor`),

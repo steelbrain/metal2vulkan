@@ -2336,7 +2336,9 @@ fn output_part(
         ) {
             (Some(w), _, _) => word_color::encode(fb, w, (o.link.form, part))?,
             (None, Some(e), _) => extended_color::encode(fb, e, o.link.form, part)?,
-            (None, None, Some(e)) => extended_unorm_color::encode(cx, fb, e, o.link.form, part)?,
+            (None, None, Some(e)) => {
+                extended_unorm_color::encode(cx, fb, color, e, o.link.form, part)?
+            }
             (None, None, None) => color_write::round(cx, fb, color, o.link.form, part)?,
         },
         None => part,

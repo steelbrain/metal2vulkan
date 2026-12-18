@@ -32,7 +32,8 @@
 //! the pass wrote sees that draw's `half`, which the codes the attachment holds do not keep. A
 //! fetch of either `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10` decodes the
 //! UNORM codes and records `PrecisionNote::ExtendedRangeFetch` (`color::select_param`).
-//! `BGR10_XR_sRGB` also applies the signed sRGB transfer. Its blend can only store the source.
+//! `BGR10_XR_sRGB` applies the signed sRGB transfer. Its shader blend shares the fetch
+//! when it needs the destination (`stage_io::extended_unorm_color`).
 //! The other sRGB formats are held raw ([`codes_round_the_tile`]). A fetch or blend of
 //! those is refused at the attachment (`Feature::Format` in `color::select_param` and
 //! `stage_io::extended_color`). The runtime makes no texture for those raw formats

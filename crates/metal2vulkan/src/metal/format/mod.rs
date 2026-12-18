@@ -150,7 +150,8 @@ pub enum FormatEmulation {
     /// codes Metal stores over their maximum, red and blue exchanged for single-plane XR
     /// (`LoweringInputs::extended_unorm_colors`). A pass clears as codes and can resolve
     /// linear formats by averaging those codes.
-    /// The sRGB image only supports blends that store the source directly.
+    /// On the sRGB image the fragment function blends in linear light, decoding the
+    /// destination when needed. Factors that require a constant or a second source are refused.
     /// A device whose format query lacks the usage is refused the texture.
     ExtendedRangeUnorm,
     /// Apple's two-plane YCbCr formats this crate holds ([`ycbcr`]), which Metal makes only over

@@ -1119,8 +1119,13 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   the device's coverage cannot read.
   A `BGR10_XR_sRGB` attachment uses the same UNORM image as `BGR10_XR`. Clears and stores
   encode the signed sRGB color channels. A fetch decodes them before rounding to `half`.
-  Alpha reads as one. Blends other than direct replacement (One, Zero, Add) return
-  `NotImplemented(Format)`. The runtime refuses a resolve that would average nonlinear codes.
+  Alpha reads as one regardless of the two padding bits. The fragment function performs
+  RGB addition, subtraction, reverse subtraction, minimum and maximum in linear light.
+  It fetches the destination at the current pixel and sample only when the equation uses
+  its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
+  or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source
+  returns `NotImplemented(Format)`. The runtime refuses resolves that would average
+  nonlinear codes.
   A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
   channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
   kernel write's code) as its field's value a little up over the field's maximum (a quarter of a
@@ -2665,9 +2670,13 @@ category, and says what makes an operation carry the note and what may differ. E
   the image's alpha and Metal's alpha into its red, so a channel may store one code apart from
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
-  fragment function writes a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment the
-  pipeline blends by more than storing its source as it is (`LoweringInputs::extended_unorm_colors`).
-  The device blends the image's UNORM codes, with a source term the function corrects so the blend
+  fragment function blends an XR color attachment by more than storing its source as it is
+  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB` the shader blends in `float`
+  and encodes the result at each draw. A destination read decodes those quantized codes
+  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Overlapping fragments
+  in a draw can see different results without ordered attachment reads.
+  On `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM
+  codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every
   draw, where Metal blends `half` values and its tile keeps them through the pass;
   `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at every
@@ -2699,7 +2708,8 @@ category, and says what makes an operation carry the note and what may differ. E
   to 384 codes from Metal's; a mask inside `[0, 1]` stores Metal's code or one beside it (the
   conformance cases `xr-multiply-planes-*`, an Apple M3 Max, macOS 27.0.1).
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
-  fragment function reads (`[[color(n)]]`) a `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or
+  fragment function reads a color input or shader blend destination of a
+  `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or
   `RGB10A8_2P_XR10` color attachment. For `BGR10_XR_sRGB` the device also computes the signed
   sRGB transfer (`PrecisionNote::DevicePackConversion`). The measurements below cover linear XR.
   The read decodes the code the attachment's image holds and rounds its value to

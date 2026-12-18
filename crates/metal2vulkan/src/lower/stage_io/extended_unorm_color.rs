@@ -22,14 +22,16 @@
 //! to the UNORM field stores as that code), `BGRA10_XR`'s low six bits zero; `BGR10_XR`'s alpha is
 //! 1, its two alpha bits ones, as Metal writes them.
 //!
-//! `BGR10_XR_sRGB` encodes the color lanes before the store. A blend needing the
-//! destination is refused because the fixed-function blend would operate on sRGB codes.
+//! `BGR10_XR_sRGB` blends in linear light ([`linear_blend`]). When needed the
+//! destination is a decoded color fetch. The input clamp ends at code 1022, but
+//! the blend's result can reach code 1023 at the signed sRGB store.
 //!
 //! Where the pipeline blends there, the output is first clamped as Metal's blend clamps its source
 //! (measured, an Apple M3 Max under macOS 27.0.1): each color channel to the values of codes 0 and
 //! 1022, a NaN to code 0's, and alpha to `[0, 1]`, a NaN to 0. Under a blend that stores the
 //! source as it is (one and zero, added) the function writes the clamped output's codes as an
-//! unblended one does, which Metal's store is. Under another, it writes the value `X` that makes
+//! unblended one does, which Metal's store is. For other blends on a linear attachment,
+//! it writes the value `X` that makes
 //! Vulkan's blend of the codes, with a source factor of one, Metal's blend of the values
 //! (`pipeline::extended_blend`): with `r = 510 / m` and `c = 384 / m`, `X = Fs v r + (1 - Fd) c`
 //! under an addition, `Fs v r + (1 + Fd) c` under a subtraction, and `v r + c` under a minimum or a
@@ -42,8 +44,8 @@ use crate::lower::select::SelectCx;
 use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::extended_blend::{covered, notes, plane_multiply};
-use crate::pipeline::lower_inputs::ExtendedUnormColor;
+use crate::pipeline::extended_blend::{covered, notes, plane_multiply, shader_blend, ShaderBlend};
+use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
 use crate::pipeline::stage_io::{IoNumeric, IoType};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::FunctionBuilder;
@@ -82,14 +84,21 @@ pub(super) fn plan(
         cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     if let Some(b) = e.blend {
-        if !covered(e.pixel_format, &b) {
+        if let Some(blend) = shader_blend(e.pixel_format, &b) {
+            if blend == ShaderBlend::Fetch {
+                crate::lower::fragment::plan_fetch(cx, color, f, false)?;
+                cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
+            }
+            cx.precision.insert(PrecisionNote::ExtendedRangeBlend);
+        } else if covered(e.pixel_format, &b) {
+            cx.precision.extend(notes(e.pixel_format, &b));
+        } else {
             return Err(match e.plane {
                 Some(_) => Unsupported::format_use(FormatCause::TwoPlaneBlend),
                 None => Unsupported::not_implemented(Feature::Format),
             }
             .into());
         }
-        cx.precision.extend(notes(e.pixel_format, &b));
     }
     let sp = &mut cx.families.stage_io;
     sp.interface.extended_unorm_colors.insert(color, e);
@@ -106,6 +115,7 @@ pub(super) fn plan(
 pub(super) fn encode(
     cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
+    color: u32,
     e: ExtendedUnormColor,
     f: Form,
     x: Value,
@@ -126,7 +136,23 @@ pub(super) fn encode(
         let black = per_lane_f(fb, [(384.0 / m) as f32; 4])?;
         return fb.vector_shuffle(inv, black, &[0, 1, 2, 7]);
     }
-    let blended = e.blend.is_some_and(|b| !b.stores_source(e.pixel_format));
+    let shader = e.blend.and_then(|b| shader_blend(e.pixel_format, &b));
+    let v = match (e.blend, shader) {
+        (Some(b), Some(blend)) => {
+            let dst = match blend {
+                ShaderBlend::Source => per_lane_f(fb, [0.0; 4])?,
+                ShaderBlend::Fetch => {
+                    use crate::lower::texture::extended_unorm::{fetched, Fields};
+                    let texel = crate::lower::fragment::input_texel(cx, fb, color)?;
+                    fetched(fb, Fields::TenSrgb, texel)?
+                }
+            };
+            // `write_codes` clamps the stored result to the full ten-bit range.
+            linear_blend(cx, fb, &b, v, dst)?
+        }
+        _ => v,
+    };
+    let blended = shader.is_none() && e.blend.is_some_and(|b| !b.stores_source(e.pixel_format));
     let fractions = match e.blend {
         Some(b) if blended => {
             let color = corrected(
@@ -227,6 +253,42 @@ fn clamped(
 fn vec4(fb: &mut FunctionBuilder<'_>) -> BResult<crate::spirv::ids::TypeId> {
     let f32_ = fb.module().ty(Type::Float { width: 32 })?;
     fb.module().ty(Type::Vector { elem: f32_, len: 4 })
+}
+
+/// Blend the linear RGB returned by the shader with the decoded attachment.
+/// The alpha lane is discarded. Destination alpha factors use one, even when the
+/// two padding bits in the backing image are zero.
+fn linear_blend(
+    cx: &mut crate::lower::emit::EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    b: &ExtendedUnormBlend,
+    src: Value,
+    dst: Value,
+) -> BResult<Value> {
+    use BlendOperation as O;
+    match b.rgb_operation {
+        O::Min => return fb.glsl(GlslOp::FMin, &[src, dst]),
+        O::Max => return fb.glsl(GlslOp::FMax, &[src, dst]),
+        _ => {}
+    }
+    let weight = |fb: &mut FunctionBuilder<'_>, f| match f {
+        BlendFactor::DestinationColor => Ok(dst),
+        BlendFactor::OneMinusDestinationColor => {
+            let one = per_lane_f(fb, [1.0; 4])?;
+            fb.binary(BinOp::FSub, one, dst)
+        }
+        _ => factor(fb, f, false, src),
+    };
+    let fs = weight(fb, b.source_rgb)?;
+    let fd = weight(fb, b.destination_rgb)?;
+    let s = fb.binary(BinOp::FMul, fs, src)?;
+    let d = fb.binary(BinOp::FMul, fd, dst)?;
+    match b.rgb_operation {
+        O::Add => fb.binary(BinOp::FAdd, s, d),
+        O::Subtract => fb.binary(BinOp::FSub, s, d),
+        O::ReverseSubtract => fb.binary(BinOp::FSub, d, s),
+        _ => Err(cx.fail("unplanned XR blend operation")),
+    }
 }
 
 /// `X` of the term of Metal's source factor `src`, destination factor `dst` and operation `op`

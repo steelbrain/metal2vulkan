@@ -405,7 +405,8 @@ pub fn graphics_state(
                     // (`LoweringInputs::extended_unorm_colors`): Metal's mask on the image's
                     // channels (single-plane XR exchanges red and blue, `BGR10_XR`'s alpha bits
                     // written as ones with its codes, as Metal's store writes them), and Vulkan's
-                    // blend of the codes with a source factor of one (`pipeline::extended_blend`).
+                    // blend of the codes on linear formats alone. A shader blend already
+                    // includes its destination (`pipeline::extended_blend`).
                     if metal::format::extended_unorm(a.pixel_format) {
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));

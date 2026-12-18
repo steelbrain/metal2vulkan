@@ -1100,6 +1100,228 @@ mod on_device {
         )
     }
 
+    /// Two color attachments and one sample. At half opacity over green the red
+    /// and green channels must both be linear 0.5 (code 759). Averaging their encoded values
+    /// would give 639. A second draw adds to the first in the same pass.
+    fn blend_srgb(name: &str, device: &Device, library: &Library, input: bool) {
+        use crate::tests::draw::on_device::{
+            descriptor, floats, pass, read, run, state, target, Buffers, SIDE,
+        };
+        use crate::texture::TextureObject;
+        use crate::{
+            Buffer, ClearColor, ColorAttachmentDescriptor, LoadAction, PrimitiveType,
+            RenderPassDescriptor, RenderPipelineState,
+        };
+        use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+
+        let _grant = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+        let mut d = TextureDescriptor::new(TextureType::Type2D, SRGB, SIDE, SIDE);
+        d.storage_mode = StorageMode::Shared;
+        d.usage = TextureUsage::UNKNOWN;
+        let color = device.new_texture(&d, Some(1)).expect("XR target");
+        let extra = PixelFormat::R8Unorm;
+        let other = target(device, extra, TextureUsage::RENDER_TARGET);
+        let in_place = device.core().tile_image_color_read
+            || (!device.core().feedback_loop && color.takes_input() && other.takes_input());
+        if input {
+            assert!(!device.core().feedback_loop);
+        }
+        let pipeline = |src, dst, op, mask| {
+            let mut d = descriptor(library, "colored_fragment", SRGB);
+            d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(extra));
+            let c = d.color_attachments[0].as_mut().expect("one color");
+            c.blending_enabled = true;
+            c.source_rgb_blend_factor = src;
+            c.destination_rgb_blend_factor = dst;
+            c.rgb_blend_operation = op;
+            c.write_mask = mask;
+            c.source_alpha_blend_factor = src;
+            c.destination_alpha_blend_factor = dst;
+            state(name, device, &d)
+        };
+        let over = pipeline(F::SourceAlpha, F::OneMinusSourceAlpha, O::Add, M::ALL);
+        let add = pipeline(F::One, F::One, O::Add, M::ALL);
+        let mut buffers = Buffers::new(device);
+        let positions = buffers.of(device, &floats(&[-1., -1., 3., -1., -1., 3.]));
+        let first = buffers.of(device, &floats(&[1., 0., -0.25, 0.5].repeat(3)));
+        let second = buffers.of(device, &floats(&[0.75, -0.25, 0.125, 0.].repeat(3)));
+        let mut p = pass(&color, None);
+        p.color_attachments[0].clear_color = ClearColor::new(0., 1., 0., 1.);
+        p.color_attachments[1].texture = Some(other);
+        let queue = device.new_command_queue(1).expect("queue");
+        let mixed = [0.5, 0.5, -0.125, 1.];
+        // The second draw fetches the first draw's stored codes. Near zero, adding
+        // 0.125 back to the quantized blue is distinguishable from adding it to -0.125.
+        let [r, g, b, _] = texel(SRGB, codes(SRGB, mixed)).map(|v| half_value(half_bits(v)));
+        let added = [r + 0.75, g - 0.25, b + 0.125, 1.];
+        let check = |pass: &RenderPassDescriptor,
+                     draws: &[(&RenderPipelineState, &Buffer)],
+                     expected: [f32; 4],
+                     reads: u64,
+                     what: &str| {
+            let counters = device.counters();
+            let before = counters.metrics();
+            let cb = queue.command_buffer().expect("command buffer");
+            let mut enc = cb.render_command_encoder(pass).expect("encoder");
+            enc.set_vertex_buffer(Some(&positions), 0, 0)
+                .expect("positions");
+            for &(pipeline, colors) in draws {
+                enc.set_render_pipeline_state(pipeline).expect("state");
+                enc.set_vertex_buffer(Some(colors), 0, 1).expect("colors");
+                enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    .expect("draw");
+            }
+            enc.end_encoding();
+            run(name, &cb);
+            let after = counters.metrics();
+            assert_eq!(
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                if in_place { reads } else { 0 },
+                "{name}: {what}: in-place reads"
+            );
+            let [r, g, b, _] = codes(SRGB, expected);
+            for &bytes in read(&color, 4).as_chunks::<4>().0 {
+                let word = u32::from_le_bytes(bytes);
+                assert_eq!(word >> 30, 3, "{name}: {what}: padding");
+                for (shift, code) in [(20, r), (10, g), (0, b)] {
+                    let got = (word >> shift) & 1023u32;
+                    // A saturated highlight must reach the last code, past the input clamp.
+                    let tolerance = u32::from(code != 1023);
+                    assert!(
+                        got.abs_diff(code) <= tolerance,
+                        "{name}: {what}: {word:#x} at {shift}, expected {code}, got {got}"
+                    );
+                }
+            }
+        };
+        assert_eq!(&codes(SRGB, mixed)[..2], &[759, 759]);
+        check(&p, &[(&over, &first)], mixed, 1, "over");
+        check(
+            &p,
+            &[(&over, &first), (&add, &second)],
+            added,
+            2,
+            "over then add",
+        );
+
+        // Load red with alternating padding bits. Both forms have destination alpha
+        // one. The colors differ in every lane, exposing any missing R/B exchange.
+        p.color_attachments[0].load_action = LoadAction::Load;
+        let region = Region {
+            origin: [0; 3],
+            size: [SIDE, SIDE, 1],
+        };
+        let words = bytes_of(SRGB, &vec![[894, 384, 384, 0]; (SIDE * SIDE) as usize]);
+        let values = buffers.of(device, &floats(&[0.875, 0.25, 0.5, 0.5].repeat(3)));
+        for (src, dst, op, mask, reads, rgb) in [
+            (F::One, F::One, O::Add, M::RED, 1, [1.875, 0., 0.]),
+            (
+                F::DestinationColor,
+                F::Zero,
+                O::Add,
+                M::ALL,
+                1,
+                [0.875, 0., 0.],
+            ),
+            (
+                F::OneMinusDestinationColor,
+                F::One,
+                O::Add,
+                M::ALL,
+                1,
+                [1., 0.25, 0.5],
+            ),
+            (
+                F::Zero,
+                F::OneMinusSourceColor,
+                O::Add,
+                M::ALL,
+                1,
+                [0.125, 0., 0.],
+            ),
+            (
+                F::SourceAlphaSaturated,
+                F::DestinationAlpha,
+                O::Add,
+                M::ALL,
+                1,
+                [1., 0., 0.],
+            ),
+            (
+                F::DestinationAlpha,
+                F::OneMinusDestinationAlpha,
+                O::Add,
+                M::ALL,
+                0,
+                [0.875, 0.25, 0.5],
+            ),
+            (
+                F::SourceAlpha,
+                F::Zero,
+                O::Add,
+                M::ALL,
+                0,
+                [0.4375, 0.125, 0.25],
+            ),
+            (F::One, F::One, O::Subtract, M::ALL, 1, [-0.125, 0.25, 0.5]),
+            (
+                F::One,
+                F::One,
+                O::ReverseSubtract,
+                M::ALL,
+                1,
+                [0.125, -0.25, -0.5],
+            ),
+            (F::BlendColor, F::Zero, O::Min, M::ALL, 1, [0.875, 0., 0.]),
+            (F::Zero, F::BlendAlpha, O::Max, M::ALL, 1, [1., 0.25, 0.5]),
+        ] {
+            color
+                .replace_region(
+                    region,
+                    0,
+                    0,
+                    HostBytes::from(&words[..]),
+                    u64::from(SIDE) * 4,
+                    0,
+                )
+                .unwrap();
+            let state = pipeline(src, dst, op, mask);
+            let what = format!("{src:?} {dst:?} {op:?} {mask:?}");
+            let [r, g, b] = rgb;
+            check(&p, &[(&state, &values)], [r, g, b, 1.], reads, &what);
+        }
+        println!(
+            "{name}: XR sRGB source-over, additive and 11 blend cases, in place {in_place}, feedback loop {}",
+            color.looped()
+        );
+    }
+
+    #[test]
+    fn bgr10_xr_srgb_blends_in_linear_light() {
+        let Some(library) = crate::tests::draw::on_device::examples() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeSrgbBlend, |name, _, device| {
+            blend_srgb(name, &device, &library, false);
+        });
+    }
+
+    #[test]
+    fn bgr10_xr_srgb_blends_without_the_feedback_loop() {
+        use crate::floor::ATTACHMENT_READ_EXTENSIONS;
+        use crate::tests::command::on_device::each_device_with;
+        let Some(library) = crate::tests::draw::on_device::examples() else {
+            return;
+        };
+        let options = || crate::DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..crate::DeviceOptions::default()
+        };
+        each_device_with(Label::ExtendedRangeSrgbInput, options, |name, _, device| {
+            blend_srgb(name, &device, &library, true);
+        });
+    }
+
     /// Every device renders both `BGR10_XR` formats and `BGRA10_XR` targets as Metal stores them, of shared and
     /// of private storage: a clear through `half`, a draw of each `half` output's kernel-write code,
     /// and a draw that blends with one and zero, added, of its clamped output's (the module docs).

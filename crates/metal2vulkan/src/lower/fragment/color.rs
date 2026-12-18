@@ -218,7 +218,19 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     {
         return Err(not_lowered());
     }
-    if !known.iter().any(|c| c.color == color) {
+    plan_fetch(cx, color, form, plane)?;
+    Ok(input)
+}
+
+/// Plan the attachment read shared by a color input and a shader blend. Either can
+/// be the first use of the attachment. Both take the same word and sample.
+pub(crate) fn plan_fetch(
+    cx: &mut SelectCx<'_>,
+    color: u32,
+    form: Form,
+    plane: bool,
+) -> Result<(), Error> {
+    if !cx.families.fragment.texture_fetches.contains_key(&color) {
         let class = texture_class(cx, color, form);
         cx.families.fragment.texture_fetches.insert(color, class);
         let texels = class.sampled_type;
@@ -262,7 +274,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         cx.families.stage_io.interface.decoded_fetches.insert(color);
     }
     super::fetch::plan_sample(cx)?;
-    Ok(input)
+    Ok(())
 }
 
 /// Plan the read of color input `b` of `form` of attachment `color`, either `BGR10_XR` format, `BGRA10_XR` or
@@ -513,7 +525,7 @@ fn plane_alpha(
 /// the invocation's sample for a per-sample function; for a color read in place
 /// (`FragmentPlan::in_place_colors`), its input attachment's where its pushed word's bit 31 is set
 /// (`fragment::input`).
-pub(super) fn input_texel<'c>(
+pub(crate) fn input_texel<'c>(
     cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
     color: u32,

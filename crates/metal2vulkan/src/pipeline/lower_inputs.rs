@@ -398,9 +398,9 @@ pub struct LoweringInputs {
     /// the UNORM codes of the format's bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`),
     /// so the function writes it through a `float` output variable of four components, each
     /// channel the code Metal stores for its `float` or `half` output over the code's maximum
-    /// (red and blue exchanged, `BGR10_XR`'s alpha 1), and under a supported blend the value
-    /// Vulkan's blend of the codes takes to Metal's blend of the values
-    /// (`lower::stage_io::extended_color`). `Device::compile_render_pipeline` sets it for a
+    /// (red and blue exchanged, `BGR10_XR`'s alpha 1). The function corrects the source for
+    /// a blend of linear codes or blends in linear light for `BGR10_XR_sRGB`
+    /// (`lower::stage_io::extended_unorm_color`). `Device::compile_render_pipeline` sets it for a
     /// `Function` fragment stage from the pipeline's color attachments, and link refuses a
     /// fragment compiled under another map as `NeedsInput(ColorWrites)`. Empty for any other
     /// function.
@@ -833,7 +833,9 @@ pub struct LoweringInputs {
 /// rounded to `half` first, nearest even, then encoded as a kernel write encodes it) over the
 /// code's maximum, which the device's conversion stores as that code. Where the pipeline blends
 /// there, the output is clamped first as Metal's blend clamps its source; under a blend that stores
-/// the source as it is its codes are written so. Other blends on `BGR10_XR_sRGB` are refused.
+/// the source as it is its codes are written so. On `BGR10_XR_sRGB` the function blends
+/// in linear light, fetching and decoding the destination when needed. A blend that needs
+/// a constant or a second source is refused.
 /// For the linear formats Vulkan blends the codes with a
 /// source factor of one, and the function writes the value that makes that blend Metal's blend of
 /// the values: the source term Metal's source factor gives, less the offset the destination factor
@@ -883,7 +885,7 @@ impl ExtendedUnormColor {
     }
 }
 
-/// Metal's blend at a color attachment of `BGR10_XR` or `BGRA10_XR`
+/// Metal's blend at an extended UNORM color attachment
 /// ([`ExtendedUnormColor::blend`]): its factors and operations, as the pipeline descriptor gives
 /// them with Metal's placeholders resolved.
 #[non_exhaustive]

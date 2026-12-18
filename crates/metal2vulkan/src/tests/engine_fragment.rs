@@ -558,6 +558,61 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
     }
 }
 
+/// An explicit color input and the destination of a blend on that color share
+/// the same word and sample. Validate both branches of the in-place read and the
+/// element alone, including the coherent tile-image form.
+#[test]
+fn xr_srgb_blend_and_color_input_share_the_fetch_plan() {
+    use crate::metal::BlendFactor;
+    use crate::pipeline::sym::PushField;
+    let Some(bc) = fixture("exf_fetch_blend") else {
+        return;
+    };
+    let dev = tile_image_device();
+    let p = dev.profile();
+    let mut colors = read_colors(PixelFormat::BGR10XRSRGB, true);
+    let c = colors[0].as_mut().unwrap();
+    c.blending_enabled = true;
+    c.destination_rgb_blend_factor = BlendFactor::One;
+    for multisampled in [false, true] {
+        for (input, tile) in [(false, false), (true, false), (true, true)] {
+            let mut inputs = fetch_inputs(&colors, p);
+            inputs.multisampled = multisampled;
+            if input {
+                inputs.input_attachments =
+                    crate::pipeline::color_writes::input_attachments(&colors, false, p);
+            }
+            inputs.tile_image_attachments = tile;
+            let a = compile_with(&bc, "exf_fetch_blend", p, &inputs).expect("fetch and blend");
+            let io = &a.interface;
+            assert_eq!(
+                io.push
+                    .fields
+                    .iter()
+                    .filter(|f| matches!(f.field, PushField::FetchedColor { color: 0, .. }))
+                    .count(),
+                1
+            );
+            assert_eq!(io.in_place_colors.contains(&0), input);
+            assert!(io.io.decoded_fetches.contains(&0));
+            assert!(a.precision.contains(&PrecisionNote::ExtendedRangeFetch));
+            assert!(a.precision.contains(&PrecisionNote::ExtendedRangeBlend));
+            assert_eq!(
+                a.precision
+                    .contains(&PrecisionNote::UnorderedFetchWithinDraw),
+                !tile
+            );
+            assert_eq!(
+                a.precision
+                    .contains(&PrecisionNote::UndefinedFetchInHelpers),
+                tile
+            );
+            let (_, words) = link_and_validate(&a, p).expect("XR fetch and blend spirv-val");
+            assert_eq!(subpass_images(&words), usize::from(input && !tile));
+        }
+    }
+}
+
 /// A read of an `RGB10A8_2P_XR10` color 0 whose function may use its alpha lane
 /// (`exf_fetch_blend`'s `float4`, read whole into its blend) is refused at color 0 on every
 /// committed profile without the attachment feedback loop, as needing it
