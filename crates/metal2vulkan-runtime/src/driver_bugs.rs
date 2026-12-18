@@ -69,6 +69,20 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/pipeline_library_repro/main.rs",
     },
+    // AMD's proprietary driver (Windows Vulkan / AMDGPU-PRO, sharing the XGL/LLPC backend with
+    // AMDVLK): on a Radeon RX 6750 XT (1002:73df) at AMD proprietary driver 26.11.2
+    // (`feedback_loop: false`, render-pass-object colour attachment reads), fast-linked graphics
+    // pipeline libraries hang the GPU queue on multi-pass UI blur/fetch command buffers (filling
+    // the 64-CB in-flight queue with 0 completions; the standalone demote/make repro passes on
+    // 26.11.2, so the trigger is in multi-pass render-pass-object linking). Making every render
+    // pipeline whole (`floor::Capabilities::pipeline_libraries` false) avoids the hang completely.
+    // No fixed driver version is known, so the range stays open.
+    DriverBug {
+        bug: DriverBug::PipelineLibraries,
+        driver: vk::DriverId::AMD_PROPRIETARY,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/pipeline_library_repro/main.rs",
+    },
     // RADV: an explicit `DRM_FORMAT_MOD_LINEAR` image whose plane's pitch in texels times its
     // rows is no multiple of the larger of 64 texels and 256 bytes' texels is taken, laid where
     // asked and read at a larger pitch. On a Radeon RX 550 at Mesa 26.3.2 the repro's 8- and
