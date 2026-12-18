@@ -59,6 +59,12 @@ impl Block {
         Block { claim }
     }
 
+    /// Returns capture/replay address metadata for this block (if supported).
+    pub fn capture_info(&self) -> Option<memory::BlockCaptureInfo> {
+        let (core, block) = self.held().ok()?;
+        core.pool.capture_info(&block.memory)
+    }
+
     /// Whether the block is of `core`'s device.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Weak::as_ptr(&self.claim.core) == Arc::as_ptr(core)
