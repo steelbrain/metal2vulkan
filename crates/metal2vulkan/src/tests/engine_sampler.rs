@@ -425,8 +425,12 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 0, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
-        assert_eq!(count(&a, OP_SELECTION_MERGE), 0, "{stem}");
-        assert_eq!(count(&a, OP_PHI), 0, "{stem}");
+        // Only the shared sRGB transfer branches. The sample stays in straight-line code.
+        let entry = crate::pipeline::testing::entry_opcodes(&a.module.words);
+        for op in [OP_SELECTION_MERGE, OP_PHI] {
+            assert!(!entry.iter().any(|&o| o as u16 == op), "{stem}: entry {op}");
+            assert_eq!(count(&a, op), 1, "{stem}: module {op}");
+        }
         assert_eq!(
             uncontracted_differences(&a.module.words),
             (1, 1),

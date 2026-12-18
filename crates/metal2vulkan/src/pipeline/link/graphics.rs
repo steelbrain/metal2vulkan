@@ -400,12 +400,13 @@ pub fn graphics_state(
                             blend: None,
                         });
                     }
-                    // A `BGR10_XR` or `BGRA10_XR` attachment is its UNORM image, which the
+                    // An extended UNORM attachment uses the image itself. The
                     // function writes as the codes over their maximum
                     // (`LoweringInputs::extended_unorm_colors`): Metal's mask on the image's
-                    // channels (`BGRA10_XR`'s red and blue exchanged; `BGR10_XR`'s two alpha bits
+                    // channels (single-plane XR exchanges red and blue, `BGR10_XR`'s alpha bits
                     // written as ones with its codes, as Metal's store writes them), and Vulkan's
-                    // blend of the codes with a source factor of one (`pipeline::extended_blend`).
+                    // blend of the codes on linear formats alone. A shader blend already
+                    // includes its destination (`pipeline::extended_blend`).
                     if metal::format::extended_unorm(a.pixel_format) {
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));
@@ -418,19 +419,14 @@ pub fn graphics_state(
                             usages.insert(FormatUsage::ColorAttachmentBlend);
                         }
                         let format = vk_format(a.pixel_format, &usages, p)?.format;
-                        let mask = color_write_mask(a.write_mask)?;
+                        let mut mask = color_write_mask(a.write_mask)?;
+                        // Single-plane XR images store blue in Vulkan's red field.
+                        if ExtendedRange::of_codes(a.pixel_format).is_some() {
+                            mask = swap_red_blue(mask);
+                        }
                         let write_mask = match a.pixel_format {
                             _ if !written_here => C::empty(),
-                            metal::PixelFormat::BGRA10XR => {
-                                let mut swapped = mask & (C::G | C::A);
-                                if mask.contains(C::R) {
-                                    swapped |= C::B;
-                                }
-                                if mask.contains(C::B) {
-                                    swapped |= C::R;
-                                }
-                                swapped
-                            }
+                            metal::PixelFormat::BGRA10XR => mask,
                             _ => {
                                 let color = mask & (C::R | C::G | C::B);
                                 match color.is_empty() {
@@ -1082,11 +1078,7 @@ fn extended_write_mask(
     }
     // Blue, green, red and alpha in the fields from the lowest: red and blue trade places.
     if let ExtendedRange::Bgra10 { .. } = form {
-        let swapped = [(C::R, C::B), (C::G, C::G), (C::B, C::R), (C::A, C::A)];
-        return Ok(swapped
-            .into_iter()
-            .filter(|&(channel, _)| kept.contains(channel))
-            .fold(C::empty(), |m, (_, field)| m | field));
+        return Ok(swap_red_blue(kept));
     }
     if kept != channels {
         return Err(Unsupported::not_implemented(Feature::Format).into());
@@ -1096,6 +1088,15 @@ fn extended_write_mask(
         2 => C::R | C::G,
         _ => channels,
     })
+}
+
+/// Metal's blue field occupies Vulkan's red lane, and vice versa.
+fn swap_red_blue(mask: vk::ColorComponentFlags) -> vk::ColorComponentFlags {
+    use vk::ColorComponentFlags as C;
+    [(C::R, C::B), (C::G, C::G), (C::B, C::R), (C::A, C::A)]
+        .into_iter()
+        .filter(|&(channel, _)| mask.contains(channel))
+        .fold(C::empty(), |m, (_, field)| m | field)
 }
 
 /// Appends to `states`, the color attachments' states of the `used` attachments of `r`, the

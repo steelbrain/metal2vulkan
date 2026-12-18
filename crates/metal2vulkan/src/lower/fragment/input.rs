@@ -170,6 +170,22 @@ pub(crate) fn color_texel<'c>(
     let set = in_place(fb, word)?;
     let read: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
         let t = texel(cx, fb, color)?;
+        // An input attachment or tile image is in Vulkan's component order.
+        // The pushed sampled view already exchanges the two fields.
+        let xr = cx
+            .plan
+            .families
+            .stage_io
+            .interface
+            .extended_unorm_colors
+            .get(&color);
+        let t = if xr.is_some_and(|e| {
+            crate::metal::format::ExtendedRange::of_codes(e.pixel_format).is_some()
+        }) {
+            fb.vector_shuffle(t, t, &[2, 1, 0, 3])?
+        } else {
+            t
+        };
         let t = match signed {
             true => uint_bits(fb, t)?,
             false => t,

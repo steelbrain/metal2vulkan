@@ -2,8 +2,15 @@
 //! (`RGB10A8_2P_XR10`'s color plane) holds the UNORM codes of the format's bits
 //! (`metal::format::FormatEmulation::ExtendedRangeUnorm`).
 //!
+//! `BGR10_XR_sRGB` blends linear values in the fragment function ([`shader_blend`]).
+//! A destination term uses the ordinary color fetch and its ordering and precision notes.
+//! The function decodes the stored codes, blends, then encodes the result at each draw
+//! (`PrecisionNote::ExtendedRangeBlend`). Vulkan's blend is off.
+//!
+//! **Linear attachments.**
+//!
 //! A code `c` is the value `v = (c - 384) / 510`; the image holds `u = c / m` (`m` 1023 in
-//! `BGR10_XR`'s `A2R10G10B10_UNORM_PACK32`, 65535 over 64 in `BGRA10_XR`'s
+//! `BGR10_XR`'s `A2B10G10R10_UNORM_PACK32`, 65535 over 64 in `BGRA10_XR`'s
 //! `R16G16B16A16_UNORM`), so `v = A u + B` with `A = m / 510` and `B = -384 / 510`. Metal blends
 //! the values; Vulkan blends the codes. With Vulkan's source factor one and the destination
 //! factor `Fd` Metal's, an added blend stores `X + Fd u_d`, which is Metal's `Fs v_s + Fd v_d`
@@ -223,6 +230,9 @@ fn weighs(op: BlendOperation) -> bool {
 /// the color term's and `BGRA10_XR`'s alpha term's (a term whose operation takes no factor reads
 /// none: one), and Vulkan's operations; `None` where the blend is not covered (the module docs).
 fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::BlendOp; 2])> {
+    if pf == PixelFormat::BGR10XRSRGB && !b.stores_source(pf) {
+        return None;
+    }
     let rgb_op = operation(b.rgb_operation)?;
     // `BGR10_XR` stores no alpha: its alpha terms are not Metal's to blend.
     let alpha_op = match four(pf) {
@@ -250,6 +260,46 @@ fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::Ble
 /// factors and operations are covered. A blend a device lacks the features for is not told apart.
 pub(crate) fn covered(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
     plane_multiply(pf, b) || reads(pf, b).is_some()
+}
+
+/// What a shader blend needs in addition to its fragment output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShaderBlend {
+    /// The source alone suffices. No attachment read or sample shading is needed.
+    Source,
+    /// Read the destination at this pixel and sample.
+    Fetch,
+}
+
+/// A nonlinear target blends decoded values. BGR10 has destination alpha one, so
+/// `OneMinusDestinationAlpha` and the saturated source alpha are zero for RGB.
+/// Min and max ignore the factors. A weighted term cannot read a blend constant or
+/// a second source here. Those factors are refused by [`reads`], as is any other
+/// non-replacing sRGB blend that would reach the fixed-function blend unit.
+pub(crate) fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<ShaderBlend> {
+    use BlendFactor as F;
+    if pf != PixelFormat::BGR10XRSRGB || b.stores_source(pf) {
+        return None;
+    }
+    let color = |f| matches!(f, F::DestinationColor | F::OneMinusDestinationColor);
+    let supported = |f| folds(pf, f) || color(f);
+    match b.rgb_operation {
+        BlendOperation::Min | BlendOperation::Max => Some(ShaderBlend::Fetch),
+        BlendOperation::Add | BlendOperation::Subtract | BlendOperation::ReverseSubtract
+            if supported(b.source_rgb) && supported(b.destination_rgb) =>
+        {
+            let zero = matches!(
+                b.destination_rgb,
+                F::Zero | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated
+            );
+            Some(if zero && !color(b.source_rgb) {
+                ShaderBlend::Source
+            } else {
+                ShaderBlend::Fetch
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Whether Metal's blend `b` at an attachment of `pf` is the two-plane multiply:
@@ -351,7 +401,8 @@ pub(crate) fn notes(pf: PixelFormat, b: &ExtendedUnormBlend) -> Vec<PrecisionNot
 }
 
 /// Vulkan's blend of attachment `a`, of `BGR10_XR` or `BGRA10_XR`, or of `RGB10A8_2P_XR10`'s color
-/// plane, on `p` (the module docs): `None` without blending, `NotImplemented(Format)` where none
+/// plane, on `p` (the module docs): `None` without blending or for a shader blend,
+/// `NotImplemented(Format)` where none
 /// is Metal's (naming `FormatCause::TwoPlaneBlend` for `RGB10A8_2P_XR10`),
 /// `Unsupported{DualSourceBlending, Feature(DualSrcBlend)}` where a second output gives it and
 /// the device has no dual-source blending, and the descriptor's own errors.
@@ -362,11 +413,16 @@ pub(crate) fn extended_blend(
     use vk::BlendFactor as V;
     // Metal 4's placeholders resolve to their slot's own default first.
     let a = &a.specialized();
-    // The descriptor's own errors first: a `Source1` factor without dual-source blending.
+    let pf = a.pixel_format;
+    let b = ExtendedUnormBlend::of(a);
+    // The fragment stage is checked against this same blend by `color_writes::check`.
+    // Its output already contains the encoded result, even on devices without dual source.
+    if shader_blend(pf, &b).is_some() {
+        return Ok(None);
+    }
     let Some(plain) = blend_factors(a, p)? else {
         return Ok(None);
     };
-    let pf = a.pixel_format;
     let refused = || match planes(pf) {
         true => Error::from(Unsupported::format_use(FormatCause::TwoPlaneBlend)),
         false => Error::from(Unsupported::not_implemented(Feature::Format)),
@@ -375,7 +431,6 @@ pub(crate) fn extended_blend(
     if plain.reads_second_output() {
         return Err(refused());
     }
-    let b = ExtendedUnormBlend::of(a);
     if plane_multiply(pf, &b) {
         return Ok(Some(ExtendedBlend {
             state: BlendState {
@@ -425,10 +480,7 @@ pub(crate) fn extended_blend(
         .into());
     }
     // The second output holds Metal's color and alpha in the image's channels.
-    let lanes = synthesized.then(|| match four(pf) {
-        true => [2, 1, 0, 3].map(FactorLane::Output),
-        false => [0, 1, 2, 3].map(FactorLane::Output),
-    });
+    let lanes = synthesized.then(|| [2, 1, 0, 3].map(FactorLane::Output));
     Ok(Some(ExtendedBlend { state, lanes }))
 }
 

@@ -350,8 +350,7 @@ fn nearest_even(
     rules
 }
 
-/// Check the fragment stage `fragment` of a render pipeline whose color attachments are
-/// `colors` (alpha-to-coverage on where `alpha_to_coverage`, rounding by `rounding`) on `p`: the
+/// Check the fragment stage `fragment` of render pipeline `r` on `p`: the
 /// color writes it compiled under are the pipeline's for the attachments it writes
 /// ([`writes_hold`]), and so are its extended-range attachments' writes
 /// ([`wanted_extended_range`], [`wanted_extended_unorm`]), and every color it stores nowhere (`StageIo::unattached_colors`)
@@ -364,20 +363,22 @@ fn nearest_even(
 /// (`StageIo::texture_write_rounding`), else `NeedsInput(ColorWrites)`.
 pub(crate) fn check(
     fragment: Option<&FunctionArtifact>,
-    colors: &[Option<ColorAttachmentDescriptor>],
-    (alpha_to_coverage, rounding): (bool, TextureWriteRoundingMode),
+    r: &crate::pipeline::link::RenderLinkInputs,
     p: &DeviceProfile,
 ) -> Result<(), Error> {
     let Some(fragment) = fragment else {
         return Ok(());
     };
+    let colors = &r.color_attachments;
+    let alpha_to_coverage = r.alpha_to_coverage;
+    let rounding = r.texture_write_rounding_mode;
     let io = &fragment.interface.io;
     let unattached = io.unattached_colors.iter().all(|&c| {
         colors.get(c as usize).copied().flatten().is_none() && !(alpha_to_coverage && c == 0)
     });
     if writes_hold(fragment, colors, (alpha_to_coverage, rounding), p)
         && wanted_extended_range(fragment, colors, rounding) == io.extended_range_colors
-        && wanted_extended_unorm(fragment, colors) == io.extended_unorm_colors
+        && wanted_extended_unorm(fragment, colors, r.alpha_to_one) == io.extended_unorm_colors
         && wanted_word_colors(fragment, colors, alpha_to_coverage, p) == io.word_colors
         && wanted_rotated(fragment, colors, p) == io.rotated_colors
         && wanted_alpha_in_red(fragment, colors, p) == io.alpha_in_red_colors
@@ -413,19 +414,33 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// Whether Vulkan blends attachment `c`, of `BGR10_XR` or `BGRA10_XR`, or `RGB10A8_2P_XR10`'s
-/// color plane: the pipeline blends there by more than storing its source as it is
-/// (`ExtendedUnormBlend::stores_source`), placeholders resolved.
-pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
-    c.blending_enabled && !ExtendedUnormBlend::of(c).stores_source(c.pixel_format)
+/// A shader blend must not add an attachment read for a masked-out write.
+/// `BGR10_XR_sRGB` has no alpha to write. A specialization bit keeps every
+/// channel, as in `metal::state::color_write_mask`.
+fn extended_unorm_blend(c: &ColorAttachmentDescriptor) -> Option<ExtendedUnormBlend> {
+    use metal::ColorWriteMask as M;
+    let rgb = M::RED
+        .union(M::GREEN)
+        .union(M::BLUE)
+        .union(M::UNSPECIALIZED);
+    if c.pixel_format == metal::PixelFormat::BGR10XRSRGB && (c.write_mask & rgb).is_empty() {
+        return None;
+    }
+    c.blending_enabled.then(|| ExtendedUnormBlend::of(c))
 }
 
-/// The color attachments of `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` of a render pipeline
+/// Whether this attachment blends by more than storing its source as it is.
+pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
+    extended_unorm_blend(c).is_some_and(|b| !b.stores_source(c.pixel_format))
+}
+
+/// The extended UNORM color attachments of a render pipeline
 /// whose color attachments are `colors`, by color index (`LoweringInputs::extended_unorm_colors`):
 /// each with Metal's blend where the pipeline blends there, and an `RGB10A8_2P_XR10` attachment
 /// with its alpha plane's Vulkan color attachment (`metal::format::second_plane_attachments`).
 pub(crate) fn extended_unorm_colors(
     colors: &[Option<ColorAttachmentDescriptor>],
+    alpha_to_one: bool,
 ) -> BTreeMap<u32, ExtendedUnormColor> {
     let formats: Vec<Option<metal::PixelFormat>> =
         colors.iter().map(|c| c.map(|c| c.pixel_format)).collect();
@@ -441,9 +456,24 @@ pub(crate) fn extended_unorm_colors(
                 return None;
             }
             let write = ExtendedUnormColor::new(c.pixel_format);
-            let write = match c.blending_enabled {
-                true => write.with_blend(ExtendedUnormBlend::of(c)),
-                false => write,
+            let write = match extended_unorm_blend(c) {
+                Some(mut blend) => {
+                    // Vulkan applies alpha to one after the fragment function. The
+                    // sRGB blend runs inside it, so fold both RGB factors first, before
+                    // deciding whether to fetch the destination. Only color 0 takes it.
+                    if alpha_to_one && i == 0 && c.pixel_format == metal::PixelFormat::BGR10XRSRGB {
+                        use metal::BlendFactor as F;
+                        let opaque = |f| match f {
+                            F::SourceAlpha => F::One,
+                            F::OneMinusSourceAlpha => F::Zero,
+                            _ => f,
+                        };
+                        blend.source_rgb = opaque(blend.source_rgb);
+                        blend.destination_rgb = opaque(blend.destination_rgb);
+                    }
+                    write.with_blend(blend)
+                }
+                None => write,
             };
             let write = match planes.get(&(i as u32)) {
                 Some(&plane) => write.with_plane(plane),
@@ -454,7 +484,7 @@ pub(crate) fn extended_unorm_colors(
         .collect()
 }
 
-/// The `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` writes and reads the fragment stage
+/// The extended UNORM writes and reads the fragment stage
 /// `fragment` compiles under in a render pipeline whose color attachments are `colors`:
 /// [`extended_unorm_colors`]'s, for the attachments it writes through output variables of
 /// dual-source index 0 or reads through the element pushed for them (`PushField::FetchedColor`),
@@ -462,9 +492,10 @@ pub(crate) fn extended_unorm_colors(
 pub(crate) fn wanted_extended_unorm(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
+    alpha_to_one: bool,
 ) -> BTreeMap<u32, ExtendedUnormColor> {
     let used: BTreeSet<u32> = written(fragment).chain(fetched(fragment)).collect();
-    let mut out = extended_unorm_colors(colors);
+    let mut out = extended_unorm_colors(colors, alpha_to_one);
     out.retain(|a, _| used.contains(a));
     out
 }

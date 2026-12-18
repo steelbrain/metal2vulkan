@@ -138,20 +138,21 @@ pub enum FormatEmulation {
     /// (`LoweringInputs::extended_range_colors`); admitted for those usages only (no filter, blend,
     /// or texel buffer).
     ExtendedRange,
-    /// `BGR10_XR` or `BGRA10_XR` ([`ExtendedRange`]'s bytes), held in the UNORM format of the
-    /// same bits: `A2R10G10B10_UNORM_PACK32`, its alpha read as one (Metal reads `BGR10_XR`'s
-    /// alpha as 1), and `R16G16B16A16_UNORM`, viewed with red and blue exchanged (its fields are
-    /// blue, green, red and alpha from the lowest). The sampled view reads each channel's field
+    /// Both `BGR10_XR` formats in `A2B10G10R10_UNORM_PACK32` with alpha read as one, and
+    /// `BGRA10_XR` in `R16G16B16A16_UNORM`. Each stores Metal blue in the low field, so the
+    /// sampled view exchanges red and blue. `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32`
+    /// for its color plane with no exchange. The sampled view reads each channel's field
     /// over its maximum; under the identity domains a function's `float` sample, gather and read
     /// of a sampled image maps that to Metal's value where the texture's word names one of these
-    /// formats (`lower::texture::extended_unorm`): exact for a texel read and gathered, the
-    /// device's filter of the codes for a sample. Copies and blits move the bytes unchanged. A
-    /// color attachment of either is the image itself, which a fragment function writes as the
-    /// codes Metal stores over their maximum, red and blue exchanged in `BGRA10_XR`'s
-    /// (`LoweringInputs::extended_unorm_colors`), and a pass clears and resolves as codes.
-    /// Admitted for sampling, whose filters and reductions the map keeps (it is increasing and
-    /// affine), and for rendering and blending; a device whose format query lacks the usage is
-    /// refused the texture.
+    /// formats (`lower::texture::extended_unorm`). A sample takes the device's filter of the
+    /// codes. The sRGB transfer follows filtering, so it can differ from a linear-light filter.
+    /// Copies and blits move the bytes unchanged. A fragment function writes an attachment as the
+    /// codes Metal stores over their maximum, red and blue exchanged for single-plane XR
+    /// (`LoweringInputs::extended_unorm_colors`). A pass clears as codes and can resolve
+    /// linear formats by averaging those codes.
+    /// On the sRGB image the fragment function blends in linear light, decoding the
+    /// destination when needed. Factors that require a constant or a second source are refused.
+    /// A device whose format query lacks the usage is refused the texture.
     ExtendedRangeUnorm,
     /// Apple's two-plane YCbCr formats this crate holds ([`ycbcr`]), which Metal makes only over
     /// an IOSurface's two planes and reads as RGB: held as texels of exactly Metal's values,
@@ -341,8 +342,8 @@ impl FormatEmulation {
 }
 
 /// One of Apple's extended-range pixel formats, as a texture slot bound in it reads and writes
-/// its raw texels. A texture of `BGR10_XR` or `BGRA10_XR` is not held so but as the UNORM codes
-/// of its bits ([`FormatEmulation::ExtendedRangeUnorm`]); their forms here are a texture buffer's
+/// its raw texels. A texture of `BGR10_XR`, `BGR10_XR_sRGB` or `BGRA10_XR` is held as the UNORM codes
+/// of its bits ([`FormatEmulation::ExtendedRangeUnorm`]). Their forms here are a texture buffer's
 /// words (`texel_words`). Metal's answers, measured on an Apple M3 Max (macOS
 /// 26.7) and an Apple M4 (macOS 27.0.1) alike, every code and channel:
 ///
@@ -362,9 +363,8 @@ impl FormatEmulation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExtendedRange {
-    /// `BGR10_XR_sRGB` where `srgb`, held as `R32_UINT`; `BGR10_XR` (not `srgb`) as a texture
-    /// buffer's words, a color attachment's raw texels and a storage slot's texels through an
-    /// `R32_UINT` view of its codes' image ([`of_codes`](Self::of_codes)) alone.
+    /// The words of `BGR10_XR` or `BGR10_XR_sRGB` (`srgb`) in a texture buffer or an
+    /// `R32_UINT` storage view of the image's UNORM codes ([`of_codes`](Self::of_codes)).
     Bgr10 {
         /// The `_sRGB` twin.
         srgb: bool,
@@ -439,11 +439,10 @@ pub enum ExtendedRange {
 
 impl ExtendedRange {
     /// The extended-range format `pf` is, if it is one held raw in one image: `None` for
-    /// `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, held as the UNORM codes of their bits
+    /// both `BGR10_XR` formats, `BGRA10_XR` and `RGB10A8_2P_XR10`, held as UNORM codes
     /// ([`FormatEmulation::ExtendedRangeUnorm`]).
     pub fn of(pf: PixelFormat) -> Option<ExtendedRange> {
         match pf {
-            PixelFormat::BGR10XRSRGB => Some(ExtendedRange::Bgr10 { srgb: true }),
             PixelFormat::BGRA10XRSRGB => Some(ExtendedRange::Bgra10 { srgb: true }),
             PixelFormat::RGB10A82PXR10SRGB => Some(ExtendedRange::Planes { srgb: true }),
             PixelFormat::R10UnormX6 => Some(ExtendedRange::R10X6),
@@ -458,16 +457,14 @@ impl ExtendedRange {
         }
     }
 
-    /// The raw form of the texels of `pf` where its image holds the UNORM codes of its bits in one
-    /// plane ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR`'s and `BGRA10_XR`'s, not
-    /// `srgb`. A storage slot bound to such a texture reads and writes it through a view of the
-    /// form's [`raw_format`](Self::raw_format), the same bytes (`LoweringInputs::extended_range`),
-    /// as Metal's shaders write it; [`storage_image_choice`] has no choice of its own for it.
-    /// `None` for every other format, `RGB10A8_2P_XR10` (whose alpha is a second plane's) among
-    /// them.
+    /// The raw form of a single-plane XR image held as UNORM codes. Texture buffers
+    /// use the same words. A storage slot reads and writes these bytes through the form's
+    /// [`raw_format`](Self::raw_format) view (`LoweringInputs::extended_range`).
+    /// `RGB10A8_2P_XR10` has a separate alpha plane and no such view.
     pub fn of_codes(pf: PixelFormat) -> Option<ExtendedRange> {
         match pf {
             PixelFormat::BGR10XR => Some(ExtendedRange::Bgr10 { srgb: false }),
+            PixelFormat::BGR10XRSRGB => Some(ExtendedRange::Bgr10 { srgb: true }),
             PixelFormat::BGRA10XR => Some(ExtendedRange::Bgra10 { srgb: false }),
             _ => None,
         }
@@ -559,9 +556,9 @@ impl ExtendedRange {
 
     /// The forms an argument buffer's texture is read in (a heap element), in the order their heap
     /// class indices follow (`metal::texel_format::heap_extended_base`): a function decodes such a
-    /// texture's raw texels, read through the heap's unsigned integer array. A heap holds no
-    /// `_sRGB` form (their heap classes are not built) and no two-plane form, which is held in two
-    /// planes. A `BGR10_XR` or `BGRA10_XR` texture is an element of the heap's sampled float class
+    /// texture's raw texels, read through the heap's unsigned integer array. That array holds no
+    /// raw `_sRGB` form or two-plane form. Both `BGR10_XR` formats and `BGRA10_XR` use the
+    /// heap's sampled float class
     /// ([`FormatEmulation::ExtendedRangeUnorm`]).
     pub const HEAP_READ: [ExtendedRange; 5] = [
         ExtendedRange::R10X6,
@@ -1411,16 +1408,17 @@ fn make_repr(pf: PixelFormat) -> Repr {
             red_blue_twin(F::A2B10G10R10_UNORM_PACK32),
         ]),
         // Apple's extended-range formats: 10-bit codes `c` of the value `(c - 384) / 510`
-        // (sRGB-encoded in the `_sRGB` twins), which no Vulkan format has. The `_sRGB` twins are
-        // held raw in the integer format of their bytes.
-        // `BGR10_XR` and `BGRA10_XR` in the UNORM format of their bits, whose fields a function
-        // maps to Metal's values ([`FormatEmulation::ExtendedRangeUnorm`]).
-        P::BGR10XR => color(vec![Candidate {
-            format: F::A2R10G10B10_UNORM_PACK32,
+        // (sRGB-encoded in the `_sRGB` twins), which no Vulkan format has.
+        // `BGR10_XR`, `BGR10_XR_sRGB` and `BGRA10_XR` in the UNORM format of their bits, whose
+        // fields a function maps to Metal's values ([`FormatEmulation::ExtendedRangeUnorm`]).
+        // Both twins share their image, including a storage view of its raw words. Use
+        // the low red field for Metal blue and leave the R32_UINT view's bytes in place.
+        P::BGR10XR | P::BGR10XRSRGB => color(vec![Candidate {
+            format: F::A2B10G10R10_UNORM_PACK32,
             components: vk::ComponentMapping {
-                r: S::IDENTITY,
-                g: S::IDENTITY,
-                b: S::IDENTITY,
+                r: S::B,
+                g: S::G,
+                b: S::R,
                 a: S::ONE,
             },
             emulation: E::ExtendedRangeUnorm,
@@ -1435,9 +1433,8 @@ fn make_repr(pf: PixelFormat) -> Repr {
             },
             emulation: E::ExtendedRangeUnorm,
         }]),
-        P::BGR10XRSRGB => color(vec![combined(F::R32_UINT, E::ExtendedRange)]),
         P::BGRA10XRSRGB => color(vec![combined(F::R16G16B16A16_UINT, E::ExtendedRange)]),
-        // `RGB10A8_2P_XR10`'s color plane in the UNORM format of its words, `BGR10_XR`'s, and its
+        // `RGB10A8_2P_XR10`'s color plane in the UNORM format of its words, and its
         // alpha plane in an image of its own ([`second_plane`]); its `_sRGB` twin's two planes
         // side by side in one image, raw.
         P::RGB10A82PXR10 => color(vec![Candidate {
@@ -1973,7 +1970,7 @@ pub fn ycbcr(pf: PixelFormat) -> bool {
 }
 
 /// Whether `pf` is held as the UNORM codes of its bits
-/// ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`'s
+/// ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`'s
 /// color plane, Apple's extended-range formats that [`ExtendedRange::of`] does not name, whose
 /// storage elements and reads in another numeric class are refused as a raw-held form's are.
 pub(crate) fn extended_unorm(pf: PixelFormat) -> bool {
@@ -2028,22 +2025,22 @@ pub(crate) fn extended_unorm_field(sixteen: bool) -> (f32, f32, f32) {
 }
 
 /// The clear value, in the image's channels, of a color attachment of `pf`, `BGR10_XR`,
-/// `BGRA10_XR` or `RGB10A8_2P_XR10`'s color plane (held as the UNORM codes of its bits), that Metal
+/// `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10`'s color plane (held as the UNORM codes of its bits), that Metal
 /// clears to the color `rgba` (red first): each channel's value rounded to `float`, then to `half`
 /// (nearest even), stored as the code a write of it stores ([`ExtendedRange::write_code`]; a NaN
 /// is code 384), as its field's value (a little above the code, over the field's maximum);
-/// `BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1, `RGB10A8_2P_XR10`'s 0. Metal clears
+/// single-plane XR exchanges red and blue. `BGR10_XR`'s alpha is 1, `RGB10A8_2P_XR10`'s 0. Metal clears
 /// a plain private target of 16 by 16 in a pass with no draw from the `float` instead, which
 /// stores another code at a tie between codes and at a NaN (an Apple M3 Max, macOS 27.0.1): this is
 /// the route its smaller, `ShaderWrite` and drawn targets take. `None` for another format.
 pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]> {
     let sixteen = match pf {
         PixelFormat::BGRA10XR => true,
-        PixelFormat::BGR10XR | PixelFormat::RGB10A82PXR10 => false,
+        PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB | PixelFormat::RGB10A82PXR10 => false,
         _ => return None,
     };
     let (scale, max, offset) = extended_unorm_field(sixteen);
-    let codes = ExtendedRange::Bgra10 { srgb: false };
+    let codes = ExtendedRange::of_codes(pf).unwrap_or(ExtendedRange::Bgr10 { srgb: false });
     let fraction = |c: usize| {
         let half = crate::float16::f16_bits_to_f32(crate::float16::f32_to_f16_bits(rgba[c] as f32));
         let code = codes.write_code(half, c == 3).unwrap_or(384);
@@ -2055,7 +2052,7 @@ pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
         // (`lower::arith::extended_range::pack`); its alpha is the second plane's
         // ([`second_plane_clear`]).
         (false, PixelFormat::RGB10A82PXR10) => [fraction(0), fraction(1), fraction(2), 0.0],
-        (false, _) => [fraction(0), fraction(1), fraction(2), 1.0],
+        (false, _) => [fraction(2), fraction(1), fraction(0), 1.0],
     })
 }
 

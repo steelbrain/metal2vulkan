@@ -28,7 +28,7 @@
 //!   no count of that format's own), so a pipeline of four samples is refused there naming the
 //!   properties it needs.
 //!
-//! An unblended mask of some of the codes one word holds (`BGR10_XR_sRGB`'s, the two-plane `_sRGB`
+//! An unblended mask of some of the codes one word holds (the two-plane `_sRGB`
 //! twin's) is refused `NotImplemented(FramebufferFetch)` on every device: their merge over an ordered read
 //! of the attachment is not built. No GPU is used.
 //!
@@ -505,7 +505,7 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
     }
 }
 
-/// An unblended write of some of the codes one word holds (`BGR10_XR_sRGB`'s word, the two-plane
+/// An unblended write of some of the codes one word holds (the two-plane
 /// `_sRGB` twin's color word: `color_writes::merged_extended`), which no mask of the raw
 /// components gives, from a `half4` output and a `float4` one, is refused
 /// `NotImplemented(FramebufferFetch)` on every device here, lavapipe and the floor included: the
@@ -521,7 +521,7 @@ fn a_mask_of_some_codes_of_a_word_is_refused_on_every_device() {
             library.function(name).expect("function"),
         ))
     };
-    let formats = [PixelFormat::BGR10XRSRGB, PixelFormat::RGB10A82PXR10SRGB];
+    let formats = [PixelFormat::RGB10A82PXR10SRGB];
     let masks = [
         ColorWriteMask::RED,
         ColorWriteMask::BLUE.union(ColorWriteMask::GREEN),

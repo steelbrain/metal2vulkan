@@ -28,7 +28,7 @@
 //! invocations read the function's pixel inputs where Metal does or refuse them, and refuse a stage
 //! compiled for another sample count.
 //!
-//! **A `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment** is the UNORM image of its bits
+//! **A `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment** is the UNORM image of its bits
 //! (`LoweringInputs::extended_unorm_colors`), whose element the read fetches as it does any other
 //! and decodes: each lane's code, clamped as Metal's tile clamps it, its value rounded to `half`
 //! (`texture::extended_unorm::fetched`). Metal's tile holds the attachment as the `half` each draw
@@ -218,7 +218,19 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     {
         return Err(not_lowered());
     }
-    if !known.iter().any(|c| c.color == color) {
+    plan_fetch(cx, color, form, plane)?;
+    Ok(input)
+}
+
+/// Plan the attachment read shared by a color input and a shader blend. Either can
+/// be the first use of the attachment. Both take the same word and sample.
+pub(crate) fn plan_fetch(
+    cx: &mut SelectCx<'_>,
+    color: u32,
+    form: Form,
+    plane: bool,
+) -> Result<(), Error> {
+    if !cx.families.fragment.texture_fetches.contains_key(&color) {
         let class = texture_class(cx, color, form);
         cx.families.fragment.texture_fetches.insert(color, class);
         let texels = class.sampled_type;
@@ -262,12 +274,13 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         cx.families.stage_io.interface.decoded_fetches.insert(color);
     }
     super::fetch::plan_sample(cx)?;
-    Ok(input)
+    Ok(())
 }
 
-/// Plan the read of color input `b` of `form` of attachment `color`, a `BGR10_XR`, `BGRA10_XR` or
+/// Plan the read of color input `b` of `form` of attachment `color`, either `BGR10_XR` format, `BGRA10_XR` or
 /// `RGB10A8_2P_XR10` attachment `e` held as the UNORM codes of its bits: the fields its texel's
-/// decode reads (module docs). The function records `PrecisionNote::ExtendedRangeFetch` and its
+/// decode reads (module docs). The function records `PrecisionNote::ExtendedRangeFetch` and,
+/// for the signed sRGB transfer, `PrecisionNote::DevicePackConversion`. Its
 /// interface names the attachment among its extended-range colors, which link holds to the
 /// pipeline's (`color_writes::check`), and whether the read takes its alpha from the attachment's
 /// alpha plane: a read of an `RGB10A8_2P_XR10` attachment that may use its alpha lane. An integer
@@ -300,6 +313,9 @@ fn extended_unorm_read(
     if plane && !cx.profile.fields().enabled.features.contains(&looped) {
         let refused = Unsupported::needs(Feature::FramebufferFetch, Capability::Feature(looped));
         return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
+    if e.pixel_format == crate::metal::PixelFormat::BGR10XRSRGB {
+        cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
     let io = &mut cx.families.stage_io.interface;
@@ -509,7 +525,7 @@ fn plane_alpha(
 /// the invocation's sample for a per-sample function; for a color read in place
 /// (`FragmentPlan::in_place_colors`), its input attachment's where its pushed word's bit 31 is set
 /// (`fragment::input`).
-pub(super) fn input_texel<'c>(
+pub(crate) fn input_texel<'c>(
     cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
     color: u32,

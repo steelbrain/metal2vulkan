@@ -516,12 +516,7 @@ fn render_state(
     let mut gs = graphics::graphics_state(r, (geometry, fs), vi, ts, p)?;
     // The color writes the fragment rounds against this pipeline's attachments, once the
     // descriptor's checks of its outputs passed.
-    crate::pipeline::color_writes::check(
-        fragment,
-        &r.color_attachments,
-        (r.alpha_to_coverage, r.texture_write_rounding_mode),
-        p,
-    )?;
+    crate::pipeline::color_writes::check(fragment, r, p)?;
     gs.color_outputs = color_outputs(fs)?;
     gs.interpolates_at_sample =
         fragment.is_some_and(|f| graphics::interpolates_at_sample(&f.module.words));

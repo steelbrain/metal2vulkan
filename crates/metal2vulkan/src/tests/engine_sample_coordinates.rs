@@ -657,7 +657,6 @@ declare {{ <4 x float>, i8 }} @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr
 /// site multiplies by the factor (1 for a normalized sampler), so none queries or divides.
 #[test]
 fn a_pairs_pixel_factor_is_made_once() {
-    use crate::spirv_binary::parse_bytes;
     use crate::spv::Op as O;
     let Some(bc) = assemble("pair", &pair_kernel()) else {
         return;
@@ -668,20 +667,10 @@ fn a_pairs_pixel_factor_is_made_once() {
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(uses(&a, "sampler.sample"), 2, "{stem}");
         assert_eq!(uses(&a, "sampler.gather"), 1, "{stem}");
-        let bytes: Vec<u8> = a
-            .module
-            .words
-            .iter()
-            .flat_map(|w| w.to_le_bytes())
-            .collect();
-        let parsed = parse_bytes(&bytes).expect("parse");
-        let count = |op: O| {
-            parsed
-                .instructions
-                .iter()
-                .filter(|i| i.opcode == op)
-                .count()
-        };
+        // Only the entry computes coordinates. Each shared sRGB decoder has two
+        // unrelated divisions in its transfer function.
+        let entry = crate::pipeline::testing::entry_opcodes(&a.module.words);
+        let count = |op: O| entry.iter().filter(|&&o| o == op).count();
         assert_eq!(
             (count(O::ImageQuerySizeLod), count(O::FDiv)),
             (1, 1),
