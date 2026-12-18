@@ -54,6 +54,7 @@ use crate::counters::{Gauge, Metric};
 use crate::device::{Core, Device, DeviceOptions};
 use crate::error::{Error, Gap, StageGap};
 use crate::instance::Instance;
+use crate::pipeline::{timed_creation, Created};
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::pipeline::specialize;
@@ -404,10 +405,10 @@ fn gap(weight: u64, cause: StageGap) -> Error {
 
 /// A compute `VkPipeline` of `heavy` that `make` creates through the cache and of the shader
 /// module it is given, with `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` in its
-/// create info: through a cache made of the pipeline's entry alone, and of a module made of
-/// `words`, `heavy`'s words specialized for this create ([`Create::specialize`]), alone, both
-/// destroyed once `make` returns (the module docs). Counted as made, and its time
-/// (`Metrics::pipeline_creation_nanos`).
+/// create info and the creation feedback it is given chained to it: through a cache made of the
+/// pipeline's entry alone, and of a module made of `words`, `heavy`'s words specialized for this
+/// create ([`Create::specialize`]), alone, both destroyed once `make` returns (the module docs).
+/// Counted as made, and its call's time and feedback ([`timed_creation`]).
 ///
 /// Err: [`Error::StageUnfilled`] where the directory holds no entry for it; [`Gap::StageSize`]
 /// where it holds a breach, where the driver answers compile-required for its data (kept as a
@@ -421,7 +422,8 @@ pub(crate) fn made(
     make: impl FnOnce(
         vk::PipelineCache,
         vk::ShaderModule,
-    ) -> Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Result)>,
+        &mut vk::PipelineCreationFeedbackCreateInfo<'_>,
+    ) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let weight = heavy.weight;
     let dir = (core.caches.dir()).ok_or_else(|| gap(weight, StageGap::NoCacheDirectory))?;
@@ -480,10 +482,7 @@ pub(crate) fn made(
             });
         }
     };
-    let began = host_time();
-    let created = make(cache, module);
-    core.counters
-        .pipeline_creation(host_time().saturating_sub(began));
+    let created = timed_creation(core, |feedback| make(cache, module, feedback));
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.
     unsafe {

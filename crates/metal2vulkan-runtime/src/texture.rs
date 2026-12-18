@@ -45,9 +45,9 @@ use crate::counters::{
 };
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit, Refusal,
-    RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause, TextureFormatCause,
-    TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
+    AttachmentReadCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit,
+    Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause,
+    TextureFormatCause, TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
@@ -439,13 +439,14 @@ struct Texels {
 }
 
 /// A texture over a buffer in an image of its own for its pitch ([`OverCause::Pitch`], or
-/// [`PlaneLayoutCause::Refused`] of an explicit layout), which a kernel's content lowered for
-/// texture rows (`LoweringInputs::texture_rows`) reads, writes and sizes as rows of the bytes
-/// shaders reach of its buffer, where a dispatch takes them for the texture's slot
-/// (`crate::encoder`), with no copy: its texel-buffer view of those bytes, from its first texel to
-/// its last, which its index's texel-buffer elements hold, and the word such a slot's push
-/// carries. Made with the texture where its shape, format and place take it ([`TexelRows::of`]); the
-/// reaper frees the view once the texture is gone and its elements are null.
+/// [`PlaneLayoutCause::Refused`] or [`PlaneLayoutCause::Misread`] of an explicit layout), which a
+/// kernel's content lowered for texture rows (`LoweringInputs::texture_rows`) reads, writes and
+/// sizes as rows of the bytes shaders reach of its buffer, where a dispatch takes them for the
+/// texture's slot (`crate::encoder`), with no copy: its texel-buffer view of those bytes, from its
+/// first texel to its last, which its index's texel-buffer elements hold, and the word such a
+/// slot's push carries. Made with the texture where its shape, format and place take it
+/// ([`TexelRows::of`]); the reaper frees the view once the texture is gone and its elements are
+/// null.
 pub(crate) struct TexelRows {
     view: vk::BufferView,
     /// The word a slot that takes the rows pushes (`PushField::TextureRows`): the pitch in texels,
@@ -472,10 +473,10 @@ pub(crate) struct TexelRows {
 impl TexelRows {
     /// The rows of a texture of `d` made over `named` in an image of its own, of `usage`, which
     /// shaders reach at an index: where its copy's cause is its pitch ([`OverCause::Pitch`], or
-    /// [`PlaneLayoutCause::Refused`]); it is a 2D texture of one level, slice and sample, read
-    /// through no swizzle; its format and usage make a texture buffer of the format's own view
-    /// (`metal::format::texel_buffer_form`); its pitch is whole texels, its width and height
-    /// each fit 16 bits and its texels from the first to the last no more than
+    /// [`PlaneLayoutCause::Refused`] or [`PlaneLayoutCause::Misread`]); it is a 2D texture of
+    /// one level, slice and sample, read through no swizzle; its format and usage make a texture
+    /// buffer of the format's own view (`metal::format::texel_buffer_form`); its pitch is whole
+    /// texels, its width and height each fit 16 bits and its texels from the first to the last no more than
     /// `maxTexelBufferElements`; and its first texel in the memory shaders reach lies at the
     /// texel-buffer offset alignment, its last within that memory. `None` for any other: its
     /// uses keep the copy.
@@ -489,7 +490,10 @@ impl TexelRows {
     ) -> Result<Option<TexelRows>, Error> {
         let pitched = matches!(
             named.form,
-            Form::Copied(OverCause::Pitch | OverCause::PlaneLayout(PlaneLayoutCause::Refused))
+            Form::Copied(
+                OverCause::Pitch
+                    | OverCause::PlaneLayout(PlaneLayoutCause::Refused | PlaneLayoutCause::Misread)
+            )
         );
         let plain = d.texture_type == TextureType::Type2D
             && d.mipmap_level_count == 1
@@ -2062,6 +2066,68 @@ impl Device {
     ) -> Option<(vk::SubresourceLayout, u64)> {
         let (shape, plan, _) = self.prepare(d).ok()?;
         linear_layout(self.core(), d, &shape, &plan)
+    }
+
+    /// For the device tests: the device's image format query of the optimal image of a texture of
+    /// `d` that a draw reads as an attachment of its own pass, as [`planned`] asks it, and the same
+    /// query changed one part at a time, each named, with whether the device makes the image at
+    /// the texture's sample count. On a device with the attachment feedback loop: the image with
+    /// the feedback usage (`planned`), without the storage usage (`without storage`), listing its
+    /// format and its sRGB twin alone (`two formats`, where the format has a twin), and listing
+    /// none, not mutable (`no list`). On one without it: the image (`planned`), and its shadow
+    /// (`shadow`, [`SHADOW_USAGE`]). Empty where the device makes no texture of `d`.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn attachment_read_queries(
+        &self,
+        d: &TextureDescriptor,
+    ) -> Vec<(&'static str, bool)> {
+        let Ok((shape, plan, _)) = self.prepare(d) else {
+            return Vec::new();
+        };
+        let core = self.core();
+        let feedback = vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+        // The usage `planned` asks first: the uses' and the sampled usage, without what its
+        // answers add or take away.
+        let usage = (plan.usage | vk::ImageUsageFlags::SAMPLED)
+            & !(feedback | vk::ImageUsageFlags::INPUT_ATTACHMENT);
+        let takes = |query: &crate::facts::ImageQuery| {
+            (core.image_format_properties(query))
+                .is_some_and(|p| p.sample_counts.contains(plan.samples))
+        };
+        let planned = plan.query(&shape, vk::ImageTiling::OPTIMAL, usage, plan.flags(&shape));
+        if !core.feedback_loop {
+            let shadow = crate::facts::ImageQuery {
+                usage: SHADOW_USAGE,
+                ..planned.clone()
+            };
+            return vec![("planned", takes(&planned)), ("shadow", takes(&shadow))];
+        }
+        let looped = crate::facts::ImageQuery {
+            usage: usage | feedback,
+            ..planned
+        };
+        let mut answers = vec![("planned", takes(&looped))];
+        let unstored = crate::facts::ImageQuery {
+            usage: looped.usage & !vk::ImageUsageFlags::STORAGE,
+            ..looped.clone()
+        };
+        answers.push(("without storage", takes(&unstored)));
+        let twin = formats::srgb_sibling(d.pixel_format).and_then(formats::direct_format);
+        if let Some(twin) = twin {
+            let two = crate::facts::ImageQuery {
+                flags: looped.flags | vk::ImageCreateFlags::MUTABLE_FORMAT,
+                view_formats: vec![plan.format, twin.into()],
+                ..looped.clone()
+            };
+            answers.push(("two formats", takes(&two)));
+        }
+        let unlisted = crate::facts::ImageQuery {
+            flags: looped.flags & !vk::ImageCreateFlags::MUTABLE_FORMAT,
+            view_formats: Vec::new(),
+            ..looped
+        };
+        answers.push(("no list", takes(&unlisted)));
+        answers
     }
 
     /// `MTLHeap`'s `newTextureWithDescriptor:`, at `index`: a texture as [`Device::new_texture`]
@@ -5537,13 +5603,18 @@ fn over_import_bound(core: &Core) -> u64 {
 /// - the plane's offset and row pitch as laid, each the one asked: a driver that does not
 ///   validate the plane layout, as Vulkan has it do, makes the image at a layout of its own,
 ///   whose rows are not the texture's bytes ([`PlaneLayoutCause::Moved`]); the image is
-///   destroyed.
+///   destroyed;
+/// - where the driver-bug row `DriverBug::LinearPlanePitch` applies (`Core::linear_plane_pitch`),
+///   the plane's pitch in elements of `unit` times its rows, no multiple of the slice
+///   [`misread_pitch`] names: the driver takes and lays it, and reads its rows at a pitch of its
+///   own ([`PlaneLayoutCause::Misread`]); the image is destroyed.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::PlaneLayout`] with its [`PlaneLayoutCause`] there (in
 /// the device tests also under their stand-ins `Core::plane_layout_refused`, for the driver's
-/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own, and
-/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked);
-/// [`Error::Vulkan`] where the create fails otherwise.
+/// refusal, `Core::plane_layout_own_pitch`, for a driver that lays a pitch of its own,
+/// `Core::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked, and
+/// `Core::linear_plane_pitch_row`, for the driver-bug row on any driver); [`Error::Vulkan`] where
+/// the create fails otherwise.
 ///
 /// # Safety
 ///
@@ -5552,6 +5623,7 @@ unsafe fn explicit_image(
     core: &Core,
     info: &vk::ImageCreateInfo,
     bind: Bind,
+    unit: Option<CopyUnit>,
 ) -> Result<(vk::Image, vk::SubresourceLayout), Unmade> {
     let unfit = |cause| Err(Unmade::Unfit(OverCause::PlaneLayout(cause)));
     let asked = explicit_planes(bind);
@@ -5623,7 +5695,45 @@ unsafe fn explicit_image(
         unsafe { core.device.destroy_image(image, None) };
         return unfit(PlaneLayoutCause::Moved);
     }
+    let row = core.linear_plane_pitch;
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    let row = row || (core.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
+    let misread = unit.is_some_and(|unit| {
+        let rows = info.extent.height.div_ceil(unit.block[1].max(1));
+        misread_pitch(laid.row_pitch, u64::from(rows), u64::from(unit.bytes))
+    });
+    if row && misread {
+        // SAFETY: nothing else holds the image, which is bound to nothing.
+        unsafe { core.device.destroy_image(image, None) };
+        return unfit(PlaneLayoutCause::Misread);
+    }
     Ok((image, laid))
+}
+
+/// The texels a slice of an explicit `DRM_FORMAT_MOD_LINEAR` plane is a multiple of, at least,
+/// where the driver-bug row `DriverBug::LinearPlanePitch` applies: Mesa lays a linear surface of
+/// the GPUs it lays out as GFX6 to GFX8 so that its pitch in texels times its rows is a multiple of
+/// the larger of this and the texels of [`SLICE_BYTES`] (src/amd/addrlib/src/r800/siaddrlib.cpp,
+/// `SiLib::HwlGetSizeAdjustmentLinear`), and the Radeon RX 550 (Mesa 26.3.2) reads the rows of a
+/// plane laid otherwise at a pitch of its own (the repro
+/// `crates/metal2vulkan-devtools/examples/linear_pitch_repro`, and the `dma_buf_modifier` device
+/// tests).
+pub(crate) const SLICE_TEXELS: u64 = 64;
+
+/// The bytes whose texels a slice of [`SLICE_TEXELS`]'s plane is a multiple of, at least: the
+/// GPU's pipe interleave.
+pub(crate) const SLICE_BYTES: u64 = 256;
+
+/// Whether the driver-bug row `DriverBug::LinearPlanePitch` misreads a plane of `rows` rows of
+/// `texel`-byte elements laid at `row_pitch`: its bytes, its pitch times its rows, are no multiple
+/// of `texel` times the larger of [`SLICE_TEXELS`] and [`SLICE_BYTES`] in elements. A pitch times
+/// rows past `u64` is misread; an element of 0 bytes (no copy is built for the format) never is.
+pub(crate) fn misread_pitch(row_pitch: u64, rows: u64, texel: u64) -> bool {
+    if texel == 0 {
+        return false;
+    }
+    let slice = texel * SLICE_TEXELS.max(SLICE_BYTES / texel);
+    (row_pitch.checked_mul(rows)).is_none_or(|bytes| !bytes.is_multiple_of(slice))
 }
 
 /// Why the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind` would not lie in place, as
@@ -5663,7 +5773,7 @@ unsafe fn explicit_fit(
         &mut explicit,
     );
     // SAFETY: the caller's contract: the device's queries offer the modifier's image.
-    let (image, laid) = unsafe { explicit_image(core, &info, bind) }?;
+    let (image, laid) = unsafe { explicit_image(core, &info, bind, plan.unit) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
     let past = explicit_past_reach(&laid, bind);
@@ -5728,13 +5838,14 @@ fn dma_buf_types(core: &Core, fd: i32) -> Result<u32, Error> {
 }
 
 /// The explicit `DRM_FORMAT_MOD_LINEAR` image `image`'s own import of the dma-buf `fd` names, of
-/// the dma-buf import's `len` bytes, dedicated to the image, in `memory_type` where the fd's
-/// query and the image take it, else the first type both take: the dma-buf's pages, imported
-/// once more, counted in the over imports and blocks gauges and in no bytes gauge (the block's
-/// import counts them). The import takes a duplicate of `fd` ([`crate::import::duplicate`]),
-/// which Vulkan owns once it succeeds; where it fails, the duplicate is closed where its number
-/// still names the dma-buf, as [`crate::Device::import_dma_buf`] closes the fd it was given: a
-/// driver may have closed it, and the number may name another file since.
+/// the dma-buf import's `len` bytes, dedicated to the image, with the block's import's allocate
+/// flags ([`memory::payload_flags`]), in `memory_type` where the fd's query and the image take it,
+/// else the first type both take: the dma-buf's pages, imported once more, counted in the over
+/// imports and blocks gauges and in no bytes gauge (the block's import counts them). The import
+/// takes a duplicate of `fd` ([`crate::import::duplicate`]), which Vulkan owns once it succeeds;
+/// where it fails, the duplicate is closed where its number still names the dma-buf, as
+/// [`crate::Device::import_dma_buf`] closes the fd it was given: a driver may have closed it, and
+/// the number may name another file since.
 ///
 /// Err: [`Unmade::Unfit`] of [`OverCause::ImageMemory`] where the image's size passes `len` or no
 /// type both take, and of [`OverCause::Allocations`] where the import would pass the over
@@ -5783,11 +5894,14 @@ unsafe fn explicit_import(
             .handle_type(handle)
             .fd(raw);
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+        // The block's import's flags: one payload's allocations in one device ask the same.
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
             .push_next(&mut import)
-            .push_next(&mut dedicated);
+            .push_next(&mut dedicated)
+            .push_next(&mut flags);
         let max = over_import_max(core);
         // SAFETY: an import of the dma-buf, dedicated to the image, in a type the fd's query and
         // the image take, at least the image's size (`VUID-VkMemoryDedicatedAllocateInfo-image-02964`).
@@ -6146,7 +6260,7 @@ impl Made {
         let (image, laid) = match planes {
             // SAFETY: the caller's contract: the device's queries offer the modifier's image; its
             // plane is checked against the dma-buf, and the driver judges and lays it.
-            Some(_) => unsafe { explicit_image(core, &info, bind) }
+            Some(_) => unsafe { explicit_image(core, &info, bind, plan.unit) }
                 .map(|(image, laid)| (image, Some(laid)))?,
             // SAFETY: the caller's contract: the device makes such an image.
             None => unsafe { device.create_image(&info, None) }
@@ -8219,9 +8333,29 @@ pub(crate) trait TextureObject {
     /// `attachment_reads`): its image in the feedback layout, or, on a device without the
     /// attachment feedback loop, its view of its image's shadow.
     fn attachment_reads(&self) -> bool {
-        self.object().image_of().is_some_and(|image| {
-            image.attachment_reads && (image.looped() || self.object().shadow.is_some())
-        })
+        self.attachment_read_cause().is_none()
+    }
+
+    /// Why a draw may not read an attachment of its own pass through it, where
+    /// [`attachment_reads`](Self::attachment_reads) says it may not; `None` where it may. An image
+    /// that takes neither the feedback usage nor a shadow is a depth or stencil attachment's, by
+    /// its aspects, or a colour one's ([`AttachmentReadCause::DepthStencil`],
+    /// [`AttachmentReadCause::ImageWithoutReads`]), and a texture buffer, which has no image, is
+    /// the latter; an image read through its shadow needs the texture's view of it
+    /// ([`AttachmentReadCause::NoShadowView`]).
+    fn attachment_read_cause(&self) -> Option<AttachmentReadCause> {
+        let Some(image) = self.object().image_of() else {
+            return Some(AttachmentReadCause::ImageWithoutReads);
+        };
+        if !image.attachment_reads {
+            let depth_stencil = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+            return Some(match image.aspects.intersects(depth_stencil) {
+                true => AttachmentReadCause::DepthStencil,
+                false => AttachmentReadCause::ImageWithoutReads,
+            });
+        }
+        (!image.looped() && self.object().shadow.is_none())
+            .then_some(AttachmentReadCause::NoShadowView)
     }
 
     /// Whether a draw reads an attachment of its own pass through it in the feedback layout

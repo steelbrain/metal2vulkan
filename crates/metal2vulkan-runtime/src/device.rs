@@ -317,6 +317,11 @@ pub(crate) struct Core {
     /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
     /// each of its `VkPipeline`s a fast link of them (`crate::render`).
     pub(crate) pipeline_libraries: bool,
+    /// The driver-bug row `floor::DriverBug::LinearPlanePitch` applies to the device's driver
+    /// (`floor::Capabilities::driver_bugs`): a texture over a dma-buf whose explicit
+    /// `DRM_FORMAT_MOD_LINEAR` plane's pitch the driver misreads is the counted copy
+    /// (`texture::explicit_image`).
+    pub(crate) linear_plane_pitch: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -472,6 +477,11 @@ pub(crate) struct Core {
     /// alone, and so does its read (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) plane_layout_moved: AtomicBool,
+    /// For the device tests: the driver-bug row `floor::DriverBug::LinearPlanePitch` applies, as
+    /// on RADV, whatever the device's driver (`linear_plane_pitch`). It exists in device test
+    /// builds alone, and so does its read (`texture::explicit_image`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_plane_pitch_row: AtomicBool,
     /// For the device tests: where not 0, the driver lays the plane of each explicit
     /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
     /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
@@ -1797,6 +1807,8 @@ impl Device {
             render_passes,
             capture_replay,
             pipeline_libraries: capabilities.pipeline_libraries,
+            linear_plane_pitch: (capabilities.driver_bugs)
+                .contains(&crate::floor::DriverBug::LinearPlanePitch),
             fault,
             mesh,
             indirect,
@@ -1853,6 +1865,8 @@ impl Device {
             plane_layout_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_moved: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_plane_pitch_row: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
@@ -2209,13 +2223,14 @@ impl Device {
     /// call can meet the loss before any call of the runtime's, which otherwise learns of it only
     /// at its own next submission or wait. The runtime ends the device's work by the path of its
     /// own loss: the submit thread ends what it holds, the completion thread ends what is in
-    /// flight once the device is idle, host waits for pending signals end false, and every
-    /// command buffer the loss reaches, each later commit included, ends
-    /// [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost), as at a loss
-    /// the runtime meets itself. [`Device::loss`] then answers `loss`, unless the device was
-    /// already lost: the first loss is kept, and a later report changes nothing. The runtime
-    /// takes `loss` as given and reads nothing of its result, so a report of a result that is no
-    /// error, `SUCCESS` included, ends the device's work all the same, and the loss's
+    /// flight once the device is idle as its driver answers (the report itself says nothing of
+    /// what the driver still runs, so nothing that work uses goes back before), host waits for
+    /// pending signals end false, and every command buffer the loss reaches, each later commit
+    /// included, ends [`CommandBufferError::DeviceLost`](crate::CommandBufferError::DeviceLost),
+    /// as at a loss the runtime meets itself. [`Device::loss`] then answers `loss`, unless the
+    /// device was already lost: the first loss is kept, and a later report changes nothing. The
+    /// runtime takes `loss` as given and reads nothing of its result, so a report of a result
+    /// that is no error, `SUCCESS` included, ends the device's work all the same, and the loss's
     /// [`fault`](DeviceLoss::fault) is the one `loss` carries. As at any loss, the device is not
     /// recovered.
     pub fn report_loss(&self, loss: DeviceLoss) {

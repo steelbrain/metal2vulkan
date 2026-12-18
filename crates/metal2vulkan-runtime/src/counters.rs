@@ -949,8 +949,9 @@ pub enum OverCause {
     /// in the dma-buf and at its `bytes_per_row`, ends past the dma-buf (its place plus its height
     /// of rows at that pitch), or the driver refuses
     /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), or the driver makes but lays at
-    /// another offset or row pitch: which of the three, its [`PlaneLayoutCause`]
-    /// ([`Metrics::over_copies_plane_layout`], which counts the three together).
+    /// another offset or row pitch, or a driver-bug row says the driver reads at another pitch:
+    /// which of the four, its [`PlaneLayoutCause`] ([`Metrics::over_copies_plane_layout`], which
+    /// counts the four together).
     PlaneLayout(PlaneLayoutCause),
     /// A dma-buf's explicit `DRM_FORMAT_MOD_LINEAR` image whose own import of the dma-buf would
     /// pass half the device's `maxMemoryAllocationCount` in such imports
@@ -963,7 +964,7 @@ pub enum OverCause {
 
 impl OverCause {
     /// Its place in the counters' arrays by cause ([`Metrics`]' pair and unkept kinds of each
-    /// cause): the three [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
+    /// cause): the four [`PlaneLayoutCause`]s share [`OverCause::PlaneLayout`]'s.
     const fn index(self) -> usize {
         match self {
             OverCause::HostMemory => 0,
@@ -1006,6 +1007,12 @@ pub enum PlaneLayoutCause {
     /// asked, where Vulkan has it validate the plane layout and refuse one it does not take
     /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`).
     Moved,
+    /// The driver takes and lays the plane as asked but reads its rows at another pitch, as a row
+    /// of the runtime's driver-bug table says
+    /// ([`DriverBug::LinearPlanePitch`](crate::floor::DriverBug::LinearPlanePitch)): on RADV, a
+    /// plane whose pitch in texels times its rows is no multiple of 64 texels, nor of 256 bytes'
+    /// texels where those are more. Decided once the driver has laid the plane.
+    Misread,
 }
 
 /// The kinds of counted copy [`Counters::over_copy_kinds`] keeps: the first this many copied.
@@ -1083,6 +1090,9 @@ struct Atomics {
     submit_call_nanos: AtomicU64,
     submit_call_max_nanos: AtomicU64,
     pipeline_creation_nanos: AtomicU64,
+    pipeline_creation_max_nanos: AtomicU64,
+    pipeline_cache_hits: AtomicU64,
+    pipeline_cache_misses: AtomicU64,
     translation_nanos: AtomicU64,
     render_translation_nanos: AtomicU64,
     /// The render descriptors' fragment functions lowered: their count and total nanoseconds
@@ -1175,6 +1185,7 @@ struct Atomics {
     maker_memory_calls: AtomicU64,
     maker_yields: AtomicU64,
     maker_yield_nanos: AtomicU64,
+    unfreed_bytes_max: AtomicU64,
     dispatches_without_effects: AtomicU64,
     private_arena_dispatches: AtomicU64,
     emulated_simdgroup_dispatches: AtomicU64,
@@ -1889,12 +1900,28 @@ impl Counters {
         }
     }
 
-    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call that took `nanos`
-    /// nanoseconds ([`Metrics::pipeline_creation_nanos`]).
-    pub(crate) fn pipeline_creation(&self, nanos: u64) {
-        self.atomics
-            .pipeline_creation_nanos
-            .fetch_add(nanos, Relaxed);
+    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline that took
+    /// `nanos` nanoseconds ([`Metrics::pipeline_creation_nanos`],
+    /// [`Metrics::pipeline_creation_max_nanos`]), its creation feedback's flags `feedback`
+    /// ([`Metrics::pipeline_cache_hits`], [`Metrics::pipeline_cache_misses`]): empty for a call
+    /// that made no pipeline, and without the valid bit where the driver left the feedback
+    /// invalid, each of which counts neither a hit nor a miss.
+    pub(crate) fn pipeline_creation(
+        &self,
+        nanos: u64,
+        feedback: ash::vk::PipelineCreationFeedbackFlags,
+    ) {
+        use ash::vk::PipelineCreationFeedbackFlags as Flags;
+        let a = &self.atomics;
+        a.pipeline_creation_nanos.fetch_add(nanos, Relaxed);
+        a.pipeline_creation_max_nanos.fetch_max(nanos, Relaxed);
+        if feedback.contains(Flags::VALID) {
+            let cache = match feedback.contains(Flags::APPLICATION_PIPELINE_CACHE_HIT) {
+                true => &a.pipeline_cache_hits,
+                false => &a.pipeline_cache_misses,
+            };
+            cache.fetch_add(1, Relaxed);
+        }
     }
 
     /// A call into the translator for `call` that took `nanos` nanoseconds
@@ -2205,6 +2232,15 @@ impl Counters {
             a.maker_yields.fetch_add(1, Relaxed);
             a.maker_yield_nanos.fetch_add(nanos, Relaxed);
         }
+    }
+
+    /// `bytes` of memory handed to the block-maker thread to free ([`Gauges::unfreed_bytes`]), and
+    /// the gauge as this rise left it into its maximum ([`Metrics::unfreed_bytes_max`]): the add's
+    /// own previous value and `bytes`, not a second read, which a free on that thread between the
+    /// two could have lowered.
+    pub(crate) fn given_back(&self, bytes: u64) {
+        let after = self.gauge(Gauge::UnfreedBytes).fetch_add(bytes, Relaxed) + bytes;
+        self.atomics.unfreed_bytes_max.fetch_max(after, Relaxed);
     }
 
     /// A `vkAllocateMemory` of `bytes` that took `nanos` nanoseconds at `site`, on a thread of the
@@ -2822,6 +2858,9 @@ impl Counters {
             submit_call_nanos: a.submit_call_nanos.load(Relaxed),
             submit_call_max_nanos: a.submit_call_max_nanos.load(Relaxed),
             pipeline_creation_nanos: a.pipeline_creation_nanos.load(Relaxed),
+            pipeline_creation_max_nanos: a.pipeline_creation_max_nanos.load(Relaxed),
+            pipeline_cache_hits: a.pipeline_cache_hits.load(Relaxed),
+            pipeline_cache_misses: a.pipeline_cache_misses.load(Relaxed),
             translation_nanos: a.translation_nanos.load(Relaxed),
             render_translation_nanos: a.render_translation_nanos.load(Relaxed),
             fragment_lowerings: fragment_lowerings[0],
@@ -2939,6 +2978,7 @@ impl Counters {
             maker_memory_calls: a.maker_memory_calls.load(Relaxed),
             maker_yields: a.maker_yields.load(Relaxed),
             maker_yield_nanos: a.maker_yield_nanos.load(Relaxed),
+            unfreed_bytes_max: a.unfreed_bytes_max.load(Relaxed),
             shared_long_reuses: a.shared_long_reuses.load(Relaxed),
             private_long_reuses: a.private_long_reuses.load(Relaxed),
             allocations_mapped: a.allocations_mapped.load(Relaxed),
@@ -3783,6 +3823,27 @@ pub struct Metrics {
     /// failed among them: the driver's side of a pipeline's make. Calls on several threads at once
     /// each count their own time, so where they overlap the total passes the time that went by.
     pub pipeline_creation_nanos: u64,
+    /// No Metal counterpart: the longest of those calls, in nanoseconds, a compute or a graphics
+    /// pipeline's, a graphics pipeline library's and a link's included, one that failed too: the
+    /// driver's longest single pipeline make. A maximum since the device was made, so the
+    /// difference of two reads does not apply to it.
+    pub pipeline_creation_max_nanos: u64,
+    /// No Metal counterpart: of those calls, the ones that made their pipeline and whose creation
+    /// feedback (`VkPipelineCreationFeedbackCreateInfo`, which each call chains, Vulkan 1.3's)
+    /// the driver marked valid and set
+    /// `VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT` in: the driver found the
+    /// pipeline in the cache the call named (the device's one `VkPipelineCache`, or for a kernel
+    /// past the stage bound the cache of its own entry) and skipped most of the make's work. A
+    /// call whose feedback the driver left invalid counts here and in
+    /// [`pipeline_cache_misses`](Self::pipeline_cache_misses) not at all, so the two may sum to
+    /// fewer than the pipelines and libraries made; and Vulkan asks a driver to set the bit only
+    /// where it can ("should"), so a driver may count every call as a miss.
+    pub pipeline_cache_hits: u64,
+    /// No Metal counterpart: of those calls, the ones that made their pipeline and whose creation
+    /// feedback the driver marked valid without the cache-hit bit: makes the driver did not take
+    /// from the cache the call named, as [`pipeline_cache_hits`](Self::pipeline_cache_hits)
+    /// counts the ones it took.
+    pub pipeline_cache_misses: u64,
     /// First-use waits: encoding calls that waited while the `VkPipeline` they needed was made,
     /// for a workgroup size (a threadgroup size, or the tile of an image-only kernel's grid more
     /// than one deep) or threadgroup memory lengths no state of the kernel's content had run with
@@ -4022,6 +4083,13 @@ pub struct Metrics {
     pub maker_yields: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those waits took, in total.
     pub maker_yield_nanos: u64,
+    /// No Metal counterpart: the most bytes [`Gauges::unfreed_bytes`] has counted at once, of
+    /// memory let go of and handed to the block-maker thread to free and not yet freed. It rises
+    /// at a give-back that takes the gauge past it, to the gauge's value just after that
+    /// give-back, so a burst of give-backs that thread frees between two reads of the gauge still
+    /// shows here. A maximum since the device was made, never reset, so the difference of two
+    /// reads does not apply to it.
+    pub unfreed_bytes_max: u64,
     /// Shared takes carved from a long allocation, one a take longer than the 16 MiB unit made for
     /// itself, after that take: a take of the same length, which a long allocation alone serves.
     pub shared_long_reuses: u64,
@@ -4530,9 +4598,9 @@ pub struct Metrics {
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer in a dma-buf's one import
     /// whose explicit `DRM_FORMAT_MOD_LINEAR` image's one plane, at the texture's place in the
     /// dma-buf and its `bytes_per_row`, ends past the dma-buf, the driver refuses
-    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`) or the driver lays elsewhere
-    /// ([`OverCause::PlaneLayout`]); each copied kind's cause names which
-    /// ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
+    /// (`VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT`), the driver lays elsewhere, or a
+    /// driver-bug row says the driver reads elsewhere ([`OverCause::PlaneLayout`]); each copied
+    /// kind's cause names which ([`PlaneLayoutCause`], [`OverCopyKind::cause`]).
     pub over_copies_plane_layout: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_plane_layout: u64,
@@ -4928,13 +4996,15 @@ pub struct Metrics {
     /// The block-maker thread's reads of the bind that the oldest block over several dma-bufs
     /// given back waits for, before it frees the block, that found the bind not yet complete on a
     /// live device: each is followed by another within a millisecond, which no retirement round
-    /// may wake it for, and none follows once the bind completed or the device is lost.
+    /// may wake it for, and none follows once the bind completed or a read answered the device
+    /// lost (`VK_ERROR_DEVICE_LOST`); a loss the runtime only learned of, such as one the consumer
+    /// reports, ends none.
     pub sparse_bind_reads: u64,
     /// The longest time such a block waited for its bind, in nanoseconds of
     /// [`host_time`](crate::host_time): from the first of those reads that found the bind not yet
-    /// complete to the read that found it complete, or the device lost; a maximum since the device
-    /// was made, so the difference of two reads does not apply to it. A record the block-maker
-    /// thread keeps as it frees the block, read by no part of the runtime.
+    /// complete to the read that found it complete, or that answered the device lost; a maximum
+    /// since the device was made, so the difference of two reads does not apply to it. A record
+    /// the block-maker thread keeps as it frees the block, read by no part of the runtime.
     pub sparse_bind_pending_max_nanos: u64,
     /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
     /// rendering as it ends (`MTLStoreActionMultisampleResolve` and

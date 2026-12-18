@@ -5,9 +5,10 @@
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
 //! retires; a block's clones, one dropped giving nothing back, and a handle outliving its
 //! device; the thread gauge holding the device's four threads as it is made; a command buffer
-//! joining a held group only within the group's expected GPU run; each member of a group sent
-//! member by member signalling its own progress value, and its writes to Shared memory settled
-//! as it retires there; and each command buffer
+//! joining a held group only within the group's expected GPU run; the uploads of two commits
+//! whose command buffers join one submission taking the submit thread's barriers once; each
+//! member of a group sent member by member signalling its own progress value, and its writes to
+//! Shared memory settled as it retires there; and each command buffer
 //! counted once in every stage histogram. Without a device: a push whose bytes the command buffer
 //! holds is not recorded again; a queue's expected run rises to a longer run at once and halves
 //! toward a shorter one; the join and send decisions of the group bound; the stage histograms'
@@ -2883,6 +2884,109 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The submit thread records the barriers of the uploads a submission carries once for the
+    /// submission ([`Metrics::submit_barriers`]): one barrier moves home every new texture they
+    /// keep, the textures' zeroing takes one more after it
+    /// ([`Metrics::texture_clear_barriers`]), and one ends the last upload. So the uploads of two
+    /// commits that go in one submission count two submit barriers and one zeroing barrier fewer
+    /// than in two submissions, and the barriers recorded at the calls, the rest of
+    /// [`Metrics::barriers`] (the replay matrix's `encode_barriers`), do not move. Two runs on one
+    /// queue, each with the submit thread paused
+    /// ([`Work::pause`](crate::submit::Work::pause)): a new Private texture is made at an index
+    /// and a command buffer of one fill committed, then a second texture and a second command
+    /// buffer, and the thread resumes; the textures go once both retire, so the next run takes
+    /// their indices again. In the first the queue's expected run is [`GROUP_RUN`], so the
+    /// first command buffer's group takes no other ([`joins`](crate::submit::joins)), and each
+    /// goes with its commit's upload in a submission of its own; in the second it is
+    /// [`BODY_RUN`], so the thread takes the second command buffer into the first's group before
+    /// it goes, and both go with both uploads in one, as the progress values the thread gave
+    /// them say ([`Work::assigned`](crate::submit::Work::assigned),
+    /// [`Work::ready_point`](crate::submit::Work::ready_point)).
+    #[test]
+    fn every_device_counts_the_upload_barriers_of_two_commits_once_in_one_submission() {
+        use crate::{IndexClass, PixelFormat, StorageMode, TextureDescriptor, TextureType};
+        each_device(Label::CommandReadyJoinBarriers, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let (core, counters) = (device.core(), device.counters());
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
+            d.storage_mode = StorageMode::Private;
+            // The submissions, the submit thread's barriers, the zeroing's and the rest.
+            let read = || {
+                let m = counters.metrics();
+                let calls = m.barriers - m.submit_barriers - m.texture_clear_barriers;
+                [
+                    m.submissions,
+                    m.submit_barriers,
+                    m.texture_clear_barriers,
+                    calls,
+                ]
+            };
+            // One run, the queue's expected run `run`: the progress value each command buffer went
+            // at, the one each commit's upload went at, and what `read` counted meanwhile.
+            let pair = |run: u64| {
+                let before = read();
+                let given = core.work.assigned().len();
+                let first = queue.command_buffer().expect("a command buffer");
+                first.queue().set_run_for_test(run);
+                core.work.pause();
+                let paused = Resume(&core.work);
+                let new = |index| {
+                    (device.new_texture(&d, Some(index)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                let a = new(4096);
+                let a_went = core.work.ready_point();
+                fill(&first, &buffer, 1);
+                first.commit().expect("a commit");
+                let b = new(4097);
+                let b_went = core.work.ready_point();
+                let second = queue.command_buffer().expect("a command buffer");
+                fill(&second, &buffer, 2);
+                second.commit().expect("a commit");
+                drop(paused);
+                for command_buffer in [&first, &second] {
+                    finished(name, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                }
+                let after = read();
+                let went: Vec<u64> = (core.work.assigned().split_off(given).into_iter())
+                    .map(|(_, value)| value)
+                    .collect();
+                let uploads = [&a_went, &b_went].map(|point| point.load(Ordering::Relaxed));
+                drop((a, b, first, second));
+                let counted = std::array::from_fn::<u64, 4, _>(|at| after[at] - before[at]);
+                (went, uploads, counted)
+            };
+            let (went, uploads, two) = pair(GROUP_RUN);
+            assert!(
+                went.len() == 2 && went[0] < went[1] && uploads == [went[0], went[1]],
+                "{name}: apart, the command buffers went at {went:?}, their uploads at {uploads:?}"
+            );
+            let (went, uploads, one) = pair(BODY_RUN);
+            assert!(
+                went.len() == 2 && went[0] == went[1] && uploads == [went[0]; 2],
+                "{name}: joined, the command buffers went at {went:?}, their uploads at {uploads:?}"
+            );
+            println!(
+                "ready join barriers: {name}: submissions, submit barriers, zeroing barriers and \
+                 the rest: {two:?} in two submissions, {one:?} in one"
+            );
+            assert_eq!(
+                two,
+                [one[0] + 1, one[1] + 2, one[2] + 1, one[3]],
+                "{name}: the submissions, submit barriers, zeroing barriers and barriers recorded \
+                 at the calls of the two runs: one submission, two submit barriers and one \
+                 zeroing barrier more apart, the same at the calls"
+            );
+            drop((buffer, arena, queue, device));
+        });
+    }
+
     /// So does one whose signal is in a later segment: each of A1 to A5 waits after its work for
     /// a value another event already holds, which ends its first segment (`encodeWaitForEvent`
     /// splits a segment with commands), then signals; A3 to A5 wait for room whole.
@@ -5211,12 +5315,23 @@ pub(crate) mod on_device {
                     .add_completed_handler(move |_| log.push(label))
                     .expect("a completed handler");
             };
+            // Each fill after a barrier on the one before it, which writes the same bytes.
             let fills = |command_buffer: &CommandBuffer| {
                 let (target, offset) = work.device_range();
                 let size = work.length();
+                let barrier = [vk::MemoryBarrier2::default()
+                    .src_stage_mask(vk::PipelineStageFlags2::CLEAR)
+                    .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+                    .dst_stage_mask(vk::PipelineStageFlags2::CLEAR)
+                    .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)];
+                let dependency = vk::DependencyInfo::default().memory_barriers(&barrier);
                 command_buffer
                     .record_for_test(&[&work], |device, command| {
                         for word in 0..64 {
+                            if word > 0 {
+                                // SAFETY: recording, outside any render pass.
+                                unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+                            }
                             // SAFETY: the command buffer is recording; the range is the
                             // buffer's, in whole words.
                             unsafe { device.cmd_fill_buffer(command, target, offset, size, word) };

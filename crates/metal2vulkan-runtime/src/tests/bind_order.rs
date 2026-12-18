@@ -118,7 +118,9 @@ entry:
         command_buffer.commit().expect("a commit");
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
-        let calls = core.buffer_sets.calls().split_off(from);
+        let calls: Vec<_> = (core.buffer_sets.calls().split_off(from).into_iter())
+            .map(|(_, call)| call)
+            .collect();
         assert_eq!(
             calls.len(),
             SUBSETS as usize,

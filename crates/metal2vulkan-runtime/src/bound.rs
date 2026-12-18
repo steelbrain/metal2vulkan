@@ -51,6 +51,16 @@
 //! also the pools their sets are of. A set is written only while no pending work names it, by the
 //! one command buffer that holds it.
 //!
+//! A set a command buffer takes again holds what the set's last write named, from an earlier
+//! command buffer, at every binding its own write does not write: buffers that command buffer
+//! kept and this one does not. Set 0's bindings are not partially bound, so Vulkan counts a buffer
+//! a bound set names as used by the command buffer, and its destruction before that command buffer
+//! retires, which nothing orders against it, would leave it invalid (section 6.1, the lifecycle;
+//! `VUID-vkQueueSubmit2-commandBuffer-03874`). So each set keeps the bindings its last write named
+//! a buffer at, and a write nulls those of them it does not write, in the same call, after its own
+//! null runs: a set names a buffer only where its command buffer keeps it. Dispatches whose kernels
+//! name the same bindings write no null more.
+//!
 //! A device without the attachment feedback loop shares sets of set 3, the input attachments, the
 //! same way ([`Kind::Inputs`], [`Gauge::InputSetPools`]): a pass whose draws read a colour
 //! attachment in place takes one from its command buffer's runs and writes it once, with the views
@@ -67,6 +77,7 @@ use crate::error::Error;
 use ash::vk;
 use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
 use metal2vulkan::pipeline::IN_PLACE_COLORS;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// The sets of a pool.
@@ -137,7 +148,7 @@ impl Kind {
 /// A pool, its sets, each of its kind's layout, and how many of them are handed out.
 struct Pool {
     pool: vk::DescriptorPool,
-    sets: Arc<[vk::DescriptorSet]>,
+    sets: Arc<[Pooled]>,
     /// The next set handed out: every one before it was.
     next: u32,
     /// Its sets that command buffers hold: handed out and not given back.
@@ -149,16 +160,21 @@ struct Pool {
 pub(crate) struct SetPools {
     kind: Kind,
     pools: Mutex<Pools>,
-    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
-    /// element it writes in the call's order ([`SetPools::calls`]).
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, the set
+    /// and each element it writes in the call's order ([`SetPools::calls`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    calls: Mutex<Vec<Vec<Written>>>,
+    calls: Mutex<Vec<Call>>,
 }
 
 /// For the device tests: one element a call [`Held::bind`] made writes, its binding, whether it
 /// is a uniform buffer rather than a storage buffer, and whether it writes a null descriptor.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) type Written = (u32, bool, bool);
+
+/// For the device tests: one call [`Held::bind`] made, the set it writes and each element it
+/// writes ([`Written`]) in the call's order.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) type Call = (vk::DescriptorSet, Vec<Written>);
 
 #[derive(Default)]
 struct Pools {
@@ -172,8 +188,36 @@ struct Pools {
 
 /// Sets of one pool a command buffer took: the pool's sets, and how many of them.
 struct Taken {
-    sets: Arc<[vk::DescriptorSet]>,
+    sets: Arc<[Pooled]>,
     count: u32,
+}
+
+/// One set of a pool, and the bindings of set 0 its last write left naming a buffer
+/// ([`Held::bind`]), bit `b` for binding `b`: the next write of the set nulls each of them it does
+/// not write. A set of set 3 keeps 0: its bindings are partially bound, so a descriptor its draws
+/// do not read names nothing they use, and its writes leave the others as they are. Only the
+/// command buffer that holds the set reads or writes the bindings, and a set passes from one
+/// command buffer to the next under the pools' lock, so a relaxed access sees the last holder's.
+struct Pooled {
+    set: vk::DescriptorSet,
+    named: AtomicU64,
+}
+
+/// The bindings of set 0, every storage buffer's and every uniform buffer's, fit [`Pooled::named`].
+const _: () = assert!(2 * KERNEL_BUFFER_BINDINGS <= u64::BITS);
+
+/// The null descriptors a set-0 write gives the bindings the set's last write named a buffer at
+/// and it does not write: one for each binding of a run of one type.
+static NULLS: [vk::DescriptorBufferInfo; KERNEL_BUFFER_BINDINGS as usize] =
+    [vk::DescriptorBufferInfo {
+        buffer: vk::Buffer::null(),
+        offset: 0,
+        range: vk::WHOLE_SIZE,
+    }; KERNEL_BUFFER_BINDINGS as usize];
+
+/// Bit `b` for each binding `b` of the `run` bindings from `binding`, `run` at least 1.
+fn bindings(binding: u32, run: u32) -> u64 {
+    (u64::MAX >> (u64::BITS - run)) << binding
 }
 
 impl SetPools {
@@ -186,10 +230,10 @@ impl SetPools {
         }
     }
 
-    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, each
-    /// element it writes in the call's order.
+    /// For the device tests: each call [`Held::bind`] made to write a set of these pools, the set
+    /// and each element it writes in the call's order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn calls(&self) -> Vec<Vec<Written>> {
+    pub(crate) fn calls(&self) -> Vec<Call> {
         lock(&self.calls).clone()
     }
 
@@ -198,7 +242,7 @@ impl SetPools {
     /// is a free one, else a new one.
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
-    fn take(&self, core: &Core, want: u32) -> Result<(Arc<[vk::DescriptorSet]>, u32, u32), Error> {
+    fn take(&self, core: &Core, want: u32) -> Result<(Arc<[Pooled]>, u32, u32), Error> {
         let mut pools = lock(&self.pools);
         let pools = &mut *pools;
         if pools
@@ -309,9 +353,13 @@ fn make(core: &Core, kind: Kind) -> Result<Pool, Error> {
     match unsafe { core.device.allocate_descriptor_sets(&info) } {
         Ok(sets) => {
             core.counters.rise(kind.gauge());
+            let sets = sets.into_iter().map(|set| Pooled {
+                set,
+                named: AtomicU64::new(0),
+            });
             Ok(Pool {
                 pool,
-                sets: sets.into(),
+                sets: sets.collect(),
                 next: 0,
                 held: 0,
             })
@@ -339,15 +387,16 @@ pub(crate) struct Sets {
 }
 
 impl Sets {
-    /// The next set: of its last run, or the first of a run taken now where it used that run's
-    /// every set; the run as long as all it took before, at least 1 and at most [`RUN_SETS`].
+    /// The next set, with the bindings its last write left naming a buffer ([`Pooled::named`]):
+    /// of its last run, or the first of a run taken now where it used that run's every set; the
+    /// run as long as all it took before, at least 1 and at most [`RUN_SETS`].
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
     pub(crate) fn take(
         &mut self,
         core: &Core,
         pools: &SetPools,
-    ) -> Result<vk::DescriptorSet, Error> {
+    ) -> Result<(vk::DescriptorSet, &AtomicU64), Error> {
         if self.next == self.end {
             let want = self.count.clamp(1, RUN_SETS);
             let (sets, first, count) = pools.take(core, want)?;
@@ -359,9 +408,9 @@ impl Sets {
             }
         }
         let last = self.taken.last().expect("a run was taken");
-        let set = last.sets[self.next as usize];
+        let pooled = &last.sets[self.next as usize];
         self.next += 1;
-        Ok(set)
+        Ok((pooled.set, &pooled.named))
     }
 
     /// As its command buffer retires, or drops uncommitted: gives every set back to `pools`, the
@@ -389,7 +438,9 @@ impl Held {
     /// Binds a set whose first bindings hold `descriptors` into `command` at set 0 of the
     /// device's layout: the held set where its descriptors begin with them (bound again where
     /// `command` does not hold it), else the next of `sets`, written in one call, the bindings
-    /// that name a buffer before the null ones. Whether a set was written.
+    /// that name a buffer before the null ones, which end with a null at each binding the set's
+    /// last write named a buffer at and this one does not write ([`Pooled::named`]): the set then
+    /// names a buffer only where `descriptors` do. Whether a set was written.
     ///
     /// # Safety
     ///
@@ -408,7 +459,7 @@ impl Held {
             Some(_) if self.bound => return Ok(false),
             Some(set) => (set, false),
             None => {
-                let set = sets.take(core, &core.buffer_sets)?;
+                let (set, named) = sets.take(core, &core.buffer_sets)?;
                 let mut infos =
                     [vk::DescriptorBufferInfo::default(); KERNEL_BUFFER_BINDINGS as usize];
                 for (info, &(buffer, offset, range, _)) in infos.iter_mut().zip(descriptors) {
@@ -427,6 +478,8 @@ impl Held {
                 let mut writes =
                     [vk::WriteDescriptorSet::default(); KERNEL_BUFFER_BINDINGS as usize];
                 let mut count = 0;
+                // The bindings this write writes, and of them those it names a buffer at.
+                let (mut writing, mut naming) = (0, 0);
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 let mut recorded = Vec::new();
                 for nulls in [false, true] {
@@ -452,6 +505,10 @@ impl Held {
                                 .descriptor_type(ty)
                                 .buffer_info(&infos[at..at + run]);
                             count += 1;
+                            writing |= bindings(binding, run as u32);
+                            if !first {
+                                naming |= bindings(binding, run as u32);
+                            }
                             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                             for (k, descriptor) in descriptors[at..at + run].iter().enumerate() {
                                 recorded.push((binding + k as u32, uniform, null(descriptor)));
@@ -460,11 +517,51 @@ impl Held {
                         at += run;
                     }
                 }
+                // The bindings the set's last write, an earlier command buffer's, named a buffer at
+                // and this one does not write: buffers this command buffer does not keep, which
+                // Vulkan counts as used by it once it binds the set, as set 0's bindings are not
+                // partially bound, so their destruction before it retires would leave it invalid
+                // (section 6.1). Each gets a null after this write's own null runs, one run for
+                // each run of them of one type, in a call that also holds this write's runs: at
+                // most one run a binding in all.
+                let mut stale = named.load(Relaxed) & !writing;
+                named.store(naming, Relaxed);
+                let mut nulled;
+                let writes = match stale {
+                    0 => &writes[..count],
+                    _ => {
+                        nulled = [vk::WriteDescriptorSet::default();
+                            2 * KERNEL_BUFFER_BINDINGS as usize];
+                        nulled[..count].copy_from_slice(&writes[..count]);
+                        while stale != 0 {
+                            let binding = stale.trailing_zeros();
+                            let (uniform, end) = match binding < KERNEL_BUFFER_BINDINGS {
+                                true => (false, KERNEL_BUFFER_BINDINGS),
+                                false => (true, 2 * KERNEL_BUFFER_BINDINGS),
+                            };
+                            let run = (stale >> binding).trailing_ones().min(end - binding);
+                            let ty = match uniform {
+                                true => vk::DescriptorType::UNIFORM_BUFFER,
+                                false => vk::DescriptorType::STORAGE_BUFFER,
+                            };
+                            nulled[count] = vk::WriteDescriptorSet::default()
+                                .dst_set(set)
+                                .dst_binding(binding)
+                                .descriptor_type(ty)
+                                .buffer_info(&NULLS[..run as usize]);
+                            count += 1;
+                            stale &= !bindings(binding, run);
+                            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                            recorded.extend((binding..binding + run).map(|at| (at, uniform, true)));
+                        }
+                        &nulled[..count]
+                    }
+                };
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                lock(&core.buffer_sets.calls).push(recorded);
+                lock(&core.buffer_sets.calls).push((set, recorded));
                 // SAFETY: the set is the command buffer's, which no pending work names: its pool
                 // came back from a retired command buffer or is new.
-                unsafe { core.device.update_descriptor_sets(&writes[..count], &[]) };
+                unsafe { core.device.update_descriptor_sets(writes, &[]) };
                 self.set = Some(set);
                 self.descriptors.clear();
                 self.descriptors.extend_from_slice(descriptors);

@@ -5463,13 +5463,17 @@ impl Side for MetalSide {
         if spec.shader_write {
             usage |= MTLTextureUsage::ShaderWrite;
         }
+        if spec.pixel_format_view {
+            usage |= MTLTextureUsage::PixelFormatView;
+        }
         if spec.unknown_usage {
             usage = MTLTextureUsage::Unknown;
         }
         descriptor.setUsage(usage);
-        descriptor.setStorageMode(match spec.shared {
-            true => MTLStorageMode::Shared,
-            false => MTLStorageMode::Private,
+        descriptor.setStorageMode(match (spec.shared, spec.managed) {
+            (true, _) => MTLStorageMode::Shared,
+            (false, true) => MTLStorageMode::Managed,
+            (false, false) => MTLStorageMode::Private,
         });
         // The shape before the samples, so a multisampled array target keeps the array type the
         // shape states rather than the plain multisample type the arm below would give it.
@@ -7974,6 +7978,9 @@ impl MetalSide {
         if spec.shader_write {
             usage |= MTLTextureUsage::ShaderWrite;
         }
+        if spec.pixel_format_view {
+            usage |= MTLTextureUsage::PixelFormatView;
+        }
         if spec.unknown_usage {
             usage = MTLTextureUsage::Unknown;
         }
@@ -8033,6 +8040,9 @@ impl MetalSide {
         }
         if spec.shader_write {
             usage |= MTLTextureUsage::ShaderWrite;
+        }
+        if spec.pixel_format_view {
+            usage |= MTLTextureUsage::PixelFormatView;
         }
         if spec.unknown_usage {
             usage = MTLTextureUsage::Unknown;

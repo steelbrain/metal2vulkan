@@ -2548,6 +2548,12 @@ impl Pool {
         cap: BlockCaptureInfo,
         site: Site,
     ) -> Result<Memory, Error> {
+        if cap.len == 0 {
+            return Err(Error::Limit(Limit::AllocationAddress {
+                class: cap.class,
+                address: cap.gpu_address,
+            }));
+        }
         let index = cap.class.index();
         // 1. Check if the parent allocation is already present (e.g. another sub-block restored it,
         //    or a pre-stocked idle reserve landed at the exact same address!).
@@ -2556,6 +2562,8 @@ impl Pool {
             if state.stop {
                 return Err(Error::Quiesced);
             }
+            state.failed[index] = false;
+            state.limited[index] = None;
             let id = number(&mut state);
             let want_base = cap.gpu_address.saturating_sub(cap.offset);
             let mut taken = None;
@@ -2572,6 +2580,9 @@ impl Pool {
                     alloc.live += 1;
                     alloc.placed += cap.len;
                     alloc.ahead = false;
+                    if !alloc.unit() {
+                        alloc.reused = true;
+                    }
                     moved = Some((out, Share::of(alloc)));
                     taken = Some(carve);
                 }
@@ -2591,9 +2602,15 @@ impl Pool {
         let idle_allocs: Vec<Allocation> = {
             let mut state = self.lock();
             state.replaying = true;
-            while state.making_ahead {
+            while state.making_ahead && !state.stop {
                 state = self.wait(state);
             }
+            if state.stop {
+                state.replaying = false;
+                return Err(Error::Quiesced);
+            }
+            state.failed[index] = false;
+            state.limited[index] = None;
             // Re-check if an ahead allocation that just finished landed at the exact target VA!
             let want_base = cap.gpu_address.saturating_sub(cap.offset);
             let mut moved = None;
@@ -2609,6 +2626,9 @@ impl Pool {
                     a.live += 1;
                     a.placed += cap.len;
                     a.ahead = false;
+                    if !a.unit() {
+                        a.reused = true;
+                    }
                     moved = Some((out, Share::of(a)));
                     Some(carve)
                 } else {
@@ -2672,7 +2692,7 @@ impl Pool {
             Some(site),
             Some((cap.opaque_buffer_address, cap.opaque_memory_address)),
         );
-        let mut allocation = match alloc_res {
+        let allocation = match alloc_res {
             Ok(a) => a,
             Err(e) => {
                 let mut state = self.lock();
@@ -2681,7 +2701,18 @@ impl Pool {
                 return Err(e);
             }
         };
-        let mapped = self.map(&allocation, cap.class, true);
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            self.map_made(core, allocation, cap.class, true)
+        }));
+        let (mut allocation, mapped) = match result {
+            Ok(pair) => pair,
+            Err(panicked) => {
+                let mut state = self.lock();
+                state.replaying = false;
+                self.wake(&mut state);
+                panic::resume_unwind(panicked);
+            }
+        };
         if !mapped {
             free_allocation(core, allocation);
             let mut state = self.lock();
@@ -2692,8 +2723,34 @@ impl Pool {
                 len: cap.alloc_len,
             }));
         }
+        // The cap is the consumer's: a device without capture replay takes no addresses
+        // again, and one whose make landed elsewhere must not hand out a block there.
+        let want_base = cap.gpu_address.saturating_sub(cap.offset);
+        if allocation.address != want_base
+            || allocation.opaque_buffer_address != cap.opaque_buffer_address
+            || allocation.opaque_memory_address != cap.opaque_memory_address
+        {
+            let address = allocation.address;
+            free_allocation(core, allocation);
+            let mut state = self.lock();
+            state.replaying = false;
+            self.wake(&mut state);
+            return Err(Error::Limit(Limit::AllocationAddress {
+                class: cap.class,
+                address,
+            }));
+        }
         let ok = allocation.free.take_at(cap.offset, cap.len);
-        debug_assert!(ok, "fresh allocation must contain captured block range");
+        if !ok {
+            free_allocation(core, allocation);
+            let mut state = self.lock();
+            state.replaying = false;
+            self.wake(&mut state);
+            return Err(Error::Limit(Limit::AllocationAddress {
+                class: cap.class,
+                address: cap.gpu_address,
+            }));
+        }
         let mut state = self.lock();
         let id = number(&mut state);
         let memory = allocation.carve(cap.offset).block(id, cap.class, cap.len);
@@ -2762,7 +2819,7 @@ impl Pool {
         let wait = self.noted();
         // Counted under the lock, before the block-maker thread can take it.
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.counters.rise_by(Gauge::UnfreedBytes, memory.len);
+        self.counters.given_back(memory.len);
         state.owned.push_back(((memory, release), wait));
         self.wake(&mut state);
     }
@@ -2777,7 +2834,7 @@ impl Pool {
     pub(crate) unsafe fn give_back_loose(&self, loose: Loose) {
         // Counted before the block-maker thread can take it, so the gauges never fall first.
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.counters.rise_by(Gauge::UnfreedBytes, loose.bytes());
+        self.counters.given_back(loose.bytes());
         let mut state = self.lock();
         state.loose.push_back(loose);
         self.wake(&mut state);
@@ -4406,6 +4463,19 @@ pub(crate) fn sparse_block(
     }
 }
 
+/// The allocate flags of every allocation of a payload that another allocation of the device may
+/// make or import: each export's allocation ([`export`], [`export_surface`], a dma-buf surface's),
+/// and each import of a dma-buf or of host memory, a texture's own import of a block's dma-buf
+/// included. Device addresses, which an import's buffer needs
+/// (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`). Vulkan lets one payload be imported many
+/// times into one device, and has an import fail with `VK_ERROR_INVALID_EXTERNAL_HANDLE` where the
+/// handle and its payload do not give a valid memory object "when used as allowed according to its
+/// allocation parameters"; so each allocation of one payload in one device asks the same flags,
+/// these.
+pub(crate) fn payload_flags() -> vk::MemoryAllocateFlagsInfo<'static> {
+    vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS)
+}
+
 /// Makes an export's block: a buffer of `len` bytes rounded up to 64 KiB, as a take's are, that
 /// exports `handle`, its dedicated allocation in the Private memory type, exportable as `handle`
 /// (counted against the device's allocations, [`allocate`]), bound at its first byte, the
@@ -4456,8 +4526,7 @@ pub(crate) unsafe fn export(
     }
     let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle_type);
     let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = payload_flags();
     let info = vk::MemoryAllocateInfo::default()
         .allocation_size(needs.size)
         .memory_type_index(index)
@@ -4548,8 +4617,7 @@ pub(crate) unsafe fn export_surface(
     let mut image = vk::MemoryDedicatedAllocateInfo::default();
     // A buffer bound in it later takes a device address
     // (`VUID-vkBindBufferMemory-bufferDeviceAddress-03339`).
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = payload_flags();
     let mut info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)

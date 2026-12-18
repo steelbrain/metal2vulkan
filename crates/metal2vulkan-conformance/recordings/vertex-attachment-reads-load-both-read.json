@@ -1,0 +1,786 @@
+{
+  "format": 1,
+  "case": "vertex-attachment-reads-load-both-read",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "var_reads.ll",
+      "entry": "var_rect+var_solid+var_probe_read+var_probe_sample+var_seen+var_seen_both",
+      "source_sha256": "7e310806b9ec1e1cff2f2c001a8cd6e377fd31094f581e1378044fd5c689e9ea"
+    },
+    {
+      "fixture": "var_reads.air.ll",
+      "entry": "var_rect+var_solid+var_probe_read+var_probe_sample+var_seen+var_seen_both",
+      "source_sha256": "b43920e0d893e1d9ff1242d4437de8943ff89b29964337c7f4ff1bab07a073d0"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:var_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e310806b9ec1e1cff2f2c001a8cd6e377fd31094f581e1378044fd5c689e9ea"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:var_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b43920e0d893e1d9ff1242d4437de8943ff89b29964337c7f4ff1bab07a073d0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:writer",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "78ca7ba8e52e2b50a8515b4370ff0f553bee23789e6946507f1089fd9e104eeb"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:reader",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5889ec4f38040426d8cb45a71e8a72b800e00ff4c4c87af5472000d9eb97c375"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8b38235d457aba2a119fe75572ad82f2830fd3bc8659edb487f1d0052524933e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23663fd10fd85cae55834a05e4b3090e591d30bd24137bb559e90ba851c16a1f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "23663fd10fd85cae55834a05e4b3090e591d30bd24137bb559e90ba851c16a1f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca9c5d983cd194e4e3b26fa71d9557f78089ae5e135bd64b680de6904cbd0403"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "79707cee8c5e374774ce357047e04b936d426a7b4277007e9c9d1732c52cbca3"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline:writer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline:reader",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back:0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back:1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back:2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pieces",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-renderCommandEncoder",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-renderCommandEncoder",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "2-copyFromTextureToBuffer",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "3-copyFromTextureToBuffer",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "4-copyFromTextureToBuffer",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read:0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read:1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read:2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "list": [
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 0
+                            },
+                            "rows": {
+                              "uint": 4
+                            },
+                            "texels": {
+                              "list": [
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 0
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 8
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 8
+                                    },
+                                    "texel": {
+                                      "bytes": "WuYe/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 12
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 20
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 4
+                            },
+                            "rows": {
+                              "uint": 12
+                            },
+                            "texels": {
+                              "list": [
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 0
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 32
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 16
+                            },
+                            "rows": {
+                              "uint": 4
+                            },
+                            "texels": {
+                              "list": [
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 0
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 4
+                                    },
+                                    "texel": {
+                                      "bytes": "+kYK/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 8
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 12
+                                    },
+                                    "texel": {
+                                      "bytes": "+kYK/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 16
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 20
+                                    },
+                                    "texel": {
+                                      "bytes": "+kYK/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 4
+                                    }
+                                  }
+                                },
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 24
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 8
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "fields": {
+                            "at": {
+                              "uint": 20
+                            },
+                            "rows": {
+                              "uint": 12
+                            },
+                            "texels": {
+                              "list": [
+                                {
+                                  "fields": {
+                                    "at": {
+                                      "uint": 0
+                                    },
+                                    "texel": {
+                                      "bytes": "mWYz/w=="
+                                    },
+                                    "texels": {
+                                      "uint": 32
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "seen",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "r1-p0",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    },
+                    {
+                      "name": "r1-p1",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    },
+                    {
+                      "name": "r1-p2",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "seen-uniform",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "own",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "r1-p0",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    },
+                    {
+                      "name": "r1-p1",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    },
+                    {
+                      "name": "r1-p2",
+                      "observed": {
+                        "value": {
+                          "bytes": "mWYz/w=="
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "own-uniform",
+                  "observed": {
+                    "value": {
+                      "bool": true
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Vertex Function(var_probe_read): uses Texture binding at index 0 for t[0] which is currently being written to in this render pass. This may be a conflict.\nFragment Function(var_seen_both): uses Texture binding at index 0 for t[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone.\nFragment Function(var_seen_both): uses Texture binding at index 0 for t[0] which is currently being written to in this render pass. This may be a conflict."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 4.07",
+      "instrument": 330,
+      "times": {
+        "case": "vertex-attachment-reads-load-both-read",
+        "calls": 13,
+        "in_calls": 37378374,
+        "on_cpu": 1149208,
+        "blocked": 36056833,
+        "elsewhere": 7339875,
+        "spend": 44818124,
+        "spend_least": 41449374,
+        "spend_most": 45610331,
+        "per_call": [
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 29324084,
+            "on_cpu": 638834,
+            "blocked": 28656209,
+            "wall_least": 27110500,
+            "wall_most": 29928958,
+            "wall_total": 29324084,
+            "on_cpu_total": 638834,
+            "blocked_total": 28656209
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 375,
+            "on_cpu": 500,
+            "blocked": 0,
+            "wall_least": 292,
+            "wall_most": 1000,
+            "wall_total": 1624,
+            "on_cpu_total": 1999,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 7643167,
+            "on_cpu": 233083,
+            "blocked": 7410084,
+            "wall_least": 7216584,
+            "wall_most": 8913292,
+            "wall_total": 7643167,
+            "on_cpu_total": 233083,
+            "blocked_total": 7410084
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 65875,
+            "on_cpu": 66041,
+            "blocked": 0,
+            "wall_least": 61875,
+            "wall_most": 86833,
+            "wall_total": 209834,
+            "on_cpu_total": 210209,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 5208,
+            "on_cpu": 5375,
+            "blocked": 0,
+            "wall_least": 4667,
+            "wall_most": 8917,
+            "wall_total": 38000,
+            "on_cpu_total": 38458,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 2458,
+            "on_cpu": 2625,
+            "blocked": 0,
+            "wall_least": 2041,
+            "wall_most": 3292,
+            "wall_total": 9500,
+            "on_cpu_total": 9876,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

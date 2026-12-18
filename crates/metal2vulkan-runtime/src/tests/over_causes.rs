@@ -144,7 +144,7 @@ fn each_cause_counts_in_its_own_pair_alone() {
 }
 
 /// A copy of each plane layout cause (`PlaneLayoutCause`) counts in the one plane layout pair, and
-/// the counters name the three kinds apart, each with the cause that took its copy.
+/// the counters name the four kinds apart, each with the cause that took its copy.
 #[test]
 fn each_plane_layout_cause_counts_in_the_plane_layout_pair_and_names_its_kind() {
     let counters = Counters::new();
@@ -152,6 +152,7 @@ fn each_plane_layout_cause_counts_in_the_plane_layout_pair_and_names_its_kind() 
         PlaneLayoutCause::PastDmaBuf,
         PlaneLayoutCause::Refused,
         PlaneLayoutCause::Moved,
+        PlaneLayoutCause::Misread,
     ];
     let kinds = causes.map(|cause| kind(OverCause::PlaneLayout(cause), 16));
     for (at, &kind) in kinds.iter().enumerate() {

@@ -168,7 +168,7 @@ fn code(channel: f64) -> u8 {
 }
 
 /// The `BGRA8Unorm` bytes of the color `rgba`.
-fn texel(rgba: [f64; 4]) -> [u8; TEXEL] {
+pub(super) fn texel(rgba: [f64; 4]) -> [u8; TEXEL] {
     [code(rgba[2]), code(rgba[1]), code(rgba[0]), code(rgba[3])]
 }
 
@@ -216,7 +216,7 @@ fn whole() -> Vec<u8> {
 }
 
 /// The corners, in clip space, of a `size` target's pixels inside `area`.
-fn corners(size: [u32; 2], area: ScissorBox) -> Vec<u8> {
+pub(super) fn corners(size: [u32; 2], area: ScissorBox) -> Vec<u8> {
     let x = |p: u64| p as f32 / size[0] as f32 * 2.0 - 1.0;
     let y = |p: u64| 1.0 - p as f32 / size[1] as f32 * 2.0;
     [
@@ -231,7 +231,7 @@ fn corners(size: [u32; 2], area: ScissorBox) -> Vec<u8> {
 }
 
 /// A color's bytes, as `psb_solid`'s `constant float4 &` takes them.
-fn color_bytes(rgba: [f64; 4]) -> Vec<u8> {
+pub(super) fn color_bytes(rgba: [f64; 4]) -> Vec<u8> {
     rgba.iter()
         .flat_map(|channel| (*channel as f32).to_le_bytes())
         .collect()
@@ -772,7 +772,7 @@ fn texels_site(at: usize) -> String {
 
 /// A target's texels, `width` to a row, as its runs of equal rows (the module docs): each
 /// `{at, rows, texels}`, `at` the run's first row and `texels` the row's runs of equal texels.
-fn texel_rows(bytes: &[u8], width: u32) -> Value {
+pub(super) fn texel_rows(bytes: &[u8], width: u32) -> Value {
     let row = (width as usize * TEXEL).max(1);
     let mut runs = Vec::new();
     let mut held: Option<(usize, &[u8], u64)> = None;

@@ -15,14 +15,17 @@
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::run;
+    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
-    use crate::texture::TextureObject;
+    use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
+    use crate::texture::{misread_pitch, TextureObject};
     use crate::{
-        Block, BufferLayout, CommandQueue, Device, Error, IndexClass, Limit, MemoryClass,
-        OverCause, PixelFormat, PlaneLayoutCause, StorageMode, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        Block, BufferLayout, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        FunctionDescriptor, IndexClass, Limit, LoadAction, MemoryClass, OverCause, PixelFormat,
+        PlaneLayoutCause, PrimitiveType, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::fs::File;
@@ -275,9 +278,14 @@ mod on_device {
         }
     }
 
-    /// The byte at `at` of the dma-buf in `round`.
+    /// The byte at `at` of the dma-buf in `round`: the low byte of a mix of the two (SplitMix64's
+    /// finalizer), so the bytes repeat at no period, and a texture read at one pitch never matches
+    /// its texels at another, as a pattern of period 256 bytes would at a pitch 256 bytes off.
     fn byte(at: u64, round: u32) -> u8 {
-        (at.wrapping_mul(7) + u64::from(round) * 101) as u8
+        let mut x = at.wrapping_add(u64::from(round).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        (x ^ (x >> 31)) as u8
     }
 
     /// The dma-buf's `len` bytes in `round`.
@@ -518,6 +526,348 @@ mod on_device {
         });
     }
 
+    /// The pitches test's shapes: rows no multiple of 64 bytes, each wider than a row of 256
+    /// bytes, so the pitches past a row that a driver may take for an explicit image (multiples of
+    /// 64 bytes and more) are not all its own linear image's: two `BGRA8Unorm` (3662 and 1831
+    /// texels wide), and an `RGBA16Unorm` of 8-byte texels.
+    const WIDE: [Shape; 3] = [
+        Shape {
+            pixel_format: PixelFormat::BGRA8Unorm,
+            format: vk::Format::B8G8R8A8_UNORM,
+            texel: 4,
+            width: 3662,
+            height: 7,
+        },
+        Shape {
+            pixel_format: PixelFormat::BGRA8Unorm,
+            format: vk::Format::B8G8R8A8_UNORM,
+            texel: 4,
+            width: 1831,
+            height: 7,
+        },
+        Shape {
+            pixel_format: PixelFormat::RGBA16Unorm,
+            format: vk::Format::R16G16B16A16_UNORM,
+            texel: 8,
+            width: 1831,
+            height: 7,
+        },
+    ];
+
+    /// The pitches test's pitches of `shape`: its row rounded up to 64 bytes, that plus 64, its
+    /// row rounded up to 256 bytes, and that plus 256, each once, in order.
+    fn wide_pitches(shape: Shape) -> Vec<u64> {
+        let row = shape.row();
+        let mut pitches = vec![
+            row.next_multiple_of(64),
+            row.next_multiple_of(64) + 64,
+            row.next_multiple_of(256),
+            row.next_multiple_of(256) + 256,
+        ];
+        pitches.sort_unstable();
+        pitches.dedup();
+        pitches
+    }
+
+    /// The pitches the pitches test tries for the rows a read of a texture of `shape` at `pitch`
+    /// took, in bytes, the asked one first: it rounded up to 16 and to 64 texels (where the Radeon
+    /// RX 550 reads an explicit linear plane of 4 and of 7 rows), and to 256 bytes, and the
+    /// shape's row rounded up to 64 and to 256 bytes (a pitch the driver lays its own linear image
+    /// at).
+    fn strides(shape: Shape, pitch: u64) -> Vec<u64> {
+        let mut tried = Vec::new();
+        for p in [
+            pitch,
+            pitch.next_multiple_of(16 * shape.texel),
+            pitch.next_multiple_of(64 * shape.texel),
+            pitch.next_multiple_of(256),
+            shape.row().next_multiple_of(64),
+            shape.row().next_multiple_of(256),
+        ] {
+            if !tried.contains(&p) {
+                tried.push(p);
+            }
+        }
+        tried
+    }
+
+    /// `texels`, tightly packed `BGRA8Unorm` texels, as a reader of [`real_size`]'s kernels packs
+    /// each into its word: red, green, blue and alpha from the lowest byte up.
+    ///
+    /// [`real_size`]: crate::tests::real_size
+    fn packed_rgba(texels: &[u8]) -> Vec<u8> {
+        let (texels, _) = texels.as_chunks::<4>();
+        (texels.iter())
+            .flat_map(|&[b, g, r, a]| [r, g, b, a])
+            .collect()
+    }
+
+    /// The pitches test's second place: a buffer this far into the dma-buf, the texture at its
+    /// first byte, so the explicit image's plane lies there in the dma-buf.
+    const FAR: u64 = 0x40_0000;
+
+    /// A texture over a dma-buf, of each shape of [`WIDE`] at each of its pitches
+    /// ([`wide_pitches`]), at the dma-buf's first byte and [`FAR`] into it (at the first byte of a
+    /// buffer there), in each arm ([`ARMS`]), reads its texels at
+    /// its own pitch in every read that reaches it: a blit out; of the `BGRA8Unorm` shapes a
+    /// kernel's `read()` and a kernel's sample (nearest, normalized, at each texel's centre); and
+    /// two draws into a target of the texture's size and format that a blit then reads, one that
+    /// reads each texel at its fragment's own pixel (`own_pixel_fragment`, with no colour added),
+    /// and one that samples it there (nearest, normalized, at the pixel's centre:
+    /// `real_size_overs`' `loop_fragment`, which draws one less the texel, so the target holds
+    /// each byte's complement), each exact in a float at 8 and 16 bits a channel.
+    /// Each case prints the route the device's queries give ([`route`]), the driver's answer to
+    /// the explicit image's plane where that is the route ([`drivers_answer`]), and what the
+    /// runtime's counters say it took: the form, the over imports it holds
+    /// (`Gauges::over_imports`: 1 in place over the explicit image's own import, 0 over the
+    /// linear image or copied) and its copies (`Metrics::over_copies`, those under
+    /// `OverCause::PlaneLayout` among them); then each read's answer, with the pitch its rows were
+    /// read at in texels: the asked one where it is right, else the first of [`strides`] whose
+    /// texels it read, or none. The test fails once every case has printed, naming each wrong
+    /// read.
+    #[test]
+    fn a_texture_over_a_dma_buf_reads_its_rows_at_its_pitch_in_every_read() {
+        let Some(examples) = examples() else {
+            return;
+        };
+        let Some(kernels) = crate::tests::real_size::on_device::library() else {
+            return;
+        };
+        let Some(overs) = crate::tests::real_size_overs::on_device::library() else {
+            return;
+        };
+        let function = |f: &str| {
+            StageSource::Function(FunctionDescriptor::new(
+                overs.function(f).expect("the function"),
+            ))
+        };
+        // Each shape's format's two draws: the read at the pixel, and the sample at its centre.
+        let mut formats: Vec<PixelFormat> = WIDE.iter().map(|shape| shape.pixel_format).collect();
+        formats.dedup();
+        let draws: Vec<_> = (formats.into_iter())
+            .map(|format| {
+                let own_pixel = descriptor(&examples, "own_pixel_fragment", format);
+                let mut centre = RenderPipelineDescriptor::new(function("cover"));
+                centre.fragment = Some(function("loop_fragment"));
+                centre.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+                (format, own_pixel, centre)
+            })
+            .collect();
+        each_device(Label::DmaBufModifierPitches, |name, _, device| {
+            let test = "dma_buf_modifier pitches";
+            let span = (WIDE.iter())
+                .flat_map(|&shape| {
+                    (wide_pitches(shape).into_iter()).map(move |p| p * u64::from(shape.height))
+                })
+                .max()
+                .unwrap_or(0);
+            let len = (FAR + span).next_multiple_of(4096);
+            let Some((block, file, released)) = imported(test, name, &device, &round_bytes(len, 0))
+            else {
+                return;
+            };
+            let cases: usize = WIDE.iter().map(|&shape| wide_pitches(shape).len()).sum();
+            let first = IndexClass::Texture.range().start;
+            let count = u32::try_from(2 * cases * ARMS.len()).expect("a count");
+            (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
+            let readers = Readers::new(name, &device, &kernels);
+            let states: Vec<_> = (draws.iter())
+                .map(|(format, own_pixel, centre)| {
+                    let reading = state(name, &device, own_pixel);
+                    (*format, reading, state(name, &device, centre))
+                })
+                .collect();
+            let whole = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let far = (device.new_buffer(block.id, FAR, len - FAR, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            // One triangle over the whole target, its colour none.
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            let counters = device.counters();
+            let mut index = first;
+            let mut wrong = Vec::new();
+            for (refused, arm) in ARMS {
+                refusing(&device, refused);
+                let held = counters.gauges().over_imports;
+                for &shape in &WIDE {
+                    let routed = route(&device, shape, refused);
+                    let (near, deep) = (&whole, &far);
+                    let places = (wide_pitches(shape).into_iter())
+                        .flat_map(move |pitch| [(near, 0, pitch), (deep, FAR, pitch)]);
+                    for (buffer, at, pitch) in places {
+                        let what = format!(
+                            "{name}: {arm}: {:?} {}x{} at {at}, pitch {pitch}",
+                            shape.pixel_format, shape.width, shape.height
+                        );
+                        let said = match (routed == Route::Explicit)
+                            .then(|| drivers_answer(name, &device, shape, at, pitch))
+                        {
+                            None => "not asked".to_string(),
+                            Some(Some((laid, laid_pitch))) => {
+                                format!("laid at {laid}, pitch {laid_pitch}")
+                            }
+                            Some(None) => "refused".to_string(),
+                        };
+                        let before = counters.metrics();
+                        let imports = counters.gauges().over_imports;
+                        let texture =
+                            (buffer.new_texture(&shape.descriptor(), Some(index), 0, pitch))
+                                .unwrap_or_else(|error| panic!("{what}: {error}"));
+                        index += 1;
+                        let imported =
+                            i128::from(counters.gauges().over_imports) - i128::from(imports);
+                        let taken = form(&texture);
+                        let want = texels(shape, at, pitch, 0);
+                        // The pitch in texels a read's rows were read at, of `got` as `expect`
+                        // gives a read of the texels at each of the pitches tried.
+                        let tried = strides(shape, pitch);
+                        let stride = |got: &[u8], expect: &dyn Fn(Vec<u8>) -> Vec<u8>| {
+                            let read_at =
+                                (tried.iter()).find(|&&p| expect(texels(shape, at, p, 0)) == got);
+                            match read_at {
+                                Some(p) => format!("rows {} texels apart", p / shape.texel),
+                                None => "rows at none of the pitches tried".to_string(),
+                            }
+                        };
+                        let same = |bytes: Vec<u8>| bytes;
+                        let blit = read(name, &device, &queue, &texture, shape);
+                        let mut reads = vec![("blit", blit == want, stride(&blit, &same))];
+                        if shape.pixel_format == PixelFormat::BGRA8Unorm {
+                            let on = (&device, &queue);
+                            let size = [shape.width, shape.height];
+                            let pack = Pack::unorm(8, 4);
+                            let words = packed_rgba(&want);
+                            let packed = |bytes: Vec<u8>| packed_rgba(&bytes);
+                            let kernel = |got: Result<Vec<u8>, String>| {
+                                let got = got.unwrap_or_else(|error| panic!("{what}: {error}"));
+                                (got == words, stride(&got, &packed))
+                            };
+                            let by_read = kernel_read(
+                                name,
+                                on,
+                                (&readers.read, None),
+                                (&texture, size),
+                                &pack,
+                                &words,
+                            );
+                            let (right, rows) = kernel(by_read);
+                            reads.push(("kernel read()", right, rows));
+                            let by_sample = kernel_read(
+                                name,
+                                on,
+                                (&readers.sample, Some(&readers.sampler)),
+                                (&texture, size),
+                                &pack,
+                                &words,
+                            );
+                            let (right, rows) = kernel(by_sample);
+                            reads.push(("kernel sample", right, rows));
+                        }
+                        let (_, reading, sampling) = (states.iter())
+                            .find(|(format, _, _)| *format == shape.pixel_format)
+                            .expect("the shape's draws");
+                        let by_draw = drawn(&what, (&device, &queue), shape, |encoder| {
+                            encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                            encoder.set_vertex_buffer(Some(&colors), 0, 1)?;
+                            encoder.set_fragment_texture(Some(&texture), 0)?;
+                            encoder.set_render_pipeline_state(reading)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        });
+                        reads.push(("draw read()", by_draw == want, stride(&by_draw, &same)));
+                        // One, then the reciprocals of the width and the height.
+                        let constants = floats(&[
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0,
+                            1.0 / shape.width as f32,
+                            1.0 / shape.height as f32,
+                            0.0,
+                            0.0,
+                        ]);
+                        let by_sample = drawn(&what, (&device, &queue), shape, |encoder| {
+                            encoder.set_render_pipeline_state(sampling)?;
+                            encoder.set_fragment_texture(Some(&texture), 0)?;
+                            encoder.set_fragment_sampler_state(Some(&readers.sampler), 0)?;
+                            encoder.set_fragment_bytes(&constants, 0)?;
+                            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        });
+                        // One less a normalized channel is its complement, at 8 bits and at 16.
+                        let complemented =
+                            |bytes: Vec<u8>| bytes.iter().map(|byte| !byte).collect::<Vec<u8>>();
+                        let complement = complemented(want.clone());
+                        let rows = stride(&by_sample, &complemented);
+                        reads.push(("draw sample", by_sample == complement, rows));
+                        let after = counters.metrics();
+                        let copies = after.over_copies - before.over_copies;
+                        let plane =
+                            after.over_copies_plane_layout - before.over_copies_plane_layout;
+                        let answers = (reads.iter())
+                            .map(|(read, right, rows)| match right {
+                                true => format!("{read} right ({rows})"),
+                                false => format!("{read} WRONG ({rows})"),
+                            })
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        println!(
+                            "{test}: {what}: route {routed:?}, the driver's answer: {said}; \
+                             {taken}, {imported} over imports, {copies} copies ({plane} under \
+                             PlaneLayout); {answers}"
+                        );
+                        if reads.iter().any(|(_, right, _)| !right) {
+                            wrong.push(format!(
+                                "{what}: {taken}, the driver's answer: {said}: {answers}"
+                            ));
+                        }
+                    }
+                }
+                wait_until(&device, "the over imports' free", || {
+                    counters.gauges().over_imports == held
+                });
+            }
+            refusing(&device, false);
+            drop((queue, whole, far, buffers, block));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            drop(file);
+            assert!(
+                wrong.is_empty(),
+                "{name}: textures over a dma-buf read off their pitch: {wrong:#?}"
+            );
+        });
+    }
+
+    /// What a draw that `encode` encodes (its state, its resources and the draw) writes into a
+    /// target of `shape`'s size and format, cleared first, read by a blit, tightly packed.
+    fn drawn(
+        what: &str,
+        (device, queue): (&Device, &CommandQueue),
+        shape: Shape,
+        encode: impl FnOnce(&mut RenderCommandEncoder) -> Result<(), Error>,
+    ) -> Vec<u8> {
+        let mut d = TextureDescriptor::new(
+            TextureType::Type2D,
+            shape.pixel_format,
+            shape.width,
+            shape.height,
+        );
+        d.usage = TextureUsage::RENDER_TARGET;
+        let target =
+            (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{what}: {error}"));
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut pass = RenderPassDescriptor::default();
+        let c = &mut pass.color_attachments[0];
+        c.texture = Some(target.clone());
+        c.load_action = LoadAction::Clear;
+        c.store_action = StoreAction::Store;
+        let mut encoder = (command_buffer.render_command_encoder(&pass))
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+        encode(&mut encoder).unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
+        encoder.end_encoding();
+        run(what, &command_buffer);
+        read(what, device, queue, &target, shape)
+    }
+
     /// The driver's answer to an explicit `DRM_FORMAT_MOD_LINEAR` image of `shape` for the
     /// dma-buf's handle, its one plane asked at `offset` with rows `pitch` apart, as a sampled
     /// texture's: the place and pitch it lays that plane at (`VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT`,
@@ -735,6 +1085,175 @@ mod on_device {
                          ends past the dma-buf: {ends_past}; {taken}, {counted} copies under \
                          PlaneLayout"
                     );
+                }
+                refusing(&device, false);
+                drop((queue, buffer, block));
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                drop(file);
+            }
+        });
+    }
+
+    /// The misread test's shapes and pitches, by the rule of [`misread_pitch`] (a plane's pitch in
+    /// texels times its rows no multiple of 64 texels, nor of 256 bytes' texels), each as the
+    /// Radeon RX 550 read it: an `RGBA16Uint` 40x8 (8-byte texels) at 40, 48, 56 and 64 texels,
+    /// whose 8 rows make every pitch's slice a multiple of 64 texels; a `BGRA8Unorm` 64x16 at 64,
+    /// 68 and 80 texels, 68 no multiple of 64 bytes, which RADV refuses on every GPU before the
+    /// driver-bug row is asked; the four layouts the repro (`linear_pitch_repro`) read wrong, an
+    /// `RGBA16Uint` 1831x4 at 14,656 and 14,912 bytes and an `RGBA32Uint` 1831x4 at 29,312 and
+    /// 29,568 bytes; and 7 rows: a `BGRA8Unorm` 3662x7 at 14,656 bytes (3,664 texels), read at
+    /// 3,712, and at 14,848, and an `RGBA16Uint` 1831x7 at 14,720 and 15,104 bytes (1,840 and 1,888
+    /// texels, the second a multiple of 256 bytes), read at 1,856 and 1,920, and at 14,848.
+    const MISREAD: [(Shape, &[u64]); 6] = [
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 40,
+                height: 8,
+            },
+            &[320, 384, 448, 512],
+        ),
+        (SHAPES[2], &[256, 272, 320]),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 1831,
+                height: 4,
+            },
+            &[14656, 14912],
+        ),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA32Uint,
+                format: vk::Format::R32G32B32A32_UINT,
+                texel: 16,
+                width: 1831,
+                height: 4,
+            },
+            &[29312, 29568],
+        ),
+        (WIDE[0], &[14656, 14848]),
+        (
+            Shape {
+                pixel_format: PixelFormat::RGBA16Uint,
+                format: vk::Format::R16G16B16A16_UINT,
+                texel: 8,
+                width: 1831,
+                height: 7,
+            },
+            &[14720, 14848, 15104],
+        ),
+    ];
+
+    /// Where the device's queries give a texture over a dma-buf its explicit modifier image
+    /// ([`Route::Explicit`]), in either arm ([`ARMS`]), with the driver-bug row
+    /// `DriverBug::LinearPlanePitch` applying (on RADV, `Core::linear_plane_pitch`, and on every
+    /// device under the device tests' stand-in `Core::linear_plane_pitch_row`), a texture whose
+    /// plane the driver takes and lays where asked, its pitch in texels times its rows no multiple
+    /// of the slice [`misread_pitch`] names, is the counted copy under
+    /// `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies counted in
+    /// `Metrics::over_copies_plane_layout`; any other is in place; one the driver refuses or lays
+    /// elsewhere keeps that cause (`Refused`, `Moved`), checked first.
+    /// Without the row each plane the driver takes and lays where asked is in place. Every texture
+    /// reads its texels exact by a blit ([`MISREAD`]'s shapes and pitches, at the dma-buf's first
+    /// byte).
+    #[test]
+    fn a_texture_over_a_dma_buf_at_a_pitch_its_driver_misreads_is_copied_under_misread() {
+        each_device(Label::DmaBufModifierMisread, |name, _, device| {
+            let test = "dma_buf_modifier misread";
+            let len = (MISREAD.iter())
+                .flat_map(|(shape, pitches)| {
+                    pitches.iter().map(|pitch| pitch * u64::from(shape.height))
+                })
+                .max()
+                .expect("a pitch")
+                .next_multiple_of(4096);
+            let cases: usize = MISREAD.iter().map(|(_, pitches)| pitches.len()).sum();
+            let first = IndexClass::Texture.range().start;
+            let count = u32::try_from(2 * 2 * cases).expect("a count");
+            (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
+            let mut index = first;
+            let drivers_row = device.core().linear_plane_pitch;
+            for (refused, arm) in ARMS {
+                refusing(&device, refused);
+                let Some((block, file, released)) =
+                    imported(test, name, &device, &round_bytes(len, 0))
+                else {
+                    refusing(&device, false);
+                    return;
+                };
+                let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                for (shape, pitches) in MISREAD {
+                    let routed = route(&device, shape, refused);
+                    if routed != Route::Explicit {
+                        println!(
+                            "{test}: {name}: {arm}: {:?}: route {routed:?}, not the explicit \
+                             image; not run",
+                            shape.pixel_format
+                        );
+                        continue;
+                    }
+                    for (&pitch, stand) in pitches.iter().flat_map(|p| [(p, false), (p, true)]) {
+                        let core = device.core();
+                        let answer = drivers_answer(name, &device, shape, 0, pitch);
+                        let said = match answer {
+                            Some((at, laid_pitch)) => format!("laid at {at}, pitch {laid_pitch}"),
+                            None => "refused".into(),
+                        };
+                        let row = drivers_row || stand;
+                        let off = misread_pitch(pitch, u64::from(shape.height), shape.texel);
+                        let cause = match answer {
+                            None => Some(PlaneLayoutCause::Refused),
+                            Some(laid) if laid != (0, pitch) => Some(PlaneLayoutCause::Moved),
+                            Some(_) if row && off => Some(PlaneLayoutCause::Misread),
+                            Some(_) => None,
+                        };
+                        let before = counters.metrics();
+                        (core.linear_plane_pitch_row).store(stand, Ordering::Relaxed);
+                        let made = buffer.new_texture(&shape.descriptor(), Some(index), 0, pitch);
+                        (core.linear_plane_pitch_row).store(false, Ordering::Relaxed);
+                        let texture = made.unwrap_or_else(|error| {
+                            panic!("{name}: a texture over the dma-buf: {error}")
+                        });
+                        index += 1;
+                        let taken = form(&texture);
+                        let what = format!(
+                            "{name}: {arm}: {:?} {}x{} at pitch {pitch} ({} texels), the \
+                             driver's row {drivers_row}, the stand-in {stand}",
+                            shape.pixel_format,
+                            shape.width,
+                            shape.height,
+                            pitch / shape.texel
+                        );
+                        let want = match cause {
+                            None => "in place".to_string(),
+                            Some(cause) => format!("copied, {:?}", OverCause::PlaneLayout(cause)),
+                        };
+                        let got = read(name, &device, &queue, &texture, shape);
+                        let right = got == texels(shape, 0, pitch, 0);
+                        let after = counters.metrics();
+                        let counted =
+                            after.over_copies_plane_layout - before.over_copies_plane_layout;
+                        println!(
+                            "{test}: {what}: the driver's answer: {said}; {taken}, {counted} \
+                             copies under PlaneLayout; the blit read {}",
+                            if right { "right" } else { "WRONG" }
+                        );
+                        assert_eq!(taken, want, "{what}: the driver's answer: {said}");
+                        assert!(right, "{what}: {taken}: the blit read the CPU's texels");
+                        match cause {
+                            None => assert_eq!(counted, 0, "{what}"),
+                            Some(_) => {
+                                assert!(counted >= 1, "{what}: {counted} copies under PlaneLayout")
+                            }
+                        }
+                    }
                 }
                 refusing(&device, false);
                 drop((queue, buffer, block));

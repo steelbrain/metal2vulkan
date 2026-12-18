@@ -2008,10 +2008,12 @@ impl Building {
 
     /// The next set of set 3, the input attachments, of the command buffer's runs from the
     /// device's pools (`crate::bound`), which it keeps until it retires: no pending work names it.
+    /// Its bindings are partially bound, so those its pass does not write name nothing its draws
+    /// use, and no binding of it is nulled.
     ///
     /// Err: [`Error::Vulkan`] where the device makes no pool.
     pub(crate) fn input_set(&mut self, core: &Core) -> Result<vk::DescriptorSet, Error> {
-        self.gpu.input_sets.take(core, &core.input_sets)
+        (self.gpu.input_sets.take(core, &core.input_sets)).map(|(set, _)| set)
     }
 
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current

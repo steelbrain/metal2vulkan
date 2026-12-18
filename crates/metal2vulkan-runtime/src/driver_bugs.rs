@@ -69,6 +69,31 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/pipeline_library_repro/main.rs",
     },
+    // RADV: an explicit `DRM_FORMAT_MOD_LINEAR` image whose plane's pitch in texels times its
+    // rows is no multiple of the larger of 64 texels and 256 bytes' texels is taken, laid where
+    // asked and read at a larger pitch. On a Radeon RX 550 at Mesa 26.3.2 the repro's 8- and
+    // 16-byte texels at pitches 8 texels past a multiple of 16, 4 rows, read wrong in its copy,
+    // its fetch and its sample, rows 16 texels apart rounded up, and every 1-, 2- and 4-byte texel
+    // right. At 7 rows, in the runtime's `dma_buf_modifier` pitches test, a `BGRA8Unorm` 3662
+    // wide at 3,664 texels and an `RGBA16Unorm` 1831 wide at 1,840 and 1,888 read at 3,712, 1,856
+    // and 1,920, rounded up to 64 texels, where the repro read the same pitches right at 4 rows.
+    // By Mesa's source: on the GPUs it lays out as GFX6 to GFX8 Mesa lays a linear surface so
+    // that its pitch times its rows is a multiple of that slice
+    // (`SiLib::HwlGetSizeAdjustmentLinear`, src/amd/addrlib/src/r800/siaddrlib.cpp:1688-1696),
+    // but checks an asked pitch only against `MAX2(8, 64 / bpe)` texels
+    // (`ac_surface_get_pitch_align`, src/amd/common/ac_surface.c:4691, checked at 4780 and
+    // written to the surface at 4818), writes it to the texture descriptor as it is
+    // (src/amd/common/ac_descriptors.c:793) and reports it back (ac_surface.c:4892). GFX9 to
+    // GFX11 take pitches of 256 bytes (4690), so the row copies there a plane of 8- or 16-byte
+    // texels alone; GFX12 128 bytes (4688); neither is measured here. No fixed driver exists, so
+    // the range is open. There a texture over a dma-buf so laid is the counted copy
+    // (`PlaneLayoutCause::Misread`).
+    DriverBug {
+        bug: DriverBug::LinearPlanePitch,
+        driver: vk::DriverId::MESA_RADV,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/linear_pitch_repro/main.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

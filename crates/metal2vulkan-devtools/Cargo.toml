@@ -25,8 +25,9 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # The device tests' driver shims (`examples/no_feedback_loop_icd.rs`,
 # `examples/no_unified_layouts_icd.rs`, `examples/cached_types_incoherent_icd.rs`,
 # `examples/no_linear_storage_icd.rs` and the `examples/icd_shim/` they share): Vulkan's types,
-# and the real driver's library loaded through dlopen. The driver-bug repro
-# (`examples/pipeline_library_repro/`): Vulkan's types, and the loader loaded through ash.
+# and the real driver's library loaded through dlopen. The driver-bug repros
+# (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`): Vulkan's types, and the
+# loader loaded through ash.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 ash = { workspace = true, features = ["loaded"] }
 libc.workspace = true
@@ -67,3 +68,10 @@ crate-type = ["cdylib"]
 # Linux alone; elsewhere it says so and exits.
 [[example]]
 name = "pipeline_library_repro"
+
+# A program, for the driver-bug table's row of explicit linear images' row pitches
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver that takes
+# and reports an explicit `DRM_FORMAT_MOD_LINEAR` image's row pitch and reads its rows at another,
+# with no part of this repository in it. Linux alone; elsewhere it says so and exits.
+[[example]]
+name = "linear_pitch_repro"

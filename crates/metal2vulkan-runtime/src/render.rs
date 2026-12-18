@@ -352,6 +352,11 @@ pub(crate) struct Draws {
     pub(crate) buffers: Vec<(usize, u32, Access)>,
     /// Each texture slot a function uses, likewise.
     pub(crate) textures: Vec<(usize, u32, Access)>,
+    /// Each texture slot a function only queries, with its function, sorted: its interface entry
+    /// samples, reads and writes nothing (`TextureAccess`), as a query of its width, height,
+    /// depth, array length, level count or sample count reads no texel. A draw reads no
+    /// attachment of its pass through one (`crate::render_encoder`'s `attachment_reads`).
+    pub(crate) queried: Vec<(usize, u32)>,
     /// Each texture buffer slot a function uses, with its function: where a texture buffer held as
     /// words is bound at one, a draw of a content with a words twin runs it
     /// ([`RenderCompiled::binds_words`]).
@@ -1673,6 +1678,7 @@ fn draws(
     }
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
+    let mut queried = Vec::new();
     let mut texel_buffers = Vec::new();
     let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
@@ -1688,6 +1694,10 @@ fn draws(
             }
             (SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((at, slot.index, texture_access(texture.access)));
+                let used = texture.access;
+                if !(used.sample || used.read || used.write) {
+                    queried.push((at, slot.index));
+                }
                 usages.push((at, slot.index, slot_usage(texture)));
                 if texture.texture_type == metal2vulkan::metal::TextureType::TextureBuffer {
                     texel_buffers.push((at, slot.index));
@@ -1939,6 +1949,7 @@ fn draws(
     };
     let in_place_colors = sorted(|stage| &stage.in_place_colors);
     let in_place_textures = sorted(|stage| &stage.in_place_textures);
+    queried.sort_unstable();
     fetched.sort_unstable();
     fetched.dedup();
     planes_fetched.sort_unstable();
@@ -1948,6 +1959,7 @@ fn draws(
     let draws = Draws {
         buffers,
         textures,
+        queried,
         texel_buffers,
         usages,
         storage_reads,
@@ -3218,9 +3230,10 @@ impl RenderCompiled {
             ordered_blend: false,
         });
         let began = host_time();
-        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
-            // pass, and together hold every state subset once.
+            // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })?;
         core.counters.link(host_time().saturating_sub(began));
@@ -3457,16 +3470,19 @@ impl RenderCompiled {
             ),
         });
         if subset.is_empty() {
-            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+                let info = info.push_next(feedback);
                 // SAFETY: the modules, the layout and the cache are the device's; each module
                 // holds its constants fixed; the formats are the attachments' the translator maps
-                // for the device, for the features device creation enabled.
+                // for the device, for the features device creation enabled; the feedback is
+                // Vulkan 1.3's.
                 unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
             });
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
+        created_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`Core::pipeline_libraries`), whose subset this is.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }

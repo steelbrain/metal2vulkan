@@ -1,7 +1,7 @@
 //! Textures over a buffer as rows of their buffer: where the device's linear image does not lay a
-//! texture's rows at its pitch (`OverCause::Pitch`, or `PlaneLayoutCause::Refused` over a
-//! dma-buf), a kernel's read, write or size query of the texture at a slot that may take rows
-//! (`TextureSlot::rows`) reaches the buffer's bytes through a texel-buffer view, with no copy,
+//! texture's rows at its pitch (`OverCause::Pitch`, or `PlaneLayoutCause::Refused` or `Misread`
+//! over a dma-buf), a kernel's read, write or size query of the texture at a slot that may take
+//! rows (`TextureSlot::rows`) reaches the buffer's bytes through a texel-buffer view, with no copy,
 //! where the memory type of the bytes the device reads is device-local or the device has unified
 //! memory: a Private buffer, a Managed buffer's device copy, any buffer on an integrated or CPU
 //! device. Over a Shared buffer in host memory on a device without unified memory, a use that
@@ -255,7 +255,12 @@ mod on_device {
             let cause = texture.copied_over().map(|(_, copy)| copy.kind.cause);
             let pitch = matches!(
                 cause,
-                Some(OverCause::Pitch | OverCause::PlaneLayout(PlaneLayoutCause::Refused))
+                Some(
+                    OverCause::Pitch
+                        | OverCause::PlaneLayout(
+                            PlaneLayoutCause::Refused | PlaneLayoutCause::Misread
+                        )
+                )
             );
             let d = texture.descriptor();
             let profile = self.device.core().translator.profile();

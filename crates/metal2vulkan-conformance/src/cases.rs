@@ -232,6 +232,7 @@ pub mod two_plane_samples;
 pub mod two_plane_usages;
 pub mod unmatched_varyings;
 pub mod vector_word_phases;
+pub mod vertex_attachment_reads;
 pub mod vertex_attribute_strides;
 pub mod vertex_constant_step;
 pub mod vertex_fetch_reach;
@@ -710,6 +711,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(pass_sequence_actions::all());
     cases.extend(resolve_then_load::all());
     cases.extend(pass_start_reads::all());
+    cases.extend(vertex_attachment_reads::all());
     cases.push(Box::new(pass_unattached_colors::PassUnattachedColor));
     cases.push(Box::new(pass_unattached_between::PassUnattachedBetween));
     cases.extend(render_residency::all());

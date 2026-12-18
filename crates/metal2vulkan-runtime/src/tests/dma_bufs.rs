@@ -5,9 +5,10 @@
 //! counted and its release run once the last is freed; that a length off the granule is refused
 //! with nothing imported; that a device without the granule refuses the call typed; that a block
 //! given back before its bind completed is freed once it did, while the block-maker thread hands
-//! on a texture's release meanwhile, and once the device is lost, though its bind never
-//! completes; and the time a submission takes beside live imports, of a block over several
-//! dma-bufs and of one dma-buf each.
+//! on a texture's release meanwhile, and past a loss the consumer reports while the bind waits in
+//! the driver, and at once where the bind's read answers the device lost; and the time a
+//! submission takes beside live imports, of a block over several dma-bufs and of one dma-buf
+//! each.
 
 #[cfg(unix)]
 use crate::import::granule;
@@ -432,14 +433,20 @@ mod on_device {
         });
     }
 
-    /// The block-maker thread's reads of a pending bind end with the bind, and with the device:
-    /// a block over two dma-bufs given back while every bind reads as not yet complete
-    /// (`Sparse::hold_binds`) is read again and again (`Metrics::sparse_bind_reads`), and freed
-    /// once the binds read complete; a second, given back under a second hold, is freed once the
-    /// device is lost (a loss the consumer reports, `Device::report_loss`), though its bind still
-    /// reads as not yet complete: after a loss no bind is pending. After each free the reads stop,
-    /// 50 ms on, and the longest wait recorded (`Metrics::sparse_bind_pending_max_nanos`) holds
-    /// the 20 ms each block was seen waiting.
+    /// The block-maker thread's reads of a pending bind end with the bind, past a loss the runtime
+    /// only learned of, and at a loss the driver answers. A block over two dma-bufs given back
+    /// while every bind reads as not yet complete (`Sparse::hold_binds`) is read again and again
+    /// (`Metrics::sparse_bind_reads`), and freed once the binds read complete. A second, whose
+    /// bind waits in the driver for a semaphore only the host signals (`Sparse::gate_binds`), is
+    /// given back, and the consumer reports a loss (`Device::report_loss`) on a device whose
+    /// driver still runs: the bind is still to run there, so the block stays, its reads going on
+    /// after the loss, until the gate opens and its bind completes. A third, given back under a
+    /// hold once its bind completed in the driver, is freed at once when its read answers
+    /// `VK_ERROR_DEVICE_LOST`, as a lost device's driver may answer it. After each free the reads
+    /// stop, 50 ms on, and the longest wait recorded (`Metrics::sparse_bind_pending_max_nanos`)
+    /// holds the 20 ms each block was seen waiting. Where the second block goes while its bind
+    /// waits in the driver, the driver would follow its freed buffer and memory once the gate
+    /// opened: the test then leaves the gate shut and the device standing as it fails.
     #[test]
     fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
         each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
@@ -447,14 +454,15 @@ mod on_device {
                 println!("dma_bufs: {name}: no granule; not run");
                 return;
             };
-            let memfd = memfd(4 * granule);
-            let Some(mut parts) = chunks(&memfd, &[granule, granule, granule, granule]) else {
+            let memfd = memfd(6 * granule);
+            let Some(mut parts) = chunks(&memfd, &[granule; 6]) else {
                 println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
                 return;
             };
             let core = device.core();
             let sparse = (core.imports.sparse.as_ref()).expect("the sparse binding of the granule");
             settle(&device);
+            let third = parts.split_off(4);
             let second = parts.split_off(2);
             let counters = device.counters();
             let reads = || counters.metrics().sparse_bind_reads;
@@ -493,8 +501,8 @@ mod on_device {
             let first = reads() - before;
             ended("its completion");
 
-            // The device is lost; the bind never reads complete.
-            let held = sparse.hold_binds();
+            // A loss the consumer reports, while the bind waits in the driver.
+            let gate = sparse.gate_binds(&core.device);
             let (release, released) = releasing();
             let (block, _) = (device.import_dma_bufs(second, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -506,22 +514,72 @@ mod on_device {
             std::thread::sleep(Duration::from_millis(20));
             assert!(
                 !released.load(Ordering::SeqCst),
-                "{name}: the second block unfreed while its bind reads as pending"
+                "{name}: the second block unfreed while its bind waits in the driver"
             );
             device.report_loss(crate::DeviceLoss {
                 call: "vkQueuePresentKHR",
                 result: vk::Result::ERROR_DEVICE_LOST,
                 fault: None,
             });
-            wait_until(&device, "the second block's release after the loss", || {
+            // Of the reads counted after the report, at most the first was made before it: two
+            // show the thread read the bind again after the loss.
+            let at_loss = reads();
+            wait_until(
+                &device,
+                "two reads after the loss, or the block's free",
+                || reads() >= at_loss + 2 || released.load(Ordering::SeqCst),
+            );
+            std::thread::sleep(Duration::from_millis(20));
+            if released.load(Ordering::SeqCst) {
+                // The buffer and the memory the bind names are gone while the bind waits in the
+                // driver: the gate stays shut and a handle of the device is kept, so no bind runs
+                // on them and no teardown waits for the bind.
+                std::mem::forget((gate, device.clone()));
+                panic!(
+                    "{name}: the second block freed at the reported loss while its bind waits in \
+                     the driver"
+                );
+            }
+            let after_loss = reads() - at_loss;
+            gate.open();
+            wait_until(&device, "the second block's release at its bind", || {
                 released.load(Ordering::SeqCst)
             });
             let second = reads() - before;
-            ended("the loss");
+            ended("its completion past the reported loss");
+            drop(gate);
+
+            // The driver answers the bind's read with the loss.
+            let held = sparse.hold_binds();
+            let (release, released) = releasing();
+            let (block, _) = (device.import_dma_bufs(third, release))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = reads();
+            drop(block);
+            wait_until(&device, "the third bind read as pending", || {
+                reads() > before
+            });
+            std::thread::sleep(Duration::from_millis(20));
+            assert!(
+                !released.load(Ordering::SeqCst),
+                "{name}: the third block unfreed while its bind reads as pending"
+            );
+            // The bind is complete in the driver before its read answers the loss, as on a lost
+            // device nothing of it runs.
+            sparse.await_binds(&core.device);
+            held.lost();
+            wait_until(
+                &device,
+                "the third block's release at the driver's loss",
+                || released.load(Ordering::SeqCst),
+            );
+            let third = reads() - before;
+            ended("the driver's loss");
             drop(held);
             println!(
-                "dma_bufs: {name}: a pending bind's reads ended at its completion ({first} reads) \
-                 and at a loss ({second} reads), the longest wait {} ns",
+                "dma_bufs: {name}: a pending bind's reads ended at its completion ({first} reads), \
+                 at its completion past a reported loss ({second} reads, {after_loss} after the \
+                 loss) and at the driver's loss ({third} reads), the longest wait {} ns",
                 counters.metrics().sparse_bind_pending_max_nanos
             );
         });

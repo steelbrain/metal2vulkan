@@ -296,11 +296,26 @@ pub(crate) struct Sparse {
     /// The value of a bind no submission has waited for yet, 0 where none. Written under the
     /// runtime queue's lock, by a bind, and taken under it by the next submission.
     owed: AtomicU64,
-    /// For the device tests: while set, every bind reads as one not yet complete
-    /// ([`hold_binds`](Self::hold_binds), [`reached`](Self::reached)).
+    /// For the device tests: what every read of a bind answers while a hold stands, [`PENDING`]
+    /// or [`LOST`], else 0, the driver's own answer ([`hold_binds`](Self::hold_binds),
+    /// [`reached`](Self::reached)).
     #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
-    held: std::sync::atomic::AtomicBool,
+    held: std::sync::atomic::AtomicU8,
+    /// For the device tests: while set, a timeline semaphore that every bind waits for at 1,
+    /// which only the host signals, so the bind stays pending in the driver
+    /// ([`gate_binds`](Self::gate_binds)).
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+    gate: std::sync::Mutex<Option<vk::Semaphore>>,
 }
+
+/// For the device tests: a held bind reads as one not yet complete ([`Sparse::hold_binds`]).
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+const PENDING: u8 = 1;
+
+/// For the device tests: a held bind's read answers `VK_ERROR_DEVICE_LOST`, as a lost device's
+/// driver may answer it ([`BindsHeld::lost`]).
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+const LOST: u8 = 2;
 
 #[cfg(unix)]
 impl Sparse {
@@ -324,7 +339,9 @@ impl Sparse {
             last: AtomicU64::new(0),
             owed: AtomicU64::new(0),
             #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
-            held: std::sync::atomic::AtomicBool::new(false),
+            held: std::sync::atomic::AtomicU8::new(0),
+            #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+            gate: std::sync::Mutex::new(None),
         })
     }
 
@@ -332,9 +349,40 @@ impl Sparse {
     /// the test's panic too.
     #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn hold_binds(&self) -> BindsHeld<'_> {
-        let was = self.held.swap(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(!was, "the binds are held already");
+        let was = self.held.swap(PENDING, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(was, 0, "the binds are held already");
         BindsHeld(self)
+    }
+
+    /// For the device tests: every bind made while the gate lives waits in the driver for a
+    /// timeline semaphore of `device` that only the host signals ([`BindsGated::open`]), and
+    /// reads as the driver answers it.
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_binds<'a>(&'a self, device: &'a ash::Device) -> BindsGated<'a> {
+        let semaphore = crate::event::timeline(device).expect("the gate's timeline semaphore");
+        let was = lock(&self.gate).replace(semaphore);
+        assert!(was.is_none(), "the binds are gated already");
+        BindsGated {
+            sparse: self,
+            device,
+            semaphore,
+            opened: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    /// For the device tests: waits on the host, as the driver answers, until every bind made so
+    /// far completed, whatever a hold makes [`reached`](Self::reached) read.
+    #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn await_binds(&self, device: &ash::Device) {
+        let Some(&timeline) = self.timeline.get() else {
+            return;
+        };
+        let (semaphores, values) = ([timeline], [self.last.load(Relaxed)]);
+        let wait = vk::SemaphoreWaitInfo::default()
+            .semaphores(&semaphores)
+            .values(&values);
+        // SAFETY: the timeline is the device's, live while the core is.
+        unsafe { device.wait_semaphores(&wait, u64::MAX) }.expect("the binds' completion");
     }
 
     /// Takes `len` bytes of the sparse address space for a buffer whose memory requirements
@@ -394,8 +442,19 @@ impl Sparse {
             vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&values);
         let info = vk::BindSparseInfo::default()
             .buffer_binds(&buffer_binds)
-            .signal_semaphores(&signals)
-            .push_next(&mut timeline_info);
+            .signal_semaphores(&signals);
+        // For the device tests: a gated bind waits in the driver for the host's signal.
+        #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+        let gated = lock(&self.gate).map(|gate| [gate]);
+        #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+        let info = match &gated {
+            Some(gated) => {
+                timeline_info = timeline_info.wait_semaphore_values(&[1]);
+                info.wait_semaphores(gated)
+            }
+            None => info,
+        };
+        let info = info.push_next(&mut timeline_info);
         core.counters.count(Metric::SparseBinds);
         // SAFETY: the caller's for the buffer and the binds; the queue's family binds sparse
         // memory ([`binds_dma_bufs`]) and the queue is held; the value is above every value the
@@ -424,33 +483,36 @@ impl Sparse {
     }
 
     /// Whether the bind that signals `value` completed, read on the host with
-    /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed only once it
-    /// did (`VUID-vkDestroyBuffer-buffer-00922`). True where a submission waited for it and
-    /// retired, as each that used the buffer did, and on a lost device, after which nothing is
-    /// pending: one the read answers `VK_ERROR_DEVICE_LOST` for, or one the runtime met lost
-    /// elsewhere (a submission's or a wait's loss, or the consumer's report), whatever the
-    /// counter reads. A counter below `value`, or a read that fails for want of memory or with
-    /// `VK_ERROR_UNKNOWN`, which says nothing of the bind, is false on a live device, and the
-    /// block-maker thread reads again (`memory::BIND_POLL_NANOS`), so no buffer whose bind may
-    /// still be pending is destroyed.
+    /// `vkGetSemaphoreCounterValue`, which does not wait: its buffer is destroyed, and its
+    /// memory freed, only once it did (`VUID-vkDestroyBuffer-buffer-00922`,
+    /// `VUID-vkFreeMemory-memory-00677`). True where the counter reaches `value`, as it does once
+    /// a submission waited for it and retired, as each that used the buffer did, and where the
+    /// read itself answers `VK_ERROR_DEVICE_LOST`: the driver's own answer, after which nothing is
+    /// pending (Lost Device: "a return value of VK_ERROR_DEVICE_LOST is equivalent to
+    /// VK_SUCCESS"). A loss the runtime only learned of (a submission's failure for want of
+    /// memory, the consumer's report) says nothing of the bind: the driver may still be running
+    /// it. So a counter below `value`, or a read that fails for want of memory or with
+    /// `VK_ERROR_UNKNOWN`, is false whatever loss the runtime has met, and the block-maker thread
+    /// reads again (`memory::BIND_POLL_NANOS`), so no buffer whose bind may still be pending is
+    /// destroyed. Its reads end at the device's teardown, whose idle wait the driver answers.
     pub(crate) fn reached(&self, core: &Core, value: u64) -> bool {
         let Some(&timeline) = self.timeline.get() else {
             return true;
         };
         // SAFETY: the timeline is live: it goes at the device's teardown, after every import.
         let read = unsafe { core.device.get_semaphore_counter_value(timeline) };
-        // For the device tests: a bind held reads as one not yet complete.
+        // For the device tests: a bind held reads as one not yet complete, or as the lost
+        // device's driver may answer it.
         #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
-        let read = read.map(
-            |counter| match self.held.load(std::sync::atomic::Ordering::SeqCst) {
-                true => 0,
-                false => counter,
-            },
-        );
+        let read = match self.held.load(std::sync::atomic::Ordering::SeqCst) {
+            PENDING => read.map(|_| 0),
+            LOST => Err(vk::Result::ERROR_DEVICE_LOST),
+            _ => read,
+        };
         match read {
             Ok(counter) if counter >= value => true,
             Err(vk::Result::ERROR_DEVICE_LOST) => true,
-            Ok(_) | Err(_) => core.work.lock().lost(),
+            Ok(_) | Err(_) => false,
         }
     }
 }
@@ -461,9 +523,58 @@ impl Sparse {
 pub(crate) struct BindsHeld<'a>(&'a Sparse);
 
 #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+impl BindsHeld<'_> {
+    /// From now until the hold drops, every read of a bind answers `VK_ERROR_DEVICE_LOST`, as a
+    /// lost device's driver may answer it.
+    pub(crate) fn lost(&self) {
+        (self.0.held).store(LOST, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 impl Drop for BindsHeld<'_> {
     fn drop(&mut self) {
-        (self.0.held).store(false, std::sync::atomic::Ordering::SeqCst);
+        (self.0.held).store(0, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// For the device tests: the binds of a device's sparse binding made while this lives wait in the
+/// driver for its timeline semaphore ([`Sparse::gate_binds`]). Dropped, it opens the gate where
+/// the test did not, waits for every bind, and destroys the semaphore, so a failed check leaves
+/// no bind waiting forever.
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) struct BindsGated<'a> {
+    sparse: &'a Sparse,
+    device: &'a ash::Device,
+    semaphore: vk::Semaphore,
+    opened: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+impl BindsGated<'_> {
+    /// The host signals the gate to 1: the binds waiting for it go. A second call changes
+    /// nothing.
+    pub(crate) fn open(&self) {
+        if self.opened.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let signal = vk::SemaphoreSignalInfo::default()
+            .semaphore(self.semaphore)
+            .value(1);
+        // SAFETY: the semaphore is the device's timeline semaphore at 0, which only this
+        // signals.
+        unsafe { self.device.signal_semaphore(&signal) }.expect("the gate's host signal");
+    }
+}
+
+#[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
+impl Drop for BindsGated<'_> {
+    fn drop(&mut self) {
+        *lock(&self.sparse.gate) = None;
+        self.open();
+        self.sparse.await_binds(self.device);
+        // SAFETY: every bind that waited for it completed, and no later bind names it.
+        unsafe { self.device.destroy_semaphore(self.semaphore, None) };
     }
 }
 
@@ -670,8 +781,7 @@ impl Device {
         let mut import = vk::ImportMemoryFdInfoKHR::default()
             .handle_type(handle.vk())
             .fd(raw);
-        let mut flags =
-            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
@@ -866,8 +976,7 @@ impl Device {
             let mut import = vk::ImportMemoryFdInfoKHR::default()
                 .handle_type(handle.vk())
                 .fd(raw);
-            let mut flags = vk::MemoryAllocateFlagsInfo::default()
-                .flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+            let mut flags = memory::payload_flags();
             let info = vk::MemoryAllocateInfo::default()
                 .allocation_size(chunk)
                 .memory_type_index(index)
@@ -1015,8 +1124,7 @@ impl Device {
         let mut import = vk::ImportMemoryHostPointerInfoEXT::default()
             .handle_type(handle.vk())
             .host_pointer(pointer.as_ptr().cast());
-        let mut flags =
-            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+        let mut flags = memory::payload_flags();
         let info = vk::MemoryAllocateInfo::default()
             .allocation_size(len)
             .memory_type_index(index)
@@ -1083,8 +1191,7 @@ pub(crate) fn surface_import(
     let mut import = vk::ImportMemoryFdInfoKHR::default()
         .handle_type(handle.vk())
         .fd(raw);
-    let mut flags =
-        vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
+    let mut flags = memory::payload_flags();
     let info = vk::MemoryAllocateInfo::default()
         .allocation_size(len)
         .memory_type_index(index)

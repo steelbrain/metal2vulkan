@@ -996,7 +996,7 @@ impl<'a> AllDay<'a> {
                 matches!(
                     why,
                     rt::Error::Unsupported(rt::Gap::Draw {
-                        kind: rt::DrawKind::AttachmentRead
+                        kind: rt::DrawKind::AttachmentRead { .. }
                     })
                 )
             };

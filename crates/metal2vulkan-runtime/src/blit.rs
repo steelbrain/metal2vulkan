@@ -12,7 +12,7 @@
 //! the copy with no move but the destination's from undefined. Nothing is copied but the region Metal names.
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
 //! are the one exception to one command: slabs along one axis, or rows one at a time each cut
-//! across, one `vkCmdCopyImage` each, an execution barrier between two ([`Slabs`]). Memory a
+//! across, one `vkCmdCopyImage` each, a barrier between two ([`Slabs`]). Memory a
 //! texture placed in a heap shares with the other side is an alias of it, which Metal's
 //! validation copies between only for entire texture surfaces (`Refusal::AliasingCopy`), and a
 //! whole level into a whole level between two heap textures is in no order a copy command keeps
@@ -184,7 +184,7 @@ impl BlitCommandEncoder {
     /// between the regions there (between two textures over one buffer, from each destination
     /// row to each source row on its bytes: in rows along y, in whole texels along x), so that its
     /// two regions share no byte, one `vkCmdCopyImage` a slab and the far end of the shift first,
-    /// an execution barrier between two slabs. The axis is the one of fewest slabs; a shift of one
+    /// a barrier between two slabs. The axis is the one of fewest slabs; a shift of one
     /// texel takes one slab a texel. Rows of two textures over one buffer that no cut along one
     /// axis orders (a destination row across the end of its own source row and the start of the
     /// next, or rows of two pitches) go one at a time, each before every row whose source its
@@ -588,7 +588,7 @@ impl BlitCommandEncoder {
     /// surfaces, or when copying between buffers"): the copy leaves the source's bytes from before
     /// it, as memmove does and an Apple M3 Max does, in chunks no longer than the shift between
     /// the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
-    /// first, an execution barrier between two; a shift of `n` bytes takes `size / n` commands,
+    /// first, a barrier between two; a shift of `n` bytes takes `size / n` commands,
     /// rounded up. The same bytes copy nothing.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::BufferCopyRange`] for
@@ -1428,12 +1428,21 @@ impl Drop for BlitCommandEncoder {
     }
 }
 
-/// The barrier between two slabs of a copy ([`Slabs`]): an execution dependency, every hazard
-/// between them a write after a read, as no slab reads a byte an earlier one wrote.
+/// The barrier between two slabs of a copy ([`Slabs`]) or two chunks of a copy between buffers
+/// ([`BufferChunks`]), copy stage to copy stage. No slab reads a byte an earlier one wrote, so
+/// every hazard between two is a write after a read, which the execution dependency orders. Each
+/// slab's writes are also made available and visible to the next one's (`TRANSFER_WRITE` on both
+/// sides). By the addressing of a copy between a buffer and an image (the Vulkan specification's
+/// "Copying Data Between Buffers and Images"), no two slabs of a copy write the same byte, as
+/// slabs across a region's rows each write a part of every row; Vulkan's synchronization
+/// validation reports two such slabs of a copy into a buffer as a write after a write all the
+/// same, and the memory dependency orders that.
 fn between() -> vk::MemoryBarrier2<'static> {
     vk::MemoryBarrier2::default()
         .src_stage_mask(vk::PipelineStageFlags2::COPY)
+        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
         .dst_stage_mask(vk::PipelineStageFlags2::COPY)
+        .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
 }
 
 /// The barrier after a blit's write: the write visible to every later command.
@@ -1823,7 +1832,7 @@ pub(crate) fn buffer_to_buffer(
 /// them, so that no command's source and destination share a byte
 /// (`VUID-vkCmdCopyBuffer-pRegions-00117`), and the chunk at the end the shift points to goes
 /// first, so that no chunk reads a byte an earlier one wrote: every hazard between two chunks is a
-/// write after a read, which an execution barrier between them orders ([`between`]).
+/// write after a read, which the barrier between them orders ([`between`]).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BufferChunks {
     pub(crate) from: u64,

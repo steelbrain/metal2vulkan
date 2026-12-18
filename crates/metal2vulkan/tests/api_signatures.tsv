@@ -673,6 +673,7 @@ enum	metal2vulkan-air::tensor_ops::Mode	#[derive(Clone, Copy, Debug, PartialEq, 
 enum	metal2vulkan-air::tensor_ops::OperandForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandForm
 enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandIndex
 enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
+enum	metal2vulkan-runtime::AttachmentReadCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentReadCause
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
 enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
@@ -1798,12 +1799,15 @@ field	metal2vulkan-runtime::Metrics.partial_variant_whole_grids	pub partial_vari
 field	metal2vulkan-runtime::Metrics.pass_home_barriers	pub pass_home_barriers: u64
 field	metal2vulkan-runtime::Metrics.pass_start_barriers	pub pass_start_barriers: u64
 field	metal2vulkan-runtime::Metrics.passes	pub passes: u64
+field	metal2vulkan-runtime::Metrics.pipeline_cache_hits	pub pipeline_cache_hits: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_max_nanos	pub pipeline_cache_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_nanos	pub pipeline_cache_lock_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_waits	pub pipeline_cache_lock_waits: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_looks_skipped	pub pipeline_cache_looks_skipped: u64
+field	metal2vulkan-runtime::Metrics.pipeline_cache_misses	pub pipeline_cache_misses: u64
 field	metal2vulkan-runtime::Metrics.pipeline_cache_writes_skipped	pub pipeline_cache_writes_skipped: u64
 field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches_replaced: u64
+field	metal2vulkan-runtime::Metrics.pipeline_creation_max_nanos	pub pipeline_creation_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_link_max_nanos	pub pipeline_link_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipeline_link_nanos	pub pipeline_link_nanos: u64
@@ -1935,6 +1939,7 @@ field	metal2vulkan-runtime::Metrics.translations_at_encode	pub translations_at_e
 field	metal2vulkan-runtime::Metrics.translations_loaded	pub translations_loaded: u64
 field	metal2vulkan-runtime::Metrics.two_plane_contents	pub two_plane_contents: u64
 field	metal2vulkan-runtime::Metrics.two_plane_launches	pub two_plane_launches: u64
+field	metal2vulkan-runtime::Metrics.unfreed_bytes_max	pub unfreed_bytes_max: u64
 field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_attachment_reads: u64
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
@@ -8800,6 +8805,17 @@ variant	metal2vulkan-air::tensor_ops::OperandIndex::Right	Right
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Device	Device
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Thread	Thread
 variant	metal2vulkan-air::tensor_ops::TensorSpace::Threadgroup	Threadgroup
+variant	metal2vulkan-runtime::AttachmentReadCause::DepthPlaneShadow	DepthPlaneShadow
+variant	metal2vulkan-runtime::AttachmentReadCause::DepthStencil	DepthStencil
+variant	metal2vulkan-runtime::AttachmentReadCause::ImageWithoutReads	ImageWithoutReads
+variant	metal2vulkan-runtime::AttachmentReadCause::LayeredShadow	LayeredShadow
+variant	metal2vulkan-runtime::AttachmentReadCause::MeshRead	MeshRead
+variant	metal2vulkan-runtime::AttachmentReadCause::NoShadowView	NoShadowView
+variant	metal2vulkan-runtime::AttachmentReadCause::ObjectRead	ObjectRead
+variant	metal2vulkan-runtime::AttachmentReadCause::SharedImage	SharedImage
+variant	metal2vulkan-runtime::AttachmentReadCause::StandIn	StandIn
+variant	metal2vulkan-runtime::AttachmentReadCause::StoredPlane	StoredPlane
+variant	metal2vulkan-runtime::AttachmentReadCause::Written	Written
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
@@ -8852,7 +8868,7 @@ variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'
 variant	metal2vulkan-runtime::DrawInputCause::Slot	Slot
 variant	metal2vulkan-runtime::DrawInputCause::Stage	Stage
 variant	metal2vulkan-runtime::DrawKind::AttachmentFormats	AttachmentFormats
-variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead
+variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead { cause: AttachmentReadCause }
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
@@ -9000,6 +9016,7 @@ variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { w
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
+variant	metal2vulkan-runtime::PlaneLayoutCause::Misread	Misread
 variant	metal2vulkan-runtime::PlaneLayoutCause::Moved	Moved
 variant	metal2vulkan-runtime::PlaneLayoutCause::PastDmaBuf	PastDmaBuf
 variant	metal2vulkan-runtime::PlaneLayoutCause::Refused	Refused
@@ -9336,6 +9353,7 @@ variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::YCbCrPlanesGap::View	View
 variant	metal2vulkan-runtime::YCbCrRange::Full	Full
 variant	metal2vulkan-runtime::YCbCrRange::Video	Video
+variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }

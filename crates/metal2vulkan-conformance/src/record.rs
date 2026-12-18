@@ -8,7 +8,8 @@
 //! It also refuses to write a recording on a host that is not the oracle the suite names. A
 //! recording is keyed by chip, macOS release and macOS build, and a file written under one build
 //! and compared under another proves nothing, so the host is checked at the one moment it can be:
-//! as the answer is taken.
+//! as the answer is taken. The chip is the one Metal names: a virtual machine on the oracle's
+//! release, whose Metal is a paravirtual device, is not the oracle either.
 
 use crate::case::{Case, Side};
 use crate::recording::{self, Answer, Outcome, Provenance, Recording, Validated};
@@ -213,19 +214,48 @@ fn add(outcomes: &mut Vec<Outcome>, transcript: Transcript) {
     }
 }
 
-/// Refuse to record on a host that is not the oracle the suite names: `side`'s macOS release and
-/// build ([`Side::macos_release`]).
+/// Refuse to record on a host that is not the oracle the suite names: `side`'s Metal device
+/// ([`Side::venue`]) and its macOS release and build ([`Side::macos_release`]), held by
+/// [`check_oracle`].
 #[cfg(target_os = "macos")]
 fn check_host(side: &dyn Side) -> Result<(), RecordError> {
-    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
     let (version, build) = side.macos_release();
-    if version == ORACLE_OS_VERSION && build == ORACLE_OS_BUILD {
+    check_oracle(&side.venue().device, &version, &build)
+}
+
+/// Refuse a host that is not the oracle the suite names, from what its side answers: its Metal
+/// device's own name (`device`, [`crate::case::Venue::device`]), which must be the chip
+/// [`ORACLE_CHIP`](crate::recording::ORACLE_CHIP) names ([`chip_of`]), and its macOS release and
+/// build.
+///
+/// The device is held as well as the release, because a virtual machine on the oracle's release
+/// answers the release and build alike, and its Metal is the paravirtual device the host gives it,
+/// not the oracle's GPU: its answers filed under the oracle's key would be compared as the
+/// oracle's.
+///
+/// A comparison of its own, apart from the side that answers it, so a test holds it on every host
+/// and not only where Metal runs.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn check_oracle(device: &str, version: &str, build: &str) -> Result<(), RecordError> {
+    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
+    if chip_of(device) == ORACLE_CHIP && version == ORACLE_OS_VERSION && build == ORACLE_OS_BUILD {
         return Ok(());
     }
     Err(RecordError::HostMoved {
-        found: format!("macOS {version} ({build})"),
+        found: format!("{device} on macOS {version} ({build})"),
         named: format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
     })
+}
+
+/// A Metal device's own name (`MTLDevice.name`) as the suite names a chip: its words in lower case,
+/// joined by `-` (`Apple M3 Max`: `apple-m3-max`).
+#[cfg(any(target_os = "macos", test))]
+fn chip_of(device: &str) -> String {
+    device
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 /// This host's macOS release and build, as `sw_vers -productVersion` and `-buildVersion` answer

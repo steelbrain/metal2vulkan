@@ -7,18 +7,35 @@ use ash::vk;
 
 use crate::driver_bugs::applying_to;
 use crate::floor::DriverBug;
+use crate::texture::{misread_pitch, SLICE_BYTES, SLICE_TEXELS};
 
 /// AMDVLK 2025.Q2.1's `driverVersion`, its last release: the driver's major version, 2, above 22
 /// bits of its build, 349 (xgl's `icd/res/ver.h` at the release, `VULKAN_ICD_MAJOR_VERSION` and
 /// `VULKAN_ICD_BUILD_VERSION`).
 const AMDVLK_2025_Q2_1: u32 = (2 << 22) | 349;
 
+/// Mesa 26.3.2's `driverVersion`, the version the linear plane pitch row's repro ran at:
+/// `VK_MAKE_VERSION(26, 3, 2)`.
+const MESA_26_3_2: u32 = vk::make_api_version(0, 26, 3, 2);
+
+/// The rows a driver of ID `driver` holds at every version: the pipeline-library row on AMD's
+/// open-source driver, the linear plane pitch row on RADV, none elsewhere.
+fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
+    match driver {
+        vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
+        vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+        _ => &[],
+    }
+}
+
 /// The pipeline-library row applies to AMD's open-source driver (AMDVLK) at its last release and
 /// at every version past it, its range being open, and to no other driver ID: not RADV's, which
 /// drives the same cards, not AMD's proprietary driver's, and none of the IDs Vulkan has named.
+/// The linear plane pitch row applies to RADV at Mesa 26.3.2, where its repro ran, and at every
+/// version below and past it, its range being open, and to no other driver ID: not AMDVLK's or
+/// AMD's proprietary driver's, which drive the same cards.
 #[test]
-fn the_pipeline_library_row_applies_to_amdvlk_alone() {
-    let amdvlk = vk::DriverId::AMD_OPEN_SOURCE;
+fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
         0,
         AMDVLK_2025_Q2_1 - 1,
@@ -26,33 +43,95 @@ fn the_pipeline_library_row_applies_to_amdvlk_alone() {
         AMDVLK_2025_Q2_1 + 1,
         (2 << 22) | 400,
         (3 << 22) | 1,
+        MESA_26_3_2 - 1,
+        MESA_26_3_2,
+        MESA_26_3_2 + 1,
+        vk::make_api_version(0, 27, 0, 0),
         u32::MAX,
     ];
+    let named = [
+        vk::DriverId::AMD_OPEN_SOURCE,
+        vk::DriverId::MESA_RADV,
+        vk::DriverId::AMD_PROPRIETARY,
+    ];
     for version in versions {
-        assert_eq!(
-            applying_to(amdvlk, version),
-            [DriverBug::PipelineLibraries],
-            "AMDVLK at {version:#x}"
-        );
-        for driver in [vk::DriverId::MESA_RADV, vk::DriverId::AMD_PROPRIETARY] {
+        for driver in named
+            .into_iter()
+            .chain((0..=64).map(vk::DriverId::from_raw))
+        {
             let bugs = applying_to(driver, version);
             let id = driver.as_raw();
-            assert!(bugs.is_empty(), "driver ID {id} at {version:#x}: {bugs:?}");
-        }
-        for driver in (0..=64).map(vk::DriverId::from_raw) {
-            let bugs = applying_to(driver, version);
-            let id = driver.as_raw();
-            assert!(
-                driver == amdvlk || bugs.is_empty(),
-                "driver ID {id} at {version:#x}: {bugs:?}"
-            );
+            assert_eq!(bugs, rows_of(driver), "driver ID {id} at {version:#x}");
         }
     }
 }
 
+/// The linear plane pitch row's condition: a plane whose pitch in texels times its rows is no
+/// multiple of the larger of [`SLICE_TEXELS`] (64) and the texels of [`SLICE_BYTES`] (256) is
+/// misread, as the Radeon RX 550 read these, each bytes of pitch, rows and texel bytes: the
+/// repro's 8- and 16-byte texels at pitches 8 texels past a multiple of 16, 4 rows (1,831 texels
+/// wide); `BGRA8Unorm` 3662x7 and 1831x7 and `RGBA16Unorm` 1831x7 and 40x7 at pitches of 16
+/// texels; and an `RGBA16Unorm` 1831x7 at 15,104 bytes, a multiple of 256. The planes it read
+/// right are not: the same pitches at 4 and 8 rows, the 7-row ones at multiples of 64 texels, an
+/// `RGBA16Uint` 40x8 at 48 texels, a `BGRA8Unorm` 64x16 at 80, and the repro's 1-, 2- and 4-byte
+/// texels at 4 rows; nor is any plane of a format with no copy unit (0 bytes).
+#[test]
+fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
+    assert_eq!((SLICE_TEXELS, SLICE_BYTES), (64, 256));
+    let misread = [
+        (14656, 4, 8),
+        (14912, 4, 8),
+        (29312, 4, 16),
+        (29568, 4, 16),
+        (14656, 7, 4),
+        (14720, 7, 4),
+        (7360, 7, 4),
+        (14720, 7, 8),
+        (384, 7, 8),
+        (15104, 7, 8),
+    ];
+    for (pitch, rows, texel) in misread {
+        assert!(
+            misread_pitch(pitch, rows, texel),
+            "{pitch} bytes, {rows} rows of {texel}-byte texels"
+        );
+    }
+    let right = [
+        (14656, 4, 4),
+        (14720, 4, 4),
+        (7360, 4, 4),
+        (14720, 4, 8),
+        (384, 4, 8),
+        (14656, 8, 4),
+        (14720, 8, 4),
+        (7360, 8, 4),
+        (14720, 8, 8),
+        (384, 8, 8),
+        (14848, 7, 4),
+        (15104, 7, 4),
+        (7424, 7, 4),
+        (7680, 7, 4),
+        (14848, 7, 8),
+        (320, 16, 4),
+        (3712, 4, 2),
+        (3904, 4, 2),
+        (1856, 4, 1),
+        (2112, 4, 1),
+        (320, 7, 0),
+    ];
+    for (pitch, rows, texel) in right {
+        assert!(
+            !misread_pitch(pitch, rows, texel),
+            "{pitch} bytes, {rows} rows of {texel}-byte texels"
+        );
+    }
+    assert!(misread_pitch(u64::MAX, 2, 4), "a pitch times rows past u64");
+}
+
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
-/// graphics pipeline libraries where Vulkan names AMD's open-source driver, and no row elsewhere.
-/// Its capabilities line is printed, for the leg's log.
+/// graphics pipeline libraries where Vulkan names AMD's open-source driver, the linear plane pitch
+/// row where it names RADV, and no row elsewhere. Its capabilities line is printed, for the leg's
+/// log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
@@ -75,14 +154,9 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
             .unwrap_or_else(|below| panic!("{name}: {below}"));
         println!("capabilities: {name}: {capabilities:?}");
         let amdvlk = driver.driver_id == vk::DriverId::AMD_OPEN_SOURCE;
-        let want: &[DriverBug] = if amdvlk {
-            &[DriverBug::PipelineLibraries]
-        } else {
-            &[]
-        };
         assert_eq!(
             capabilities.driver_bugs,
-            want,
+            rows_of(driver.driver_id),
             "{name}: driver ID {} at {version:#x}",
             driver.driver_id.as_raw()
         );

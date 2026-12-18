@@ -615,7 +615,8 @@ entry:
     /// among them, and a second copy of 4 bytes set after it on the same encoder lies in the ring
     /// as before; and the block the long copy took goes back once its command buffer retired: with
     /// the block-maker thread's frees held it counts in `Gauges::unfreed_bytes`, at least the
-    /// copy's bytes, and once they go on those read 0.
+    /// copy's bytes, and once they go on those read 0 while `Metrics::unfreed_bytes_max` keeps at
+    /// least the copy's bytes.
     #[test]
     fn every_device_dispatches_over_set_bytes_past_one_ring_chunk() {
         const LONG: usize = 20_000;
@@ -678,6 +679,11 @@ entry:
             until("the long copy's block given back", &|| unfreed() >= len);
             drop(held_frees);
             until("the long copy's block freed", &|| unfreed() == 0);
+            let most = counters.metrics().unfreed_bytes_max;
+            assert!(
+                most >= len,
+                "{name}: at most {most} bytes unfreed at once, below the long copy's {len}"
+            );
         });
     }
 

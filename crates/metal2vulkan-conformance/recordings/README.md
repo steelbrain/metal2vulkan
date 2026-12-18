@@ -1,8 +1,8 @@
 # Recordings
 
 One file per case: Metal's answer, keyed by chip, macOS build and the macOS release whose Metal it
-is (`metal_level`, the release the runtime answers as), with the runs behind it and the set of
-outcomes where the behaviour varies.
+is (`metal_level`, the release the committed answers are of: `MACOS_RELEASE`, 27.0.1), with the
+runs behind it and the set of outcomes where the behaviour varies.
 
 A recording of another chip, macOS build, file format or suite version is stale. The suite refuses
 it rather than comparing against it; nothing here ever passes quietly.

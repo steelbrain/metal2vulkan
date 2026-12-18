@@ -56,8 +56,10 @@ SLOW_REUSE = {"harness-new/slow_reuse/makes": 3, "harness-new/slow_reuse/frees":
               "harness-new/slow_reuse/remade": 0}
 #: A play's judged totals on the runtime (`replay-rt/STREAM/RANGE/NAME`) that follow the runtime's
 #: grouping of command buffers into submissions, by NAME: a command buffer goes alone while its
-#: queue has room and joins a held group while it has none, and room comes from completions, so
-#: two plays of one stream at one commit on one card differ by a few (70,525 and 70,526
+#: queue has room and joins a held group while it has none, room comes from completions, and a
+#: group about to go takes each command buffer already committed and ready behind it (submit.rs's
+#: takes_next), which the host's thread timing decides, so two plays of one stream at one commit
+#: on one card differ by a few (70,525 and 70,526
 #: submissions on the RTX 5080). They are the submissions, and the barriers the submit thread
 #: records as it sends one (`submit_barriers`: the moves home of the textures its uploads keep,
 #: its last upload's end, and the like), whose count follows which submission takes an upload.
@@ -67,6 +69,22 @@ SLOW_REUSE = {"harness-new/slow_reuse/makes": 3, "harness-new/slow_reuse/frees":
 PLAY_RECORDS = "replay-rt/"
 PLAY_BANDED = ("submissions", "submit_barriers")
 PLAY_BAND = 0.001
+#: A card's measured run-to-run spread of one play's PLAY_BANDED total, by card (card_of) and record
+#: key: (lowest, highest, why). Where the leg's value and its base's both lie within the spread, the
+#: total passes, past PLAY_BAND or not; where either lies outside it, PLAY_BAND holds as on every
+#: card, so a move past the spread's edges still fails. A row's why names the reads that give its
+#: edges and the pair of commits between which neither the runtime nor the replay player changed and
+#: the total still moved: the proof that the spread is the run's, not the code's.
+PLAY_SPREADS = {
+    "10de:2c19": {
+        "replay-rt/3989224/whole/submit_barriers": (
+            25_890, 25_917,
+            "25904, 25898, 25908, 25901, 25917 and 25890 at a8ff253277, ca112378d2, 13d88d6e63, 910b1df471, "
+            "951f9fe8df and 44bce65f9c (the RTX 2080 and 3090 read 25917 at each), and 951f9fe8df to "
+            "44bce65f9c, with the runtime and the replay player byte-identical, moved it 27 (-0.104%), its "
+            "encode_barriers 611609 at both"),
+    },
+}
 #: A play's barriers in two parts, by NAME: those recorded at the program's calls
 #: (`encode_barriers`) and the submit thread's (`submit_barriers`). One barrier can be counted in
 #: either part by timing (the RTX 3090 read 510,600 and 10,004 on one stream, then 510,601 and
@@ -84,7 +102,8 @@ PLAY_SUM = ("encode_barriers", "submit_barriers")
 PLAY_SUM_BAND = Fraction(1, 10_000)
 #: The end of a sum's failure line: the five sites where the submit thread records its barriers once
 #: for all that a submission carries (a part of one, for the hand-overs), so their count follows the
-#: grouping of command buffers into submissions, which completions decide: the moves home of the
+#: grouping of command buffers into submissions, which completions and the host's thread timing
+#: decide: the moves home of the
 #: textures its uploads keep, in one barrier (take_uploads; a texture's move comes there or alone at
 #: the program's first upload into it, whichever is first), the end of its last upload, one between
 #: two of its uploads whose zero fills meet (order_fills), two around each side of the copies of
@@ -502,7 +521,7 @@ def flat_first(gauges, name, point):
     return first, gauges[f"{name}@{first}"]
 
 
-def leg_problems(leg, records, base):
+def leg_problems(leg, records, base, leg_id=None):
     """What fails a leg: a suite that failed, and its records' problems (record_problems)."""
     problems = []
     for name, suite in leg["suites"].items():
@@ -511,12 +530,13 @@ def leg_problems(leg, records, base):
             shown = ", ".join(failed[:5]) + (" ..." if len(failed) > 5 else "")
             problems.append(f"suite {name} exited {suite['exit']}"
                             + (f", {len(failed)} failed: {shown}" if failed else ""))
-    return problems + record_problems(leg, records, base)
+    return problems + record_problems(leg, records, base, leg_id)
 
 
-def record_problems(leg, records, base):
+def record_problems(leg, records, base, leg_id=None):
     """What fails a leg's RECORDS, its suites' failures aside: a record's own problem, and the
-    rules against the base leg's records (BASE None: no base, so only the rules that need none)."""
+    rules against the base leg's records (BASE None: no base, so only the rules that need none).
+    LEG_ID, the leg's name, gives its card's measured spreads (PLAY_SPREADS); None gives none."""
     problems = [problem for suite in leg["suites"].values() for problem in suite["problems"]]
     gauges = records["gauge"]
     for key, value in sorted(gauges.items()):
@@ -544,7 +564,7 @@ def record_problems(leg, records, base):
                 if abs(value - was) > RETURN_UNIT:
                     problems.append(f"metric {key}: {was} -> {value}: moved more than one 16 MiB unit")
             elif play_banded(key) or summed:
-                if abs(value - was) > PLAY_BAND * was:
+                if abs(value - was) > PLAY_BAND * was and not in_spread(leg_id, key, value, was):
                     problems.append(f"metric {key}: {was} -> {value} ({moved(value, was)}): past the "
                                     f"{PLAY_BAND:.1%} band either way")
                 total, base_total = map(sum, summed) if summed else (0, 0)
@@ -618,12 +638,33 @@ def against(value, was):
     return f"base {was} ({moved(value, was)})" if was is not None else "no base"
 
 
-def play_band_lines(metrics, base):
+def spread_of(leg_id, key):
+    """LEG_ID's card's measured spread of the play total KEY (PLAY_SPREADS): (lowest, highest); None
+    where it has none or LEG_ID is None."""
+    row = PLAY_SPREADS.get(card_of(leg_id), {}).get(key) if leg_id is not None else None
+    return row[:2] if row else None
+
+
+def in_spread(leg_id, key, value, was):
+    """Whether VALUE and its base's WAS both lie within LEG_ID's card's measured spread of KEY."""
+    spread = spread_of(leg_id, key)
+    return spread is not None and all(spread[0] <= v <= spread[1] for v in (value, was))
+
+
+def spread_note(leg_id, key):
+    """`, measured spread LOWEST to HIGHEST on CARD` where LEG_ID's card has a spread of KEY; else
+    empty."""
+    spread = spread_of(leg_id, key)
+    return f", measured spread {spread[0]} to {spread[1]} on {card_of(leg_id)}" if spread else ""
+
+
+def play_band_lines(metrics, base, leg_id=None):
     """The round's lines of a leg's banded play totals, each beside its base's: METRICS and BASE the
-    leg's and its base's `metric` records. One line per PLAY_BANDED total, but where the leg holds
-    every part of its play's PLAY_SUM, one line of that play's sum and each part instead: where the
-    base holds every part (play_sum), the sum with its delta from the base's sum and its band in
-    barriers, passing or not, and each part banded; else the parts judged alone."""
+    leg's and its base's `metric` records, LEG_ID the leg's name. One line per PLAY_BANDED total, but
+    where the leg holds every part of its play's PLAY_SUM, one line of that play's sum and each part
+    instead: where the base holds every part (play_sum), the sum with its delta from the base's sum
+    and its band in barriers, passing or not, and each part banded; else the parts judged alone. A
+    total its card has a measured spread of (PLAY_SPREADS) shows it."""
     lines = []
     band = f"band {PLAY_BAND:.1%} either way"
     for key, value in sorted(metrics.items()):
@@ -632,7 +673,7 @@ def play_band_lines(metrics, base):
         if keys is not None:
             total = sum(metrics[part] for part in keys)
             shown = [f"{part.rpartition('/')[2]} {metrics[part]}, {against(metrics[part], base.get(part))}"
-                     for part in keys]
+                     f"{spread_note(leg_id, part)}" for part in keys]
             if play_sum(key, metrics, base):
                 was = sum(base[part] for part in keys)
                 lines.append(f"{sum_key(key)} {total}, base {was} ({delta(total, was)}), band "
@@ -643,7 +684,7 @@ def play_band_lines(metrics, base):
                 lines.append(f"{sum_key(key)} {total}, no base of the sum; "
                              + "; ".join(f"{part}, {rule}" for part, rule in zip(shown, rules)))
         elif play_banded(key) and not (name in PLAY_SUM and sum_parts(f"{stem}/{PLAY_SUM[0]}", metrics)):
-            lines.append(f"{key} {value}, {against(value, base.get(key))}, {band}")
+            lines.append(f"{key} {value}, {against(value, base.get(key))}, {band}{spread_note(leg_id, key)}")
     return lines
 
 

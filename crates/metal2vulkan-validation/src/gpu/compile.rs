@@ -53,12 +53,11 @@ pub const COMPILE_TIMEOUT_EXIT_CODE: i32 = 87;
 pub const DEPLOYMENT_TARGET_VAR: &str = "MACOSX_DEPLOYMENT_TARGET";
 
 /// The deployment target every host tool of the oracle runs for. Unset, the tools take it from the
-/// host, and the AIR they build changes with it: `metal` on the reference Mac (macOS 26.7, SDK
-/// 27.0) writes `air64_v28-apple-macosx26.0.0`, and for macOS 27 it writes
-/// `air64_v29-apple-macosx27.0.0`, whose atomic intrinsics take one more operand, so a case
-/// would compile to other AIR, and verify against another intrinsic table, on another machine.
-/// 26.0 is the target the reference device's tools take today: `metal` builds byte-identical AIR
-/// under it and unset there.
+/// host, and the AIR they build changes with it: `metal` writes `air64_v28-apple-macosx26.0.0` for
+/// 26.0 and `air64_v29-apple-macosx27.0.0` for 27.0, whose atomic intrinsics take one more operand,
+/// so a case would compile to other AIR, and verify against another intrinsic table, on another
+/// machine. On the reference Mac (macOS 27.0.1, `metal` 32023.928 of Xcode 27.3) the tools take
+/// 27.0 unset, so this target is not that host's own.
 pub const ORACLE_DEPLOYMENT_TARGET: &str = "26.0";
 
 static COMPILE_TIMEOUT_MS: AtomicU64 = AtomicU64::new(DEFAULT_COMPILE_TIMEOUT.as_millis() as u64);

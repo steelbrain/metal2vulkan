@@ -6,9 +6,10 @@
 //! depth). Private Metal is Metal: a program that asks it gets Metal's answer.
 //!
 //! The answers are our own measurements on an Apple M3 Max under macOS 27.0.1 (every raw value
-//! from 0 to 2047, plain Metal): 264 values described. An Apple M4 under that release answers the
-//! M3 Max's every one of those, and also describes the 16 values from 630 to 645, which the
-//! runtime does not (the README's known gaps of textures). A value the table does not describe
+//! from 0 to 2047, plain Metal): 264 values described. They are 27.0.1's answers, not yet re-taken
+//! on 27.3, the release the runtime answers as (the README's known gaps of the macOS release). An
+//! Apple M4 under 27.0.1 answers the M3 Max's every one of those, and also describes the 16 values
+//! from 630 to 645, which the runtime does not (the README's known gaps of textures). A value the table does not describe
 //! answers [`PixelFormatInfo::INVALID`], as Metal answers it: `MTLPixelFormatInvalid`, every word
 //! 0.
 //!
@@ -37,7 +38,7 @@ use PixelFormat as P;
 ///
 /// Every field is public to read; a value is made only by [`Device::pixel_format_info`] or is
 /// [`INVALID`](Self::INVALID). On every device it is an Apple M3 Max's answer under macOS
-/// 27.0.1, not this device's (the module docs).
+/// 27.0.1, not yet re-taken on 27.3, and not this device's (the module docs).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PixelFormatInfo {
@@ -86,8 +87,8 @@ pub(crate) fn pixel_format_info(raw: u64) -> PixelFormatInfo {
 
 impl Device {
     /// `MTLPixelFormatGetInfoForDevice(device, raw)` (Apple SPI): Metal's description of the raw
-    /// pixel format value `raw` on an Apple M3 Max under macOS 27.0.1, on every device (the
-    /// module docs). Any value is taken, as Metal takes any: one it describes no format for
+    /// pixel format value `raw` on an Apple M3 Max under macOS 27.0.1, not yet re-taken on 27.3,
+    /// on every device (the module docs). Any value is taken, as Metal takes any: one it describes no format for
     /// answers [`PixelFormatInfo::INVALID`]. The description, its flags included, is an Apple
     /// GPU's, not this device's: a format this device lacks is still described here, and is
     /// refused where a texture of it is made, with its typed gap ([`Device::new_texture`]'s
@@ -388,8 +389,9 @@ const fn d(format: PixelFormat, words: [u16; 4], flags: u32, cast_class: u8) -> 
     }
 }
 
-/// Every format Metal describes, by raw value (an Apple M3 Max at macOS 27.0.1, build 26A434,
-/// whose answers are an Apple M4's but for the 16 values from 630 to 645), each as
+/// Every format Metal describes, by raw value (an Apple M3 Max at macOS 27.0.1, build 26A434, not
+/// yet re-taken on 27.3, whose answers are an Apple M4's but for the 16 values from 630 to 645),
+/// each as
 /// `d(format, words, flags, castClass)`. Sorted by raw value (`pixel_format_info` searches it).
 #[rustfmt::skip]
 const DESCRIBED: &[Described] = &[

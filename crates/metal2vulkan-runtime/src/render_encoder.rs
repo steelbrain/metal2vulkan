@@ -33,12 +33,16 @@
 //! such draw records nothing: everything before the pass is ordered before it.
 //!
 //! A draw may read an attachment of its own pass through a texture, as Metal reads a render target,
-//! on every device: through the attachment feedback loop where the device has it, else through a
-//! copy. Its image is a colour render target not in place over a
-//! buffer, whose home is general where it has a storage view, shader-read-only where shaders read
-//! it, else the attachment layout, and general whatever its usage under unified image layouts. An
-//! attachment renders at home general or attachment, and a move to the feedback layout and back is
-//! from and to its home.
+//! from its vertex function or its fragment function, on every device: through the attachment
+//! feedback loop where the device has it, else through a copy. A mesh draw's object or mesh
+//! function's read of the level and layer the pass renders is refused
+//! ([`AttachmentReadCause::ObjectRead`], [`AttachmentReadCause::MeshRead`]). A slot a function only
+//! queries (its width, height, depth, array length, level count or sample count) reads no texel and
+//! is no such read: it moves, copies and refuses nothing. Its image is a colour render target not
+//! in place over a buffer, whose home is general where it has a storage view, shader-read-only
+//! where shaders read it, else the attachment layout, and general whatever its usage under unified
+//! image layouts. An attachment renders at home general or attachment, and a move to the feedback
+//! layout and back is from and to its home.
 //!
 //! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
 //! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
@@ -68,7 +72,8 @@
 //! barrier between the two, and a colour read after every earlier fragment of its pixel. A memory
 //! barrier after draws that wrote no memory, where the pass moved an image, is owed to the next
 //! draw that reads an attachment, and so is a colour read's order. A draw whose reads through the
-//! loop are at its fragments' own pixels alone, in a pass of one layer and one sample, pays it by
+//! loop are at its fragments' own pixels alone (its fragment function's slots that read only there;
+//! a vertex function's read is beyond them), in a pass of one layer and one sample, pays it by
 //! one by-region barrier inside the rendering, from the colour attachments' writes to the fragment
 //! shader's sampled reads, which `dynamicRenderingLocalRead` allows in a dynamic rendering (it is
 //! enabled with the loop): a global memory barrier, as an image barrier there names no image in
@@ -94,7 +99,7 @@
 //! memory, or executes an indirect command buffer), or the pass wrote memory outside its draws or
 //! resolves into the image, the barrier leaves the shadow holding nothing instead. It records
 //! nothing itself. A shadow's copies are of layers, so a draw that reads this way a 3D texture
-//! whose depth plane its pass renders is refused ([`DrawKind::AttachmentRead`]).
+//! whose depth plane its pass renders is refused ([`AttachmentReadCause::DepthPlaneShadow`]).
 //!
 //! A `Boolean` or `Counting` visibility result mode counts the draws after it in precise
 //! occlusion queries, the first begun before its first draw and the last ended in the rendering as
@@ -134,8 +139,8 @@ use crate::encoder::{
     SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
-    ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind,
-    TwoPlaneGap,
+    AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
+    Refusal, RenderPassKind, TwoPlaneGap,
 };
 use crate::fence::Fence;
 use crate::hazard::Access;
@@ -3369,17 +3374,15 @@ impl RenderCommandEncoder {
     /// nothing is recorded. The copies' bytes count by read and by when they come
     /// (`crate::shadow::Copied`).
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow;
-    /// [`Error::Vulkan`] where a shadow or a view cannot be made or the command buffer cannot
-    /// record; [`Error::Quiesced`].
+    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a texture with no view of a shadow
+    /// ([`AttachmentReadCause::NoShadowView`]); [`Error::Vulkan`] where a shadow or a view cannot
+    /// be made or the command buffer cannot record; [`Error::Quiesced`].
     fn shadow_copies(&mut self, reads: &[ShadowRead]) -> Result<(), Error> {
         // Every shadow first: a failure leaves what each holds as it was.
         let mut places = Vec::with_capacity(reads.len());
         for ShadowRead { texture, .. } in reads {
             let Some(shadow) = texture.shadow()? else {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+                return Err(attachment_read(AttachmentReadCause::NoShadowView));
             };
             let hazard = texture.hazard_id();
             let known = (self.shadowed.iter()).position(|s| s.hazard == hazard);
@@ -5345,21 +5348,23 @@ impl RenderCommandEncoder {
 
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture whose
     /// image the pass renders and that reaches the attachment's level and layer reads the
-    /// attachment: from the fragment function, never written, of an image a draw may read so that
-    /// one attachment of the pass renders. Through the feedback loop, one that reaches neither
-    /// reads its image at home, or, once the pass moved the image, in the feedback layout, never
-    /// written, and the pass's first draw that reads an attachment moves its image. Without the
-    /// loop, one that reaches the attachment reads the image's shadow, into which the draw copies
-    /// what it reads first, and one that reaches neither reads its image at home.
+    /// attachment: from the vertex or the fragment function, never written, of an image a draw may
+    /// read so that one attachment of the pass renders. Through the feedback loop, one that reaches
+    /// neither reads its image at home, or, once the pass moved the image, in the feedback layout,
+    /// never written, and the pass's first draw that reads an attachment moves its image. Without
+    /// the loop, one that reaches the attachment reads the image's shadow, into which the draw
+    /// copies what it reads first, and one that reaches neither reads its image at home. A slot
+    /// the function only queries (`Draws::queried`) reads no texel and is none of these, in every
+    /// stage: its element is the one a slot that reaches neither names.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
     /// texture, at the fragment's own pixel, and an `RGB10A8_2P_XR10` one whose alpha it reads
     /// (`Draws::planes_fetched`) through its alpha plane's set-2 element too, the plane at home in
     /// the feedback layout, in which the pass renders it.
     ///
-    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, and of
-    /// [`DrawKind::FetchedAttachment`] for a colour attachment the fragment function cannot read
-    /// through its texture.
+    /// Err: [`Gap::Draw`] of [`DrawKind::AttachmentRead`] for a read the device cannot make, its
+    /// [`AttachmentReadCause`] naming why, and of [`DrawKind::FetchedAttachment`] for a colour
+    /// attachment the fragment function cannot read through its texture.
     fn attachment_reads(&self, draws: &Draws) -> Result<AttachmentReads, Error> {
         let drawn = self.drawn(draws);
         let tables = &self.tables;
@@ -5374,6 +5379,16 @@ impl RenderCommandEncoder {
         };
         let regions = self.pixel_regions();
         for &(table, slot, access) in &draws.textures {
+            // A slot the function only queries reads no texel ("Query operations do not access
+            // any texels in the image", vkspec 1.4.366, SPIR-V Image Query Instructions): no read
+            // of an attachment. Its element names the texture's home, or the feedback layout once
+            // the pass moved the image (`fill_push`); a query performs no memory access through
+            // it, so the descriptor is not dynamically used ("A descriptor is dynamically used if
+            // any shader invocation executes an instruction that performs any memory access using
+            // the descriptor", VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT).
+            if draws.queried.binary_search(&(table, slot)).is_ok() {
+                continue;
+            }
             let Some(texture) = tables[table].texture(slot) else {
                 continue;
             };
@@ -5389,12 +5404,11 @@ impl RenderCommandEncoder {
                 let planes = t.ycbcr.as_deref().map_or(&[][..], |y| &y.planes[..]);
                 planes.iter().any(|p| Some(p.image) == image)
             };
-            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image)
-                || shared().any(stored)
-            {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image) {
+                return Err(attachment_read(AttachmentReadCause::StandIn));
+            }
+            if shared().any(stored) {
+                return Err(attachment_read(AttachmentReadCause::StoredPlane));
             }
             let mut rendered = shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
             let Some(target) = rendered.next() else {
@@ -5411,24 +5425,31 @@ impl RenderCommandEncoder {
                 found.in_place.slots.push((slot, color));
                 continue;
             }
-            let readable = texture.attachment_reads()
-                && !access.writes()
-                && (table == FRAGMENT || !reaches)
-                && rendered.next().is_none();
-            if !readable {
-                return Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::AttachmentRead,
-                }));
+            // Read from the vertex or the fragment function, never written, of an image a draw may
+            // read so that one attachment of the pass renders; the first cause that holds is
+            // named, an object or mesh function's read by its stage.
+            let stage_read = match table {
+                OBJECT => Some(AttachmentReadCause::ObjectRead),
+                MESH => Some(AttachmentReadCause::MeshRead),
+                _ => None,
+            };
+            let cause = (texture.attachment_read_cause())
+                .or_else(|| access.writes().then_some(AttachmentReadCause::Written))
+                .or_else(|| stage_read.filter(|_| reaches))
+                .or_else(|| {
+                    (rendered.next().is_some()).then_some(AttachmentReadCause::SharedImage)
+                });
+            if let Some(cause) = cause {
+                return Err(attachment_read(cause));
             }
             if !texture.looped() {
                 // A shadow holds what one layer of its attachment rendered, and no depth plane of
                 // a 3D texture's: its copies are of layers at the plane 0 (`region`).
-                if a.layers > 1
-                    || target.texture.descriptor().texture_type == crate::TextureType::Type3D
-                {
-                    return Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::AttachmentRead,
-                    }));
+                if a.layers > 1 {
+                    return Err(attachment_read(AttachmentReadCause::LayeredShadow));
+                }
+                if target.texture.descriptor().texture_type == crate::TextureType::Type3D {
+                    return Err(attachment_read(AttachmentReadCause::DepthPlaneShadow));
                 }
                 // What the slot reads: at the fragment's own pixel, or all its texture reaches.
                 let own = (table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok())
@@ -5443,8 +5464,13 @@ impl RenderCommandEncoder {
             }
             found.reads |= reaches;
             found.looped = true;
-            // A fragment function's slot, as one that reaches the attachment is.
-            found.beyond |= reaches && !(regions && draws.own_pixel.binary_search(&slot).is_ok());
+            // Beyond the fragments' own pixels: a slot that reaches the attachment but the
+            // fragment function's slots it reads only at its own pixel (`Draws::own_pixel`, the
+            // fragment table's alone), in a pass whose regions order such a read. A vertex
+            // function's slot of the same index is beyond them: no barrier inside a rendering
+            // reaches the vertex stage.
+            let own_pixel = table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok();
+            found.beyond |= reaches && !(regions && own_pixel);
             if !moved {
                 found.moves.push(Move {
                     moved: Moved {
@@ -6866,6 +6892,14 @@ fn around(
     .into_iter()
     .flatten()
     .collect()
+}
+
+/// The refusal of a draw's read of an attachment of its own pass through a texture, for `cause`
+/// ([`DrawKind::AttachmentRead`]).
+fn attachment_read(cause: AttachmentReadCause) -> Error {
+    Error::Unsupported(Gap::Draw {
+        kind: DrawKind::AttachmentRead { cause },
+    })
 }
 
 /// A store action an encoder sets for an attachment its pass left unknown, `target` where the
