@@ -1,8 +1,8 @@
 //! Extended-range render targets: a fragment function's `float` or `half` output to an attachment
 //! of one of Apple's extended-range formats held raw is written as the raw texel Metal stores, and
-//! the attachment holds the format's raw texels; to a `BGR10_XR` or `BGRA10_XR` attachment, held
+//! the attachment holds the format's raw texels; to either `BGR10_XR` or `BGRA10_XR`, held
 //! as the UNORM codes of its bits, as the codes' fractions, and to an `RGB10A8_2P_XR10` one, its
-//! color plane held as `BGR10_XR`'s and its alpha plane a color attachment of its own
+//! color plane using linear XR codes and its alpha plane a color attachment of its own
 //! ([`fragment_outputs_to_unorm_targets_write_codes`], [`two_plane_targets_render_their_alpha_planes_past_the_last_attachment`]).
 //!
 //! - On every committed profile, a fragment function compiled for a pipeline with such an
@@ -48,12 +48,8 @@ const VENUES: [&str; 5] = [
     "nvidia-rtx5080-laptop",
 ];
 
-/// The three formats held raw and their forms.
-const FORMATS: [(PixelFormat, ExtendedRange); 3] = [
-    (
-        PixelFormat::BGR10XRSRGB,
-        ExtendedRange::Bgr10 { srgb: true },
-    ),
+/// The two formats held raw and their forms.
+const FORMATS: [(PixelFormat, ExtendedRange); 2] = [
     (
         PixelFormat::BGRA10XRSRGB,
         ExtendedRange::Bgra10 { srgb: true },
@@ -123,7 +119,6 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
                 for (mask, written) in [
                     (ColorWriteMask::ALL, true),
                     (ColorWriteMask::NONE, false),
-                    // `BGR10_XR` has no alpha: a mask of alpha alone keeps none of its channels.
                     (ColorWriteMask::ALPHA, false),
                 ] {
                     let what = format!("{stem} {entry} {pf:?} {mask:?}");
@@ -135,8 +130,7 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
                     // A mask of alpha alone keeps some of a four-channel format's channels:
                     // `BGRA10_XR`'s alpha field, a raw component of its own, and the two-plane
                     // `_sRGB` twin's alpha byte, the second raw component beside the color word.
-                    if mask == ColorWriteMask::ALPHA && !matches!(form, ExtendedRange::Bgr10 { .. })
-                    {
+                    if mask == ColorWriteMask::ALPHA {
                         let field = match form {
                             ExtendedRange::Bgra10 { .. } => vk::ColorComponentFlags::A,
                             _ => vk::ColorComponentFlags::G,
@@ -210,14 +204,15 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
     }
 }
 
-/// The fixture's `float4` and `half4` fills compile for a `BGR10_XR`, a `BGRA10_XR` and an
+/// The fixture's `float4` and `half4` fills compile for both `BGR10_XR` formats, `BGRA10_XR` and an
 /// `RGB10A8_2P_XR10` attachment on every venue: the function records the attachment
 /// (`StageIo::extended_unorm_colors`, with `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color
 /// attachment 1), keeps its interface variable's Metal type, declares four `float`s, and links with
-/// the UNORM image's format, Metal's mask on its channels (`BGRA10_XR`'s red and blue traded;
+/// the UNORM image's format, Metal's mask on its channels (single-plane XR exchanges red and blue,
 /// `BGR10_XR`'s and the color plane's alpha bits written with its codes) and no blend, both modules
 /// passing L3; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
-/// alpha bit keeps. Under premultiplied source-over, each format blends with Vulkan's source
+/// alpha bit keeps. The sRGB twin refuses source-over and destination-over. Under premultiplied
+/// source-over, each linear format blends with Vulkan's source
 /// factor one over one minus the source alpha, which `BGR10_XR` and `BGRA10_XR` read from a second
 /// output the function writes, Metal's channels in the image's (every venue blends dual-source),
 /// `BGR10_XR`'s alpha bits written as ones, and `RGB10A8_2P_XR10`'s color plane from its first
@@ -246,6 +241,7 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
         let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
         for pf in [
             PixelFormat::BGR10XR,
+            PixelFormat::BGR10XRSRGB,
             PixelFormat::BGRA10XR,
             PixelFormat::RGB10A82PXR10,
         ] {
@@ -274,9 +270,10 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     let states = &l.graphics.as_ref().expect("graphics").color_attachments;
                     assert_eq!(states.len(), 1 + usize::from(planes), "{what}");
                     let a = states[0].expect("attachment");
-                    let format = match four {
-                        true => vk::Format::R16G16B16A16_UNORM,
-                        false => vk::Format::A2R10G10B10_UNORM_PACK32,
+                    let format = match (four, planes) {
+                        (true, _) => vk::Format::R16G16B16A16_UNORM,
+                        (false, true) => vk::Format::A2R10G10B10_UNORM_PACK32,
+                        (false, false) => vk::Format::A2B10G10R10_UNORM_PACK32,
                     };
                     assert_eq!(a.format, format, "{what}");
                     let want = match (four, mask) {
@@ -285,9 +282,11 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         (true, m) if m == ColorWriteMask::RED => C::B,
                         (true, m) if m == ColorWriteMask::ALPHA => C::A,
                         (true, _) => C::R | C::G,
-                        (false, m) if m == ColorWriteMask::RED => C::R | C::A,
+                        (false, m) if m == ColorWriteMask::RED && planes => C::R | C::A,
+                        (false, m) if m == ColorWriteMask::RED => C::B | C::A,
                         (false, m) if m == ColorWriteMask::ALPHA => C::empty(),
-                        (false, _) => C::G | C::B | C::A,
+                        (false, _) if planes => C::G | C::B | C::A,
+                        (false, _) => C::G | C::R | C::A,
                     };
                     assert_eq!(a.write_mask, want, "{what}");
                     assert!(a.blend.is_none(), "{what}");
@@ -330,7 +329,9 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     c.destination_alpha_blend_factor = factors[1];
                     let inputs = fragment_inputs(&r, &p);
                     let compiled = compile_with(&bc, entry, &p, &inputs);
-                    if (four || planes) && name == "destination-over" {
+                    if pf == PixelFormat::BGR10XRSRGB
+                        || ((four || planes) && name == "destination-over")
+                    {
                         let e = compiled.expect_err("refused");
                         assert!(is_format_refusal(&e), "{what}: {e:?}");
                         if planes {
@@ -368,7 +369,7 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         (false, true, _) => (V::ONE_MINUS_SRC_ALPHA, None),
                         (false, false, "over") => (
                             V::ONE_MINUS_SRC1_ALPHA,
-                            Some([0, 1, 2, 3].map(FactorLane::Output)),
+                            Some([2, 1, 0, 3].map(FactorLane::Output)),
                         ),
                         (false, false, _) => (V::ONE, None),
                     };

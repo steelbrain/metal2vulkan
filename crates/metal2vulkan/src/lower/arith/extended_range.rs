@@ -225,6 +225,20 @@ fn srgb_lanes(form: ExtendedRange) -> [bool; 4] {
     }
 }
 
+/// Decode extended sRGB color, applying the transfer to the magnitude and restoring the sign.
+pub(crate) fn signed_srgb_decode(
+    fb: &mut FunctionBuilder<'_>,
+    f: Form,
+    v: Value,
+) -> BResult<Value> {
+    let m = fb.glsl(GlslOp::FAbs, &[v])?;
+    let t = srgb_decode(fb, f, m)?;
+    let minus = fb.unary(UnOp::FNegate, t)?;
+    let zero = fsplat(fb, f, 0.0)?;
+    let neg = fb.binary(BinOp::FOrdLessThan, v, zero)?;
+    fb.select(neg, minus, t)
+}
+
 /// [`decode`]'s value of the codes `c` ([`codes`]) of `form`.
 fn value_of_codes(
     fb: &mut FunctionBuilder<'_>,
@@ -266,12 +280,7 @@ fn value_of_codes(
     let v = match colour.contains(&true) {
         // The transfer of the magnitude, signed.
         true => {
-            let m = fb.glsl(GlslOp::FAbs, &[v])?;
-            let t = srgb_decode(fb, f, m)?;
-            let minus = fb.unary(UnOp::FNegate, t)?;
-            let zero = fsplat(fb, f, 0.0)?;
-            let neg = fb.binary(BinOp::FOrdLessThan, v, zero)?;
-            let t = fb.select(neg, minus, t)?;
+            let t = signed_srgb_decode(fb, f, v)?;
             colour_lanes(fb, t, v, colour)?
         }
         false => v,

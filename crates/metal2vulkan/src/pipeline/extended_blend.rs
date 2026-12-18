@@ -2,8 +2,11 @@
 //! (`RGB10A8_2P_XR10`'s color plane) holds the UNORM codes of the format's bits
 //! (`metal::format::FormatEmulation::ExtendedRangeUnorm`).
 //!
+//! `BGR10_XR_sRGB` shares the codes but its transfer is nonlinear. Only a direct store
+//! can use these equations. Blending two colors would require decoding the destination.
+//!
 //! A code `c` is the value `v = (c - 384) / 510`; the image holds `u = c / m` (`m` 1023 in
-//! `BGR10_XR`'s `A2R10G10B10_UNORM_PACK32`, 65535 over 64 in `BGRA10_XR`'s
+//! `BGR10_XR`'s `A2B10G10R10_UNORM_PACK32`, 65535 over 64 in `BGRA10_XR`'s
 //! `R16G16B16A16_UNORM`), so `v = A u + B` with `A = m / 510` and `B = -384 / 510`. Metal blends
 //! the values; Vulkan blends the codes. With Vulkan's source factor one and the destination
 //! factor `Fd` Metal's, an added blend stores `X + Fd u_d`, which is Metal's `Fs v_s + Fd v_d`
@@ -223,6 +226,9 @@ fn weighs(op: BlendOperation) -> bool {
 /// the color term's and `BGRA10_XR`'s alpha term's (a term whose operation takes no factor reads
 /// none: one), and Vulkan's operations; `None` where the blend is not covered (the module docs).
 fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::BlendOp; 2])> {
+    if pf == PixelFormat::BGR10XRSRGB && !b.stores_source(pf) {
+        return None;
+    }
     let rgb_op = operation(b.rgb_operation)?;
     // `BGR10_XR` stores no alpha: its alpha terms are not Metal's to blend.
     let alpha_op = match four(pf) {
@@ -425,10 +431,7 @@ pub(crate) fn extended_blend(
         .into());
     }
     // The second output holds Metal's color and alpha in the image's channels.
-    let lanes = synthesized.then(|| match four(pf) {
-        true => [2, 1, 0, 3].map(FactorLane::Output),
-        false => [0, 1, 2, 3].map(FactorLane::Output),
-    });
+    let lanes = synthesized.then(|| [2, 1, 0, 3].map(FactorLane::Output));
     Ok(Some(ExtendedBlend { state, lanes }))
 }
 

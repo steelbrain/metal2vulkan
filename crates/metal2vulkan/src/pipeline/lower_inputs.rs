@@ -393,12 +393,12 @@ pub struct LoweringInputs {
     /// one compiled under another as `NeedsInput(ColorWrites)`. Empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>,
-    /// The color attachments the fragment function's render pipeline gives `BGR10_XR` or
+    /// The color attachments the fragment function's pipeline gives either `BGR10_XR` format or
     /// `BGRA10_XR`, by color index ([`ExtendedUnormColor`]): each such attachment's image holds
     /// the UNORM codes of the format's bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`),
     /// so the function writes it through a `float` output variable of four components, each
     /// channel the code Metal stores for its `float` or `half` output over the code's maximum
-    /// (`BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1), and under a blend the value
+    /// (red and blue exchanged, `BGR10_XR`'s alpha 1), and under a supported blend the value
     /// Vulkan's blend of the codes takes to Metal's blend of the values
     /// (`lower::stage_io::extended_color`). `Device::compile_render_pipeline` sets it for a
     /// `Function` fragment stage from the pipeline's color attachments, and link refuses a
@@ -827,13 +827,14 @@ pub struct LoweringInputs {
     pub texture_rows: bool,
 }
 
-/// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`
+/// How a fragment function writes a color attachment of either `BGR10_XR` format or `BGRA10_XR`
 /// (`LoweringInputs::extended_unorm_colors`), whose image holds the UNORM codes of the format's
 /// bits: unblended, each channel is the code Metal stores for the output (a `float` output
 /// rounded to `half` first, nearest even, then encoded as a kernel write encodes it) over the
 /// code's maximum, which the device's conversion stores as that code. Where the pipeline blends
 /// there, the output is clamped first as Metal's blend clamps its source; under a blend that stores
-/// the source as it is its codes are written so, and under another Vulkan blends the codes, with a
+/// the source as it is its codes are written so. Other blends on `BGR10_XR_sRGB` are refused.
+/// For the linear formats Vulkan blends the codes with a
 /// source factor of one, and the function writes the value that makes that blend Metal's blend of
 /// the values: the source term Metal's source factor gives, less the offset the destination factor
 /// weighs (`lower::stage_io::extended_unorm_color`).
@@ -841,7 +842,7 @@ pub struct LoweringInputs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExtendedUnormColor {
-    /// The attachment's format: `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`.
+    /// The attachment's format: either `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10`.
     pub pixel_format: metal::PixelFormat,
     /// Metal's blend at the attachment, its placeholders resolved; `None` where the pipeline
     /// does not blend there.
@@ -959,10 +960,10 @@ pub enum FactorLane {
 /// (`LoweringInputs::extended_range_colors`), as Metal stores its output there (measured on an
 /// Apple M3 Max and an M4): a `float` output is rounded to `half` (nearest
 /// even), a `half` one is taken as it is, and the value is stored as a kernel write stores it.
-/// A padded form's output Metal blends unclamped; a blend into an `_sRGB` twin of Apple's
-/// extended-range forms, held raw, is not implemented
-/// (`lower::fragment::fetch::codes_round_the_tile`). `BGR10_XR`, `BGRA10_XR` and
-/// `RGB10A8_2P_XR10` are `LoweringInputs::extended_unorm_colors`' attachments, not these.
+/// Metal blends a padded form's output unclamped. Blending into an extended-range format
+/// held raw with an sRGB transfer is not implemented (`lower::fragment::fetch::codes_round_the_tile`).
+/// Both `BGR10_XR` formats, `BGRA10_XR` and `RGB10A8_2P_XR10` use
+/// `LoweringInputs::extended_unorm_colors`.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

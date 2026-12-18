@@ -490,7 +490,7 @@ fn library_function(bc: &[u8], name: &str) -> FunctionDescriptor {
     )
 }
 
-/// A fragment function reads a `BGR10_XR` or `BGRA10_XR` color 0 (`exf_fetch_blend`'s `float4`,
+/// A fragment function reads either `BGR10_XR` format or `BGRA10_XR` at color 0 (`exf_fetch_blend`'s `float4`,
 /// every lane of it, color 0 written back) and an `RGB10A8_2P_XR10` color 0's red, green and blue
 /// (`xrf_fetch`'s `float4` and `half4` reads, an `RGBA32Float` color 1 written alone) on every
 /// committed profile: each read
@@ -505,6 +505,7 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
     let note = PrecisionNote::ExtendedRangeFetch;
     let reads = [
         (PixelFormat::BGR10XR, &blend, "exf_fetch_blend"),
+        (PixelFormat::BGR10XRSRGB, &blend, "exf_fetch_blend"),
         (PixelFormat::BGRA10XR, &blend, "exf_fetch_blend"),
         (PixelFormat::RGB10A82PXR10, &rgb, "xrf_fetch_read_rgb"),
         (PixelFormat::RGB10A82PXR10, &rgb, "xrf_fetch_read_rgb_half"),
@@ -517,6 +518,12 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
             let a = compile_with(bc, entry, &p, &fetch_inputs(&colors, &p))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             assert!(a.precision.contains(&note), "{what}: {:?}", a.precision);
+            if pf == PixelFormat::BGR10XRSRGB {
+                assert!(
+                    a.precision.contains(&PrecisionNote::DevicePackConversion),
+                    "{what}"
+                );
+            }
             assert!(
                 a.interface.io.extended_unorm_colors.contains_key(&0),
                 "{what}: {:?}",
@@ -555,8 +562,8 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
 /// (`exf_fetch_blend`'s `float4`, read whole into its blend) is refused at color 0 on every
 /// committed profile without the attachment feedback loop, as needing it
 /// (`VkFeature::AttachmentFeedbackLoopLayout`): its alpha plane is read only in that loop
-/// ([`a_fetched_two_plane_attachment_reads_its_alpha_plane`]). A read of a format held raw, each
-/// `_sRGB` twin of Apple's extended-range
+/// ([`a_fetched_two_plane_attachment_reads_its_alpha_plane`]). A read of a format held raw, the remaining
+/// `_sRGB` twins of Apple's extended-range
 /// formats (`exf_fetch_blend`'s, and `exf_fetch_three`'s `float4` and `half4` of the
 /// `RGB10A8_2P_XR10_sRGB` twin among two such attachments), is refused `NotImplemented(Format)`
 /// naming `FormatCause::ExtendedRangeRead`. The guest's whole pipeline of the alpha read is
@@ -594,7 +601,6 @@ fn a_fetched_extended_range_attachment_is_refused() {
         other => panic!("{what}: {:?}", other.as_ref().map(|a| &a.facts)),
     };
     let xr = [
-        (PixelFormat::BGR10XRSRGB, FormatCause::ExtendedRangeRead),
         (PixelFormat::BGRA10XRSRGB, FormatCause::ExtendedRangeRead),
         (
             PixelFormat::RGB10A82PXR10SRGB,

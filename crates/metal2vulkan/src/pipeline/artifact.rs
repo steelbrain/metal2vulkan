@@ -568,8 +568,8 @@ pub enum PrecisionNote {
     MultisamplePosition,
     /// A filter the module emulates by fetches sums its taps in the device's arithmetic, where
     /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), an
-    /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGR10_XR_sRGB`,
-    /// `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
+    /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGRA10_XR_sRGB`,
+    /// `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
     /// the slot's `extended_range` variant), and a 4:2:2 texture's linear sample of its decoded
     /// texels (`GBGR422`, `BGRG422`, in a function lowered for it,
     /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. The footprint, the
@@ -730,6 +730,10 @@ pub enum PrecisionNote {
     /// the same way, by the MSL transfer through the device's division and `Pow`, and records the
     /// note where the profile holds an 8-bit sRGB format's texture buffers as words: the routine
     /// reads every format the profile holds so.
+    ///
+    /// For `BGR10_XR_sRGB` a sampled image holds UNORM codes. The shader applies
+    /// the signed transfer after the device filters the codes. Mixed texels can
+    /// therefore differ from a filter of the decoded linear-light values.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device
@@ -1636,7 +1640,7 @@ pub enum PrecisionNote {
     /// stage changes. Validation derives no tolerance from it.
     UnmeasuredGroupSpeculation,
     /// An extended-range texture's fragment sample at an implicit level and its sample with
-    /// explicit gradients (`BGR10_XR_sRGB` and `BGRA10_XR_sRGB`), which read texels in the
+    /// explicit gradients (`BGRA10_XR_sRGB`), which read texels in the
     /// shader on every device: they take Vulkan's level of detail computed in the shader and then
     /// Metal's level rule (`lower::sampler::level`). Vulkan's level of detail, whose scale factor
     /// may be approximated, is not Metal's, which is not measured from derivatives. Recorded through

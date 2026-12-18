@@ -1,12 +1,9 @@
-//! A fragment function's color outputs to `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`
-//! attachments (`LoweringInputs::extended_unorm_colors`), whose images hold the UNORM codes of the
-//! formats' bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`): `A2R10G10B10_UNORM_PACK32`,
-//! whose red, green and blue are Metal's (`BGR10_XR`'s, and `RGB10A8_2P_XR10`'s color plane), and
-//! `R16G16B16A16_UNORM`, whose red and blue are Metal's blue and red and whose fields hold each
-//! code in their top ten bits.
+//! Fragment output to XR attachments (`LoweringInputs::extended_unorm_colors`). Both
+//! `BGR10_XR` formats use `A2B10G10R10_UNORM_PACK32`. `BGRA10_XR` uses `R16G16B16A16_UNORM`,
+//! each code in the top ten bits of its field. Both layouts put blue in Vulkan's red lane.
 //!
-//! `RGB10A8_2P_XR10`'s color plane is written as `BGR10_XR`'s, but for its two alpha bits, zeros
-//! as Metal writes them, and its alpha lane, which holds the clamped source alpha where Vulkan
+//! `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with RGB in order. Its two alpha
+//! bits are zero. Its alpha lane holds the clamped source alpha where Vulkan
 //! blends there, read by the blend's `SRC_ALPHA` factors (`pipeline::extended_blend`) with the
 //! bits blended to zeros. Under the multiply ([`plane_multiply`]) the function writes the clamped
 //! mask's complement in red, green and blue and XR black's code over the field's maximum in that
@@ -25,6 +22,9 @@
 //! to the UNORM field stores as that code), `BGRA10_XR`'s low six bits zero; `BGR10_XR`'s alpha is
 //! 1, its two alpha bits ones, as Metal writes them.
 //!
+//! `BGR10_XR_sRGB` encodes the color lanes before the store. A blend needing the
+//! destination is refused because the fixed-function blend would operate on sRGB codes.
+//!
 //! Where the pipeline blends there, the output is first clamped as Metal's blend clamps its source
 //! (measured, an Apple M3 Max under macOS 27.0.1): each color channel to the values of codes 0 and
 //! 1022, a NaN to code 0's, and alpha to `[0, 1]`, a NaN to 0. Under a blend that stores the
@@ -41,6 +41,7 @@ use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::select::SelectCx;
 use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::extended_blend::{covered, notes, plane_multiply};
 use crate::pipeline::lower_inputs::ExtendedUnormColor;
 use crate::pipeline::stage_io::{IoNumeric, IoType};
@@ -50,9 +51,8 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{BinOp, ConvOp, GlslOp, Type};
 
-/// The form whose codes a `BGR10_XR` or `BGRA10_XR` output takes: the four linear codes, red
-/// first (`BGR10_XR`'s alpha code unused).
-const CODES: ExtendedRange = ExtendedRange::Bgra10 { srgb: false };
+/// The color plane of `RGB10A8_2P_XR10` uses linear `BGR10_XR` codes.
+const PLANE_CODES: ExtendedRange = ExtendedRange::Bgr10 { srgb: false };
 
 /// Plan output `f` (dual-source `index`) of a fragment function to color attachment `color`: where
 /// `LoweringInputs::extended_unorm_colors` lists the attachment and the output is a first output
@@ -78,6 +78,9 @@ pub(super) fn plan(
     if !matches!(fmt, FloatFmt::F32 | FloatFmt::Half) {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
+    if e.pixel_format == PixelFormat::BGR10XRSRGB {
+        cx.precision.insert(PrecisionNote::DevicePackConversion);
+    }
     if let Some(b) = e.blend {
         if !covered(e.pixel_format, &b) {
             return Err(match e.plane {
@@ -101,6 +104,7 @@ pub(super) fn plan(
 /// The four `float`s the function stores for output `x` (form `f`, `float` or `half` lanes) to
 /// the attachment `e`, in its image's channels (the module docs).
 pub(super) fn encode(
+    cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     e: ExtendedUnormColor,
     f: Form,
@@ -110,9 +114,10 @@ pub(super) fn encode(
     let (scale, max, offset) = extended_unorm_field(four);
     // The code's maximum: 1023, or a 16-bit field's 65535 over the 64 its six low bits count.
     let m = f64::from(max) / f64::from(scale);
-    let v = super::extended_color::held(fb, CODES, f, x)?;
+    let codes_form = ExtendedRange::of_codes(e.pixel_format).unwrap_or(PLANE_CODES);
+    let v = super::extended_color::held(fb, codes_form, f, x)?;
     let v = match e.blend {
-        Some(_) => clamped(fb, v)?,
+        Some(_) => clamped(cx, fb, codes_form, v)?,
         None => v,
     };
     if e.blend.is_some_and(|b| plane_multiply(e.pixel_format, &b)) {
@@ -145,7 +150,7 @@ pub(super) fn encode(
             fb.vector_shuffle(color, alpha, &[0, 1, 2, 7])?
         }
         _ => {
-            let codes = write_codes(fb, CODES, v)?;
+            let codes = write_codes(fb, codes_form, v)?;
             let ft = vec4(fb)?;
             let codes = fb.convert(ConvOp::ConvertUToF, codes, ft)?;
             let scale = per_lane_f(fb, [scale; 4])?;
@@ -171,7 +176,7 @@ pub(super) fn encode(
         };
     }
     let one = per_lane_f(fb, [1.0; 4])?;
-    fb.vector_shuffle(fractions, one, &[0, 1, 2, 7])
+    fb.vector_shuffle(fractions, one, &[2, 1, 0, 7])
 }
 
 /// The four `float`s the function stores for output `x` (form `f`, `float` or `half` lanes) to the
@@ -184,7 +189,7 @@ pub(super) fn plane_value(
     f: Form,
     x: Value,
 ) -> BResult<Value> {
-    let v = super::extended_color::held(fb, CODES, f, x)?;
+    let v = super::extended_color::held(fb, PLANE_CODES, f, x)?;
     let a = fb.vector_shuffle(v, v, &[3, 3, 3, 3])?;
     let zero = per_lane_f(fb, [0.0; 4])?;
     let one = per_lane_f(fb, [1.0; 4])?;
@@ -202,9 +207,17 @@ pub(super) fn plane_value(
 /// `v` (a `vec4` of `f32`, red first) clamped as Metal's blend clamps its source (the module
 /// docs): red, green and blue to the values of codes 0 and 1022, alpha to `[0, 1]`, a NaN to the
 /// lower bound.
-fn clamped(fb: &mut FunctionBuilder<'_>, v: Value) -> BResult<Value> {
-    let low = (-384.0f64 / 510.0) as f32;
-    let high = (638.0f64 / 510.0) as f32;
+fn clamped(
+    cx: &mut crate::lower::emit::EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    codes: ExtendedRange,
+    v: Value,
+) -> BResult<Value> {
+    // The endpoints are linear-light values even when the attachment holds sRGB codes.
+    let (Some(low), Some(high)) = (codes.read_value(0, false), codes.read_value(1022, false))
+    else {
+        return Err(cx.fail("an extended UNORM blend without XR color codes"));
+    };
     let lo = per_lane_f(fb, [low, low, low, 0.0])?;
     let hi = per_lane_f(fb, [high, high, high, 1.0])?;
     fb.glsl(GlslOp::NClamp, &[v, lo, hi])

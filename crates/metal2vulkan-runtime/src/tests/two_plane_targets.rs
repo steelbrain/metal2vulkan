@@ -409,7 +409,7 @@ mod on_device {
 
     /// No texture or view of `RGB10A8_2P_XR10_sRGB` (551) or `BGRA10_XR_sRGB` (553) is made, so
     /// no texture's word names either: each is held raw, which the runtime makes no texture of,
-    /// and the translator's extended-range test reads the formats from 550 to 554 as one range
+    /// and the translator's extended-range test reads the formats from 550 to 555 as one range
     /// (`lower::texture::extended_unorm`), which those two lie inside. Nor is a view of either
     /// made of the format it is the `_sRGB` twin of.
     #[test]
