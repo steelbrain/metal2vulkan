@@ -1126,8 +1126,9 @@ mod on_device {
         if input {
             assert!(!device.core().feedback_loop);
         }
-        let pipeline = |src, dst, op, mask| {
+        let pipeline = |src, dst, op, mask, alpha_to_one| {
             let mut d = descriptor(library, "colored_fragment", SRGB);
+            d.alpha_to_one = alpha_to_one;
             d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(extra));
             let c = d.color_attachments[0].as_mut().expect("one color");
             c.blending_enabled = true;
@@ -1139,8 +1140,14 @@ mod on_device {
             c.destination_alpha_blend_factor = dst;
             state(name, device, &d)
         };
-        let over = pipeline(F::SourceAlpha, F::OneMinusSourceAlpha, O::Add, M::ALL);
-        let add = pipeline(F::One, F::One, O::Add, M::ALL);
+        let over = pipeline(
+            F::SourceAlpha,
+            F::OneMinusSourceAlpha,
+            O::Add,
+            M::ALL,
+            false,
+        );
+        let add = pipeline(F::One, F::One, O::Add, M::ALL, false);
         let mut buffers = Buffers::new(device);
         let positions = buffers.of(device, &floats(&[-1., -1., 3., -1., -1., 3.]));
         let first = buffers.of(device, &floats(&[1., 0., -0.25, 0.5].repeat(3)));
@@ -1174,11 +1181,6 @@ mod on_device {
             enc.end_encoding();
             run(name, &cb);
             let after = counters.metrics();
-            assert_eq!(
-                after.attachment_in_place_reads - before.attachment_in_place_reads,
-                if in_place { reads } else { 0 },
-                "{name}: {what}: in-place reads"
-            );
             let [r, g, b, _] = codes(SRGB, expected);
             for &bytes in read(&color, 4).as_chunks::<4>().0 {
                 let word = u32::from_le_bytes(bytes);
@@ -1193,6 +1195,11 @@ mod on_device {
                     );
                 }
             }
+            assert_eq!(
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                if in_place { reads } else { 0 },
+                "{name}: {what}: in-place reads"
+            );
         };
         assert_eq!(&codes(SRGB, mixed)[..2], &[759, 759]);
         check(&p, &[(&over, &first)], mixed, 1, "over");
@@ -1203,6 +1210,37 @@ mod on_device {
             2,
             "over then add",
         );
+
+        // Only attachment zero takes alpha to one. Both RGB factors see it before
+        // the shader blends, even though the target has no stored alpha channel.
+        if device
+            .core()
+            .translator
+            .profile()
+            .enabled()
+            .features
+            .contains(&metal2vulkan::device::VkFeature::AlphaToOne)
+        {
+            let red = buffers.of(device, &floats(&[1., 0., 0., 0.5].repeat(3)));
+            check(
+                &p,
+                &[(&over, &red)],
+                [0.5, 0.5, 0., 1.],
+                1,
+                "ordinary alpha",
+            );
+            let opaque = pipeline(F::SourceAlpha, F::OneMinusSourceAlpha, O::Add, M::ALL, true);
+            check(&p, &[(&opaque, &red)], [1., 0., 0., 1.], 0, "alpha to one");
+            let keep = pipeline(F::OneMinusSourceAlpha, F::SourceAlpha, O::Add, M::ALL, true);
+            check(
+                &p,
+                &[(&keep, &red)],
+                [0., 1., 0., 1.],
+                1,
+                "alpha to one reversed",
+            );
+            println!("{name}: XR sRGB alpha to one and both source-alpha factors");
+        }
 
         // Load red with alternating padding bits. Both forms have destination alpha
         // one. The colors differ in every lane, exposing any missing R/B exchange.
@@ -1285,7 +1323,7 @@ mod on_device {
                     0,
                 )
                 .unwrap();
-            let state = pipeline(src, dst, op, mask);
+            let state = pipeline(src, dst, op, mask, false);
             let what = format!("{src:?} {dst:?} {op:?} {mask:?}");
             let [r, g, b] = rgb;
             check(&p, &[(&state, &values)], [r, g, b, 1.], reads, &what);

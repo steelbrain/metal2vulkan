@@ -221,7 +221,7 @@ pub fn fragment_inputs(
         r.texture_write_rounding_mode,
     );
     inputs.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments);
+        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments, r.alpha_to_one);
     inputs.word_colors =
         crate::pipeline::color_writes::word_colors(&r.color_attachments, r.alpha_to_coverage, p);
     inputs.rotated_colors = crate::pipeline::color_writes::rotated_colors(&r.color_attachments, p);

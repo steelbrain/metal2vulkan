@@ -273,6 +273,53 @@ fn xr_srgb_blends_only_read_written_channels_and_used_factors() {
     }
 }
 
+/// Alpha to one changes both RGB factors before attachment zero's shader blend.
+/// Another attachment still uses the fragment's alpha. A compiled fragment for
+/// one mode must not link under the other.
+#[test]
+fn xr_srgb_alpha_to_one_affects_only_the_first_attachment() {
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::sym::PushField;
+    let Some(bc) = fixture() else { return };
+    let p = venue("moltenvk-m3");
+    let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
+    let mut r = pipeline_of(PixelFormat::BGR10XRSRGB, ColorWriteMask::RED, true);
+    let c = r.color_attachments[0].as_mut().unwrap();
+    c.source_rgb_blend_factor = F::SourceAlpha;
+    c.destination_rgb_blend_factor = F::OneMinusSourceAlpha;
+    r.color_attachments[1] = r.color_attachments[0];
+    for enabled in [false, true] {
+        r.alpha_to_one = enabled;
+        let inputs = fragment_inputs(&r, &p);
+        for i in [0, 1] {
+            let b = inputs.extended_unorm_colors[&i].blend.unwrap();
+            let factors = if enabled && i == 0 {
+                (F::One, F::Zero)
+            } else {
+                (F::SourceAlpha, F::OneMinusSourceAlpha)
+            };
+            assert_eq!((b.source_rgb, b.destination_rgb), factors, "color {i}");
+        }
+        let f = compile_with(&bc, "rt6_fill_rgba32float", &p, &inputs).expect("fragment");
+        let fetch = f
+            .interface
+            .push
+            .fields
+            .iter()
+            .any(|e| matches!(e.field, PushField::FetchedColor { color: 0, .. }));
+        assert_eq!(fetch, !enabled);
+        let linked = link(&[&v, &f], &render(&r), &p).expect("matching factors");
+        assert_eq!(linked.graphics.as_ref().unwrap().alpha_to_one, enabled);
+        let words = relocate(&f, &linked.table).expect("relocate");
+        check_words_valid(&words, &f.requirements, &p).expect("valid fragment");
+        r.alpha_to_one = !enabled;
+        assert_eq!(
+            link(&[&v, &f], &render(&r), &p).unwrap_err(),
+            Error::NeedsInput(RuntimeInput::ColorWrites)
+        );
+    }
+}
+
 /// A source-only blend needs no fetch, even at four samples. An unsupported
 /// factor is a typed refusal before a pipeline can blend the nonlinear codes.
 #[test]

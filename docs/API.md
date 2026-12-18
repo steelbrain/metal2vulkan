@@ -1121,6 +1121,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   encode the signed sRGB color channels. A fetch decodes them before rounding to `half`.
   Alpha reads as one regardless of the two padding bits. The fragment function performs
   RGB addition, subtraction, reverse subtraction, minimum and maximum in linear light.
+  With `alphaToOneEnabled`, only attachment zero takes source alpha as one for both
+  RGB blend factors. Source-over then needs no destination read.
   It fetches the destination at the current pixel and sample only when the equation uses
   its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
   or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source

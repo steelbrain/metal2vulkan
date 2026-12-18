@@ -466,7 +466,8 @@ fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile)
     );
     inputs.extended_range_colors =
         crate::pipeline::color_writes::extended_range_colors(colors, Default::default());
-    inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors);
+    inputs.extended_unorm_colors =
+        crate::pipeline::color_writes::extended_unorm_colors(colors, false);
     inputs
 }
 
