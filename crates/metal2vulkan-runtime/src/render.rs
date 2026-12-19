@@ -3951,6 +3951,62 @@ impl RenderPipelineState {
         self.inner.compiled.indirect
     }
 
+    /// No Metal counterpart: bitmasks `(vertex, fragment)` of buffer slots (`0..31`) that draws
+    /// with this pipeline may read or write (including fixed-function and pulled vertex inputs).
+    /// Returns `(u32::MAX, u32::MAX)` if any shader reads or writes through an unbound address
+    /// (`reads_unbound || writes_unbound`).
+    pub fn used_buffer_masks(&self) -> (u32, u32) {
+        let draws = &self.inner.compiled.draws;
+        if draws.reads_unbound || draws.writes_unbound {
+            return (u32::MAX, u32::MAX);
+        }
+        let mut masks = [0u32; TABLES];
+        for &(table, slot, _) in &draws.buffers {
+            if slot < BUFFER_SLOTS {
+                masks[table] |= 1 << slot;
+            }
+        }
+        for binding in &draws.bindings {
+            if binding.index < BUFFER_SLOTS {
+                masks[VERTEX] |= 1 << binding.index;
+            }
+        }
+        for &(_, table, value) in &draws.fields {
+            match value {
+                FieldValue::BufferAddress { slot, .. } | FieldValue::BufferBounds(slot)
+                    if slot < BUFFER_SLOTS =>
+                {
+                    masks[table] |= 1 << slot;
+                }
+                _ => {}
+            }
+        }
+        (masks[VERTEX], masks[FRAGMENT])
+    }
+
+    /// No Metal counterpart: bitmasks `(vertex, fragment)` of buffer slots (`0..31`) that draws
+    /// with this pipeline may write. Returns `(u32::MAX, u32::MAX)` if any shader writes through
+    /// an unbound address (`writes_unbound`).
+    pub fn writable_buffer_masks(&self) -> (u32, u32) {
+        let draws = &self.inner.compiled.draws;
+        if draws.writes_unbound {
+            return (u32::MAX, u32::MAX);
+        }
+        let masks = draws.offsets.as_ref().map_or_else(
+            || {
+                let mut masks = [0u32; TABLES];
+                for &(table, slot, access) in &draws.buffers {
+                    if access.writes() && slot < BUFFER_SLOTS {
+                        masks[table] |= 1 << slot;
+                    }
+                }
+                masks
+            },
+            |layout| layout.writable,
+        );
+        (masks[VERTEX], masks[FRAGMENT])
+    }
+
     /// `maxTotalThreadsPerObjectThreadgroup`: a mesh state's object stage's maximum by Metal's
     /// rule (the threads of the descriptor's required size, else its maximum, else the object
     /// function's `[[max_total_threads_per_threadgroup(n)]]`, else 1024, as an M3 recorded them;
