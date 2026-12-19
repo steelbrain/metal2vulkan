@@ -15,7 +15,7 @@
 //! - The linear row rounding starts at the texel's bytes: rows laid at the row itself answer the
 //!   texel's bytes, rows padded to a power of two answer it, and rows padded otherwise answer none.
 //! - Over every venue's linear layout, a render target over a buffer stays in place only where the
-//!   subresource the device advertises ends within its own rows and the buffer; a sampled texture
+//!   subresource and its backing end within its own rows and the buffer. A sampled texture
 //!   keeps the bound of its texels.
 //! - Under a device cfg, on every device of the cfg's kind: bytes written with `replace_region`
 //!   read back with `get_bytes`, the same, for a level of a 2D texture, rows apart at a pitch with
@@ -1213,28 +1213,45 @@ fn a_render_target_in_place_ends_within_its_rows_and_its_buffer() {
             let pitch = (venue.pitch)(width, texel);
             let row = width * texel;
             let size = (venue.size)(height, pitch, row);
+            let layout = vk::SubresourceLayout::default().size(size);
             let rows = height * pitch;
             let llvmpipe = venue.name == "llvmpipe";
             let shape = format!("{}: {texel}-byte texels, {width} x {height}", venue.name);
             // A buffer that ends at the rows' end, and one longer than the rounded rows.
             for rest in [rows, height.next_multiple_of(4) * pitch + 4096] {
-                let render = in_reach(size, Some(render_reach(rows, rest)));
+                let render = in_reach(&layout, size, Some(render_reach(rows, rest)));
                 assert_eq!(
                     render,
                     !llvmpipe || height.is_multiple_of(4),
                     "{shape}, {rest} bytes"
                 );
-                assert!(in_reach(size, None), "{shape}, {rest} bytes");
+                assert!(in_reach(&layout, size, None), "{shape}, {rest} bytes");
             }
             // A buffer that ends at the last texel.
             let rest = (height - 1) * pitch + row;
-            let render = in_reach(size, Some(render_reach(rows, rest)));
+            let render = in_reach(&layout, size, Some(render_reach(rows, rest)));
             assert_eq!(
                 render,
                 pitch == row && (!llvmpipe || height.is_multiple_of(4)),
                 "{shape}"
             );
-            assert!(in_reach(size, None), "{shape}");
+            assert!(in_reach(&layout, size, None), "{shape}");
         }
+    }
+}
+
+/// The plane describes the texels. A linear attachment's backing may have more padding
+/// after them, both at offset zero and in an import whose plane starts later.
+#[test]
+fn a_linear_attachment_keeps_its_backing_within_its_rows() {
+    use crate::texture::in_reach;
+    let rows = 294_912;
+    for offset in [0, 65_536] {
+        let plane = vk::SubresourceLayout::default().offset(offset).size(rows);
+        let exact = offset + rows;
+        assert!(in_reach(&plane, exact, Some(rows)));
+        assert!(!in_reach(&plane, exact + 64, Some(rows)), "offset {offset}");
+        assert!(in_reach(&plane, exact + 64, None));
+        assert!(!in_reach(&plane.size(rows + 1), exact, Some(rows)));
     }
 }
