@@ -18,6 +18,18 @@ pub(crate) const ZEROS: u64 = 64 << 10;
 /// with no whole 4-byte word inside it copies.
 const RUN: u64 = 8;
 
+// Calls of [`record`] on this thread, for the tests that check how fills are joined.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    static RECORD_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Calls of [`record`] on this thread since the process started, where tests are built.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn record_calls() -> u64 {
+    RECORD_CALLS.with(std::cell::Cell::get)
+}
+
 /// The source's length: [`ZEROS`] bytes of zeros, then [`RUN`] bytes of each of the 256 byte
 /// values in order.
 const SOURCE: u64 = ZEROS + 256 * RUN;
@@ -72,7 +84,7 @@ pub(crate) fn plan(offset: u64, end: u64) -> Plan {
 ///
 /// Err: what [`zeros`] returns.
 pub(crate) fn zeros_for(core: &Core, offset: u64, end: u64) -> Result<Option<vk::Buffer>, Error> {
-    match plan(offset, end).copies.is_empty() {
+    match offset == end || (offset.is_multiple_of(4) && end.is_multiple_of(4)) {
         true => Ok(None),
         false => zeros(core).map(Some),
     }
@@ -98,6 +110,8 @@ pub(crate) unsafe fn record(
     (offset, end): (u64, u64),
     value: u8,
 ) {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    RECORD_CALLS.with(|calls| calls.set(calls.get() + 1));
     let plan = plan(offset, end);
     let copies: Vec<vk::BufferCopy> = plan
         .copies
