@@ -16,7 +16,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   Where `floor::Capabilities::raster_order` holds, a colour input attachment sees writes by
   earlier primitives of the same draw at the fragment's pixel.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
-  AIR's metadata ABI and canonicalization, as a crate of its own.
+  AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
+  `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that
   names what is missing; where a device's answer can differ from Metal's, the operation carries a
   static precision note.
