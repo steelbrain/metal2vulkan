@@ -43,10 +43,10 @@ use crate::pipeline::graphics::{
     TessellationState,
 };
 use crate::pipeline::interface::{
-    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler, PatchDomain,
-    PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,
-    StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess, TextureSlot,
-    ThreadgroupArgument, Window,
+    AccessSet, BoundedPixelRead, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler,
+    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot,
+    SlotInterface, StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess,
+    TextureSlot, ThreadgroupArgument, Window,
 };
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
@@ -1105,10 +1105,13 @@ codec_enum! {
 
 codec_struct! {
     CommandWrites { operations, primitive_types, kinds }
+    BoundedPixelRead {
+        slot, radius, level_zero, sampled, sampler_mask, pixel_sampler_mask,
+    }
     StageInterface {
         stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, command_writes, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
-        reaches_unbound_handles, numbered_samplers, own_pixel_textures,
+        reaches_unbound_handles, numbered_samplers, own_pixel_textures, bounded_pixel_reads,
         private_bytes, handle_float_images, in_place_colors, in_place_textures,
         handle_image_writes,
     }
@@ -1299,7 +1302,7 @@ codec_struct! {
     StageModule {
         stage, entry_point, spirv, specialization, required_subgroup_size, stage_flags,
         reconvergence, precision_notes, strategies, rounded_colors, own_pixel_textures,
-        private_bytes, stats, in_place_colors, in_place_textures,
+        bounded_pixel_reads, private_bytes, stats, in_place_colors, in_place_textures,
     }
     SpecializationLayout { constants }
     SpecConstant { id, key, size, default }

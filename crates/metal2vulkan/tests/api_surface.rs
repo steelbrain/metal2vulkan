@@ -386,6 +386,7 @@ surface! {
         struct TessellationState N;
         struct AccessSet N;
         enum AttributeFetch E;
+        struct BoundedPixelRead N;
         enum BufferForm N;
         enum BufferKind N;
         struct BufferSlot N;

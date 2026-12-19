@@ -1675,6 +1675,7 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
         strategies: a.strategies.clone(),
         rounded_colors,
         own_pixel_textures: a.interface.own_pixel_textures.clone(),
+        bounded_pixel_reads: a.interface.bounded_pixel_reads.clone(),
         in_place_colors: a.interface.in_place_colors.clone(),
         in_place_textures: a.interface.in_place_textures.clone(),
         private_bytes: a.interface.private_bytes,

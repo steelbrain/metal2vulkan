@@ -191,6 +191,10 @@ enum Kind {
 }
 
 impl SamplerInner {
+    pub(crate) fn descriptor(&self) -> &SamplerDescriptor {
+        &self.descriptor
+    }
+
     /// [`SamplerState::gpu_resource_id`], of the state itself.
     pub(crate) fn gpu_resource_id(&self) -> ResourceId {
         ResourceId {

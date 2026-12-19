@@ -442,6 +442,14 @@ pub struct StageInterface {
     /// its helper invocations, clamped as the coordinate is. Empty for every other stage.
     #[cfg_attr(feature = "serde", serde(default))]
     pub own_pixel_textures: Vec<u32>,
+    /// A fragment function's texture slots not in [`own_pixel_textures`](Self::own_pixel_textures)
+    /// whose every texel read stays within a constant pixel margin around `[[position]]`
+    /// (`FragCoord.xy`), sorted by slot: bounded offset fetches or normalized `FragCoord`
+    /// samples through level 0 (or level-0 implicit samples when the bound texture has 1 mip),
+    /// allowing runtime shadow copies to cover only the expanded draw scissor when the bound
+    /// texture, mip count, and sampler address modes allow. Empty for every other stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub bounded_pixel_reads: Vec<BoundedPixelRead>,
     /// A fragment function's colour attachments whose `[[color(n)]]` reads take the input
     /// attachment of their colour where bit 31 of the pushed word is set
     /// (`LoweringInputs::input_attachments`), sorted. Empty for every other stage.
@@ -673,4 +681,49 @@ pub struct ThreadgroupArgument {
     pub index: u32,
     /// The alignment the arena gives the argument.
     pub alignment: u32,
+}
+
+/// Descriptor of a fragment texture slot whose texel reads stay within a constant pixel radius of
+/// `FragCoord` ([`StageInterface::bounded_pixel_reads`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct BoundedPixelRead {
+    /// Fragment texture slot index.
+    pub slot: u32,
+    /// Conservative `[x, y]` pixel margin around the draw scissor (inclusive of bilinear and quad
+    /// helper halo).
+    pub radius: [u32; 2],
+    /// Whether every access restricts reads to mip level `0` (`ExplicitLod(0)` or `OpImageFetch`).
+    /// When `false`, implicit LOD sampling is used and runtime must verify `mipmap_level_count == 1`.
+    pub level_zero: bool,
+    /// Whether any access samples through a sampler (`OpImageSample*`).
+    pub sampled: bool,
+    /// Bitmask of fragment runtime sampler slots (`0..64`, bit `s`) paired with this texture slot.
+    pub sampler_mask: u64,
+    /// Subset of `sampler_mask` whose normalization (`1 / SizeLod(0)`) is guarded by
+    /// `SamplerWord::PIXEL_COORDINATES` (`pair_scaled`), requiring `!normalized_coordinates` at
+    /// runtime.
+    pub pixel_sampler_mask: u64,
+}
+
+impl BoundedPixelRead {
+    /// Constructs a bounded-pixel read descriptor for fragment texture `slot`.
+    pub fn new(
+        slot: u32,
+        radius: [u32; 2],
+        level_zero: bool,
+        sampled: bool,
+        sampler_mask: u64,
+        pixel_sampler_mask: u64,
+    ) -> Self {
+        Self {
+            slot,
+            radius,
+            level_zero,
+            sampled,
+            sampler_mask,
+            pixel_sampler_mask,
+        }
+    }
 }

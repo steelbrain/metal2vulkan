@@ -150,6 +150,7 @@ impl Launcher {
                 strategies: StrategyCensus::default(),
                 rounded_colors: Vec::new(),
                 own_pixel_textures: Vec::new(),
+                bounded_pixel_reads: Vec::new(),
                 in_place_colors: Vec::new(),
                 in_place_textures: Vec::new(),
                 private_bytes: 0,

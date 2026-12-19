@@ -2660,6 +2660,12 @@ field	metal2vulkan::pipeline::BlendState.dst_alpha	pub dst_alpha: vk::BlendFacto
 field	metal2vulkan::pipeline::BlendState.dst_color	pub dst_color: vk::BlendFactor
 field	metal2vulkan::pipeline::BlendState.src_alpha	pub src_alpha: vk::BlendFactor
 field	metal2vulkan::pipeline::BlendState.src_color	pub src_color: vk::BlendFactor
+field	metal2vulkan::pipeline::BoundedPixelRead.level_zero	pub level_zero: bool
+field	metal2vulkan::pipeline::BoundedPixelRead.pixel_sampler_mask	pub pixel_sampler_mask: u64
+field	metal2vulkan::pipeline::BoundedPixelRead.radius	pub radius: [u32; 2]
+field	metal2vulkan::pipeline::BoundedPixelRead.sampled	pub sampled: bool
+field	metal2vulkan::pipeline::BoundedPixelRead.sampler_mask	pub sampler_mask: u64
+field	metal2vulkan::pipeline::BoundedPixelRead.slot	pub slot: u32
 field	metal2vulkan::pipeline::BufferSlot.access	pub access: AccessSet
 field	metal2vulkan::pipeline::BufferSlot.form	pub form: BufferForm
 field	metal2vulkan::pipeline::BufferSlot.kind	pub kind: BufferKind
@@ -3000,6 +3006,7 @@ field	metal2vulkan::pipeline::StageInputDescriptor.layouts	pub layouts: BTreeMap
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_function: metal::StepFunction
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
+field	metal2vulkan::pipeline::StageModule.bounded_pixel_reads	pub bounded_pixel_reads: Vec<BoundedPixelRead>
 field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: String
 field	metal2vulkan::pipeline::StageModule.in_place_colors	pub in_place_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_textures: Vec<u32>
@@ -6906,6 +6913,7 @@ method	metal2vulkan::pipeline::AliasView::new	pub fn new(image_format: vk::Forma
 method	metal2vulkan::pipeline::AmplificationDraws::new	pub fn new(layered: bool, viewports: bool) -> AmplificationDraws
 method	metal2vulkan::pipeline::BandPrimitive::patch_control_points	pub fn patch_control_points(self) -> u32
 method	metal2vulkan::pipeline::BlendState::reads_second_output	pub fn reads_second_output(&self) -> bool
+method	metal2vulkan::pipeline::BoundedPixelRead::new	pub fn new(slot: u32, radius: [u32; 2], level_zero: bool, sampled: bool, sampler_mask: u64, pixel_sampler_mask: u64) -> Self
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::new	pub fn new(pixel_format: metal::PixelFormat) -> ColorAttachmentDescriptor
 method	metal2vulkan::pipeline::ColorAttachmentDescriptor::specialized	#[must_use] pub fn specialized(&self) -> ColorAttachmentDescriptor
 method	metal2vulkan::pipeline::ColorAttachmentState::new	pub fn new(format: vk::Format, write_mask: vk::ColorComponentFlags, blend: Option<BlendState>) -> ColorAttachmentState
@@ -7438,6 +7446,7 @@ struct	metal2vulkan::pipeline::AirUserKey	#[cfg_attr(feature = "serde", derive(s
 struct	metal2vulkan::pipeline::AliasView	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AliasView
 struct	metal2vulkan::pipeline::AmplificationDraws	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct AmplificationDraws
 struct	metal2vulkan::pipeline::BlendState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BlendState
+struct	metal2vulkan::pipeline::BoundedPixelRead	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BoundedPixelRead
 struct	metal2vulkan::pipeline::BufferSlot	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct BufferSlot
 struct	metal2vulkan::pipeline::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
 struct	metal2vulkan::pipeline::ColorAttachmentState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentState

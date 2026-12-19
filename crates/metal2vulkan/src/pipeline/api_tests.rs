@@ -34,6 +34,7 @@ fn stage_module_bytes_are_little_endian_words() {
         strategies: StrategyCensus::default(),
         rounded_colors: Vec::new(),
         own_pixel_textures: Vec::new(),
+        bounded_pixel_reads: Vec::new(),
         in_place_colors: Vec::new(),
         in_place_textures: Vec::new(),
         private_bytes: 0,
@@ -472,6 +473,7 @@ mod serde_round_trips {
             handle_float_images: true,
             handle_image_writes: true,
         });
+        round_trip(&BoundedPixelRead::new(2, [4, 6], false, true, 0b101, 0b100));
         round_trip(&RuntimeDependency {
             fact: RuntimeFact::StorageTextureNumericType {
                 slot: slot(Stage::Kernel, SlotClass::Texture, 0),
