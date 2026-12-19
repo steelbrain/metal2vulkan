@@ -3902,6 +3902,8 @@ fn memory_cause(own: Own) -> OverCause {
             ImportHandle::DmaBufs => OverCause::DmaBufs,
             // A Direct3D 11 texture's import is dedicated to its image.
             ImportHandle::D3d11Texture => OverCause::Dedicated,
+            // An Android AHardwareBuffer import is dedicated to its buffer or image.
+            ImportHandle::AndroidHardwareBuffer => OverCause::Dedicated,
         },
         #[cfg(unix)]
         Own::Sparse { .. } | Own::Chunk => OverCause::DmaBufs,

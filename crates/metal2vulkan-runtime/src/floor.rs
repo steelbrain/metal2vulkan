@@ -90,6 +90,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::external_memory_host::NAME,
     ash::khr::external_memory_fd::NAME,
     ash::ext::external_memory_dma_buf::NAME,
+    ash::android::external_memory_android_hardware_buffer::NAME,
     ash::khr::external_memory_win32::NAME,
     ash::ext::queue_family_foreign::NAME,
     ash::khr::external_semaphore_fd::NAME,
