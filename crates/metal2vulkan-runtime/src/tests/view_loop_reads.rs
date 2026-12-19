@@ -14,9 +14,10 @@
 //! read plus green. Both reading draws read through the loop where the device has it
 //! (`Metrics::attachment_loop_reads` grows by 2, nothing copied), else in place
 //! (`Metrics::attachment_in_place_reads` grows by 2, nothing copied), else through the shadow,
-//! whose image keeps the texture's format: the view's clear colour does not stand for the
-//! shadow's first copy, so each reading draw copies (`Metrics::attachment_read_copies` grows by
-//! 2), and every texel is blue plus green. The Khronos
+//! whose image keeps the texture's format: clearing the `RGBA8Unorm_sRGB` view to black writes the
+//! exact same zero RGB / opaque alpha bytes as clearing the `RGBA8Unorm` shadow directly, so only
+//! the draw after the barrier copies (`Metrics::attachment_read_copies` grows by 1), and every
+//! texel is blue plus green. The Khronos
 //! validation layer, under which every device test runs, reports an attachment view in the
 //! feedback layout made without the sampled usage.
 //!
@@ -48,9 +49,9 @@ mod on_device {
     /// reading the view at its own pixel, then blue over it, then, after a memory barrier, each
     /// pixel read plus green. Both reading draws read through the feedback loop
     /// (`Metrics::attachment_loop_reads` grows by 2, nothing copied) or through the shadow, which
-    /// keeps the `RGBA8Unorm` format: the pass's clear of the `RGBA8Unorm_sRGB` view cannot stand
-    /// for the shadow's first copy, so each reading draw copies into it
-    /// (`Metrics::attachment_read_copies` grows by 2); a device without the loop takes the shadow.
+    /// keeps the `RGBA8Unorm` format: the black clear clears the shadow directly, so only the draw
+    /// after the barrier copies into it (`Metrics::attachment_read_copies` grows by 1); a device
+    /// without the loop takes the shadow.
     /// Every texel is then blue plus green. Each device prints which.
     #[test]
     fn every_device_reads_its_attachment_through_a_view_of_another_format() {
@@ -119,7 +120,7 @@ mod on_device {
             let form = match (loop_reads, in_place, copies) {
                 (2, 0, 0) => "the feedback loop",
                 (0, 2, 0) => "its input attachment",
-                (0, 0, 2) => "its shadow",
+                (0, 0, 1) => "its shadow",
                 counts => panic!("{name}: loop, in-place reads and copies {counts:?}"),
             };
             assert_eq!(
