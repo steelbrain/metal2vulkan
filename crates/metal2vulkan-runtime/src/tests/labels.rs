@@ -233,6 +233,7 @@ labels! {
     CommandSignalParts = "command_signal_parts",
     CommandStageHistograms = "command_stage_histograms",
     CommandStates = "command_states",
+    CommandSubmittedHandler = "command_submitted_handler",
     CommandTimes = "command_times",
     CommandTimesEarly = "command_times_early",
     CommandTimesLate = "command_times_late",
