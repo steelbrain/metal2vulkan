@@ -288,6 +288,9 @@ only from the push:
 - A colour read (`[[color(n)]]`, `StageInterface::in_place_colors`): its pushed word
   (`PushField::FetchedColor`) is `IN_PLACE` alone, and the read takes colour `n`'s input; with bit
   31 clear the word is the element it reads, as without it.
+- An ordered addition to `R32Float` (`ChannelWrite::OrderedAdd`) always reads the destination
+  through the input. The consumer supplies `IN_PLACE` and orders the read as for an in-place
+  colour fetch. It cannot select a sampled element for the addition.
 
 `metal2vulkan::pipeline::in_place_word` computes the slot's word, and the test vectors below hold
 it for the least, a middle and the greatest index and each colour.

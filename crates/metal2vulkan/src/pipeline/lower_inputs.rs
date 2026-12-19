@@ -1069,6 +1069,8 @@ pub enum ChannelWrite {
         /// The channel has a sign bit.
         signed: bool,
     },
+    /// Add the source red to the R32Float subpass input in rasterization order.
+    OrderedAdd,
     /// A unorm channel of `bits` bits of a packed 16-bit format (`B5G6R5Unorm`, `A1BGR5Unorm`,
     /// `ABGR4Unorm`, `BGR5A1Unorm`): the value rounded to a half first (to nearest even, a
     /// finite value from 65520 up to infinity), then as [`ChannelWrite::Unorm`]'s: clamped to

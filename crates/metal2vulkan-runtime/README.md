@@ -7317,7 +7317,7 @@ cache is answered compile-required on both.
   surface plane) where its linear tiling's features hold the colour attachment and its query
   offers it, its bytes still where they were, and its home is the general layout where it would
   be the attachment layout; a drawable takes it where its swapchain's images do. Every render
-  pipeline content makes its `VkPipeline`s against the render pass objects of both forms of its
+  pipeline content that can run with or without inputs makes its `VkPipeline`s for both forms of its
   attachment formats and samples, each make of one form's making the other form's of the same
   class and raster state, so `finish_pipeline` makes both forms' main pipelines and no draw makes
   one a draw of the other form would not, and a draw takes the one of its pass's form: one
@@ -7331,6 +7331,13 @@ cache is answered compile-required on both.
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
   (imageless) states each attachment image's format list, which a drawable's swapchain may make
   its images without.
+  A single-sample `R32Float` target with no native blend can use its own input for a
+  `float` output adding the source red to the destination red (both factors `One`, operation
+  `Add`, red enabled). The target must be one of the first four colours and the device must
+  order input reads within a draw (`floor::Capabilities::raster_order`). The fragment shader adds
+  in 32-bit float and the Vulkan pipeline writes the result without blending. This content
+  has only the own inputs form. A draw in a pass without inputs gets `DrawKind::FetchedAttachment`.
+  A copy between draws could lose contributions from earlier fragments of the same draw.
 - In place, on a device without the feedback loop: a draw reads a colour attachment at the
   fragment's own pixel through the subpass's input attachment of that colour, with nothing
   copied, where the pass is of the own inputs form (above), the colour is below 4, and the read

@@ -58,7 +58,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::device::DeviceProfile;
+use crate::device::{DeviceProfile, FormatUsage, VkFeature};
 use crate::error::{Error, RuntimeInput};
 use crate::library::FunctionArtifact;
 use crate::metal;
@@ -111,6 +111,30 @@ pub(crate) fn takes_metal_rule(
         .is_some_and(|rules| rules.iter().flatten().any(|r| *r != ChannelWrite::Device))
 }
 
+/// A fragment writing this attachment must add the red output to its own input.
+/// Link leaves the hardware blend off, including when no output writes there.
+pub(crate) fn ordered_add(
+    attachment: u32,
+    c: &ColorAttachmentDescriptor,
+    p: &DeviceProfile,
+) -> bool {
+    let features = &p.fields().enabled.features;
+    c.pixel_format == metal::PixelFormat::R32Float
+        && c.blending_enabled
+        && c.write_mask.contains(metal::ColorWriteMask::RED)
+        && c.source_rgb_blend_factor == metal::BlendFactor::One
+        && c.destination_rgb_blend_factor == metal::BlendFactor::One
+        && c.rgb_blend_operation == metal::BlendOperation::Add
+        && attachment < crate::pipeline::IN_PLACE_COLORS
+        && p.supports_format(crate::vk::Format::R32_SFLOAT, FormatUsage::ColorAttachment)
+        && !p.supports_format(
+            crate::vk::Format::R32_SFLOAT,
+            FormatUsage::ColorAttachmentBlend,
+        )
+        && features.contains(&VkFeature::RasterizationOrderColorAttachmentAccess)
+        && !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
+}
+
 /// Each channel's rule of Metal's for a fragment function's output to attachment `attachment`
 /// of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
 /// `alpha_to_coverage`, rounding by `rounding`) on `p`, before [`words`]: `None` where the
@@ -123,6 +147,9 @@ fn metal_rules(
     p: &DeviceProfile,
 ) -> Option<[Option<ChannelWrite>; 4]> {
     let c = colors.get(attachment as usize).copied().flatten()?;
+    if ordered_add(attachment, &c, p) {
+        return Some([Some(ChannelWrite::OrderedAdd), None, None, None]);
+    }
     if word_color(attachment, &c, alpha_to_coverage, p).is_some() {
         return None;
     }
@@ -142,7 +169,7 @@ fn metal_rules(
 /// rounding, and one rounded after a blend of other factors all give the same words.
 fn words(rule: ChannelWrite) -> ChannelWrite {
     match rule {
-        ChannelWrite::FloatNearestEven { .. } => rule,
+        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::OrderedAdd => rule,
         _ => ChannelWrite::Device,
     }
 }
@@ -176,6 +203,7 @@ pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
             mantissa: 10..,
             signed: true,
         } if half => LaneWrite::Exact,
+        ChannelWrite::OrderedAdd => LaneWrite::Exact,
         ChannelWrite::FloatNearestEven { .. } => LaneWrite::Rounded,
         ChannelWrite::BlendedNearestEven { .. } => LaneWrite::Blended,
         _ => LaneWrite::Device,

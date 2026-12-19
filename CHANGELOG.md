@@ -14,7 +14,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   buffers run on a Vulkan device through `ash`. A render pass into an `RGB8_444_2P` or
   `RGB8_420_2P` texture over a surface's two planes renders through an image of 16-bit floats.
   Where `floor::Capabilities::raster_order` holds, a colour input attachment sees writes by
-  earlier primitives of the same draw at the fragment's pixel.
+  earlier primitives of the same draw at the fragment's pixel. With that ordering, an
+  `R32Float` target that lacks native blending accepts a single-sample float addition through
+  its own input attachment.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

@@ -467,7 +467,10 @@ pub fn graphics_state(
                     });
                     let keeps_zero =
                         fs.is_some_and(|f| color_writes::keeps_zero(&f.io, index as u32, a));
-                    let replaced = stored && color_writes::replaces(a) && !keeps_zero;
+                    // The fragment adds to the destination itself (`color_writes::check`
+                    // checks its rule). No fragment output leaves the write mask empty.
+                    let replaced = color_writes::ordered_add(index as u32, a, p)
+                        || (stored && color_writes::replaces(a) && !keeps_zero);
                     // An extended-range attachment no first output writes (every attachment of a
                     // pipeline without a fragment function) is left as it is, as Metal leaves an
                     // unwritten attachment (the module docs), so its blend changes nothing: it
