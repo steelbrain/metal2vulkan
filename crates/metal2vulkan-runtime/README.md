@@ -4137,6 +4137,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the group, which goes at once, so its completion waits only on submitted work. One that a Managed
   buffer's copy-in waits for as it reaches it ("Memory blocks and buffers" above) takes the copy-in
   as its submission instead, and completes after it.
+- `CommandBuffer::add_submitted_handler` has no Metal counterpart. A consumer that wants
+  to commit a read on another queue can use it to learn when a writer's last segment has
+  passed `vkQueueSubmit2`. The device has one Vulkan queue and each segment ends with a
+  global barrier. A scheduled writer can still be held for room. A submitted writer may
+  still be running, so host reads still need completion.
+  Submitted handlers run on the submit thread after the scheduled handlers and before
+  the completed handlers. The same calls are refused as in a scheduled handler. Hand off
+  work to the consumer's own thread. A buffer without GPU work runs these handlers at
+  scheduling. One that ends before its final segment is submitted drops them uncalled.
 - A command buffer's scheduled handlers run on the submit thread, once it is scheduled and before
   its submission goes to the driver (one that presents a drawable: after, before the completion
   thread learns of it; one that ends without a submission: once it ends, before it retires), with

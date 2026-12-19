@@ -37,9 +37,20 @@ fn queue(device: &Device) -> CommandQueue {
 
 /// Commits `command_buffer`, waits for it to complete or end, and answers its error.
 fn run(name: &str, command_buffer: &CommandBuffer) -> Option<CommandBufferError> {
+    // A retry can still submit the commands. A withdrawal sends only the runtime's work.
+    let (tx, rx) = std::sync::mpsc::channel();
+    command_buffer
+        .add_submitted_handler(move |_| tx.send(()).expect("the receiver lives"))
+        .expect("a submitted handler");
     command_buffer.commit().expect("a commit");
     finished(name, command_buffer);
-    command_buffer.error()
+    let error = command_buffer.error();
+    assert_eq!(
+        rx.try_recv().is_ok(),
+        error.is_none(),
+        "{name}: submitted here"
+    );
+    error
 }
 
 /// The retries and the command buffers out of memory counted from `before` to now.
@@ -200,6 +211,13 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
             .collect();
         let core = device.core();
         let (mut before, mut calls) = (device.counters().metrics(), 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        for (index, member) in members.iter().enumerate() {
+            let tx = tx.clone();
+            member
+                .add_submitted_handler(move |_| tx.send(index).expect("the receiver lives"))
+                .expect("a submitted handler");
+        }
         behind_busy(name, &device, &queue, |busy, _, _| {
             for member in &members {
                 member.commit().expect("a commit");
@@ -222,6 +240,11 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
         let errors: Vec<_> = members.iter().map(CommandBuffer::error).collect();
         let out = Some(CommandBufferError::OutOfMemory);
         assert_eq!(errors, [None, out, out], "{name}: the members' errors");
+        assert_eq!(
+            rx.try_iter().collect::<Vec<_>>(),
+            [0],
+            "{name}: only the first went"
+        );
         let reset: Vec<_> = members.iter().map(CommandBuffer::queries_reset).collect();
         println!("failed submit: {name}: the queries each member's retirement reset {reset:?}");
         assert_eq!(
