@@ -103,11 +103,11 @@ pub(crate) enum Free {
     LevelElements(u32),
     /// A dropped texture's single-level storage views, which its run of level elements held.
     LevelViews(Vec<vk::ImageView>),
-    /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment view
+    /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment views
     /// and its memory of `bytes`, freed as a texture's are; the resolve images gauges fall with
     /// it.
     Resolved {
-        view: vk::ImageView,
+        views: Vec<(vk::Format, vk::ImageView)>,
         image: vk::Image,
         backing: Backing,
         bytes: u64,
@@ -342,7 +342,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             }
         }
         Free::Resolved {
-            view,
+            views,
             image,
             backing,
             bytes,
@@ -350,7 +350,9 @@ pub(crate) fn free(core: &Core, object: Free) {
             // SAFETY: no pending work uses them: every command buffer whose pass resolved into
             // the image held its texture until it retired.
             unsafe {
-                device.destroy_image_view(view, None);
+                for (_, view) in views {
+                    device.destroy_image_view(view, None);
+                }
                 device.destroy_image(image, None);
                 free_backing(core, backing);
             }

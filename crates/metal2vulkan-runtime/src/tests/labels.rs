@@ -897,6 +897,7 @@ labels! {
     ResolveColor = "resolve_color",
     ResolveDepth = "resolve_depth",
     ResolveOver = "resolve_over",
+    ResolveOverView = "resolve_over_view",
     ResolvePlane = "resolve_plane",
     ResolveUsage = "resolve_usage",
     ResolveUsageWalk = "resolve_usage_walk",

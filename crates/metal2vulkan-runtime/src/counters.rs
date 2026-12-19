@@ -939,7 +939,7 @@ pub enum OverCause {
     ViewStorage,
     /// The linear image's rows at another pitch ([`Metrics::over_copies_pitch`]).
     Pitch,
-    /// A render target's subresource past its reach ([`Metrics::over_copies_render_reach`]).
+    /// A render target's subresource or backing past its reach ([`Metrics::over_copies_render_reach`]).
     RenderReach,
     /// A place off the image's alignment ([`Metrics::over_copies_alignment`]).
     Alignment,
@@ -4578,9 +4578,9 @@ pub struct Metrics {
     pub over_copies_pitch: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_pitch: u64,
-    /// Of [`over_copies`](Self::over_copies), those of a render target over a buffer whose linear image's subresource, as the device
-    /// advertises it, ends past the texture's own rows (its height times its pitch) or past the
-    /// buffer's end: a store, a clear or a resolve may write back any byte of it.
+    /// Of [`over_copies`](Self::over_copies), those of a render target over a buffer whose linear
+    /// image's subresource or required backing ends past the texture's own rows (its height
+    /// times its pitch) or past the buffer's end.
     pub over_copies_render_reach: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_render_reach: u64,

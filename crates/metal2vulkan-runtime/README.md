@@ -2669,7 +2669,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   those reads where the device has the attachment feedback loop, the linear tiling's features
   sample the format and the device's linear image query makes the image with them. Where the
   image made with them does not meet the conditions below for lying in place (its rows at
-  `bytes_per_row`, its subresource within the texture's rows and the buffer, its memory
+  `bytes_per_row`, its attachment backing within the texture's rows and the buffer, its memory
   alignment, its memory type), it is made again without them; where that image meets them, the
   texture is in place and a draw reads it through its shadow, and where it does not, the texture
   is copied.
@@ -2686,10 +2686,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`PixelFormatView`, an 8-bit sRGB texture's sibling), as a view of a linear image has its own
   format's linear tiling's features (a texture atomic through an `R32Uint` view of an
   `RGBA8Unorm` texture takes `R32_UINT`'s; no other listed format is held to the atomic), and, for a
-  texture with render-target usage, the subresource the device advertises (its offset and size)
-  ends at or before both the texture's own rows' end (`offset` plus `height` rows of
-  `bytes_per_row`) and the buffer's end. A texture of any other usage writes its texels alone,
-  and its subresource may end past them inside the buffer's block. `replace_region` writes the buffer's bytes, and copies the
+  texture with render-target usage, both the advertised subresource and its required memory
+  end at or before the texture's own rows' end (`offset` plus `height` rows of
+  `bytes_per_row`) and the buffer's end. For an explicit dma-buf plane the memory requirement
+  includes its offset from the start of the import. Other usages write only texels,
+  so the image may end past them inside the buffer's block. `replace_region` writes the buffer's bytes, and copies the
   rows' span into a Managed buffer's device copy as `did_modify_range` does; `get_bytes` reads
   the buffer's bytes, with no submission; a dispatch's use of the texture is a use of the buffer in the
   hazard sets, and a write to it reaches the host as a write to a Shared buffer does. The texture
@@ -3639,8 +3640,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the word's format lacks `VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT`, whether or not that tiling
   states `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`: its image lists the word's format
   for its attachment views, and a view of a linear image has its own format's linear tiling's
-  features (`LinearFeatures`). A render target whose
-  advertised subresource ends past its own rows or its buffer is copied too: llvmpipe (lavapipe)
+  features (`LinearFeatures`). A render target whose advertised subresource or required backing
+  ends past its own rows or its buffer is copied too. For example, llvmpipe (lavapipe)
   advertises a linear image's height rounded up to 4 rows and stores whole blocks of 4 by 4 texels,
   so a render target over a buffer whose height is not a multiple of 4 is copied there. So is one
   that ends at its buffer's last texel with a pitch wider than its row, on the devices we measured
@@ -6972,29 +6973,28 @@ cache is answered compile-required on both.
   takes the attachment usage on every device where its format renders, whatever Metal's usage.
   So does the linear image of a texture in place over a buffer of the runtime's own memory, where
   the device's linear tiling renders its format and its image format query makes the image with
-  the usage, which left its layout as it was on every venue counted. Where such a texture's linear
-  image takes none, the texture stays in place and the resolve is a counted copy, a known gap: the
+  the usage and the backing fits. If the attachment does not fit, the runtime retries the linear
+  image without that optional usage. The texture can stay in place and the resolve is a counted
+  copy, a known gap. The
   pass resolves into the texture's resolve image, a one-sample optimal image of its format and
   size made at the first pass that resolves into it and freed with it (`Gauges::resolve_images`
-  and `resolve_image_bytes`), and the pass's end copies the render area's texels into the buffer
+  and `resolve_image_bytes`). Its renderable views share that image, with one attachment view per
+  format used for resolves. The pass's end copies the render area's texels into the buffer
   at the texture's pitch, leaving the bytes past each row's texels as they were. That is one copy
   per resolve, 1,440,000 bytes for a 600 x 600 `BGRA8Unorm_sRGB` pass, and none on the texture's
   later uses (`Metrics::resolve_copies` and `resolve_copy_bytes`, in `bytes_copied` too); Metal
   makes no such copy. A linear image takes no attachment usage where the device's format query
   offers no linear image of the format with it (measured on the RTX 3090 and on KosmicKrisp, for
   every format, where a pitch of the row rounded up to the alignment answer, 128 and 16, lies in
-  place), and where its subresource reaches past its own rows or its buffer, as a resolve "may
+  place), and where its attachment backing reaches past its own rows or its buffer, as a resolve "may
   read and write back any memory locations within the image subresource bound for that
   attachment" (Vulkan's multisample resolve operations; measured on every venue counted where a
   buffer ends at the texture's last texel and its rows are padded). A resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage and that has no resolve image
   is a known gap (`RenderPassKind::ResolveUsage`): a depth or stencil texture, a colour texture of
   another type or of a format the device's optimal image does not render, a texture in place over
-  a dma-buf's import, and a view of another pixel format of a texture in place over a buffer
-  whose linear image takes no attachment usage (a view of its own format resolves as the texture
-  does, through its resolve image; where the linear image takes the usage, a view resolves in
-  place). Refused as
-  Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
+  a dma-buf's import, and a view whose format is unavailable for rendering into the resolve
+  image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
 - A depth attachment is loaded, cleared and stored as a color attachment is, its clear depth a
@@ -7870,10 +7870,10 @@ cache is answered compile-required on both.
   `VUID-VkRenderingInfo-colorAttachmentCount-09476`, which a one-sample colour texture of an
   optimal image takes where its format renders, and a texture's linear image in place over a
   buffer of the runtime's own memory where the device's linear tiling renders its format (where
-  it does not, or where its subresource reaches past its own rows or its buffer, the pass resolves
+  it does not, or where its backing reaches past its own rows or its buffer, the pass resolves
   into the texture's resolve image and copies it into the buffer, above), and a depth or stencil
-  texture does not, nor a texture in place over a dma-buf's import, nor a view of another format
-  of a texture in place whose linear image takes no attachment usage; the usage grows a 1920 x 1080 `RGBA8Unorm`
+  texture does not, nor a texture in place over a dma-buf's import, nor a view whose format
+  cannot render into the resolve image. The usage grows a 1920 x 1080 `RGBA8Unorm`
   optimal image of one level 1.0056 times on the Radeon 780M and changes no linear image's layout,
   `RenderPassKind::ResolveUsage` has the measures),
   a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilter`: `Min` or
