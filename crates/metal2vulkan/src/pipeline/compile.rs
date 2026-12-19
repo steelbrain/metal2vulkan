@@ -942,9 +942,14 @@ pub(crate) const KEPT_DECODES: usize = 4;
 /// translation attempt's 500 MiB.
 pub(crate) const KEPT_DECODE_BYTES: u64 = 32 << 20;
 
-/// What a [`StageEntries`] holds: its specialized entries, its plain answers and its module
-/// decodes, each least recently used first, the bytes the entries and the decodes hold, and the
-/// totals its counts report.
+/// The most vertex push-end results one [`StageEntries`] keeps: each entry is only a key digest,
+/// `u32` push base, and `Spent` (~64 bytes), so keeping more than [`KEPT_ENTRIES`] preserves
+/// floor push-base reuse across larger pipeline sweeps even after specialized AIR entries rotate.
+pub(crate) const KEPT_PUSH_ENDS: usize = 128;
+
+/// What a [`StageEntries`] holds: its specialized entries, its plain answers, its module decodes,
+/// and its vertex push-end placements, each least recently used first, the bytes the entries and
+/// the decodes hold, and the totals its counts report.
 #[derive(Default)]
 struct Kept {
     entries: Vec<StageEntry>,
@@ -952,6 +957,8 @@ struct Kept {
     answers: Vec<StageAnswer>,
     /// The module decodes every ask over the same bitcode copies instead of reading again.
     decodes: Vec<KeptDecode>,
+    /// Cached `vertex_push_end` results keyed by vertex [`FunctionCompileKey`].
+    push_ends: Vec<KeptPushEnd>,
     bytes: u64,
     made: u64,
     found: u64,
@@ -963,6 +970,19 @@ struct Kept {
     /// before.
     orders_made: u64,
     orders_found: u64,
+    /// The vertex push-end placements computed vs reused from [`Self::push_ends`] (tests only).
+    #[cfg(test)]
+    push_ends_made: u64,
+    #[cfg(test)]
+    push_ends_found: u64,
+}
+
+/// One cached vertex push-end placement of [`StageEntries`], keyed by the vertex stage's
+/// [`FunctionCompileKey`], with what computing it charged.
+struct KeptPushEnd {
+    vertex_key: FunctionCompileKey,
+    push_end: u32,
+    spent: Spent,
 }
 
 /// One module decode of [`StageEntries`], with what tells it apart: the bitcode's own AIR hash,
@@ -1245,9 +1265,65 @@ impl StageEntries {
         kept.as_ref()
             .map_or((0, 0), |k| (k.orders_made, k.orders_found))
     }
+
+    /// The vertex stage's fragment push base under `vertex_key`: the one computed before, charged
+    /// to `m` what computing it charged, else computed now under `m` and kept. A refusal is not
+    /// kept: the next ask computes it again.
+    pub(crate) fn push_end(
+        &self,
+        vertex_key: FunctionCompileKey,
+        m: &mut Meter,
+        compute: impl FnOnce(&mut Meter) -> Result<u32, Error>,
+    ) -> Result<u32, Error> {
+        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((end, spent)) = lock().take_push_end(&vertex_key) {
+            m.spend(spent)?;
+            return Ok(end);
+        }
+        let (end, spent) = m.measured(compute)?;
+        let mut kept = lock();
+        if let Some((theirs, _)) = kept.take_push_end(&vertex_key) {
+            return Ok(theirs);
+        }
+        #[cfg(test)]
+        {
+            kept.push_ends_made += 1;
+        }
+        kept.push_ends.push(KeptPushEnd {
+            vertex_key,
+            push_end: end,
+            spent,
+        });
+        kept.evict();
+        Ok(end)
+    }
+
+    /// How many vertex push-end placements it has computed vs reused, over its whole life.
+    #[cfg(test)]
+    pub(crate) fn push_ends(&self) -> (u64, u64) {
+        let kept = self.kept.lock();
+        kept.as_ref()
+            .map_or((0, 0), |k| (k.push_ends_made, k.push_ends_found))
+    }
 }
 
 impl Kept {
+    /// The vertex push-end placement for `vertex_key`, made the most recently used, with what
+    /// computing it charged: `None` where none is held.
+    fn take_push_end(&mut self, vertex_key: &FunctionCompileKey) -> Option<(u32, Spent)> {
+        let at = self
+            .push_ends
+            .iter()
+            .position(|entry| entry.vertex_key == *vertex_key)?;
+        let entry = self.push_ends.remove(at);
+        let found = (entry.push_end, entry.spent);
+        self.push_ends.push(entry);
+        #[cfg(test)]
+        {
+            self.push_ends_found += 1;
+        }
+        Some(found)
+    }
     /// The entry of `fd` at `depth` whose function's AIR hash is `air_hash`, made the most
     /// recently used, with what making it charged: `None` where none is held. The hash is
     /// compared first, so a scan reads a function descriptor only where the hashes agree.
@@ -1373,6 +1449,9 @@ impl Kept {
         {
             let gone = self.decodes.remove(0);
             self.decode_bytes = self.decode_bytes.saturating_sub(gone.spent.held());
+        }
+        while self.push_ends.len() > KEPT_PUSH_ENDS.max(1) {
+            self.push_ends.remove(0);
         }
     }
 }
@@ -3402,5 +3481,104 @@ fn stage_interface(
         private_bytes: plan.private_bytes,
         handle_float_images: plan.families.access.heap_extended,
         handle_image_writes: unbound.image_writes,
+    }
+}
+
+#[cfg(test)]
+mod push_end_tests {
+    use super::*;
+    use crate::error::Limit;
+    use crate::Budget;
+
+    fn key(tag: usize) -> FunctionCompileKey {
+        let mut bytes = [0u8; 32];
+        bytes[..std::mem::size_of::<usize>()].copy_from_slice(&tag.to_le_bytes());
+        FunctionCompileKey::new(bytes)
+    }
+
+    #[test]
+    fn push_end_cache_replays_charges_skips_errors_and_evicts_lru() {
+        let entries = StageEntries::new();
+        let budget = Budget::standard();
+        let mut m1 = Meter::new(&budget);
+        let got = entries
+            .push_end(key(1), &mut m1, |m| {
+                m.tick(10)?;
+                m.charge(2048)?;
+                m.release(1024);
+                Ok(32)
+            })
+            .expect("first compute");
+        assert_eq!(got, 32);
+        assert_eq!(entries.push_ends(), (1, 0));
+
+        // Cache hit must not rerun the closure and must charge identical work and ledger peak.
+        let mut m2 = Meter::new(&budget);
+        let hit = entries
+            .push_end(key(1), &mut m2, |_| unreachable!("cached push_end recomputed"))
+            .expect("cached hit");
+        assert_eq!(hit, 32);
+        assert_eq!(entries.push_ends(), (1, 1));
+        assert_eq!(m2.work(), m1.work());
+        assert_eq!(m2.ledger_peak(), m1.ledger_peak());
+        assert_eq!(m2.ledger(), m1.ledger());
+
+        // Tighter work or ledger bounds must fail identically on cached replay.
+        let mut low_work = Meter::with_caps(&budget, 5, 4096);
+        assert!(matches!(
+            entries.push_end(key(1), &mut low_work, |_| unreachable!()),
+            Err(Error::LimitExceeded(Limit::WorkUnits))
+        ));
+        let mut low_bytes = Meter::with_caps(&budget, 100, 1024);
+        assert!(matches!(
+            entries.push_end(key(1), &mut low_bytes, |_| unreachable!()),
+            Err(Error::LimitExceeded(Limit::LedgerBytes))
+        ));
+
+        // Refusals are not cached.
+        let mut m_err = Meter::new(&budget);
+        assert!(entries
+            .push_end(key(2), &mut m_err, |_| {
+                Err(Error::LimitExceeded(Limit::WorkUnits))
+            })
+            .is_err());
+        let retry = entries
+            .push_end(key(2), &mut Meter::new(&budget), |_| Ok(48))
+            .expect("retry after refusal");
+        assert_eq!(retry, 48);
+
+        // Touch key(1) so order is [key(2), key(1)]. Inserting KEPT_PUSH_ENDS - 1 new keys
+        // fills capacity to KEPT_PUSH_ENDS + 1, evicting key(2) (LRU) while retaining key(1)
+        // (FIFO would have evicted key(1) instead).
+        let _ = entries.push_end(key(1), &mut Meter::new(&budget), |_| unreachable!());
+        for i in 0..KEPT_PUSH_ENDS - 1 {
+            let k = key(10 + i);
+            let val = u32::try_from(i).expect("small test bound") * 4;
+            assert_eq!(
+                entries
+                    .push_end(k, &mut Meter::new(&budget), |_| Ok(val))
+                    .expect("fill"),
+                val
+            );
+        }
+        // key(1) must still be cached (proves LRU rather than FIFO).
+        assert_eq!(
+            entries
+                .push_end(key(1), &mut Meter::new(&budget), |_| {
+                    panic!("LRU entry key(1) must remain cached after touch")
+                })
+                .expect("key(1) hit"),
+            32
+        );
+        // key(2) was the least-recently-used entry and must have been evicted.
+        let mut recomputed = false;
+        let after_evict = entries
+            .push_end(key(2), &mut Meter::new(&budget), |_| {
+                recomputed = true;
+                Ok(64)
+            })
+            .expect("recompute evicted LRU key(2)");
+        assert!(recomputed);
+        assert_eq!(after_evict, 64);
     }
 }
