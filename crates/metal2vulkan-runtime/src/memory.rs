@@ -109,6 +109,17 @@ pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 /// sixteen units.
 pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 
+/// Upper bound on adaptive backoff applied to [`IDLE_AGE_NANOS`] and [`IDLE_EVENTS`] after
+/// premature idle frees are followed by rapid remakes.
+const MAX_IDLE_SCALE: u64 = 4;
+
+/// Upper bound on adaptive backoff applied to [`IDLE_LONG_BYTES`] (caps idle long retention at
+/// 512 MiB per class while still shedding immediately on `Pass::Short` or `Pass::Quiet`).
+const MAX_LONG_SCALE: u64 = 2;
+
+/// Calm period without remakes required to step a class's adaptive idle backoff down by half.
+const CALM_DECAY_NANOS: u64 = 10_000_000_000;
+
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
 /// waits for ([`bound`]): a bind completes with no retirement round to wake the thread where no
 /// submission waited for it, so the thread looks again this often, and only while such a block is
@@ -221,8 +232,14 @@ pub(crate) enum Due {
 /// at `since` and stayed idle is due at `now` once both [`IDLE_AGE_NANOS`] of host time and
 /// [`IDLE_EVENTS`] of the device's events have passed since.
 pub(crate) fn idle_due(since: Stamp, now: Stamp) -> Due {
-    let at = since.at.saturating_add(IDLE_AGE_NANOS);
-    let events = since.events.saturating_add(IDLE_EVENTS);
+    idle_due_scaled(since, now, 1)
+}
+
+/// [`idle_due`] scaled by a bounded adaptive backoff factor (`1..=MAX_IDLE_SCALE`).
+pub(crate) fn idle_due_scaled(since: Stamp, now: Stamp, scale: u64) -> Due {
+    let scale = scale.clamp(1, MAX_IDLE_SCALE);
+    let at = since.at.saturating_add(IDLE_AGE_NANOS.saturating_mul(scale));
+    let events = since.events.saturating_add(IDLE_EVENTS.saturating_mul(scale));
     if now.at < at {
         Due::At(at)
     } else if now.events < events {
@@ -230,6 +247,26 @@ pub(crate) fn idle_due(since: Stamp, now: Stamp) -> Due {
     } else {
         Due::Now
     }
+}
+
+fn idle_long_bound(scale: u64) -> u64 {
+    IDLE_LONG_BYTES.saturating_mul(scale.clamp(1, MAX_LONG_SCALE))
+}
+
+fn idle_scale_on_remake(scale: u64) -> u64 {
+    scale.max(1).saturating_mul(2).min(MAX_IDLE_SCALE)
+}
+
+fn idle_scale_decayed(scale: u64, last_remade_at: u64, now: u64) -> u64 {
+    if scale <= 1 || last_remade_at == 0 || now.saturating_sub(last_remade_at) < CALM_DECAY_NANOS {
+        scale.clamp(1, MAX_IDLE_SCALE)
+    } else {
+        (scale / 2).max(1)
+    }
+}
+
+fn should_escalate_idle(cause: Option<Cause>) -> bool {
+    matches!(cause, Some(Cause::PassedOver | Cause::OverBound))
 }
 
 /// What a pass of the idle rule weighs ([`idle_step`]).
@@ -1290,6 +1327,12 @@ struct State {
     /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
     /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
     freed_at: [u64; 2],
+    /// Per class, cause of the last idle free not yet consumed by a remake escalation.
+    last_free_cause: [Option<Cause>; 2],
+    /// Per class, bounded adaptive backoff factor (`1..=MAX_IDLE_SCALE`) for idle eviction.
+    idle_scale: [u64; 2],
+    /// Per class, timestamp of the last remake-triggered backoff escalation.
+    remade_at: [u64; 2],
     /// The frees of the pool's in flight, on any thread ([`Freeing`]), by number, and the next
     /// number: an allocation that failed for want of memory waits for those in flight before its
     /// retry ([`Pool::await_frees`]). At most one a thread.
@@ -1505,6 +1548,9 @@ impl Pool {
                 failed: [false, false],
                 limited: [None, None],
                 freed_at: [0, 0],
+                last_free_cause: [None, None],
+                idle_scale: [1, 1],
+                remade_at: [0, 0],
                 freeing: Vec::new(),
                 free_next: 0,
                 free_asked: 0,
@@ -2482,11 +2528,14 @@ impl Pool {
         match pass {
             Pass::Short => Rule::Free(memory, Cause::Short),
             Pass::Quiet => Rule::Free(memory, Cause::Quiet),
-            Pass::At(now) => match (state.over_bound(class), idle_due(since, now)) {
-                (Some(long), _) => Rule::Free(long, Cause::OverBound),
-                (None, Due::Now) => Rule::Free(memory, Cause::PassedOver),
-                (None, due) => Rule::KeepUntil(Wake::of(due)),
-            },
+            Pass::At(now) => {
+                let scale = state.idle_scale[class.index()];
+                match (state.over_bound(class), idle_due_scaled(since, now, scale)) {
+                    (Some(long), _) => Rule::Free(long, Cause::OverBound),
+                    (None, Due::Now) => Rule::Free(memory, Cause::PassedOver),
+                    (None, due) => Rule::KeepUntil(Wake::of(due)),
+                }
+            }
         }
     }
 
@@ -2817,7 +2866,7 @@ impl State {
             allocation.live == 0 && !allocation.retiring && !allocation.unit()
         });
         let bytes: u64 = idle_long.clone().map(|allocation| allocation.len).sum();
-        if bytes <= IDLE_LONG_BYTES {
+        if bytes <= idle_long_bound(self.idle_scale[class.index()]) {
             return None;
         }
         let age =
@@ -3390,6 +3439,20 @@ fn idle_step<'a>(
     }
     let mut gone = None;
     for class in MemoryClass::ALL {
+        let idx = class.index();
+        match pass {
+            Pass::Short | Pass::Quiet => {
+                state.idle_scale[idx] = 1;
+                state.remade_at[idx] = 0;
+            }
+            Pass::At(now) => {
+                let decayed = idle_scale_decayed(state.idle_scale[idx], state.remade_at[idx], now.at);
+                if decayed != state.idle_scale[idx] {
+                    state.idle_scale[idx] = decayed;
+                    state.remade_at[idx] = if decayed > 1 { now.at } else { 0 };
+                }
+            }
+        }
         let due = match pool.rule(&state, class, pass) {
             Rule::Free(memory, cause) => {
                 let Some((since, mut wait)) =
@@ -3460,7 +3523,13 @@ fn idle_step<'a>(
     free_idle(core, allocation, cause);
     free.ended();
     let mut state = pool.lock();
-    state.freed_at[class.index()] = crate::host_time();
+    let idx = class.index();
+    state.freed_at[idx] = crate::host_time();
+    state.last_free_cause[idx] = Some(cause);
+    if matches!(cause, Cause::Short | Cause::Quiet) {
+        state.idle_scale[idx] = 1;
+        state.remade_at[idx] = 0;
+    }
     (state, Idle::Freed)
 }
 
@@ -3808,8 +3877,16 @@ fn make_allocation(
     if class == MemoryClass::Private {
         core.counters.made_private(len);
     }
-    if freed_at != 0 && remade(freed_at, crate::host_time()) {
+    let made_at = crate::host_time();
+    if freed_at != 0 && remade(freed_at, made_at) {
         (core.counters).remade_after_free(class == MemoryClass::Shared);
+        let mut state = core.pool.lock();
+        let idx = class.index();
+        if should_escalate_idle(state.last_free_cause[idx]) {
+            state.idle_scale[idx] = idle_scale_on_remake(state.idle_scale[idx]);
+            state.remade_at[idx] = made_at;
+            state.last_free_cause[idx] = None;
+        }
     }
     core.counters.rise_by(class.allocation_gauge(), len);
     if spilled {
@@ -4692,5 +4769,61 @@ pub(crate) fn free_all(core: &mut Core) {
     for allocation in allocations {
         core.pool.unmap(allocation.id);
         free_allocation(core, allocation);
+    }
+}
+
+#[cfg(test)]
+mod adaptive_idle_pool_tests {
+    use super::{
+        idle_due_scaled, idle_long_bound, idle_scale_decayed, idle_scale_on_remake,
+        should_escalate_idle, CALM_DECAY_NANOS, Cause, Due, IDLE_AGE_NANOS, IDLE_EVENTS,
+        IDLE_LONG_BYTES, MAX_IDLE_SCALE, Stamp,
+    };
+
+    #[test]
+    fn adaptive_idle_backoff_scales_bounds_and_decays_cleanly() {
+        let since = Stamp { at: 1_000, events: 10 };
+        let at_base = Stamp {
+            at: since.at + IDLE_AGE_NANOS,
+            events: since.events + IDLE_EVENTS,
+        };
+        assert_eq!(idle_due_scaled(since, at_base, 1), Due::Now);
+        assert_eq!(
+            idle_due_scaled(since, at_base, 2),
+            Due::At(since.at + IDLE_AGE_NANOS * 2)
+        );
+        let at_double = Stamp {
+            at: since.at + IDLE_AGE_NANOS * 2,
+            events: since.events + IDLE_EVENTS,
+        };
+        assert_eq!(
+            idle_due_scaled(since, at_double, 2),
+            Due::After(since.events + IDLE_EVENTS * 2)
+        );
+        let at_double_both = Stamp {
+            at: since.at + IDLE_AGE_NANOS * 2,
+            events: since.events + IDLE_EVENTS * 2,
+        };
+        assert_eq!(idle_due_scaled(since, at_double_both, 2), Due::Now);
+
+        assert_eq!(idle_long_bound(1), IDLE_LONG_BYTES);
+        assert_eq!(idle_long_bound(2), IDLE_LONG_BYTES * 2);
+        assert_eq!(idle_long_bound(4), IDLE_LONG_BYTES * 2);
+
+        assert_eq!(idle_scale_on_remake(1), 2);
+        assert_eq!(idle_scale_on_remake(2), 4);
+        assert_eq!(idle_scale_on_remake(4), MAX_IDLE_SCALE);
+
+        assert!(should_escalate_idle(Some(Cause::PassedOver)));
+        assert!(should_escalate_idle(Some(Cause::OverBound)));
+        assert!(!should_escalate_idle(Some(Cause::Short)));
+        assert!(!should_escalate_idle(Some(Cause::Quiet)));
+        assert!(!should_escalate_idle(Some(Cause::Spilled)));
+        assert!(!should_escalate_idle(None));
+
+        assert_eq!(idle_scale_decayed(4, 100, 100 + CALM_DECAY_NANOS - 1), 4);
+        assert_eq!(idle_scale_decayed(4, 100, 100 + CALM_DECAY_NANOS), 2);
+        assert_eq!(idle_scale_decayed(2, 100, 100 + CALM_DECAY_NANOS), 1);
+        assert_eq!(idle_scale_decayed(1, 100, 100 + CALM_DECAY_NANOS), 1);
     }
 }
