@@ -153,6 +153,7 @@ pub(super) fn iface(
         reaches_unbound_handles: false,
         numbered_samplers: Vec::new(),
         own_pixel_textures: Vec::new(),
+        bounded_pixel_reads: Vec::new(),
         in_place_colors: Vec::new(),
         in_place_textures: Vec::new(),
         private_bytes: 0,

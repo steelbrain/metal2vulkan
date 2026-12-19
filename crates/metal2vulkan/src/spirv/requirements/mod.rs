@@ -91,7 +91,7 @@ fn independence_needed(widths: &BTreeSet<u8>) -> Independence {
 mod own_pixel;
 mod writes;
 
-pub use own_pixel::own_pixel_textures;
+pub use own_pixel::{stage_pixel_reads, StagePixelReads};
 pub use writes::writes_memory;
 
 #[cfg(test)]

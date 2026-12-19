@@ -3023,7 +3023,7 @@ fn lower_bounded<K>(
             held,
         },
         entry_weight,
-        own_pixel,
+        pixel_reads,
     ) = stage_bound::emit(r, p, bounds, m)?;
     let spec = &ordered.spec;
     let function_tables = spec.function_tables.clone();
@@ -3057,7 +3057,8 @@ fn lower_bounded<K>(
     }
     // A fragment function's texture slots read only at the fragment's own pixel, as the module
     // emitted without in-place reads proved them (`stage_bound::emit`).
-    let own_pixel_textures = own_pixel.unwrap_or_default();
+    let own_pixel_textures = pixel_reads.own;
+    let bounded_pixel_reads = pixel_reads.bounded;
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
@@ -3170,7 +3171,7 @@ fn lower_bounded<K>(
         &function_tables,
         (reaches_command_buffers, command_writes),
         (writes_textures, numbered_samplers),
-        own_pixel_textures,
+        (own_pixel_textures, bounded_pixel_reads),
         unbound,
     );
     let mut requirements = module.requirements.clone();
@@ -3339,7 +3340,10 @@ fn stage_interface(
     function_tables: &std::collections::BTreeSet<u32>,
     (reaches_command_buffers, command_writes): (bool, crate::pipeline::interface::CommandWrites),
     (writes_textures, numbered_samplers): (bool, Vec<crate::pipeline::interface::NumberedSampler>),
-    own_pixel_textures: Vec<u32>,
+    (own_pixel_textures, bounded_pixel_reads): (
+        Vec<u32>,
+        Vec<crate::pipeline::interface::BoundedPixelRead>,
+    ),
     unbound: unbound::Unbound,
 ) -> StageInterface {
     use crate::pipeline::interface::{BufferKind, BufferSlot};
@@ -3397,6 +3401,7 @@ fn stage_interface(
         reaches_unbound_handles: unbound.handles,
         numbered_samplers,
         own_pixel_textures,
+        bounded_pixel_reads,
         in_place_colors: (plan.families.fragment.in_place_colors.keys().copied()).collect(),
         in_place_textures: (plan.families.texture.in_place.keys().copied()).collect(),
         private_bytes: plan.private_bytes,

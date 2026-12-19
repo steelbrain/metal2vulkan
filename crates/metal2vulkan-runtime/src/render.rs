@@ -127,8 +127,8 @@ use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    specialize, Axis, BufferKind, CombinedSampler, MeshPipelineDescriptor, NumberedSampler,
-    PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
+    specialize, Axis, BoundedPixelRead, BufferKind, CombinedSampler, MeshPipelineDescriptor,
+    NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
     RenderPipelineKeys, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
@@ -381,6 +381,10 @@ pub(crate) struct Draws {
     /// (`StageModule::own_pixel_textures`), sorted: what a draw copies of an attachment it reads
     /// through one on a device without the attachment feedback loop (`crate::shadow`).
     pub(crate) own_pixel: Vec<u32>,
+    /// The fragment function's texture slots not in `own_pixel` whose reads stay within a
+    /// constant pixel margin around `FragCoord` (`StageModule::bounded_pixel_reads`), sorted by
+    /// slot.
+    pub(crate) bounded_pixel: Vec<BoundedPixelRead>,
     /// The colour attachments the fragment function reads at its own pixel (`[[color(n)]]`)
     /// through the element a draw pushes for each (`PushField::FetchedColor`), sorted: each an
     /// attachment read of the pass through its texture's second element, ordered after every
@@ -935,6 +939,7 @@ impl Bare {
             && of_bare.fields.len() == own.fields.len()
             && of_bare.blocks == own.blocks
             && of_bare.own_pixel == own.own_pixel
+            && of_bare.bounded_pixel == own.bounded_pixel
             && of_bare.fetched == own.fetched;
         if !agree {
             return Err(draw_input(DrawInputCause::DescriptorSet));
@@ -1941,6 +1946,34 @@ fn draws(
         .collect();
     own_pixel.sort_unstable();
     own_pixel.dedup();
+    let mut bounded_pixel: Vec<BoundedPixelRead> = (pipeline.stages.iter())
+        .flat_map(|stage| &stage.bounded_pixel_reads)
+        .copied()
+        .filter(|b| own_pixel.binary_search(&b.slot).is_err())
+        .collect();
+    bounded_pixel.sort_unstable_by_key(|b| b.slot);
+    bounded_pixel.dedup_by(|later, kept| {
+        if later.slot != kept.slot {
+            return false;
+        }
+        let radius = [
+            kept.radius[0].max(later.radius[0]),
+            kept.radius[1].max(later.radius[1]),
+        ];
+        let level_zero = kept.level_zero && later.level_zero;
+        let sampled = kept.sampled || later.sampled;
+        let sampler_mask = kept.sampler_mask | later.sampler_mask;
+        let pixel_sampler_mask = kept.pixel_sampler_mask | later.pixel_sampler_mask;
+        *kept = BoundedPixelRead::new(
+            kept.slot,
+            radius,
+            level_zero,
+            sampled,
+            sampler_mask,
+            pixel_sampler_mask,
+        );
+        true
+    });
     let sorted = |of: fn(&metal2vulkan::pipeline::StageModule) -> &Vec<u32>| {
         let mut all: Vec<u32> = (pipeline.stages.iter()).flat_map(of).copied().collect();
         all.sort_unstable();
@@ -1966,6 +1999,7 @@ fn draws(
         rows,
         formatless,
         own_pixel,
+        bounded_pixel,
         fetched,
         planes_fetched,
         in_place_colors,

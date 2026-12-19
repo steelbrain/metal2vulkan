@@ -86,19 +86,19 @@ pub(super) fn emit(
     p: &DeviceProfile,
     bounds: StageBounds,
     m: &mut Meter,
-) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
+) -> Result<(Planned, Emitted, u64, crate::spirv::requirements::StagePixelReads), Error> {
     let analyzed = analyze_one(r, p, m)?;
     let weighed = made(&analyzed, p, WidestPin::Weighed, &BTreeMap::new(), m)?;
     if weighed.plan.stage == Stage::Fragment {
-        let own = crate::spirv::requirements::own_pixel_textures(
+        let pixel = crate::spirv::requirements::stage_pixel_reads(
             &weighed.emitted.module,
             &weighed.plan.push.fields,
             m,
         )?;
-        let reads = in_place(&analyzed.inputs, &weighed.plan, &own);
+        let reads = in_place(&analyzed.inputs, &weighed.plan, &pixel.own);
         if reads.is_empty() {
             let (planned, emitted, weight) = weighed.planned(analyzed);
-            return Ok((planned, emitted, weight, Some(own)));
+            return Ok((planned, emitted, weight, pixel));
         }
         // The module emitted without the in-place reads goes, and what it holds of the ledger.
         let held = weighed.held;
@@ -106,11 +106,11 @@ pub(super) fn emit(
         m.release(usize::try_from(held).unwrap_or(usize::MAX));
         let read = made(&analyzed, p, WidestPin::Weighed, &reads, m)?;
         let (planned, emitted, weight) = read.planned(analyzed);
-        return Ok((planned, emitted, weight, Some(own)));
+        return Ok((planned, emitted, weight, pixel));
     }
     if weighed.weight <= bounds.compiled || !weighed.plan.families.simd.widest_pin {
         let (planned, emitted, weight) = weighed.planned(analyzed);
-        return Ok((planned, emitted, weight, None));
+        return Ok((planned, emitted, weight, Default::default()));
     }
     // Past the bound only as the pin's emulation: the plan keeping the pin, both held.
     let emulated = weighed;
@@ -125,7 +125,7 @@ pub(super) fn emit(
     drop(off);
     m.release(usize::try_from(held).unwrap_or(usize::MAX));
     let (planned, emitted, weight) = on.planned(analyzed);
-    Ok((planned, emitted, weight, None))
+    Ok((planned, emitted, weight, Default::default()))
 }
 
 /// The texture slots of `own` (those the fragment function `plan` planned reads only at the

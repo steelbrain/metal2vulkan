@@ -166,16 +166,16 @@ use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
-use metal2vulkan::bind::alpha_test_code;
+use metal2vulkan::bind::{alpha_test_code, SamplerDescriptor};
 use metal2vulkan::metal::format::{integer_channels_word, FormatEmulation, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
-    CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
-    TriangleFillMode, Winding,
+    CullMode, DepthClipMode, IndexType, PrimitiveType, SamplerAddressMode,
+    TessellationControlPointIndexType, TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, YCbCrDraw, YCbCrStoreBlock,
-    INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, BoundedPixelRead, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, YCbCrDraw,
+    YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -697,6 +697,14 @@ impl Tables {
     /// The texture bound at `slot`, where one is.
     fn texture(&self, slot: u32) -> Option<&Arc<TextureInner>> {
         self.textures.get(slot as usize)?.as_deref()
+    }
+
+    /// The sampler descriptor bound at `slot`, where one is.
+    fn sampler(&self, slot: u32) -> Option<&SamplerDescriptor> {
+        self.samplers
+            .get(slot as usize)?
+            .as_deref()
+            .map(|inner| inner.descriptor())
     }
 
     /// The address of buffer slot `slot`: the buffer's plus its offset, or the bytes' copy; `nil`
@@ -5451,12 +5459,28 @@ impl RenderCommandEncoder {
                 if target.texture.descriptor().texture_type == crate::TextureType::Type3D {
                     return Err(attachment_read(AttachmentReadCause::DepthPlaneShadow));
                 }
-                // What the slot reads: at the fragment's own pixel, or all its texture reaches.
+                // What the slot reads: at the fragment's own pixel, within a bounded pixel margin of
+                // the draw scissor, or all its texture reaches.
                 let own = (table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok())
                     .then_some(drawn);
+                let areas = if own.is_some() {
+                    texture.read_areas(own)
+                } else if table == FRAGMENT {
+                    let bounded = bounded_read_margin(
+                        draws,
+                        slot,
+                        texture,
+                        a,
+                        |s| self.tables[FRAGMENT].sampler(s),
+                    )
+                    .map(|margin| (drawn, margin));
+                    texture.read_areas_bounded(bounded)
+                } else {
+                    texture.read_areas(None)
+                };
                 found.shadow_reads.push(ShadowRead {
                     texture: texture.clone(),
-                    areas: texture.read_areas(own),
+                    areas,
                     own_pixel: own.is_some(),
                 });
                 found.shadow_slots.push((table, slot));
@@ -6990,4 +7014,96 @@ pub(crate) fn viewport_pixels(v: &Viewport, extent: [u32; 2]) -> [[u32; 2]; 2] {
         axis(v.origin_x, v.width, extent[0]),
         axis(v.origin_y, v.height, extent[1]),
     ]
+}
+
+/// Checks runtime preconditions for bounding fragment shadow copies of `slot` to `scissor +/- margin`.
+fn bounded_read_margin<'a>(
+    draws: &Draws,
+    slot: u32,
+    texture: &Arc<TextureInner>,
+    attachment: &crate::texture::Attachment,
+    sampler: impl Fn(u32) -> Option<&'a SamplerDescriptor>,
+) -> Option<[u32; 2]> {
+    let idx = (draws.bounded_pixel)
+        .binary_search_by_key(&slot, |b| b.slot)
+        .ok()?;
+    let bound = &draws.bounded_pixel[idx];
+    let d = TextureObject::descriptor(texture);
+    if d.texture_type != crate::TextureType::Type2D
+        || d.sample_count != 1
+        || TextureObject::base(texture) != [attachment.level, attachment.layer]
+        || (!bound.level_zero && d.mipmap_level_count != 1)
+    {
+        return None;
+    }
+    if bound.sampled && !bounded_read_allows_samplers(bound, sampler) {
+        return None;
+    }
+    Some(bound.radius)
+}
+
+fn bounded_read_allows_samplers<'a>(
+    bound: &BoundedPixelRead,
+    sampler: impl Fn(u32) -> Option<&'a SamplerDescriptor>,
+) -> bool {
+    let repeating = |mode: SamplerAddressMode| {
+        matches!(
+            mode,
+            SamplerAddressMode::Repeat | SamplerAddressMode::MirrorRepeat
+        )
+    };
+    let mut mask = bound.sampler_mask;
+    while mask != 0 {
+        let s = mask.trailing_zeros();
+        mask &= mask - 1;
+        let Some(sd) = sampler(s) else {
+            return false;
+        };
+        if repeating(sd.s_address_mode) || repeating(sd.t_address_mode) {
+            return false;
+        }
+        let need_pixel = ((bound.pixel_sampler_mask >> s) & 1) != 0;
+        if need_pixel && sd.normalized_coordinates {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod bounded_read_sampler_tests {
+    use super::bounded_read_allows_samplers;
+    use metal2vulkan::bind::SamplerDescriptor;
+    use metal2vulkan::metal::SamplerAddressMode;
+    use metal2vulkan::pipeline::BoundedPixelRead;
+
+    #[test]
+    fn runtime_sampler_gate_rejects_repeating_normalized_pair_and_unbound() {
+        let mut clamp_pixel = SamplerDescriptor::new();
+        clamp_pixel.normalized_coordinates = false;
+        let clamp_norm = SamplerDescriptor::new();
+        let mut repeat = SamplerDescriptor::new();
+        repeat.s_address_mode = SamplerAddressMode::Repeat;
+        repeat.normalized_coordinates = false;
+        let mut mirror_t = SamplerDescriptor::new();
+        mirror_t.t_address_mode = SamplerAddressMode::MirrorRepeat;
+        mirror_t.normalized_coordinates = false;
+
+        let pair_bound = BoundedPixelRead::new(0, [4, 4], true, true, 0b1, 0b1);
+        assert!(bounded_read_allows_samplers(&pair_bound, |_| Some(&clamp_pixel)));
+        assert!(!bounded_read_allows_samplers(&pair_bound, |_| Some(&clamp_norm)));
+        assert!(!bounded_read_allows_samplers(&pair_bound, |_| Some(&repeat)));
+        assert!(!bounded_read_allows_samplers(&pair_bound, |_| Some(&mirror_t)));
+        assert!(!bounded_read_allows_samplers(&pair_bound, |_| None));
+
+        // Explicitly normalized coordinates work with either normalized or pixel descriptor as long
+        // as s/t are non-repeating.
+        let norm_bound = BoundedPixelRead::new(0, [4, 4], true, true, 0b1, 0);
+        assert!(bounded_read_allows_samplers(&norm_bound, |_| Some(&clamp_norm)));
+        assert!(!bounded_read_allows_samplers(&norm_bound, |_| Some(&repeat)));
+
+        // Constexpr-only sample (`sampler_mask == 0`) needs no runtime sampler lookup.
+        let constexpr_bound = BoundedPixelRead::new(0, [2, 2], true, true, 0, 0);
+        assert!(bounded_read_allows_samplers(&constexpr_bound, |_| None));
+    }
 }

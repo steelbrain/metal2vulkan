@@ -34,9 +34,9 @@
 //! Where the pass cleared the attachment and the draw is the pass's first, the rendered level and
 //! layer holds only the clear colour inside Metal's render area: where every read of that level
 //! and layer lies in it alone and inside that area, the shadow's is cleared to the same colour
-//! (the pass's clear value, the shadow of the attachment's format) in place of the copy, and the
-//! rest of what the draw reads is copied. A draw of the pass recorded before, of any pipeline,
-//! leaves the copy.
+//! (the pass's clear value, where the shadow matches its format or is an equivalent
+//! 8-bit sRGB/UNORM twin endpoint clear) in place of the copy, and the rest of what the draw
+//! reads is copied. A draw of the pass recorded before, of any pipeline, leaves the copy.
 //!
 //! A slot the fragment function reads only at its own pixel (`StageModule::own_pixel_textures`)
 //! reads the rectangle of the draw's scissor, a pixel wider each way for its helper invocations,
@@ -154,15 +154,35 @@ fn less(a: [u32; 2], b: [u32; 2]) -> Option<[u32; 2]> {
 /// texels: the rectangle bounding the draw's `scissor` (per axis `[first, end)`), a pixel wider
 /// each way for its helper invocations, clamped into the level as the read's coordinate is.
 /// Empty for an empty scissor, which draws no fragment.
+#[cfg(test)]
 pub(crate) fn own_pixel(level: u32, layer: u32, size: [u32; 2], scissor: [[u32; 2]; 2]) -> Area {
-    let span = |[first, end]: [u32; 2], size: u32| match first < end && size > 0 {
+    bounded_pixel(level, layer, size, scissor, [1, 1])
+}
+
+/// What a draw reads through a bounded-pixel fragment slot, of a texture whose first level and
+/// layer are `level` and `layer` of its image, that level `size` texels: the rectangle bounding
+/// the draw's `scissor` (per axis `[first, end)`), expanded by `margin` texels per axis and
+/// clamped into the level. Empty for an empty scissor, which draws no fragment.
+pub(crate) fn bounded_pixel(
+    level: u32,
+    layer: u32,
+    size: [u32; 2],
+    scissor: [[u32; 2]; 2],
+    margin: [u32; 2],
+) -> Area {
+    let span = |[first, end]: [u32; 2], size: u32, r: u32| match first < end && size > 0 {
         true => {
             let last = size - 1;
-            [first.saturating_sub(1).min(last), end.min(last) + 1]
+            let lo = first.saturating_sub(r).min(last);
+            let hi = end.saturating_add(r).min(size).max(lo + 1);
+            [lo, hi]
         }
         false => [0, 0],
     };
-    let (x, y) = (span(scissor[0], size[0]), span(scissor[1], size[1]));
+    let (x, y) = (
+        span(scissor[0], size[0], margin[0].max(1)),
+        span(scissor[1], size[1], margin[1].max(1)),
+    );
     let layers = match x[0] < x[1] && y[0] < y[1] {
         true => [layer, layer + 1],
         false => [layer, layer],
@@ -468,5 +488,46 @@ fn add(areas: &mut Vec<Area>, area: Area) {
             areas.push(bound);
         }
         false => areas.push(area),
+    }
+}
+
+#[cfg(test)]
+mod bounded_tests {
+    use super::{bounded_pixel, own_pixel, Area};
+
+    #[test]
+    fn bounded_pixel_matches_own_pixel_at_unit_margin_and_expands_clamped() {
+        for size in [[100u32, 80], [1, 1], [16, 16]] {
+            for scissor in [
+                [[10, 20], [5, 15]],
+                [[0, size[0]], [0, size[1]]],
+                [[size[0].saturating_sub(1), size[0] + 5], [0, 1]],
+                [[5, 5], [5, 10]],
+            ] {
+                assert_eq!(
+                    bounded_pixel(0, 0, size, scissor, [1, 1]),
+                    own_pixel(0, 0, size, scissor),
+                    "unit margin matches own_pixel for size={size:?} scissor={scissor:?}"
+                );
+            }
+        }
+        assert_eq!(
+            bounded_pixel(2, 1, [100, 80], [[20, 40], [15, 25]], [5, 3]),
+            Area {
+                level: 2,
+                layers: [1, 2],
+                x: [15, 45],
+                y: [12, 28],
+            }
+        );
+        assert_eq!(
+            bounded_pixel(0, 0, [100, 80], [[2, 99], [1, 79]], [8, 4]),
+            Area {
+                level: 0,
+                layers: [0, 1],
+                x: [0, 100],
+                y: [0, 80],
+            }
+        );
     }
 }

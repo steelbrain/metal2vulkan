@@ -11,7 +11,7 @@ use crate::cache::{Hash256, PipelineKey};
 use crate::device::requirements::Requirements;
 use crate::pipeline::facts::{Mechanism, RuntimeFact};
 use crate::pipeline::graphics::GraphicsState;
-use crate::pipeline::interface::PipelineInterface;
+use crate::pipeline::interface::{BoundedPixelRead, PipelineInterface};
 use crate::pipeline::layout::PipelineLayout;
 use crate::pipeline::sym::SpecKey;
 use crate::pipeline::vertex::VertexInputState;
@@ -83,6 +83,7 @@ fn stage_footprint(stage: &StageModule) -> u64 {
                 + stage.in_place_colors.capacity()
                 + stage.in_place_textures.capacity(),
         )
+        + vector_bytes::<BoundedPixelRead>(stage.bounded_pixel_reads.capacity())
 }
 
 /// A compiled compute pipeline.
@@ -150,6 +151,10 @@ pub struct StageModule {
     /// rectangle bounding its scissors, a pixel wider each way for its helper invocations, on a
     /// framebuffer below `2^24` pixels a side. Empty for every other stage.
     pub own_pixel_textures: Vec<u32>,
+    /// The fragment texture slots not in [`own_pixel_textures`](Self::own_pixel_textures) whose
+    /// texel reads stay within a constant pixel margin around `[[position]]`
+    /// (`StageInterface::bounded_pixel_reads`). Empty for every other stage.
+    pub bounded_pixel_reads: Vec<BoundedPixelRead>,
     /// The colour attachments this fragment stage reads in place where the pushed word says so,
     /// sorted (`StageInterface::in_place_colors`). Empty for every other stage.
     pub in_place_colors: Vec<u32>,

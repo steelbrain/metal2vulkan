@@ -8488,14 +8488,21 @@ pub(crate) trait TextureObject {
     /// scissor (per axis `[first, end)`), the rectangle a fragment function that reads only at its
     /// own pixel reads of its first level and layer; else every level and layer it reaches.
     fn read_areas(&self, own_pixel: Option<[[u32; 2]; 2]>) -> Vec<Area> {
+        self.read_areas_bounded(own_pixel.map(|scissor| (scissor, [1, 1])))
+    }
+
+    /// As [`read_areas`](Self::read_areas), allowing an explicit `(scissor, margin)` halo for
+    /// bounded fragment reads.
+    fn read_areas_bounded(&self, bounded: Option<([[u32; 2]; 2], [u32; 2])>) -> Vec<Area> {
         let d = &self.object().descriptor;
         let [level, layer] = TextureInner::base(self.object());
-        match own_pixel {
-            Some(scissor) => vec![shadow::own_pixel(
+        match bounded {
+            Some((scissor, margin)) => vec![shadow::bounded_pixel(
                 level,
                 layer,
                 [d.width, d.height],
                 scissor,
+                margin,
             )],
             None => {
                 let root = match &self.object().view {
