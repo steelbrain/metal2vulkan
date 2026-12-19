@@ -578,6 +578,18 @@ pub(crate) fn input_attachments(
         .collect()
 }
 
+/// The extra inputs of a subpass that takes both planes of a two-plane colour.
+/// Both must fit the descriptor set. They are never tile-image inputs.
+pub(crate) fn add_plane_inputs(inputs: &mut crate::pipeline::LoweringInputs) {
+    use crate::pipeline::sym::SampledType;
+    for (&color, e) in &inputs.extended_unorm_colors {
+        if let Some(plane) = e.plane.filter(|&i| i < crate::pipeline::IN_PLACE_COLORS) {
+            inputs.input_attachments.insert(color, SampledType::Float);
+            inputs.input_attachments.insert(plane, SampledType::Float);
+        }
+    }
+}
+
 /// The word attachments the fragment stage `fragment` writes through output variables of
 /// dual-source index 0 in a render pipeline whose color attachments are `colors` (covering by
 /// alpha where `alpha_to_coverage`) on `p`: [`word_colors`]'s, for those attachments.

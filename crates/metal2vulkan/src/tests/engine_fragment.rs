@@ -651,6 +651,101 @@ fn a_fetched_extended_range_attachment_is_refused() {
     }
 }
 
+/// On a profile without `AttachmentFeedbackLoopLayout` (`moltenvk-m3`), an `RGB10A8_2P_XR10`
+/// alpha-plane framebuffer fetch (`exf_fetch_blend`) still refuses without input attachments, but
+/// succeeds when `LoweringInputs::input_attachments` includes both color 0 and its second plane
+/// (below `IN_PLACE_COLORS`): the fragment declares two `SubpassData` images (color 0 and its
+/// alpha plane at slot 3), pushes no `FetchedPlane`, and validates under `spirv-val`.
+#[test]
+fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachments() {
+    use crate::pipeline::sym::PushField;
+    let Some(blend) = fixture("exf_fetch_blend") else {
+        return;
+    };
+    let stem = "moltenvk-m3";
+    let p = profile(stem).expect("profile");
+    assert!(!(p.fields().enabled.features).contains(&VkFeature::AttachmentFeedbackLoopLayout));
+    // [RGB10A8_2P_XR10, RGBA16Float, R32Float] -> alpha plane sits at Vulkan attachment 3 < 4.
+    let attachments = vec![
+        Some(ColorAttachmentDescriptor::new(PixelFormat::RGB10A82PXR10)),
+        Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float)),
+        Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float)),
+    ];
+    let mut inputs = fetch_inputs(&attachments, &p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, &p);
+    crate::pipeline::color_writes::add_plane_inputs(&mut inputs);
+    assert!(
+        inputs.input_attachments.contains_key(&0) && inputs.input_attachments.contains_key(&3),
+        "{stem}: expected input attachments 0 and 3, got {:?}",
+        inputs.input_attachments
+    );
+    let needs_loop = |input: &LoweringInputs| {
+        let got = compile_with(&blend, "exf_fetch_blend", &p, input);
+        assert!(
+            matches!(&got, Err(Error::Unsupported(u)) if u.feature == Feature::FramebufferFetch
+                && u.needs == Needs::AnyOf(vec![vec![Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout)]])),
+            "{stem}: incomplete inputs: {:?}",
+            got.map(|_| ())
+        );
+    };
+    for missing in [0, 3] {
+        let mut partial = inputs.clone();
+        partial.input_attachments.remove(&missing);
+        needs_loop(&partial);
+    }
+    let mut tile = inputs.clone();
+    tile.tile_image_attachments = true;
+    needs_loop(&tile);
+    for slot in [0, 3] {
+        let mut integer = inputs.clone();
+        integer
+            .input_attachments
+            .insert(slot, crate::pipeline::sym::SampledType::Uint);
+        needs_loop(&integer);
+    }
+    // The fourth Metal attachment puts the alpha plane past the input set.
+    let mut four = attachments.clone();
+    four.push(attachments[2]);
+    let mut past = fetch_inputs(&four, &p);
+    past.input_attachments = crate::pipeline::color_writes::input_attachments(&four, false, &p);
+    crate::pipeline::color_writes::add_plane_inputs(&mut past);
+    assert!(!past.input_attachments.contains_key(&0));
+    assert!(!past.input_attachments.contains_key(&4));
+    needs_loop(&past);
+    let a = compile_with(&blend, "exf_fetch_blend", &p, &inputs)
+        .unwrap_or_else(|e| panic!("{stem}: {e}"));
+    assert_eq!(a.interface.in_place_colors, [0u32], "{stem}");
+    assert!(
+        a.precision.contains(&PrecisionNote::ExtendedRangeFetch),
+        "{stem}: missing ExtendedRangeFetch note"
+    );
+    let fields: Vec<PushField> = (a.interface.push.fields.iter()).map(|f| f.field).collect();
+    assert!(
+        !fields
+            .iter()
+            .any(|f| matches!(f, PushField::FetchedPlane { .. })),
+        "{stem}: own-inputs two-plane fetch should not push FetchedPlane: {fields:?}"
+    );
+    let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    assert_eq!(
+        subpass_images(&words),
+        1,
+        "{stem}: shared SubpassData float image type"
+    );
+    let has_input = |slot| {
+        a.interface
+            .descriptors
+            .iter()
+            .any(|d| d.slot.kind == crate::pipeline::sym::ResourceKind::InputAttachment(slot))
+    };
+    assert!(
+        has_input(0) && has_input(3),
+        "{stem}: expected InputAttachment(0) and InputAttachment(3) in {:?}",
+        a.interface.descriptors
+    );
+}
+
 /// A read of an `RGB10A8_2P_XR10` color 0 whose function may use its alpha lane
 /// (`exf_fetch_blend`'s `float4`, read whole into its blend) builds on every committed profile
 /// with the attachment feedback loop: the function pushes the attachment's set-2 element
