@@ -830,6 +830,8 @@ labels! {
     PointSizeNote = "point_size_note",
     PoolReach = "pool_reach",
     Present = "present",
+    PresentAsyncAcquire = "present_async_acquire",
+    PresentAsyncAcquireLoss = "present_async_acquire_loss",
     PresentHeadless = "present_headless",
     PresentHoldsSubmissions = "present_holds_submissions",
     PresentInputViews = "present_input_views",
