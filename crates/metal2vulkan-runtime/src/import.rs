@@ -61,6 +61,8 @@ pub enum ImportHandle {
     /// A Direct3D 11 texture by its NT handle (`D3d11Plane`, of `Device::import_d3d11_surface`,
     /// on Windows).
     D3d11Texture,
+    /// An Android `AHardwareBuffer` (`Device::import_android_hardware_buffer`, on Android).
+    AndroidHardwareBuffer,
 }
 
 impl ImportHandle {
@@ -71,6 +73,9 @@ impl ImportHandle {
             }
             ImportHandle::HostMemory => vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT,
             ImportHandle::D3d11Texture => vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE,
+            ImportHandle::AndroidHardwareBuffer => {
+                vk::ExternalMemoryHandleTypeFlags::ANDROID_HARDWARE_BUFFER_ANDROID
+            }
         }
     }
 }
@@ -84,6 +89,10 @@ pub(crate) struct Imports {
     /// the device's buffers import a dma-buf.
     #[cfg(unix)]
     pub(crate) dma_buf: Option<ash::khr::external_memory_fd::Device>,
+    /// `VK_ANDROID_external_memory_android_hardware_buffer`, where it is enabled and the device's
+    /// buffers import an `AHardwareBuffer`.
+    #[cfg(target_os = "android")]
+    pub(crate) ahb: Option<ash::android::external_memory_android_hardware_buffer::Device>,
     /// The import over several dma-bufs' sparse binding, where the device was made with it
     /// ([`binds_dma_bufs`]) and its granule holds ([`Sparse::new`]).
     #[cfg(unix)]
@@ -182,6 +191,10 @@ impl Imports {
             && enabled(ash::ext::external_memory_dma_buf::NAME)
             && importable(ImportHandle::DmaBuf))
         .then(|| ash::khr::external_memory_fd::Device::new(instance, device));
+        #[cfg(target_os = "android")]
+        let ahb = (enabled(ash::android::external_memory_android_hardware_buffer::NAME)
+            && importable(ImportHandle::AndroidHardwareBuffer))
+        .then(|| ash::android::external_memory_android_hardware_buffer::Device::new(instance, device));
         let coherent = (0u32..)
             .zip(memory.memory_types_as_slice())
             .filter(|(_, kind)| kind.property_flags.contains(COHERENT))
@@ -192,6 +205,8 @@ impl Imports {
             host,
             #[cfg(unix)]
             dma_buf,
+            #[cfg(target_os = "android")]
+            ahb,
             #[cfg(unix)]
             sparse: None,
             coherent,
@@ -810,6 +825,86 @@ impl Device {
                 Err(error)
             }
             Err(ImportFailed::After(error)) => Err(error),
+        }
+    }
+
+    /// No Metal counterpart: imports an Android `AHardwareBuffer` (`AHARDWAREBUFFER_FORMAT_BLOB`)
+    /// as a Shared block (`VK_ANDROID_external_memory_android_hardware_buffer`).
+    ///
+    /// Mirrors [`Device::import_dma_buf`]'s coherence and lifetime contract: requires a device
+    /// whose Shared memory type is host-coherent (returning [`Limit::ImportCoherence`] otherwise),
+    /// queries `vkGetAndroidHardwareBufferPropertiesANDROID`, selects a host-visible and
+    /// host-coherent memory type listed by both the hardware buffer and the runtime's buffer
+    /// requirements (preferring device-local types when offered), and imports it as a dedicated
+    /// buffer memory allocation.
+    ///
+    /// # Safety
+    ///
+    /// `buffer` must be a valid, live `AHardwareBuffer` pointer with at least `len` bytes. The
+    /// caller must retain a reference to `buffer` (e.g. via `AHardwareBuffer_acquire`) until
+    /// `release` runs after the runtime frees the imported memory and retires all referencing
+    /// command buffers.
+    #[cfg(target_os = "android")]
+    pub unsafe fn import_android_hardware_buffer(
+        &self,
+        buffer: NonNull<vk::AHardwareBuffer>,
+        len: u64,
+        release: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Result<(Block, u32), Error> {
+        let core = self.core();
+        let handle = ImportHandle::AndroidHardwareBuffer;
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        check_len(core, handle, len)?;
+        let Some(ahb_ext) = &core.imports.ahb else {
+            return Err(Error::Limit(Limit::NoImport { handle }));
+        };
+        if core.coherence.is_some() {
+            return Err(Error::Limit(Limit::ImportCoherence { handle }));
+        }
+        let mut properties = vk::AndroidHardwareBufferPropertiesANDROID::default();
+        // SAFETY: the extension is enabled and the caller guarantees `buffer` is valid and live.
+        unsafe { ahb_ext.get_android_hardware_buffer_properties(buffer.as_ptr(), &mut properties) }
+            .map_err(Error::vulkan("vkGetAndroidHardwareBufferPropertiesANDROID"))?;
+        let needs = memory::import_requirements(core, len, handle.vk());
+        let candidates =
+            properties.memory_type_bits & needs.memory_type_bits & core.imports.coherent;
+        let preferred = candidates & core.imports.dma_buf_types.device_local;
+        let pick = if preferred != 0 {
+            preferred
+        } else {
+            candidates
+        };
+        if pick == 0 {
+            return Err(Error::Limit(Limit::ImportType {
+                handle,
+                offered: properties.memory_type_bits,
+                listed: needs.memory_type_bits,
+            }));
+        }
+        let index = pick.trailing_zeros();
+        let alloc_size = properties.allocation_size.max(needs.size);
+        let mut import = vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(buffer.as_ptr());
+        let mut flags = memory::payload_flags();
+        let info = vk::MemoryAllocateInfo::default()
+            .allocation_size(alloc_size)
+            .memory_type_index(index)
+            .push_next(&mut import)
+            .push_next(&mut flags);
+        let own = Own::Import {
+            handle,
+            memory_type: index,
+        };
+        // SAFETY: imports the caller's live AHardwareBuffer into a coherent type listed by both
+        // its query and the buffer's requirements.
+        match unsafe { memory::import(core, &info, handle.vk(), None, own) } {
+            Ok(memory) => {
+                let info = memory.info();
+                let block = memory::Block::imported(memory, Arc::clone(core), release);
+                Ok((Block::claim(core, info, block), index))
+            }
+            Err(ImportFailed::Before(error)) | Err(ImportFailed::After(error)) => Err(error),
         }
     }
 
