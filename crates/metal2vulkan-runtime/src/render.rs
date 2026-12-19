@@ -1500,8 +1500,16 @@ impl crate::Device {
                                 return Ok(bare);
                             }
                             let inputs = (false, false);
+                            let mut bare_descriptor;
+                            let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
+                                bare_descriptor = descriptor.clone();
+                                bare_descriptor.vertex = lowered.vertex.clone();
+                                &bare_descriptor
+                            } else {
+                                descriptor
+                            };
                             let (bare, made) =
-                                lowered_content(core, descriptor, &made_for, inputs, &budget)?;
+                                lowered_content(core, bare_base, &made_for, inputs, &budget)?;
                             (lowerings.bare, bared) = (made.fragment, true);
                             Ok(bare)
                         })?;
@@ -4091,4 +4099,16 @@ impl crate::kept::Handle for RenderPipelineState {
     fn address_of(object: &RenderPipelineState) -> usize {
         Arc::as_ptr(&object.inner) as *const () as usize
     }
+}
+
+/// Returns whether the vertex stage uses none of the pass's encode-time slot overrides (`words`,
+/// storage `aliases`, or `chroma` 4:2:2 / two-plane lowering), allowing a `bare` fallback to
+/// reuse the already-lowered vertex module.
+pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chroma) -> bool {
+    (words as u32) == 0
+        && aliases.slots[0].is_empty()
+        && chroma.slots[0] == 0
+        && !chroma.handles
+        && chroma.planes[0] == 0
+        && !chroma.plane_handles
 }
