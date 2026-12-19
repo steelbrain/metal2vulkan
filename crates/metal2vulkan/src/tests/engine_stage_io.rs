@@ -366,7 +366,7 @@ fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
         .insert(1, VertexAttributeDescriptor::new(VertexFormat::Half2, 4, 2));
     // The function reads both as `float` (the one projection takes the declared classes).
     let floats = BTreeMap::from([(0, IoNumeric::Float), (1, IoNumeric::Float)]);
-    // A native driver's: the portability subset's stride rule refuses the binding's stride of 0.
+    // A native driver can fetch the zero-stride binding. On the portability subset it is pulled.
     let identity = profile("amd-780m-radv").expect("committed profile");
     let fixed = vertex_fetch_projection(Some(&desc), &floats, &identity).expect("projection");
     for a in [0, 1] {

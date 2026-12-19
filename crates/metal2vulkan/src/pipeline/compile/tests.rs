@@ -2450,7 +2450,7 @@ fn linked_functions_decode_once_per_module_and_defer_their_errors() {
 /// a device without the subset neither lists nor needs them. Where the subset withholds one, the
 /// requirements never name it (the blend under an empty mask is dropped, a per-bind stride left
 /// to the binder), so they stay within the profile, and a static stride's attribute past its
-/// stride is refused (`VertexInputLayout`). The pipelines compile under the identity domains, the
+/// stride is pulled. The pipelines compile under the identity domains, the
 /// runtime's, the only ones where an attribute is fetched in fixed function.
 #[test]
 fn a_render_pipeline_requires_the_portability_features_it_uses() {
@@ -2525,10 +2525,8 @@ fn a_render_pipeline_requires_the_portability_features_it_uses() {
     assert!(features.contains(&beyond) && fixed(&vi));
     let (features, vi) = compile(&lavapipe, &d).expect("lavapipe");
     assert!(!features.contains(&beyond) && fixed(&vi));
-    assert!(matches!(
-        compile(&without(beyond), &d),
-        Err(Error::Unsupported(u)) if u.feature == Feature::VertexInputLayout
-    ));
+    let (features, vi) = compile(&without(beyond), &d).expect("withheld");
+    assert!(!features.contains(&beyond) && !fixed(&vi));
 
     // A per-bind stride is the bind's: the pipeline relies on the feature where the device has
     // it, and where the subset withholds it the binder pulls a stride below the attribute's end,

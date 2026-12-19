@@ -816,10 +816,10 @@ fn the_format_class_must_match_the_declared_type() {
 
 /// Metal allows any byte offset and stride on Apple5 and later; Vulkan's fixed-function
 /// attribute address must be a multiple of the component size (the whole size of a packed
-/// format). An attribute whose offset or static stride is not is refused (`VertexInputLayout`). A
-/// per-bind stride is the binder's runtime fact and does not decide the projection.
+/// format). The shader pulls an attribute whose offset or static stride breaks that rule.
+/// A per-bind stride is the binder's runtime fact and does not decide the projection.
 #[test]
-fn unaligned_attributes_are_refused() {
+fn unaligned_attributes_are_pulled() {
     let p = profile("moltenvk-m3");
     let cases = [
         // (format, offset, stride, aligned)
@@ -873,19 +873,61 @@ fn unaligned_attributes_are_refused() {
                 Ok(VertexFetch::FixedFunction),
                 "{what}"
             ),
-            (false, true) => assert!(layout_refused(&got), "{what}"),
+            (false, true) => assert!(
+                matches!(
+                    got.as_ref().map(|proj| &proj.attributes[&0]),
+                    Ok(VertexFetch::Pulled { .. })
+                ),
+                "{what}"
+            ),
         }
     }
 }
 
+/// The greatest aligned offset and stride that fit stay fixed function. The next aligned
+/// offset or stride needs a shader fetch.
+#[test]
+fn attributes_past_the_offset_or_stride_limits_are_pulled() {
+    let p = profile("lavapipe");
+    let l = &p.fields().limits;
+    let (max_off, max_stride) = (
+        l.max_vertex_input_attribute_offset,
+        l.max_vertex_input_binding_stride,
+    );
+    let fetch = |offset: u32, stride: u32| {
+        let mut d = VertexDescriptor::new();
+        d.layouts
+            .insert(30, VertexBufferLayoutDescriptor::new(Some(stride)));
+        d.attributes.insert(
+            0,
+            VertexAttributeDescriptor::new(VertexFormat::Float2, offset, 30),
+        );
+        vertex::vertex_fetch_projection(Some(&d), &floats(&[0]), &p).map(|proj| proj.attributes[&0])
+    };
+    assert_eq!(fetch(0, max_stride), Ok(VertexFetch::FixedFunction));
+    assert!(matches!(
+        fetch(0, max_stride + 4),
+        Ok(VertexFetch::Pulled {
+            buffer_index: 30,
+            offset: 0,
+            ..
+        })
+    ));
+    let top = max_off & !3;
+    assert_eq!(fetch(top, max_stride), Ok(VertexFetch::FixedFunction));
+    assert!(matches!(
+        fetch(top + 4, max_stride),
+        Ok(VertexFetch::Pulled { .. })
+    ));
+}
+
 /// On a portability-subset device a static stride must be a multiple of
 /// `minVertexInputBindingStrideAlignment` and at least as large
-/// (`VUID-VkVertexInputBindingDescription-stride-04456`): a layout that is not is refused
-/// (`VertexInputLayout`).
-/// MoltenVK's committed capture reports 1, so there only a zero stride is refused; a device
+/// (`VUID-VkVertexInputBindingDescription-stride-04456`): a layout that is not is pulled.
+/// MoltenVK's committed capture reports 1, so there only a zero stride is pulled; a device
 /// without the rule keeps a zero stride fixed function.
 #[test]
-fn portability_stride_alignment_refuses_static_strides() {
+fn portability_stride_alignment_pulls_static_strides() {
     let fetch = |p: &DeviceProfile, stride: u32| {
         let mut d = VertexDescriptor::new();
         d.layouts
@@ -898,6 +940,7 @@ fn portability_stride_alignment_refuses_static_strides() {
             .map(|proj| proj.attributes[&0])
     };
     let fixed = Ok(VertexFetch::FixedFunction);
+    let pulled = |r: &Result<VertexFetch, Error>| matches!(r, Ok(VertexFetch::Pulled { .. }));
     let mvk = profile("moltenvk-m3");
     assert_eq!(
         mvk.fields()
@@ -907,12 +950,12 @@ fn portability_stride_alignment_refuses_static_strides() {
     );
     assert_eq!(fetch(&mvk, 4), fixed);
     assert_eq!(fetch(&mvk, 5), fixed);
-    assert!(layout_refused(&fetch(&mvk, 0)));
+    assert!(pulled(&fetch(&mvk, 0)));
     let mut four = mvk.clone();
     four.edit(|x| x.limits.min_vertex_input_binding_stride_alignment = Some(4));
     assert_eq!(fetch(&four, 8), fixed);
-    assert!(layout_refused(&fetch(&four, 6)));
-    assert!(layout_refused(&fetch(&four, 2)));
+    assert!(pulled(&fetch(&four, 6)));
+    assert!(pulled(&fetch(&four, 2)));
     let lavapipe = profile("lavapipe");
     assert_eq!(fetch(&lavapipe, 0), fixed);
     assert_eq!(fetch(&lavapipe, 6), fixed);
@@ -921,10 +964,10 @@ fn portability_stride_alignment_refuses_static_strides() {
 /// On a portability-subset device without `vertexAttributeAccessBeyondStride` an attribute must
 /// end within its binding's stride
 /// (`VUID-VkVertexInputAttributeDescription-vertexAttributeAccessBeyondStride-04457`): one whose
-/// static stride it passes is refused (`VertexInputLayout`). MoltenVK's capture has the feature,
+/// static stride it passes is pulled. MoltenVK's capture has the feature,
 /// which keeps it fixed function, as does a device without the subset.
 #[test]
-fn the_portability_subset_refuses_attributes_past_their_stride() {
+fn the_portability_subset_pulls_attributes_past_their_stride() {
     let fetch = |p: &DeviceProfile, stride: u32| {
         let mut d = VertexDescriptor::new();
         d.layouts
@@ -945,7 +988,10 @@ fn the_portability_subset_refuses_attributes_past_their_stride() {
     withheld.edit(|x| {
         x.enabled.features.remove(&beyond);
     });
-    assert!(layout_refused(&fetch(&withheld, 16)));
+    assert!(matches!(
+        fetch(&withheld, 16),
+        Ok(VertexFetch::Pulled { .. })
+    ));
     assert_eq!(fetch(&withheld, 24), fixed);
     assert_eq!(fetch(&profile("lavapipe"), 16), fixed);
 }

@@ -27,7 +27,7 @@ use std::path::Path;
 use crate::budget::Budget;
 use crate::cache::VariantKey;
 use crate::device::{Device, DeviceDescription};
-use crate::error::{DescriptorError, Error, Feature, RuntimeInput};
+use crate::error::{DescriptorError, Error, RuntimeInput};
 use crate::library::Library;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
 use crate::pipeline::descriptor::{
@@ -253,16 +253,16 @@ fn fixed_function(inputs: &LoweringInputs) -> bool {
 /// them flat, where its key and the compiled pipeline's agree. A fixed-function attribute
 /// stepped per instance or at a constant step is in the vertex function's key exactly where it
 /// makes a varying alike; a pulled one is not, because its element index is already a constant in
-/// the shader. `moltenvk-m3` refuses the constant step's vertex input
-/// (`Feature::VertexInputLayout`, not implemented), the answer a guest meets there; every other
-/// cell makes its key and pipeline.
+/// the shader. `moltenvk-m3` pulls the constant step's attribute (a stride of 0 breaks the
+/// portability subset's stride rule), where every other cell fetches it in fixed function; every
+/// cell makes its key and pipeline, and is compiled and linked.
 #[test]
 fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex() {
     let Some(bc) = module() else {
         return;
     };
     let budget = Budget::standard();
-    let mut refused = Vec::new();
+    let mut pulled = Vec::new();
     for stem in [
         "nvidia-rtx5080-laptop",
         "amd-780m-radv",
@@ -283,13 +283,22 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
                 match dev.render_variant_key(&d, &VariantKey::new(), &budget, &StageEntries::new())
                 {
                     Ok(k) => k,
-                    Err(Error::Unsupported(u)) if u.feature == Feature::VertexInputLayout => {
-                        refused.push(what);
-                        continue;
-                    }
                     Err(e) => panic!("{what}: {e}"),
                 };
             let vertex_inputs = k.vertex_inputs.clone().expect("vertex inputs");
+            if !fixed_function(&vertex_inputs) {
+                pulled.push(what.clone());
+                assert!(
+                    matches!(
+                        vertex_inputs
+                            .vertex_fetch
+                            .as_ref()
+                            .and_then(|p| p.attributes.get(&0)),
+                        Some(VertexFetch::Pulled { .. })
+                    ),
+                    "{what}"
+                );
+            }
             // A constant step makes an attribute alike at every vertex as a per-instance step
             // does, so both are listed where the device fetches them in fixed function.
             let instanced = stepped && fixed_function(&vertex_inputs);
@@ -382,7 +391,7 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
         }
     }
     assert_eq!(
-        refused,
+        pulled,
         ["moltenvk-m3 Constant at 1", "moltenvk-m3 Constant at 4"]
     );
 }

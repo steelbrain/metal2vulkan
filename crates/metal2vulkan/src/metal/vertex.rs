@@ -1,14 +1,9 @@
 //! Vertex-format and step-function mapping.
 //!
-//! A Metal vertex attribute is fetched by fixed-function vertex input when its format and step
-//! function have an exact Vulkan equivalent on the profile and containment is off (the identity
-//! domains), and **pulled** (fetched and decoded in the shader from its buffer) otherwise. There is no third representation: widening a 3-component
-//! 8/16-bit format to 4 components reads past the attribute, which at the end of a buffer is
-//! out of bounds and may replace the whole attribute.
-//!
-//! Under the identity domains there is only the first: every attribute is fetched in fixed
-//! function, bounded only as the device bounds it, and what fixed-function input cannot take is
-//! refused ([`attribute_fetch`]).
+//! [`attribute_fetch`] checks a Metal vertex attribute's format and step function. Link also
+//! checks its layout. Where its offset or static stride does not fit fixed-function vertex
+//! input, the shader pulls the attribute's own bytes from the buffer and decodes them. Widening
+//! a 3-component 8/16-bit format to 4 components would read past the attribute.
 
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
@@ -162,7 +157,7 @@ pub enum AttributeFetch {
 /// - `PerPatch`/`PerPatchControlPoint`: tessellation, refused. A `PerInstance` rate of 0 is an
 ///   invalid descriptor.
 ///
-/// Nothing is pulled: every attribute is fetched in fixed function, and the device bounds the
+/// This query returns the fixed-function fetch, before link checks the layout. The device bounds the
 /// fetch as it bounds any (Vulkan bounds fixed-function vertex input only under robust buffer
 /// access, which no profile enables, so a fetch outside its buffer reads what the device
 /// gives). `PerVertex` is vertex rate, `PerInstance` with rate 1 instance rate, and
@@ -177,7 +172,7 @@ pub enum AttributeFetch {
 /// subset's (`VUID-VkVertexInputBindingDescription-stride-00619` bounds it above by
 /// `maxVertexInputBindingStride` and is the only other rule on it, and
 /// `VUID-vkCmdBindVertexBuffers2-pStrides-06209` names 0 as a stride a bind may set), where link
-/// refuses it as `Feature::VertexInputLayout`. What fixed-function input cannot take is refused by
+/// pulls the attribute in the shader. This query refuses a format or step by
 /// what it needs: a per-instance rate above 1 ([`Feature::VertexStepRate`], with the missing
 /// `vertexAttributeInstanceRateDivisor` feature or the `maxVertexAttribDivisor` limit; a device
 /// that lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses a

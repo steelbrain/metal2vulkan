@@ -3,6 +3,8 @@
 //! (`setVertexBuffer:offset:attributeStride:atIndex:` and its forms), through fixed-function vertex
 //! input and through the shader's fetch of a state made for indirect command buffers, as an Apple
 //! M3 Max draws it (the conformance crate's `vertex-stride-*` recordings).
+//! A static layout outside the device's offset, stride or alignment limits reads the same
+//! attribute in the shader, even for direct draws.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -65,13 +67,13 @@ mod on_device {
     }
 
     /// One encoder over an `RGBA32Uint` target drawing through `state` as `body` encodes it, run
-    /// to completion.
+    /// to completion. Returns whether the shader pulled the sole attribute.
     fn drawn(
         name: &str,
         device: &Device,
         d: &RenderPipelineDescriptor,
         body: impl FnOnce(&mut RenderCommandEncoder),
-    ) {
+    ) -> bool {
         let state = state(name, device, d);
         let color = target(device, PixelFormat::RGBA32Uint, TextureUsage::RENDER_TARGET);
         let queue = device.new_command_queue(4).expect("a queue");
@@ -85,6 +87,7 @@ mod on_device {
         body(&mut e);
         e.end_encoding();
         run(name, &command_buffer);
+        state.inner.compiled.draws.bindings.is_empty()
     }
 
     /// The words of Shared `buffer`, `words` of them, once the work that wrote them finished.
@@ -93,6 +96,52 @@ mod on_device {
         // SAFETY: the buffer holds `words` words, which the finished draws wrote and whose writes
         // reach the host.
         unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), words) }.to_vec()
+    }
+
+    /// Give each vertex a distinct word, with padding around it. The draw has no indirect
+    /// commands. The device must pull the attribute for each layout its binding cannot fetch.
+    #[test]
+    fn static_attributes_outside_fixed_function_are_read_in_the_shader() {
+        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
+            return;
+        };
+        each_device(Label::VertexStaticStrides, |name, _, device| {
+            let limit = device.core().limits.max_vertex_stride;
+            for (offset, stride) in [(0, 4096), (1, 8), (0, 7)] {
+                let label = format!("{name}, offset {offset}, stride {stride}, limit {limit}");
+                let mut d = descriptor(&library, false);
+                let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                v.attributes.get_mut(&0).expect("attribute").offset = offset;
+                v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = Some(stride);
+                let mut bytes = vec![0xcc; (stride * VERTICES) as usize];
+                let mut want = Vec::new();
+                for vertex in 0..VERTICES {
+                    let word = 0x9876_5400 + vertex;
+                    let at = (offset + vertex * stride) as usize;
+                    bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                    want.extend([word, vertex]);
+                }
+                let mut buffers = Buffers::new(&device);
+                let attributes = buffers.of(&device, &bytes);
+                let out = buffers.of(&device, &[0xee; SEGMENT as usize]);
+                let pulled = drawn(&label, &device, &d, |e| {
+                    ok(&label, e.set_vertex_buffer(Some(&out), 0, 0));
+                    ok(
+                        &label,
+                        e.set_vertex_buffer(Some(&attributes), 0, ATTRIBUTES),
+                    );
+                    ok(
+                        &label,
+                        e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
+                    );
+                });
+                assert_eq!(words(&out, want.len()), want, "{label}");
+                if stride > limit || offset % 4 != 0 || stride % 4 != 0 {
+                    assert!(pulled, "{label}");
+                }
+                println!("{label}, pulled {pulled}");
+            }
+        });
     }
 
     /// Each draw binds `out` at its own segment and the attributes at a stride of its own, by each
@@ -122,7 +171,7 @@ mod on_device {
                 let mut buffers = Buffers::new(&device);
                 let attributes = buffers.of(&device, &attribute_bytes());
                 let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
-                drawn(&label, &device, &descriptor(&library, pulled), |e| {
+                let in_shader = drawn(&label, &device, &descriptor(&library, pulled), |e| {
                     let draw = |e: &mut RenderCommandEncoder, at: u64| {
                         ok(&label, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
                         ok(
@@ -152,6 +201,7 @@ mod on_device {
                     ok(&label, attribute_stride(e, 0));
                     draw(e, 4);
                 });
+                assert_eq!(in_shader, pulled, "{label}");
                 let got = words(&out, want.len());
                 assert_eq!(got, want, "{label}: each vertex's element and id");
             }

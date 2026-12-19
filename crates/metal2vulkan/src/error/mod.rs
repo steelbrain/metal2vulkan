@@ -852,20 +852,14 @@ pub enum Feature {
     /// description without `maintenance4` are not implemented (`NotImplemented`). The refusal
     /// names how the input differs ([`VaryingCause`]).
     UnmatchedVarying,
-    /// A vertex buffer layout stepped per instance at a rate above 1, on a profile that fetches
-    /// every attribute in fixed function (the identity domains, where the pulled fetch is not
-    /// taken): fixed-function input divides the instance index only with
-    /// `vertexAttributeInstanceRateDivisor`, a rate within `maxVertexAttribDivisor`, and
-    /// `supportsNonZeroFirstInstance`, as a Metal draw may carry a base instance. The refusal
-    /// names the feature, else the limit, the profile lacks.
+    /// A vertex buffer layout stepped per instance at a rate above 1 on a device without
+    /// `vertexAttributeInstanceRateDivisor`, or at a rate past `maxVertexAttribDivisor`.
+    /// The refusal names the missing feature or the limit.
     VertexStepRate,
-    /// A vertex attribute whose layout fixed-function input cannot fetch, on a profile that fetches
-    /// every attribute in fixed function (the identity domains, where the pulled fetch is not
-    /// taken): an offset or static stride that is not a multiple of the format's component size
-    /// (Metal takes any byte multiple), an offset or stride past `maxVertexInputAttributeOffset` or
-    /// `maxVertexInputBindingStride`, more attributes or layouts than `maxVertexInputAttributes` or
-    /// `maxVertexInputBindings`, or an attribute that ends past its layout's static stride where
-    /// the strides are dynamic state.
+    /// More fixed-function vertex attributes or bindings than `maxVertexInputAttributes` or
+    /// `maxVertexInputBindings`, or an attribute that ends past its layout's nonzero static
+    /// stride where strides are dynamic state. The shader pulls an attribute whose offset or
+    /// static stride exceeds the device's limit or breaks its alignment or portability rules.
     VertexInputLayout,
 
     // ---- the refused families, not implemented yet ----

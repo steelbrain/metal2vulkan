@@ -27,8 +27,8 @@
 //!   vertex-rate binding of stride 0 (`metal::vertex::attribute_fetch`,
 //!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and
 //!   names no instruction, so a constant-step sweep of the integer formats costs exactly what the
-//!   per-vertex sweep costs. The portability subset's stride rule refuses that binding
-//!   (`Feature::VertexInputLayout`) on `moltenvk-m3`.
+//!   per-vertex sweep costs. The portability subset's stride rule pulls that binding's
+//!   attributes on `moltenvk-m3`.
 //!
 //! Counts, not times: a count is the same on a loaded host as on a quiet one. No GPU is used, and
 //! `llvm-as` assembles the fixture, so a missing tool skips visibly.
@@ -399,8 +399,8 @@ fn a_pipeline_notes_what_the_device_converts_from_one_translation() {
 
 /// `integer-vertex-attributes`' own sweep on its venue: sixteen unnormalized 8- and 16-bit integer
 /// formats, two entry points and two step functions. All sixteen formats of a per-vertex creation
-/// share one module an entry, and the constant step's binding, of stride 0, is refused by the
-/// portability subset's stride rule. On a native driver the whole sweep is two modules
+/// share one module an entry, and the constant step's binding, of stride 0, is pulled (the
+/// portability subset's stride rule). On a native driver the whole sweep is two modules
 /// (`the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_fixed_function`).
 #[test]
 fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_device() {
@@ -426,7 +426,7 @@ fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_dev
     ];
     let stride = SLOT * FORMATS.len() as u32;
     let mut creations = 0;
-    let (mut fixed, mut refused) = (BTreeSet::new(), 0);
+    let (mut fixed, mut pulled) = (BTreeSet::new(), 0);
     for entry in [TO_FLOAT4, TO_HALF4] {
         for step in [VertexStepFunction::PerVertex, VertexStepFunction::Constant] {
             for (at, &format) in FORMATS.iter().enumerate() {
@@ -435,11 +435,12 @@ fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_dev
                     Ok(proj) if step == VertexStepFunction::PerVertex => {
                         fixed.insert(words(&bc, &p, entry, &proj));
                     }
-                    Err(Error::Unsupported(u))
+                    Ok(proj)
                         if step == VertexStepFunction::Constant
-                            && u.feature == Feature::VertexInputLayout =>
+                            && matches!(proj.attributes[&0], VertexFetch::Pulled { .. }) =>
                     {
-                        refused += 1
+                        assert!(!words(&bc, &p, entry, &proj).is_empty());
+                        pulled += 1
                     }
                     Ok(_) => panic!("{format:?} {step:?}: fetched on {PROFILE}"),
                     Err(e) => panic!("{format:?} {step:?}: {e}"),
@@ -449,9 +450,9 @@ fn the_integer_attribute_sweep_compiles_one_module_an_entry_on_a_portability_dev
     }
     assert_eq!(creations, 64, "the sweep's pipelines");
     assert_eq!(
-        (fixed.len(), refused),
+        (fixed.len(), pulled),
         (2, 32),
-        "per-vertex modules and constant-step refusals"
+        "per-vertex modules and pulled constant-step attributes"
     );
 }
 
@@ -578,7 +579,7 @@ fn the_integer_attribute_sweep_compiles_two_modules_where_the_constant_step_is_f
 /// What makes the constant-step binding exact, stated as the fetch it is: a vertex-rate binding
 /// (divisor 1) that link emits with a stride of 0, so element 0 for every vertex, instance and base
 /// instance, as Metal's constant step fetches the layout's first element whatever they are. On the
-/// recordings' portability venue too: link, not the fetch, refuses the stride of 0 there.
+/// recordings' portability venue too, where link pulls the attribute for the stride of 0.
 #[test]
 fn a_constant_step_is_a_zero_stride_vertex_binding() {
     use crate::metal::vertex::{attribute_fetch, AttributeFetch};

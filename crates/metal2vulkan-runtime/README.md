@@ -6476,10 +6476,11 @@ cache is answered compile-required on both.
   a layout's stride is set per bind: such a content's pipelines take every binding's stride as
   dynamic state too (`VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE`, Vulkan 1.3). It
   renders dynamically into its attachments' formats, with no render pass.
-- Every `[[stage_in]]` attribute of a state made without `supportIndirectCommandBuffers` is
-  fetched by fixed-function vertex input, the form native Vulkan uses, with no second form (a state
-  made with it fetches every attribute in the shader: Indirect command buffers, below): the vertex descriptor's formats, offsets, strides and steps
-  are the `VkPipeline`'s vertex input state. Of Metal's vertex descriptor:
+- A state made with `supportIndirectCommandBuffers` fetches every `[[stage_in]]` attribute in
+  the shader (Indirect command buffers, below). A direct draw normally uses fixed-function
+  vertex input, with the vertex descriptor's formats, offsets, strides and steps in the
+  `VkPipeline`'s vertex input state. The shader fetches an attribute that needs a different
+  layout from the buffer's device address. Of Metal's vertex descriptor:
   - formats: each maps to the Vulkan format of its layout and conversion, taken where the
     device's format query reports `VERTEX_BUFFER` for it: an 8- or 16-bit integer format read
     into a `float` attribute in its `USCALED` or `SSCALED` form, an unnormalized signed-integer
@@ -6491,14 +6492,16 @@ cache is answered compile-required on both.
     and per instance at a rate above 1 to the instance input rate with the rate as its divisor
     where the device has the step rates (Floor, Step rates): Vulkan fetches element
     `firstInstance + (instanceIndex - firstInstance) / divisor`, counting from the draw's base
-    instance as Metal does (the conformance case `vertex-step-rate-instances`); the constant step is a vertex-rate binding of stride 0, on every device and with no divisor:
+    instance as Metal does (the conformance case `vertex-step-rate-instances`); in fixed function
+    the constant step is a vertex-rate binding of stride 0, with no divisor:
     Vulkan reads a vertex-rate attribute at `vertexIndex * stride` past the bound offset, so every
     vertex and instance reads the layout's first element, and no rule but the portability
     subset's bounds a binding's stride from below;
-  - offsets and strides: the descriptor's, baked, each a multiple of the format's component size
-    and within the device's offset and stride limits; on a portability-subset device the constant
-    step's stride of 0 is below `minVertexInputBindingStrideAlignment` and refused
-    (`VertexInputLayout`);
+  - the shader reads an attribute whose offset or static stride breaks the format's alignment,
+    exceeds `maxVertexInputAttributeOffset` or `maxVertexInputBindingStride`, or breaks a
+    portability-subset rule. This includes a constant step where its stride of 0 falls below
+    `minVertexInputBindingStrideAlignment` and a field ending past a static stride without
+    `vertexAttributeAccessBeyondStride`;
   - a layout of `MTLBufferLayoutStrideDynamic` takes the stride its slot's last bind set:
     `set_vertex_buffer_with_attribute_stride` (`setVertexBuffer:offset:attributeStride:atIndex:`;
     the range call is a loop of it), `set_vertex_buffer_offset_with_attribute_stride` and
@@ -6514,8 +6517,7 @@ cache is answered compile-required on both.
     plain Metal does. A draw at a stride Vulkan's
     vertex input does not fetch at is refused (Known gaps of render encoders); a state made for
     indirect command buffers fetches at every stride (Indirect command buffers).
-- What has no fixed-function equivalent on the floor is refused at creation by the translator,
-  `Error::Translation` naming what it needs, and never pulled into the shader:
+- The translator refuses these at creation, with `Error::Translation` naming what it needs:
   - a per-instance step rate above 1 on a device without the step rates, or past its
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or
     the limit): Vulkan divides the instance index only with that feature and a rate within that
@@ -6524,10 +6526,9 @@ cache is answered compile-required on both.
     and `FloatRGB9E5` on every device (`Format`, not implemented: of those profiles only
     lavapipe's reports the format, and its fetch answers 0 for the fourth component, where Metal
     and Vulkan give 1);
-  - an offset or stride that is not a multiple of the format's component size, which Metal takes,
-    and one past `maxVertexInputAttributeOffset` or `maxVertexInputBindingStride`, and more
-    attributes or layouts than `maxVertexInputAttributes` or `maxVertexInputBindings`
-    (`VertexInputLayout`, with the limit where one is passed);
+  - more fixed-function attributes or layouts than `maxVertexInputAttributes` or
+    `maxVertexInputBindings`, or a fixed-function attribute ending past a nonzero static
+    stride when strides are dynamic state (`VertexInputLayout`);
   - the per-patch and per-patch-control-point steps for a vertex function that is not
     post-tessellation (`Tessellation`).
 - The triangle class's `VkPipeline` is a main pipeline of the state, made through the device's
