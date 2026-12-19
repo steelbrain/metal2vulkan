@@ -51,8 +51,8 @@ mod on_device {
     /// The fixture's state, rasterization disabled, into an `RGBA32Uint` target, its attribute at
     /// a layout of `MTLBufferLayoutStrideDynamic`; made for indirect command buffers where
     /// `pulled`, which fetches the attribute in the shader.
-    fn descriptor(fixture: &crate::Library, pulled: bool) -> RenderPipelineDescriptor {
-        let function = (fixture.function(ENTRY)).expect("the function");
+    fn descriptor(fixture: &crate::Library, entry: &str, pulled: bool) -> RenderPipelineDescriptor {
+        let function = (fixture.function(entry)).expect("the function");
         let mut d =
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
@@ -109,7 +109,7 @@ mod on_device {
             let limit = device.core().limits.max_vertex_stride;
             for (offset, stride) in [(0, 4096), (1, 8), (0, 7)] {
                 let label = format!("{name}, offset {offset}, stride {stride}, limit {limit}");
-                let mut d = descriptor(&library, false);
+                let mut d = descriptor(&library, ENTRY, false);
                 let v = d.vertex_descriptor.as_mut().expect("a descriptor");
                 v.attributes.get_mut(&0).expect("attribute").offset = offset;
                 v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = Some(stride);
@@ -144,6 +144,46 @@ mod on_device {
         });
     }
 
+    /// The two pulled layouts of the conformance case vertex-fetch-past-4gib-small-buffer.
+    /// A 32-bit multiply would fetch from byte 2 of the 64-byte buffer. Check the ids too:
+    /// the fixture stores the attribute and the id sum at the sum's low two bits.
+    #[test]
+    fn a_pulled_static_stride_does_not_wrap_into_a_small_binding() {
+        use metal2vulkan::metal::VertexStepFunction::{PerInstance, PerVertex};
+        let Some(library) = library(&engine_dir().join("vertex_fetch_reach.ll")) else {
+            return;
+        };
+        const FIRST: u32 = 715_827_883;
+        each_device(Label::VertexStaticReach, |name, _, device| {
+            for step in [PerVertex, PerInstance] {
+                let mut d = descriptor(&library, "vertex_fetch_reach", false);
+                let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                let layout = v.layouts.get_mut(&ATTRIBUTES).expect("layout");
+                layout.stride = Some(6);
+                layout.step_function = step;
+                let mut buffers = Buffers::new(&device);
+                let attributes = buffers.of(&device, &[0x55; 64]);
+                let out = buffers.of(&device, &[0xee; SEGMENT as usize]);
+                let pulled = drawn(name, &device, &d, |e| {
+                    ok(name, e.set_vertex_buffer(Some(&out), 0, 0));
+                    ok(name, e.set_vertex_buffer(Some(&attributes), 0, ATTRIBUTES));
+                    let draw = if step == PerVertex {
+                        e.draw_primitives(PrimitiveType::Point, FIRST, VERTICES, 1, 0)
+                    } else {
+                        e.draw_primitives(PrimitiveType::Point, 0, 1, VERTICES, FIRST)
+                    };
+                    ok(name, draw);
+                });
+                assert!(pulled, "{name}, {step:?}");
+                let got = words(&out, SEGMENT as usize / 4);
+                for id in FIRST..FIRST + VERTICES {
+                    let slot = (id & 3) as usize * 2;
+                    assert_eq!(&got[slot..slot + 2], &[0, id], "{name}, {step:?}");
+                }
+            }
+        });
+    }
+
     /// Each draw binds `out` at its own segment and the attributes at a stride of its own, by each
     /// stride-taking bind: 4 and 8 by `set_vertex_buffer_with_attribute_stride`, 12 from bind
     /// offset 4 by `set_vertex_buffer_offset_with_attribute_stride`, 8 by
@@ -171,7 +211,7 @@ mod on_device {
                 let mut buffers = Buffers::new(&device);
                 let attributes = buffers.of(&device, &attribute_bytes());
                 let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
-                let in_shader = drawn(&label, &device, &descriptor(&library, pulled), |e| {
+                let in_shader = drawn(&label, &device, &descriptor(&library, ENTRY, pulled), |e| {
                     let draw = |e: &mut RenderCommandEncoder, at: u64| {
                         ok(&label, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
                         ok(

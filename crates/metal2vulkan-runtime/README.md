@@ -6502,6 +6502,10 @@ cache is answered compile-required on both.
     portability-subset rule. This includes a constant step where its stride of 0 falls below
     `minVertexInputBindingStrideAlignment` and a field ending past a static stride without
     `vertexAttributeAccessBeyondStride`;
+  - a fixed-function fetch at a displacement of 2^32 bytes or more can wrap back into a small
+    buffer. In `vertex-fetch-past-4gib-small-buffer` the vertex and instance fetches at strides 4
+    and 12 on llvmpipe and Adreno 840 read words of the binding where Metal reads zero. The
+    shader fetch at stride 6 checks the displacement before reading;
   - a layout of `MTLBufferLayoutStrideDynamic` takes the stride its slot's last bind set:
     `set_vertex_buffer_with_attribute_stride` (`setVertexBuffer:offset:attributeStride:atIndex:`;
     the range call is a loop of it), `set_vertex_buffer_offset_with_attribute_stride` and
