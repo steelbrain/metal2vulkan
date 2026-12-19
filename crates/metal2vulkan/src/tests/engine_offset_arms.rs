@@ -10,9 +10,10 @@
 //! a constant is not switched on. A fragment's implicit-level sample takes its derivatives in its
 //! own position and samples with them in every arm (`PrecisionNote::GradFromBias`): the switch
 //! holds no implicit level. Past `OFFSET_ARMS_PER_FUNCTION` arms in one function the access is
-//! refused as without the arms. A filter loop nest whose counters the constants decide, and that
-//! runs at most 25 times, is unrolled before lowering, so its offsets are constants on every
-//! profile; one past that, or whose runs are not decided, keeps its arms.
+//! refused as without the arms. A constexpr pixel sampler's nearest sample takes neither the operand
+//! nor the arms on any profile. The offset moves its texel's centre. A filter loop nest whose
+//! counters the constants decide, and that runs at most 25 times, is unrolled before lowering, so
+//! its offsets are constants on every profile. A larger or undecided nest keeps its arms.
 //!
 //! The interpreter does not model sampling, so these are shape tests on the emitted SPIR-V, every
 //! module validated by `spirv-val` under its profile. `llvm-as` assembles the kernels; without it
@@ -42,12 +43,21 @@ const NEAREST_WORDS: u64 = 34_901_797_601_017_929;
 /// `a2_fragment_bias_clamp`'s with a linear magnify and mip filter.
 const MIPMAPPED_WORDS: u64 = 34_901_797_601_036_946;
 
+/// A constexpr pixel sampler: nearest, clamp to zero (a transparent-black border), no mip filter.
+const PIXEL_ZERO_WORDS: u64 = (NEAREST_WORDS & !0x1ff) | 1 << 15;
+/// [`PIXEL_ZERO_WORDS`]'s with linear minify and magnify filters.
+const PIXEL_ZERO_LINEAR_WORDS: u64 = PIXEL_ZERO_WORDS | 1 << 9 | 1 << 11;
+
+/// `GLSL.std.450`'s `Floor`.
+const GLSL_FLOOR: u32 = 8;
+const OP_EXT_INST: u16 = 12;
 const OP_DPDX: u16 = 207;
 const OP_DPDY: u16 = 208;
 const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
 const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
 const OP_IMAGE_GATHER: u16 = 96;
 const OP_SWITCH: u16 = 251;
+const OP_BIT_FIELD_S_EXTRACT: u16 = 202;
 
 /// The image-operand mask bits of `ConstOffset` and `Offset`.
 const CONST_OFFSET: u32 = 0x8;
@@ -452,6 +462,81 @@ fn a_function_past_the_arms_bound_is_refused() {
             }
             other => panic!("{shape:?} past: {:?}", other.map(|_| ())),
         }
+    }
+}
+
+/// The kernel of `n` samples at loaded `int2` offsets ([`samples_kernel`]) through the constexpr
+/// sampler of words `words`.
+fn pixel_kernel(n: u32, words: u64) -> String {
+    let nearest = format!("[i64 {NEAREST_WORDS}, i64 0]");
+    let k = samples_kernel(n, OffsetShape::Loaded);
+    assert!(k.contains(&nearest));
+    k.replace(&nearest, &format!("[i64 {words}, i64 0]"))
+}
+
+/// A nearest, clamp-to-zero constexpr pixel sampler's sample with a dynamic offset moves its
+/// texel's centre by the offset's low four bits: no `Offset` operand, no switch and neither
+/// feature, on every profile, so a function takes any number of them, here sixty-four (an
+/// `8x8` block's reads), past `OFFSET_ARMS_PER_FUNCTION` arms many times over. The sample still
+/// reads the border through the device's own address mode (no fetch), and the moved centre's
+/// `floor` of a subnormal coordinate is noted. The same sampler filtering linearly has no texel's
+/// centre: its offset stays the operand, or its arms.
+#[test]
+fn a_nearest_pixel_sampler_s_offset_moves_its_texel_s_centre() {
+    let Some(bc) = assemble("pixel", &pixel_kernel(64, PIXEL_ZERO_WORDS)) else {
+        return;
+    };
+    let with_operand_features = profile("amd-780m-radv").expect("radv");
+    let profiles = armed_profiles()
+        .into_iter()
+        .chain([("amd-780m-radv", with_operand_features.clone())]);
+    for (name, p) in profiles {
+        let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            !a.requirements.features.contains(&VkFeature::Maintenance8),
+            "{name}"
+        );
+        assert!(
+            a.precision.contains(&PrecisionNote::DeviceDenormals),
+            "{name}"
+        );
+        assert!(
+            !a.precision.contains(&PrecisionNote::PixelSamplerScaling),
+            "{name}"
+        );
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let all = insts(&words);
+        let count = |op: u16| all.iter().filter(|(o, _)| *o == op).count();
+        assert!(!has_offset_operand(&words), "{name}");
+        assert_eq!(count(OP_SWITCH), 0, "{name}");
+        assert_eq!(
+            with_operand(&words, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5, CONST_OFFSET),
+            0,
+            "{name}"
+        );
+        assert_eq!(count(OP_IMAGE_SAMPLE_EXPLICIT_LOD), 64, "{name}");
+        // The offset as Metal reads it, `OpBitFieldSExtract(v, 0, 4)`, once a sample.
+        assert_eq!(count(OP_BIT_FIELD_S_EXTRACT), 64, "{name}");
+        let floors = all
+            .iter()
+            .filter(|(o, i)| *o == OP_EXT_INST && i.get(4) == Some(&GLSL_FLOOR))
+            .count();
+        assert!(floors > 0, "{name}");
+    }
+    let Some(bc) = assemble("linear", &pixel_kernel(1, PIXEL_ZERO_LINEAR_WORDS)) else {
+        return;
+    };
+    let a = compile(&bc, "k", &with_operand_features).expect("linear");
+    let (_, words) = link_and_validate(&a, &with_operand_features).expect("linear");
+    assert!(has_offset_operand(&words));
+    for (name, p) in armed_profiles() {
+        let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            with_operand(&words, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5, CONST_OFFSET),
+            255,
+            "{name}"
+        );
     }
 }
 

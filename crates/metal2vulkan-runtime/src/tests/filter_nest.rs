@@ -7,7 +7,8 @@
 //! switch over its values where it did not, which a translator told of no `maintenance8` (the
 //! tests' description of the device) shows on a device that has it. Every form writes the same
 //! sums, the nearest filter's, and the cache directory keeps the operand's and the switch's
-//! lowerings apart.
+//! lowerings apart. Through a nearest pixel sampler that clamps to zero the run-time offsets move
+//! each sample's texel centre. Outside the texture each sample contributes zero.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -36,6 +37,8 @@ mod on_device {
     const SIDE: u32 = 8;
     /// A constexpr sampler's words: nearest, clamp to edge, normalized.
     const NEAREST_WORDS: u64 = 34_901_797_601_017_929;
+    /// A constexpr sampler's words: nearest, clamp to zero, pixel coordinates.
+    const PIXEL_ZERO_WORDS: u64 = (NEAREST_WORDS & !0x1ff) | 1 << 15;
     /// The constexpr sampler's index the test gives each state.
     const CONSTEXPR: u32 = 1;
 
@@ -44,15 +47,20 @@ mod on_device {
         (16 * x + 2 * y + 1) as u8
     }
 
-    /// The kernel: thread `tid` samples at texel `(tid % 8, tid / 8)`'s centre at offsets
-    /// `int2(x, y)` of the nest, `x` leaving at `x_end` (an `i32` operand; `%end` is the first word
-    /// of buffer 0), and stores the red channels' sum at `out[tid]` (buffer 1).
-    fn kernel(x_end: &str) -> String {
+    /// Thread `tid` samples around texel `(tid % 8, tid / 8)` at offsets `int2(x, y)` of the nest,
+    /// `x` leaving at `x_end` (`%end` is the first word of buffer 0), and stores the red channels'
+    /// sum at `out[tid]` (buffer 1). The pixel sampler starts a quarter texel to the left of
+    /// the texel's left edge, including at x = 0, and uses an asymmetric range of offsets.
+    fn kernel(x_end: &str, pixel: bool) -> String {
+        let (words, scale, dx, start) = match pixel {
+            true => (PIXEL_ZERO_WORDS, "1.000000e+00", "-2.500000e-01", -2),
+            false => (NEAREST_WORDS, "1.250000e-01", "5.000000e-01", -1),
+        };
         format!(
             r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
 
-@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {NEAREST_WORDS}, i64 0], align 8
+@__air_sampler_state = internal addrspace(2) constant [2 x i64] [i64 {words}, i64 0], align 8
 
 define void @filter_nest(ptr addrspace(1) %t, ptr addrspace(1) %offs, ptr addrspace(1) %out, i32 %tid) {{
 entry:
@@ -62,10 +70,10 @@ entry:
   %ty = lshr i32 %tid, 3
   %fx = uitofp i32 %tx to float
   %fy = uitofp i32 %ty to float
-  %cx = fadd float %fx, 5.000000e-01
+  %cx = fadd float %fx, {dx}
   %cy = fadd float %fy, 5.000000e-01
-  %ux = fmul float %cx, 1.250000e-01
-  %uy = fmul float %cy, 1.250000e-01
+  %ux = fmul float %cx, {scale}
+  %uy = fmul float %cy, {scale}
   %uv0 = insertelement <2 x float> poison, float %ux, i64 0
   %uv = insertelement <2 x float> %uv0, float %uy, i64 1
   br label %ys
@@ -74,7 +82,7 @@ ys:
   %ay = phi float [ 0.000000e+00, %entry ], [ %sx, %ye ]
   br label %xs
 xs:
-  %x = phi i32 [ -1, %ys ], [ %xn, %xs ]
+  %x = phi i32 [ {start}, %ys ], [ %xn, %xs ]
   %ax = phi float [ %ay, %ys ], [ %sx, %xs ]
   %o0 = insertelement <2 x i32> poison, i32 %x, i64 0
   %o = insertelement <2 x i32> %o0, i32 %y, i64 1
@@ -112,8 +120,8 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     }
 
     /// The kernel's library, or None where `llvm-as` is missing.
-    fn library(x_end: &str) -> Option<Library> {
-        match llvm_assemble_text(&kernel(x_end)) {
+    fn library(x_end: &str, pixel: bool) -> Option<Library> {
+        match llvm_assemble_text(&kernel(x_end, pixel)) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
                 eprintln!("SKIPPED: {why}");
@@ -218,7 +226,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     /// kernel takes the switch, and writes the same sums as the operand.
     #[test]
     fn every_device_samples_a_filter_nest_alike_unrolled_by_operand_and_switched() {
-        let (Some(decided), Some(loaded)) = (library("2"), library("%end")) else {
+        let (Some(decided), Some(loaded)) = (library("2", false), library("%end", false)) else {
             return;
         };
         let mut dynamic = BTreeMap::new();
@@ -285,6 +293,53 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
         });
     }
 
+    /// Through the nearest, clamp-to-zero pixel sampler the loaded kernel moves each sample's texel
+    /// centre by its run-time offset: no `Offset` operand and no switch, with `maintenance8` and
+    /// with a translator told of none, and the nearest filter's sums, a texel outside the texture
+    /// adding nothing.
+    #[test]
+    fn every_device_moves_a_pixel_sampler_s_texel_by_a_run_time_offset() {
+        let Some(loaded) = library("%end", true) else {
+            return;
+        };
+        for (label, described) in [
+            (Label::FilterNestPixel, None),
+            (
+                Label::FilterNestPixelSwitched,
+                Some(no_offset_operand as fn(_) -> _),
+            ),
+        ] {
+            let options = || DeviceOptions {
+                described,
+                ..DeviceOptions::default()
+            };
+            each_device_with(label, options, |name, _, device| {
+                let _textures = (device.grant_indices(IndexClass::Texture, 3, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert_eq!(form(name, &device, &loaded), (false, 0), "{name}");
+                for (tid, sum) in sums(name, &device, &loaded, 3).iter().enumerate() {
+                    // floor(tx - 0.25) = tx - 1. A truncation at x = 0 would read one more column.
+                    let (tx, ty) = (tid as i32 % 8 - 1, tid as i32 / 8);
+                    let mut want = 0.0f32;
+                    for (x, y) in (-1..=1).flat_map(|y| (-2..=1).map(move |x| (tx + x, ty + y))) {
+                        let inside = 0..SIDE as i32;
+                        if inside.contains(&x) && inside.contains(&y) {
+                            want += f32::from(red(x as u32, y as u32)) / 255.0;
+                        }
+                    }
+                    let got = f32::from_bits(*sum);
+                    assert!(
+                        (got - want).abs() < 1e-4,
+                        "{name}: thread {tid}: {got} against {want}"
+                    );
+                }
+                println!("filter nest: {name}: the moved centre reads the 64 sums");
+            });
+        }
+    }
+
     /// One cache directory, three devices of one physical device in turn: a translator told of no
     /// `maintenance8` lowers the loaded kernel (the switch); a default one, which takes the `Offset`
     /// operand where creation enabled `maintenance8`, lowers it again and loads nothing, as the
@@ -293,7 +348,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     /// default one loads the switch's.
     #[test]
     fn every_device_keeps_the_operand_s_and_the_switch_s_lowerings_apart() {
-        let Some(loaded) = library("%end") else {
+        let Some(loaded) = library("%end", false) else {
             return;
         };
         let instance = crate::tests::validation::instance(&[]);

@@ -500,6 +500,8 @@ labels! {
     FetchStorage = "fetch_storage",
     FetchSurface = "fetch_surface",
     FilterNest = "filter_nest",
+    FilterNestPixel = "filter_nest_pixel",
+    FilterNestPixelSwitched = "filter_nest_pixel_switched",
     FilterNestSwitched = "filter_nest_switched",
     FlatCenter = "flat_center",
     FloatDepthUpload = "float_depth_upload",
