@@ -2772,6 +2772,23 @@ impl RenderCompiled {
         self.fixed.discard
     }
 
+    /// Bitmask of Metal colour attachment slots (`0..MAX_COLOR_ATTACHMENTS`) with a non-empty
+    /// Vulkan write mask, or `0` when rasterizer discard is enabled.
+    pub(crate) fn write_color_mask(&self) -> u8 {
+        if self.discards() {
+            return 0;
+        }
+        self.fixed
+            .blends
+            .iter()
+            .take(crate::pass::MAX_COLOR_ATTACHMENTS)
+            .enumerate()
+            .fold(0, |mask, (i, state)| match state.color_write_mask.is_empty() {
+                true => mask,
+                false => mask | (1 << i),
+            })
+    }
+
     /// The `VkPipeline` of the content for draws of `topology`'s class, a point, line or triangle
     /// one, or for a post-tessellation vertex function's content the patch one, which the encoder
     /// draws alone with it, under `raster`, whose fill mode a line or point class does not take:
