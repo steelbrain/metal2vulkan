@@ -2061,8 +2061,8 @@ category, and says what makes an operation carry the note and what may differ. E
   sampler, and, on every device, a bias whose sum with
   the sampler's own may lie beyond the device's `maxSamplerLodBias`, which Vulkan clamps, or that an
   anisotropic sampler applies to its footprint's minor axis alone. On a device without
-  `maintenance8`, a fragment's implicit-level sample with a dynamic texel offset samples with its
-  derivatives too, taken before the switch over the offset's values.
+  `maintenance8`, a fragment's implicit-level sample lowered to a switch over its dynamic texel
+  offset samples with its derivatives too, taken before the switch.
 - `metal2vulkan-degrade-device-transcendentals` (precision). `PrecisionNote::DeviceTranscendentals`:
   Transcendentals answer within Apple's stated bound, not Metal's bits: the device's precision for a
   call no other note bounds. Apple states no answer at a NaN operand under fast math, and where the
@@ -2108,8 +2108,8 @@ category, and says what makes an operation carry the note and what may differ. E
   a constexpr sampler of such a mode; through a runtime sampler slot wherever its word may state
   pixel coordinates, the bound state's modes not known at the compile; through an argument
   buffer's sampler
-  `argument-pixel-sampler-scaling` records it instead. A pixel fetch under an offset records it
-  outright.
+  `argument-pixel-sampler-scaling` records it instead. A pixel fetch under an offset and a
+  nearest sample whose dynamic offset moves its texel's centre record it outright.
 - `metal2vulkan-degrade-pixel-sampler-scaling` (precision). `PrecisionNote::PixelSamplerScaling`: A
   pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by the
   texture's level-0 size in the shader (through a runtime sampler slot, a texture slot's coordinate

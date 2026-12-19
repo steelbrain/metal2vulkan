@@ -236,7 +236,7 @@ pub(super) fn offsets<'a>(
     Ok(match offset {
         None => (None, None),
         Some(Offset::Const(k)) => (Some(k.as_slice()), None),
-        Some(Offset::Dynamic(v, _)) => (
+        Some(Offset::Dynamic(v, _) | Offset::Centred(v)) => (
             None,
             Some((super::emit::metal_offset(cx, fb, *v, lanes)?, lanes)),
         ),
