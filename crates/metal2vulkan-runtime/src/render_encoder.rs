@@ -325,6 +325,8 @@ struct Shadowed {
     home: vk::ImageLayout,
     /// The bytes of a texel.
     texel: u64,
+    /// Level 0 `[width, height]` of the root image backing `shadow`.
+    base_extent: [u32; 2],
     held: Held,
     /// The colour the pass cleared the rendered level and layer to, where the shadow is of the
     /// attachment's format, so that a clear of the shadow with it writes the texels the pass's
@@ -3405,6 +3407,7 @@ impl RenderCommandEncoder {
                         layout: target.layout,
                         home: a.home,
                         texel: target.texture.texel_bytes(),
+                        base_extent: target.texture.shadow_base_extent(),
                         held: Held::default(),
                         cleared: target.clear_color().filter(|_| same),
                         resolved,
@@ -3481,8 +3484,30 @@ impl RenderCommandEncoder {
                 away.push(layout_barrier(s.image, at, s.home, source));
                 back.push(layout_barrier(s.image, at, source, s.home));
             }
-            for at in shadow::ranges(&areas).into_iter().map(range) {
-                away.push(layout_barrier(s.shadow, at, read_only, destination));
+            let shadow_ranges = shadow::ranges(&areas);
+            if read_only != destination {
+                let cleared = clear
+                    .filter(|_| s.aspects == vk::ImageAspectFlags::COLOR)
+                    .map(|_| s.rendered);
+                let full = shadow::full_overwrite_ranges(&copied, s.base_extent, cleared);
+                for (discard, span) in shadow::away_ranges(&shadow_ranges, &full) {
+                    let old = match discard {
+                        true => vk::ImageLayout::UNDEFINED,
+                        false => read_only,
+                    };
+                    away.push(layout_barrier(s.shadow, range(span), old, destination));
+                }
+            } else {
+                for &span in &shadow_ranges {
+                    away.push(layout_barrier(
+                        s.shadow,
+                        range(span),
+                        read_only,
+                        destination,
+                    ));
+                }
+            }
+            for at in shadow_ranges.into_iter().map(range) {
                 back.push(layout_barrier(s.shadow, at, destination, read_only));
             }
             if copied.is_empty() {

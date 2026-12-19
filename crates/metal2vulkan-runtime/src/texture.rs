@@ -8484,6 +8484,15 @@ pub(crate) trait TextureObject {
             .map(|shadowing| shadowing.made.2.format)
     }
 
+    /// The width and height of level 0 of the root image backing this texture's shadow.
+    fn shadow_base_extent(&self) -> [u32; 2] {
+        let root = match &self.object().view {
+            Some(view) => &view.parent.descriptor,
+            None => &self.object().descriptor,
+        };
+        [root.width, root.height]
+    }
+
     /// What a draw reads of its image through it (`crate::shadow`): with `own_pixel`, the draw's
     /// scissor (per axis `[first, end)`), the rectangle a fragment function that reads only at its
     /// own pixel reads of its first level and layer; else every level and layer it reaches.
