@@ -642,10 +642,11 @@ enum Bound {
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
 /// (`crate::kept`). A binding only replaces a slot.
-struct Tables {
-    buffers: Box<[Bound]>,
-    textures: Box<[Option<Lent<Texture>>]>,
-    samplers: Box<[Option<Lent<SamplerState>>]>,
+#[derive(Default)]
+pub(crate) struct Tables {
+    buffers: Vec<Bound>,
+    textures: Vec<Option<Lent<Texture>>>,
+    samplers: Vec<Option<Lent<SamplerState>>>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
@@ -654,14 +655,35 @@ struct Tables {
 }
 
 impl Tables {
-    fn new() -> Tables {
+    pub(crate) fn new() -> Tables {
         Tables {
-            buffers: vec![Bound::Empty; BUFFER_SLOTS as usize].into_boxed_slice(),
-            textures: vec![None; TEXTURE_SLOTS as usize].into_boxed_slice(),
-            samplers: vec![None; SAMPLER_SLOTS as usize].into_boxed_slice(),
+            buffers: vec![Bound::Empty; BUFFER_SLOTS as usize],
+            textures: vec![None; TEXTURE_SLOTS as usize],
+            samplers: vec![None; SAMPLER_SLOTS as usize],
             copied: 0,
             memoryless: 0,
         }
+    }
+
+    /// Drops every bound resource while keeping the backing allocations for the next pass.
+    pub(crate) fn clear(&mut self) {
+        for slot in &mut self.buffers {
+            if !matches!(slot, Bound::Empty) {
+                *slot = Bound::Empty;
+            }
+        }
+        for slot in &mut self.textures {
+            if slot.is_some() {
+                *slot = None;
+            }
+        }
+        for slot in &mut self.samplers {
+            if slot.is_some() {
+                *slot = None;
+            }
+        }
+        self.copied = 0;
+        self.memoryless = 0;
     }
 
     /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
@@ -1198,12 +1220,13 @@ impl CommandBuffer {
                     positions: pass.positions.is_some(),
                     ..Raster::default()
                 };
+                let tables = building.take_render_tables();
                 Ok(RenderCommandEncoder {
                     command_buffer: self.clone(),
                     core,
                     building: Some(building),
                     command,
-                    tables: std::array::from_fn(|_| Tables::new()),
+                    tables,
                     memoryless: false,
                     pipeline: None,
                     base: None,
@@ -6345,6 +6368,11 @@ impl RenderCommandEncoder {
                 building.owe_pass();
             }
         }
+        let mut tables = std::mem::take(&mut self.tables);
+        for table in &mut tables {
+            table.clear();
+        }
+        building.put_render_tables(tables);
         self.command_buffer.close_encoder(building);
     }
 }
@@ -6990,4 +7018,30 @@ pub(crate) fn viewport_pixels(v: &Viewport, extent: [u32; 2]) -> [[u32; 2]; 2] {
         axis(v.origin_x, v.width, extent[0]),
         axis(v.origin_y, v.height, extent[1]),
     ]
+}
+
+#[cfg(test)]
+mod render_table_reuse_tests {
+    use super::Tables;
+    use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
+
+    #[test]
+    fn clear_preserves_backing_allocations_and_resets_flags() {
+        let mut table = Tables::new();
+        let b_ptr = table.buffers.as_ptr();
+        let t_ptr = table.textures.as_ptr();
+        let s_ptr = table.samplers.as_ptr();
+        table.copied = 3;
+        table.memoryless = 0b101;
+        table.clear();
+        assert_eq!(table.buffers.len(), BUFFER_SLOTS as usize);
+        assert_eq!(table.textures.len(), TEXTURE_SLOTS as usize);
+        assert_eq!(table.samplers.len(), SAMPLER_SLOTS as usize);
+        assert_eq!(table.buffers.as_ptr(), b_ptr);
+        assert_eq!(table.textures.as_ptr(), t_ptr);
+        assert_eq!(table.samplers.as_ptr(), s_ptr);
+        assert_eq!(table.copied, 0);
+        assert_eq!(table.memoryless, 0);
+        assert!(Tables::default().buffers.is_empty());
+    }
 }
