@@ -1069,6 +1069,17 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
   of a format without the colour attachment feature takes one sample alone, and the runtime holds
   no texture in its word's format, so no pass renders or resolves one.
+- A single-sample `R32Float` color attachment that the device can render to but cannot blend
+  into can add the source red to the stored red in the fragment stage (`ChannelWrite::OrderedAdd`).
+  The output must be `float` or a vector of `float` with red enabled in the write mask, both
+  RGB factors `One` and the operation `Add`. The attachment stays `R32_SFLOAT`. The shader reads
+  its input attachment and adds in 32-bit float. The pipeline disables fixed-function blending
+  there. Where native blending is available it stays in use.
+  This path requires `VariantKey::input_attachments`, a non-arrayed float input at the
+  attachment's index below `IN_PLACE_COLORS`, and the rasterization-order feature and
+  both flags described below. It is available without the feedback loop only. A missing or
+  incompatible input gives `NeedsInput(OrderedColorInput)`. A copy between draws cannot
+  replace the ordered read within a draw.
 - A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
   attachment, and the consumer records a barrier of the subpass's dependency on itself, by region,
   before each draw that reads input attachments after an earlier draw of the subpass, or its load
@@ -1471,8 +1482,8 @@ for dependency in &pipeline.dependencies {
 - A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
   second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
-  Every other layout ends at set 1, but one with set 3 (below), which holds set 2 empty, and the
-  consumer allocates set 2 only once a texture of a two-plane format lives. Beside set 1 it
+  A layout with set 3 (below) and no second plane holds set 2 empty. The consumer allocates
+  set 2 only once a texture of a two-plane format lives. Beside set 1 it
   needs 262,144 update-after-bind sampled images a stage
   and a set (the runtime's floor holds 196,608), with the per-stage resources and the
   descriptors in all pools that go with them (`DeviceProfile::second_planes`); a device below
@@ -1484,8 +1495,9 @@ for dependency in &pipeline.dependencies {
   variant made under `VariantKey::input_attachments` declares it, for a render pipeline made
   against a render pass object whose one subpass takes each colour attachment below
   `IN_PLACE_COLORS` as the input attachment of its own index too, in the general layout, with a
-  by-region dependency of the subpass on itself; set 2 is then present, empty where its stages
-  read no second plane. Which reads take it is the consumer's, per draw, through the words it
+  by-region dependency of the subpass on itself. Sets 1 and 2 are present, each empty where
+  the stages read no array of it. An ordered addition always reads its input attachment.
+  For other reads the consumer selects the input per draw through the words it
   pushes (`StageInterface::in_place_colors`, `StageInterface::in_place_textures`,
   [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"); a draw's reads after earlier draws of the
   subpass need the consumer's barrier of that self-dependency between them, and the overlapping

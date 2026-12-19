@@ -39,6 +39,7 @@ use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::pipeline::color_writes::{self, LaneWrite};
+use crate::pipeline::lower_inputs::ChannelWrite;
 use crate::pipeline::stage_io::FloatColor;
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::FunctionBuilder;
@@ -49,20 +50,53 @@ use crate::spirv::ids::Value;
 /// (dual-source index 0), through an output variable (see the module docs). `nan_free`: every
 /// value the function returns there is a constant none of whose lanes is a NaN, which stores no
 /// NaN.
-pub(crate) fn plan(cx: &mut SelectCx<'_>, color: u32, f: Form, nan_free: bool) {
+pub(crate) fn plan(
+    cx: &mut SelectCx<'_>,
+    color: u32,
+    f: Form,
+    nan_free: bool,
+) -> Result<(), crate::error::Error> {
     if cx.stage != Stage::Fragment {
-        return;
+        return Ok(());
     }
     let Some(rules) = cx.inputs.color_writes.get(&color).copied() else {
-        return;
+        return Ok(());
     };
+    if rules[0] == Some(ChannelWrite::OrderedAdd) {
+        use crate::pipeline::sym::{PushField, SampledType};
+        if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
+            || cx.inputs.tile_image_attachments
+            || cx.inputs.arrayed_fetches.contains(&color)
+        {
+            return Err(crate::error::Error::NeedsInput(
+                crate::error::RuntimeInput::OrderedColorInput,
+            ));
+        }
+        if f.float_fmt() != Some(FloatFmt::F32) || cx.inputs.multisampled {
+            return Err(crate::error::Unsupported::not_implemented(
+                crate::error::Feature::FramebufferFetch,
+            )
+            .into());
+        }
+        cx.families
+            .fragment
+            .inputs
+            .insert(color, SampledType::Float);
+        cx.families.fragment.in_place_colors.insert(color, false);
+        cx.push.insert(PushField::FetchedColor {
+            color,
+            texels: SampledType::Float,
+        });
+        cx.facts
+            .insert(crate::pipeline::facts::RuntimeFact::FramebufferFetch { color });
+    }
     let io = &mut cx.families.stage_io.interface;
     io.color_writes.insert(color, rules);
     let half = match f.float_fmt() {
         Some(FloatFmt::F32) => false,
         Some(FloatFmt::Half) => true,
         // No other output is converted: an integer's, or one the stage refused.
-        _ => return,
+        _ => return Ok(()),
     };
     let lanes = f.lanes;
     let output = FloatColor {
@@ -76,7 +110,7 @@ pub(crate) fn plan(cx: &mut SelectCx<'_>, color: u32, f: Form, nan_free: bool) {
         *slot = rule.filter(|&rule| color_writes::lane_write(rule, half) == LaneWrite::Rounded);
     }
     if !rounded.iter().any(Option::is_some) {
-        return;
+        return Ok(());
     }
     let sp = &mut cx.families.stage_io;
     sp.rounded.insert(color, rounded);
@@ -84,10 +118,12 @@ pub(crate) fn plan(cx: &mut SelectCx<'_>, color: u32, f: Form, nan_free: bool) {
     if let Err(at) = listed.binary_search(&color) {
         listed.insert(at, color);
     }
+    Ok(())
 }
 
 /// Output `x` (form `f`) to color attachment `color`, each lane the plan rounds rounded to nearest
-/// even (`color_writes::HALF_NEAREST`), the others as computed.
+/// even (`color_writes::HALF_NEAREST`), or add the red output to its ordered
+/// R32Float input. Other lanes keep the function's result.
 pub(crate) fn round(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -95,6 +131,29 @@ pub(crate) fn round(
     f: Form,
     x: Value,
 ) -> BResult<Value> {
+    if cx
+        .plan
+        .families
+        .stage_io
+        .interface
+        .color_writes
+        .get(&color)
+        .is_some_and(|rules| rules[0] == Some(ChannelWrite::OrderedAdd))
+    {
+        let previous = crate::lower::fragment::input::texel(cx, fb, color)?;
+        let red = fb.composite_extract(previous, &[0])?;
+        let source = if f.lanes == 1 {
+            x
+        } else {
+            fb.composite_extract(x, &[0])?
+        };
+        let sum = fb.binary_no_contraction(crate::spirv::ir::BinOp::FAdd, source, red)?;
+        return if f.lanes == 1 {
+            Ok(sum)
+        } else {
+            fb.composite_insert(sum, x, &[0])
+        };
+    }
     let Some(rules) = cx.plan.families.stage_io.rounded.get(&color).copied() else {
         return Ok(x);
     };

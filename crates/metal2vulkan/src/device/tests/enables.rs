@@ -111,6 +111,57 @@ fn recommendations_are_closed_fixed_points_on_every_committed_profile() {
     assert!(m.extensions.contains(&VkExtension::KhrPortabilitySubset));
 }
 
+/// Only an ordered subpass reading the R32Float destination of a shader addition
+/// needs raster order. None of the committed profiles requires this path.
+#[test]
+fn only_unblendable_r32_on_the_input_path_enables_colour_order() {
+    let d = profile("lavapipe");
+    let order = VkFeature::RasterizationOrderColorAttachmentAccess;
+    let ext = VkExtension::ExtRasterizationOrderAttachmentAccess;
+    assert!(d.features.contains(&order) && d.extensions.contains(&ext));
+    assert!(d
+        .features
+        .contains(&VkFeature::AttachmentFeedbackLoopLayout));
+    assert!(d
+        .formats
+        .supports(vk::Format::R32_SFLOAT, FormatUsage::ColorAttachmentBlend));
+    for (feedback, blend) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut desc = d.clone();
+        if !feedback {
+            desc.features
+                .remove(&VkFeature::AttachmentFeedbackLoopLayout);
+        }
+        if !blend {
+            let properties = desc
+                .formats
+                .formats
+                .get_mut(&vk::Format::R32_SFLOAT)
+                .unwrap();
+            properties.optimal_tiling = properties
+                .optimal_tiling
+                .difference(vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
+        }
+        let rec = desc.recommended_enables();
+        assert_eq!(rec.features.contains(&order), !feedback && !blend);
+        assert_eq!(rec.extensions.contains(&ext), !feedback && !blend);
+        assert!(!rec
+            .features
+            .contains(&VkFeature::RasterizationOrderDepthAttachmentAccess));
+        assert!(!rec
+            .features
+            .contains(&VkFeature::RasterizationOrderStencilAttachmentAccess));
+        let restricted = desc.clone().with_enabled(&rec).unwrap();
+        for description in [desc, restricted] {
+            assert_eq!(
+                Device::from_queries(description)
+                    .unwrap()
+                    .required_enables(),
+                rec
+            );
+        }
+    }
+}
+
 /// The recommendation names the exposing extension of promoted features below their version,
 /// omits consumed extensions a version makes redundant, and omits refusal-only extensions.
 #[test]

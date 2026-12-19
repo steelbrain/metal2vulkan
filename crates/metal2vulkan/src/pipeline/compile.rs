@@ -3174,6 +3174,16 @@ fn lower_bounded<K>(
         unbound,
     );
     let mut requirements = module.requirements.clone();
+    if interface
+        .io
+        .color_writes
+        .values()
+        .any(|rules| rules[0] == Some(crate::pipeline::lower_inputs::ChannelWrite::OrderedAdd))
+    {
+        requirements
+            .features
+            .insert(crate::device::VkFeature::RasterizationOrderColorAttachmentAccess);
+    }
     // Every sample, gather and comparison is the device's own sampler's, which the stage records
     // and requires.
     if plan.families.sampler.device_sampling {
