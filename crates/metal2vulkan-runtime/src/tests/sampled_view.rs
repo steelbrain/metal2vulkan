@@ -109,3 +109,61 @@ fn a_compressed_texture_with_render_target_usage_keeps_its_sampled_view() {
         assert!(plan.attachment_word.is_none());
     }
 }
+
+#[test]
+fn photo_planes_keep_their_padded_codes_for_sampling_storage_and_rendering() {
+    use super::{listed, AliasForm};
+    use ash::vk::{Format, ImageUsageFlags as U};
+    use metal2vulkan::metal::format::ExtendedRange;
+    let (_, profile) = profile("lavapipe");
+    for (pf, raw, codes) in [
+        (
+            PixelFormat::R10UnormX6,
+            Format::R16_UINT,
+            ExtendedRange::R10X6,
+        ),
+        (
+            PixelFormat::RG10UnormX12,
+            Format::R16G16_UINT,
+            ExtendedRange::Rg10X12,
+        ),
+    ] {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 1170, 1560);
+        d.usage = TextureUsage::empty();
+        let (_, usage) = checked(&d).expect("the photo descriptor");
+        let plan = form(&profile, &d, usage).expect("a padded plane");
+        let plan = listed(&profile, &d, usage, plan, true);
+        assert!(plan.format == raw);
+        assert!(plan.sampled.is_some());
+        assert!(plan
+            .usage
+            .contains(U::SAMPLED | U::STORAGE | U::COLOR_ATTACHMENT));
+        assert_eq!(plan.alias.map(|a| a.form), Some(AliasForm::Codes(codes)));
+        d.mipmap_level_count = 2;
+        assert!(form(&profile, &d, usage).is_err());
+        d.mipmap_level_count = 1;
+        for ty in [
+            TextureType::Type2DArray,
+            TextureType::Type3D,
+            TextureType::Type2DMultisample,
+        ] {
+            d.texture_type = ty;
+            assert!(form(&profile, &d, usage).is_err(), "{pf:?} {ty:?}");
+        }
+        d.texture_type = TextureType::Type2D;
+        d.swizzle.red = crate::TextureSwizzle::Alpha;
+        assert!(matches!(
+            form(&profile, &d, usage),
+            Err(Error::Unsupported(Gap::TextureFormat {
+                cause: TextureFormatCause::Swizzle,
+                ..
+            }))
+        ));
+        d.swizzle = crate::TextureSwizzleChannels::DEFAULT;
+        d.pixel_format = match pf {
+            PixelFormat::R10UnormX6 => PixelFormat::R10UnormX6SRGB,
+            _ => PixelFormat::RG10UnormX12SRGB,
+        };
+        assert!(form(&profile, &d, usage).is_err());
+    }
+}

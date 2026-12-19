@@ -15,6 +15,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   `RGB8_420_2P` texture over a surface's two planes renders through an image of 16-bit floats.
   Where `floor::Capabilities::raster_order` holds, a colour input attachment sees writes by
   earlier primitives of the same draw at the fragment's pixel.
+  Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
+  with the default swizzle.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

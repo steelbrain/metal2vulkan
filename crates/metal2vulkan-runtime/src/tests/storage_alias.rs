@@ -241,6 +241,14 @@ mod on_device {
                 .iter()
                 .flat_map(|&v| half(v).to_le_bytes())
                 .collect(),
+            PixelFormat::R10UnormX6 | PixelFormat::RG10UnormX12 => {
+                let lane = |x| ((unorm(x, 1023.0) as u16) << 6).to_le_bytes();
+                let mut bytes = lane(r).to_vec();
+                if format == PixelFormat::RG10UnormX12 {
+                    bytes.extend(lane(g));
+                }
+                bytes
+            }
             PixelFormat::BGR10XR => {
                 let c = |v| xr(v, false) as u32;
                 (c(b) | c(g) << 10 | c(r) << 20 | 3 << 30)
@@ -274,6 +282,17 @@ mod on_device {
             PixelFormat::RGBX16Float => {
                 let h = |at: usize| unhalf(u16::from_le_bytes([bytes[at], bytes[at + 1]]));
                 [h(0), h(2), h(4), 1.0]
+            }
+            PixelFormat::R10UnormX6 | PixelFormat::RG10UnormX12 => {
+                let lane = |at: usize| {
+                    f32::from(u16::from_le_bytes([bytes[at], bytes[at + 1]]) >> 6) / 1023.0
+                };
+                [
+                    lane(0),
+                    if bytes.len() == 4 { lane(2) } else { 0.0 },
+                    0.0,
+                    1.0,
+                ]
             }
             PixelFormat::BGR10XR => {
                 let w = u64::from(word(0));
@@ -344,7 +363,10 @@ mod on_device {
             ("fpv_srgb_cover", Some("fpv_srgb_fragment_write")),
         );
         let (mut through, mut refused) = (Vec::new(), Vec::new());
-        for (format, len, own, _) in CASES {
+        for (format, len, own, _) in CASES.into_iter().chain([
+            (PixelFormat::R10UnormX6, 2, None, None),
+            (PixelFormat::RG10UnormX12, 4, None, None),
+        ]) {
             let direct = !through_alias(device, own);
             if !direct {
                 through.push(format);
