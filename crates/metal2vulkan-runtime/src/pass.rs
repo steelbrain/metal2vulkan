@@ -1144,13 +1144,34 @@ impl Pass {
             unsafe { objects.begin(device, command, self, resumed) };
             return;
         }
-        let colors: Vec<vk::RenderingAttachmentInfo> = (self.colors.iter())
-            .map(|c| {
-                c.as_ref()
-                    .map_or_else(Default::default, |t| t.info(resumed))
-            })
-            .chain(self.planes.iter().map(|t| t.info(resumed)))
-            .collect();
+        let color_count = self.colors.len() + self.planes.len();
+        let mut stack = [vk::RenderingAttachmentInfo::default(); MAX_COLOR_ATTACHMENTS];
+        let mut spilled;
+        let colors: &[vk::RenderingAttachmentInfo] = if color_count <= MAX_COLOR_ATTACHMENTS {
+            let mut n = 0;
+            for c in &self.colors {
+                stack[n] = c
+                    .as_ref()
+                    .map_or_else(Default::default, |t| t.info(resumed));
+                n += 1;
+            }
+            for t in &self.planes {
+                stack[n] = t.info(resumed);
+                n += 1;
+            }
+            &stack[..n]
+        } else {
+            spilled = Vec::with_capacity(color_count);
+            spilled.extend(
+                (self.colors.iter())
+                    .map(|c| {
+                        c.as_ref()
+                            .map_or_else(Default::default, |t| t.info(resumed))
+                    })
+                    .chain(self.planes.iter().map(|t| t.info(resumed))),
+            );
+            &spilled
+        };
         let depth = self.depth.as_ref().map(|t| t.info(resumed));
         let stencil = self.stencil.as_ref().map(|t| t.info(resumed));
         let [width, height] = self.reach;
