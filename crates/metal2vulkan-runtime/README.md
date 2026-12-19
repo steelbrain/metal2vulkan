@@ -2537,12 +2537,22 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   coordinate and operands, its byte over 255, and its red, green and blue as `BGR10_XR`'s; a
   texture of the format is 2D, else `Gap::TextureFormat`, and one that shaders read is
   unswizzled, else `Gap::TwoPlaneUse` of `TwoPlaneGap::Swizzle`. On a device whose format query
-  lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
-  identity domains read a texture through its view alone, so another format whose texels the
-  shader converts (the
-  extended-range `_sRGB` formats, the two-plane one's among them, the padded 10-bit ones, bfloat, YCbCr, decoded,
-  copies-only, 24-bit depth held as 32-bit float) is not made. Past the query's extent, layers or
-  sample counts it is `Limit::TextureSize` or `Limit::TextureSamples`.
+  lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for shader
+  writes has no storage element (below).
+- A linear `R10Unorm_X6` or `RG10Unorm_X12` plane must be an unswizzled 2D texture with one
+  level. The runtime holds the bytes in `R16_UINT` or `R16G16_UINT`. At direct texture slots,
+  functions the runtime lowers decode the high ten bits per channel before filtering. Storage
+  writes and attachment clears leave the low six bits zero. A runtime sampler reads level zero
+  for every mip filter. Reads and filtered samples use device arithmetic
+  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md).
+  A precompiled function cannot select this variant. An indirect declaration with
+  `use_resource` is refused. A dispatch or draw that can read float image handles is also
+  refused when a block declared with `use_heap` contains a live indexed padded plane, even
+  if the shader would select another texture in that block.
+- Other formats requiring conversion (the extended-range `_sRGB` formats, the two-plane one's
+  among them, bfloat, YCbCr, decoded, copies-only, 24-bit depth held as 32-bit float) are
+  `Gap::TextureFormat`. Past the query's extent, layers or sample counts it is
+  `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
   `TextureSampleCount`, `TextureSwizzleWithWrites`). A texture of `Memoryless` storage is made
@@ -3204,10 +3214,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   layout, or whose texture lies over a surface's two planes (`Buffer::new_ycbcr_texture`, whose
   alpha plane is never at home there), is `Gap::Draw` of `FetchedAttachment`. Trigger for the
   refusals: a guest's walk or kept stream that meets one.
-- The runtime makes no texture of a padded 10-bit format (`R10Unorm_X6`, `RG10Unorm_X12`, their
-  `_sRGB` twins, `RGB10A2Unorm_sRGB`), a bfloat format or an extended-range `_sRGB` twin
+- The runtime makes no texture of a padded 10-bit `_sRGB` format, `RGB10A2Unorm_sRGB`,
+  a bfloat format or an extended-range `_sRGB` twin
   (`BGR10_XR_sRGB`, `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
-  the translator refuses a fragment function's read (`[[color(n)]]`) of an attachment of one on
+  the translator refuses a fragment function's read (`[[color(n)]]`) of these attachments
+  and the linear `R10Unorm_X6` and `RG10Unorm_X12` planes on
   every device (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeRead`). Metal's read of
   the padded formats is measured (the conformance ledger's eleven `padded-fetch-*` rows), with no
   lane until a guest meets it; Metal's read of the bfloat formats and the `_sRGB` twins is

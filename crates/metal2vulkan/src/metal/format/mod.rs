@@ -438,6 +438,22 @@ pub enum ExtendedRange {
 }
 
 impl ExtendedRange {
+    /// A linear one- or two-channel plane with ten significant bits in a 16-bit word.
+    pub fn linear_padded_plane(self) -> bool {
+        matches!(self, Self::R10X6 | Self::Rg10X12)
+    }
+
+    /// The integer lanes of a linear padded plane clear. Metal rounds the clear
+    /// through float and half before placing each ten-bit code above six zero bits.
+    pub fn padded_plane_clear(self, rgba: [f64; 4]) -> Option<[u32; 4]> {
+        let lane = |i: usize| word::half_unorm_code(rgba[i] as f32, 10) << 6;
+        match self {
+            Self::R10X6 => Some([lane(0), 0, 0, 0]),
+            Self::Rg10X12 => Some([lane(0), lane(1), 0, 0]),
+            _ => None,
+        }
+    }
+
     /// The extended-range format `pf` is, if it is one held raw in one image: `None` for
     /// `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10`, held as the UNORM codes of their bits
     /// ([`FormatEmulation::ExtendedRangeUnorm`]).

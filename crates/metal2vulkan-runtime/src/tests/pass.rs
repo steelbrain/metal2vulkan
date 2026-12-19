@@ -178,6 +178,19 @@ fn a_clear_color_is_a_float_or_a_saturated_integer() {
     .expect("a clear value");
     // SAFETY: a signed integer format's value is its int32 member.
     assert_eq!(unsafe { value.int32 }, [127, -128, -1, 1]);
+    for (pf, green) in [
+        (PixelFormat::R10UnormX6, 0),
+        (PixelFormat::RG10UnormX12, 1023 << 6),
+    ] {
+        let value = clear_color(
+            pf,
+            FormatEmulation::ExtendedRange,
+            ClearColor::new(0.5, 1.0, 0.0, 0.0),
+        )
+        .expect("padded clear");
+        // SAFETY: the planes are backed by unsigned integer images.
+        assert_eq!(unsafe { value.uint32 }, [512 << 6, green, 0, 0]);
+    }
     let none = |pf, emulation| clear_color(pf, emulation, ClearColor::default()).is_none();
     assert!(none(PixelFormat::BGR10XR, FormatEmulation::ExtendedRange));
     assert!(none(PixelFormat::RGBA16Float, FormatEmulation::Bfloat));

@@ -144,6 +144,8 @@ cargo run -p metal2vulkan --example api_preview   # needs llvm-as on PATH
 ```
 
 For the runtime, start at [its README](crates/metal2vulkan-runtime/README.md).
+[Textures](crates/metal2vulkan-runtime/README.md#textures) covers format and binding limits,
+including the direct slots for linear `R10Unorm_X6` and `RG10Unorm_X12` planes.
 
 ## Documentation
 

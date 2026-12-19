@@ -2006,6 +2006,7 @@ pub(crate) fn srgb_code(x: f32) -> u32 {
 /// `R8_UNORM`, rotated (`to_rotated_image`), so its alpha lands in red; `BGR10_XR`'s and
 /// `BGRA10_XR`'s and `RGB10A8_2P_XR10`'s color plane's as the UNORM codes Metal's clear stores
 /// (`metal::format::extended_unorm_clear`; the alpha plane's is [`planes`]').
+/// Linear padded planes clear to unsigned lanes with six low zero bits per channel.
 /// `None` where only a shader clears the format: another extended-range, bfloat or YCbCr format.
 pub(crate) fn clear_color(
     pf: PixelFormat,
@@ -2013,6 +2014,11 @@ pub(crate) fn clear_color(
     color: ClearColor,
 ) -> Option<vk::ClearColorValue> {
     let rgba = [color.red, color.green, color.blue, color.alpha];
+    if emulation == FormatEmulation::ExtendedRange {
+        return formats::ExtendedRange::of(pf)?
+            .padded_plane_clear(rgba)
+            .map(|uint32| vk::ClearColorValue { uint32 });
+    }
     if emulation == FormatEmulation::ExtendedRangeUnorm {
         return formats::extended_unorm_clear(pf, rgba)
             .map(|float32| vk::ClearColorValue { float32 });

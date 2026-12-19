@@ -74,7 +74,7 @@ use metal2vulkan::metal::{
 };
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
@@ -1663,6 +1663,9 @@ pub(crate) struct Shape {
 
 impl Drop for TextureInner {
     fn drop(&mut self) {
+        if let Some(count) = self.heap_plane_count() {
+            count.fetch_sub(1, Ordering::Relaxed);
+        }
         let core = &self.core;
         let attachments =
             (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -3020,6 +3023,9 @@ impl Device {
             planes,
             rows,
         };
+        if let Some(count) = inner.heap_plane_count() {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
         let copied = (inner.named.as_ref()).filter(|named| matches!(named.form, Form::Copied(_)));
@@ -4508,6 +4514,10 @@ fn planned(
             cause,
         })
     };
+    // FormKey omits levels. Check even on a cache hit. Views call form directly.
+    if d.mipmap_level_count != 1 && padded_plane(pf).is_some() {
+        return Err(gap(TextureFormatCause::Conversion));
+    }
     // The parts the device profile alone decides, from the descriptor's format, type, swizzle and
     // sample count and the usage: kept by those (`crate::facts::FormKey`).
     let key = crate::facts::FormKey {
@@ -4834,6 +4844,12 @@ pub(crate) enum AliasForm {
     Codes(ExtendedRange),
 }
 
+/// A photo plane holds the ten significant bits at the top of each 16-bit word.
+/// Both sampled and storage slots need the translator's raw-code variant.
+fn padded_plane(pf: PixelFormat) -> Option<ExtendedRange> {
+    ExtendedRange::of(pf).filter(|form| form.linear_padded_plane())
+}
+
 /// The storage alias of a texture of `pf` whose image is of `image` ([`StorageAlias`]): for
 /// `BGR10_XR` and `BGRA10_XR`, held as the UNORM codes of their bits, their raw texels through
 /// `R32_UINT` and `R16G16B16A16_UINT` (`ExtendedRange::of_codes`), where the device stores that
@@ -4850,7 +4866,7 @@ fn storage_alias(
     pf: PixelFormat,
     image: vk::Format,
 ) -> Option<StorageAlias> {
-    if let Some(codes) = ExtendedRange::of_codes(pf) {
+    if let Some(codes) = ExtendedRange::of_codes(pf).or_else(|| padded_plane(pf)) {
         let raw = codes.raw_format();
         return profile
             .supports_format(raw, FormatUsage::StorageImage)
@@ -4952,7 +4968,15 @@ fn form(
     }
     let mapping = (formats::vk_format(pf, &usages, profile))
         .map_err(|_| gap(TextureFormatCause::FormatQuery))?;
-    if !viewed(mapping.emulation) {
+    if mapping.emulation == FormatEmulation::ExtendedRange && padded_plane(pf).is_some() {
+        // A runtime sampler of a linear padded plane reads level zero in the shader.
+        if d.texture_type != TextureType::Type2D || d.mipmap_level_count != 1 {
+            return Err(gap(TextureFormatCause::Conversion));
+        }
+        if d.swizzle != TextureSwizzleChannels::DEFAULT {
+            return Err(gap(TextureFormatCause::Swizzle));
+        }
+    } else if !viewed(mapping.emulation) {
         return Err(gap(TextureFormatCause::Conversion));
     }
     let direct = mapping.emulation == FormatEmulation::Direct
@@ -7030,7 +7054,55 @@ impl TextureInner {
     }
 }
 
+const PADDED_PLANES: [PixelFormat; 2] = [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12];
+
+/// A heap declaration can precede texture creation. Check its live planes at each
+/// draw or dispatch that can read float image handles without a specialized slot.
+#[derive(Default)]
+pub(crate) struct DeclaredHeaps(Vec<Arc<Block>>);
+
+impl DeclaredHeaps {
+    pub(crate) fn contains(&self, id: BlockId) -> bool {
+        self.0.iter().any(|block| block.memory.id == id)
+    }
+
+    pub(crate) fn insert(&mut self, block: Arc<Block>) -> bool {
+        if self.contains(block.memory.id) {
+            return false;
+        }
+        self.0.push(block);
+        true
+    }
+
+    pub(crate) fn check_float_handles(&self) -> Result<(), Error> {
+        for block in &self.0 {
+            for (pixel_format, count) in PADDED_PLANES.into_iter().zip(&block.padded_planes) {
+                if count.load(Ordering::Relaxed) != 0 {
+                    return Err(Error::Unsupported(Gap::TextureFormat {
+                        pixel_format,
+                        cause: TextureFormatCause::Conversion,
+                    }));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl TextureInner {
+    fn heap_plane_count(&self) -> Option<&AtomicUsize> {
+        if self.index.is_none() || self.emulation != FormatEmulation::ExtendedRange {
+            return None;
+        }
+        let Under::Heap { block, .. } = self.image_of()?._under.as_ref()? else {
+            return None;
+        };
+        let lane = PADDED_PLANES
+            .iter()
+            .position(|&pf| pf == self.descriptor.pixel_format)?;
+        Some(&block.padded_planes[lane])
+    }
+
     /// The block of the heap its image lies in, where it is a heap's texture: the block a
     /// `use_heap` declaration names.
     pub(crate) fn heap_block(&self) -> Option<BlockId> {
@@ -7787,6 +7859,9 @@ impl Texture {
             planes: None,
             rows: None,
         };
+        if let Some(count) = view.heap_plane_count() {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(Texture {
             inner: Arc::new(view),
             device: self.device.clone(),
@@ -9230,6 +9305,22 @@ pub(crate) trait TextureObject {
     /// alias's views from the run of level elements the slot's push names.
     fn alias(&self) -> Option<StorageAlias> {
         self.object().alias
+    }
+
+    /// A sampled slot of an integer-backed photo plane must decode the codes.
+    /// Precompiled functions and argument-buffer handles cannot select that variant.
+    fn sampled_codes(&self) -> Option<AliasForm> {
+        if self.emulation() != FormatEmulation::ExtendedRange {
+            return None;
+        }
+        padded_plane(self.descriptor().pixel_format).map(AliasForm::Codes)
+    }
+
+    fn conversion_gap(&self) -> Error {
+        Error::Unsupported(Gap::TextureFormat {
+            pixel_format: self.descriptor().pixel_format,
+            cause: TextureFormatCause::Conversion,
+        })
     }
 
     /// Whether it is a view with a storage element through the storage usage its image took for

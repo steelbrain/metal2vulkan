@@ -229,7 +229,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   through a border address mode reads the device's border in code space (opaque white `1.2529`,
   `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a `BGRA10_XR`
   texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a code step);
-  both are the runtime's known gaps. A texture slot sampled through a runtime sampler slot
+  both are the runtime's known gaps. For a single-level 2D `R10Unorm_X6` or `RG10Unorm_X12`
+  texture at a direct slot, supply the slot's `LoweringInputs::extended_range` entry and bind
+  its unsigned image. `metal::format::ExtendedRange::linear_padded_plane` identifies these
+  formats. Its `padded_plane_clear` gives the integer clear values with zero padding.
+  A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's
   word from that ID. One sampled through a constexpr sampler samples the element at the index the
