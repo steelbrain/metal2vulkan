@@ -12,7 +12,8 @@
 //! can keep levels neither renders across their first draws ([`Held::pyramid`]).
 //!
 //! The pass's draws render the attachment only inside the scissors they record, on its level and
-//! layer, so what the shadow holds goes out of date only there: for each shadow, the encoder keeps
+//! layer, so what the shadow holds goes out of date only there. For each rendered slice read
+//! through the shadow, the encoder independently keeps
 //! the areas the draws rendered since the last memory barrier ([`Held::drew`]). A memory barrier
 //! after draws, which orders what they rendered before later reads, leaves those areas out of date
 //! in what the shadow holds ([`Held::barrier`]), so the next draw that reads the image copies
@@ -29,8 +30,9 @@
 //! brought up to date since the barrier; past them the oldest is forgotten, which may cost a later
 //! read a copy, never a stale texel.
 //!
-//! A draw's copies into one shadow are the regions of one `vkCmdCopyImage`, which share no texel:
-//! where two would, the area bounding both stands for them.
+//! A draw's copies for one rendered slice are the regions of one `vkCmdCopyImage`. Where two
+//! would share texels, the area bounding both stands for them. Separate slices of the same image
+//! can each have a copy only through disjoint, single-level 2D views.
 //!
 //! Where the pass cleared the attachment and the draw is the pass's first, the rendered level and
 //! layer holds only the clear colour inside Metal's render area: where every read of that level
