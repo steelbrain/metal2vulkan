@@ -867,7 +867,26 @@ impl Device {
         // SAFETY: the extension is enabled and the caller guarantees `buffer` is valid and live.
         unsafe { ahb_ext.get_android_hardware_buffer_properties(buffer.as_ptr(), &mut properties) }
             .map_err(Error::vulkan("vkGetAndroidHardwareBufferPropertiesANDROID"))?;
-        let needs = memory::import_requirements(core, len, handle.vk());
+        // Qualcomm's Adreno Vulkan driver (e.g. Adreno 825, E031.47.18.56) ignores
+        // `VkExternalMemoryBufferCreateInfo` in `vkGetDeviceBufferMemoryRequirements` and reports
+        // non-external memory types (0x41) that are disjoint from `vkGetAndroidHardwareBufferPropertiesANDROID`
+        // (0x12). Querying `vkGetBufferMemoryRequirements` on a real external `VkBuffer` returns
+        // the true AHB-compatible memory types (0x13 -> intersects at type[4]).
+        let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle.vk());
+        let buffer_info = vk::BufferCreateInfo::default()
+            .size(len)
+            .usage(floor::BUFFER_USAGE)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .push_next(&mut external);
+        // SAFETY: `buffer_info` is valid for a live device with AHB external memory enabled.
+        let probe_buf = unsafe { core.device.create_buffer(&buffer_info, None) }
+            .map_err(Error::vulkan("vkCreateBuffer(AHB requirements)"))?;
+        // SAFETY: `probe_buf` was just created on `core.device` and is destroyed right after.
+        let needs = unsafe {
+            let req = core.device.get_buffer_memory_requirements(probe_buf);
+            core.device.destroy_buffer(probe_buf, None);
+            req
+        };
         let candidates =
             properties.memory_type_bits & needs.memory_type_bits & core.imports.coherent;
         let preferred = candidates & core.imports.dma_buf_types.device_local;
