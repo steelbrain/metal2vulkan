@@ -2742,7 +2742,19 @@ impl RenderCompiled {
                 |inputs| lowered_content(core, descriptor, &self.content, (true, inputs), &budget);
             let (lowered, _) = lower(true)?;
             RenderCompiled::of(core, &lowered, self.content.clone(), &budget, || {
-                Ok(lower(false)?.0)
+                let mut bare_descriptor;
+                let bare_base = if bare_vertex_untouched(
+                    self.content.1,
+                    &self.content.2,
+                    self.content.3,
+                ) {
+                    bare_descriptor = descriptor.clone();
+                    bare_descriptor.vertex = lowered.vertex.clone();
+                    &bare_descriptor
+                } else {
+                    descriptor
+                };
+                Ok(lowered_content(core, bare_base, &self.content, (true, false), &budget)?.0)
             })
         })();
         let nanos = host_time().saturating_sub(began);
