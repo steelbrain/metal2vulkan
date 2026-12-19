@@ -30,10 +30,9 @@
 //!   each plane so, with nothing copied, and elsewhere with its copies counted;
 //! - such a texture of render-target usage alone, which shaders do not read, is no element of set
 //!   2: a kernel a guest gives it to anyway is refused at a slot that reads it
-//!   (`Refusal::TextureUsageAtSlot`) and reads the null elements through a handle, and a fragment
-//!   function's read of its alpha (`[[color(n)]]`) is refused, at the draw on a device with the
-//!   attachment feedback loop (`Gap::Draw` of `FetchedAttachment`) and at the state's make on one
-//!   without it;
+//!   (`Refusal::TextureUsageAtSlot`) and reads the null elements through a handle. A fragment
+//!   function reads the alpha through an input attachment where the pass takes both planes as
+//!   inputs. Otherwise the draw is refused (`Gap::Draw` of `FetchedAttachment`).
 //! - no texture or view of the `_sRGB` twins inside the translator's extended-range format range,
 //!   `RGB10A8_2P_XR10_sRGB` and `BGRA10_XR_sRGB`, is made, so no word names either.
 //!
@@ -47,7 +46,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
     use crate::tests::labels::Label;
-    use crate::tests::no_constexpr_samplers;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
@@ -58,7 +56,6 @@ mod on_device {
         TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use ash::vk::Handle;
-    use metal2vulkan::error::Feature;
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -954,13 +951,13 @@ mod on_device {
     /// plane's rows at the device's linear row rounding for its format, in place where the
     /// device's linear image lies there, or, where `apart`, one rounding past it, which every
     /// device holds in an image of its own (`OverCause::Pitch`, asserted); the second plane at its
-    /// linear image's memory alignment. The buffer, and the texture.
+    /// linear image's memory alignment. Returns the buffer, texture, plane offsets and pitches.
     fn surface_texture(
         name: &str,
         device: &Device,
         usage: TextureUsage,
         (index, apart): (u32, bool),
-    ) -> (crate::Buffer, Texture) {
+    ) -> (crate::Buffer, Texture, [u64; 2], [u64; 2]) {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let align = |format| {
             (device.minimum_linear_texture_alignment(format))
@@ -1003,7 +1000,7 @@ mod on_device {
                 "{name}: a plane one rounding past its pitch is in place"
             );
         }
-        (buffer, texture)
+        (buffer, texture, at, rows)
     }
 
     /// The forms of [`surface_texture`]'s planes, each at a texture index of its own: in place
@@ -1059,7 +1056,7 @@ mod on_device {
             // reaches a texture through a handle then reads set 2 there.
             let planed = || device.counters().gauges().two_plane_textures;
             let unplaned = planed();
-            let (read_buffer, readable) = surface_texture(name, &device, TARGET, (3, false));
+            let (read_buffer, readable, ..) = surface_texture(name, &device, TARGET, (3, false));
             assert_eq!(
                 planed(),
                 unplaned + 1,
@@ -1070,7 +1067,7 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             for form in FORMS {
                 let before = planed();
-                let (buffer, surfaced) =
+                let (buffer, surfaced, ..) =
                     surface_texture(name, &device, TextureUsage::RENDER_TARGET, form);
                 assert_eq!(
                     planed(),
@@ -1142,19 +1139,12 @@ mod on_device {
         });
     }
 
-    /// A fragment function that reads its `RGB10A8_2P_XR10` colour 0 whole (`exf_fetch_blend`,
-    /// whose alpha lane the translator reads from the attachment's alpha plane through its set-2
-    /// element, `PushField::FetchedPlane`), in a pass into a surface's texture of the format of
-    /// render-target usage alone, in each of [`FORMS`] ([`surface_texture`]). That alpha plane, a
-    /// texture over the surface's second plane, is never at home in the attachment feedback
-    /// layout, the only layout the read takes a plane in, so the read takes no route: a device
-    /// with the loop makes the state and refuses the draw (`Gap::Draw` of `FetchedAttachment`),
-    /// the pass then ending and its command buffer completing; a device without it refuses the
-    /// state at its make (`Feature::FramebufferFetch`, needing
-    /// `VkFeature::AttachmentFeedbackLoopLayout`). Under the validation layer, a job's
-    /// synchronization validation among it, neither raises a message.
+    /// `exf_fetch_blend` averages the loaded texel with `(position.xy, 1, -0.5)`.
+    /// A render-only surface has no sampled alpha plane. It can still fetch both planes
+    /// in place where the pass can use both as input attachments. Check both row pitches,
+    /// including the surface whose images require copies.
     #[test]
-    fn every_device_refuses_a_read_of_a_surface_s_two_plane_target_s_alpha() {
+    fn every_device_fetches_a_surface_s_two_plane_alpha_only_through_its_own_inputs() {
         let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
             return;
         };
@@ -1171,59 +1161,79 @@ mod on_device {
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(TWO));
         each_device(Label::TwoPlaneSurfaceFetch, |name, _, device| {
             let looped = device.core().feedback_loop;
-            let state = match device.new_render_pipeline_state(&d, no_constexpr_samplers) {
-                Ok(state) => state,
-                Err(Error::Translation {
-                    error: metal2vulkan::error::Error::Unsupported(u),
-                    ..
-                }) if !looped => {
-                    assert_eq!(u.feature, Feature::FramebufferFetch, "{name}: {u:?}");
-                    println!(
-                        "two_plane_surface_fetch: {name}: no attachment feedback loop: the state \
-                         that reads an RGB10A8_2P_XR10 colour's alpha is refused: {u:?}"
-                    );
-                    return;
-                }
-                Err(error) => panic!("{name}: {error}"),
-            };
-            assert!(
-                looped,
-                "{name}: a state that reads an alpha plane, made without the loop"
-            );
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(1).expect("a queue");
             for form in FORMS {
-                let (buffer, surfaced) =
+                let (buffer, surfaced, at, rows) =
                     surface_texture(name, &device, TextureUsage::RENDER_TARGET, form);
+                let alpha = surfaced.object().alpha_plane().expect("its alpha plane");
+                // Exercise alpha at both binding 1 and the last input binding, 3.
+                let mut descriptor = d.clone();
+                let mut extra = Vec::new();
+                if form.1 {
+                    for pf in [PixelFormat::RGBA16Float, PixelFormat::R32Float] {
+                        descriptor.color_attachments[1 + extra.len()] =
+                            Some(ColorAttachmentDescriptor::new(pf));
+                        extra.push(texture(&device, pf, TextureUsage::RENDER_TARGET));
+                    }
+                }
+                let state = state(name, &device, &descriptor);
+                let inputs = !looped
+                    && surfaced.takes_input()
+                    && alpha.takes_input()
+                    && extra.iter().all(|t| t.takes_input());
+                let mut colors = vec![Some(&surfaced)];
+                colors.extend(extra.iter().map(Some));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer
-                    .render_command_encoder(&pass(&[Some(&surfaced)], None)))
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&colors, None)))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
                 (encoder.set_render_pipeline_state(&state))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
                 let drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-                assert!(
-                    matches!(
-                        drew,
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::FetchedAttachment
-                        }))
-                    ),
-                    "{name}: {form:?}: the draw that reads the alpha of a surface's two-plane \
-                     texture: {drew:?}"
-                );
+                if inputs {
+                    drew.unwrap_or_else(|e| panic!("{name}: {form:?}: fetch: {e}"));
+                } else {
+                    assert!(
+                        matches!(
+                            drew,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::FetchedAttachment
+                            }))
+                        ),
+                        "{name}: {form:?}: a fetch without two inputs: {drew:?}"
+                    );
+                }
                 encoder.end_encoding();
                 run(name, &command_buffer);
-                println!(
-                    "two_plane_surface_fetch: {name}: planes apart from their pitch {}: the draw \
-                     that reads the alpha of a surface's RGB10A8_2P_XR10 texture of RenderTarget \
-                     usage alone is refused: {drew:?}",
-                    form.1
-                );
+                let (words, bytes) = surface_planes(&buffer, at, rows);
+                for (i, &byte) in bytes.iter().enumerate() {
+                    let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
+                    let (initial, a) = surface_texel(x, y);
+                    let (d, _) = word(&initial.to_le_bytes(), 0);
+                    let (color, top) = word(&words, i);
+                    assert_eq!(top, 0, "{name}: {form:?}: high bits at ({x}, {y})");
+                    let got = (color, u32::from(byte));
+                    if inputs {
+                        let [r, g, b] = d.map(|c| (c as f32 - 384.0) / 510.0);
+                        let want = codes([
+                            (x as f32 + 0.5 + r) * 0.5,
+                            (y as f32 + 0.5 + g) * 0.5,
+                            (1.0 + b) * 0.5,
+                            (f32::from(a) / 255.0 - 0.5) * 0.5,
+                        ]);
+                        assert!(
+                            near(got, want),
+                            "{name}: {form:?}: ({x}, {y}): {got:?} vs {want:?}"
+                        );
+                    } else {
+                        assert_eq!(got, (d, u32::from(a)), "{name}: {form:?}: ({x}, {y})");
+                    }
+                }
+                println!("two_plane_surface_fetch: {name}: {form:?}: own inputs {inputs}, both planes checked");
                 drop((command_buffer, surfaced, buffer));
             }
-            drop((state, queue));
+            drop(queue);
         });
     }
 }

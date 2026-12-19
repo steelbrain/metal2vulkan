@@ -153,7 +153,14 @@ fn in_place(
                 _ => return None,
             };
             let colors: Vec<u32> = (inputs.input_attachments.iter())
-                .filter(|&(_, &c)| c == class)
+                // A slot cannot read either plane as an ordinary colour. Only a
+                // framebuffer fetch decodes the colour and joins it with its alpha.
+                .filter(|&(&color, &c)| {
+                    c == class
+                        && !inputs.extended_unorm_colors.iter().any(|(&i, e)| {
+                            e.plane.is_some_and(|plane| color == i || color == plane)
+                        })
+                })
                 .map(|(&color, _)| color)
                 .collect();
             (!colors.is_empty()).then_some((index, colors))

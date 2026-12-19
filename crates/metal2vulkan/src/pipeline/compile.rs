@@ -2501,6 +2501,9 @@ pub(crate) fn fragment_inputs(
             d.alpha_to_coverage,
             p,
         );
+        if !v.tile_image_attachments {
+            crate::pipeline::color_writes::add_plane_inputs(&mut out);
+        }
         out.tile_image_attachments = v.tile_image_attachments;
     }
     out.rotated_colors = crate::pipeline::color_writes::rotated_colors(d.color_attachments, p);

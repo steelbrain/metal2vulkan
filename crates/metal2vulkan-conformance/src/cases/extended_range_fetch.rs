@@ -18,8 +18,9 @@
 //! `half` the clear or the draw left in Metal's tile. The `xr-fetch-planes-rgb` cases read
 //! `RGB10A8_2P_XR10`'s red, green and blue alone, through the owned fixture `xrf_fetch`, whose
 //! reads write an alpha of `0.25`; the whole-input `xr-fetch-planes` cases read its alpha too,
-//! which the runtime reads from the attachment's alpha plane on a device with the attachment
-//! feedback loop, and a device without it refuses.
+//! which the runtime reads from the attachment's alpha plane. The attachment feedback loop
+//! reads the plane through its element. Without the loop the plane is input attachment 2,
+//! after the target and the colour that records the read.
 //!
 //! Each case is a 128 x 64 target, color 0 of the format, beside an `RGBA32Float` color 1;
 //! the owned fixture `pfx_fetch`'s `pfx_fetch_read` (a `float4` input) or `pfx_fetch_read_half`
@@ -379,9 +380,8 @@ impl ExtendedRangeFetch {
         ]
     }
 
-    /// Whether the runtime builds the read: an extended-range format's (a whole-input read of
-    /// `RGB10A8_2P_XR10`'s on a device with the attachment feedback loop). A padded format's read
-    /// is refused.
+    /// Whether the runtime builds the read. It decodes extended-range formats, including
+    /// a whole-input read of `RGB10A8_2P_XR10`. A padded format's read is refused.
     fn decoded(&self) -> bool {
         is_extended(&self.format)
     }

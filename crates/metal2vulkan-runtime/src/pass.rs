@@ -1054,6 +1054,16 @@ thread_local! {
 }
 
 impl Pass {
+    /// Colour attachments in Vulkan order, retaining holes in the Metal attachments and
+    /// placing each second plane past the last of them.
+    pub(crate) fn input_colors(&self) -> impl Iterator<Item = Option<&Target>> {
+        self.colors
+            .iter()
+            .map(Option::as_ref)
+            .chain(self.planes.iter().map(Some))
+            .take(metal2vulkan::pipeline::IN_PLACE_COLORS as usize)
+    }
+
     /// Every attachment's image once, colors first: the stencil attachment's only where there is
     /// no depth attachment, whose image it otherwise is.
     pub(crate) fn targets(&self) -> impl Iterator<Item = &Target> {
@@ -1678,7 +1688,12 @@ impl Pass {
             return;
         }
         let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
-        for t in self.colors.iter_mut().take(bound).flatten() {
+        let colors = self.colors.iter_mut().map(Option::as_mut);
+        for t in colors
+            .chain(self.planes.iter_mut().map(Some))
+            .take(bound)
+            .flatten()
+        {
             if crate::render_pass::own_input(t) {
                 t.layout = vk::ImageLayout::GENERAL;
             }

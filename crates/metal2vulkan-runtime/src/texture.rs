@@ -3226,6 +3226,11 @@ pub(crate) struct Plan {
     /// query makes the plane with the sampled and feedback usages at the texture's extent
     /// ([`planned`]).
     plane_loop: bool,
+    /// Without the feedback loop, the second plane of a texture a pass renders (`RGB10A8_2P_XR10`'s
+    /// alpha plane) takes the input attachment usage where the device's image format query makes it
+    /// so at the texture's extent ([`Plan::second_plane`]), so a render pass object of the own
+    /// inputs form takes it as its own input attachment too (`crate::render_pass`).
+    plane_inputs: bool,
 }
 
 impl Plan {
@@ -3300,6 +3305,8 @@ impl Plan {
             linear_resolves: false,
             linear_loop: false,
             linear_inputs: false,
+            plane_loop: false,
+            plane_inputs: false,
             view_formats: self.view_formats.clone(),
             ..*self
         }
@@ -3316,6 +3323,8 @@ impl Plan {
             linear_resolves: false,
             linear_loop: false,
             linear_inputs: false,
+            plane_loop: false,
+            plane_inputs: false,
             ..self.unextended()
         }
     }
@@ -3325,13 +3334,13 @@ impl Plan {
     /// attachment there (`plane_loop`), sampled through a view of that mapping (an
     /// `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the texture's sites take
     /// those its swizzle reads alpha into, the translator's `lower::texture::extended_unorm`);
-    /// where a pass renders it, of the color attachment usage; at home in the attachment feedback
-    /// layout, of its usage, under `plane_loop`, else shader-read-only where shaders read it and
-    /// the attachment layout where they do not; cleared in its move home, and no other view or
-    /// use.
+    /// where a pass renders it, of the color attachment usage. It is cleared in its move home.
+    /// Its home is the feedback layout under `plane_loop`, else shader-read-only where shaders
+    /// read it, else general for an input attachment and the attachment layout otherwise.
     fn second_plane(&self, format: vk::Format, components: vk::ComponentMapping) -> Plan {
         let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let looped = render && self.plane_loop;
+        let inputs = render && self.plane_inputs;
         let sampled = self.read || looped;
         let mut usage = vk::ImageUsageFlags::TRANSFER_DST;
         if sampled {
@@ -3343,6 +3352,9 @@ impl Plan {
         if looped {
             usage |= vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         }
+        if inputs {
+            usage |= vk::ImageUsageFlags::INPUT_ATTACHMENT;
+        }
         Plan {
             format,
             usage,
@@ -3351,10 +3363,11 @@ impl Plan {
             storage: false,
             alias: None,
             storage_reads: false,
-            home: match (looped, self.read) {
-                (true, _) => vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
-                (false, true) => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                (false, false) => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+            home: match (looped, self.read, inputs) {
+                (true, _, _) => vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
+                (false, true, _) => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                (false, false, true) => vk::ImageLayout::GENERAL,
+                (false, false, false) => vk::ImageLayout::ATTACHMENT_OPTIMAL,
             },
             extended: false,
             attachment_word: None,
@@ -3369,6 +3382,8 @@ impl Plan {
             linear_resolves: false,
             linear_loop: false,
             linear_inputs: false,
+            plane_loop: false,
+            plane_inputs: false,
             ..*self
         }
     }
@@ -3508,6 +3523,7 @@ impl Plan {
             linear_loop,
             linear_inputs,
             plane_loop,
+            plane_inputs,
         } = self;
         let mapping = |m: &vk::ComponentMapping| [m.r, m.g, m.b, m.a];
         let sampled_of = |s: &Option<(vk::ComponentMapping, vk::ImageAspectFlags)>| {
@@ -3543,6 +3559,7 @@ impl Plan {
             ("linear_loop", *linear_loop == asked.linear_loop),
             ("linear_inputs", *linear_inputs == asked.linear_inputs),
             ("plane_loop", *plane_loop == asked.plane_loop),
+            ("plane_inputs", *plane_inputs == asked.plane_inputs),
         ];
         let differ: Vec<&str> = (fields.iter())
             .filter(|(_, same)| !same)
@@ -4665,22 +4682,30 @@ fn planned(
     plan.attachment_reads = attachment_reads;
     plan.cube = cube;
     plan.resolves = resolves;
+    let plane_fits = |second: Plan| {
+        let query = crate::facts::ImageQuery {
+            format: second.format,
+            ty: shape.image_type,
+            tiling: vk::ImageTiling::OPTIMAL,
+            usage: second.usage,
+            flags: second.flags(shape),
+            view_formats: Vec::new(),
+        };
+        fits(&ask(&query))
+    };
     // The second plane of a render target whose own image reads attachments through the loop is
     // at home in the feedback layout, where the device's image format query makes it so at the
     // texture's extent (`Plan::plane_loop`).
     if attachment_reads && looped {
         plan.plane_loop = true;
-        if let Some(second) = plan.second_of(d) {
-            let query = crate::facts::ImageQuery {
-                format: second.format,
-                ty: shape.image_type,
-                tiling: vk::ImageTiling::OPTIMAL,
-                usage: second.usage,
-                flags: second.flags(shape),
-                view_formats: Vec::new(),
-            };
-            plan.plane_loop = fits(&ask(&query));
-        }
+        plan.plane_loop = plan.second_of(d).is_none_or(plane_fits);
+    }
+    // Without the loop, the second plane of a colour render target takes the input attachment
+    // usage where the device's image format query makes it so at the texture's extent
+    // (`Plan::plane_inputs`), so an own-inputs render pass can read it in place via `subpassLoad`.
+    if inputs && formats::second_plane(d.pixel_format).is_some() {
+        plan.plane_inputs = true;
+        plan.plane_inputs = plan.second_of(d).is_some_and(plane_fits);
     }
     if !plan.read && !attachment_reads {
         plan.sampled = None;
@@ -5074,6 +5099,7 @@ fn form(
         linear_loop: false,
         linear_inputs: false,
         plane_loop: false,
+        plane_inputs: false,
     })
 }
 
