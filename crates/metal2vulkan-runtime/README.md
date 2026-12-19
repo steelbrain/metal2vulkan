@@ -336,8 +336,11 @@ in its memory.
   16 MiB made for itself, serves only later takes of exactly its length:
   `Metrics::shared_long_reuses` and `private_long_reuses` count them, and
   `Gauges::shared_long_reused_bytes` and `private_long_reused_bytes` the bytes of long allocations
-  that hold such a block. Where no free range fits, a take is the start of an allocation made in
-  the call, of `MemoryClass::block_len` (16 MiB of either class) or the block's length where that
+  that hold such a block. Before reserving a new allocation the take checks again for a stop
+  and returns `Error::Quiesced` if the pool stopped. A texture block can still use a matching
+  allocation returned since the first search, or a unit the block-maker just made. Where no
+  range fits, the take starts an allocation made in the call, of `MemoryClass::block_len`
+  (16 MiB of either class) or the block's length where that
   is longer, up to the device's `maxMemoryAllocationSize` and `maxBufferSize` (`Limit::BlockLen`
   past them). Its rest serves later takes.
 - Every allocation of the pool, and so every block and the first buffer of a block, has a device
