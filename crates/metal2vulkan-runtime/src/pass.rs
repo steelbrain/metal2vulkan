@@ -632,6 +632,9 @@ pub(crate) struct Resolve {
     /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
     pub(crate) stand_in: Option<StandIn>,
+    /// True while the image is still in its home layout because the pass deferred its initial
+    /// transition out of home until rendering begins (or a pre-rendering shadow/feedback move).
+    pub(crate) at_home: bool,
 }
 
 impl Resolve {
@@ -890,6 +893,9 @@ pub(crate) struct Target {
     pub(crate) stand_in: Option<StandIn>,
     /// Present for two-plane RGB color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
+    /// True while the image is still in its home layout because the pass deferred its initial
+    /// transition out of home until rendering begins (or a pre-rendering shadow/feedback move).
+    pub(crate) at_home: bool,
 }
 
 impl Target {
@@ -1054,6 +1060,28 @@ thread_local! {
 }
 
 impl Pass {
+    /// Every attachment, the stencil attachment where the depth attachment shares its image too.
+    pub(crate) fn each_target_mut(&mut self) -> impl Iterator<Item = &mut Target> {
+        (self.colors.iter_mut().flatten())
+            .chain(&mut self.planes)
+            .chain(&mut self.depth)
+            .chain(&mut self.stencil)
+    }
+
+    /// Every attachment's mutable resolve, colors first.
+    pub(crate) fn resolves_mut(&mut self) -> impl Iterator<Item = &mut Resolve> {
+        let depth_resolves = self.depth.as_ref().is_some_and(|t| t.resolve.is_some());
+        let stencil = self
+            .stencil
+            .as_mut()
+            .filter(|_| !depth_resolves)
+            .and_then(|t| t.resolve.as_deref_mut());
+        (self.colors.iter_mut().flatten())
+            .filter_map(|t| t.resolve.as_deref_mut())
+            .chain(self.depth.as_mut().and_then(|t| t.resolve.as_deref_mut()))
+            .chain(stencil)
+    }
+
     /// Every attachment's image once, colors first: the stencil attachment's only where there is
     /// no depth attachment, whose image it otherwise is.
     pub(crate) fn targets(&self) -> impl Iterator<Item = &Target> {
@@ -1816,6 +1844,7 @@ fn resolve(
         mode,
         copy,
         stand_in: None,
+        at_home: false,
     })
 }
 
@@ -1964,6 +1993,7 @@ fn target(
         resolve,
         stand_in: None,
         ycbcr: None,
+        at_home: false,
     })
 }
 
