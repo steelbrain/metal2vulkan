@@ -111,7 +111,7 @@ fn the_begin_again_loads_everything() {
 }
 
 #[test]
-fn the_device_keeps_the_last_sixty_four() {
+fn the_device_keeps_the_last_kept() {
     let mut kept: Kept<u32, u32> = Kept::new();
     for key in 0..KEPT as u32 {
         kept.keep(key, key);
@@ -120,7 +120,7 @@ fn the_device_keeps_the_last_sixty_four() {
     // Key 0 used again: key 1 is the least recently used.
     assert_eq!(kept.find(&0), Some(0));
     kept.keep(1000, 1000);
-    assert_eq!(kept.len(), KEPT, "the 65th puts one out");
+    assert_eq!(kept.len(), KEPT, "one past KEPT puts one out");
     assert_eq!(kept.find(&1), None);
     assert_eq!(kept.find(&0), Some(0));
     assert_eq!(kept.find(&1000), Some(1000));
