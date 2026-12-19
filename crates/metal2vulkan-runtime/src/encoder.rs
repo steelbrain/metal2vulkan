@@ -1135,12 +1135,12 @@ impl ComputeCommandEncoder {
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
-        building.keep_block(&block);
+        let index = building.keep_block(&block);
         let unmoved = crate::alias::unmoved(building.device.core(), heap);
         if !unmoved.is_empty() {
             building.places(unmoved.iter().map(|place| (Some(place), Access::Read)))?;
         }
-        self.heaps.insert(block);
+        self.heaps.insert(heap, index);
         Ok(())
     }
 
@@ -1330,7 +1330,8 @@ impl ComputeCommandEncoder {
         // decides the content again.
         let float_handles = inner.whole.interface.handle_float_images;
         if float_handles {
-            self.heaps.check_float_handles()?;
+            self.heaps
+                .check_float_handles(recording(&mut self.building).kept_blocks())?;
         }
         let handles = float_handles && self.core.counters.live(Gauge::ChromaTextures) > 0;
         let plane_handles = float_handles && self.core.counters.live(Gauge::TwoPlaneTextures) > 0;

@@ -3682,14 +3682,14 @@ impl RenderCommandEncoder {
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
-        building.keep_block(&block);
+        let index = building.keep_block(&block);
         let unmoved = alias::unmoved(building.device.core(), heap);
         let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
         if !uses.is_empty() {
             // A read moves nothing in place, so the rendering goes on.
             building.aliases(&uses, true)?;
         }
-        if self.declared.heaps.insert(block) {
+        if self.declared.heaps.insert(heap, index) {
             // An attachment in the heap that the pass holds out of its home layout.
             self.declared.held |= (self.pass.held())
                 .any(|attachment| TextureObject::object(attachment).heap_block() == Some(heap));
@@ -4363,7 +4363,11 @@ impl RenderCommandEncoder {
         if let Some(base) = &self.base {
             let floats = base.inner.compiled.draws.handle_float_images;
             if floats {
-                self.declared.heaps.check_float_handles()?;
+                let building = (self.building.as_deref())
+                    .expect("an encoder holds its command buffer's recording until it ends");
+                self.declared
+                    .heaps
+                    .check_float_handles(building.kept_blocks())?;
             }
             let live = |gauge| floats && self.core.counters.live(gauge) > 0;
             let handles = (live(Gauge::ChromaTextures), live(Gauge::TwoPlaneTextures));

@@ -542,7 +542,16 @@ mod on_device {
             let mut encoder = command
                 .render_command_encoder(&pass(&target, None))
                 .unwrap();
-            encoder.use_heap(block.id).unwrap();
+            let memory = std::sync::Arc::downgrade(&device.block(block.id).unwrap());
+            let held = memory.strong_count();
+            for _ in 0..2 {
+                encoder.use_heap(block.id).unwrap();
+                assert_eq!(
+                    memory.strong_count(),
+                    held,
+                    "{name}: already kept for compute"
+                );
+            }
             encoder
                 .use_resource(Resource::Buffer(&position), ResourceUsage::READ)
                 .unwrap();
@@ -564,18 +573,22 @@ mod on_device {
                 "{name}: {dispatch:?} {draw:?}"
             );
             // Neither an unrelated block nor the original block after release is affected.
+            let kept = [
+                device.block(block.id).unwrap(),
+                device.block(position.block()).unwrap(),
+            ];
             let mut heaps = crate::texture::DeclaredHeaps::default();
-            heaps.insert(device.block(position.block()).unwrap());
-            heaps.check_float_handles().unwrap();
-            assert!(heaps.insert(device.block(block.id).unwrap()));
-            assert!(!heaps.insert(device.block(block.id).unwrap()));
+            heaps.insert(position.block(), 1);
+            heaps.check_float_handles(&kept).unwrap();
+            assert!(heaps.insert(block.id, 0));
+            assert!(!heaps.insert(block.id, 0));
             let view = texture
                 .new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, Some(3))
                 .unwrap();
             drop(texture);
-            assert!(refused(&heaps.check_float_handles()));
+            assert!(refused(&heaps.check_float_handles(&kept)));
             drop(view);
-            heaps.check_float_handles().unwrap();
+            heaps.check_float_handles(&kept).unwrap();
         });
     }
 

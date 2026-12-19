@@ -7058,24 +7058,29 @@ const PADDED_PLANES: [PixelFormat; 2] = [PixelFormat::R10UnormX6, PixelFormat::R
 
 /// A heap declaration can precede texture creation. Check its live planes at each
 /// draw or dispatch that can read float image handles without a specialized slot.
+/// Store only this encoder's declarations, by number and index in the command
+/// buffer's kept blocks. The command buffer holds each block just once even if
+/// the consumer releases it between the declaration and the draw or dispatch.
 #[derive(Default)]
-pub(crate) struct DeclaredHeaps(Vec<Arc<Block>>);
+pub(crate) struct DeclaredHeaps(Vec<(BlockId, usize)>);
 
 impl DeclaredHeaps {
     pub(crate) fn contains(&self, id: BlockId) -> bool {
-        self.0.iter().any(|block| block.memory.id == id)
+        self.0.iter().any(|&(heap, _)| heap == id)
     }
 
-    pub(crate) fn insert(&mut self, block: Arc<Block>) -> bool {
-        if self.contains(block.memory.id) {
+    pub(crate) fn insert(&mut self, heap: BlockId, index: usize) -> bool {
+        if self.contains(heap) {
             return false;
         }
-        self.0.push(block);
+        self.0.push((heap, index));
         true
     }
 
-    pub(crate) fn check_float_handles(&self) -> Result<(), Error> {
-        for block in &self.0 {
+    pub(crate) fn check_float_handles(&self, kept: &[Arc<Block>]) -> Result<(), Error> {
+        for &(heap, index) in &self.0 {
+            let block = &kept[index];
+            debug_assert_eq!(block.memory.id, heap);
             for (pixel_format, count) in PADDED_PLANES.into_iter().zip(&block.padded_planes) {
                 if count.load(Ordering::Relaxed) != 0 {
                     return Err(Error::Unsupported(Gap::TextureFormat {
