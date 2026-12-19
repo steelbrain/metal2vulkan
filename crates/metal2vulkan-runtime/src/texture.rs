@@ -29,10 +29,12 @@
 //!
 //! A drawable's texture ([`Device::new_drawable_texture`]) is over an image of the consumer's
 //! swapchain, which the runtime never destroys. Its home layout is a texture's of its usage; it
-//! moves there only once the consumer acquired it ([`Texture::drawable_acquired`]), in the upload
-//! of the next commit as a new texture's image does, from undefined the first time and from
-//! the present layout after a present, which keeps its texels. The command buffer that presents
-//! it moves it from home to the present layout at its end
+//! moves there only once the consumer acquired it, either in the upload of the next commit as a
+//! new texture's image does ([`Texture::drawable_acquired`], after waiting on the acquire's fence)
+//! or in a command buffer's segment after a GPU wait on the acquire's binary semaphore
+//! ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)), from undefined
+//! the first time and from the present layout after a present, which keeps its texels. The command
+//! buffer that presents it moves it from home to the present layout at its end
 //! ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
 
 use crate::alias::{Homed, Moved, Placement};
@@ -2277,9 +2279,10 @@ impl Device {
     /// No Metal counterpart of its making: the texture a `CAMetalDrawable` answers (`texture`),
     /// at `index`, over `image`, an image of the consumer's swapchain, made with `swapchain` on
     /// this device. The runtime never destroys the image or frees its memory: the consumer does,
-    /// with its swapchain, once every command buffer that used the image has completed, and the
-    /// move home of its last acquire with it, as the crate's guide says (Presenting, Destroying a
-    /// swapchain); the texture's views may outlive the image. The texture's descriptor is a 2D texture of one level of the swapchain's image extent, its
+    /// with its swapchain, once every command buffer that encoded into, acquired or presented the
+    /// image has completed, and the move home of its last acquire with it, as the crate's guide
+    /// says (Presenting, Destroying a swapchain); the texture's views may outlive the image. The
+    /// texture's descriptor is a 2D texture of one level of the swapchain's image extent, its
     /// image's format the one the runtime holds the pixel format in, and its home layout, views,
     /// elements of set 1 and hazards a texture's of its usage, as [`Device::new_texture`] makes
     /// them. Its other-format views are [`Gap::TextureView`], and a draw that reads it as an
@@ -2287,7 +2290,13 @@ impl Device {
     /// and no feedback usage.
     ///
     /// The image is the presentation engine's until the consumer acquires it: it is used from
-    /// [`Texture::drawable_acquired`] to the commit of the command buffer that presents it
+    /// [`Texture::drawable_acquired`] (fence path) or
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (binary
+    /// semaphore path, where the acquiring command buffer must be committed ahead of every
+    /// dependent submission, including
+    /// [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) on another
+    /// command buffer, and must not be dropped uncommitted, abandoned, withdrawn or lost before
+    /// running) to the commit of the command buffer that presents it
     /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
     /// again after the next acquire. Metal hands a drawable out from `nextDrawable` and takes it
     /// back at its present; here the consumer owns the swapchain, the acquires and the presents.
@@ -2310,9 +2319,19 @@ impl Device {
     ///   ([`RawDevice::queue_family_index`](crate::RawDevice::queue_family_index)), and no
     ///   drawable texture is over it while this one lives. It is not acquired, or acquired and in
     ///   the undefined layout, as `vkGetSwapchainImagesKHR` gives it.
-    /// - The swapchain is destroyed only once every command buffer that used the texture has
-    ///   completed, and a command buffer with commands committed after its last acquire has too;
-    ///   the texture is not used after.
+    /// - The image is used only while acquired, via [`Texture::drawable_acquired`] (after waiting
+    ///   for the acquire's fence) or
+    ///   [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (whose
+    ///   command buffer must precede every dependent submission, including
+    ///   [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) on another
+    ///   command buffer, and must not be dropped uncommitted, abandoned, withdrawn or lost before
+    ///   running).
+    /// - The swapchain is destroyed only once every command buffer that encoded into, acquired
+    ///   ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)) or
+    ///   presented the texture has completed, each present of its image has completed, and (where
+    ///   the last acquire used [`Texture::drawable_acquired`] without a committed present since) a
+    ///   command buffer with commands committed after that acquire has completed; the texture is
+    ///   not used after.
     pub unsafe fn new_drawable_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -7840,14 +7859,17 @@ impl Texture {
 
     /// No Metal counterpart: the runtime's part of `CAMetalLayer`'s `nextDrawable`, for a
     /// drawable's texture ([`Device::new_drawable_texture`]) whose swapchain image the consumer has
-    /// acquired. The image moves to its home layout in the upload of the next commit, ahead of
-    /// every command buffer committed after the call: from the present layout where a command
-    /// buffer presented it, which keeps its texels as Vulkan keeps a presented image's, else from
-    /// undefined. The texture is used from here until the commit of the command buffer that
-    /// presents it ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
+    /// acquired with a fence. The image moves to its home layout in the upload of the next commit,
+    /// ahead of every command buffer committed after the call: from the present layout where a
+    /// command buffer presented it, which keeps its texels as Vulkan keeps a presented image's,
+    /// else from undefined. The texture is used from here until the commit of the command buffer
+    /// that presents it
+    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
     ///
     /// The consumer acquires with a fence and waits for it before the call: the move waits on no
-    /// semaphore, so the presentation engine's reads of the image are to be done.
+    /// semaphore, so the presentation engine's reads of the image are to be done. Where the
+    /// consumer acquires with a binary semaphore instead of waiting on the CPU, use
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable).
     ///
     /// Err: [`Refusal::NotDrawable`] for a texture not over a swapchain's image;
     /// [`Refusal::DrawableAcquired`] for a drawable acquired and not presented since;
@@ -7856,35 +7878,84 @@ impl Texture {
     /// # Safety
     ///
     /// The consumer acquired the image (`vkAcquireNextImageKHR`) since its texture was made or
-    /// last presented, and waited for the acquire's fence; its swapchain is not destroyed. These
-    /// are Vulkan's rules on a swapchain's image, which the runtime cannot check.
+    /// last presented, and waited for the acquire's fence before calling. The swapchain is not
+    /// destroyed until every command buffer that uses or presents the texture, each present of its
+    /// image, and a command buffer with commands committed after this call (carrying the queued
+    /// move home) have completed. These are Vulkan's rules on a swapchain's image, which the
+    /// runtime cannot check.
     pub unsafe fn drawable_acquired(&self) -> Result<(), Error> {
+        let from_present = self.turn_acquire()?;
+        let core = &self.inner.core;
+        core.work
+            .home(core, self.inner.imaged())
+            .inspect_err(|_| self.unacquire(from_present))
+    }
+
+    /// Advances a drawable's turn from `New` or `Engine` to `Acquired`, returning whether it came
+    /// from a committed present (`from_present`).
+    ///
+    /// Err: [`Refusal::NotDrawable`]; [`Refusal::DrawableAcquired`].
+    pub(crate) fn turn_acquire(&self) -> Result<bool, Error> {
         let drawable = self
             .inner
             .image_of()
             .and_then(|image| image.drawable.as_ref())
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
-        let before = {
-            let mut turn = lock(&drawable.turn);
-            let before = *turn;
-            let from_present = match before {
-                Turn::New => false,
-                Turn::Engine => true,
-                Turn::Acquired | Turn::Presenting => {
-                    return Err(Error::Refused(Refusal::DrawableAcquired))
-                }
-            };
-            // Before the move is owed: the submit thread reads it as it records the move.
-            drawable.from_present.store(from_present, Ordering::Relaxed);
-            *turn = Turn::Acquired;
-            before
+        let mut turn = lock(&drawable.turn);
+        let from_present = match *turn {
+            Turn::New => false,
+            Turn::Engine => true,
+            Turn::Acquired | Turn::Presenting => {
+                return Err(Error::Refused(Refusal::DrawableAcquired));
+            }
         };
-        let core = &self.inner.core;
-        let homed = core.work.home(core, self.inner.imaged());
-        if homed.is_err() {
-            *lock(&drawable.turn) = before;
+        // Before the move is owed: the submit thread reads it as it records the move.
+        drawable.from_present.store(from_present, Ordering::Relaxed);
+        *turn = Turn::Acquired;
+        Ok(from_present)
+    }
+
+    /// Restores a drawable's turn to `Engine` (`from_present`) or `New` after an uncommitted
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) or a failed
+    /// upload enqueue.
+    pub(crate) fn unacquire(&self, from_present: bool) {
+        let prev = match from_present {
+            true => Turn::Engine,
+            false => Turn::New,
+        };
+        if let Some(drawable) = self
+            .inner
+            .image_of()
+            .and_then(|image| image.drawable.as_ref())
+        {
+            *lock(&drawable.turn) = prev;
         }
-        homed
+    }
+
+    /// The move of a drawable's whole image from `UNDEFINED` (first acquire) or `PRESENT_SRC_KHR`
+    /// (after a committed present) to its home layout, chained to the segment's
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) binary
+    /// semaphore wait at `COLOR_ATTACHMENT_OUTPUT | TRANSFER`.
+    pub(crate) fn acquire_barrier(&self, from_present: bool) -> vk::ImageMemoryBarrier2<'static> {
+        let image = self.inner.imaged();
+        let old = match from_present {
+            true => vk::ImageLayout::PRESENT_SRC_KHR,
+            false => vk::ImageLayout::UNDEFINED,
+        };
+        vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
+                    | vk::PipelineStageFlags2::TRANSFER,
+            )
+            .src_access_mask(vk::AccessFlags2::NONE)
+            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+            .old_layout(old)
+            .new_layout(image.home)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(image.image)
+            .subresource_range(whole(image.aspects))
     }
 
     /// `gpuResourceID`: its index and the translator's `TextureWord` of its pixel format and

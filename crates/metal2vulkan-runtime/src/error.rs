@@ -1119,14 +1119,16 @@ pub enum Refusal {
         /// The usage the swapchain's images lack.
         missing: u32,
     },
-    /// [`Texture::drawable_acquired`](crate::Texture::drawable_acquired) or
+    /// [`Texture::drawable_acquired`](crate::Texture::drawable_acquired),
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) or
     /// [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) of a texture
     /// that is not over a swapchain's image, or a view of one.
     ///
     /// Basis: ours (only a swapchain's image is acquired and presented).
     NotDrawable,
-    /// [`Texture::drawable_acquired`](crate::Texture::drawable_acquired) of a drawable acquired
-    /// and not presented since.
+    /// [`Texture::drawable_acquired`](crate::Texture::drawable_acquired) or
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) of a drawable
+    /// acquired and not presented since.
     ///
     /// Basis: ours (a swapchain's image is acquired again only once it was presented).
     DrawableAcquired,
@@ -1137,10 +1139,12 @@ pub enum Refusal {
     /// Basis: ours (a swapchain's image is presented once for each acquire).
     DrawableNotAcquired,
     /// [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) with a
-    /// semaphore the command buffer already signals for another drawable.
+    /// semaphore the command buffer already signals for another drawable, or
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) with a
+    /// semaphore the command buffer already waits on.
     ///
-    /// Basis: ours (Vulkan signals a binary semaphore only while it is unsignalled, and each
-    /// present waits on a semaphore of its own).
+    /// Basis: ours (Vulkan signals or waits on a binary semaphore once per operation, and each
+    /// acquire or present uses a semaphore of its own).
     DrawableSemaphoreRepeated,
     /// A copy between buffers
     /// ([`BlitCommandEncoder::copy_from_buffer_to_buffer`](crate::BlitCommandEncoder::copy_from_buffer_to_buffer))
@@ -3700,7 +3704,7 @@ impl fmt::Display for Refusal {
                 "the drawable is not acquired since its last present, or a command buffer presents it already",
             ),
             Refusal::DrawableSemaphoreRepeated => f.write_str(
-                "the command buffer already signals the semaphore for another drawable's present",
+                "the command buffer already uses the semaphore for another drawable's acquire or present",
             ),
             Refusal::BufferCopyRange { offset, size, len } => write!(
                 f,

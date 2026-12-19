@@ -3669,7 +3669,9 @@ pub struct Metrics {
     /// read's shadow copies or the clear of its shadow, an execution count's, heap textures'
     /// moves), the two around each side of the copies between a texture over a buffer and its
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
-    /// segment, each release of a block or a surface to another API, the move of a pass's
+    /// segment, a drawable's move home recorded by
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable), each release
+    /// of a block or a surface to another API, the move of a pass's
     /// plane stand-ins to the attachment layout after their copies in
     /// ([`plane_copies_in`](Self::plane_copies_in)), the in-pass barriers of in-place reads and
     /// of reads through the feedback loop at the fragments' own pixels

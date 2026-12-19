@@ -128,8 +128,11 @@ pub enum CommandBufferError {
     /// commands, its timestamps (its GPU times stay 0) or its signals. An event signal it holds
     /// is withdrawn, so the event keeps its value and a waiter waits for a later signal; a
     /// drawable it presents stays acquired, as for [`NotRun`](Self::NotRun)
-    /// ([`CommandBuffer::present_drawable`]). Segments of it in an earlier part, or an earlier
-    /// submission, ran. What the runtime submits for the command buffers runs all the same, in
+    /// ([`CommandBuffer::present_drawable`]). Any binary acquire semaphore wait
+    /// ([`CommandBuffer::acquire_drawable`]) stays on the withdrawn submission so the retry
+    /// unsignals it ([`CommandBuffer::binary_wait_submitted`] answers `true` for that semaphore
+    /// once the retry's `vkQueueSubmit2` succeeds). Segments of it in an earlier part, or an
+    /// earlier submission, ran. What the runtime submits for the command buffers runs all the same, in
     /// order: their uploads, the Managed copy-ins they take, the moves of heap textures from
     /// undefined that their commands owe, and the progress each later command buffer retires
     /// behind ([`Metrics::command_buffers_out_of_memory`](crate::Metrics::command_buffers_out_of_memory)).
@@ -241,6 +244,9 @@ pub(crate) struct CbState {
     /// Its mark in its queue's record for the fault report (`crate::fault::Recent`), from its
     /// commit; 0 for one not written there.
     recent: u64,
+    /// Binary acquire semaphores ([`CommandBuffer::acquire_drawable`]) whose segment was submitted
+    /// by a `vkQueueSubmit2` that returned `VK_SUCCESS`.
+    submitted_binary_waits: Vec<vk::Semaphore>,
     /// For the device tests: how many of its pair's queries its retirement reset
     /// ([`CommandBuffer::queries_reset`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -362,6 +368,10 @@ pub(crate) struct Building {
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
+    /// The drawables acquired by [`CommandBuffer::acquire_drawable`], each with whether it came
+    /// from a committed present (`from_present`), for rollback if the command buffer drops
+    /// uncommitted.
+    acquires: Vec<(Texture, bool)>,
     /// The drawables it presents, each with the consumer's semaphore its end signals
     /// ([`CommandBuffer::present_drawable`]).
     presents: Vec<(Texture, vk::Semaphore)>,
@@ -524,6 +534,7 @@ fn nothing_for_the_gpu(segments: &[Segment]) -> bool {
     (segments.iter()).all(|segment| {
         segment.command.is_none()
             && segment.waits.is_empty()
+            && segment.binary_waits.is_empty()
             && segment.signals.is_empty()
             && segment.binary.is_empty()
     })
@@ -549,6 +560,9 @@ impl Gpu {
 #[derive(Default)]
 pub(crate) struct Segment {
     pub(crate) waits: Vec<(Arc<EventInner>, u64)>,
+    /// Consumer binary acquire semaphores waited on before this segment's commands
+    /// ([`CommandBuffer::acquire_drawable`]), each with its wait stage mask.
+    pub(crate) binary_waits: Vec<(vk::Semaphore, vk::PipelineStageFlags2)>,
     pub(crate) command: Option<vk::CommandBuffer>,
     /// At most one per event, the highest value.
     pub(crate) signals: Vec<(Arc<EventInner>, u64)>,
@@ -697,6 +711,7 @@ impl CommandBuffer {
                         host_written: false,
                         vertex: Vec::new(),
                         tally: Tally::default(),
+                        acquires: Vec::new(),
                         presents: Vec::new(),
                         marks: None,
                     })),
@@ -707,6 +722,7 @@ impl CommandBuffer {
                     stamps: None,
                     waiters: 0,
                     recent: 0,
+                    submitted_binary_waits: Vec::new(),
                     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                     queries_reset: None,
                 }),
@@ -798,7 +814,8 @@ impl CommandBuffer {
     ///
     /// A command buffer may present several drawables, each signalling a semaphore of its own. The
     /// drawable is presented at the commit: from then it is the presentation engine's, until the
-    /// consumer acquires it again ([`Texture::drawable_acquired`]). A command buffer dropped
+    /// consumer acquires it again ([`Texture::drawable_acquired`] or
+    /// [`acquire_drawable`](Self::acquire_drawable)). A command buffer dropped
     /// uncommitted leaves it acquired. One that ends without running
     /// ([`CommandBufferError::NotRun`], [`CommandBufferError::DeviceLost`]) before its submission,
     /// or that its submission withdrew for want of memory ([`CommandBufferError::OutOfMemory`]),
@@ -814,11 +831,21 @@ impl CommandBuffer {
     ///
     /// # Safety
     ///
-    /// `ready` is a binary semaphore of this device. When the command buffer's submission is made
-    /// it is unsignalled, with no signal or wait pending (the last present that waited on it has
-    /// done its wait); it lives until the command buffer completes, and only the consumer's
-    /// present waits on its signal. These are Vulkan's rules on a binary semaphore's signal,
-    /// which the runtime cannot check.
+    /// - `ready` is a binary semaphore of this device. When the command buffer's submission is
+    ///   made it is unsignalled, with no signal or wait pending (the last present that waited on
+    ///   it has done its wait); it lives until the command buffer completes, and only the
+    ///   consumer's present waits on its signal.
+    /// - Where `drawable` was acquired via [`acquire_drawable`](Self::acquire_drawable) on another
+    ///   command buffer, that acquiring command buffer must be committed ahead of this command
+    ///   buffer (and ordered before it on the GPU), and must not be dropped uncommitted,
+    ///   abandoned, withdrawn ([`CommandBufferError::OutOfMemory`]) or lost before running its
+    ///   acquire move; otherwise `drawable`'s image may not be in its home layout when this
+    ///   command buffer runs.
+    /// - `drawable`'s swapchain stays alive until this command buffer and the consumer's present
+    ///   have completed.
+    ///
+    /// These are Vulkan's rules on a swapchain image and binary semaphore signal, which the
+    /// runtime cannot check.
     pub unsafe fn present_drawable(
         &self,
         drawable: &Texture,
@@ -840,6 +867,143 @@ impl CommandBuffer {
             building.presents.push((drawable.clone(), ready));
             Ok(())
         })
+    }
+
+    /// No Metal counterpart: the GPU-waited form of `CAMetalLayer`'s `nextDrawable`, for a
+    /// drawable's texture ([`Device::new_drawable_texture`](crate::Device::new_drawable_texture))
+    /// whose swapchain image the consumer acquired with a binary semaphore
+    /// (`vkAcquireNextImageKHR`) rather than a CPU fence ([`Texture::drawable_acquired`]).
+    ///
+    /// Caller obligations (because the wait and move home run in this command buffer's current
+    /// segment rather than in an upload ahead of commit):
+    ///
+    /// - Commit this command buffer ahead of every other command buffer that uses or presents
+    ///   `drawable` (and keep it ordered before them on the GPU).
+    /// - Do not submit dependent uses or presents of `drawable` if this command buffer is dropped
+    ///   uncommitted, abandoned, withdrawn ([`CommandBufferError::OutOfMemory`]) or lost before
+    ///   running.
+    /// - Do not run host copies ([`Texture::replace_region`], [`Texture::get_bytes`]) on
+    ///   `drawable` until this command buffer completes: they do not wait for this acquire.
+    ///
+    /// Waits on `wait` at `COLOR_ATTACHMENT_OUTPUT | TRANSFER` without stalling earlier segments
+    /// of the same submission, moves the image from `UNDEFINED` (first acquire) or
+    /// `PRESENT_SRC_KHR` (after a committed present, keeping its texels) to its home layout
+    /// ([`Metrics::other_barriers`](crate::Metrics::other_barriers)), and keeps `drawable` until
+    /// this command buffer retires. Dropping this command buffer uncommitted restores `drawable`
+    /// to its prior turn. On [`CommandBufferError::OutOfMemory`] withdrawal, the empty retry keeps
+    /// `wait` so it is still unsignalled; read
+    /// [`binary_wait_submitted`](Self::binary_wait_submitted) after completion to check per
+    /// semaphore whether a `vkQueueSubmit2` that succeeded took `wait`.
+    ///
+    /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Refusal::OtherDevice`] for
+    /// another device's texture; [`Refusal::NotDrawable`] for a texture not over a swapchain's
+    /// image; [`Refusal::DrawableAcquired`] for a drawable acquired and not presented since;
+    /// [`Refusal::DrawableSemaphoreRepeated`] for a `wait` this command buffer already waits on;
+    /// [`Error::Vulkan`] where beginning or ending a segment's command buffer fails.
+    ///
+    /// # Safety
+    ///
+    /// - `wait` is a binary semaphore of this device, signalled (or with a pending signal from
+    ///   `vkAcquireNextImageKHR`) for `drawable`'s swapchain image when this segment is submitted,
+    ///   with no other wait pending on it.
+    /// - Keep `wait` alive and do not reuse or destroy it until the GPU finishes executing the
+    ///   wait ([`wait_until_completed`](Self::wait_until_completed), `vkQueueWaitIdle` or
+    ///   `vkDeviceWaitIdle`) when submitted. When not submitted, neither a completed WSI signal
+    ///   nor `vkDeviceWaitIdle` unsignals `wait`: either submit another consuming wait and wait
+    ///   for it to complete before reusing `wait`, or destroy `wait` only after confirming any
+    ///   pending WSI signal has completed (or after `vkDeviceWaitIdle` or device teardown). After
+    ///   a genuine `VK_ERROR_DEVICE_LOST` returned by `vkQueueSubmit2`, Vulkan treats `wait` as
+    ///   potentially still in use until `vkDeviceWaitIdle` or device teardown.
+    /// - The consumer acquired `drawable`'s image since its texture was made or last presented,
+    ///   and its swapchain stays alive until every command buffer that acquired, encoded into or
+    ///   presented it, and each present of its image, have completed.
+    /// - Any other command buffer that uses or presents `drawable` (including
+    ///   [`present_drawable`](Self::present_drawable) on another command buffer) must be committed
+    ///   after this command buffer (and ordered after it on the GPU) and must not run if this
+    ///   command buffer is dropped uncommitted, abandoned, withdrawn
+    ///   ([`CommandBufferError::OutOfMemory`]) or lost before running its acquire move; host
+    ///   copies ([`Texture::replace_region`], [`Texture::get_bytes`]) must not run until this
+    ///   command buffer has completed.
+    ///
+    /// These are Vulkan's rules on a swapchain image and binary semaphore wait, which the runtime
+    /// cannot check.
+    pub unsafe fn acquire_drawable(
+        &self,
+        drawable: &Texture,
+        wait: vk::Semaphore,
+    ) -> Result<(), Error> {
+        let stage =
+            vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::TRANSFER;
+        self.building(|building| {
+            if !drawable.is_of(building.device.core()) {
+                return Err(Error::Refused(Refusal::OtherDevice));
+            }
+            if building
+                .gpu
+                .segments
+                .iter()
+                .flat_map(|segment| &segment.binary_waits)
+                .any(|&(waited, _)| waited == wait)
+            {
+                return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
+            }
+            let from_present = drawable.turn_acquire()?;
+            let command = building
+                .current()
+                .inspect_err(|_| drawable.unacquire(from_present))?;
+            let barrier = [drawable.acquire_barrier(from_present)];
+            let dependency = vk::DependencyInfo::default().image_memory_barriers(&barrier);
+            // SAFETY: `command` records outside a render pass; `drawable` is kept below until
+            // retirement, and `from_present` matches its layout by the caller's contract.
+            unsafe {
+                building
+                    .device
+                    .core()
+                    .device
+                    .cmd_pipeline_barrier2(command, &dependency);
+            }
+            building.tally.count(Metric::OtherBarriers);
+            building.keep_texture(drawable);
+            building.last().binary_waits.push((wait, stage));
+            building.acquires.push((drawable.clone(), from_present));
+            Ok(())
+        })
+    }
+
+    /// No Metal counterpart: reports whether `wait`, registered on this command buffer by
+    /// [`acquire_drawable`](Self::acquire_drawable), was included in a segment submitted by a
+    /// `vkQueueSubmit2` that returned `VK_SUCCESS` (including an empty retry after
+    /// [`CommandBufferError::OutOfMemory`] withdrawal).
+    ///
+    /// Tracked per segment and per semaphore: if acquires are split across segments by event waits
+    /// or signals and the command buffer is abandoned or fails partway through, waits in segments
+    /// whose submission succeeded answer `true` while waits in unsubmitted segments answer `false`.
+    /// An uncommitted command buffer, or a semaphore not registered on this command buffer,
+    /// answers `false`.
+    ///
+    /// Read this once [`wait_until_completed`](Self::wait_until_completed) returns (on a
+    /// presenting command buffer, [`wait_until_scheduled`](Self::wait_until_scheduled) also
+    /// observes the submitted state, whereas a non-presenting command buffer may be scheduled
+    /// before `vkQueueSubmit2` runs):
+    ///
+    /// - `true` proves that a `vkQueueSubmit2` that succeeded submitted `wait` to the queue, not
+    ///   that the GPU has finished executing the wait. Reusing or destroying `wait` still requires
+    ///   GPU completion ([`wait_until_completed`](Self::wait_until_completed), `vkQueueWaitIdle`
+    ///   or `vkDeviceWaitIdle`).
+    /// - `false` means the runtime did not hand `wait` to a succeeding `vkQueueSubmit2` (for
+    ///   example: uncommitted, abandoned or lost before `wait`'s segment submitted, out-of-memory
+    ///   retry exhaustion or post-loss commit). It does not mean an outstanding
+    ///   `vkAcquireNextImageKHR` signal on `wait` has completed, nor does signal completion or
+    ///   `vkDeviceWaitIdle` unsignal `wait`: either submit a consuming wait and wait for it to
+    ///   complete before reusing `wait`, or destroy `wait` only after confirming the pending
+    ///   signal has completed (or after `vkDeviceWaitIdle` or device teardown).
+    /// - Where [`CommandBufferError::DeviceLost`] came from a genuine `VK_ERROR_DEVICE_LOST`
+    ///   returned by `vkQueueSubmit2` (as distinct from out-of-memory exhaustion or a commit after
+    ///   a prior loss), this answers `false` because the call did not succeed, yet Vulkan treats
+    ///   `wait` as potentially still in use until `vkDeviceWaitIdle` or device teardown; do not
+    ///   assume `wait` is unsignalled or safe to reuse or destroy.
+    pub fn binary_wait_submitted(&self, wait: vk::Semaphore) -> bool {
+        self.state().submitted_binary_waits.contains(&wait)
     }
 
     /// `addScheduledHandler:`: runs on the submit thread once the command buffer is scheduled,
@@ -2781,6 +2945,14 @@ impl CbInner {
         lock(&self.state).ended = Some(error);
     }
 
+    /// Records `waits` from a segment of this command buffer after a `vkQueueSubmit2` that
+    /// returned `VK_SUCCESS`.
+    pub(crate) fn record_submitted_binary_waits(&self, waits: &[vk::Semaphore]) {
+        lock(&self.state)
+            .submitted_binary_waits
+            .extend_from_slice(waits);
+    }
+
     /// Its kernel start ([`CommandBuffer::kernel_start_time`]): the host time at its commit, raised
     /// as it is scheduled to the time its queue's command buffer before it was, before any of its
     /// work goes to the GPU, so its GPU times are placed no earlier (`Calibration::place`). Final
@@ -3035,13 +3207,19 @@ impl Drop for CbInner {
             device,
             gpu,
             stamps,
+            acquires,
             presents,
             ..
         }) = state.building.take().map(|building| *building)
         {
-            // Its drawables stay acquired, for another present.
+            // Undo uncommitted presents first so a drawable both acquired and presented on this
+            // command buffer returns to its pre-acquire turn below; any other presented drawable
+            // stays acquired for another present.
             for (drawable, _) in &presents {
                 drawable.unpresent();
+            }
+            for (drawable, from_present) in acquires.iter().rev() {
+                drawable.unacquire(*from_present);
             }
             let core = device.core();
             let Gpu {
