@@ -220,6 +220,87 @@ mod on_device {
         });
     }
 
+    /// A one-layer array and a nonzero layer of a longer array. The blit reads the
+    /// selected layer's raw bytes even when the view swizzles shader reads.
+    #[test]
+    fn every_device_views_one_layer_of_a_1d_array_as_a_line() {
+        each_device(Label::TextureViewsOfLines, |name, _, device| {
+            device
+                .grant_indices(IndexClass::Texture, 4096, 4)
+                .expect("a grant");
+            let format = PixelFormat::RGBA16Float;
+            let mut d = TextureDescriptor::new(TextureType::Type1DArray, format, 256, 1);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Shared;
+            let block = device
+                .take_block(MemoryClass::Shared, 2048)
+                .expect("a block");
+            let out = device
+                .new_buffer(block.id, 0, 2048, Some(0))
+                .expect("a buffer");
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (count, index) in [(1, 4096), (3, 4098)] {
+                d.array_length = count;
+                let parent = device.new_texture(&d, Some(index)).expect("an array");
+                let data = |slice: u32| -> Vec<u8> {
+                    (0..2048).map(|i| (31 * i + 53 * slice + 7) as u8).collect()
+                };
+                for slice in 0..count {
+                    parent
+                        .replace_region(
+                            Region {
+                                origin: [0; 3],
+                                size: [256, 1, 1],
+                            },
+                            0,
+                            slice,
+                            crate::HostBytes::from(&data(slice)[..]),
+                            0,
+                            0,
+                        )
+                        .expect("a layer");
+                }
+                if count > 1 {
+                    assert!(matches!(
+                        parent.new_texture_view(
+                            format,
+                            TextureType::Type1D,
+                            0..1,
+                            0..2,
+                            Some(index + 1)
+                        ),
+                        Err(Error::Refused(Refusal::TextureViewSlices { .. }))
+                    ));
+                }
+                let swizzle = TextureSwizzleChannels {
+                    red: TextureSwizzle::Blue,
+                    blue: TextureSwizzle::Red,
+                    ..TextureSwizzleChannels::DEFAULT
+                };
+                let line = parent
+                    .new_texture_view_with_swizzle(
+                        format,
+                        TextureType::Type1D,
+                        0..1,
+                        count - 1..count,
+                        swizzle,
+                        Some(index + 1),
+                    )
+                    .unwrap_or_else(|error| panic!("{name}: layer {}: {error}", count - 1));
+                let view = line.descriptor();
+                assert_eq!(view.texture_type, TextureType::Type1D);
+                assert_eq!((view.width, view.height, view.array_length), (256, 1, 1));
+                assert_eq!(view.swizzle, swizzle);
+                assert_eq!(
+                    bytes(&queue, &line, &out, 8),
+                    data(count - 1),
+                    "{name}: layer {}",
+                    count - 1
+                );
+            }
+        });
+    }
+
     #[test]
     fn every_device_views_levels_and_slices_of_a_texture() {
         each_device(Label::TextureViews, |name, _, device| {

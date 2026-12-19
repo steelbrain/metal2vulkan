@@ -1045,6 +1045,7 @@ labels! {
     TextureRowsDrawCopies = "texture_rows_draw_copies",
     TextureViews = "texture_views",
     TextureViewsOfCubes = "texture_views_of_cubes",
+    TextureViewsOfLines = "texture_views_of_lines",
     TiledAtRun = "tiled_at_run",
     TiledCopies = "tiled_copies",
     TiledGpuLevels = "tiled_gpu_levels",

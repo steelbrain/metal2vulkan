@@ -7229,14 +7229,15 @@ impl Texture {
     /// writes through either reach the same bytes, as Metal's do.
     ///
     /// Built: the texture's own pixel format or another its image lists, over every slice in the
-    /// texture's own type, a slice subrange of a 1D or 2D array or of a cube array's cubes, a 2D
-    /// texture as a 2D array of its one slice, one slice of a 2D array as a 2D texture, a cube's or
-    /// a cube array's faces as a 2D texture (one face) or a 2D array (any faces), six of a cube
-    /// array's faces as a cube, a cube as a cube array of one cube, and six slices of a square 2D
-    /// array as a cube, or a multiple of six as a cube array, its image made cube-compatible where
-    /// the device's format query takes the flag, each over any level subrange. A view of an
-    /// `RGB10A8_2P_XR10` texture in that format takes the texture's alpha plane of its own levels
-    /// and slices: its element of set 2 a view of the plane, and a pass that attaches it renders
+    /// texture's own type, a slice subrange of a 1D or 2D array or of a cube array's cubes,
+    /// one slice of a 1D or 2D array as a 1D or 2D texture respectively, a 2D texture as a 2D
+    /// array of its one slice, a cube's or a cube array's faces as a 2D texture (one face) or a
+    /// 2D array (any faces), six of a cube array's faces as a cube, a cube as a cube array of
+    /// one cube, and six slices of a square 2D array as a cube, or a multiple of six as a cube
+    /// array, its image made cube-compatible where the device's format query takes the flag, each
+    /// over any level subrange. A view of an `RGB10A8_2P_XR10` texture in that format takes
+    /// the texture's alpha plane of its own levels and slices: its element of set 2 a view of
+    /// the plane, and a pass that attaches it renders
     /// the plane's level beside it, as the texture's own does; nothing is copied. A texture's image
     /// lists the formats Metal views
     /// it as that the device holds in a viewed form of the image format's compatibility class: its
@@ -7506,7 +7507,7 @@ impl Texture {
             !flagged && !formats::views_without_usage(p.pixel_format, pixel_format);
         let every_slice = slice_count == self::slices(p);
         let fits = match texture_type {
-            T::Type2D => slice_count == 1,
+            T::Type1D | T::Type2D => slice_count == 1,
             T::Cube => slice_count == 6,
             T::CubeArray => slice_count.is_multiple_of(6),
             _ => true,
@@ -7517,9 +7518,9 @@ impl Texture {
                 slice_count,
             }));
         }
-        // Metal's casts (Apple's `makeTextureView(pixelFormat:textureType:levels:slices:)`): 1D to
-        // 1D, 2D to 2D or a 2D array, a 2D array, a cube or a cube array to any of those four, and
-        // 3D to 3D. Vulkan views a cube's or a cube array's image, which is cube-compatible, as a
+        // A 1D or 2D view of one array slice keeps the image dimension and selects the
+        // layer in the subresource range.
+        // Vulkan views a cube's or a cube array's image, which is cube-compatible, as a
         // 2D texture, a 2D array of its layers, a cube of six of them or a cube array of a multiple
         // of six (`imageCubeArray`, in the floor), and any image as a 2D array of one layer, with
         // no query, so each is one form on every device.
@@ -7530,7 +7531,8 @@ impl Texture {
                     return gap(TextureViewKind::Slices);
                 }
             }
-            (T::Type2D, T::Type2DArray) | (T::Type2DArray, T::Type2D) => {}
+            (T::Type1DArray, T::Type1D) | (T::Type2DArray, T::Type2D) => {}
+            (T::Type2D, T::Type2DArray) => {}
             (T::Cube | T::CubeArray, T::Type2D | T::Type2DArray | T::Cube | T::CubeArray) => {}
             (T::Type2DArray, T::Cube | T::CubeArray) if inner.imaged().cube => {}
             (T::Type2DArray, T::Cube | T::CubeArray) => return gap(TextureViewKind::CubeOfArray),
