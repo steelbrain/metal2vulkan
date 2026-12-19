@@ -1183,10 +1183,13 @@ fn select_entry(
     let bytes = table.saturating_add(n.saturating_mul(8));
     m.charge(bytes)?;
     // The pointer phis' incoming values, once per phi, before any use reads them.
-    let phis = match access::phis::plan(&cx, m) {
+    let phis = access::phis::plan(&mut cx, m);
+    // The incoming offsets belong to the plan. A refusal drops them with the strategy table.
+    let on_error = bytes.saturating_add(cx.families.access.local.phi_offset_bytes());
+    let phis = match phis {
         Ok(p) => p,
         Err(err) => {
-            m.release(bytes);
+            m.release(on_error);
             return Err(err);
         }
     };
@@ -1206,7 +1209,7 @@ fn select_entry(
     match &result {
         Ok(_) => m.release(bytes - table),
         Err(_) => {
-            m.release(bytes);
+            m.release(on_error);
             m.release(fact_bytes.charged());
         }
     }
