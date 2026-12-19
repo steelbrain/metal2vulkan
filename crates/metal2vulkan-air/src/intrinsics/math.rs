@@ -15,14 +15,15 @@
 //! 27.0.1) and `0x1.4p+3` on a Radeon Pro 5300M (macOS 26.7.1). Each reads as the function at
 //! [`Precision::Fast`], the device's fast form.
 //!
-//! It spells OpenCL C's `mad(a, b, c)` `air.mad.<type>`, `T (T, T, T)`, for the types
-//! [`MAD_TYPES`] lists: `float`, `float4` and `half`, measured over our own kernels in Metal's
+//! It spells OpenCL C's `mad(a, b, c)` `air.mad.<type>`, `T (T, T, T)`, for `float`,
+//! `float4` and `half`, measured over our own kernels in Metal's
 //! OpenCL mode (`newLibraryWithSource` with `sourceLanguage` 1, macOS 27.0.1, AIR 2.9; `fma` is
 //! `air.fma`). OpenCL C leaves how `mad` rounds its product to the implementation; the M3 Max's GPU
 //! rounds the product and then the sum, run through the OpenCL framework (macOS 27.0.1): at
 //! `a = b = 1 + 2^-12`, `c = -(1 + 2^-11)` `mad` answers 0 where `fma` answers `2^-24`, on `float`
 //! and on each lane of `float4`, and of `half` at `a = b = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 where
 //! `fma` answers `2^-12`. It reads as [`MathFn::Mad`], that multiply and addition.
+//! OpenGL ES shaders on iOS use the same intrinsic with `float3`, `half3` and `half4`.
 //!
 //! MSL's and OpenCL C's `mul24` and `mad24` of a 32-bit `int` or `uint` (MSL section 6.4,
 //! Table 6.2) are `air.mul24.<s|u>.<T>(T, T)` and `air.mad24.<s|u>.<T>(T, T, T)`, `T` `i32` or a
@@ -69,15 +70,26 @@ pub(super) const OPENCL_STEMS: &[&str] = &[
     "cos", "exp", "exp10", "exp2", "log", "log10", "log2", "powr", "rsqrt", "sin", "sqrt", "tan",
 ];
 
-/// The types of OpenCL C's `mad` that Apple's OpenCL compiler is measured to spell, as
-/// `air.mad.<type>`: `float`, `float4` and `half` (module doc). Any other type stays undecoded.
+/// The observed `air.mad.<type>` overloads from OpenCL C and iOS OpenGL ES (module doc).
 pub(super) const MAD_TYPES: &[NumTy] = &[
     NumTy::scalar(Elem::F32),
+    NumTy {
+        elem: Elem::F32,
+        lanes: 3,
+    },
     NumTy {
         elem: Elem::F32,
         lanes: 4,
     },
     NumTy::scalar(Elem::F16),
+    NumTy {
+        elem: Elem::F16,
+        lanes: 3,
+    },
+    NumTy {
+        elem: Elem::F16,
+        lanes: 4,
+    },
 ];
 
 /// A math function. Integer functions whose result depends on signedness carry the [`Sign`] the
@@ -169,10 +181,9 @@ pub enum MathFn {
     // Float, three operands.
     /// `air.fma`: `a * b + c`, rounded once.
     Fma,
-    /// `air.mad`: OpenCL C's `mad(a, b, c)`, `a * b + c` rounded twice, the product and then the
-    /// sum, as the M3 Max answers it; spelled for `float`, `float4` and `half` alone, as Apple's
-    /// OpenCL compiler is measured to spell it. Canonicalization replaces each call by that
-    /// multiply and addition in plain AIR.
+    /// `air.mad`: `a * b + c` rounded twice, the product and then the sum, as the M3 Max
+    /// answers OpenCL C's `mad`. Canonicalization replaces each call by that multiply and
+    /// addition in plain AIR, including the vector forms used by iOS OpenGL ES shaders.
     Mad,
     /// `air.mix`: `x + (y - x) * a`.
     Mix,
