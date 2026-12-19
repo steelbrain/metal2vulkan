@@ -1476,7 +1476,13 @@ fn begin(
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away: Vec<vk::ImageMemoryBarrier2> = (pass.targets())
         .filter(|t| t.moves())
-        .map(|t| t.barrier(t.attachment.home, t.layout))
+        .map(|t| {
+            let old = match away_discards_old(t, &pass, true) {
+                true => vk::ImageLayout::UNDEFINED,
+                false => t.attachment.home,
+            };
+            t.barrier(old, t.layout)
+        })
         .collect();
     if pass.resolving {
         away.extend(
@@ -6990,4 +6996,180 @@ pub(crate) fn viewport_pixels(v: &Viewport, extent: [u32; 2]) -> [[u32; 2]; 2] {
         axis(v.origin_x, v.width, extent[0]),
         axis(v.origin_y, v.height, extent[1]),
     ]
+}
+
+
+/// Returns whether a target's pre-pass layout barrier can transition from
+/// `VK_IMAGE_LAYOUT_UNDEFINED` because all aspects of its subresource are overwritten (`CLEAR` or
+/// `DONT_CARE`) across the full extent of a non-3D, non-YCbCr attachment.
+fn away_discards_old(t: &Target, pass: &Pass, full_area: bool) -> bool {
+    let image = t.attachment.image;
+    let depth_load = (pass.depth.as_ref())
+        .filter(|d| d.attachment.image == image)
+        .map(|d| d.load);
+    let stencil_load = (pass.stencil.as_ref())
+        .filter(|s| s.attachment.image == image)
+        .map(|s| s.load);
+    subresource_overwritten_on_away(
+        full_area,
+        t.ycbcr.is_some(),
+        t.attachment.volume,
+        pass.reach == t.attachment.extent,
+        t.attachment.aspects,
+        t.load,
+        depth_load,
+        stencil_load,
+    )
+}
+
+/// Pure check behind [`away_discards_old`] for a target subresource's initial barrier.
+#[allow(clippy::too_many_arguments)]
+fn subresource_overwritten_on_away(
+    full_area: bool,
+    ycbcr: bool,
+    volume: bool,
+    extent_matches: bool,
+    aspects: vk::ImageAspectFlags,
+    target_load: vk::AttachmentLoadOp,
+    depth_load: Option<vk::AttachmentLoadOp>,
+    stencil_load: Option<vk::AttachmentLoadOp>,
+) -> bool {
+    let known = vk::ImageAspectFlags::COLOR
+        | vk::ImageAspectFlags::DEPTH
+        | vk::ImageAspectFlags::STENCIL;
+    if !full_area
+        || ycbcr
+        || volume
+        || !extent_matches
+        || aspects.is_empty()
+        || !known.contains(aspects)
+    {
+        return false;
+    }
+    let discarded = |op: vk::AttachmentLoadOp| {
+        matches!(
+            op,
+            vk::AttachmentLoadOp::CLEAR | vk::AttachmentLoadOp::DONT_CARE
+        )
+    };
+    let color_ok = !aspects.contains(vk::ImageAspectFlags::COLOR) || discarded(target_load);
+    let depth_ok =
+        !aspects.contains(vk::ImageAspectFlags::DEPTH) || depth_load.is_some_and(discarded);
+    let stencil_ok =
+        !aspects.contains(vk::ImageAspectFlags::STENCIL) || stencil_load.is_some_and(discarded);
+    color_ok && depth_ok && stencil_ok
+}
+
+#[cfg(test)]
+mod away_layout_tests {
+    use super::subresource_overwritten_on_away;
+    use ash::vk;
+
+    #[test]
+    fn uses_undefined_only_when_every_present_aspect_discards_full_2d_extent() {
+        let color = vk::ImageAspectFlags::COLOR;
+        let depth = vk::ImageAspectFlags::DEPTH;
+        let stencil = vk::ImageAspectFlags::STENCIL;
+        let ds = depth | stencil;
+        let clear = vk::AttachmentLoadOp::CLEAR;
+        let dont_care = vk::AttachmentLoadOp::DONT_CARE;
+        let load = vk::AttachmentLoadOp::LOAD;
+
+        // Color Clear and DontCare over full extent allow UNDEFINED; Load or partial/3D/YCbCr do not.
+        assert!(subresource_overwritten_on_away(
+            true, false, false, true, color, clear, None, None
+        ));
+        assert!(subresource_overwritten_on_away(
+            true, false, false, true, color, dont_care, None, None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true, false, false, true, color, load, None, None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            false, false, false, true, color, clear, None, None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true, true, false, true, color, clear, None, None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true, false, true, true, color, clear, None, None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true, false, false, false, color, clear, None, None
+        ));
+
+        // Depth-only and stencil-only Clear/DontCare allow UNDEFINED; Load preserves contents.
+        assert!(subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            depth,
+            clear,
+            Some(clear),
+            None
+        ));
+        assert!(subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            stencil,
+            dont_care,
+            None,
+            Some(dont_care)
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            depth,
+            load,
+            Some(load),
+            None
+        ));
+
+        // Combined D24S8/D32S8 requires BOTH depth and stencil to be CLEAR or DONT_CARE.
+        assert!(subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            ds,
+            clear,
+            Some(clear),
+            Some(dont_care)
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            ds,
+            clear,
+            Some(clear),
+            None
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            ds,
+            clear,
+            Some(clear),
+            Some(load)
+        ));
+        assert!(!subresource_overwritten_on_away(
+            true,
+            false,
+            false,
+            true,
+            ds,
+            clear,
+            None,
+            Some(clear)
+        ));
+    }
 }
