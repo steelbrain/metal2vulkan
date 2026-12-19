@@ -1279,6 +1279,9 @@ struct State {
     /// place in the commit order its mark was noted at ([`Mark`]), in the order of those, for the
     /// block-maker thread to hand to the reaper ([`Pool::release`]).
     held: VecDeque<((Free, u64), Wait)>,
+    /// The block-maker has the last entry of [`held`](Self::held) out of the queue. Until it
+    /// restores the entry or hands it on, a later release must still queue behind it.
+    handing_off_release: bool,
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
     /// again after the class's next take or give-back.
     failed: [bool; 2],
@@ -1502,6 +1505,7 @@ impl Pool {
                 owned: VecDeque::new(),
                 loose: VecDeque::new(),
                 held: VecDeque::new(),
+                handing_off_release: false,
                 failed: [false, false],
                 limited: [None, None],
                 freed_at: [0, 0],
@@ -1782,8 +1786,9 @@ impl Pool {
     /// The program let go of `object` (a texture's or a sampler state's index, views, image or
     /// sampler), which work committed before now may reach with no handle of it, through set 1:
     /// it goes once that work retired ([`Wait`]): an index on the block-maker thread, an object
-    /// on the reaper thread. Where none is in flight, it goes at once, an index on this thread,
-    /// so it is vacated before the program's release returns. Releases keep their order.
+    /// on the reaper thread. Where none is in flight, an index goes on this thread before the
+    /// release returns. An object follows any earlier releases, including an index the
+    /// block-maker has taken out of the queue to vacate.
     pub(crate) fn release(&self, core: &Core, object: Free) {
         self.release_marked(core, object, None);
     }
@@ -1812,7 +1817,8 @@ impl Pool {
             return crate::reaper::free(core, object);
         }
         let mut state = self.lock();
-        if now && state.held.is_empty() {
+        // A view must follow its index even if the last reader retired between their releases.
+        if now && state.held.is_empty() && !state.handing_off_release {
             drop(state);
             return core.reaper.give(Job::Free(object));
         }
@@ -3078,7 +3084,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 |state| &mut state.held,
                 HELD,
                 &mut held,
-                false,
+                |a, b| a.1 < b.1,
                 |_| true,
             );
             if let Some(((object, _), _)) = object {
@@ -3094,6 +3100,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 }
                 core.counters.fall(Gauge::ReleasesWaiting);
                 state = pool.lock();
+                state.handing_off_release = false;
                 break 'given true;
             }
             let own;
@@ -3103,7 +3110,7 @@ pub(crate) fn run(core: Arc<Core>) {
                 |state| &mut state.owned,
                 OWNED,
                 &mut held,
-                true,
+                |_, _| false,
                 |(memory, _)| {
                     let done = bound(&core, memory);
                     binding = !done;
@@ -3278,14 +3285,15 @@ const HELD: usize = 0;
 const OWNED: usize = 1;
 
 /// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over and
-/// `ready` holds for it; where either does not, it stays first, and `held` is set. The pool's lock
-/// is dropped for both checks. The
-/// waits are in the order they were noted in, by their marks' commits for the releases
+/// `ready` holds for it. If an earlier release arrived while the pool's lock was dropped for
+/// the checks, restore the entry in order and let the next pass check the new head. Otherwise
+/// an entry still waiting stays first and sets `held`. Only releases can come before it
+/// (`earlier`): blocks join at the back. The waits rise by their marks' commits for releases
 /// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
 /// thread, taking one after another, hands on each that is in one round. Where the oldest still
 /// waits for a command buffer to be submitted ([`Wait::Commits`]), every entry of the queue waits
 /// behind it: their count goes to [`State::behind`] at `slot`, and 0 where the queue is empty or
-/// its oldest waits for no submission. Where the queue's entries are memory to free (`frees`), the
+/// its oldest waits for no submission. For the queue of memory to free ([`OWNED`]), the
 /// oldest is a free in flight from the hold of the pool's lock that took it out ([`Freeing`]),
 /// which the entry taken out carries; one that goes back ends it with no free.
 fn ripe<'a, T>(
@@ -3294,14 +3302,17 @@ fn ripe<'a, T>(
     queue: fn(&mut State) -> &mut VecDeque<(T, Wait)>,
     slot: usize,
     held: &mut bool,
-    frees: bool,
+    earlier: impl Fn(&T, &T) -> bool,
     ready: impl FnOnce(&T) -> bool,
 ) -> (MutexGuard<'a, State>, Option<(T, Option<Freeing<'a>>)>) {
     let Some((item, mut wait)) = queue(&mut state).pop_front() else {
         state.set_behind(&core.counters, slot, 0);
         return (state, None);
     };
-    let free = frees.then(|| state.free_begin(&core.pool.counters));
+    if slot == HELD {
+        state.handing_off_release = state.held.is_empty();
+    }
+    let free = (slot == OWNED).then(|| state.free_begin(&core.pool.counters));
     core.pool.awaiting.store(true, Ordering::SeqCst);
     drop(state);
     // The device tests' gate for the releases' queue, where they set one.
@@ -3311,6 +3322,18 @@ fn ripe<'a, T>(
     }
     let over = wait.over(core) && ready(&item);
     let mut state = core.pool.lock();
+    // A last image holder may have queued an older mark while the lock was dropped.
+    // Put the checked release after those marks but before all equal ones, keeping any
+    // progress it learned. The insertion advanced state.wakes, so the maker checks
+    // the new head before sleeping, even if the checked release was ready too.
+    let items = queue(&mut state);
+    let before = |(other, _): &(T, Wait)| earlier(other, &item);
+    if slot == HELD && items.front().is_some_and(before) {
+        let at = items.partition_point(before);
+        items.insert(at, (item, wait));
+        state.handing_off_release = false;
+        return (state, None);
+    }
     if over {
         return (
             state,
@@ -3320,6 +3343,9 @@ fn ripe<'a, T>(
     if let Some(id) = free {
         state.free_end(&core.pool.counters, id);
         core.pool.changed.notify_all();
+    }
+    if slot == HELD {
+        state.handing_off_release = false;
     }
     let unsubmitted = matches!(wait, Wait::Commits(_));
     queue(&mut state).push_front((item, wait));

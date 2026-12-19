@@ -2414,7 +2414,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   holds its index: a texture's index, elements, views and image, a texture view's views, and a
   sampler state's index and device samplers go once every command buffer committed before the
   release that may reach past what it keeps (through a resource ID or an address, Memory blocks
-  and buffers) has retired, at once where none is in flight, so that work reads them as they were
+  and buffers) has retired, so that work reads them as they were. With no such work in flight an
+  index is vacated at once. Views still follow their index if it is waiting or being vacated
   (`Gauges::releases_waiting` counts what waits). An image that an upload (its move home, a copy)
   or a command buffer still holds then goes once that holder retired too, and waits for no
   command buffer committed after the release. Work committed after the release holds none of
