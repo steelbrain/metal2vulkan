@@ -3609,9 +3609,10 @@ pub struct Metrics {
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the
     /// next command's own barrier pays it, counted in that command's cause, or the segment's end.
     pub pass_home_barriers: u64,
-    /// Of [`barriers`](Self::barriers), those of blit commands: the two around each copy, fill,
-    /// synchronize copy and indirect command buffer reset, one between two slabs of a copy
-    /// between textures, and a mipmap chain's, one a level.
+    /// Of [`barriers`](Self::barriers), those of blit commands: the two around each copy,
+    /// synchronize copy and indirect command buffer reset, the two around a run of fills of one
+    /// buffer that no alias or texture copy interrupts (further fills of the run record none), one
+    /// between two slabs of a copy between textures, and a mipmap chain's, one a level.
     pub blit_barriers: u64,
     /// Of [`barriers`](Self::barriers), those a dispatch records before it: at a hazard with an
     /// earlier dispatch of its encoder, or paying one an earlier command owed (an encoder that

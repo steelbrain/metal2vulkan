@@ -150,6 +150,7 @@ labels! {
     BlitBuffers = "blit_buffers",
     BlitFill = "blit_fill",
     BlitFillBoundary = "blit_fill_boundary",
+    BlitFillRun = "blit_fill_run",
     BlitHeapAliases = "blit_heap_aliases",
     BlitHostReach = "blit_host_reach",
     BlitOptions = "blit_options",
