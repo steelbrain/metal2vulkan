@@ -534,9 +534,9 @@ fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
 }
 
 /// Asked past its decode and answer bounds, the object keeps the most recently used and no more:
-/// the plain answers of every stage of seven libraries of different bytes (the multi-entry
-/// fixture's module under seven source file names, six stages each), asked through one object,
-/// read seven decodes and make forty-two answers, and leave [`KEPT_DECODES`] decodes and
+/// the plain answers of every stage of `KEPT_DECODES + 1` libraries of different bytes (the
+/// multi-entry fixture's module under distinct source file names, six stages each), asked through
+/// one object, read `KEPT_DECODES + 1` decodes and leave [`KEPT_DECODES`] decodes and
 /// [`KEPT_ENTRIES`] answers held. The last answer is found again, reading nothing; the first
 /// library's first, gone past both bounds, is read again, and its module's decode with it.
 ///
@@ -546,7 +546,7 @@ fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
 fn an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent() {
     use crate::pipeline::compile::{stage_returns_value, KEPT_DECODES, KEPT_ENTRIES};
     use crate::pipeline::testing::llvm_assemble_text;
-    const LIBRARIES: usize = 7;
+    const LIBRARIES: usize = KEPT_DECODES + 1;
     let text = std::fs::read_to_string(fixtures_dir().join(format!("{MANY}.ll")))
         .expect("the fixture's text");
     let named = "source_filename = \"-\"";
@@ -571,7 +571,7 @@ fn an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent(
     assert_eq!(
         hashes.len(),
         LIBRARIES,
-        "seven libraries of different bytes"
+        "distinct libraries of different bytes"
     );
     let per = stages[0].len();
     let asked = (per * LIBRARIES) as u64;
