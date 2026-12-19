@@ -345,21 +345,28 @@ impl Held {
                 .map(|held| read.past(held))
                 .min_by_key(Area::texels)
                 .unwrap_or(read);
-            let stale = (self.stale.iter())
-                .map(|area| read.meet(area))
-                .filter(|piece| !self.fresh.iter().any(|fresh| fresh.contains(piece)))
-                .map(|piece| (piece, Moment::AfterBarrier));
-            let pieces: Vec<(Area, Moment)> = std::iter::once((past, new))
-                .chain(stale)
-                .filter(|(area, _)| !area.is_empty())
-                .collect();
-            for (area, moment) in pieces {
-                let copy = Planned {
-                    area,
-                    own_pixel,
-                    moment,
-                };
-                join(&mut copies, copy);
+            if !past.is_empty() {
+                join(
+                    &mut copies,
+                    Planned {
+                        area: past,
+                        own_pixel,
+                        moment: new,
+                    },
+                );
+            }
+            for stale_area in &self.stale {
+                let piece = read.meet(stale_area);
+                if !piece.is_empty() && !self.fresh.iter().any(|fresh| fresh.contains(&piece)) {
+                    join(
+                        &mut copies,
+                        Planned {
+                            area: piece,
+                            own_pixel,
+                            moment: Moment::AfterBarrier,
+                        },
+                    );
+                }
             }
             if !past.is_empty() {
                 keep(&mut self.areas, read);
