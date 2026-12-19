@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1568 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9494 |
+| ledger rows (a case whose gap is recorded) | 9497 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3954,6 +3954,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-fetch-planes-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
 | `xr-fetch-planes-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
 | `xr-fetch-planes-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`), as the case's llvmpipe row records, with the device's narrowing to `half` folded (`PrecisionNote:… |
+| `xr-fetch-planes-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
+| `xr-fetch-planes-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
+| `xr-fetch-planes-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
 | `xr-fetch-planes-clear-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
 | `xr-fetch-planes-draw-float` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
 | `xr-fetch-planes-draw-half` | The stored code's value (`PrecisionNote::ExtendedRangeFetch`, docs/API.md): the read decodes the code the image holds, and takes its alpha from the byte the alp… |
