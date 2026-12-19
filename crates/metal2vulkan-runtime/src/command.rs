@@ -368,6 +368,37 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// Scissor cells written per colour attachment since the last in-pass barrier.
+    pub(crate) in_place_hazards: InPlaceHazards,
+}
+
+/// Scissor cells written per colour attachment since the last in-pass barrier, stored in
+/// [`Building`] so [`crate::RenderCommandEncoder`] stays within its move-size bound.
+#[derive(Default)]
+pub(crate) struct InPlaceHazards {
+    pub(crate) pixel: [u32; crate::pass::MAX_COLOR_ATTACHMENTS],
+}
+
+impl InPlaceHazards {
+    /// Clears all recorded per-colour hazard cells for a fresh pass or after a barrier.
+    pub(crate) fn clear(&mut self) {
+        self.pixel = [0; crate::pass::MAX_COLOR_ATTACHMENTS];
+    }
+
+    /// Marks `cells` dirty for every colour attachment slot set in `color_mask`.
+    pub(crate) fn record(&mut self, color_mask: u8, cells: u32) {
+        if cells == 0 || color_mask == 0 {
+            return;
+        }
+        let mut mask = color_mask;
+        while mask != 0 {
+            let c = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            if c < crate::pass::MAX_COLOR_ATTACHMENTS {
+                self.pixel[c] |= cells;
+            }
+        }
+    }
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -699,6 +730,7 @@ impl CommandBuffer {
                         tally: Tally::default(),
                         presents: Vec::new(),
                         marks: None,
+                        in_place_hazards: InPlaceHazards::default(),
                     })),
                     ended: None,
                     times: Times::default(),
