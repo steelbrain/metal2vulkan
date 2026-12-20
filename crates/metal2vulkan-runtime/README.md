@@ -6581,6 +6581,9 @@ cache is answered compile-required on both.
     Vulkan reads a vertex-rate attribute at `vertexIndex * stride` past the bound offset, so every
     vertex and instance reads the layout's first element, and no rule but the portability
     subset's bounds a binding's stride from below;
+  - where the device lacks the scaled vertex format, the shader reads the attribute's own
+    bytes and converts each signed or unsigned component to `float` exactly, then narrows it
+    for a `half` input;
   - the shader reads an attribute whose offset or static stride breaks the format's alignment,
     exceeds `maxVertexInputAttributeOffset` or `maxVertexInputBindingStride`, or breaks a
     portability-subset rule. This includes a constant step where its stride of 0 falls below
@@ -6613,10 +6616,10 @@ cache is answered compile-required on both.
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or
     the limit): Vulkan divides the instance index only with that feature and a rate within that
     limit;
-  - a format the device's query does not report for `VERTEX_BUFFER` (`Format`, with the format),
-    and `FloatRGB9E5` on every device (`Format`, not implemented: of those profiles only
-    lavapipe's reports the format, and its fetch answers 0 for the fourth component, where Metal
-    and Vulkan give 1);
+  - a format the device's query does not report for `VERTEX_BUFFER`, except the scaled forms
+    above (`Format`, with the format), and `FloatRGB9E5` on every device (`Format`, not implemented:
+    of those profiles only lavapipe's reports the format, and its fetch answers 0 for the fourth
+    component, where Metal and Vulkan give 1);
   - more fixed-function attributes or layouts than `maxVertexInputAttributes` or
     `maxVertexInputBindings`, or a fixed-function attribute ending past a nonzero static
     stride when strides are dynamic state (`VertexInputLayout`);

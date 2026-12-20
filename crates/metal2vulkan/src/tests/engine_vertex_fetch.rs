@@ -335,10 +335,9 @@ fn unestablished_conversions_are_refused() {
 }
 
 /// An unnormalized 8- or 16-bit integer format read into the fixture's `float3` and `half2`
-/// attributes is fixed function in its scaled form where the profile fetches that, and pulled
-/// (converted in the shader) under a form that pulls every attribute; both compile and pass L3.
-/// Where the profile does not fetch the scaled form, both projections are refused, typed: a form
-/// that pulls every attribute pulls only what fixed function takes (the module docs, item 7).
+/// attributes is fetched in its scaled form where the profile takes it. The shader converts
+/// each attribute missing that form and every attribute under a projection that pulls them all.
+/// Both projections compile and pass L3.
 #[test]
 fn integer_formats_feed_float_attributes() {
     let Some(bc) = fixture() else { return };
@@ -367,45 +366,34 @@ fn integer_formats_feed_float_attributes() {
             VertexFetch::pulled(d, &desc.layouts[&d.buffer_index]),
         );
     }
-    let mut refused = 0;
     for stem in PROFILES {
         let p = prof(stem);
-        let fetched = scaled
-            .iter()
-            .all(|&(_, f)| p.supports_format(f, FormatUsage::VertexBuffer));
+        let missing: Vec<_> = scaled
+            .into_iter()
+            .filter(|&(_, f)| !p.supports_format(f, FormatUsage::VertexBuffer))
+            .map(|(attr, _)| attr)
+            .collect();
+        if stem == "runtime-floor" {
+            assert!(missing.contains(&0));
+        }
         for pull_every in [true, false] {
             let what = format!("{stem} pull_every {pull_every}");
-            match vertex_fetch_projection_for(Some(&desc), &classes(), &p, pull_every) {
-                Ok(proj) => {
-                    assert!(fetched, "{what}");
-                    match pull_every {
-                        true => assert_eq!(proj.attributes, pulled_all.attributes, "{what}"),
-                        false => {
-                            for (attr, _) in scaled {
-                                assert_eq!(
-                                    proj.attributes[&attr],
-                                    VertexFetch::FixedFunction,
-                                    "{what}"
-                                );
-                            }
-                        }
-                    }
-                    let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{what}: {e}"));
-                    validate(&a, &p);
-                    if pull_every {
-                        assert_eq!(indices(&a.interface.io.pulled), [0, 1, 4, 7], "{what}");
-                    }
-                }
-                Err(Error::Unsupported(u)) => {
-                    assert!(!fetched && u.feature == Feature::Format, "{what}: {u}");
-                    refused += 1;
-                }
-                Err(e) => panic!("{what}: {e}"),
+            let proj = vertex_fetch_projection_for(Some(&desc), &classes(), &p, pull_every)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let pulled: &[u32] = if pull_every { &[0, 1, 4, 7] } else { &missing };
+            for (&attr, &fetch) in &pulled_all.attributes {
+                let want = if pulled.contains(&attr) {
+                    fetch
+                } else {
+                    VertexFetch::FixedFunction
+                };
+                assert_eq!(proj.attributes[&attr], want, "{what} attribute {attr}");
             }
+            let a = compile_with(&bc, &p, proj).unwrap_or_else(|e| panic!("{what}: {e}"));
+            validate(&a, &p);
+            assert_eq!(indices(&a.interface.io.pulled), pulled, "{what}");
         }
     }
-    // The floor profile does not fetch `R16G16B16_USCALED`, so the refusal is exercised.
-    assert!(refused > 0);
 }
 
 /// A source buffer whose Metal index is also the function's `scale` argument reads through the
@@ -747,10 +735,11 @@ fn compile_inputs_of(
 /// makes on every committed profile with the depth and stencil format, and passes L3 (a profile
 /// without the format refuses it, typed). Its `UShort2` attribute is fixed function in
 /// `R16G16_USCALED` on the shipped profiles, and wherever else fixed-function input takes it; a
-/// profile without the format refuses it, typed.
+/// profile without the scaled format pulls the attribute.
 #[test]
 fn a_label_pipeline_reads_its_integer_attribute_as_float() {
     use crate::budget::Budget;
+    use crate::device::requirements::FormatUsage;
     use crate::library::Library;
     use crate::metal::{BlendFactor, PixelFormat};
     use crate::pipeline::{
@@ -816,20 +805,32 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
         })
         .collect();
     stems.sort();
-    let device = |stem: &str| {
-        let text = std::fs::read_to_string(dir.join(format!("{stem}.json"))).expect("profile");
-        let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-        Device::from_queries(desc).expect("device")
-    };
+    let format = vk::Format::R16G16_USCALED;
     let mut fixed = Vec::new();
-    for stem in &stems {
-        let dev = device(stem);
+    // Exercise the missing scaled format on a profile that has the depth and stencil format.
+    for (stem, hide) in stems
+        .iter()
+        .map(|s| (s.as_str(), false))
+        .chain([("lavapipe", true)])
+    {
+        let text = std::fs::read_to_string(dir.join(format!("{stem}.json"))).expect("profile");
+        let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+        if hide {
+            desc.formats.formats.remove(&format);
+        }
+        let dev = Device::from_queries(desc).expect("device");
         let p = match dev.compile_render_pipeline(&d, &Budget::standard()) {
             Ok(p) => p,
-            // A device without the depth and stencil format (roadmap-2022), or without the
-            // attribute's scaled format.
+            // A device without the depth and stencil format (roadmap-2022).
             Err(Error::Unsupported(u)) if u.feature == Feature::Format => {
-                assert!(!shipped.contains(&stem.as_str()), "{stem}: {u}");
+                assert!(
+                    !dev.profile().supports_format(
+                        vk::Format::D32_SFLOAT_S8_UINT,
+                        FormatUsage::DepthStencilAttachment
+                    ),
+                    "{stem}: {u}"
+                );
+                assert!(!shipped.contains(&stem), "{stem}: {u}");
                 eprintln!("{stem}: {u}");
                 continue;
             }
@@ -840,9 +841,23 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
                 .unwrap_or_else(|e| panic!("{stem} L3: {e}"));
         }
         let a = p.vertex_input.attributes.iter().find(|a| a.offset == 12);
-        let a = a.unwrap_or_else(|| panic!("{stem}: {:?}", p.vertex_input));
-        assert_eq!(a.format, vk::Format::R16G16_USCALED, "{stem}");
-        fixed.push(stem.as_str());
+        let pulled = p.vertex_input.pulled.iter().find(|a| a.attribute == 2);
+        if dev
+            .profile()
+            .supports_format(format, FormatUsage::VertexBuffer)
+        {
+            assert_eq!(a.map(|a| a.format), Some(format), "{stem}");
+            assert!(pulled.is_none(), "{stem}");
+            assert!(!hide, "{stem}");
+            fixed.push(stem);
+        } else {
+            assert!(a.is_none(), "{stem}");
+            assert_eq!(
+                pulled.map(|a| (a.format, a.offset)),
+                Some((V::UShort2, 12)),
+                "{stem}"
+            );
+        }
     }
     for stem in shipped {
         assert!(fixed.contains(&stem), "{stem} pulls it: {fixed:?}");

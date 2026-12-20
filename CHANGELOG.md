@@ -10,6 +10,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   plans that turn what a draw or dispatch binds into descriptor writes and push constants. The
   `cli` feature builds a `metal2vulkan` command that compiles one pipeline. Vertex attributes
   whose offsets or static strides do not fit the device's vertex input are read in the shader.
+  The shader can also fetch an integer attribute as a float when the device lacks the
+  corresponding scaled vertex format.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. Consecutive render passes reading a mipmapped

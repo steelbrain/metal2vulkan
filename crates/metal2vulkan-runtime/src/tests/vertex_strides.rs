@@ -4,7 +4,8 @@
 //! input and through the shader's fetch of a state made for indirect command buffers, as an Apple
 //! M3 Max draws it (the conformance crate's `vertex-stride-*` recordings).
 //! A static layout outside the device's offset, stride or alignment limits reads the same
-//! attribute in the shader, even for direct draws.
+//! attribute in the shader, even for direct draws. So does an integer input read as a float
+//! when its scaled format is unavailable.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -96,6 +97,66 @@ mod on_device {
         // SAFETY: the buffer holds `words` words, which the finished draws wrote and whose writes
         // reach the host.
         unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), words) }.to_vec()
+    }
+
+    /// Even with an aligned layout, a device missing the scaled vertex formats must fetch the
+    /// integer components in the shader. The unused bytes differ from the missing lanes' 0 and 1.
+    #[test]
+    fn missing_scaled_formats_pull_integer_attributes_as_floats() {
+        use crate::tests::command::on_device::each_device_with;
+        use crate::DeviceOptions;
+        use metal2vulkan::vk::Format;
+        let Some(library) = library(&engine_dir().join("dsx_int_attributes.ll")) else {
+            return;
+        };
+        let options = || DeviceOptions {
+            described: Some(|mut d| {
+                d.formats.formats.remove(&Format::R8G8_USCALED);
+                d.formats.formats.remove(&Format::R16G16B16_SSCALED);
+                d
+            }),
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::VertexScaled, options, |name, _, device| {
+            for (format, bytes, want) in [
+                (
+                    VertexFormat::UChar2,
+                    [255, 128, 3, 4, 5, 6, 7, 8, 3, 254, 9, 10, 11, 12, 13, 14],
+                    [255.0, 128.0, 0.0, 1.0, 3.0, 254.0, 0.0, 1.0],
+                ),
+                (
+                    VertexFormat::Short3,
+                    [0, 128, 0, 4, 253, 255, 7, 8, 31, 0, 1, 254, 1, 8, 13, 14],
+                    [-32768.0, 1024.0, -3.0, 1.0, 31.0, -511.0, 2049.0, 1.0],
+                ),
+            ] {
+                let mut buffers = Buffers::new(&device);
+                let attributes = buffers.of(&device, &bytes);
+                for entry in ["int_attribute_to_float4", "int_attribute_to_half4"] {
+                    // 2049 is halfway between two half values. The half input rounds to even.
+                    let mut want = want;
+                    if format == VertexFormat::Short3 && entry == "int_attribute_to_half4" {
+                        want[6] = 2048.0;
+                    }
+                    let label = format!("{name}, {format:?}, {entry}");
+                    let mut d = descriptor(&library, entry, false);
+                    let v = d.vertex_descriptor.as_mut().expect("a descriptor");
+                    v.attributes.get_mut(&0).expect("attribute").format = format;
+                    v.layouts.get_mut(&ATTRIBUTES).expect("layout").stride = Some(8);
+                    let out = buffers.of(&device, &[0xee; 32]);
+                    let pulled = drawn(&label, &device, &d, |e| {
+                        ok(&label, e.set_vertex_buffer(Some(&out), 0, 0));
+                        ok(
+                            &label,
+                            e.set_vertex_buffer(Some(&attributes), 0, ATTRIBUTES),
+                        );
+                        ok(&label, e.draw_primitives(PrimitiveType::Point, 0, 2, 1, 0));
+                    });
+                    assert!(pulled, "{label}");
+                    assert_eq!(words(&out, 8), want.map(f32::to_bits), "{label}");
+                }
+            }
+        });
     }
 
     /// Give each vertex a distinct word, with padding around it. The draw has no indirect

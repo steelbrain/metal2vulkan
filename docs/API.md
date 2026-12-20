@@ -1014,12 +1014,14 @@ A `RenderPipeline` holds:
   signed-integer format into an `int` variable and the constant step at vertex rate on a
   binding of stride 0. Where an attribute's offset or static stride exceeds the device's limit
   or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
-  device address. A state made for indirect command buffers pulls every attribute. Link can refuse
+  device address. It also reads an unnormalized 8- or 16-bit integer attribute consumed as a
+  float where the device lacks its `USCALED` or `SSCALED` vertex format. A state made for indirect
+  command buffers pulls every attribute. Link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
   `vertexAttributeInstanceRateDivisor` or the `maxVertexAttribDivisor` it passes; a device that
   lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses each draw
   through it at a base instance other than 0),
-  `Unsupported{Format}` (a format the device cannot fetch as `VERTEX_BUFFER`,
+  `Unsupported{Format}` (a missing `VERTEX_BUFFER` format other than those scaled forms,
   and `FloatRGB9E5`) or `Unsupported{VertexInputLayout}` (more fixed-function attributes or
   layouts than the device allows, or a fixed-function attribute past a nonzero static stride
   when strides are dynamic state);

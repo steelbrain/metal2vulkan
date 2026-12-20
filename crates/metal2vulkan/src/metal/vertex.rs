@@ -1,9 +1,9 @@
 //! Vertex-format and step-function mapping.
 //!
 //! [`attribute_fetch`] checks a Metal vertex attribute's format and step function. Link also
-//! checks its layout. Where its offset or static stride does not fit fixed-function vertex
-//! input, the shader pulls the attribute's own bytes from the buffer and decodes them. Widening
-//! a 3-component 8/16-bit format to 4 components would read past the attribute.
+//! checks its layout and the class the shader reads. Where the layout does not fit fixed-function
+//! input or the device lacks the scaled format for an integer read as float, the shader pulls
+//! the attribute's own bytes. Widening a 3-component format would read past the attribute.
 
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
@@ -152,7 +152,8 @@ pub enum AttributeFetch {
 
 /// How an attribute of `format`, in a buffer layout stepped by `step`/`step_rate`, is fetched on
 /// `profile`, read into an attribute of the format's own numeric class (an integer format read into
-/// a float attribute is fetched in its `USCALED` or `SSCALED` form).
+/// a float attribute instead uses its `USCALED` or `SSCALED` form where available, and the shader
+/// fetches it elsewhere).
 ///
 /// - `PerPatch`/`PerPatchControlPoint`: tessellation, refused. A `PerInstance` rate of 0 is an
 ///   invalid descriptor.
@@ -191,7 +192,7 @@ pub fn attribute_fetch(
 
 /// [`attribute_fetch`] of an attribute fixed-function input would deliver in `vk_format`:
 /// [`vk_vertex_format`]'s, or [`vk_scaled_vertex_format`]'s for an integer format read into a
-/// float attribute (`pipeline::link::vertex`).
+/// float attribute (`pipeline::link::vertex`). The shader can supply a missing scaled fetch.
 pub(crate) fn fetch_as(
     vk_format: vk::Format,
     step: VertexStepFunction,
@@ -235,6 +236,14 @@ pub(crate) fn fetch_as(
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
     if !profile.supports_format(vk_format, FormatUsage::VertexBuffer) {
+        // Each integer component of a scaled input fits exactly in f32. The pulled fetch
+        // converts the same 8 or 16 bits in the shader. The step still has to be valid above.
+        if matches!(
+            vk_format.block().and_then(|b| b.color),
+            Some(vk::NumericFormat::Uscaled | vk::NumericFormat::Sscaled)
+        ) {
+            return Ok(AttributeFetch::Pulled);
+        }
         return Err(Unsupported::needs(
             Feature::Format,
             Capability::Format {
@@ -438,6 +447,61 @@ mod tests {
             .find(|(s, _)| s == "runtime-floor")
             .unwrap()
             .1
+    }
+
+    /// Scaled vertex input is optional. Its absence changes the fetch, leaving the step checks
+    /// and the format requirements for ordinary integer inputs intact.
+    #[test]
+    fn scaled_integer_input_pulls_only_without_vertex_support() {
+        use VertexStepFunction as S;
+        let mut desc = floor();
+        desc.features
+            .remove(&VkFeature::VertexAttributeInstanceRateDivisor);
+        desc.formats.formats.clear();
+        let missing = Device::from_queries(desc.clone()).unwrap();
+        for &v in VertexFormat::ALL {
+            let Some(format) = vk_scaled_vertex_format(v) else {
+                continue;
+            };
+            let fetch = |step, rate| fetch_as(format, step, rate, missing.profile());
+            assert_eq!(fetch(S::PerVertex, 1), Ok(AttributeFetch::Pulled), "{v:?}");
+            assert_eq!(
+                fetch(S::PerInstance, 1),
+                Ok(AttributeFetch::Pulled),
+                "{v:?}"
+            );
+            assert_eq!(
+                fetch(S::PerInstance, 0),
+                Err(Error::InvalidDescriptor(DescriptorError::VertexStepRate {
+                    step_rate: 0
+                }))
+            );
+            assert_eq!(
+                fetch(S::PerInstance, 2),
+                Err(divided(missing.profile(), 2).into())
+            );
+            assert!(
+                matches!(attribute_fetch(v, S::PerVertex, 1, missing.profile()),
+                    Err(Error::Unsupported(u)) if u.feature == Feature::Format
+                )
+            );
+            desc.formats.formats.insert(
+                format,
+                FormatProperties {
+                    buffer: vk::FormatFeatureFlags2::VERTEX_BUFFER,
+                    ..FormatProperties::default()
+                },
+            );
+            let native = Device::from_queries(desc.clone()).unwrap();
+            assert_eq!(
+                fetch_as(format, S::PerVertex, 1, native.profile()),
+                Ok(AttributeFetch::FixedFunction {
+                    format,
+                    input_rate: vk::VertexInputRate::VERTEX,
+                    divisor: 1,
+                })
+            );
+        }
     }
 
     /// Under the identity domains an attribute is fixed function exactly where the profile fetches
