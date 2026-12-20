@@ -976,7 +976,8 @@ enum Turn {
     New,
     /// The presentation engine's, presented since its last acquire.
     Engine,
-    /// The runtime's, acquired: in its home layout from the next upload on.
+    /// The runtime's, acquired: in its home layout from the next upload or
+    /// `CommandBuffer::acquire_drawable` segment on.
     Acquired,
     /// A command buffer not yet committed presents it.
     Presenting,

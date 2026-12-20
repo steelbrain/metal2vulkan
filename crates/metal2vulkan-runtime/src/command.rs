@@ -851,11 +851,7 @@ impl CommandBuffer {
             if !drawable.is_of(building.device.core()) {
                 return Err(Error::Refused(Refusal::OtherDevice));
             }
-            if building
-                .presents
-                .iter()
-                .any(|&(_, signalled)| signalled == ready)
-            {
+            if building.drawable_semaphore_used(ready) {
                 return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
             }
             drawable.present_turn()?;
@@ -881,8 +877,9 @@ impl CommandBuffer {
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Refusal::OtherDevice`] for
     /// another device's texture; [`Refusal::NotDrawable`] for a texture not over a swapchain's
     /// image; [`Refusal::DrawableAcquired`] for a drawable acquired and not presented since;
-    /// [`Refusal::DrawableSemaphoreRepeated`] for a `wait` this command buffer already waits on;
-    /// [`Error::Vulkan`] where beginning or ending a segment's command buffer fails.
+    /// [`Refusal::DrawableSemaphoreRepeated`] for a `wait` this command buffer already uses for a
+    /// drawable's acquire or present; [`Error::Vulkan`] where beginning or ending a segment's
+    /// command buffer fails.
     ///
     /// # Safety
     ///
@@ -914,13 +911,7 @@ impl CommandBuffer {
             if !drawable.is_of(building.device.core()) {
                 return Err(Error::Refused(Refusal::OtherDevice));
             }
-            if building
-                .gpu
-                .segments
-                .iter()
-                .flat_map(|segment| &segment.binary_waits)
-                .any(|&(waited, _)| waited == wait)
-            {
+            if building.drawable_semaphore_used(wait) {
                 return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
             }
             let from_present = drawable.turn_acquire()?;
@@ -1714,6 +1705,20 @@ impl Building {
             }
             None => Ok(()),
         }
+    }
+
+    /// Whether this command buffer already uses `semaphore` for a drawable's acquire wait or
+    /// present signal.
+    fn drawable_semaphore_used(&self, semaphore: vk::Semaphore) -> bool {
+        self.presents
+            .iter()
+            .any(|&(_, signalled)| signalled == semaphore)
+            || self
+                .gpu
+                .segments
+                .iter()
+                .flat_map(|segment| &segment.binary_waits)
+                .any(|&(waited, _)| waited == semaphore)
     }
 
     /// Starts a new segment after the last one. What it hands over is listed at the commit

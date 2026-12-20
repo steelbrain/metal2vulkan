@@ -1722,7 +1722,17 @@ mod on_device {
                 probe.acquire_drawable(&d.1, acq).unwrap();
                 assert_eq!(r(&d.1, acq), Refusal::DrawableSemaphoreRepeated, "{name}");
                 assert_eq!(r(&d.1, extra), Refusal::DrawableAcquired, "{name}");
+                assert_eq!(
+                    refusal(name, probe.present_drawable(&d.1, acq)),
+                    Refusal::DrawableSemaphoreRepeated,
+                    "{name}: present reuses acquire semaphore"
+                );
                 probe.present_drawable(&d.1, ready).unwrap();
+                assert_eq!(
+                    r(&d.1, ready),
+                    Refusal::DrawableSemaphoreRepeated,
+                    "{name}: acquire reuses present semaphore"
+                );
             }
             assert!(!probe.binary_wait_submitted(acq) && !probe.binary_wait_submitted(extra));
             drop((probe, plain));
