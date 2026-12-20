@@ -8397,21 +8397,15 @@ renders into the swapchain's images. Nothing is exported, imported or copied.
   `COLOR_ATTACHMENT_OUTPUT | TRANSFER` in the current segment's own `VkSubmitInfo2` (earlier
   segments do not stall on it), and moves the image home inside that segment
   (`Metrics::other_barriers`, same undefined or present-layout rules as
-  `Texture::drawable_acquired`). Commit this command buffer ahead of every later command buffer
-  that uses or presents the drawable, and submit no dependent uses if it is dropped uncommitted,
-  abandoned, withdrawn (`OutOfMemory`) or lost before running; host copies (`replace_region`,
-  `get_bytes`) do not wait for it. Dropping it uncommitted restores the prior turn. Refusals:
+  `Texture::drawable_acquired`). Commit this command buffer ahead of dependent uses or presents
+  (host copies do not wait for it); dropping it uncommitted restores the prior turn. Refusals:
   `Refusal::DrawableSemaphoreRepeated`, `Refusal::DrawableAcquired`, `Refusal::NotDrawable`.
 - `CommandBuffer::binary_wait_submitted(wait)` reports per semaphore whether `wait`'s segment was
-  submitted by a `vkQueueSubmit2` returning `VK_SUCCESS`, including an empty `OutOfMemory`
-  withdrawal retry (which keeps `wait` so it is unsignalled). Read after `wait_until_completed`
-  (on a presenting command buffer, `wait_until_scheduled` observes submission alone): `true`
-  proves submission, not GPU completion (wait for `wait_until_completed`, `vkQueueWaitIdle` or
-  `vkDeviceWaitIdle` before reusing or destroying `wait`); `false` means the runtime did not hand
-  `wait` to a succeeding `vkQueueSubmit2`, not that an outstanding `vkAcquireNextImageKHR` signal
-  completed. After a genuine `VK_ERROR_DEVICE_LOST` from `vkQueueSubmit2`, it answers `false`
-  even though Vulkan treats `wait` as potentially in use until `vkDeviceWaitIdle` or device
-  teardown; do not treat `wait` as unsignalled or ready to reuse or destroy.
+  submitted by a succeeding `vkQueueSubmit2` (including an empty `OutOfMemory` withdrawal retry).
+  Read after `wait_until_completed`: `true` proves submission (still await GPU completion before
+  reusing or destroying `wait`); `false` means no succeeding `vkQueueSubmit2` took `wait` (neither
+  a completed WSI signal nor `vkDeviceWaitIdle` unsignals it, and a genuine `VK_ERROR_DEVICE_LOST`
+  from `vkQueueSubmit2` leaves `wait` potentially in use until `vkDeviceWaitIdle` or teardown).
 - `CommandBuffer::present_drawable` (unsafe) is the runtime's part of `presentDrawable:`: once
   every command of the command buffer has run, wherever it was encoded, the image is in the present
   layout, moved in the last segment's end barrier, and the consumer's binary semaphore is

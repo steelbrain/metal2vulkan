@@ -836,11 +836,7 @@ impl CommandBuffer {
     ///   it has done its wait); it lives until the command buffer completes, and only the
     ///   consumer's present waits on its signal.
     /// - Where `drawable` was acquired via [`acquire_drawable`](Self::acquire_drawable) on another
-    ///   command buffer, that acquiring command buffer must be committed ahead of this command
-    ///   buffer (and ordered before it on the GPU), and must not be dropped uncommitted,
-    ///   abandoned, withdrawn ([`CommandBufferError::OutOfMemory`]) or lost before running its
-    ///   acquire move; otherwise `drawable`'s image may not be in its home layout when this
-    ///   command buffer runs.
+    ///   command buffer, that acquire's ordering and completion requirements apply.
     /// - `drawable`'s swapchain stays alive until this command buffer and the consumer's present
     ///   have completed.
     ///
@@ -874,26 +870,13 @@ impl CommandBuffer {
     /// whose swapchain image the consumer acquired with a binary semaphore
     /// (`vkAcquireNextImageKHR`) rather than a CPU fence ([`Texture::drawable_acquired`]).
     ///
-    /// Caller obligations (because the wait and move home run in this command buffer's current
-    /// segment rather than in an upload ahead of commit):
-    ///
-    /// - Commit this command buffer ahead of every other command buffer that uses or presents
-    ///   `drawable` (and keep it ordered before them on the GPU).
-    /// - Do not submit dependent uses or presents of `drawable` if this command buffer is dropped
-    ///   uncommitted, abandoned, withdrawn ([`CommandBufferError::OutOfMemory`]) or lost before
-    ///   running.
-    /// - Do not run host copies ([`Texture::replace_region`], [`Texture::get_bytes`]) on
-    ///   `drawable` until this command buffer completes: they do not wait for this acquire.
-    ///
-    /// Waits on `wait` at `COLOR_ATTACHMENT_OUTPUT | TRANSFER` without stalling earlier segments
-    /// of the same submission, moves the image from `UNDEFINED` (first acquire) or
+    /// Waits on `wait` at `COLOR_ATTACHMENT_OUTPUT | TRANSFER` in the current segment (earlier
+    /// segments do not stall on it), moves the image from `UNDEFINED` (first acquire) or
     /// `PRESENT_SRC_KHR` (after a committed present, keeping its texels) to its home layout
     /// ([`Metrics::other_barriers`](crate::Metrics::other_barriers)), and keeps `drawable` until
-    /// this command buffer retires. Dropping this command buffer uncommitted restores `drawable`
-    /// to its prior turn. On [`CommandBufferError::OutOfMemory`] withdrawal, the empty retry keeps
-    /// `wait` so it is still unsignalled; read
-    /// [`binary_wait_submitted`](Self::binary_wait_submitted) after completion to check per
-    /// semaphore whether a `vkQueueSubmit2` that succeeded took `wait`.
+    /// retirement. Dropping this command buffer uncommitted restores `drawable`'s prior turn. On
+    /// [`CommandBufferError::OutOfMemory`] withdrawal, the empty retry keeps `wait` so it is still
+    /// unsignalled; read [`binary_wait_submitted`](Self::binary_wait_submitted) after completion.
     ///
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`]; [`Refusal::OtherDevice`] for
     /// another device's texture; [`Refusal::NotDrawable`] for a texture not over a swapchain's
@@ -905,25 +888,18 @@ impl CommandBuffer {
     ///
     /// - `wait` is a binary semaphore of this device, signalled (or with a pending signal from
     ///   `vkAcquireNextImageKHR`) for `drawable`'s swapchain image when this segment is submitted,
-    ///   with no other wait pending on it.
-    /// - Keep `wait` alive and do not reuse or destroy it until the GPU finishes executing the
-    ///   wait ([`wait_until_completed`](Self::wait_until_completed), `vkQueueWaitIdle` or
-    ///   `vkDeviceWaitIdle`) when submitted. When not submitted, neither a completed WSI signal
-    ///   nor `vkDeviceWaitIdle` unsignals `wait`: either submit another consuming wait and wait
-    ///   for it to complete before reusing `wait`, or destroy `wait` only after confirming any
-    ///   pending WSI signal has completed (or after `vkDeviceWaitIdle` or device teardown). After
-    ///   a genuine `VK_ERROR_DEVICE_LOST` returned by `vkQueueSubmit2`, Vulkan treats `wait` as
-    ///   potentially still in use until `vkDeviceWaitIdle` or device teardown.
+    ///   with no other wait pending on it. Keep `wait` alive and do not reuse or destroy it until
+    ///   the GPU finishes the wait ([`wait_until_completed`](Self::wait_until_completed),
+    ///   `vkQueueWaitIdle` or `vkDeviceWaitIdle`); see
+    ///   [`binary_wait_submitted`](Self::binary_wait_submitted) for failure and device-loss rules.
     /// - The consumer acquired `drawable`'s image since its texture was made or last presented,
     ///   and its swapchain stays alive until every command buffer that acquired, encoded into or
     ///   presented it, and each present of its image, have completed.
-    /// - Any other command buffer that uses or presents `drawable` (including
-    ///   [`present_drawable`](Self::present_drawable) on another command buffer) must be committed
-    ///   after this command buffer (and ordered after it on the GPU) and must not run if this
-    ///   command buffer is dropped uncommitted, abandoned, withdrawn
-    ///   ([`CommandBufferError::OutOfMemory`]) or lost before running its acquire move; host
-    ///   copies ([`Texture::replace_region`], [`Texture::get_bytes`]) must not run until this
-    ///   command buffer has completed.
+    /// - Any other command buffer that uses or presents `drawable` must be committed after this
+    ///   command buffer (ordered after it on the GPU) and must not run if this command buffer is
+    ///   dropped uncommitted, abandoned, withdrawn ([`CommandBufferError::OutOfMemory`]) or lost
+    ///   before running; host copies ([`Texture::replace_region`], [`Texture::get_bytes`]) do not
+    ///   wait for this acquire and must not run until this command buffer completes.
     ///
     /// These are Vulkan's rules on a swapchain image and binary semaphore wait, which the runtime
     /// cannot check.
@@ -970,38 +946,26 @@ impl CommandBuffer {
         })
     }
 
-    /// No Metal counterpart: reports whether `wait`, registered on this command buffer by
+    /// No Metal counterpart: reports per semaphore whether `wait`, registered by
     /// [`acquire_drawable`](Self::acquire_drawable), was included in a segment submitted by a
-    /// `vkQueueSubmit2` that returned `VK_SUCCESS` (including an empty retry after
-    /// [`CommandBufferError::OutOfMemory`] withdrawal).
+    /// `vkQueueSubmit2` returning `VK_SUCCESS` (including an empty
+    /// [`CommandBufferError::OutOfMemory`] withdrawal retry). Answers `false` if uncommitted or
+    /// unregistered.
     ///
-    /// Tracked per segment and per semaphore: if acquires are split across segments by event waits
-    /// or signals and the command buffer is abandoned or fails partway through, waits in segments
-    /// whose submission succeeded answer `true` while waits in unsubmitted segments answer `false`.
-    /// An uncommitted command buffer, or a semaphore not registered on this command buffer,
-    /// answers `false`.
+    /// Read after [`wait_until_completed`](Self::wait_until_completed) (on a presenting command
+    /// buffer, [`wait_until_scheduled`](Self::wait_until_scheduled) also observes submission,
+    /// whereas a non-presenting one may be scheduled before `vkQueueSubmit2` runs):
     ///
-    /// Read this once [`wait_until_completed`](Self::wait_until_completed) returns (on a
-    /// presenting command buffer, [`wait_until_scheduled`](Self::wait_until_scheduled) also
-    /// observes the submitted state, whereas a non-presenting command buffer may be scheduled
-    /// before `vkQueueSubmit2` runs):
-    ///
-    /// - `true` proves that a `vkQueueSubmit2` that succeeded submitted `wait` to the queue, not
-    ///   that the GPU has finished executing the wait. Reusing or destroying `wait` still requires
-    ///   GPU completion ([`wait_until_completed`](Self::wait_until_completed), `vkQueueWaitIdle`
-    ///   or `vkDeviceWaitIdle`).
-    /// - `false` means the runtime did not hand `wait` to a succeeding `vkQueueSubmit2` (for
-    ///   example: uncommitted, abandoned or lost before `wait`'s segment submitted, out-of-memory
-    ///   retry exhaustion or post-loss commit). It does not mean an outstanding
-    ///   `vkAcquireNextImageKHR` signal on `wait` has completed, nor does signal completion or
-    ///   `vkDeviceWaitIdle` unsignal `wait`: either submit a consuming wait and wait for it to
-    ///   complete before reusing `wait`, or destroy `wait` only after confirming the pending
-    ///   signal has completed (or after `vkDeviceWaitIdle` or device teardown).
-    /// - Where [`CommandBufferError::DeviceLost`] came from a genuine `VK_ERROR_DEVICE_LOST`
-    ///   returned by `vkQueueSubmit2` (as distinct from out-of-memory exhaustion or a commit after
-    ///   a prior loss), this answers `false` because the call did not succeed, yet Vulkan treats
-    ///   `wait` as potentially still in use until `vkDeviceWaitIdle` or device teardown; do not
-    ///   assume `wait` is unsignalled or safe to reuse or destroy.
+    /// - `true`: `vkQueueSubmit2` accepted `wait`; GPU completion
+    ///   ([`wait_until_completed`](Self::wait_until_completed), `vkQueueWaitIdle` or
+    ///   `vkDeviceWaitIdle`) is still required before reusing or destroying `wait`.
+    /// - `false`: no succeeding `vkQueueSubmit2` took `wait` (uncommitted, abandoned, OOM retry
+    ///   exhaustion or post-loss commit). Neither a completed `vkAcquireNextImageKHR` signal nor
+    ///   `vkDeviceWaitIdle` unsignals `wait`: submit a consuming wait and await completion to
+    ///   reuse it, or destroy it only after the pending signal completes (or after
+    ///   `vkDeviceWaitIdle` or device teardown).
+    /// - Genuine `VK_ERROR_DEVICE_LOST` from `vkQueueSubmit2` also answers `false`, yet Vulkan
+    ///   treats `wait` as potentially in use until `vkDeviceWaitIdle` or device teardown.
     pub fn binary_wait_submitted(&self, wait: vk::Semaphore) -> bool {
         self.state().submitted_binary_waits.contains(&wait)
     }

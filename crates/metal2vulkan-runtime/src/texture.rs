@@ -2292,12 +2292,8 @@ impl Device {
     /// The image is the presentation engine's until the consumer acquires it: it is used from
     /// [`Texture::drawable_acquired`] (fence path) or
     /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (binary
-    /// semaphore path, where the acquiring command buffer must be committed ahead of every
-    /// dependent submission, including
-    /// [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) on another
-    /// command buffer, and must not be dropped uncommitted, abandoned, withdrawn or lost before
-    /// running) to the commit of the command buffer that presents it
-    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
+    /// semaphore path; see its safety contract) to the commit of the command buffer that presents
+    /// it ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
     /// again after the next acquire. Metal hands a drawable out from `nextDrawable` and takes it
     /// back at its present; here the consumer owns the swapchain, the acquires and the presents.
     ///
@@ -2321,11 +2317,8 @@ impl Device {
     ///   the undefined layout, as `vkGetSwapchainImagesKHR` gives it.
     /// - The image is used only while acquired, via [`Texture::drawable_acquired`] (after waiting
     ///   for the acquire's fence) or
-    ///   [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (whose
-    ///   command buffer must precede every dependent submission, including
-    ///   [`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable) on another
-    ///   command buffer, and must not be dropped uncommitted, abandoned, withdrawn or lost before
-    ///   running).
+    ///   [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (following
+    ///   its safety contract).
     /// - The swapchain is destroyed only once every command buffer that encoded into, acquired
     ///   ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)) or
     ///   presented the texture has completed, each present of its image has completed, and (where
