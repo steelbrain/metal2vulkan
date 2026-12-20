@@ -961,12 +961,19 @@ pub(crate) struct Image {
 
 /// A drawable's image's turn, between the consumer's acquires and presents.
 struct Drawable {
-    turn: Mutex<Turn>,
+    turn: Mutex<TurnState>,
     /// The move home the last acquire owes starts in the present layout, which keeps the texels:
     /// the acquire followed a committed present. Else it starts undefined, as a swapchain's new
     /// image is. Decided at the acquire, as the submit thread records the move after the commit
     /// of the command buffer that presents the image again.
     from_present: AtomicBool,
+}
+
+/// Turn and monotonic generation so an uncommitted rollback only undoes its own acquisition turn.
+#[derive(Clone, Copy)]
+struct TurnState {
+    turn: Turn,
+    generation: u64,
 }
 
 /// Whose a drawable's image is.
@@ -2411,7 +2418,10 @@ impl Device {
             imported: None,
             zero: None,
             drawable: Some(Drawable {
-                turn: Mutex::new(Turn::New),
+                turn: Mutex::new(TurnState {
+                    turn: Turn::New,
+                    generation: 0,
+                }),
                 from_present: AtomicBool::new(false),
             }),
             plane: None,
@@ -7878,25 +7888,25 @@ impl Texture {
     /// move home) have completed. These are Vulkan's rules on a swapchain's image, which the
     /// runtime cannot check.
     pub unsafe fn drawable_acquired(&self) -> Result<(), Error> {
-        let from_present = self.turn_acquire()?;
+        let (from_present, generation) = self.turn_acquire()?;
         let core = &self.inner.core;
         core.work
             .home(core, self.inner.imaged())
-            .inspect_err(|_| self.unacquire(from_present))
+            .inspect_err(|_| self.unacquire(from_present, generation))
     }
 
     /// Advances a drawable's turn from `New` or `Engine` to `Acquired`, returning whether it came
-    /// from a committed present (`from_present`).
+    /// from a committed present (`from_present`) and the acquisition generation.
     ///
     /// Err: [`Refusal::NotDrawable`]; [`Refusal::DrawableAcquired`].
-    pub(crate) fn turn_acquire(&self) -> Result<bool, Error> {
+    pub(crate) fn turn_acquire(&self) -> Result<(bool, u64), Error> {
         let drawable = self
             .inner
             .image_of()
             .and_then(|image| image.drawable.as_ref())
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
-        let mut turn = lock(&drawable.turn);
-        let from_present = match *turn {
+        let mut state = lock(&drawable.turn);
+        let from_present = match state.turn {
             Turn::New => false,
             Turn::Engine => true,
             Turn::Acquired | Turn::Presenting => {
@@ -7905,14 +7915,15 @@ impl Texture {
         };
         // Before the move is owed: the submit thread reads it as it records the move.
         drawable.from_present.store(from_present, Ordering::Relaxed);
-        *turn = Turn::Acquired;
-        Ok(from_present)
+        state.generation = state.generation.wrapping_add(1);
+        state.turn = Turn::Acquired;
+        Ok((from_present, state.generation))
     }
 
     /// Restores a drawable's turn to `Engine` (`from_present`) or `New` after an uncommitted
     /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) or a failed
-    /// upload enqueue.
-    pub(crate) fn unacquire(&self, from_present: bool) {
+    /// upload enqueue, if `generation` still matches the live acquisition turn.
+    pub(crate) fn unacquire(&self, from_present: bool, generation: u64) {
         let prev = match from_present {
             true => Turn::Engine,
             false => Turn::New,
@@ -7922,7 +7933,13 @@ impl Texture {
             .image_of()
             .and_then(|image| image.drawable.as_ref())
         {
-            *lock(&drawable.turn) = prev;
+            let mut state = lock(&drawable.turn);
+            if state.generation == generation
+                && matches!(state.turn, Turn::Acquired | Turn::Presenting)
+            {
+                state.turn = prev;
+                state.generation = state.generation.wrapping_add(1);
+            }
         }
     }
 
@@ -9187,44 +9204,51 @@ pub(crate) trait TextureObject {
     }
 
     /// A command buffer presents the drawable: it is the runtime's, acquired, from now presented
-    /// by that command buffer.
+    /// by that command buffer. Returns the acquisition generation.
     ///
     /// Err: [`Refusal::NotDrawable`]; [`Refusal::DrawableNotAcquired`].
-    fn present_turn(&self) -> Result<(), Error> {
+    fn present_turn(&self) -> Result<u64, Error> {
         let drawable = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
-        let mut turn = lock(&drawable.turn);
-        if *turn != Turn::Acquired {
+        let mut state = lock(&drawable.turn);
+        if state.turn != Turn::Acquired {
             return Err(Error::Refused(Refusal::DrawableNotAcquired));
         }
-        *turn = Turn::Presenting;
-        Ok(())
+        state.turn = Turn::Presenting;
+        Ok(state.generation)
     }
 
     /// The command buffer that presents the drawable was dropped uncommitted: it is acquired
-    /// again, for another present.
-    fn unpresent(&self) {
+    /// again, for another present, if `generation` still matches the pending present.
+    fn unpresent(&self, generation: u64) {
         if let Some(drawable) = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
         {
-            *lock(&drawable.turn) = Turn::Acquired;
+            let mut state = lock(&drawable.turn);
+            if state.turn == Turn::Presenting && state.generation == generation {
+                state.turn = Turn::Acquired;
+            }
         }
     }
 
     /// The command buffer that presents the drawable is committed: the image is the presentation
     /// engine's once that command buffer has run, in the present layout.
-    fn presented(&self) {
+    fn presented(&self, generation: u64) {
         if let Some(drawable) = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
         {
-            *lock(&drawable.turn) = Turn::Engine;
+            let mut state = lock(&drawable.turn);
+            if state.turn == Turn::Presenting && state.generation == generation {
+                state.turn = Turn::Engine;
+                state.generation = state.generation.wrapping_add(1);
+            }
         }
     }
 

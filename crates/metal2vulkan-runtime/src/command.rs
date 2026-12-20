@@ -369,12 +369,12 @@ pub(crate) struct Building {
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
     /// The drawables acquired by [`CommandBuffer::acquire_drawable`], each with whether it came
-    /// from a committed present (`from_present`), for rollback if the command buffer drops
-    /// uncommitted.
-    acquires: Vec<(Texture, bool)>,
-    /// The drawables it presents, each with the consumer's semaphore its end signals
-    /// ([`CommandBuffer::present_drawable`]).
-    presents: Vec<(Texture, vk::Semaphore)>,
+    /// from a committed present (`from_present`) and its acquisition generation, for rollback if
+    /// the command buffer drops uncommitted.
+    acquires: Vec<(Texture, bool, u64)>,
+    /// The drawables it presents, each with the consumer's semaphore its end signals and the
+    /// acquisition generation it matched ([`CommandBuffer::present_drawable`]).
+    presents: Vec<(Texture, vk::Semaphore, u64)>,
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
@@ -854,9 +854,11 @@ impl CommandBuffer {
             if building.drawable_semaphore_used(ready) {
                 return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
             }
-            drawable.present_turn()?;
+            let generation = drawable.present_turn()?;
             building.keep_texture(drawable);
-            building.presents.push((drawable.clone(), ready));
+            building
+                .presents
+                .push((drawable.clone(), ready, generation));
             Ok(())
         })
     }
@@ -914,10 +916,10 @@ impl CommandBuffer {
             if building.drawable_semaphore_used(wait) {
                 return Err(Error::Refused(Refusal::DrawableSemaphoreRepeated));
             }
-            let from_present = drawable.turn_acquire()?;
+            let (from_present, generation) = drawable.turn_acquire()?;
             let command = building
                 .current()
-                .inspect_err(|_| drawable.unacquire(from_present))?;
+                .inspect_err(|_| drawable.unacquire(from_present, generation))?;
             let barrier = [drawable.acquire_barrier(from_present)];
             let dependency = vk::DependencyInfo::default().image_memory_barriers(&barrier);
             // SAFETY: `command` records outside a render pass; `drawable` is kept below until
@@ -932,7 +934,9 @@ impl CommandBuffer {
             building.tally.count(Metric::OtherBarriers);
             building.keep_texture(drawable);
             building.last().binary_waits.push((wait, stage));
-            building.acquires.push((drawable.clone(), from_present));
+            building
+                .acquires
+                .push((drawable.clone(), from_present, generation));
             Ok(())
         })
     }
@@ -1178,8 +1182,8 @@ impl CommandBuffer {
         state.times.kernel_start = times::host_time();
         state.stamps = stamps;
         // Its drawables are presented: the presentation engine's once it has run.
-        for (drawable, _) in &presents {
-            drawable.presented();
+        for (drawable, _, generation) in &presents {
+            drawable.presented(*generation);
         }
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
@@ -1598,9 +1602,9 @@ impl Building {
             self.begin()?;
         }
         let moves: Vec<vk::ImageMemoryBarrier2<'static>> = (self.presents.iter())
-            .map(|(drawable, _)| drawable.present_barrier())
+            .map(|(drawable, _, _)| drawable.present_barrier())
             .collect();
-        let ready: Vec<vk::Semaphore> = self.presents.iter().map(|&(_, ready)| ready).collect();
+        let ready: Vec<vk::Semaphore> = self.presents.iter().map(|&(_, ready, _)| ready).collect();
         self.last().binary = ready;
         let end = self.stamps;
         self.close(&moves, end)
@@ -1712,7 +1716,7 @@ impl Building {
     fn drawable_semaphore_used(&self, semaphore: vk::Semaphore) -> bool {
         self.presents
             .iter()
-            .any(|&(_, signalled)| signalled == semaphore)
+            .any(|&(_, signalled, _)| signalled == semaphore)
             || self
                 .gpu
                 .segments
@@ -3184,11 +3188,11 @@ impl Drop for CbInner {
             // Undo uncommitted presents first so a drawable both acquired and presented on this
             // command buffer returns to its pre-acquire turn below; any other presented drawable
             // stays acquired for another present.
-            for (drawable, _) in &presents {
-                drawable.unpresent();
+            for (drawable, _, generation) in &presents {
+                drawable.unpresent(*generation);
             }
-            for (drawable, from_present) in acquires.iter().rev() {
-                drawable.unacquire(*from_present);
+            for (drawable, from_present, generation) in acquires.iter().rev() {
+                drawable.unacquire(*from_present, *generation);
             }
             let core = device.core();
             let Gpu {

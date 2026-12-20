@@ -1737,6 +1737,46 @@ mod on_device {
             assert!(!probe.binary_wait_submitted(acq) && !probe.binary_wait_submitted(extra));
             drop((probe, plain));
 
+            // Cross-CB uncommitted rollback: dropping acquire before present (or reacquiring
+            // between drops) must not let the stale present restore `Acquired`.
+            {
+                let a = q.command_buffer().unwrap();
+                let b = q.command_buffer().unwrap();
+                // SAFETY: neither command buffer is committed; semaphores live through cleanup.
+                unsafe {
+                    a.acquire_drawable(&d.1, acq).unwrap();
+                    b.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(a);
+                drop(b);
+
+                let a2 = q.command_buffer().unwrap();
+                let b2 = q.command_buffer().unwrap();
+                let c2 = q.command_buffer().unwrap();
+                // SAFETY: uncommitted rollback checks only; semaphores live through cleanup.
+                unsafe {
+                    a2.acquire_drawable(&d.1, acq).unwrap();
+                    b2.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(a2);
+                // SAFETY: uncommitted rollback check.
+                unsafe { c2.acquire_drawable(&d.1, acq).unwrap() };
+                drop(b2);
+                // SAFETY: uncommitted rollback check; `c2`'s acquisition turn stays valid.
+                unsafe { c2.present_drawable(&d.1, ready).unwrap() };
+                drop(c2);
+
+                let a3 = q.command_buffer().unwrap();
+                let b3 = q.command_buffer().unwrap();
+                // SAFETY: uncommitted rollback check, present dropped before acquire.
+                unsafe {
+                    a3.acquire_drawable(&d.1, acq).unwrap();
+                    b3.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(b3);
+                drop(a3);
+            }
+
             let out = arena.buffer();
             let p = Presenting {
                 name,
