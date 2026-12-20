@@ -400,7 +400,7 @@ const HELPER_CODE: (u32, &str) = (
 /// `read_request`, each line trimmed, blank and comment lines left out.
 fn helper_code() -> String {
     use sha2::{Digest, Sha256};
-    let source = include_str!("../stage.rs");
+    let source = include_str!("../stage.rs").replace('\r', "");
     let span = |from: &str, to: &str| {
         let start = source
             .find(from)
