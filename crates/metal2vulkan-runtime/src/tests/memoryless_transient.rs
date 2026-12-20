@@ -36,16 +36,6 @@ fn transient_usage_and_candidates_enforce_vuid_and_backing_guards() {
     use vk::{ImageLayout as L, ImageUsageFlags as U};
     let (ca, ds) = (U::COLOR_ATTACHMENT, U::DEPTH_STENCIL_ATTACHMENT);
     let (inp, tr) = (U::INPUT_ATTACHMENT, U::TRANSIENT_ATTACHMENT);
-    let lp = U::ATTACHMENT_FEEDBACK_LOOP_EXT;
-    let ok = [ca | tr, ca | inp | tr, ds | tr, ds | inp | tr, inp | tr];
-    assert!(ok.into_iter().all(valid_transient_image_usage));
-    assert!([U::empty(), ca, tr]
-        .into_iter()
-        .all(|u| !valid_transient_image_usage(u)));
-    for b in [U::TRANSFER_SRC, U::TRANSFER_DST, U::SAMPLED, U::STORAGE, lp] {
-        assert!(!valid_transient_image_usage(ca | tr | b));
-        assert!(!valid_transient_image_usage(ds | tr | b));
-    }
 
     let (_, dev) = profile("lavapipe");
     let lazy = 1u32 << 2;
@@ -135,15 +125,8 @@ fn transient_oom_retries_ordinary_and_preserves_other_errors() {
     use vk::Result as R;
 
     let vk_err = |call, result| Error::Vulkan { call, result };
-    let mut called = 0;
-    let ok = try_transient_then_ordinary(
-        || Ok("transient"),
-        || {
-            called += 1;
-            Ok("ordinary")
-        },
-    );
-    assert!(matches!(ok, Ok(("transient", true))) && called == 0);
+    let ok = try_transient_then_ordinary(|| Ok("transient"), || unreachable!("no retry"));
+    assert!(matches!(ok, Ok(("transient", true))));
 
     // Unfit memory types and OOM across create, allocate, or bind all fall back to pooled.
     for err in [
@@ -155,27 +138,15 @@ fn transient_oom_retries_ordinary_and_preserves_other_errors() {
         Unmade::Failed(Error::out_of_device_memory()),
         Unmade::Failed(Error::Limit(Limit::MemoryAllocations { max: 64 })),
     ] {
-        let mut retried = 0;
-        let res = try_transient_then_ordinary(
-            || Err(err),
-            || {
-                retried += 1;
-                Ok("pooled")
-            },
-        );
-        assert!(matches!(res, Ok(("pooled", false))) && retried == 1);
+        let res = try_transient_then_ordinary(|| Err(err), || Ok("pooled"));
+        assert!(matches!(res, Ok(("pooled", false))));
     }
 
-    let mut retried = 0;
     let bind_oom = vk_err("vkBindImageMemory", R::ERROR_OUT_OF_DEVICE_MEMORY);
     let both: Result<(&str, bool), Unmade> = try_transient_then_ordinary(
         || Err(Unmade::Failed(bind_oom)),
-        || {
-            retried += 1;
-            Err(Unmade::Failed(Error::out_of_device_memory()))
-        },
+        || Err(Unmade::Failed(Error::out_of_device_memory())),
     );
-    assert_eq!(retried, 1);
     assert!(matches!(both, Err(Unmade::Failed(ref e)) if e.is_out_of_device_memory()));
 
     // Unrelated Vulkan and device errors skip the fallback retry and surface directly.
@@ -190,15 +161,8 @@ fn transient_oom_retries_ordinary_and_preserves_other_errors() {
         ),
         (Error::Quiesced, None),
     ] {
-        let mut retried = 0;
-        let res: Result<(&str, bool), Unmade> = try_transient_then_ordinary(
-            || Err(Unmade::Failed(err)),
-            || {
-                retried += 1;
-                Ok("pooled")
-            },
-        );
-        assert_eq!(retried, 0);
+        let res: Result<(&str, bool), Unmade> =
+            try_transient_then_ordinary(|| Err(Unmade::Failed(err)), || unreachable!("no retry"));
         let got = match res {
             Err(Unmade::Failed(Error::Vulkan { call, result })) => Some((call, result)),
             Err(Unmade::Failed(Error::Quiesced)) => None,

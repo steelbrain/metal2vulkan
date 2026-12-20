@@ -32,10 +32,12 @@
 //!   heap's use, as plain Metal makes one at any offset of a placement heap, past its end too, and
 //!   takes none of the heap (probe `memoryless_load_heap.m`); a Private texture placed past the
 //!   heap's end is still `Refusal::HeapTexturePlace`.
-//! - Under a device cfg, on every device of the cfg's kind: a memoryless texture's image takes
-//!   the bytes a Private one's does, at the lifted walk's shapes (2D, one sample, `RenderTarget`;
-//!   `RG16Float`, `Depth32Float_Stencil8`, `RGBA16Float` and `BGRA8Unorm`; 1920 x 1080 and 3840 x
-//!   2160), each device's printed as a `memoryless bytes:` line.
+//! - Under a device cfg, on every device of the cfg's kind: `Device::image_bytes` reports the
+//!   same non-transient image requirement for a memoryless descriptor as for a Private one at the
+//!   lifted walk's shapes (2D, one sample, `RenderTarget`; `RG16Float`, `Depth32Float_Stencil8`,
+//!   `RGBA16Float` and `BGRA8Unorm`; 1920 x 1080 and 3840 x 2160), each device's printed as a
+//!   `memoryless bytes:` line (standalone eligible textures still take transient backing on
+//!   devices with lazily allocated memory).
 //! - Under a device cfg, on every device of the cfg's kind, both with and without the attachment
 //!   feedback loop (simulating a lazily allocated memory type where the device offers none):
 //!   standalone `Memoryless` depth/stencil and eligible colour targets take transient backing,

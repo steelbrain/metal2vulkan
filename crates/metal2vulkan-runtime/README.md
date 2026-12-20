@@ -3127,18 +3127,15 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 
 ### Known gaps of textures
 
-- A texture of `Memoryless` storage takes transient lazily allocated memory
-  (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`, `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, with no
-  `TRANSFER_DST` home clear) where the device offers a lazily allocated memory type without
-  `HOST_VISIBLE` or `PROTECTED` and the descriptor qualifies (Textures above). On devices that
-  offer no lazily allocated memory type (lavapipe, the RX 550, the RX 7900 XTX, the Radeon 780M,
-  the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for textures with other
-  usages or views, or after a transient allocation fallback, it holds device memory, a Private
-  texture's image, where Metal's on an Apple GPU holds none: Metal keeps its contents in tile
-  memory for its render pass. In addition, the runtime stores attachments at every end of a
-  rendering, including mid-encoder interrupts, so its contents last the whole encoder, as Metal's
-  do, and even a transient lazily allocated attachment may be backed on store. Each non-transient
-  memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
+- Eligible standalone `Memoryless` textures take transient lazily allocated memory (Textures
+  above). On devices without a lazily allocated memory type (lavapipe, the RX 550, the RX 7900
+  XTX, the Radeon 780M, the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for
+  textures with other usages or views, or after a transient allocation fallback, it holds device
+  memory, a Private texture's image, where Metal's on an Apple GPU holds none: Metal keeps its
+  contents in tile memory for its render pass. In addition, the runtime stores attachments at every
+  end of a rendering, including mid-encoder interrupts, so its contents last the whole encoder, as
+  Metal's do, and even a transient lazily allocated attachment may be backed on store. Each
+  non-transient memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
   usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
   `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
   10.7 MiB (the RX 550) to 16.9 MiB (the RTX 3090); at 3840 x 2160 about four times as much
