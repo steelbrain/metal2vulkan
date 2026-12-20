@@ -702,12 +702,13 @@ pub enum Refusal {
         /// The sample count asked for.
         sample_count: u32,
     },
-    /// A texture with a swizzle other than each channel from itself and shader-write or
-    /// render-target usage.
+    /// A texture with a swizzle other than each channel from itself and shader-write usage (or
+    /// render-target usage on a texture buffer).
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts "Texture swizzling
     /// is not compatable with MTLTextureUsageShaderWrite", where a swizzle of read usage alone is
-    /// made).
+    /// made; texture-buffer render-target usage with a swizzle stays conservatively refused without
+    /// a separate measurement).
     TextureSwizzleWithWrites,
     /// [`Texture::replace_region`](crate::Texture::replace_region) or
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) of a Private or Memoryless texture.
@@ -1982,9 +1983,10 @@ pub enum TextureBytesCause {
     /// usage, one made without `RenderTarget` usage: the runtime's own draw writes the samples
     /// through that attachment.
     MultisampleUnrendered,
-    /// A blit copy out of a multisample texture with no element of set 1's sampled-image array,
-    /// one made without `ShaderRead` usage: the runtime's own kernel reads the samples through
-    /// that element.
+    /// A blit copy out of a multisample texture with no usable element of set 1's sampled-image
+    /// array, one made without `ShaderRead` usage or a swizzled texture without an available
+    /// unswizzled fetch-tail element: the runtime's own kernel reads the samples through that
+    /// element.
     MultisampleUnread,
     /// A blit copy out of the stencil of a multisample texture of depth and stencil both, whose
     /// element of set 1's sampled-image array reads its depth.
@@ -3545,9 +3547,10 @@ impl fmt::Display for Refusal {
                 f,
                 "a sample count of {sample_count} does not suit the texture's type"
             ),
-            Refusal::TextureSwizzleWithWrites => {
-                f.write_str("a swizzled texture takes no shader-write or render-target usage")
-            }
+            Refusal::TextureSwizzleWithWrites => f.write_str(
+                "a swizzled texture takes no shader-write usage (nor a texture buffer \
+                 render-target usage)",
+            ),
             Refusal::ChromaPairs { pixel_format, rule } => write!(
                 f,
                 "a {pixel_format:?} texture breaks Metal's rule of the format: {rule:?}"

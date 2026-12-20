@@ -3049,3 +3049,78 @@ fn unified_layouts_require_the_extension_and_its_feature() {
     assert!(!unreported.unified_layouts);
     assert!(!unreported.extensions.contains(&extension));
 }
+
+#[test]
+fn fetch_elements_follows_available_descriptor_headroom() {
+    use crate::floor::{fetch_elements, FETCH_ELEMENTS, SAMPLER_DESCRIPTORS, TEXTURES};
+    use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
+    use metal2vulkan::pipeline::IN_PLACE_COLORS;
+
+    let with_limits = |sampled: u32, extra: u32| {
+        let mut d = at_the_floor();
+        let (v, arrays) = (&mut d.vulkan12, sampled + 3 * TEXTURES);
+        v.max_per_stage_descriptor_update_after_bind_sampled_images = sampled;
+        v.max_descriptor_set_update_after_bind_sampled_images = sampled;
+        v.max_per_stage_update_after_bind_resources = arrays + extra;
+        v.max_update_after_bind_descriptors_in_all_pools = arrays + SAMPLER_DESCRIPTORS;
+        d
+    };
+    let colors = at_the_floor().limits.max_color_attachments;
+    let base = at_the_floor();
+    assert_eq!(fetch_elements(&base.vulkan12, colors, false, 0, false), 0);
+    let exact_set2 = with_limits(4 * TEXTURES, colors);
+    assert_eq!(
+        fetch_elements(&exact_set2.vulkan12, colors, true, 0, false),
+        0
+    );
+
+    let drop_each: [fn(&mut vk::PhysicalDeviceVulkan12Properties); 4] = [
+        |v| v.max_per_stage_descriptor_update_after_bind_sampled_images -= 1,
+        |v| v.max_descriptor_set_update_after_bind_sampled_images -= 1,
+        |v| v.max_per_stage_update_after_bind_resources -= 1,
+        |v| v.max_update_after_bind_descriptors_in_all_pools -= 1,
+    ];
+    for (tp, sampled) in [(false, 3 * TEXTURES), (true, 4 * TEXTURES)] {
+        let fetched = sampled + FETCH_ELEMENTS;
+        let fit = with_limits(fetched, colors);
+        assert_eq!(
+            fetch_elements(&fit.vulkan12, colors, tp, 0, false),
+            FETCH_ELEMENTS
+        );
+        for drop_one in drop_each {
+            let mut tight = with_limits(fetched, colors);
+            drop_one(&mut tight.vulkan12);
+            assert_eq!(fetch_elements(&tight.vulkan12, colors, tp, 0, false), 0);
+        }
+    }
+
+    // Set 3 input attachments (`IN_PLACE_COLORS`) count against fragment per-stage resources.
+    let mut with_inputs = with_limits(3 * TEXTURES + FETCH_ELEMENTS, colors + IN_PLACE_COLORS);
+    assert_eq!(
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, true),
+        FETCH_ELEMENTS
+    );
+    with_inputs
+        .vulkan12
+        .max_per_stage_update_after_bind_resources -= 1;
+    assert_eq!(
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, true),
+        0
+    );
+    assert_eq!(
+        fetch_elements(&with_inputs.vulkan12, colors, false, 0, false),
+        FETCH_ELEMENTS
+    );
+
+    let bufs = 2 * KERNEL_BUFFER_BINDINGS;
+    let mut with_bufs = with_limits(3 * TEXTURES + FETCH_ELEMENTS, bufs);
+    assert_eq!(
+        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, true),
+        FETCH_ELEMENTS
+    );
+    with_bufs.vulkan12.max_per_stage_update_after_bind_resources -= 1;
+    assert_eq!(
+        fetch_elements(&with_bufs.vulkan12, colors, false, bufs, true),
+        0
+    );
+}

@@ -2300,7 +2300,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 Shaders reach textures and samplers by index (`docs/RESOURCE-ID.md`). Every pipeline takes set 1,
 one descriptor set the device makes at creation, of seven arrays whose element `i` is the object
 whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 second elements
-(binding 0), 65,536 storage textures and then 65,536 level elements (binding 1), 8,000 samplers of
+(binding 0, plus an optional 4,096-element fetch tail past `2 * 65,536` when the device's
+update-after-bind limits fit it beside set 1, set 2, set 3 input attachments, colour attachments
+and set 0, for unswizzled `[[color(n)]]` fetches of swizzled attachments on feedback-loop and
+shadow paths and unswizzled blit readback of swizzled multisample depth/stencil textures), 65,536 storage textures and then 65,536 level elements (binding 1), 8,000 samplers of
 each use, plain, depth comparison and integer texture (bindings 2, 3 and 4), and 65,536 uniform and
 65,536 storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
 texture arrays: one with a storage view takes both, any other the sampled one alone, and its storage
@@ -3705,8 +3708,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   A draw or dispatch whose function declares `access::read_write` at a slot it reads, bound to
   such a texture, is `Gap::SwizzledReadWrite`, found when the pipeline state or a binding
   changes: its read would answer the texel unswizzled, where Metal reads it through the swizzle. A texture's
-  own descriptor takes a swizzle only without shader-write and render-target usage
-  (`Refusal::TextureSwizzleWithWrites`), so this reaches views alone. A view's descriptor reports
+  own descriptor takes a swizzle without shader-write usage (`Refusal::TextureSwizzleWithWrites`;
+  texture buffers also refuse render-target usage with a swizzle). A render pass stores a swizzled
+  render target unswizzled; in-place input-attachment and tile-image reads use identity attachment
+  views, while feedback-loop and shadow `[[color(n)]]` attachment fetches use set 1's optional
+  fetch tail (Set 1 and index grants) when the swizzle changes the format's read (reusing the
+  second element when it does not). A view's descriptor reports
   its base texture's usage, which is what the view may be used with, so a draw into such a view
   and a kernel's write through it run, where Metal reports only `ShaderRead` and
   `PixelFormatView` of a base of those, `ShaderWrite` and `RenderTarget`, for a view made with a
@@ -7276,10 +7283,12 @@ cache is answered compile-required on both.
   its texture's: the shadow keeps the texture's format, so a pass that clears such a view and
   reads it at its first draw and again after a memory barrier copies twice.
 - A fragment function's read of a colour attachment (`[[color(n)]]`, framebuffer fetch) reads the
-  attachment's texture at the fragment's own pixel, through its second element, whose index the
-  draw pushes (`PushField::FetchedColor`): in the feedback layout, in place through its input
-  attachment or its tile image (below), or through the image's shadow, copied at the draw's
-  scissor a pixel wider each way, as above. Metal orders the read after every
+  attachment's texture at the fragment's own pixel, through its second element (or, for a swizzled
+  attachment whose swizzle changes the format's read, through an unswizzled view in set 1's
+  optional fetch tail), whose index the draw pushes (`PushField::FetchedColor`): in the feedback
+  layout, in place through its input attachment or its tile image (below, which use identity
+  attachment views directly), or through the image's shadow, copied at the draw's scissor a pixel
+  wider each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
   after a draw of the pass records a barrier first: through the loop in a pass of one layer and
   one sample, and in place through an input attachment, one by-region barrier inside the
@@ -7672,9 +7681,10 @@ cache is answered compile-required on both.
   texture of a pass that renders more than one layer (the fragment's own layer would be read), a
   texture of an image another attachment of the pass shares (two planes of one surface; an
   `RGB10A8_2P_XR10` attachment's own alpha plane is not one), an `RGB10A8_2P_XR10` attachment
-  whose alpha the function reads where its plane is not at home in the feedback layout, a surface
-  plane the pass renders in its stand-in (below), and every attachment on a device without the
-  attachment reads.
+  whose alpha the function reads where its plane is not at home in the feedback layout, a swizzled
+  attachment whose feedback-loop or shadow fetch needs an unswizzled tail slot that the device
+  does not hold or has exhausted, a surface plane the pass renders in its stand-in (below), and
+  every attachment on a device without the attachment reads.
 - A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090

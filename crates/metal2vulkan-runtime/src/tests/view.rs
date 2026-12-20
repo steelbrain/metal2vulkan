@@ -461,9 +461,8 @@ mod on_device {
 
             // A view's swizzle over its parent's is Metal's combination in its resource ID's word,
             // and its descriptor holds the swizzle it was made with, as Metal's getter answers; a
-            // view without one keeps the parent's in both; and a texture of shader-write and
-            // render-target usage, whose own descriptor Metal refuses a swizzle, takes a swizzled
-            // view.
+            // view without one keeps the parent's in both; and a texture of shader-write usage,
+            // whose own descriptor refuses a swizzle, takes a swizzled view.
             use TextureSwizzle::{Alpha, Blue, Green, One, Red, Zero};
             let channels =
                 |[red, green, blue, alpha]: [TextureSwizzle; 4]| TextureSwizzleChannels {

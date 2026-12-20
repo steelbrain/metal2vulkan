@@ -103,6 +103,8 @@ pub(crate) enum Free {
     LevelElements(u32),
     /// A dropped texture's single-level storage views, which its run of level elements held.
     LevelViews(Vec<vk::ImageView>),
+    /// A dropped swizzled target's fetch-tail element and unswizzled attachment-fetch view.
+    Fetched(u32, vk::ImageView),
     /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment view
     /// and its memory of `bytes`, freed as a texture's are; the resolve images gauges fall with
     /// it.
@@ -341,6 +343,11 @@ pub(crate) fn free(core: &Core, object: Free) {
                 }
             }
         }
+        // SAFETY: retired work no longer reads `el`; vacate its slot before destroying `view`.
+        Free::Fetched(el, view) => unsafe {
+            core.arrays.vacate_fetched(device, el);
+            device.destroy_image_view(view, None);
+        },
         Free::Resolved {
             view,
             image,
