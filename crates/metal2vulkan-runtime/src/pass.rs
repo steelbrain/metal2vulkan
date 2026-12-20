@@ -1224,6 +1224,37 @@ impl Pass {
             t.layout = rendered_in(t.attachment.home);
             y.floats = Some(floats);
         }
+        // A transient `Memoryless` colour target at or past `IN_PLACE_COLORS`, or in a pass
+        // without `own_inputs`, swaps in its lazy non-transient fallback before `pass.objects` is
+        // built.
+        let bound = metal2vulkan::pipeline::IN_PLACE_COLORS as usize;
+        let past: [_; 4] = std::array::from_fn(|j| {
+            self.colors
+                .get(bound + j)?
+                .as_ref()
+                .map(|t| t.texture.hazard_id())
+        });
+        loop {
+            let no_inputs = !device.core().feedback_loop && !crate::render_pass::own_inputs(self);
+            let mut swapped = false;
+            for (i, slot) in self.colors.iter_mut().enumerate() {
+                let Some(t) = slot else { continue };
+                if t.texture.needs_transient_fetch()
+                    && (no_inputs || i >= bound || past.contains(&Some(t.texture.hazard_id())))
+                {
+                    let fallback = t.texture.transient_fetch_fallback(device)?;
+                    let (lv, ly, lys) =
+                        (t.attachment.level, t.attachment.layer, t.attachment.layers);
+                    t.attachment = fallback.attachment(lv, ly, None, lys)?;
+                    t.layout = rendered_in(t.attachment.home);
+                    t.texture = fallback;
+                    swapped = true;
+                }
+            }
+            if !swapped {
+                break;
+            }
+        }
         self.formats = Formats::of(&self.colors, &self.planes);
         self.input_layouts(device.core().feedback_loop);
         Ok(())

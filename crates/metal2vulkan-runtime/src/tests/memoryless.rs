@@ -1,4 +1,5 @@
-//! Textures of `Memoryless` storage, which are made as Private ones are.
+//! Textures of `Memoryless` storage, backed by transient lazily allocated attachments where
+//! eligible and Private images elsewhere.
 //!
 //! - Under a device cfg, on every device of the cfg's kind, as `MTLResource.h` says of memoryless
 //!   storage ("Blit operations are disallowed") and plain Metal fails the command buffer
@@ -35,6 +36,13 @@
 //!   the bytes a Private one's does, at the lifted walk's shapes (2D, one sample, `RenderTarget`;
 //!   `RG16Float`, `Depth32Float_Stencil8`, `RGBA16Float` and `BGRA8Unorm`; 1920 x 1080 and 3840 x
 //!   2160), each device's printed as a `memoryless bytes:` line.
+//! - Under a device cfg, on every device of the cfg's kind, both with and without the attachment
+//!   feedback loop (simulating a lazily allocated memory type where the device offers none):
+//!   standalone `Memoryless` depth/stencil and eligible colour targets take transient backing,
+//!   retry on the ordinary pooled path on allocation OOM, fetch in place below `IN_PLACE_COLORS`,
+//!   and lazily materialise a non-transient fallback when attached at or past `IN_PLACE_COLORS`
+//!   (including when the parent handle drops before the command buffer retires) or in a pass
+//!   without `own_inputs`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -705,5 +713,243 @@ mod on_device {
                 }
             }
         });
+    }
+
+    #[test]
+    fn transient_memoryless_fetches_in_place_and_falls_back_past_bound_or_without_own_inputs() {
+        use crate::tests::command::on_device::each_device_with;
+        use crate::tests::draw::on_device::{
+            descriptor, examples, floats, read, readable, run, state, SIDE,
+        };
+        use crate::{
+            ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor,
+            Library, LoadAction, PrimitiveType, RenderPassDescriptor, StageSource, StoreAction,
+            Texture,
+        };
+        use ash::vk::ImageUsageFlags;
+        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use std::sync::atomic::Ordering;
+
+        let Some(vertex) = examples() else { return };
+        let bitcode = match llvm_assemble_text(
+            r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+define <{ <4 x i32> }> @step_c1(<4 x i32> noundef %0) local_unnamed_addr {
+  %2 = add <4 x i32> %0, <i32 1, i32 2, i32 3, i32 4>
+  %3 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %2, 0
+  ret <{ <4 x i32> }> %3
+}
+define <{ <4 x i32> }> @fold_c1(<4 x i32> noundef %0) local_unnamed_addr {
+  %2 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %0, 0
+  ret <{ <4 x i32> }> %2
+}
+define <{ <4 x i32> }> @step_c4(<4 x i32> noundef %0) local_unnamed_addr {
+  %2 = add <4 x i32> %0, <i32 1, i32 2, i32 3, i32 4>
+  %3 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %2, 0
+  ret <{ <4 x i32> }> %3
+}
+define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
+  %2 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %0, 0
+  ret <{ <4 x i32> }> %2
+}
+!air.fragment = !{!0, !5, !9, !14}
+!air.compile_options = !{!18}
+!air.version = !{!19}
+!air.language_version = !{!20}
+!0 = !{ptr @step_c1, !1, !3}
+!1 = !{!2}
+!2 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
+!3 = !{!4}
+!4 = !{i32 0, !"air.render_target", i32 1, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
+!5 = !{ptr @fold_c1, !6, !3}
+!6 = !{!7}
+!7 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"out"}
+!9 = !{ptr @step_c4, !10, !12}
+!10 = !{!11}
+!11 = !{!"air.render_target", i32 4, i32 0, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
+!12 = !{!13}
+!13 = !{i32 0, !"air.render_target", i32 4, !"air.arg_type_name", !"uint4", !"air.arg_name", !"tag"}
+!14 = !{ptr @fold_c4, !6, !12}
+!18 = !{!"air.compile.framebuffer_fetch_enable"}
+!19 = !{i32 2, i32 8, i32 0}
+!20 = !{!"Metal", i32 4, i32 0, i32 0}"#,
+        ) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => return eprintln!("SKIPPED: {why}"),
+            Err(error) => panic!("assembling transient fetch AIR: {error:?}"),
+        };
+        let lib = Library::from_air(&bitcode).expect("transient fetch library");
+        let format = PixelFormat::RGBA32Uint;
+        let descs = [
+            ("step_c1", 1),
+            ("fold_c1", 1),
+            ("step_c4", 4),
+            ("fold_c4", 4),
+        ]
+        .map(|(e, s)| {
+            let mut d = descriptor(&vertex, "colored_fragment", format);
+            let fn_desc = FunctionDescriptor::new(lib.function(e).unwrap());
+            d.fragment = Some(StageSource::Function(fn_desc));
+            d.color_attachments[s] = Some(ColorAttachmentDescriptor::new(format));
+            d
+        });
+        let expected = [2u32, 4, 6, 8]
+            .map(u32::to_le_bytes)
+            .concat()
+            .repeat((SIDE * SIDE) as usize);
+
+        let check_device = |name: &str, device: Device| {
+            let core = device.core();
+            core.simulate_lazily_allocated
+                .store(true, Ordering::Relaxed);
+            device.grant_indices(IndexClass::Texture, 4096, 6).unwrap();
+            let output = readable(&device, format, 1, 4096);
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Memoryless;
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            let [sc1, fc1, sc4, fc4] = std::array::from_fn(|i| state(name, &device, &descs[i]));
+            let queue = device.new_command_queue(4).unwrap();
+            let run_fetch = |out: &Texture, slot: usize, target: Texture| {
+                let mut p = RenderPassDescriptor::default();
+                p.color_attachments[0].texture = Some(out.clone());
+                p.color_attachments[slot].texture = Some(target);
+                p.color_attachments[slot].load_action = LoadAction::Clear;
+                p.color_attachments[slot].clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
+                p.color_attachments[slot].store_action = StoreAction::DontCare;
+                let (step, fold) = if slot == 1 {
+                    (&sc1, &fc1)
+                } else {
+                    (&sc4, &fc4)
+                };
+                let cmd = queue.command_buffer().unwrap();
+                let mut enc = cmd.render_command_encoder(&p).unwrap();
+                enc.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                enc.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                for (pso, n) in [(step, 2), (fold, 1)] {
+                    enc.set_render_pipeline_state(pso).unwrap();
+                    for _ in 0..n {
+                        let tri = PrimitiveType::Triangle;
+                        enc.draw_primitives(tri, 0, 3, 1, 0).unwrap();
+                    }
+                }
+                enc.end_encoding();
+                drop(p);
+                run(name, &cmd);
+            };
+            let tr_bit = ImageUsageFlags::TRANSIENT_ATTACHMENT;
+            let is_tr = |t: &Texture| t.object().image_usage().contains(tr_bit);
+
+            // Depth/stencil `Memoryless` attachments take transient lazy backing with or without
+            // the attachment feedback loop.
+            let mut dtd = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::Depth32FloatStencil8,
+                SIDE,
+                SIDE,
+            );
+            dtd.usage = TextureUsage::RENDER_TARGET;
+            dtd.storage_mode = StorageMode::Memoryless;
+            let depth = device.new_texture_for_views(&dtd).unwrap();
+            let depth_is_tr = is_tr(&depth);
+            assert!(
+                depth_is_tr,
+                "{name}: lazy depth target must take transient backing"
+            );
+            let mut dp = RenderPassDescriptor::default();
+            dp.color_attachments[0].texture = Some(output.clone());
+            dp.depth_attachment.texture = Some(depth.clone());
+            dp.depth_attachment.load_action = LoadAction::Clear;
+            dp.depth_attachment.store_action = StoreAction::DontCare;
+            dp.stencil_attachment.texture = Some(depth);
+            dp.stencil_attachment.load_action = LoadAction::Clear;
+            dp.stencil_attachment.store_action = StoreAction::DontCare;
+            let cmd = queue.command_buffer().unwrap();
+            let enc = cmd.render_command_encoder(&dp).unwrap();
+            enc.end_encoding();
+            drop(dp);
+            run(name, &cmd);
+
+            let scratch = device.new_texture(&td, Some(4097)).unwrap();
+            let may_transient = !core.feedback_loop || core.tile_image_color_read;
+            let scratch_is_tr = is_tr(&scratch);
+            assert!(
+                may_transient || !scratch_is_tr,
+                "{name}: ineligible device must stay pooled"
+            );
+            if !core.feedback_loop {
+                assert!(
+                    scratch_is_tr,
+                    "{name}: lazy color target without feedback loop must take transient backing"
+                );
+            }
+
+            if scratch_is_tr {
+                // Fail one private allocation so transient creation retries on the pooled path.
+                crate::tests::allocation_retries::settle(&device);
+                let _ahead = core.pool.hold_ahead();
+                core.fail_private.store(1, Ordering::Relaxed);
+                let pooled = device.new_texture(&td, Some(4101)).unwrap();
+                assert_eq!(core.fail_private.swap(0, Ordering::Relaxed), 0, "{name}");
+                assert!(!is_tr(&pooled), "{name}: transient OOM retries pooled");
+                run_fetch(&output, 1, pooled);
+                assert_eq!(
+                    read(&output, 16),
+                    expected,
+                    "{name}: transient OOM fallback"
+                );
+            }
+
+            run_fetch(&output, 1, scratch.clone());
+            assert_eq!(read(&output, 16), expected, "{name}: slot 1 in-place");
+            assert!(!scratch.has_transient_fallback());
+
+            run_fetch(&output, 4, scratch.clone());
+            assert_eq!(read(&output, 16), expected, "{name}: slot 4 fallback");
+            assert_eq!(scratch.has_transient_fallback(), scratch_is_tr, "{name}");
+
+            run_fetch(&output, 4, device.new_texture(&td, Some(4098)).unwrap());
+            assert_eq!(read(&output, 16), expected, "{name}: slot 4 dropped handle");
+
+            if !core.feedback_loop {
+                core.linear_inputs_refused.store(true, Ordering::Relaxed);
+                let align = device.minimum_linear_texture_alignment(format).unwrap();
+                let pitch = (u64::from(SIDE) * 16).next_multiple_of(align.max(1));
+                let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);
+                let block = device.take_block(MemoryClass::Shared, at + bytes).unwrap();
+                let buffer = device.new_buffer(block.id, at, bytes, None).unwrap();
+                let mut ltd = td;
+                ltd.usage |= TextureUsage::SHADER_READ;
+                ltd.storage_mode = StorageMode::Shared;
+                let linear_out = buffer.new_texture(&ltd, Some(4099), 0, pitch).unwrap();
+                let mixed = device.new_texture(&td, Some(4100)).unwrap();
+                let mixed_is_tr = is_tr(&mixed);
+                run_fetch(&linear_out, 1, mixed.clone());
+                assert_eq!(
+                    mixed.has_transient_fallback(),
+                    mixed_is_tr && !linear_out.takes_input(),
+                    "{name}: mixed pass fallback"
+                );
+                assert_eq!(read(&linear_out, 16), expected, "{name}: mixed pass");
+                drop((mixed, linear_out, buffer));
+                device.release_block(block).unwrap();
+            }
+
+            println!(
+                "memoryless transient: {name}: feedback_loop={} tile_image={} \
+                 depth_transient={depth_is_tr} color_transient={scratch_is_tr}",
+                core.feedback_loop, core.tile_image_color_read
+            );
+        };
+
+        let run_all = |n: &_, _: &_, d: Device| check_device(n, d);
+        each_device(Label::MemorylessTransientFetch, run_all);
+        let opts = || DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            ..Default::default()
+        };
+        each_device_with(Label::MemorylessTransientFetchWithoutLoop, opts, run_all);
     }
 }

@@ -1401,6 +1401,13 @@ fn begin(
             }
         }
     }
+    for (c, slot) in descriptor.color_attachments.iter().zip(&pass.colors) {
+        if let (Some(original), Some(t)) = (&c.texture, slot) {
+            if original.hazard_id() != t.texture.hazard_id() {
+                building.keep_texture(original);
+            }
+        }
+    }
     if pass.resolving {
         for r in pass.resolves() {
             building.keep_texture(&r.texture);

@@ -2545,12 +2545,24 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   sample counts it is `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
-  `TextureSampleCount`, `TextureSwizzleWithWrites`). A texture of `Memoryless` storage is made
-  as a Private one is, an image in device memory of its own (Known gaps of textures), and in a
-  heap of either class it is such an image too, at any offset, past the heap's end included, in
-  the heap's use and aliasing nothing there, as plain Metal makes one taking none of its heap
-  (`MTLHeap.h` lets a heap of any mode make one; probe `memoryless_load_heap.m` in the
-  conformance crate). Metal fails a command buffer that blits it (a copy into or out of it, of any
+  `TextureSampleCount`, `TextureSwizzleWithWrites`). A standalone texture of `Memoryless` storage
+  (`Device::new_texture`, `Device::new_texture_for_views`) whose usage is `RenderTarget` alone,
+  with the default swizzle and a single-plane format held without views of another format or a
+  storage alias, is backed as a transient attachment (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`)
+  in dedicated lazily allocated memory (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, without
+  `HOST_VISIBLE` or `PROTECTED`) where the device offers such a memory type and its image format
+  query takes the usage: depth and stencil targets on every such device, and colour targets whose
+  format is read in place where the device reads colours in place (through input attachments
+  without the feedback loop, or through coherent tile-image colour reads for single-sample 2D
+  targets), with no `TRANSFER_DST` home clear. Where a pass attaches a transient colour target at
+  colour 4 or past, or in a pass without the own inputs form, the texture lazily creates a
+  non-transient Private fallback image that borrows its index's second element for attachment
+  reads. Otherwise, or where the transient creation fails for want of memory or unfit memory
+  types, a texture of `Memoryless` storage is made as a Private one is, an image in device memory
+  of its own (Known gaps of textures), and in a heap of either class it is such an image too, at
+  any offset, past the heap's end included, in the heap's use and aliasing nothing there, as plain
+  Metal makes one taking none of its heap (`MTLHeap.h` lets a heap of any mode make one; probe
+  `memoryless_load_heap.m` in the conformance crate). Metal fails a command buffer that blits it (a copy into or out of it, of any
   size, and mipmaps of more than one level), that draws or dispatches a function using a texture
   slot it is bound at, or whose encoder uses it as a resource: the call answers `Ok` and records
   nothing, and the command buffer ends in `CommandBufferError::InvalidResource` (probes
@@ -3115,20 +3127,26 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 
 ### Known gaps of textures
 
-- A texture of `Memoryless` storage holds device memory, a Private texture's image, where
-  Metal's on an Apple GPU holds none: Metal keeps its contents in tile memory for its render
-  pass. No device the tests run on offers a lazily allocated memory type (lavapipe, the RX 550,
-  the RX 7900 XTX, the Radeon 780M, the Iris Xe and the RTX 3090), and the runtime ends and
-  begins a rendering again inside a render encoder, so the attachment is stored at every end of a
-  rendering, as every attachment is, and its contents last the whole encoder, as Metal's do. Each
+- A texture of `Memoryless` storage takes transient lazily allocated memory
+  (`VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT`, `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, with no
+  `TRANSFER_DST` home clear) where the device offers a lazily allocated memory type without
+  `HOST_VISIBLE` or `PROTECTED` and the descriptor qualifies (Textures above). On devices that
+  offer no lazily allocated memory type (lavapipe, the RX 550, the RX 7900 XTX, the Radeon 780M,
+  the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for textures with other
+  usages or views, or after a transient allocation fallback, it holds device memory, a Private
+  texture's image, where Metal's on an Apple GPU holds none: Metal keeps its contents in tile
+  memory for its render pass. In addition, the runtime stores attachments at every end of a
+  rendering, including mid-encoder interrupts, so its contents last the whole encoder, as Metal's
+  do, and even a transient lazily allocated attachment may be backed on store. Each non-transient
   memoryless texture alive holds its image's bytes. At 1920 x 1080, one sample and `RenderTarget`
   usage, `RG16Float` and `BGRA8Unorm` take 7.9 MiB (lavapipe) to 8.5 MiB (the RX 7900 XTX),
   `RGBA16Float` 15.8 MiB (lavapipe) to 16.9 MiB (the RTX 3090), and `Depth32Float_Stencil8`
   10.7 MiB (the RX 550) to 16.9 MiB (the RTX 3090); at 3840 x 2160 about four times as much
   (test `memoryless`, `every_device_holds_a_memoryless_texture_in_a_private_texture_s_bytes`).
-  A `Load` of one reads what it last held, where Metal's contents are undefined
-  (`MTLResource.h`: they do not persist) and an Apple M3 Max reads zeros, in a later render
-  encoder and in its first (probe `memoryless_load_heap.m`). A command buffer that uses one as
+  A `Load` on a non-transient image reads what it last held, while a `Load` across encoders that
+  switch from a transient image to its lazy non-transient fallback reads undefined contents as in
+  Metal (`MTLResource.h`: they do not persist; an Apple M3 Max reads zeros, in a later render
+  encoder and in its first, probe `memoryless_load_heap.m`). A command buffer that uses one as
   Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
   failed command buffer ran.
 - Every `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
@@ -8821,6 +8839,11 @@ the device lists.
 | Private | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT` | Private storage, which only the GPU reads and writes |
 | Shared | `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_CACHED_BIT` | Shared storage, which the host maps and reads |
 | ring | `VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT`, `VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT`, `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | the parameter ring, which the host writes with no flush and the GPU reads |
+
+Where the device also lists a memory type carrying `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`
+without `HOST_VISIBLE` or `PROTECTED`, eligible standalone `Memoryless` render-target attachments
+take a dedicated allocation from that type, preferring a device-local one (Textures, Known gaps of
+textures).
 
 Vulkan's device type, not the Shared type's flags, decides a Managed buffer's form: on a device
 that is neither integrated nor a CPU, shaders reach a device copy in Private memory (Memory blocks

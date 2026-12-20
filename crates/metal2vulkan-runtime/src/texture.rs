@@ -88,16 +88,18 @@ pub enum StorageMode {
     Managed,
     /// `MTLStorageModePrivate`.
     Private,
-    /// `MTLStorageModeMemoryless`: a device image as a Private texture's, in device memory of its
-    /// own, where Metal's on an Apple GPU has none (the crate's README, the known gaps of
-    /// textures). As an attachment it loads as its pass's load action says and is stored at every
-    /// end of a rendering, as a `DontCare` store is, so its contents last the whole render encoder
-    /// across the renderings the encoder ends and begins again inside it, as Metal keeps a
-    /// memoryless attachment's contents for its encoder; a `Load` reads what the texture last
-    /// held, where Metal's contents are undefined. A heap's is an image of its own as well
-    /// ([`Device::new_heap_texture`]). Metal fails a command buffer that blits it, that draws or
-    /// dispatches a function using a texture slot it is bound at, whose encoder uses it as a
-    /// resource, or whose pass resolves into it
+    /// `MTLStorageModeMemoryless`: a transient lazily allocated attachment where the device offers
+    /// a `LAZILY_ALLOCATED` memory type and the descriptor qualifies (the crate's README, textures
+    /// and known gaps of textures), and otherwise a device image as a Private texture's. As an
+    /// attachment it loads as its pass's load action says and is stored at every end of a
+    /// rendering, as a `DontCare` store is, so its contents last the whole render encoder across
+    /// the renderings the encoder ends and begins again inside it, as Metal keeps a memoryless
+    /// attachment's contents for its encoder; a `Load` on a non-transient image reads what it last
+    /// held, while a `Load` across encoders that switch from a transient image to its lazy
+    /// non-transient fallback reads undefined contents as in Metal. A heap's is an image of its
+    /// own as well ([`Device::new_heap_texture`]). Metal fails a command buffer that blits it,
+    /// that draws or dispatches a function using a texture slot it is bound at, whose encoder uses
+    /// it as a resource, or whose pass resolves into it
     /// ([`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource): the
     /// command records nothing, but for the pass, which runs), makes no view of it ([`Refusal::MemorylessView`]), and the
     /// CPU reaches it no more than a Private texture ([`Refusal::TextureBytesPrivate`]).
@@ -302,6 +304,29 @@ pub(crate) struct TextureInner {
     /// device's linear image does not take, which a kernel may read, write and size as rows of
     /// its buffer; `None` for any other texture, and for a view.
     rows: Option<TexelRows>,
+    /// Lazy non-transient fallback state for a standalone transient `Memoryless` colour target
+    /// whose index's second element an attachment read past `IN_PLACE_COLORS` or without
+    /// `own_inputs` may need (`Pass::floats`).
+    transient_fetch: Option<TransientFetch>,
+}
+
+/// Lazy non-transient fallback state held on a transient `Memoryless` colour target (`Parent`) and
+/// its lazily created non-transient fallback (`Fallback`), which borrows the parent's
+/// `(index, owner)` for its second element in set 1.
+enum TransientFetch {
+    Parent(Mutex<Option<Arc<TextureInner>>>),
+    Fallback((u32, Owner)),
+}
+
+impl TextureInner {
+    /// The index and owner whose second element attachment reads use: a transient fallback's
+    /// parent's, else the texture's own.
+    fn fetch_index(&self) -> Option<(u32, Owner)> {
+        match &self.transient_fetch {
+            Some(TransientFetch::Fallback(at)) => Some(*at),
+            _ => self.index,
+        }
+    }
 }
 
 /// What a texture over a surface's two planes ([`Buffer::new_ycbcr_texture`]) holds beside its
@@ -1711,9 +1736,16 @@ impl Drop for TextureInner {
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
                 // A two-plane RGB render target's second element holds its image of floats, once
-                // a pass made it.
+                // a pass made it; a transient `Memoryless` colour target's holds its fallback.
                 let floats = (self.planes.as_ref()).is_some_and(|p| p.floats.is_some());
-                let second = image.attachment_reads || floats;
+                let fetched = match &mut self.transient_fetch {
+                    Some(TransientFetch::Parent(s)) => s
+                        .get_mut()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .is_some(),
+                    _ => false,
+                };
+                let second = image.attachment_reads || floats || fetched;
                 let elements = (second, self.rows.is_some());
                 core.pool.release(core, Free::TextureIndex(at, elements));
             }
@@ -2455,6 +2487,7 @@ impl Device {
             normalized_color,
             planes: None,
             rows: None,
+            transient_fetch: None,
         };
         Ok(Texture {
             inner: Arc::new(inner),
@@ -2528,12 +2561,13 @@ impl Device {
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let (shape, mut plan, usage) = self.prepare(&d)?;
-        let index = match reach {
+        let (index, borrowed_index) = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
                 return Err(Error::Refused(Refusal::TextureIndex { index }));
             }
-            Reach::Index(index) => index,
-            Reach::Views => None,
+            Reach::Index(index) => (index, None),
+            Reach::Views => (None, None),
+            Reach::TransientFallback(at) => (None, Some(at)),
         };
         let core = self.core();
         // A texture of a format with a second plane that shaders read or a pass renders holds the
@@ -2710,14 +2744,35 @@ impl Device {
                 (over.bind, Some(under))
             }
         };
+        let pre_reads = plan.attachment_reads;
+        let mut is_transient = false;
+        let tr = (placed && answered.is_none() && borrowed_index.is_none())
+            .then(|| transient_plan(core, &d, usage, &shape, &plan))
+            .flatten();
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
-        let mut made = without_loop_where_unfit(&mut plan, |plan| {
-            // SAFETY: the device is live, and `plan` was checked against its image format query
-            // (a retry's without the usages its query was asked with first); a heap's or a
-            // buffer's block is the device's, and the texture holds it.
-            unsafe { make(core, &d, &shape, plan, bind) }
-        });
+        let mut made = match tr {
+            Some(t) => match try_transient_then_ordinary(
+                // SAFETY: the device is live, and `t` and `plan` were checked against their image
+                // format queries; a heap's or a buffer's block is the device's, and the texture
+                // holds it.
+                || unsafe { make(core, &d, &shape, &t, Bind::Transient) },
+                || unsafe { make(core, &d, &shape, &plan, bind) },
+            ) {
+                Ok((objects, true)) => {
+                    (home, plan, is_transient) = (t.home(), t, true);
+                    Ok(objects)
+                }
+                Ok((objects, false)) => Ok(objects),
+                Err(error) => Err(error),
+            },
+            None => without_loop_where_unfit(&mut plan, |plan| {
+                // SAFETY: the device is live, and `plan` was checked against its image format
+                // query (a retry's without the usages its query was asked with first); a heap's or
+                // a buffer's block is the device's, and the texture holds it.
+                unsafe { make(core, &d, &shape, plan, bind) }
+            }),
+        };
         // Where the device's linear image does not take the texture's layout, an image of its own
         // that the submissions copy the bytes into and back, or, asked in place alone, none.
         if let (Err(Unmade::Unfit(cause)), Some(named)) = (&made, &mut named) {
@@ -2755,8 +2810,9 @@ impl Device {
             },
         });
         core.counters.rise(Gauge::Textures);
-        // A clear zeroes it in its move home.
-        let zero = placed.then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
+        // A clear zeroes it in its move home; transient `Memoryless` attachments take no
+        // `TRANSFER_DST` usage and owe no home clear.
+        let zero = (placed && !is_transient).then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
         // An image in place over a buffer is the buffer's linear image, which keeps its home,
         // general, as any other keeps its own, shader-read-only or general: a pass moves it from
         // there to the feedback layout and back where it took the feedback usage
@@ -2886,7 +2942,8 @@ impl Device {
             let memory = core.take_memory(MemoryClass::Private, *size, Site::Texture)?;
             *lock(scratch) = Some(Arc::new(Block::new(memory, Arc::clone(core))));
         }
-        let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
+        let effective_index = index.or_else(|| borrowed_index.map(|(i, _)| i));
+        let shadow = ShadowView::of(&image, &plan, effective_index, shape.view_type, whole);
         // The texture's element of set 2, a view of its second plane in that plane's home layout,
         // where its format is one Metal holds in two planes and a reader of set 2 reads the
         // element; elsewhere none, and the element stays null (`Arrays::place_texture`). The
@@ -3019,6 +3076,13 @@ impl Device {
             normalized_color,
             planes,
             rows,
+            transient_fetch: match borrowed_index {
+                Some(at) => Some(TransientFetch::Fallback(at)),
+                None if is_transient && index.is_some() && pre_reads => {
+                    Some(TransientFetch::Parent(Mutex::new(None)))
+                }
+                None => None,
+            },
         };
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
@@ -5245,6 +5309,170 @@ impl Unmade {
     }
 }
 
+/// Lowest bit in `mask & local` when non-zero, else lowest bit in `mask`.
+fn prefer_local(mask: u32, local: u32) -> u32 {
+    match mask & local {
+        0 => mask.trailing_zeros(),
+        local => local.trailing_zeros(),
+    }
+}
+
+/// Memory types carrying `LAZILY_ALLOCATED` without `HOST_VISIBLE` or `PROTECTED`.
+pub(crate) fn lazily_allocated_memory_types(memory: &vk::PhysicalDeviceMemoryProperties) -> u32 {
+    let forbidden = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::PROTECTED;
+    (0..u32::BITS)
+        .zip(memory.memory_types_as_slice())
+        .filter(|(_, kind)| {
+            kind.property_flags
+                .contains(vk::MemoryPropertyFlags::LAZILY_ALLOCATED)
+                && !kind.property_flags.intersects(forbidden)
+        })
+        .fold(0, |bits, (i, _)| bits | 1 << i)
+}
+
+/// Picks a lazily allocated memory type allowed by `bits`, preferring `local`.
+pub(crate) fn choose_lazily_allocated_memory_type(bits: u32, lazy: u32, local: u32) -> Option<u32> {
+    let mask = bits & lazy;
+    (mask != 0).then(|| prefer_local(mask, local))
+}
+
+/// Effective lazily allocated memory type bitmask: `core.lazily_allocated`, or `core.device_local`
+/// under device tests when `Core::simulate_lazily_allocated` is enabled on a device without lazy
+/// memory types.
+fn effective_lazily_allocated(core: &Core) -> u32 {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if core.lazily_allocated == 0 && core.simulate_lazily_allocated.load(Ordering::Relaxed) {
+        return core.device_local;
+    }
+    core.lazily_allocated
+}
+
+/// Candidate `(usage, home)` pairs for backing a standalone `Memoryless` render-target texture as
+/// a transient attachment in lazily allocated memory, in preference order.
+pub(crate) fn transient_usage_candidates(
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    lazily_allocated: u32,
+    (feedback_loop, tile_image_color_read): (bool, bool),
+    plan: &Plan,
+) -> [Option<(vk::ImageUsageFlags, vk::ImageLayout)>; 2] {
+    let plain_memless = d.storage_mode == StorageMode::Memoryless && lazily_allocated != 0;
+    let render_only =
+        usage == TextureUsage::RENDER_TARGET && d.swizzle == TextureSwizzleChannels::DEFAULT;
+    let direct_views = !plan.read
+        && !plan.storage
+        && !plan.extended
+        && plan.alias.is_none()
+        && plan.attachment_word.is_none()
+        && plan.second_of(d).is_none();
+    if !(plain_memless && render_only && direct_views) {
+        return [None, None];
+    }
+    let transient = vk::ImageUsageFlags::TRANSIENT_ATTACHMENT;
+    let ds = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+    if plan.aspects.intersects(ds) && !plan.aspects.contains(vk::ImageAspectFlags::COLOR) {
+        let u = vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT | transient;
+        return [Some((u, vk::ImageLayout::ATTACHMENT_OPTIMAL)), None];
+    }
+    if plan.aspects != vk::ImageAspectFlags::COLOR {
+        return [None, None];
+    }
+    let in_place = matches!(
+        plan.emulation,
+        FormatEmulation::Direct | FormatEmulation::AlphaInRed
+    );
+    let color = vk::ImageUsageFlags::COLOR_ATTACHMENT | transient;
+    if feedback_loop {
+        let ok = !plan.attachment_reads
+            || (tile_image_color_read
+                && in_place
+                && d.texture_type == TextureType::Type2D
+                && d.sample_count == 1);
+        return [
+            ok.then_some((color, vk::ImageLayout::ATTACHMENT_OPTIMAL)),
+            None,
+        ];
+    }
+    let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
+    let two_d = matches!(
+        d.texture_type,
+        TextureType::Type2D | TextureType::Type2DMultisample
+    );
+    let can_input =
+        plan.supported.contains(input) && (!plan.attachment_reads || (in_place && two_d));
+    let with_input = can_input.then_some((color | input, vk::ImageLayout::GENERAL));
+    let bare = (!plan.attachment_reads).then_some((color, vk::ImageLayout::ATTACHMENT_OPTIMAL));
+    match with_input {
+        Some(first) => [Some(first), bare],
+        None => [bare, None],
+    }
+}
+
+/// Whether `e` is a memory-pressure or allocation-count failure for which transient creation
+/// retries on the ordinary pooled allocation path.
+fn transient_oom(e: &Error) -> bool {
+    let host_oom = vk::Result::ERROR_OUT_OF_HOST_MEMORY;
+    e.is_out_of_device_memory()
+        || matches!(e, Error::Limit(Limit::MemoryAllocations { .. }))
+        || matches!(e, Error::Vulkan { result, .. } if *result == host_oom)
+}
+
+/// Tries `transient`, falling back to `ordinary` on unfit memory types or OOM/allocation-limit
+/// errors while surfacing unrelated errors directly. Returns `(value, true)` when `transient`
+/// succeeded and `(value, false)` when `ordinary` ran.
+fn try_transient_then_ordinary<T>(
+    transient: impl FnOnce() -> Result<T, Unmade>,
+    ordinary: impl FnOnce() -> Result<T, Unmade>,
+) -> Result<(T, bool), Unmade> {
+    match transient() {
+        Ok(objects) => Ok((objects, true)),
+        Err(Unmade::Unfit(_)) => ordinary().map(|objects| (objects, false)),
+        Err(Unmade::Failed(ref e)) if transient_oom(e) => {
+            ordinary().map(|objects| (objects, false))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Plans a transient `Memoryless` attachment for `d`, checking the device's image format query
+/// for each candidate from [`transient_usage_candidates`].
+fn transient_plan(
+    core: &Core,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    shape: &Shape,
+    plan: &Plan,
+) -> Option<Plan> {
+    let lazy = effective_lazily_allocated(core);
+    let reads = (core.feedback_loop, core.tile_image_color_read);
+    for (usage, home) in transient_usage_candidates(d, usage, lazy, reads, plan)
+        .into_iter()
+        .flatten()
+    {
+        let c = Plan {
+            usage,
+            read: false,
+            storage_reads: false,
+            home: core.home(home),
+            extended: false,
+            view_formats: Vec::new(),
+            cube: false,
+            ..plan.shadow()
+        };
+        let opt = vk::ImageTiling::OPTIMAL;
+        let q = c.query(shape, opt, c.image_usage(), c.flags(shape));
+        let fits = core.image_format_properties(&q).is_some_and(|p| {
+            d.mipmap_level_count <= p.max_mip_levels
+                && p.sample_counts.contains(c.samples)
+                && size_within(shape.extent, shape.layers, &p).is_ok()
+        });
+        if fits {
+            return Some(c);
+        }
+    }
+    None
+}
+
 /// Makes the image, binds it to a place in a texture block or to memory of its own, and makes its
 /// views.
 ///
@@ -6040,6 +6268,8 @@ enum Reach {
     Index(Option<u32>),
     /// Through its views alone ([`Device::new_texture_for_views`]): no index of its own.
     Views,
+    /// Lazy non-transient fallback borrowing its parent texture's `(index, owner)`.
+    TransientFallback((u32, Owner)),
 }
 
 /// What a texture's image is made from.
@@ -6075,6 +6305,8 @@ enum Unplaced {
 enum Bind {
     /// A place in a texture block, or memory of its own.
     Pooled,
+    /// Dedicated `LAZILY_ALLOCATED` allocation for a transient `Memoryless` attachment.
+    Transient,
     /// A linear image, made preinitialized (made undefined for the import `handle`, where the
     /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of type
     /// `memory_type` and of `block_len` bytes, where the device lays its rows `bytes_per_row`
@@ -6254,7 +6486,7 @@ impl Made {
                 dma_buf: Some(_), ..
             } => explicit_info(info, plan, &planes, &mut external, &mut explicit),
             Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
-            Bind::Pooled | Bind::Heap { .. } => info,
+            Bind::Pooled | Bind::Transient | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
         let (image, laid) = match planes {
@@ -6336,11 +6568,20 @@ impl Made {
                 block.base() + place.offset,
             )
         } else {
-            // Vulkan gives every image of no external handle type a device-local type.
-            let local = bits & core.device_local;
-            let memory_type = match local {
-                0 => bits.trailing_zeros(),
-                _ => local.trailing_zeros(),
+            let is_transient = matches!(bind, Bind::Transient);
+            let (memory_type, allowed) = if is_transient {
+                let Some(t) = choose_lazily_allocated_memory_type(
+                    bits,
+                    effective_lazily_allocated(core),
+                    core.device_local,
+                ) else {
+                    return Err(Unmade::Unfit(OverCause::ImageMemory));
+                };
+                (t, 1 << t)
+            } else {
+                // Vulkan gives every non-transient image of no external handle type a non-lazy
+                // device-local type.
+                (prefer_local(bits, core.device_local), bits)
             };
             let mut own = vk::MemoryDedicatedAllocateInfo::default().image(image);
             let allocate = vk::MemoryAllocateInfo::default()
@@ -6348,19 +6589,20 @@ impl Made {
                 .memory_type_index(memory_type)
                 .push_next(&mut own);
             // SAFETY: the type, and each a spill takes, is one the image's requirements allow, and
-            // the allocation its own. Its first type is device-local, so the allocation takes host
-            // charge only where it spills.
+            // the allocation its own. Its first type is device-local (or lazily allocated for a
+            // transient image, which never spills), so the allocation takes host charge only where
+            // it spills.
             let (memory, spilled) = unsafe {
                 memory::allocate_spilling(
                     core,
                     MemoryClass::Private,
-                    bits,
+                    allowed,
                     &allocate,
                     requirements.size,
                     Some(Site::Texture),
                 )
             }?;
-            let spilled = match spilled {
+            let spilled = match !is_transient && spilled {
                 true => requirements.size,
                 false => 0,
             };
@@ -7786,6 +8028,7 @@ impl Texture {
             normalized_color,
             planes: None,
             rows: None,
+            transient_fetch: None,
         };
         Ok(Texture {
             inner: Arc::new(view),
@@ -8428,7 +8671,7 @@ pub(crate) trait TextureObject {
     /// index plus [`TEXTURES`](crate::floor::TEXTURES), with its own word. Nil for a
     /// texture no shader reaches.
     fn second_resource_id(&self) -> ResourceId {
-        match self.object().index {
+        match self.object().fetch_index() {
             Some((index, _)) => ResourceId {
                 index: index + crate::floor::TEXTURES,
                 word: self.object().word,
@@ -8444,7 +8687,7 @@ pub(crate) trait TextureObject {
     ///
     /// Err: [`Error::Vulkan`] where the shadow or the view cannot be made; [`Error::Quiesced`].
     fn shadow(&self) -> Result<Option<vk::Image>, Error> {
-        let (Some(at), Some(index)) = (&self.object().shadow, self.object().index) else {
+        let (Some(at), Some(index)) = (&self.object().shadow, self.object().fetch_index()) else {
             return Ok(None);
         };
         let Some(shadow) = self.object().imaged().shadow()? else {
@@ -10846,7 +11089,7 @@ impl Device {
                 return refused(Refusal::TextureIndex { index });
             }
             Reach::Index(index) => index,
-            Reach::Views => None,
+            Reach::Views | Reach::TransientFallback(_) => None,
         };
         let form = texel_form(core, d.pixel_format, d.usage)?;
         let alignment = core.texels.alignment(u64::from(form.element));
@@ -10981,6 +11224,7 @@ impl Device {
             normalized_color,
             planes: None,
             rows: None,
+            transient_fetch: None,
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -11301,6 +11545,7 @@ impl Device {
             normalized_color,
             planes: None,
             rows: None,
+            transient_fetch: None,
         };
         let texture = Texture {
             inner: Arc::new(inner),
@@ -11334,6 +11579,50 @@ impl Texture {
         let (block, _) = self.inner.over()?.held();
         block.memory.handed_family().is_some().then_some(block)
     }
+
+    /// Whether this texture is a standalone transient `Memoryless` colour target that lazily
+    /// materialises a non-transient fallback when attached past `IN_PLACE_COLORS` or without
+    /// `own_inputs`.
+    pub(crate) fn needs_transient_fetch(&self) -> bool {
+        matches!(self.inner.transient_fetch, Some(TransientFetch::Parent(_)))
+    }
+
+    /// The non-transient Private fallback texture for a standalone transient `Memoryless` colour
+    /// target, made once and cached on the parent while borrowing its index's second element in
+    /// set 1.
+    pub(crate) fn transient_fetch_fallback(&self, device: &Device) -> Result<Texture, Error> {
+        let (Some(TransientFetch::Parent(slot)), Some(at)) =
+            (&self.inner.transient_fetch, self.inner.index)
+        else {
+            return Ok(self.clone());
+        };
+        let mut cached = lock(slot);
+        if let Some(inner) = cached.as_ref() {
+            return Ok(Texture {
+                inner: Arc::clone(inner),
+                device: device.clone(),
+            });
+        }
+        let reach = Reach::TransientFallback(at);
+        let fallback = device.texture(&self.inner.descriptor, reach, Source::Plain, None)?;
+        let image = fallback.inner.imaged();
+        if let Some(view) = image.sampled.filter(|_| image.looped()) {
+            let layout = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+            let core = &self.inner.core;
+            // SAFETY: set 1 holds every index's second element; `view` lives on `fallback`
+            // until this parent texture vacates `at` with `second = true` in `Drop`.
+            unsafe { core.arrays.place_shadow(&core.device, at, (view, layout)) };
+        }
+        *cached = Some(Arc::clone(&fallback.inner));
+        Ok(fallback)
+    }
+
+    /// For the device tests: whether this transient `Memoryless` colour target has lazily created
+    /// its non-transient fallback.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn has_transient_fallback(&self) -> bool {
+        matches!(&self.inner.transient_fetch, Some(TransientFetch::Parent(s)) if lock(s).is_some())
+    }
 }
 
 #[cfg(test)]
@@ -11343,3 +11632,7 @@ mod listed_tests;
 #[cfg(test)]
 #[path = "tests/sampled_view.rs"]
 mod sampled_view_tests;
+
+#[cfg(test)]
+#[path = "tests/memoryless_transient.rs"]
+mod memoryless_transient_tests;
