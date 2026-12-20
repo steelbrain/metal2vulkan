@@ -1423,6 +1423,7 @@ labels! {
     YcbcrConvertedPlanesInPlace = "ycbcr_converted_planes_in_place",
     YcbcrConvertedStore = "ycbcr_converted_store",
     YcbcrConvertedUnstored = "ycbcr_converted_unstored",
+    YcbcrCodes10 = "ycbcr_codes_10",
     YcbcrIntegerGreen = "ycbcr_integer_green",
     YcbcrPlanesHalves = "ycbcr_planes_halves",
     YcbcrPlanesLoadStore = "ycbcr_planes_load_store",

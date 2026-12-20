@@ -3064,7 +3064,8 @@ pub enum YCbCrPlanesGap {
     /// the pass's start: one whose usage has no `RenderTarget` (Metal's unknown usage has it),
     /// which Metal's validation refuses too, and a converted 4:2:0 one (`YCBCR8_420_2P`,
     /// `YCBCR10_420_2P`) of an odd width or height, which Metal makes and whose pass's answer is
-    /// not recorded. A converted one whose planes take no store is [`Self::LinearStorage`].
+    /// not recorded. Also `RGB10_420_2P`, whose 10-bit codes the runtime reads but has no
+    /// pass to store. A converted one whose planes take no store is [`Self::LinearStorage`].
     RenderTarget,
     /// A swizzle other than each channel from itself, which would apply to the converted texel.
     Swizzle,

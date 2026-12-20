@@ -2988,11 +2988,17 @@ category, and says what makes an operation carry the note and what may differ. E
   count of differing elements.
 - `metal2vulkan-degrade-plane-sample-conversion` (precision).
   `PrecisionNote::PlaneSampleConversion`: A sample of a texture held as its planes
-  (`YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`; the runtime's
-  `Buffer::new_ycbcr_texture`) through a sampler that may filter linearly is the device's bilinear
-  sample of its luma plane and of its chroma plane by the program's sampler (a texel offset moves
+  (`YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`,
+  `YCBCR8_444_2P`, made with `Buffer::new_ycbcr_texture`) through a sampler that may filter
+  linearly takes the device's bilinear sample of each plane (a texel offset moves
   both planes' coordinate by as many luma texels), the sampled codes converted by the surface's
-  range and matrix in `f32` with nothing rounded, or for an `RGB*_2P` format taken as they are.
+  range and matrix in `f32` with nothing rounded. `RGB*_2P` reads the sampled codes directly.
+  For `RGB10_420_2P`, each plane's 16-bit UNORM sample is scaled by `65535 / (64 × 1023)`.
+  The device filters the half-size chroma plane before the 10-bit rounding Metal applies to
+  each texel, so linear samples can differ, especially across a chroma edge. At the centres
+  of 64 × 16 texels spanning all 1024 luma codes, the largest difference from Metal on an
+  M4 Pro was 0.000489 on lavapipe, an Adreno 840 and KosmicKrisp on that Mac. On the M4 Pro,
+  `RGB10_420_2P` clamps to the edge under all six address modes, with nearest or linear filtering.
   Metal filters its own texels: a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
   nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to `[0, 1]`,
   before the filter. The addressing is each format's own, as Metal's on an Apple M3 Max under every

@@ -1,6 +1,6 @@
 //! The two-plane formats held as their planes (`metal::format::plane_formats`: `YCBCR10_420_2P`,
-//! `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's reads, samples
-//! and gathers of such a texture, its texels read from its two planes as Metal reads them.
+//! `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P`, `YCBCR8_444_2P`): a function's
+//! reads, samples and gathers of the texture read its texels from both planes as Metal does.
 //! And `RGB10A8_2P_XR10`, whose own image is its color plane and whose second plane
 //! (`metal::format::second_plane`, an
 //! `R8Unorm` image read with its byte in every lane) its alpha: at the same sites a texel's alpha
@@ -13,7 +13,7 @@
 //! size, the element of the sampled-image array at its index, and its chroma plane (a Cb and then
 //! a Cr code a texel) at half the size rounded up for a 4:2:0 format and at the texture's size for
 //! a 4:4:4 one, the element of the second-plane array at the same index ([`declare`]): `R16Unorm`
-//! and `RG16Unorm` for `YCBCR10_420_2P`, each code the high 10 bits of its 16-bit word, and
+//! and `RG16Unorm` for the 10-bit formats, each code the high 10 bits of its 16-bit word, and
 //! `R8Unorm` and `RG8Unorm` for the 8-bit formats, a byte a code. The
 //! texture's resource ID's word carries the surface's range and matrix
 //! (`TextureWord::YCBCR_FULL_RANGE`, `TextureWord::YCBCR_MATRIX`), which a converted format reads.
@@ -23,8 +23,8 @@
 //! each clamped to the plane, `C = (S + 8) >> 4` (on an axis the plane does not halve, the texel's
 //! own pair). A `YCBCR*` format then converts in integers by the range and matrix, the codes
 //! counted as 10-bit, each channel `v / 2048`, alpha 1; an `RGB*_2P` format reads the codes
-//! themselves, red `Cr`, green `Y` and blue `Cb`, each `code / 255`, alpha 1, whatever the range
-//! and matrix.
+//! themselves, red `Cr`, green `Y` and blue `Cb`, each `code / 255` or `code / 1023` for 8 or
+//! 10 bits, alpha 1, whatever the range and matrix.
 //!
 //! **A read** ([`read`]) and a pixel fetch compute it exactly: the luma fetch the access makes,
 //! four chroma fetches, the codes of the device's values (a byte's `floor(255 v + 1/2)`, a 16-bit
@@ -1694,8 +1694,9 @@ mod tests {
 
     /// The two-plane formats whose handles carry shape bits: those held as their planes and those
     /// the next to be held, by raw value.
-    const SHAPED: [(PixelFormat, u32); 5] = [
+    const SHAPED: [(PixelFormat, u32); 6] = [
         (PixelFormat::YCBCR104202P, 0),
+        (PixelFormat::RGB104202P, 1 << 22),
         (PixelFormat::YCBCR84202P, 1 << 19),
         (PixelFormat::RGB84202P, 1 << 19 | 1 << 22),
         (
@@ -1720,6 +1721,7 @@ mod tests {
             handle_kind(&f).1 | HANDLE_FULL_RANGE | 5
         };
         assert_eq!(vector(PixelFormat::YCBCR104202P), 0x3001_0005);
+        assert_eq!(vector(PixelFormat::RGB104202P), 0x3041_0005);
         assert_eq!(vector(PixelFormat::YCBCR84202P), 0x3009_0005);
         assert_eq!(vector(PixelFormat::RGB84202P), 0x3049_0005);
         assert_eq!(vector(PixelFormat::RGB84442P), 0x3079_0005);
@@ -1833,7 +1835,7 @@ mod tests {
                     assert_eq!(marks & HANDLE_KIND, HANDLE_PLANES | HANDLE_PLANES_YCBCR);
                 }
                 for kind in &kinds {
-                    read_with_555 += u32::from(kind.what == "555" && reader.what != "555");
+                    read_with_555 += usize::from(kind.what == "555" && reader.what != "555");
                     for &h in &kind.handles {
                         assert_eq!(
                             h & mask == marks,
@@ -1847,8 +1849,8 @@ mod tests {
             }
         }
         // 555's handles met the 550 reader under each of the four combinations with it, the 4:2:2
-        // one under two and the five two-plane ones under two.
-        assert_eq!(read_with_555, 4 + 2 + 2 * 5);
+        // one under two and each two-plane reader under two.
+        assert_eq!(read_with_555, 4 + 2 + 2 * SHAPED.len());
     }
 
     /// The narrower readers of a function lowered without `LoweringInputs::xr_srgb_handles` would
@@ -1893,8 +1895,9 @@ mod tests {
             M::Repeat,
             M::MirrorRepeat,
         ];
-        let rows: [(PixelFormat, &[M], &[M]); 5] = [
+        let rows: [(PixelFormat, &[M], &[M]); 6] = [
             (PixelFormat::RGB84202P, &MODES, &[]),
+            (PixelFormat::RGB104202P, &MODES, &[]),
             (PixelFormat::RGB84442P, &BORDER, &[]),
             (PixelFormat::YCBCR84442P, &[], &BORDER),
             (PixelFormat::YCBCR84202P, non_border, &BORDER),

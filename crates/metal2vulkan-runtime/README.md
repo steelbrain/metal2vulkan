@@ -4607,9 +4607,10 @@ same colour with the larger mantissas.
   of `CloseRows`: one Vulkan copy region takes no row stride below its width, and one region a
   row, each at its row's own buffer offset, would build it with no extra copy.
 - A texture of a two-plane YCbCr format held as its planes (`Buffer::new_ycbcr_texture`:
-  `YCBCR10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and `YCBCR8_444_2P`) is two images
-  over its surface's bytes, its luma plane at its index's element of set 1 and its chroma plane at
-  the same element of set 2, each the image `Buffer::new_texture` makes of the plane's own format
+  `YCBCR10_420_2P`, `RGB10_420_2P`, `YCBCR8_420_2P`, `RGB8_420_2P`, `RGB8_444_2P` and
+  `YCBCR8_444_2P`) is two images over its surface's bytes. Its luma plane is at its index's
+  element of set 1 and its chroma plane at the same element of set 2. Each is the image
+  `Buffer::new_texture` makes of the plane's own format
   (`R16Unorm` and `RG16Unorm`, or `R8Unorm` and `RG8Unorm`) at the plane's start and pitch: in place
   where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause). Only a function lowered for the texture reads its texels
@@ -4631,6 +4632,9 @@ same colour with the larger mantissas.
   its usage has render target or is Metal's unknown usage (`Refusal::YCbCrTargetExtent`), as Metal
   makes neither and makes it for shader read alone (the conformance case
   `ycbcr-plane-targets-odd-makes`, an Apple M3 Max, macOS 27.0.1).
+- `RGB10_420_2P` over `x420` or `xf20` reads Cr, Y and Cb in red, green and blue, each code
+  divided by 1023, and alpha one. Neither the range nor the matrix affects the texel. A pass
+  into this format is refused at the pass's start (`YCbCrPlanesGap::RenderTarget`).
 - A texture of `RGB8_444_2P` or `RGB8_420_2P` held as its planes, of render-target usage or
   Metal's unknown usage, renders through an image of floats of the runtime's: an
   `R16G16B16A16_SFLOAT` image of its size, 8 bytes a texel, whose `half`s hold the pass's values

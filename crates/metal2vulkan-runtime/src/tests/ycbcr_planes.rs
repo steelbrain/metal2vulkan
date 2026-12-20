@@ -415,19 +415,19 @@ mod on_device {
         });
     }
 
-    /// A 4K `x420` surface's texture of `YCBCR10_420_2P`, a 1024 x 1024 `420f` one's of
-    /// `RGB8_420_2P` and `YCBCR8_420_2P`, a 512 x 512 `444f` one's of `RGB8_444_2P` and a 3840 x 2160
-    /// `444f` one's of `YCBCR8_444_2P`, made over its buffer: each plane in place where the
-    /// device's answer for the plane's own format is in place, nothing copied at the make; the
-    /// texture answers its own
-    /// format and its word the surface's range and matrix; its bytes and views are refused. A
-    /// device whose limits hold no second-plane array refuses the make.
+    /// Make `YCBCR10_420_2P` and `RGB10_420_2P` textures over a 4K `x420` surface,
+    /// `RGB8_420_2P` and `YCBCR8_420_2P` over a 1024 x 1024 `420f` surface, `RGB8_444_2P` over
+    /// a 512 x 512 `444f` surface and `YCBCR8_444_2P` over a 3840 x 2160 `444f` surface.
+    /// Each plane stays in place where the plane's own format does, with nothing copied at
+    /// creation. The texture answers its format and its word carries the surface's range
+    /// and matrix. Bytes and views are refused, as is creation on a device whose limits
+    /// hold no second-plane array.
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         each_device(Label::YcbcrPlanesMake, |name, _, device| {
             let first = IndexClass::Texture.range().start;
-            let _grant = (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let luma = Plane {
                 what: "4K x420 luma",
                 format: PixelFormat::R16Unorm,
@@ -449,6 +449,11 @@ mod on_device {
                     PixelFormat::YCBCR104202P,
                     [&luma, &chroma],
                     (YCbCrRange::Video, YCbCrMatrix::Bt709),
+                ),
+                (
+                    PixelFormat::RGB104202P,
+                    [&luma, &chroma],
+                    (YCbCrRange::Video, YCbCrMatrix::Bt2020),
                 ),
                 (PixelFormat::RGB84202P, [&nv12[0], &nv12[1]], full_601),
                 (PixelFormat::YCBCR84202P, [&nv12[0], &nv12[1]], full_601),
@@ -661,6 +666,152 @@ mod on_device {
         let [r, g, b] = FULL_601
             .map(|(kb, kr)| ((l + kb * cb + kr * cr + 2048) >> 12).clamp(0, 2048) as f32 / 2048.0);
         [r, g, b, 1.0]
+    }
+
+    /// A `64 x 16` picture with all 1024 luma codes. On an M4 Pro, `RGB10_420_2P` over
+    /// `x420` and `xf20` reads Cr, Y and Cb over 1023 and alpha one, whatever the matrix.
+    /// Read every texel, sample at its centre and gather at its lower right corner.
+    #[test]
+    fn every_device_reads_ten_bit_codes_from_both_planes_without_converting_them() {
+        use crate::error::{Error, Gap, YCbCrPlanesGap};
+        use crate::tests::chroma_pairs::on_device::{
+            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+        };
+        use crate::{RenderPassDescriptor, SamplerDescriptor, SamplerMinMagFilter};
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        let Some(library) = swizzled() else {
+            return;
+        };
+        each_device(Label::YcbcrCodes10, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("PROBE ten-bit codes {name}: refused, no second-plane array");
+                return;
+            }
+            let _textures = device
+                .grant_indices(IndexClass::Texture, 1, 2)
+                .expect("textures");
+            let _samplers = device
+                .grant_indices(IndexClass::Sampler, 1, 2)
+                .expect("samplers");
+            let nearest = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .expect("nearest");
+            let mut linear = SamplerDescriptor::new();
+            linear.min_filter = SamplerMinMagFilter::Linear;
+            linear.mag_filter = SamplerMinMagFilter::Linear;
+            let linear = device.new_sampler_state(&linear, 2).expect("linear");
+            let read = state(&device, &library, "fpv_swz_read");
+            let sample = state(&device, &library, "fpv_swz_sample");
+            let gathers = [(0, "fpv_swz_gather_x"), (2, "fpv_swz_gather_z")]
+                .map(|(lane, entry)| (lane, state(&device, &library, entry)));
+            let luma = |x: u32, y: u32| y * 64 + x;
+            let pair = |x: u32, y: u32| {
+                let i = 2 * x;
+                [
+                    (73 * i + 617 * y + 13) % 1024,
+                    (217 * (i + 1) + 47 * y + 71) % 1024,
+                ]
+            };
+            let mut bytes = vec![0xee; 6144];
+            let mut put = |at: u32, v: u32| {
+                let at = at as usize;
+                bytes[at..at + 2].copy_from_slice(&((v as u16) << 6).to_le_bytes());
+            };
+            let at = (0..16).flat_map(|y| (0..64).map(move |x| (x, y)));
+            for (x, y) in at.clone() {
+                put(256 * y + 2 * x, luma(x, y));
+                if x < 32 && y < 8 {
+                    let [cb, cr] = pair(x, y);
+                    put(4096 + 256 * y + 4 * x, cb);
+                    put(4096 + 256 * y + 4 * x + 2, cr);
+                }
+            }
+            let buffer = buffer_of(name, &device, MemoryClass::Shared, &bytes);
+            let texel = |x: u32, y: u32| {
+                // The adjacent pair lies towards the nearer edge of this chroma texel.
+                let axis = |t: u32, last: u32| {
+                    let a = t / 2;
+                    (
+                        a,
+                        if t % 2 == 0 {
+                            a.saturating_sub(1)
+                        } else {
+                            (a + 1).min(last)
+                        },
+                    )
+                };
+                let (a, b) = axis(x, 31);
+                let (c, d) = axis(y, 7);
+                let chroma = |k: usize| {
+                    (9 * pair(a, c)[k] + 3 * pair(b, c)[k] + 3 * pair(a, d)[k] + pair(b, d)[k] + 8)
+                        / 16
+                };
+                [chroma(1), luma(x, y), chroma(0), 1023].map(|v| (f64::from(v) / 1023.0) as f32)
+            };
+            let reads: Vec<_> = at.clone().map(|(x, y)| texel_at(x, y)).collect();
+            let points = |offset: f32| {
+                at.clone()
+                    .map(|(x, y)| point((x as f32 + offset) / 64.0, (y as f32 + offset) / 16.0))
+                    .collect::<Vec<_>>()
+            };
+            let centres = points(0.5);
+            let corners = points(1.0);
+            let pf = PixelFormat::RGB104202P;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 64, 16);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            for (index, conversion) in [
+                (1, (YCbCrRange::Video, YCbCrMatrix::Bt2020)),
+                (2, (YCbCrRange::Full, YCbCrMatrix::Bt601)),
+            ] {
+                let texture = buffer
+                    .new_ycbcr_texture(&d, Some(index), [(0, 256), (4096, 256)], conversion)
+                    .unwrap_or_else(|error| panic!("{name}: {conversion:?}: {error}"));
+                let got = run(name, &device, (&read, &texture, &nearest), &reads);
+                let sampled = run(name, &device, (&sample, &texture, &nearest), &centres);
+                let filtered = run(name, &device, (&sample, &texture, &linear), &centres);
+                let mut worst = 0.0f32;
+                for (i, (x, y)) in at.clone().enumerate() {
+                    let want = texel(x, y);
+                    assert_eq!(bits(got[i]), bits(want), "{name}: read ({x}, {y})");
+                    assert_eq!(bits(sampled[i]), bits(want), "{name}: nearest ({x}, {y})");
+                    assert_eq!(filtered[i][3], 1.0, "{name}: alpha");
+                    for (&v, expected) in filtered[i][..3].iter().zip(want) {
+                        let error = (v - expected).abs();
+                        assert!(
+                            error <= 1.0 / 1023.0,
+                            "{name}: linear ({x}, {y}): {v} for {expected}"
+                        );
+                        worst = worst.max(error);
+                    }
+                }
+                for (lane, gather) in &gathers {
+                    let got = run(name, &device, (gather, &texture, &nearest), &corners);
+                    for (i, (x, y)) in at.clone().enumerate() {
+                        let t = |a: u32, b: u32| texel(a.min(63), b.min(15))[*lane];
+                        let want = [t(x, y + 1), t(x + 1, y + 1), t(x + 1, y), t(x, y)];
+                        assert_eq!(
+                            bits(got[i]),
+                            bits(want),
+                            "{name}: gather of {lane} at ({x}, {y})"
+                        );
+                    }
+                }
+                let queue = device.new_command_queue(1).expect("queue");
+                let cb = queue.command_buffer().expect("command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                pass.color_attachments[0].texture = Some(texture);
+                let result = cb.render_command_encoder(&pass).map(|e| e.end_encoding());
+                let gap = Gap::YCbCrPlanes {
+                    pixel_format: pf,
+                    cause: YCbCrPlanesGap::RenderTarget,
+                };
+                assert!(
+                    matches!(result, Err(Error::Unsupported(g)) if g == gap),
+                    "{name}: {result:?}"
+                );
+                println!("PROBE {name} ten-bit codes {conversion:?}: 1024 texels, largest linear error {worst}");
+            }
+        });
     }
 
     /// Both green coefficients are negative. Read the converted codes, sample with nearest

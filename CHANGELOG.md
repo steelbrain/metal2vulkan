@@ -21,7 +21,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   the mip chain. A render pass into an
   `RGB8_444_2P` or `RGB8_420_2P` texture over a surface's two planes renders through an image of
   16-bit floats. An explicit converted YCbCr render target can store through a copy when a
-  plane's linear tiling lacks storage.
+  plane's linear tiling lacks storage. A texture of `RGB10_420_2P` over `x420` or `xf20`
+  supports reads, samples and gathers of its 10-bit codes. Render passes into it are refused.
   Where `floor::Capabilities::raster_order` holds (or coherent tile-image reads hold), a colour
   input attachment sees writes by earlier primitives of the same draw at the fragment's pixel.
   With that ordering, 32-bit float targets (`R32Float`, `RG32Float`, `RGBA32Float`) that lack
