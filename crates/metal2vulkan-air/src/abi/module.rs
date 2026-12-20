@@ -347,7 +347,7 @@ fn compile_options(
                 c.denorms_disable = true;
                 continue;
             }
-            // AIR 1.6 lists disabled native types. The IR already gives the types to lower.
+            // Older Metal libraries list disabled native types. The IR already gives the types to lower.
             b"air.compile.native_double_disable"
             | b"air.compile.native_long_long_disable"
             | b"air.compile.native_wide_vectors_disable" => continue,

@@ -3086,6 +3086,16 @@ fn a_repeated_compile_option_states_it_once() {
     };
     assert_eq!(options(&once).unwrap(), want);
     assert_eq!(options(&twice).unwrap(), want);
+    // Native-disable flags alone leave every other compile option at its default.
+    assert_eq!(
+        options(&[
+            "air.compile.native_double_disable",
+            "air.compile.native_long_long_disable",
+            "air.compile.native_wide_vectors_disable",
+        ])
+        .unwrap(),
+        CompileOptions::default()
+    );
     // Repeated next to each other, and each kind of option alone.
     assert_eq!(
         options(&[
