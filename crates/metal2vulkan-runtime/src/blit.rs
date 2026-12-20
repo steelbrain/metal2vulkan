@@ -140,6 +140,7 @@ impl CommandBuffer {
     /// buffer is open.
     pub fn blit_command_encoder(&self) -> Result<BlitCommandEncoder, Error> {
         let mut building = self.open_encoder()?;
+        building.shadow_levels = None;
         building.count(Metric::Passes);
         Ok(BlitCommandEncoder {
             command_buffer: self.clone(),

@@ -365,6 +365,9 @@ pub(crate) struct Building {
     /// The drawables it presents, each with the consumer's semaphore its end signals
     /// ([`CommandBuffer::present_drawable`]).
     presents: Vec<(Texture, vk::Semaphore)>,
+    /// The last encoder in this segment left this shadow up to date at every level
+    /// except the one it rendered. Its attachment keeps the image and shadow alive.
+    pub(crate) shadow_levels: Option<(vk::Image, u32)>,
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
@@ -698,6 +701,7 @@ impl CommandBuffer {
                         vertex: Vec::new(),
                         tally: Tally::default(),
                         presents: Vec::new(),
+                        shadow_levels: None,
                         marks: None,
                     })),
                     ended: None,
@@ -1592,6 +1596,7 @@ impl Building {
     /// ([`list_handed`](Self::list_handed)).
     fn split(&mut self) -> Result<(), Error> {
         self.close(&[], None)?;
+        self.shadow_levels = None;
         self.gpu.segments.push(Segment::default());
         Ok(())
     }

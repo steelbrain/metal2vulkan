@@ -601,6 +601,22 @@ struct ShadowRead {
     own_pixel: bool,
 }
 
+impl ShadowRead {
+    /// A read of every level of a single-layer image, with no other way to write
+    /// its texels through a buffer, surface or overlapping heap placement.
+    fn pyramid(&self) -> bool {
+        let t = &self.texture;
+        !self.own_pixel
+            && self.areas.len() > 1
+            && t.descriptor().texture_type == crate::TextureType::Type2D
+            && self.areas.len() == t.whole().level_count as usize
+            && t.whole().layer_count == 1
+            && t.backing() == crate::TextureBacking::Texture
+            && !t.metal_usage().contains(crate::TextureUsage::SHADER_WRITE)
+            && !t.placement().is_some_and(|p| p.linked())
+    }
+}
+
 fn vertex_range(
     index: u32,
     buffer: &Arc<BufferInner>,
@@ -3378,6 +3394,10 @@ impl RenderCommandEncoder {
     /// ([`AttachmentReadCause::NoShadowView`]); [`Error::Vulkan`] where a shadow or a view cannot
     /// be made or the command buffer cannot record; [`Error::Quiesced`].
     fn shadow_copies(&mut self, reads: &[ShadowRead]) -> Result<(), Error> {
+        let pyramid = !self.pass_drew
+            && self.shadowed.is_empty()
+            && !self.pass.resolving
+            && matches!(reads, [read] if read.pyramid());
         // Every shadow first: a failure leaves what each holds as it was.
         let mut places = Vec::with_capacity(reads.len());
         for ShadowRead { texture, .. } in reads {
@@ -3420,13 +3440,23 @@ impl RenderCommandEncoder {
         for (read, &place) in reads.iter().zip(&places) {
             reading[place].extend(read.areas.iter().map(|&area| (area, read.own_pixel)));
         }
-        let planned: Vec<Vec<Planned>> = (self.shadowed.iter_mut())
+        let mut planned: Vec<Vec<Planned>> = (self.shadowed.iter_mut())
             .zip(&reading)
             .map(|(s, reads)| match reads.is_empty() {
                 true => Vec::new(),
                 false => s.held.plan(reads),
             })
             .collect();
+        // The previous pass could change its rendered level, and this pass's load
+        // can change the new one. Leave both to the usual copy or clear. The shadow
+        // already holds the rest, including levels the bounded area lists forget.
+        if pyramid {
+            let previous = self.building().shadow_levels;
+            let s = &self.shadowed[0];
+            if let Some((_, last)) = previous.filter(|&(shadow, _)| shadow == s.shadow) {
+                planned[0].retain(|p| p.area.level == last || p.area.level == s.rendered.0);
+            }
+        }
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
         }
@@ -3531,7 +3561,11 @@ impl RenderCommandEncoder {
             building.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
             core.counters.attachment_read_copied(count, &copied_bytes);
             Ok(())
-        })
+        })?;
+        if pyramid {
+            self.shadowed[0].held.pyramid = true;
+        }
+        Ok(())
     }
 
     /// `useResource:usage:stages:` (`useResources:count:usage:stages:` is a loop of it, as are the
@@ -6345,6 +6379,10 @@ impl RenderCommandEncoder {
                 building.owe_pass();
             }
         }
+        building.shadow_levels = match self.shadowed.as_slice() {
+            [s] if s.held.pyramid => Some((s.shadow, s.rendered.0)),
+            _ => None,
+        };
         self.command_buffer.close_encoder(building);
     }
 }
