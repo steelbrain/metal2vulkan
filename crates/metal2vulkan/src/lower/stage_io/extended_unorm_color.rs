@@ -95,6 +95,7 @@ pub(super) fn plan(
         numeric: IoNumeric::Float,
         components: 4,
         source_bits: 32,
+        bfloat: false,
     }))
 }
 

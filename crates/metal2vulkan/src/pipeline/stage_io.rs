@@ -541,6 +541,7 @@ impl StageIo {
                 numeric: IoNumeric::Uint,
                 components: 1,
                 source_bits: 32,
+                bfloat: false,
             };
         }
         if self.extended_unorm_colors.contains_key(&attachment) {
@@ -548,6 +549,7 @@ impl StageIo {
                 numeric: IoNumeric::Float,
                 components: 4,
                 source_bits: 32,
+                bfloat: false,
             };
         }
         match self.extended_range_colors.get(&attachment) {
@@ -555,6 +557,7 @@ impl StageIo {
                 numeric: IoNumeric::Uint,
                 components: e.form.raw_components() as u8,
                 source_bits: 32,
+                bfloat: false,
             },
             None => v.ty,
         }
@@ -813,9 +816,13 @@ impl Sampling {
 pub struct IoType {
     pub numeric: IoNumeric,
     pub components: u8,
-    /// The AIR element width (8, 16, or 32; 16 for `half`; 1 for `bool`, carried as `uint` 0 or
-    /// 1): narrower values are widened at the interface, which declares every lane 32-bit.
+    /// The AIR element width (8, 16, or 32; 16 for `half` and `bfloat`; 1 for `bool`, carried as
+    /// `uint` 0 or 1): narrower values are widened at the interface, which declares every lane
+    /// 32-bit.
     pub source_bits: u8,
+    /// Whether a 16-bit float source is `bfloat` rather than IEEE `half`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub bfloat: bool,
 }
 
 /// The numeric class the variable is declared with.

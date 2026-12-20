@@ -288,4 +288,184 @@ define <4 x {t}> @fs({ty} %v) {{
             println!("{name}: {} pipelines read exact", pipelines.len());
         });
     }
+    /// Without `agx.allow_mismatched_component_counts`, 16-bit IEEE `half` varyings widen to
+    /// 32-bit `float` inputs of matching lane count (`1..=4`) under perspective, no-perspective
+    /// and flat interpolation, both uniform and per-vertex. Non-uniform draws vary lane 0 and
+    /// clip `w` across the triangle so perspective, no-perspective and flat read distinct values.
+    #[test]
+    fn half_to_float_varyings_widen_across_stages() {
+        let half_consts = ["0xH3400", "0xH3800", "0xH3A00", "0xH3C00"];
+        let vs_ir = |lanes: u32, uniform: bool| -> String {
+            let (ty, name) = if lanes == 1 {
+                ("half".to_owned(), "half".to_owned())
+            } else {
+                (format!("<{lanes} x half>"), format!("half{lanes}"))
+            };
+            let out = format!("<{{ <4 x float>, {ty} }}>");
+            let (body, val) = if uniform {
+                let v = if lanes == 1 {
+                    half_consts[0].to_owned()
+                } else {
+                    let es: Vec<String> = half_consts[..lanes as usize]
+                        .iter()
+                        .map(|c| format!("half {c}"))
+                        .collect();
+                    format!("<{}>", es.join(", "))
+                };
+                (String::new(), v)
+            } else {
+                // Vertex 1 (`%bf = 1.0`) adds 1.0 to lane 0 (`0.25 -> 1.25`, exact in `half`) so
+                // lane 0 genuinely varies across the triangle while lanes 1..lanes stay constant.
+                let mut b = String::from(
+                    "  %bh = fptrunc float %bf to half\n  %l0 = fadd half 0xH3400, %bh\n",
+                );
+                if lanes == 1 {
+                    (b, "%l0".to_owned())
+                } else {
+                    b += &format!("  %v0 = insertelement {ty} undef, half %l0, i32 0\n");
+                    let mut cur = "%v0".to_owned();
+                    for (i, c) in half_consts[..lanes as usize].iter().enumerate().skip(1) {
+                        b += &format!("  %v{i} = insertelement {ty} {cur}, half {c}, i32 {i}\n");
+                        cur = format!("%v{i}");
+                    }
+                    (b, cur)
+                }
+            };
+            // Vertex 1 uses `w = 4.0` (with clip `x, y` scaled by `w` so the NDC triangle is
+            // unchanged) so perspective and no-perspective interpolation differ at every pixel.
+            format!(
+                "target triple = \"air64-apple-macosx14.0.0\"
+define {out} @vs(i32 %id) {{
+  %b = and i32 %id, 1
+  %bf = uitofp i32 %b to float
+  %h = lshr i32 %id, 1
+  %hf = uitofp i32 %h to float
+  %x4 = fmul float %bf, 4.0
+  %x = fadd float %x4, -1.0
+  %y4 = fmul float %hf, 4.0
+  %y = fadd float %y4, -1.0
+  %w3 = fmul float %bf, 3.0
+  %w = fadd float %w3, 1.0
+  %xw = fmul float %x, %w
+  %yw = fmul float %y, %w
+  %p0 = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %xw, i32 0
+  %p1 = insertelement <4 x float> %p0, float %yw, i32 1
+  %p = insertelement <4 x float> %p1, float %w, i32 3
+{body}  %o0 = insertvalue {out} undef, <4 x float> %p, 0
+  %o = insertvalue {out} %o0, {ty} {val}, 1
+  ret {out} %o
+}}
+!air.vertex = !{{!0}}
+!0 = !{{ptr @vs, !1, !4}}
+!1 = !{{!2, !3}}
+!2 = !{{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}
+!3 = !{{!\"air.vertex_output\", !\"user(locn0)\", !\"air.arg_type_name\", !\"{name}\", !\"air.arg_name\", !\"v\"}}
+!4 = !{{!5}}
+!5 = !{{i32 0, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"id\"}}
+"
+            )
+        };
+
+        let cases: &[(u32, &str, bool, [f32; 4])] = &[
+            (1, PERSPECTIVE, false, [0.25, 7.0, 7.0, 7.0]),
+            (2, PERSPECTIVE, false, [0.25, 0.5, 7.0, 7.0]),
+            (2, PERSPECTIVE, true, [0.25, 0.5, 7.0, 7.0]),
+            (2, NO_PERSPECTIVE, false, [0.25, 0.5, 7.0, 7.0]),
+            (2, FLAT, false, [0.25, 0.5, 7.0, 7.0]),
+            (3, PERSPECTIVE, false, [0.25, 0.5, 0.75, 7.0]),
+            (4, FLAT, false, [0.25, 0.5, 0.75, 1.0]),
+        ];
+        let mut pipelines = Vec::new();
+        for &(lanes, interp, uniform, want) in cases {
+            let fs_src = fragment_text(Class::Float, lanes, interp);
+            let (Some(vs), Some(fs)) = (
+                function(&vs_ir(lanes, uniform), "vs"),
+                function(&fs_src, "fs"),
+            ) else {
+                return;
+            };
+            let mut d = RenderPipelineDescriptor::new(vs);
+            d.fragment = Some(fs);
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+            pipelines.push((
+                format!("half{lanes}->float{lanes} {interp} uniform={uniform}"),
+                lanes as usize,
+                interp,
+                uniform,
+                d,
+                want,
+            ));
+        }
+        each_device(Label::MismatchedVaryingsHalfToFloat, |name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut misses = Vec::new();
+            for (case, lanes, interp, uniform, d, want) in &pipelines {
+                let state = state(&format!("{name}: {case}"), &device, d);
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Float,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let cb = queue.command_buffer().expect("a command buffer");
+                let mut enc = cb
+                    .render_command_encoder(&pass(&color, None))
+                    .unwrap_or_else(|e| panic!("{name}: {case}: {e}"));
+                enc.set_render_pipeline_state(&state)
+                    .unwrap_or_else(|e| panic!("{name}: {case}: {e}"));
+                enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    .unwrap_or_else(|e| panic!("{name}: {case}: {e}"));
+                enc.end_encoding();
+                run(name, &cb);
+                let bytes = read(&color, 16);
+                let words: Vec<f32> = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|w| f32::from_le_bytes(*w))
+                    .collect();
+                let texels = words.as_chunks::<4>().0;
+                let side = SIDE as usize;
+                let mut wrong = 0usize;
+                let mut first = None;
+                for (idx, t) in texels.iter().enumerate() {
+                    let x = idx % side;
+                    let u = (x as f32 + 0.5) / (2.0 * SIDE as f32);
+                    let mut exp = *want;
+                    if !*uniform {
+                        if *interp == NO_PERSPECTIVE {
+                            exp[0] += u;
+                        } else if *interp == PERSPECTIVE {
+                            exp[0] += u / (4.0 - 3.0 * u);
+                        }
+                    }
+                    let interpolated = !*uniform && *interp != FLAT;
+                    let ok = if interpolated {
+                        // Perspective `w * (c / w)` can round constant varying lanes by 1 ULP;
+                        // sentinel lanes (`lanes..4`) come from the fragment literal and stay exact.
+                        (t[0] - exp[0]).abs() <= 2e-3
+                            && (1..*lanes).all(|i| (t[i] - exp[i]).abs() <= 1e-5)
+                            && t[*lanes..] == exp[*lanes..]
+                    } else {
+                        *t == exp
+                    };
+                    if !ok {
+                        wrong += 1;
+                        first.get_or_insert((x, *t, exp));
+                    }
+                }
+                if wrong > 0 {
+                    let (x, got, exp) = first.expect("a wrong texel");
+                    misses.push(format!(
+                        "{case}: {wrong} of {} texels, first at x={x}: {got:?}, want {exp:?}",
+                        SIDE * SIDE
+                    ));
+                }
+            }
+            assert!(misses.is_empty(), "{name}: {misses:#?}");
+            println!(
+                "{name}: {} half->float varying pipelines read as expected",
+                pipelines.len()
+            );
+        });
+    }
 }

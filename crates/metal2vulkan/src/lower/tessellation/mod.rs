@@ -602,6 +602,7 @@ fn pulled_read(
             },
             components: form.lanes,
             source_bits: form.bits(),
+            bfloat: form.float_fmt() == Some(FloatFmt::BFloat),
         };
         sp.interface
             .pulled

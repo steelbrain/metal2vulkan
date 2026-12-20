@@ -1153,7 +1153,7 @@ codec_struct! {
     StageInInput { index, ty, fetch }
     StageInFetch { format, buffer_index, offset, stride, step_function, step_rate, index }
     IoVariable { key, role, ty }
-    IoType { numeric, components, source_bits }
+    IoType { numeric, components, source_bits, bfloat }
 }
 
 codec_enum! {

@@ -106,6 +106,7 @@ fn a_key_declared_twice_differently_is_duplicate_key() {
         numeric,
         components,
         source_bits: 32,
+        bfloat: false,
     };
     let deco = IoDecor::default();
     let first = user(

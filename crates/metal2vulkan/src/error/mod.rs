@@ -842,7 +842,11 @@ pub enum Feature {
     /// Too many interface components or locations.
     InterfaceComponents,
     /// A fragment input without a vertex or mesh output of its key and type: a Metal link error
-    /// (`NotRepresentable`, whose [`Error::basis`] is `MetalMeasured`). One that differs from its output in component count alone, behind a
+    /// (`NotRepresentable`, whose [`Error::basis`] is `MetalMeasured`, for the shapes measured in
+    /// conformance case `unmatched-varyings`), or `NotImplemented` (basis `Ours`) for unmeasured
+    /// `bfloat` mismatches.
+    /// Behind a vertex function, an IEEE `half` output widens to a `float` input of equal
+    /// component count. A fragment input that differs from its output in component count alone, behind a
     /// vertex or mesh function whose module states `agx.allow_mismatched_component_counts` as 1
     /// (`StageIo::mismatched_component_counts`), Metal links (measured for a vertex function).
     /// Link places a narrower one behind a vertex function at its output, where the description
@@ -1680,9 +1684,10 @@ pub enum StageIoCause {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VaryingCause {
-    /// An output of the input's key and numeric class at another element width
-    /// (`IoType::source_bits`): a `half` input of a `float` output, a `short` input of an `int`
-    /// one, a `bool` input of a `uint` one. [`Needs::NotRepresentable`], as a Metal link error.
+    /// An output of the input's key and numeric class at another element width or 16-bit float
+    /// format (`IoType::source_bits`, `IoType::bfloat`), except an IEEE `half` vertex output
+    /// widening to a `float` fragment input of equal component count. [`Needs::NotImplemented`]
+    /// for unmeasured `bfloat` mismatches; [`Needs::NotRepresentable`] otherwise.
     BitWidth,
     /// An output of the input's key, numeric class and width at another component count.
     /// [`Needs::NotRepresentable`], as a Metal link error, behind a producer without
