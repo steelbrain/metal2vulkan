@@ -5226,10 +5226,10 @@ pub struct Metrics {
     /// its draws cover where it is, none where they cover nothing, recorded as the pass ends.
     /// Metal stores the texels into the planes as its pass ends.
     pub ycbcr_store_dispatches: u64,
-    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) of `RenderTarget`
-    /// usage, Metal's unknown usage included, made on a device whose linear tiling of a plane's
-    /// format lacks what the store's storage view asks of it that its optimal tiling has: their
-    /// planes are made without storage, and a pass into one is refused
+    /// Converted textures (`YCBCR8_420_2P`, `YCBCR8_444_2P`, `YCBCR10_420_2P`) of unknown usage
+    /// made on a device whose linear tiling of a plane's format lacks storage features that the
+    /// store needs and its optimal tiling has. Both planes are made without storage. A pass
+    /// into such a texture is refused
     /// ([`YCbCrPlanesGap::LinearStorage`](crate::YCbCrPlanesGap::LinearStorage)). Counted as each
     /// is made. Metal renders into the planes of each.
     pub ycbcr_unstored_textures: u64,

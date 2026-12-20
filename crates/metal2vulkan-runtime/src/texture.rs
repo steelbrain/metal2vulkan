@@ -357,7 +357,7 @@ struct Planes {
     /// its store writes through, taken at the first pass that stores it and kept for its life
     /// ([`Texture::ycbcr_store_run`]).
     store_run: Mutex<Option<LevelRun>>,
-    /// A converted texture a pass may render whose planes take no store, as the device's linear
+    /// A converted texture of unknown usage whose planes take no store, as the device's linear
     /// tiling of a plane's format lacks what the store's storage view asks of it
     /// ([`linear_stores`]): its planes are made without storage, and a pass into it is refused
     /// (`YCbCrPlanesGap::LinearStorage`). `false` for any other texture.
@@ -376,9 +376,8 @@ pub(crate) fn renders_planes(pf: PixelFormat) -> bool {
 /// keeps what an image's storage usage asks of it beside its copies and sampling, of what its
 /// optimal tiling has ([`kept_features`]): the storage image, and its reads and writes without a
 /// format, the test [`linear_keeps`] takes of a plane made for the store, of its storage alone. One
-/// format query of each. Where it does not, the texture's planes are made without storage, so
-/// they lie in place for its reads, as a texture's that never renders do, and take no store
-/// ([`Planes`]'s `unstored`).
+/// format query per plane at most. Where this fails for a texture of unknown usage, its planes
+/// omit storage so they can still be sampled in place ([`Planes`]'s `unstored`).
 fn linear_stores(core: &Core, planes: [PixelFormat; 2]) -> bool {
     let storage = vk::ImageUsageFlags::STORAGE;
     planes.into_iter().all(|pf| {
@@ -7247,7 +7246,7 @@ impl TextureInner {
         self.planes.is_some() && self.alpha_plane().is_none()
     }
 
-    /// Whether it is a converted texture a pass may render whose planes take no store
+    /// Whether it is a converted texture of unknown usage whose planes take no store
     /// ([`Planes`]'s `unstored`), which a pass into it is refused for
     /// (`YCbCrPlanesGap::LinearStorage`).
     pub(crate) fn planes_unstored(&self) -> bool {
@@ -10829,8 +10828,9 @@ impl Buffer {
     /// action is `Load`, and its end stores it into the planes by one dispatch of the runtime's
     /// store kernel (`metal2vulkan::pipeline::OwnKernel::YCbCrStore`), each texel's codes by
     /// Metal's rule, through each plane's storage view: such a texture's planes are made for
-    /// shader writes, and are never attachments. On a device whose linear tiling of a plane's
-    /// format lacks what that storage asks of it that its optimal tiling has, its planes are made
+    /// shader writes, and are never attachments. An explicit render target uses the counted copy
+    /// for a plane whose linear tiling lacks storage. For unknown usage, where a plane's
+    /// linear tiling lacks storage that its optimal tiling has, the planes are made
     /// without storage, as those of a texture that never renders are, so they lie in place for its
     /// reads where that tiling takes them, and a pass into it is refused
     /// ([`YCbCrPlanesGap::LinearStorage`]). A copy of its bytes ([`Texture::get_bytes`],
@@ -10922,11 +10922,13 @@ impl Buffer {
         // at that use.
         let renders =
             renders_planes(pf) && !odd && usage_taken(&d).contains(TextureUsage::RENDER_TARGET);
-        // A converted texture's store writes its planes as storage images; where a plane format's
-        // linear tiling lacks what that storage asks of it, the planes are made without it, as a
-        // texture's that never renders are, so a texture that is only sampled reads them in
-        // place, not through the counted copy, and a pass into it is refused.
-        let unstored = renders && layout.is_some() && !linear_stores(device.core(), [luma, chroma]);
+        // An explicit render target needs the store. Ask for storage on both planes and
+        // let Unplaced::Copy give a plane an optimal image and copy its writes back where
+        // the linear image lacks storage. Keep unknown usage directly readable in place.
+        let unstored = renders
+            && layout.is_some()
+            && d.usage == TextureUsage::UNKNOWN
+            && !linear_stores(device.core(), [luma, chroma]);
         let renders = renders && !unstored;
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return planes_gap(YCbCrPlanesGap::Swizzle);

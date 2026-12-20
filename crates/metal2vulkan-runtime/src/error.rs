@@ -2736,8 +2736,8 @@ pub enum YCbCrPlanesGap {
     /// texture's planes and its image of floats through the index's elements, which are the
     /// later texture's.
     Displaced,
-    /// A render pass into a converted texture (`YCBCR8_420_2P`, `YCBCR8_444_2P`,
-    /// `YCBCR10_420_2P`) on a device whose linear tiling of a plane's format lacks what the
+    /// A render pass into a converted texture of unknown usage (`YCBCR8_420_2P`,
+    /// `YCBCR8_444_2P`, `YCBCR10_420_2P`) on a device whose linear tiling of a plane lacks what the
     /// store's storage view asks of it that its optimal tiling has (the storage image, and its
     /// reads and writes without a format), refused at the pass's start: its planes are made
     /// without storage, so a texture that is only sampled reads them in place, and no store writes

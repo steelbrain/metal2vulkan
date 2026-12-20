@@ -1302,10 +1302,14 @@ pub(crate) mod on_device {
     /// A converted texture is made of every usage, as Metal makes `YCBCR8_420_2P` over a `420f`
     /// surface for render target alone, for shader write alone and for both beside shader read
     /// (the conformance cases `two-plane-usage-ycbcr8-420-*`, an Apple M3 Max, macOS 27.0.1), and
-    /// answers it; a pass into one of render-target usage, or of Metal's unknown usage, renders,
-    /// and a pass into one of shader write alone fails before it uses a plane.
+    /// answers it. An explicit render target renders even where a plane lacks linear storage.
+    /// There a pass of unknown usage is refused for that loss. Shader write alone always fails
+    /// before the pass uses a plane.
     #[test]
     fn every_device_refuses_a_pass_into_the_planes_of_a_texture_that_does_not_render() {
+        use crate::tests::ycbcr_converted::on_device::lacks_storage;
+        use ash::vk::Format;
+
         each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("{name}: no second-plane array, no texture held as its planes");
@@ -1326,8 +1330,11 @@ pub(crate) mod on_device {
             let encoder = command_buffer.render_command_encoder(&cleared(&written));
             let encoder = encoder.map(|encoder| encoder.end_encoding());
             assert!(refused(&encoder), "{name}: a pass: {:?}", encoder.err());
+            let lacks = [Format::R8_UNORM, Format::R8G8_UNORM]
+                .into_iter()
+                .any(|format| lacks_storage(&device, format));
             for (at, usage) in [
-                (first, TextureUsage::empty()),
+                (first, TextureUsage::UNKNOWN),
                 (first + 1, TextureUsage::SHADER_READ | target),
                 (first + 2, target),
                 (first + 3, write | target),
@@ -1336,9 +1343,21 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
                 assert_eq!(texture.descriptor().usage, usage);
                 let command_buffer = queue.command_buffer().expect("a command buffer");
-                let encoder = (command_buffer.render_command_encoder(&cleared(&texture)))
-                    .unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));
-                encoder.end_encoding();
+                let result = command_buffer
+                    .render_command_encoder(&cleared(&texture))
+                    .map(|encoder| encoder.end_encoding());
+                if usage == TextureUsage::UNKNOWN && lacks {
+                    let gap = Gap::YCbCrPlanes {
+                        pixel_format: pf,
+                        cause: YCbCrPlanesGap::LinearStorage,
+                    };
+                    assert!(
+                        matches!(result, Err(Error::Unsupported(cause)) if cause == gap),
+                        "{name}: a pass of {usage:?}: {result:?}"
+                    );
+                    continue;
+                }
+                result.unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));
                 command_buffer.commit().expect("a commit");
                 finished(name, &command_buffer);
                 assert_eq!(command_buffer.error(), None, "{name}: {usage:?}");

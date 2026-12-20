@@ -3968,13 +3968,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   into a 4:2:0 one of an odd width or height, which is made, is `Gap::YCbCrPlanes` of
   `RenderTarget` at the pass's start; Metal's answer to an odd 4:2:0 one is not recorded. On a
   device whose linear tiling of a plane's format lacks what the store's storage view asks of it
-  that its optimal tiling has (the storage image, and its reads and writes without a format), one
-  format query of each plane's format at the texture's make, the planes are made without storage,
-  as those of a texture that never renders are, so a texture that is only sampled reads them in
-  place rather than through the counted copy, the device counts the texture
-  (`Metrics::ycbcr_unstored_textures`), and a pass into it is `Gap::YCbCrPlanes` of
-  `LinearStorage` at the pass's start. No device the tests run on lacks the features; the
-  validation crate's rdna2, ARL and Pascal profiles (`amd-rdna2-apu-radv`, `intel-arl-anv`,
+  that its optimal tiling has (the storage image, and its reads and writes without a format),
+  a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
+  (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the
+  result back to the buffer. A plane that can be written in place stays in place. For unknown
+  usage both planes omit storage so a sampled texture avoids a copy for a store it may never
+  need. The device counts these textures (`Metrics::ycbcr_unstored_textures`) and refuses a
+  pass into one with `Gap::YCbCrPlanes` of `LinearStorage` at the pass's start. The validation
+  crate's rdna2, ARL and Pascal profiles (`amd-rdna2-apu-radv`, `intel-arl-anv`,
   `nvidia-pascal-linux`) are unaudited, as their records hold the storage image in each plane
   format's linear tiling but no `VkFormatProperties3`, which carries the reads and writes without a
   format.
