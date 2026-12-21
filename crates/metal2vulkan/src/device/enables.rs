@@ -26,7 +26,8 @@ use std::collections::BTreeSet;
 use crate::device::derive::Device;
 use crate::device::description::DeviceDescription;
 use crate::device::requirements::{
-    ApiVersion, Requirements, StageCreateFlag, VkExtension, VkFeature, WITHOUT_FORMAT_CAPABILITIES,
+    ApiVersion, FormatUsage, Requirements, StageCreateFlag, VkExtension, VkFeature,
+    WITHOUT_FORMAT_CAPABILITIES,
 };
 use crate::error::{Capability, DescriptorError, Error};
 use crate::vk;
@@ -406,10 +407,8 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
-        // Described, never enabled by the core: a framebuffer fetch lowers alike with or without
-        // it (`lower::fragment::fetch`), so the core reads none of its features. A consumer may
-        // enable it for its own subpass and pipeline flags, which order an input attachment read
-        // within a draw (the runtime does, on a device without the attachment feedback loop).
+        // Only the colour feature, where an ordered input can implement R32Float addition
+        // (`closed`). A consumer may also enable it for its own framebuffer fetches.
         E::ExtRasterizationOrderAttachmentAccess => fact(false, None, &[]),
         E::KhrDynamicRendering => fact(false, Some(3), &[]),
         // Object and mesh functions. `VK_KHR_spirv_1_4` is core at the 1.2 floor.
@@ -559,9 +558,15 @@ fn stage_flag_feature(flag: StageCreateFlag) -> VkFeature {
 /// features only it exposed).
 fn closed(
     api: ApiVersion,
-    features: impl Iterator<Item = VkFeature>,
+    features: BTreeSet<VkFeature>,
     extensions: &BTreeSet<VkExtension>,
+    r32: impl Fn(FormatUsage) -> bool,
 ) -> EnableSet {
+    // Use only the colour member, only for a renderable R32_SFLOAT lacking
+    // native blending, on the path that renders through input attachments.
+    let ordered_add = !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
+        && r32(FormatUsage::ColorAttachment)
+        && !r32(FormatUsage::ColorAttachmentBlend);
     let requirements_available = |e: VkExtension| {
         let mut need = BTreeSet::from([e]);
         close_requirements(&mut need, api);
@@ -582,7 +587,8 @@ fn closed(
         // A feature an extension the core does not consume exposes (one that names refusals,
         // `ExtensionFacts::consumed`) stays off with it: `VK_EXT_mesh_shader`'s `taskShader` and
         // `meshShader` until the runtime enables mesh shading.
-        if exposing.is_some_and(|&e| !facts(e).consumed) {
+        let ordered = ordered_add && f == VkFeature::RasterizationOrderColorAttachmentAccess;
+        if !ordered && exposing.is_some_and(|&e| !facts(e).consumed) {
             continue;
         }
         if let Some(&e) = exposing {
@@ -622,7 +628,9 @@ impl DeviceDescription {
     /// holds (VUID-VkDeviceCreateInfo-robustBufferAccess-10247).
     pub fn recommended_enables(&self) -> EnableSet {
         let features = co_enabled(self.features.iter().copied());
-        closed(self.api_version, features.into_iter(), &self.extensions)
+        closed(self.api_version, features, &self.extensions, |usage| {
+            self.formats.supports(vk::Format::R32_SFLOAT, usage)
+        })
     }
 
     /// This description restricted to what the consumer enabled at `vkCreateDevice`: features
@@ -777,7 +785,10 @@ impl Device {
     pub fn required_enables(&self) -> EnableSet {
         let f = self.profile().fields();
         let features = co_enabled(f.enabled.features.iter().copied());
-        closed(f.api_version, features.into_iter(), &f.enabled.extensions)
+        closed(f.api_version, features, &f.enabled.extensions, |usage| {
+            self.profile()
+                .supports_format(vk::Format::R32_SFLOAT, usage)
+        })
     }
 }
 

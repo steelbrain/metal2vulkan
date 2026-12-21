@@ -10293,6 +10293,7 @@ variant	metal2vulkan::error::RuntimeInput::DynamicSymbol	DynamicSymbol { symbol:
 variant	metal2vulkan::error::RuntimeInput::LinkedFunction	LinkedFunction { symbol: DiagName }
 variant	metal2vulkan::error::RuntimeInput::Multisampled	Multisampled
 variant	metal2vulkan::error::RuntimeInput::ObjectPayload	ObjectPayload
+variant	metal2vulkan::error::RuntimeInput::OrderedColorInput	OrderedColorInput
 variant	metal2vulkan::error::RuntimeInput::PrimitiveId	PrimitiveId
 variant	metal2vulkan::error::RuntimeInput::PrimitiveVaryings	PrimitiveVaryings
 variant	metal2vulkan::error::RuntimeInput::RenderTargetArrayIndex	RenderTargetArrayIndex
@@ -10454,6 +10455,7 @@ variant	metal2vulkan::pipeline::ChannelWrite::Device	Device
 variant	metal2vulkan::pipeline::ChannelWrite::FloatNearestEven	FloatNearestEven { mantissa: u8, signed: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::FloatTowardZero	FloatTowardZero { mantissa: u8, signed: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::HalfUnorm	HalfUnorm { bits: u8 }
+variant	metal2vulkan::pipeline::ChannelWrite::OrderedAdd	OrderedAdd
 variant	metal2vulkan::pipeline::ChannelWrite::Snorm	Snorm { bits: u8, blended: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::Srgb	Srgb
 variant	metal2vulkan::pipeline::ChannelWrite::Unorm	Unorm { bits: u8 }

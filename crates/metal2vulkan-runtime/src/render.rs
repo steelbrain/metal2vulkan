@@ -532,7 +532,8 @@ pub(crate) struct RenderCompiled {
     /// The words twin, where a stage declares `SpecKey::TexelBufferWords`.
     words: Option<Box<RenderWords>>,
     /// On a device without the attachment feedback loop, the content's `VkPipeline`s of the no
-    /// inputs form ([`Bare`]); `None` on a device with the loop.
+    /// inputs form ([`Bare`]). Absent on a device with the loop and for a fragment
+    /// function that requires an ordered input attachment.
     bare: Option<Box<Bare>>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
@@ -2400,13 +2401,23 @@ struct Content {
     mesh: Option<MeshThreads>,
 }
 
+/// A blend implemented by the fragment function needs the value the previous fragment
+/// stored at this pixel. Neither a shadow sampled between draws nor a bare pass suffices.
+fn requires_ordered_input(pipeline: &RenderPipeline) -> bool {
+    pipeline
+        .requirements
+        .features
+        .contains(&metal2vulkan::device::VkFeature::RasterizationOrderColorAttachmentAccess)
+}
+
 impl RenderCompiled {
     /// The translation of `lowered`, a descriptor whose `Function` stages are lowered
     /// ([`lower_stages`], [`recorded`]) for `content` ([`content`](Self::content)), its fragment
     /// function fetching the colours of its first through elements holding 2D array views
     /// ([`Draws::arrays`]), with its shader modules and no `VkPipeline` made. On a device without
     /// the feedback loop, where its fragment function reads an input attachment, with the
-    /// translation of the descriptor `bare` lowers for the no inputs form too ([`Bare`]).
+    /// translation of the descriptor `bare` lowers for the no inputs form too ([`Bare`]),
+    /// unless it requires an ordered input attachment.
     fn of(
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
@@ -2420,7 +2431,10 @@ impl RenderCompiled {
             translator.compile_render_pipeline(lowered, budget)
         })
         .map_err(Error::translation)?;
-        let bare = match !core.feedback_loop && reads_input_attachments(&pipeline.layout.sets) {
+        let bare = match !core.feedback_loop
+            && reads_input_attachments(&pipeline.layout.sets)
+            && !requires_ordered_input(&pipeline)
+        {
             true => {
                 let bare = bare()?;
                 let compiled = translating(core, of, || {
@@ -2496,7 +2510,8 @@ impl RenderCompiled {
     ///
     /// Err: as [`of`](Self::of); [`DrawInputCause::DescriptorSet`] where the fragment function
     /// reads an input attachment and no second translation that reads none, of the same slots and
-    /// push fields, is given.
+    /// push fields, is given. An ordered blend has only the own inputs form and requires
+    /// its ordering at the draw.
     fn compiled(
         core: &Arc<Core>,
         pipeline: &RenderPipeline,
@@ -2607,6 +2622,12 @@ impl RenderCompiled {
             }
             let passes = &core.render_passes;
             let pass = passes.compat(core, &fixed.form(), true)?;
+            if requires_ordered_input(pipeline) {
+                if !pass.ordered || !draws.inputs {
+                    return Err(draw_input(DrawInputCause::DescriptorSet));
+                }
+                return Ok((Some(pass), None));
+            }
             let bare_pass = passes.compat(core, &fixed.form(), false)?;
             let twin = words.is_some();
             let modules = match (draws.inputs, bare) {
@@ -2801,11 +2822,13 @@ impl RenderCompiled {
     /// pipeline's before its `finish_pipeline` made it, as the line or point class's at the
     /// default raster state, and as a raster state's otherwise. A draw making one waits for no
     /// make of another. On a device without the feedback loop, of the own inputs form where
-    /// `inputs`, else of the no inputs form (`crate::render_pass`); each make makes both
-    /// ([`make_formed`](Self::make_formed)).
+    /// `inputs`, else of the no inputs form (`crate::render_pass`). Each make makes both
+    /// ([`make_formed`](Self::make_formed)) where the content has both.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
-    /// where `raster` sets sample positions and the fragment module interpolates at a sample;
+    /// where `raster` sets sample positions and the fragment module interpolates at a sample,
+    /// or [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment) where an ordered
+    /// blend needs an input attachment and the pass provides none.
     /// [`Error::Vulkan`] where the pipeline cannot be made.
     pub(crate) fn pipeline(
         &self,
@@ -2827,6 +2850,12 @@ impl RenderCompiled {
             lines: raster.lines && polygons,
             positions: raster.positions,
         };
+        // Both direct and indirect draws select the pipeline here.
+        if !inputs && self.pass.is_some() && self.bare.is_none() {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: crate::DrawKind::FetchedAttachment,
+            }));
+        }
         let inputs = inputs || self.bare.is_none();
         let (cells, word_cells) = self.cells_of(inputs);
         let plain = self.found(cells, (class, raster), || {

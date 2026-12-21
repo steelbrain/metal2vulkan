@@ -1246,3 +1246,165 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
         }
     }
 }
+
+/// The view of lavapipe with only the three facts the attachment depends on varied.
+fn r32_device(native: bool, ordered: bool, feedback: bool) -> crate::device::Device {
+    use crate::device::VkFeature;
+    let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+    if !feedback {
+        desc.features
+            .remove(&VkFeature::AttachmentFeedbackLoopLayout);
+    }
+    if !ordered {
+        desc.features
+            .remove(&VkFeature::RasterizationOrderColorAttachmentAccess);
+    }
+    if !native {
+        let properties = desc
+            .formats
+            .formats
+            .get_mut(&vk::Format::R32_SFLOAT)
+            .unwrap();
+        properties.optimal_tiling = properties
+            .optimal_tiling
+            .difference(vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
+    }
+    crate::device::Device::from_queries(desc).unwrap()
+}
+
+#[test]
+fn ordered_r32_add_reads_the_input_only_without_native_blend() {
+    use crate::device::VkFeature;
+    let Some(bc) = fixture() else { return };
+    let r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::RED, true);
+    for (native, ordered) in [(false, false), (false, true), (true, false), (true, true)] {
+        let dev = r32_device(native, ordered, false);
+        let p = dev.profile();
+        let v = compile(&bc, "rt6_fill_vertex", p).unwrap();
+        let mut inputs = fragment_inputs(&r, p);
+        if ordered && !native {
+            assert!(matches!(
+                compile_with(&bc, "rt6_fill_rgba32float", p, &inputs),
+                Err(Error::NeedsInput(RuntimeInput::OrderedColorInput))
+            ));
+        }
+        inputs.input_attachments =
+            crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+        let f = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs).unwrap();
+        let linked = link(&[&v, &f], &render(&r), p);
+        if !native && !ordered {
+            assert!(f.interface.in_place_colors.is_empty());
+            assert!(matches!(linked, Err(Error::Unsupported(_))));
+            continue;
+        }
+        let linked = linked.unwrap_or_else(|e| panic!("ordered {ordered}, native {native}: {e:?}"));
+        if !native {
+            assert_eq!(linked.layout.sets.len(), 4);
+            for (set, entry) in linked.layout.sets.iter().enumerate() {
+                assert_eq!(entry.set, set as u32);
+            }
+            assert!(linked.layout.sets[1].bindings.is_empty());
+            assert!(linked.layout.sets[2].bindings.is_empty());
+            assert_eq!(linked.layout.sets[3].bindings[0].binding, 0);
+        }
+        let color = linked.graphics.as_ref().unwrap().color_attachments[0].unwrap();
+        assert_eq!(color.format, vk::Format::R32_SFLOAT);
+        assert_eq!(color.blend.is_some(), native);
+        assert_eq!(
+            f.requirements
+                .features
+                .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+            !native
+        );
+        assert_eq!(!f.interface.in_place_colors.is_empty(), !native);
+        let words = relocate(&f, &linked.table).unwrap();
+        check_words_valid(&words, &f.requirements, p).unwrap();
+    }
+}
+
+/// Keep every equation other than ONE + ONE, ADD, and every slot outside
+/// the input attachment layout on the existing path.
+#[test]
+fn ordered_r32_add_is_limited_to_red_addition_and_the_input_slots() {
+    use crate::pipeline::lower_inputs::ChannelWrite;
+    let device = r32_device(false, true, false);
+    let p = device.profile();
+    let r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::ALL, true);
+    let writes = |r: &RenderLinkInputs, slot: u32, p: &crate::device::DeviceProfile| {
+        fragment_inputs(r, p)
+            .color_writes
+            .get(&slot)
+            .is_some_and(|w| w[0] == Some(ChannelWrite::OrderedAdd))
+    };
+    assert!(writes(&r, 0, p));
+    assert!(!writes(&r, 0, r32_device(false, true, true).profile()));
+    let mut a = r.color_attachments[0].unwrap();
+    let mut other = r.clone();
+    a.rgb_blend_operation = metal::BlendOperation::Subtract;
+    other.color_attachments[0] = Some(a);
+    assert!(!writes(&other, 0, p));
+    a.rgb_blend_operation = metal::BlendOperation::Add;
+    a.source_rgb_blend_factor = metal::BlendFactor::SourceAlpha;
+    other.color_attachments[0] = Some(a);
+    assert!(!writes(&other, 0, p));
+    a.source_rgb_blend_factor = metal::BlendFactor::One;
+    a.destination_rgb_blend_factor = metal::BlendFactor::Zero;
+    other.color_attachments[0] = Some(a);
+    assert!(!writes(&other, 0, p));
+    let masked = pipeline_of(PixelFormat::R32Float, ColorWriteMask::GREEN, true);
+    assert!(!writes(&masked, 0, p));
+    let limit = crate::pipeline::IN_PLACE_COLORS;
+    other.color_attachments[(limit - 1) as usize] = r.color_attachments[0];
+    other.color_attachments[limit as usize] = r.color_attachments[0];
+    assert!(writes(&other, limit - 1, p));
+    assert!(!writes(&other, limit, p));
+}
+
+#[test]
+fn ordered_r32_add_requires_a_single_sample_float_input() {
+    use crate::pipeline::sym::SampledType;
+    let Some(bc) = fixture() else { return };
+    let device = r32_device(false, true, false);
+    let p = device.profile();
+    let r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::RED, true);
+    let mut inputs = fragment_inputs(&r, p);
+    inputs.input_attachments.insert(0, SampledType::Float);
+    let v = compile(&bc, "rt6_fill_vertex", p).unwrap();
+    let f = compile_with(&bc, "rt6_fill_r32float", p, &inputs).unwrap();
+    let linked = link(&[&v, &f], &render(&r), p).unwrap();
+    check_words_valid(&relocate(&f, &linked.table).unwrap(), &f.requirements, p).unwrap();
+    for name in ["rt6_fill_rgba16float", "rt6_fill_r32sint"] {
+        assert!(matches!(compile_with(&bc, name, p, &inputs),
+            Err(Error::Unsupported(u)) if u.feature == Feature::FramebufferFetch));
+    }
+    let mut samples = inputs.clone();
+    samples.multisampled = true;
+    assert!(
+        matches!(compile_with(&bc, "rt6_fill_r32float", p, &samples),
+        Err(Error::Unsupported(u)) if u.feature == Feature::FramebufferFetch)
+    );
+    let mut integer = inputs.clone();
+    integer.input_attachments.insert(0, SampledType::Uint);
+    let mut tile = inputs.clone();
+    tile.tile_image_attachments = true;
+    let mut array = inputs;
+    array.arrayed_fetches.insert(0);
+    for wrong in [integer, tile, array] {
+        assert!(matches!(
+            compile_with(&bc, "rt6_fill_r32float", p, &wrong),
+            Err(Error::NeedsInput(RuntimeInput::OrderedColorInput))
+        ));
+    }
+    // Without a fragment output, the descriptor alone must not request an input.
+    let linked = link(&[&v], &render(&r), p).unwrap();
+    let attachment = linked.graphics.as_ref().unwrap().color_attachments[0].unwrap();
+    assert!(attachment.blend.is_none());
+    assert!(attachment.write_mask.is_empty());
+    assert!(linked.layout.sets.len() < 4);
+    // A standalone function with no addition cannot be paired with this state.
+    let plain = compile(&bc, "rt6_fill_r32float", p).unwrap();
+    assert!(matches!(
+        link(&[&v, &plain], &render(&r), p),
+        Err(Error::NeedsInput(RuntimeInput::ColorWrites))
+    ));
+}

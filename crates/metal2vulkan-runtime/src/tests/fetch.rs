@@ -130,17 +130,32 @@ pub(crate) mod on_device {
     /// [`pass_of`] over `color` from its slice `place[0]`, the pass's
     /// `render_target_array_length` `place[1]`, with `instances` overlapping triangles per draw.
     fn pass_at(
+        at: (&str, &Device, &CommandQueue),
+        state: &crate::RenderPipelineState,
+        place: (&Texture, [u32; 2]),
+        clear: ClearColor,
+        draws: u32,
+        instances: u32,
+    ) -> (Result<(), Error>, Counted) {
+        pass_with_red(at, state, place, clear, draws, instances, &[0.0])
+    }
+
+    /// All three vertices have the same red value, one for the pass or one per draw.
+    fn pass_with_red(
         (name, device, queue): (&str, &Device, &CommandQueue),
         state: &crate::RenderPipelineState,
         (color, [slice, layers]): (&Texture, [u32; 2]),
         clear: ClearColor,
         draws: u32,
         instances: u32,
+        red: &[f32],
     ) -> (Result<(), Error>, Counted) {
         let mut buffers = Buffers::new(device);
         let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
         let positions = buffers.of(device, &floats(&whole));
-        let colors = buffers.of(device, &floats(&[0.0; 12]));
+        assert!(red.len() == 1 || red.len() == draws as usize);
+        let values: Vec<_> = red.iter().flat_map(|&x| [[x, 0.0, 0.0, 0.0]; 3]).collect();
+        let colors = buffers.of(device, &floats(values.as_flattened()));
         let upload = queue.command_buffer().expect("a command buffer");
         (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
         run(name, &upload);
@@ -162,7 +177,11 @@ pub(crate) mod on_device {
         set(encoder.set_vertex_buffer(Some(&colors), 0, 1));
         set(encoder.set_render_pipeline_state(state));
         let mut drew = Ok(());
-        for _ in 0..draws {
+        for draw in 0..draws {
+            if red.len() > 1 && draw != 0 {
+                let offset = u64::from(draw) * size_of::<[[f32; 4]; 3]>() as u64;
+                set(encoder.set_vertex_buffer_offset(offset, 1));
+            }
             drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, instances, 0);
             if drew.is_err() {
                 break;
@@ -468,6 +487,141 @@ pub(crate) mod on_device {
                 );
                 println!("{name}: {draws} draws of {instances} instances exact, {counted:?}");
             }
+        });
+    }
+
+    /// Overlapping instances accumulate exactly, including terms too small to change
+    /// a half at 1.0 and negative terms that take the final sum below zero.
+    fn check_r32_add(name: &str, device: &Device, library: &Library, ordered: bool) {
+        use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
+        let mut d = descriptor(library, "colored_fragment", PixelFormat::R32Float);
+        let c = d.color_attachments[0].as_mut().unwrap();
+        c.write_mask = ColorWriteMask::RED;
+        c.blending_enabled = true;
+        c.destination_rgb_blend_factor = BlendFactor::One;
+        device.grant_indices(IndexClass::Texture, 4096, 1).unwrap();
+        let color = readable(device, PixelFormat::R32Float, 1, 4096);
+        #[cfg(m2v_cpu_icd)]
+        assert!(
+            !ordered || color.takes_input(),
+            "{name}: lavapipe takes an R32Float input"
+        );
+        if ordered && !color.takes_input() {
+            println!("SKIPPED: {name}: R32Float takes no input attachment usage");
+            return;
+        }
+        let state = state(name, device, &d);
+        if ordered {
+            let bare = state.inner.compiled.pipeline(
+                ash::vk::PrimitiveTopology::TRIANGLE_LIST,
+                crate::render::Raster::default(),
+                false,
+                false,
+            );
+            assert!(
+                matches!(
+                    bare,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::FetchedAttachment,
+                    }))
+                ),
+                "{name}: no ordered input in a bare pass"
+            );
+        }
+        let queue = device.new_command_queue(4).unwrap();
+        let clear = ClearColor {
+            red: 1.0,
+            green: 0.0,
+            blue: 0.0,
+            alpha: 1.0,
+        };
+        let small = 1.0f32 / 16384.0;
+        // Eight cancelling pairs, one more small edge and the negative of the clear.
+        let mut cancel = [small; 18];
+        for pair in cancel[..16].as_chunks_mut::<2>().0 {
+            pair[1] = -small;
+        }
+        cancel[17] = -1.0;
+        for (draws, instances, red, expected) in [
+            (1, 8, &[small][..], 1.0 + 8.0 * small),
+            (2, 3, &[-0.25], -0.5),
+            (18, 1, &cancel, small),
+        ] {
+            let (drew, counted) = pass_with_red(
+                (name, device, &queue),
+                &state,
+                (&color, [0, 0]),
+                clear,
+                draws,
+                instances,
+                red,
+            );
+            drew.unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(
+                counted.in_place_reads,
+                if ordered { u64::from(draws) } else { 0 },
+                "{name}"
+            );
+            assert_eq!(counted.copies, 0, "{name}");
+            assert_eq!(counted.interrupts, 0, "{name}");
+            let bytes = read(&color, 4);
+            assert_eq!(bytes.len(), (SIDE * SIDE * 4) as usize);
+            assert!(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| *pixel == expected.to_le_bytes()),
+                "{name}: {draws} draws of {instances} instances, expected {expected}"
+            );
+            println!("{name}: R32Float addition, ordered input {ordered}, {draws} × {instances} exact, {counted:?}");
+        }
+    }
+
+    #[test]
+    fn a_device_that_blends_r32_keeps_the_native_addition() {
+        let Some(library) = examples() else { return };
+        each_device(Label::FetchNativeAdd, |name, _, device| {
+            if !device.core().translator.profile().supports_format(
+                metal2vulkan::vk::Format::R32_SFLOAT,
+                metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
+            ) {
+                println!("SKIPPED: {name}: no native R32Float blending");
+                return;
+            }
+            check_r32_add(name, &device, &library, false);
+        });
+    }
+
+    /// Hide the feedback loop and the format's native blending, keeping the
+    /// device's rasterization order feature and its actual attachment format.
+    #[test]
+    fn ordered_inputs_accumulate_r32_when_its_format_cannot_blend() {
+        use metal2vulkan::vk::{Format, FormatFeatureFlags2};
+        let Some(library) = examples() else { return };
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            described: Some(|mut d| {
+                let format = d.formats.formats.get_mut(&Format::R32_SFLOAT).unwrap();
+                format.optimal_tiling = format
+                    .optimal_tiling
+                    .difference(FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
+                d
+            }),
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchOrderedAdd, options, |name, _, device| {
+            assert!(!device.core().feedback_loop, "{name}");
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().raster_order,
+                "{name}: lavapipe offers raster order"
+            );
+            if !device.core().raster_order {
+                println!("SKIPPED: {name}: no rasterization-order colour attachment reads");
+                return;
+            }
+            check_r32_add(name, &device, &library, true);
         });
     }
 
