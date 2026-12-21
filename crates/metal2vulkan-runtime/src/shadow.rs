@@ -597,11 +597,7 @@ mod away_ranges_tests {
         );
 
         // Full copy on middle layer 2 inside [0, 5) splits cleanly into false / true / false.
-        let full_mid = full_overwrite_ranges(
-            &[box_area(0, [2, 3], [0, 101], [0, 55])],
-            base,
-            None,
-        );
+        let full_mid = full_overwrite_ranges(&[box_area(0, [2, 3], [0, 101], [0, 55])], base, None);
         assert_eq!(
             away_ranges(&[(0, [0, 5])], &full_mid),
             vec![
@@ -618,11 +614,7 @@ mod away_ranges_tests {
             box_area(1, [3, 4], [0, 25], [0, 27]),
             box_area(1, [3, 4], [25, 50], [0, 27]),
         ];
-        let full_mip = full_overwrite_ranges(
-            &[mip_full, two_halves[0], two_halves[1]],
-            base,
-            None,
-        );
+        let full_mip = full_overwrite_ranges(&[mip_full, two_halves[0], two_halves[1]], base, None);
         assert_eq!(
             away_ranges(&[(1, [0, 4])], &full_mip),
             vec![(true, (1, [0, 3])), (false, (1, [3, 4]))]
