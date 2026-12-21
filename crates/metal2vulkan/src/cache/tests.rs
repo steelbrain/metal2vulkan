@@ -655,6 +655,25 @@ fn the_version_602_member_round_trips() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
+/// Format version 632 encodes `IoType::bfloat`, keeping `bfloat` distinct from IEEE `half`.
+#[test]
+fn the_version_632_member_round_trips() {
+    use crate::pipeline::stage_io::{IoNumeric, IoType};
+    let half = IoType {
+        numeric: IoNumeric::Float,
+        components: 2,
+        source_bits: 16,
+        bfloat: false,
+    };
+    let bfloat = IoType {
+        bfloat: true,
+        ..half
+    };
+    assert_eq!(decode::<IoType>(&encode(&half)), Ok(half));
+    assert_eq!(decode::<IoType>(&encode(&bfloat)), Ok(bfloat));
+    assert_ne!(encode(&half), encode(&bfloat));
+}
+
 /// The precision notes format versions 153, 155 and 161 joined from every side encode and decode
 /// together in one render pipeline: `PrecisionNote::CubeGradientFootprint`,
 /// `HalfTexelConversion` and `SrgbTexelDecode`, each beside the others rather than only on its own

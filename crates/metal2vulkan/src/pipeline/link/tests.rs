@@ -52,6 +52,7 @@ pub(super) fn io_ty(numeric: IoNumeric, components: u8) -> IoType {
         numeric,
         components,
         source_bits: 32,
+        bfloat: false,
     }
 }
 
@@ -960,6 +961,147 @@ fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
         basis(&vertex(f2, true), varying("v", f4, SMOOTH)),
         Some(RefusalBasis::Ours)
     );
+}
+
+/// Vertex-to-fragment `halfN -> floatN` (`1..=4` lanes) widens under every interpolation mode and
+/// packs under tight limits, and `bfloat -> bfloat` still links. Reverse `float -> half`,
+/// `bfloat -> float`, `bfloat` vs `half`, integer/bool width mismatches, lane-count mismatches,
+/// numeric-class mismatches, and mesh `half -> float` stay refused with their `VaryingCause`.
+#[test]
+fn half_to_float_varyings_link_across_vertex_to_fragment_stages() {
+    use IoNumeric::{Float, Uint};
+    use VaryingCause::{BitWidth, NumericClass};
+    let p = profile("lavapipe");
+    let f4 = io_ty(Float, 4);
+    let flat = Some(Interpolation::Flat);
+    let nopersp = Some(Interpolation::Smooth {
+        sampling: Sampling::Center,
+        perspective: false,
+    });
+    let ty = |n, c, b, bf| IoType {
+        numeric: n,
+        components: c,
+        source_bits: b,
+        bfloat: bf,
+    };
+    let (h1, h2, h3, h4) = (
+        ty(Float, 1, 16, false),
+        ty(Float, 2, 16, false),
+        ty(Float, 3, 16, false),
+        ty(Float, 4, 16, false),
+    );
+    let (bf1, bf2, f1, f2) = (
+        ty(Float, 1, 16, true),
+        ty(Float, 2, 16, true),
+        io_ty(Float, 1),
+        io_ty(Float, 2),
+    );
+    let mk_fs = |v| with_io(Stage::Fragment, stage_io(vec![v], vec![color(0, 0, f4)]));
+
+    for lanes in 1..=4 {
+        let (half, float) = (ty(Float, lanes, 16, false), io_ty(Float, lanes));
+        for interp in [SMOOTH, nopersp, flat] {
+            let outs = vec![varying("pad", f4, None), varying("user(slot8)", half, None)];
+            let vs = with_io(Stage::Vertex, stage_io(vec![], outs));
+            let fs = mk_fs(varying("user(slot8)", float, interp));
+            let l = link(&[&vs, &fs], &render(), &p).expect("half->float links");
+            assert_eq!(l.table.locations[&key("user(slot8)")], (1, 0));
+        }
+    }
+
+    // Tight packing: two `half2 -> float2` varyings share one 4-component location.
+    let vs = io_stage(
+        Stage::Vertex,
+        stage_io(vec![], vec![varying("a", h2, None), varying("b", h2, None)]),
+    );
+    let fs = io_stage(
+        Stage::Fragment,
+        stage_io(
+            vec![varying("a", f2, SMOOTH), varying("b", f2, SMOOTH)],
+            vec![color(0, 0, f4)],
+        ),
+    );
+    let mut tight = p.clone();
+    tight.edit(|x| {
+        x.limits.max_vertex_output_components = 4;
+        x.limits.max_fragment_input_components = 4;
+    });
+    let packed = link(&[&vs, &fs], &render(), &tight).expect("packed half2->float2");
+    assert_eq!(
+        (
+            packed.table.locations[&key("a")],
+            packed.table.locations[&key("b")]
+        ),
+        ((0, 0), (0, 2))
+    );
+
+    // Exact `bfloat2 -> bfloat2` still links.
+    let bf_vs = with_io(
+        Stage::Vertex,
+        stage_io(vec![], vec![varying("v", bf2, None)]),
+    );
+    assert!(link(&[&bf_vs, &mk_fs(varying("v", bf2, SMOOTH))], &render(), &p).is_ok());
+
+    let (u16x2, u32x2, u8x4, u32x4) = (
+        ty(Uint, 2, 16, false),
+        ty(Uint, 2, 32, false),
+        ty(Uint, 4, 8, false),
+        ty(Uint, 4, 32, false),
+    );
+    let (b1, u32x1) = (ty(Uint, 1, 1, false), ty(Uint, 1, 32, false));
+    let refused = [
+        (f1, h1, SMOOTH, BitWidth),
+        (f2, h2, SMOOTH, BitWidth),
+        (f4, h4, SMOOTH, BitWidth),
+        (bf1, f1, SMOOTH, BitWidth),
+        (bf2, f2, SMOOTH, BitWidth),
+        (f2, bf2, SMOOTH, BitWidth),
+        (bf2, h2, SMOOTH, BitWidth),
+        (h2, bf2, SMOOTH, BitWidth),
+        (u16x2, u32x2, flat, BitWidth),
+        (u32x2, u16x2, flat, BitWidth),
+        (u8x4, u32x4, flat, BitWidth),
+        (b1, u32x1, flat, BitWidth),
+        (h2, f4, SMOOTH, BitWidth),
+        (h4, f2, SMOOTH, BitWidth),
+        (h3, f2, flat, BitWidth),
+        (f4, h2, SMOOTH, BitWidth),
+        (h2, u32x2, flat, NumericClass),
+        (u32x2, h2, SMOOTH, NumericClass),
+    ];
+    for (out_ty, in_ty, interp, cause) in refused {
+        let (want, want_basis) = if out_ty.bfloat || in_ty.bfloat {
+            (
+                unmatched(Needs::NotImplemented, cause),
+                Some(RefusalBasis::Ours),
+            )
+        } else {
+            (
+                unmatched(Needs::NotRepresentable, cause),
+                Some(RefusalBasis::MetalMeasured),
+            )
+        };
+        for flagged in [false, true] {
+            let mut vio = stage_io(vec![], vec![varying("v", out_ty, None)]);
+            vio.mismatched_component_counts = flagged;
+            let vs = with_io(Stage::Vertex, vio);
+            let fs = mk_fs(varying("v", in_ty, interp));
+            let err = link(&[&vs, &fs], &render(), &p).expect_err("mismatched varying refused");
+            assert_eq!(err.basis(), want_basis);
+            assert_eq!(err, want);
+        }
+    }
+
+    // Mesh-to-fragment `half -> float` and `float -> half` stay refused (`BitWidth`).
+    for (out_ty, in_ty) in [(h2, f2), (f2, h2)] {
+        let ms = with_io(
+            Stage::Mesh,
+            stage_io(vec![], vec![varying("v", out_ty, None)]),
+        );
+        let fs = mk_fs(varying("v", in_ty, SMOOTH));
+        let err = link(&[&ms, &fs], &LinkInputs::Mesh(Box::default()), &p).err();
+        assert_eq!(err, Some(unmatched(Needs::NotRepresentable, BitWidth)));
+    }
 }
 
 /// An acceleration structure binding is an `ACCELERATION_STRUCTURE_KHR` descriptor fed by its

@@ -15,7 +15,7 @@ use crate::error::{
     Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
-use crate::lower::arith::{Form, Held};
+use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{
     fetch, refuse, AlphaPlane, AmplifiedOutput, DepthClamp, IoObject, PlannedOutput, PlannedParam,
@@ -235,6 +235,7 @@ pub(super) fn io_type(f: Form) -> IoType {
         },
         components: f.lanes,
         source_bits: f.bits(),
+        bfloat: f.float_fmt() == Some(FloatFmt::BFloat),
     }
 }
 
@@ -1088,6 +1089,7 @@ fn zeroed_output(
         numeric,
         components: 4,
         source_bits: 32,
+        bfloat: false,
     };
     if let Some(rules) = cx.inputs.color_writes.get(&color).copied() {
         cx.families
@@ -1392,6 +1394,7 @@ fn alpha_plane(
         numeric: IoNumeric::Float,
         components: 4,
         source_bits: 32,
+        bfloat: false,
     };
     let key = VaryingKey::color(place, 0);
     let sp = &mut cx.families.stage_io;
@@ -1697,6 +1700,7 @@ fn flat_uint(
         numeric: IoNumeric::Uint,
         components: 1,
         source_bits: 32,
+        bfloat: false,
     };
     let mut deco = IoDecor {
         packed: true,

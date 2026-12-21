@@ -942,3 +942,293 @@ fn the_graphics_state_states_what_the_vertex_function_writes() {
         }
     }
 }
+
+/// End-to-end AIR -> SPIR-V link and standalone artifact round-trip for `halfN -> floatN`
+/// (`1..=4` lanes) and `bfloat2 -> bfloat2`: every float varying stays 32-bit without
+/// `StorageInputOutput16`, while `float2 -> half2` and `bfloat2 -> float2` stay refused.
+#[test]
+fn half_to_float_varyings_compile_link_and_validate_end_to_end() {
+    use crate::budget::Budget;
+    use crate::device::{requirements::VkFeature, Device};
+    use crate::error::{Cause, RefusalBasis, Unsupported, VaryingCause};
+    use crate::library::{CompiledFunction, Library};
+    use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
+    use crate::pipeline::testing::{description, llvm_assemble_text};
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::{Decoration, Op, StorageClass};
+
+    #[derive(Clone, Copy, Debug)]
+    enum S {
+        Half,
+        BFloat,
+        Float,
+    }
+    let names = |s: S, n: u32| {
+        let (ll, m, c0) = match s {
+            S::Half => ("half", "half", "0xH3400"),
+            S::BFloat => ("bfloat", "bfloat", "0xR3E80"),
+            S::Float => ("float", "float", "2.500000e-01"),
+        };
+        let ty = if n == 1 {
+            ll.to_owned()
+        } else {
+            format!("<{n} x {ll}>")
+        };
+        let msl = if n == 1 {
+            m.to_owned()
+        } else {
+            format!("{m}{n}")
+        };
+        (ll, ty, msl, c0)
+    };
+    let vertex_ir = |s: S, n: u32, uniform: bool| -> String {
+        let (ll, ty, msl, c0) = names(s, n);
+        let out = format!("<{{ <4 x float>, {ty} }}>");
+        let (params, pmd, body, val) = if uniform {
+            let v = if n == 1 {
+                c0.to_owned()
+            } else {
+                format!("<{}>", vec![format!("{ll} {c0}"); n as usize].join(", "))
+            };
+            ("", "!5 = !{}\n", String::new(), v)
+        } else {
+            let mut b = String::from(match s {
+                S::Float => "  %f = uitofp i32 %id to float\n  %e = fadd float %f, 2.500000e-01\n",
+                S::Half => "  %f = uitofp i32 %id to float\n  %h = fptrunc float %f to half\n  %e = fadd half %h, 0xH3400\n",
+                S::BFloat => "  %f = uitofp i32 %id to float\n  %bf = fptrunc float %f to bfloat\n  %e = fadd bfloat %bf, 0xR3E80\n",
+            });
+            let mut v = "%e".to_owned();
+            if n > 1 {
+                v = "zeroinitializer".to_owned();
+                for i in 0..n {
+                    b.push_str(&format!(
+                        "  %v{i} = insertelement {ty} {v}, {ll} %e, i32 {i}\n"
+                    ));
+                    v = format!("%v{i}");
+                }
+            }
+            ("i32 %id", "!5 = !{!6}\n!6 = !{i32 0, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"id\"}\n", b, v)
+        };
+        format!(
+            "target triple = \"air64-apple-macosx14.0.0\"\ndefine {out} @vs({params}) {{\n{body}\
+  %p = insertvalue {out} undef, <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, 0\n\
+  %o = insertvalue {out} %p, {ty} {val}, 1\n  ret {out} %o\n}}\n\
+!air.vertex = !{{!0}}\n!0 = !{{ptr @vs, !1, !5}}\n!1 = !{{!2, !3}}\n\
+!2 = !{{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}\n\
+!3 = !{{!\"air.vertex_output\", !\"user(slot8)\", !\"air.arg_type_name\", !\"{msl}\", !\"air.arg_name\", !\"v\"}}\n{pmd}"
+        )
+    };
+    let fragment_ir = |s: S, n: u32, interp: &str| -> String {
+        let (_, ty, msl, _) = names(s, n);
+        let (ext, l) = if n == 1 {
+            (String::new(), "%v")
+        } else {
+            (format!("  %l = extractelement {ty} %v, i32 0\n"), "%l")
+        };
+        let cvt = match s {
+            S::Float => format!("fadd float {l}, 0.0"),
+            S::Half => format!("fpext half {l} to float"),
+            S::BFloat => format!("fpext bfloat {l} to float"),
+        };
+        format!(
+            "target triple = \"air64-apple-macosx14.0.0\"\ndefine <4 x float> @fs({ty} %v) {{\n{ext}  %x = {cvt}\n\
+  %c = insertelement <4 x float> <float 0.0, float 0.0, float 0.0, float 1.0>, float %x, i32 0\n  ret <4 x float> %c\n}}\n\
+!air.fragment = !{{!0}}\n!0 = !{{ptr @fs, !1, !3}}\n!1 = !{{!2}}\n\
+!2 = !{{!\"air.render_target\", i32 0, i32 0, !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"color\"}}\n\
+!3 = !{{!4}}\n!4 = !{{i32 0, !\"air.fragment_input\", !\"user(slot8)\", {interp}, !\"air.arg_type_name\", !\"{msl}\", !\"air.arg_name\", !\"v\"}}\n"
+        )
+    };
+    let asm = |text: &str| match llvm_assemble_text(text) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected:\n{text}\n{why}"),
+    };
+    let var_shape = |words: &[u32], sc: StorageClass| -> (u32, u32) {
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let m = parse_bytes(&bytes).expect("parse");
+        let def = |id| {
+            m.instructions
+                .iter()
+                .find(|i| i.result_id == Some(id))
+                .expect("def")
+        };
+        let mut found = None;
+        for i in &m.instructions {
+            let (Op::Decorate, [Operand::IdRef(id), Operand::Word(d), Operand::Word(0)]) =
+                (i.opcode, i.operands.as_slice())
+            else {
+                continue;
+            };
+            if *d != Decoration::Location as u32 {
+                continue;
+            }
+            let v = def(*id);
+            if v.opcode != Op::Variable || v.operands[0] != Operand::Word(sc as u32) {
+                continue;
+            }
+            let [_, Operand::IdRef(pt)] = def(v.result_type.unwrap()).operands.as_slice() else {
+                panic!("ptr")
+            };
+            let pt = def(*pt);
+            let shape = match (pt.opcode, pt.operands.as_slice()) {
+                (Op::TypeFloat, [Operand::Word(w)]) => (*w, 1),
+                (Op::TypeVector, [Operand::IdRef(e), Operand::Word(n)]) => {
+                    let e = def(*e);
+                    assert_eq!(e.opcode, Op::TypeFloat);
+                    let [Operand::Word(w)] = e.operands.as_slice() else {
+                        panic!("width")
+                    };
+                    (*w, *n)
+                }
+                _ => panic!("expected float"),
+            };
+            assert!(found.replace(shape).is_none());
+        }
+        found.expect("varying at Location 0")
+    };
+
+    const PERSP: &str = "!\"air.center\", !\"air.perspective\"";
+    const NOPERSP: &str = "!\"air.center\", !\"air.no_perspective\"";
+    const FLAT: &str = "!\"air.flat\"";
+    let budget = Budget::standard();
+    let sfn = |bc: &[u8], name: &str| {
+        let lib = Library::from_air(bc).expect("lib");
+        FunctionDescriptor::new(lib.function(name).expect("fn"))
+    };
+    let pipe = |vs, fs| {
+        let mut d = RenderPipelineDescriptor::new(vs);
+        d.fragment = Some(fs);
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d
+    };
+
+    // Assemble each AIR pair once and compile across all three profiles.
+    let mut assembled = Vec::new();
+    for (vs_s, fs_s, n, interp, uniform) in [
+        (S::Half, S::Float, 1, PERSP, false),
+        (S::Half, S::Float, 2, NOPERSP, false),
+        (S::Half, S::Float, 2, PERSP, true),
+        (S::Half, S::Float, 3, PERSP, false),
+        (S::Half, S::Float, 4, FLAT, false),
+        (S::BFloat, S::BFloat, 2, PERSP, false),
+    ] {
+        let Some(vs_bc) = asm(&vertex_ir(vs_s, n, uniform)) else {
+            return;
+        };
+        let Some(fs_bc) = asm(&fragment_ir(fs_s, n, interp)) else {
+            return;
+        };
+        assembled.push((vs_s, fs_s, n, vs_bc, fs_bc));
+    }
+
+    for stem in ["lavapipe", "moltenvk-m3", "runtime-floor"] {
+        let dev = Device::from_queries(description(stem).expect("profile")).expect("device");
+        for (vs_s, fs_s, n, vs_bc, fs_bc) in &assembled {
+            let d = pipe(
+                StageSource::Function(sfn(vs_bc, "vs")),
+                StageSource::Function(sfn(fs_bc, "fs")),
+            );
+            let c = dev
+                .compile_render_pipeline(&d, &budget)
+                .unwrap_or_else(|e| panic!("{stem} {vs_s:?}{n}->{fs_s:?}{n}: {e}"));
+            assert!(!c
+                .requirements
+                .features
+                .contains(&VkFeature::StorageInputOutput16));
+            for m in &c.stages {
+                check_words_valid(&m.spirv, &c.requirements, dev.profile())
+                    .unwrap_or_else(|e| panic!("{stem} {:?}: {e}", m.stage));
+            }
+            let spv = |st| &c.stages.iter().find(|m| m.stage == st).unwrap().spirv;
+            assert_eq!(
+                var_shape(spv(vk::ShaderStage::VERTEX), StorageClass::Output),
+                (32, *n)
+            );
+            assert_eq!(
+                var_shape(spv(vk::ShaderStage::FRAGMENT), StorageClass::Input),
+                (32, *n)
+            );
+            assert_eq!(
+                dev.render_pipeline_key(&d, &budget).unwrap().pipeline,
+                c.key
+            );
+        }
+    }
+
+    // Standalone compiled stages round-tripped through artifact bytes preserve `IoType::bfloat`.
+    let want_bw = |u: Unsupported| -> Error {
+        Unsupported {
+            cause: Some(Cause::UnmatchedVarying(VaryingCause::BitWidth)),
+            ..u
+        }
+        .into()
+    };
+    let want_bfloat = want_bw(Unsupported::not_implemented(Feature::UnmatchedVarying));
+    let want_narrow = want_bw(Unsupported::not_representable(Feature::UnmatchedVarying));
+    let dev = Device::from_queries(description("lavapipe").expect("profile")).expect("device");
+    let p = dev.profile();
+    let mut r = RenderLinkInputs::new();
+    r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+    let rt = |ir: String, name: &str, inp: &LoweringInputs| -> Option<CompiledFunction> {
+        let bc = asm(&ir)?;
+        let f = dev
+            .compile_function(&sfn(&bc, name), inp, &budget)
+            .expect(name);
+        Some(CompiledFunction::from_bytes(&f.to_bytes(), &dev).expect("round-trip"))
+    };
+    let Some(vs_h2) = rt(vertex_ir(S::Half, 2, false), "vs", &LoweringInputs::new()) else {
+        return;
+    };
+    let Some(vs_bf2) = rt(vertex_ir(S::BFloat, 2, false), "vs", &LoweringInputs::new()) else {
+        return;
+    };
+    let Some(vs_f2) = rt(vertex_ir(S::Float, 2, false), "vs", &LoweringInputs::new()) else {
+        return;
+    };
+    let Some(fs_f2) = rt(
+        fragment_ir(S::Float, 2, PERSP),
+        "fs",
+        &fragment_inputs(&r, p),
+    ) else {
+        return;
+    };
+    let Some(fs_h2) = rt(
+        fragment_ir(S::Half, 2, PERSP),
+        "fs",
+        &fragment_inputs(&r, p),
+    ) else {
+        return;
+    };
+    let c = dev
+        .compile_render_pipeline(
+            &pipe(
+                StageSource::Compiled(vs_h2),
+                StageSource::Compiled(fs_f2.clone()),
+            ),
+            &budget,
+        )
+        .expect("standalone half2->float2");
+    for m in &c.stages {
+        check_words_valid(&m.spirv, &c.requirements, p)
+            .unwrap_or_else(|e| panic!("standalone {:?}: {e}", m.stage));
+    }
+    let bf_err = dev
+        .compile_render_pipeline(
+            &pipe(StageSource::Compiled(vs_bf2), StageSource::Compiled(fs_f2)),
+            &budget,
+        )
+        .expect_err("bfloat2->float2 refused");
+    assert_eq!(bf_err.basis(), Some(RefusalBasis::Ours));
+    assert_eq!(bf_err, want_bfloat);
+    let narrow_err = dev
+        .compile_render_pipeline(
+            &pipe(StageSource::Compiled(vs_f2), StageSource::Compiled(fs_h2)),
+            &budget,
+        )
+        .expect_err("float2->half2 refused");
+    assert_eq!(narrow_err.basis(), Some(RefusalBasis::MetalMeasured));
+    assert_eq!(narrow_err, want_narrow);
+}

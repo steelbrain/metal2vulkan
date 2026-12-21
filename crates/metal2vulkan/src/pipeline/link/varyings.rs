@@ -11,6 +11,14 @@
 //!   refusal names how the input differs (`VaryingCause`): no output writes its key
 //!   (`KeyUnwritten`), or the output of its key differs first in numeric class (`NumericClass`),
 //!   in bit width (`BitWidth`) or in component count alone (`ComponentCount`). Behind a vertex
+//!   function, a 32-bit `float` input matching a 16-bit IEEE `half` output's key and component
+//!   count widens across the shared 32-bit float SPIR-V interface (`lower::stage_io` already
+//!   declares every float varying 32-bit and widens `half` outputs on store, without
+//!   `StorageInputOutput16`, as OpenGL ES shaders lowered to Metal emit when a `mediump` vertex
+//!   output meets a `highp` fragment input). Narrowing (`float4 -> half4`, measured refused on
+//!   the M3 Max in conformance case `unmatched-varyings`) stays `NotRepresentable`
+//!   (`MetalMeasured`), while unmeasured `bfloat` mismatches are refused conservatively as
+//!   `NotImplemented` (`RefusalBasis::Ours`), each with `BitWidth`. Behind a vertex
 //!   or mesh function of `StageIo::mismatched_component_counts`, Metal links an input that differs
 //!   from its output in component count alone. Behind a vertex function, an input of fewer
 //!   components reads the output's first lanes, as Metal's does (measured), and takes the
@@ -96,12 +104,14 @@ fn invariant(detail: &str) -> Error {
 
 /// The refusal of a fragment input of type `read` whose producer `producer` writes its key as
 /// `written` (`None`: not at all), naming how they differ ([`varying_cause`]): Metal's link
-/// error, but for a type that differs in component count alone behind a producer of
-/// [`StageIo::mismatched_component_counts`], which Metal links and this translator does not here
-/// (see the module docs).
+/// error (`NotRepresentable`), except a type that differs in component count alone behind a
+/// producer of [`StageIo::mismatched_component_counts`] or an unmeasured `bfloat` mismatch,
+/// which are refused as `NotImplemented` (`RefusalBasis::Ours`; see the module docs).
 fn unmatched(producer: &StageIo, written: Option<IoType>, read: IoType) -> Error {
     let cause = Some(Cause::UnmatchedVarying(varying_cause(written, read)));
-    if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts {
+    if written.is_some_and(|w| counts_alone(w, read)) && producer.mismatched_component_counts
+        || written.is_some_and(|w| w.bfloat || read.bfloat)
+    {
         Unsupported {
             cause,
             ..Unsupported::not_implemented(Feature::UnmatchedVarying)
@@ -122,7 +132,9 @@ fn varying_cause(written: Option<IoType>, read: IoType) -> VaryingCause {
     match written {
         None => VaryingCause::KeyUnwritten,
         Some(w) if w.numeric != read.numeric => VaryingCause::NumericClass,
-        Some(w) if w.source_bits != read.source_bits => VaryingCause::BitWidth,
+        Some(w) if w.source_bits != read.source_bits || w.bfloat != read.bfloat => {
+            VaryingCause::BitWidth
+        }
         Some(_) => VaryingCause::ComponentCount,
     }
 }
@@ -131,7 +143,20 @@ fn varying_cause(written: Option<IoType>, read: IoType) -> VaryingCause {
 fn counts_alone(written: IoType, read: IoType) -> bool {
     written.numeric == read.numeric
         && written.source_bits == read.source_bits
+        && written.bfloat == read.bfloat
         && written.components != read.components
+}
+
+/// Vertex output `written` is a 16-bit IEEE `half` widening to a 32-bit `float` fragment input
+/// of equal component count (see the module docs).
+fn half_to_float_widens(written: IoType, read: IoType) -> bool {
+    written.numeric == IoNumeric::Float
+        && read.numeric == IoNumeric::Float
+        && !written.bfloat
+        && !read.bfloat
+        && written.components == read.components
+        && written.source_bits == 16
+        && read.source_bits == 32
 }
 
 /// Fragment input type `read` reads the first lanes of vertex output type `written` (see the
@@ -535,7 +560,11 @@ fn varyings<'a>(
     let mut matched = BTreeSet::new();
     for x in &v.outputs {
         let read = match reads.get(&x.key) {
-            Some((ty, interp)) if *ty == x.ty || reads_first_lanes(v, x.ty, *ty, p) => {
+            Some((ty, interp))
+                if *ty == x.ty
+                    || half_to_float_widens(x.ty, *ty)
+                    || reads_first_lanes(v, x.ty, *ty, p) =>
+            {
                 matched.insert(&x.key);
                 *interp
             }
