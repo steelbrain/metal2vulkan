@@ -27,6 +27,7 @@
 //! - `word_bound_buffers`: buffer slots bound at a multiple of 4 below their argument's alignment;
 //! - `chroma_pairs` and `chroma_handles`: 4:2:2 textures at its slots or through handles;
 //! - `two_plane_slots` and `two_plane_handles`: textures Metal holds in two planes;
+//! - `xr_srgb_slots` and `xr_srgb_handles`: `BGR10_XR_sRGB` textures;
 //! - `storage_constant_buffers`: constant-space slots bound where no uniform range holds them (a
 //!   buffer whose range passes `maxUniformBufferRange` or whose memory's length is not a multiple
 //!   of `CONSTANT_COPY_ALIGNMENT`, a `setBytes` copy past that range).
