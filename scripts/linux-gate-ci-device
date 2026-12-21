@@ -117,12 +117,14 @@ no_linear_storage() {
     scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-linear.txt"
     grep -E 'deviceName' "$out/vulkaninfo-linear.txt" | sort -u
     grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-linear.txt"
-    grep 'every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store' \
+    grep -E 'every_device_copies_converted_planes_for_their_store_only_for_an_explicit_target|every_device_refuses_a_pass_into_the_planes_of_a_texture_that_does_not_render' \
         "$out/device-tests-runtime" > "$out/device-tests-unstored"
-    [ "$(wc -l < "$out/device-tests-unstored")" -eq 1 ]
+    [ "$(wc -l < "$out/device-tests-unstored")" -eq 2 ]
     scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-unstored" \
         --no-fail-fast --no-capture 2>&1 | tee "$out/unstored.txt"
     grep -q "lacks the storage: \[YCBCR84202P, YCBCR84442P, YCBCR104202P\]" "$out/unstored.txt"
+    grep -q "counted copy for their store: \[YCBCR84202P luma, YCBCR84202P chroma, YCBCR84442P luma, YCBCR84442P chroma, YCBCR104202P luma, YCBCR104202P chroma\]" "$out/unstored.txt"
+    grep -q "a pass of unknown usage refused for its planes' linear storage" "$out/unstored.txt"
 }
 
 qualify_public_cases() {

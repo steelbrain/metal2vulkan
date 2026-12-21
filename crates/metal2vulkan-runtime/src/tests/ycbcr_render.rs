@@ -1355,6 +1355,9 @@ pub(crate) mod on_device {
                         matches!(result, Err(Error::Unsupported(cause)) if cause == gap),
                         "{name}: a pass of {usage:?}: {result:?}"
                     );
+                    println!(
+                        "{name}: a pass of unknown usage refused for its planes' linear storage"
+                    );
                     continue;
                 }
                 result.unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));

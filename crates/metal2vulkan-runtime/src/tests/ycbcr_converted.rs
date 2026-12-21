@@ -801,10 +801,11 @@ pub(crate) mod on_device {
     /// would take at each use, whatever that tiling lacks of what the
     /// storage usage asks of it ([`storage_asked`]): where it lacks any of it, its planes are made
     /// without storage, as those of a texture that never renders are, the device counts it, and a
-    /// pass into it is refused at its start. An explicit render target over the same bytes
-    /// stores the clear's codes in the buffer even there.
+    /// pass into it is refused at its start. An explicit render target over the same bytes is
+    /// that counted copy exactly for each plane whose linear tiling lacks the storage, and stores
+    /// the clear's codes in the buffer.
     #[test]
-    fn every_device_makes_a_converted_texture_s_planes_with_no_copy_for_their_store() {
+    fn every_device_copies_converted_planes_for_their_store_only_for_an_explicit_target() {
         each_device(Label::YcbcrConvertedUnstored, |name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 println!("{name}: no second-plane array, no texture held as its planes");
@@ -819,6 +820,7 @@ pub(crate) mod on_device {
             let counted = || device.counters().metrics().ycbcr_unstored_textures;
             let before = counted();
             let mut unstored = Vec::new();
+            let mut copied = Vec::new();
             for (at, pf) in (first..).zip(FORMATS) {
                 let surface = surface(name, &device, &vec![0x5A; LEN as usize]);
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
@@ -865,6 +867,28 @@ pub(crate) mod on_device {
                 let explicit = surface
                     .new_ycbcr_texture(&d, Some(at + count), layout, conversion)
                     .unwrap_or_else(|error| panic!("{name}: {pf:?}: the explicit target: {error}"));
+                let explicit_chroma = (explicit.object().plane_texture()).expect("a chroma plane");
+                for (plane, cause, formats) in [
+                    ("luma", explicit.copied_over(), linear_losses(&explicit)),
+                    (
+                        "chroma",
+                        explicit_chroma.copied_over(),
+                        linear_losses(explicit_chroma),
+                    ),
+                ] {
+                    let cause = cause.map(|(_, copy)| copy.kind.cause);
+                    let lacking =
+                        (formats.into_iter()).any(|(format, _)| lacks_storage(&device, format));
+                    assert_eq!(
+                        cause == Some(OverCause::LinearFeatures),
+                        lacking,
+                        "{name}: {pf:?} {plane}: an explicit target is the counted copy for its \
+                         store exactly where the plane's linear tiling lacks the storage: {cause:?}"
+                    );
+                    if lacking {
+                        copied.push(format!("{pf:?} {plane}"));
+                    }
+                }
                 let rule = Rule::of(pf, conversion);
                 let original = planes(&rule, &bytes(&surface));
                 run(name, &queue, &pass(&explicit, LoadAction::Clear), |_| {});
@@ -881,6 +905,10 @@ pub(crate) mod on_device {
             println!(
                 "{name}: converted textures whose planes' linear tiling lacks the storage: [{}]",
                 unstored.join(", ")
+            );
+            println!(
+                "{name}: explicit targets' planes that are the counted copy for their store: [{}]",
+                copied.join(", ")
             );
         });
     }
