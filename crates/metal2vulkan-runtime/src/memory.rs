@@ -1054,6 +1054,9 @@ pub(crate) struct Pool {
     /// dropped ([`gate_window`](Self::gate_window)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     window: Mutex<Option<WindowGate>>,
+    /// Gate between a take’s first miss and its allocation reservation.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    miss: Mutex<Option<WindowGate>>,
     /// For the device tests: the gate an allocation whose first call failed for want of memory
     /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1455,6 +1458,14 @@ pub(crate) unsafe fn free(device: &ash::Device, memory: vk::DeviceMemory) {
     });
 }
 
+/// Reserved under the pool lock, immediately before a foreground make.
+struct Make {
+    block: BlockId,
+    allocation: AllocationId,
+    freed_at: u64,
+    started: u64,
+}
+
 /// What a block is: a range of an allocation.
 #[derive(Clone, Copy)]
 struct Carve {
@@ -1570,6 +1581,8 @@ impl Pool {
             frees: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             window: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            miss: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             failed: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2073,6 +2086,12 @@ impl Pool {
         *lock(&self.window) = Some(gate);
     }
 
+    /// A foreground take with no fit meets this gate once before reserving a make.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn gate_miss(&self, gate: WindowGate) {
+        *lock(&self.miss) = Some(gate);
+    }
+
     /// For the device tests: meets the gate of [`gate_window`](Self::gate_window), where one is
     /// set, and takes it away.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2181,11 +2200,11 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = crate::host_time();
         let (len, align) = self.shape(len, max)?;
-        let id = match self.land(class, len, align, site, started)? {
+        let make = match self.land(class, len, align, site, started)? {
             Ok(memory) => return Ok(memory),
-            Err(id) => id,
+            Err(make) => make,
         };
-        let memory = self.own(core, class, len, align, id, site)?;
+        let memory = self.own(core, class, len, align, make, site)?;
         let mut state = self.lock();
         self.settle(&mut state, class);
         self.wake(&mut state);
@@ -2203,7 +2222,7 @@ impl Pool {
 
     /// The part of [`take`](Self::take) that needs no device: a block of `len` bytes at a multiple
     /// of `align`, shaped, landed in the first free range that fits; else, where none does, the
-    /// block's number, for the caller to make an allocation of its own.
+    /// block and allocation numbers, for the caller to make an allocation of its own.
     ///
     /// Err: [`Error::Quiesced`] once the pool is stopped.
     fn land(
@@ -2213,7 +2232,7 @@ impl Pool {
         align: u64,
         site: Site,
         started: u64,
-    ) -> Result<Result<Memory, BlockId>, Error> {
+    ) -> Result<Result<Memory, Make>, Error> {
         let index = class.index();
         let mut state = self.lock();
         let locked = crate::host_time();
@@ -2235,7 +2254,30 @@ impl Pool {
         let due = events >= self.due_events.load(Ordering::SeqCst);
         let quiet = self.quiet.swap(false, Ordering::SeqCst);
         let texture = matches!(site, Site::TextureBlock);
-        if let Some((carve, idle_since, long, ahead)) = state.fit(class, len, align, texture) {
+        let mut fit = state.fit(class, len, align, texture);
+        let mut make_started = started;
+        if fit.is_none() {
+            let wakes = state.wakes;
+            drop(state);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            meet(&self.miss);
+            make_started = crate::host_time();
+            // Reserve the allocation number under this second lock. A give-back that
+            // emptied an allocation woke the maker. A new unit can also have joined the
+            // pool without a wake. In either case a texture can use the returned memory.
+            state = self.lock();
+            if state.stop {
+                return Err(Error::Quiesced);
+            }
+            if texture
+                && !state.unmapped
+                && state.shares[index].idle >= len
+                && (len <= ALLOCATION_LEN || state.wakes != wakes)
+            {
+                fit = state.fit(class, len, align, texture);
+            }
+        }
+        if let Some((carve, idle_since, long, ahead)) = fit {
             if ahead {
                 self.counters.site_take_ahead(site, len);
             }
@@ -2262,7 +2304,12 @@ impl Pool {
                 false,
             )));
         }
-        Ok(Err(id))
+        Ok(Err(Make {
+            block: id,
+            allocation: allocation_number(&mut state),
+            freed_at: state.freed_at[index],
+            started: make_started,
+        }))
     }
 
     /// For the instruction budget's tests: a take of `len` bytes of `class` that lands in the
@@ -2313,7 +2360,7 @@ impl Pool {
         self.settle(&mut state, class);
     }
 
-    /// Makes block `id` of `len` bytes at a multiple of `align` at the start of an allocation of
+    /// Makes a block of `len` bytes at a multiple of `align` at the start of an allocation of
     /// its own, of [`ALLOCATION_LEN`] or `len` where that is longer, whose rest later takes share,
     /// counted at `site`; the consumer maps the allocation first.
     fn own(
@@ -2322,12 +2369,19 @@ impl Pool {
         class: MemoryClass,
         len: u64,
         align: u64,
-        id: BlockId,
+        make: Make,
         site: Site,
     ) -> Result<Memory, Error> {
-        let started = crate::host_time();
+        let started = make.started;
         let length = len.max(ALLOCATION_LEN);
-        let mut allocation = make_allocation(core, class, length, Some(site))?;
+        let mut allocation = make_allocation(
+            core,
+            class,
+            length,
+            Some(site),
+            make.allocation,
+            make.freed_at,
+        )?;
         let made = crate::host_time();
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
@@ -2341,7 +2395,7 @@ impl Pool {
             return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
         }
         let base = allocation.free.take(len, align).unwrap_or(0);
-        let memory = allocation.carve(base).block(id, class, len);
+        let memory = allocation.carve(base).block(make.block, class, len);
         allocation.live = 1;
         allocation.placed = len;
         allocation.texture = matches!(site, Site::TextureBlock);
@@ -2945,7 +2999,11 @@ pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
 /// limit refused it ([`Limit::HostMemory`]).
 fn ahead(core: &Core, class: MemoryClass) -> Result<Allocation, Option<u64>> {
     let started = crate::host_time();
-    let mut allocation = match make_allocation(core, class, ALLOCATION_LEN, None) {
+    let (id, freed_at) = {
+        let mut state = core.pool.lock();
+        (allocation_number(&mut state), state.freed_at[class.index()])
+    };
+    let mut allocation = match make_allocation(core, class, ALLOCATION_LEN, None, id, freed_at) {
         Ok(allocation) => allocation,
         Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Some(held)),
         Err(_) => return Err(None),
@@ -3779,12 +3837,10 @@ fn make_allocation(
     class: MemoryClass,
     len: u64,
     site: Option<Site>,
+    id: AllocationId,
+    freed_at: u64,
 ) -> Result<Allocation, Error> {
     let device = &core.device;
-    let (id, freed_at) = {
-        let mut state = core.pool.lock();
-        (allocation_number(&mut state), state.freed_at[class.index()])
-    };
     let info = vk::BufferCreateInfo::default()
         .size(len)
         .usage(floor::BUFFER_USAGE)

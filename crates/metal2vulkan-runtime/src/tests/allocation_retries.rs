@@ -1035,3 +1035,109 @@ fn a_quiet_device_s_block_maker_thread_sleeps() {
         );
     });
 }
+
+/// Give a foreground take one change after its first miss, before it reserves an
+/// allocation number. A texture takes an entire long block or an aligned unit.
+fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool) {
+    each_device(test, |name, _, device| {
+        settle(&device);
+        let core = device.core();
+        let pool = &core.pool;
+        let _ahead = pool.hold_ahead();
+        let _clock = pool.hold_idle_clock();
+        let take = || pool.take(core, class, len, u64::MAX, site);
+        let first = take().expect("the block to give back");
+        let before = device.counters().metrics();
+        let (arrived, at_gate) = mpsc::channel();
+        let (go, gate) = mpsc::channel();
+        pool.gate_miss((arrived, gate));
+        let result = thread::scope(|scope| {
+            let second = scope.spawn(take);
+            at_gate.recv_timeout(PATIENCE).expect("a first miss");
+            if stop {
+                pool.stop();
+            }
+            pool.give_back(first);
+            drop(go);
+            second.join().expect("the take")
+        });
+        let after = device.counters().metrics();
+        let made = after.take_makes.count - before.take_makes.count;
+        let reused = after.takes_from_free_ranges - before.takes_from_free_ranges;
+        let same = result.as_ref().is_ok_and(|b| {
+            b.device_memory() == first.device_memory()
+                && b.base() == first.base()
+                && b.id != first.id
+        });
+        if let Ok(memory) = &result {
+            pool.give_back(*memory);
+        }
+        println!("{name} {class:?} {len} stop={stop} made={made} reused={reused} same={same}");
+        if stop {
+            assert!(
+                matches!(result, Err(Error::Quiesced)),
+                "{name}: take after stop"
+            );
+        } else {
+            assert!(
+                same,
+                "{name}: reuse the returned memory under a new block number"
+            );
+            assert_eq!(after.takes.count - before.takes.count, 1);
+            assert_eq!(
+                after.private_long_reuses - before.private_long_reuses,
+                u64::from(len > class.block_len())
+            );
+        }
+        assert_eq!(
+            after.take_lock_waits.count - before.take_lock_waits.count,
+            1
+        );
+        assert_eq!((made, reused), (0, u64::from(!stop)));
+    });
+}
+
+#[test]
+fn a_texture_takes_the_unit_returned_after_its_first_miss() {
+    at_miss(
+        Label::AllocationMissUnit,
+        MemoryClass::Private,
+        crate::counters::Site::TextureBlock,
+        MemoryClass::Private.block_len(),
+        false,
+    );
+}
+
+#[test]
+fn a_texture_takes_the_long_allocation_returned_after_its_first_miss() {
+    let unit = MemoryClass::Private.block_len();
+    at_miss(
+        Label::AllocationMissLong,
+        MemoryClass::Private,
+        crate::counters::Site::TextureBlock,
+        unit + unit / 2,
+        false,
+    );
+}
+
+#[test]
+fn a_stop_after_a_textures_first_miss_prevents_a_make_and_reuse() {
+    at_miss(
+        Label::AllocationMissStop,
+        MemoryClass::Private,
+        crate::counters::Site::TextureBlock,
+        2 * MemoryClass::Private.block_len(),
+        true,
+    );
+}
+
+#[test]
+fn a_stop_after_a_shared_takes_first_miss_prevents_a_make() {
+    at_miss(
+        Label::AllocationMissShared,
+        MemoryClass::Shared,
+        crate::counters::Site::SharedTake,
+        2 * MemoryClass::Shared.block_len(),
+        true,
+    );
+}
