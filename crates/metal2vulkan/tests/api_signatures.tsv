@@ -6876,9 +6876,11 @@ method	metal2vulkan::metal::format::ExtendedRange::bfloat	pub fn bfloat(self) ->
 method	metal2vulkan::metal::format::ExtendedRange::channels	pub fn channels(self) -> crate::metal::ColorWriteMask
 method	metal2vulkan::metal::format::ExtendedRange::heap_read	pub fn heap_read(self) -> Option<u32>
 method	metal2vulkan::metal::format::ExtendedRange::holds_metal_bytes	pub fn holds_metal_bytes(self) -> bool
+method	metal2vulkan::metal::format::ExtendedRange::linear_padded_plane	pub fn linear_padded_plane(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::of	pub fn of(pf: PixelFormat) -> Option<ExtendedRange>
 method	metal2vulkan::metal::format::ExtendedRange::of_codes	pub fn of_codes(pf: PixelFormat) -> Option<ExtendedRange>
 method	metal2vulkan::metal::format::ExtendedRange::padded	pub fn padded(self) -> bool
+method	metal2vulkan::metal::format::ExtendedRange::padded_plane_clear	pub fn padded_plane_clear(self, rgba: [f64; 4]) -> Option<[u32; 4]>
 method	metal2vulkan::metal::format::ExtendedRange::padded_srgb	pub fn padded_srgb(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::raw_components	pub fn raw_components(self) -> u32
 method	metal2vulkan::metal::format::ExtendedRange::raw_format	pub fn raw_format(self) -> vk::Format

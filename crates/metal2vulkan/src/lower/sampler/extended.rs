@@ -31,8 +31,7 @@
 //! taps follow the word's address modes, border color, and coordinates, and its level the word's
 //! mip filter (below). No check refuses a bound word that states anything else: mixed filters
 //! sample as nearest, where Metal's sample is not measured, and so does a `Cubic` filter, whose word
-//! is the nearest filter's. That is an open gap, which no consumer meets while the runtime makes no
-//! texture of these formats.
+//! is the nearest filter's. Mixed and cubic filtering of a padded plane remain open gaps.
 //!
 //! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured
 //! on the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
@@ -239,8 +238,8 @@ pub enum State {
 /// The level an extended-range sample reads (module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// The base level: through a constexpr sampler without a mip filter, and a gather's and a
-    /// bicubic sample's.
+    /// The base level: a single-level padded plane through a runtime sampler, a constexpr
+    /// sampler without a mip filter, a gather or a bicubic sample.
     Base,
     /// A constexpr sampler's mip filter and level clamp, at the level `at` names.
     Stated { stated: Stated, at: LevelAt },

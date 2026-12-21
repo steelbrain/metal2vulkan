@@ -1264,7 +1264,10 @@ fn select_extended(
                     return Err(cx.invariant("an unplanned sampler slot"));
                 };
                 s.linear = true;
-                if gather.is_none() {
+                // A direct linear padded plane has exactly one level. Every mip
+                // filter and clamp selects that level, without specializing the sampler.
+                let plane = form.linear_padded_plane() && shape.dim == ImageDim::D2 && !shape.array;
+                if gather.is_none() && !plane {
                     s.fetch_levels = true;
                     s.min_level |= form.blends_levels();
                     level = Level::Word {

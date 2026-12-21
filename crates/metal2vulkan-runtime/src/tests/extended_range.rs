@@ -254,6 +254,347 @@ mod on_device {
     }
 
     #[test]
+    fn every_device_reads_and_samples_padded_photo_planes() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device(Label::PaddedPhotoPlanes, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let sampler = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .unwrap();
+            let mut desc = SamplerDescriptor::new();
+            desc.min_filter = SamplerMinMagFilter::Linear;
+            desc.mag_filter = SamplerMinMagFilter::Linear;
+            desc.mip_filter = metal2vulkan::metal::SamplerMipFilter::Linear;
+            desc.lod_min_clamp = 0.375;
+            let linear = device.new_sampler_state(&desc, 2).unwrap();
+            let read = state(&device, &library, "fpv_swz_read");
+            let sample = state(&device, &library, "fpv_swz_sample");
+            for (i, pf) in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12]
+                .into_iter()
+                .enumerate()
+            {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 1);
+                d.usage = TextureUsage::empty();
+                d.storage_mode = StorageMode::Shared;
+                let texture = device.new_texture(&d, Some(1 + i as u32)).unwrap();
+                // A cached one-level plan must not authorize a second level.
+                d.mipmap_level_count = 2;
+                assert!(matches!(
+                    device.new_texture(&d, Some(3 + i as u32)),
+                    Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
+                        pixel_format,
+                        cause: crate::TextureFormatCause::Conversion,
+                    })) if pixel_format == pf
+                ));
+                // The clear must convert to ten bits and leave the padding zero.
+                let mut pass = crate::tests::draw::on_device::pass(&texture, None);
+                pass.color_attachments[0].clear_color = crate::ClearColor::new(0.5, 1.0, 0.0, 1.0);
+                let queue = device.new_command_queue(1).unwrap();
+                let command = queue.command_buffer().unwrap();
+                command
+                    .render_command_encoder(&pass)
+                    .unwrap()
+                    .end_encoding();
+                crate::tests::draw::on_device::run(name, &command);
+                let region = Region {
+                    origin: [0; 3],
+                    size: [2, 1, 1],
+                };
+                let expected: Vec<u8> = [512u16 << 6, 1023u16 << 6][..=i]
+                    .repeat(2)
+                    .into_iter()
+                    .flat_map(u16::to_le_bytes)
+                    .collect();
+                let mut cleared = vec![0; expected.len()];
+                let pitch = expected.len() as u64;
+                texture
+                    .get_bytes(&mut cleared, pitch, pitch, region, 0, 0)
+                    .unwrap();
+                assert_eq!(cleared, expected, "{name}: {pf:?} clear");
+                // Set all six padding bits. They must never contribute to the decoded channels.
+                let data: Vec<u8> = [[0u16, 1023], [700, 213]]
+                    .iter()
+                    .flat_map(|texel| texel[..=i].iter().flat_map(|c| (c << 6 | 63).to_le_bytes()))
+                    .collect();
+                let row = data.len() as u64;
+                texture
+                    .replace_region(region, 0, 0, HostBytes::from(&data[..]), row, row)
+                    .unwrap();
+                let mid = run(&device, (&sample, &texture, &linear), &[point(0.5, 0.5)])[0];
+                let expected = [350.0 / 1023.0, i as f32 * 618.0 / 1023.0, 0.0, 1.0];
+                for (a, b) in mid.into_iter().zip(expected) {
+                    assert!((a - b).abs() <= f32::EPSILON, "{name}: {pf:?}: {mid:?}");
+                }
+                for got in [
+                    run(
+                        &device,
+                        (&read, &texture, &sampler),
+                        &[texel_at(0, 0), texel_at(1, 0)],
+                    ),
+                    run(
+                        &device,
+                        (&sample, &texture, &sampler),
+                        &[point(0.25, 0.5), point(0.75, 0.5)],
+                    ),
+                ] {
+                    let green = i as f32;
+                    let want = [
+                        [0.0, green, 0.0, 1.0],
+                        [700.0 / 1023.0, green * 213.0 / 1023.0, 0.0, 1.0],
+                    ];
+                    for (a, b) in got.iter().flatten().zip(want.iter().flatten()) {
+                        assert!((a - b).abs() <= f32::EPSILON, "{name}: {pf:?}: {got:?}");
+                    }
+                }
+            }
+        });
+    }
+
+    /// One fragment function draws two different plane layouts through the same slot.
+    #[test]
+    fn every_device_samples_both_padded_photo_planes_in_a_draw() {
+        use crate::tests::draw::on_device as draw;
+        let Some(library) = draw::examples() else {
+            return;
+        };
+        let output = PixelFormat::RGBA8Unorm;
+        let d = draw::descriptor(&library, "sampled_fragment", output);
+        each_device(Label::PaddedPhotoDraw, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
+            device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();
+            let state = device
+                .new_render_pipeline_state(&d, |s| Ok(vec![draw::CONSTEXPR; s.len()]))
+                .unwrap();
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let color = draw::target(&device, output, TextureUsage::RENDER_TARGET);
+            let queue = device.new_command_queue(1).unwrap();
+            let side = draw::SIDE;
+            for (index, pf, green) in [
+                (1, PixelFormat::R10UnormX6, 0),
+                (2, PixelFormat::RG10UnormX12, 255),
+            ] {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pf, side, side);
+                d.usage = TextureUsage::SHADER_READ;
+                let source = device.new_texture(&d, Some(index)).unwrap();
+                let region = Region {
+                    origin: [0; 3],
+                    size: [side, side, 1],
+                };
+                let n = (side * side) as usize;
+                let pitch = u64::from(side * 2 * index);
+                let bytes = [0xff, 0xff].repeat(n * index as usize);
+                source
+                    .replace_region(
+                        region,
+                        0,
+                        0,
+                        HostBytes::from(&bytes[..]),
+                        pitch,
+                        pitch * u64::from(side),
+                    )
+                    .unwrap();
+                let command = queue.command_buffer().unwrap();
+                let mut encoder = command
+                    .render_command_encoder(&draw::pass(&color, None))
+                    .unwrap();
+                encoder.set_render_pipeline_state(&state).unwrap();
+                encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                encoder.set_fragment_texture(Some(&source), 0).unwrap();
+                encoder
+                    .draw_primitives(crate::PrimitiveType::Triangle, 3, 3, 1, 0)
+                    .unwrap();
+                encoder.end_encoding();
+                draw::run(name, &command);
+                assert_eq!(
+                    draw::read(&color, 4),
+                    [255, green, 0, 255].repeat(n),
+                    "{name}: {pf:?}"
+                );
+            }
+        });
+    }
+
+    /// A consumer-compiled function cannot be specialized for an integer image at dispatch.
+    #[test]
+    fn every_device_refuses_a_padded_photo_plane_at_a_precompiled_slot() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device(Label::PaddedPhotoCompiled, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+            let pf = PixelFormat::R10UnormX6;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture = device.new_texture(&d, Some(1)).unwrap();
+            let function = FunctionDescriptor::new(library.function("fpv_swz_read").unwrap());
+            let mut desc = ComputePipelineDescriptor::new(StageSource::Function(function.clone()));
+            let compiled = device
+                .translator()
+                .compile_function(
+                    &function,
+                    &desc.lowering_inputs(),
+                    &metal2vulkan::Budget::standard(),
+                )
+                .unwrap();
+            desc.kernel = StageSource::Compiled(compiled);
+            let state = device
+                .new_compute_pipeline_state(&desc, crate::tests::no_constexpr_samplers)
+                .unwrap();
+            let queue = device.new_command_queue(1).unwrap();
+            let command = queue.command_buffer().unwrap();
+            let mut arena = Arena::new(&device);
+            let mut encoder = command
+                .compute_command_encoder(DispatchType::Serial)
+                .unwrap();
+            let refused = |result: Result<(), crate::Error>| {
+                assert!(
+                    matches!(
+                        result, Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
+                            pixel_format,
+                            cause: crate::TextureFormatCause::Conversion,
+                        })) if pixel_format == pf
+                    ),
+                    "{name}: {result:?}"
+                );
+            };
+            refused(encoder.use_resource(Resource::Texture(&texture), ResourceUsage::READ));
+            encoder.set_compute_pipeline_state(&state).unwrap();
+            encoder.set_texture(Some(&texture), 0).unwrap();
+            encoder.set_buffer(Some(&arena.buffer()), 0, 0).unwrap();
+            encoder.set_buffer(Some(&arena.buffer()), 0, 1).unwrap();
+            refused(encoder.dispatch_threadgroups([1; 3], [1; 3]));
+            encoder.end_encoding();
+        });
+    }
+
+    /// Only the heap is declared. Neither shader has a texture slot to specialize.
+    #[test]
+    fn every_device_refuses_padded_photo_handles_in_declared_heaps() {
+        use crate::tests::draw::on_device::{pass, readable, state as render_state, Buffers};
+        use crate::{ColorAttachmentDescriptor, PrimitiveType, RenderPipelineDescriptor};
+        let (Some(kernel), Some(draw)) = (
+            library_at(&fixtures_dir().join("examples/heap_samples.ll")),
+            library_at(&engine_dir().join("resident_draws.ll")),
+        ) else {
+            return;
+        };
+        each_device(Label::PaddedPhotoHeap, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let sampler = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .unwrap();
+            let function = |library: &Library, entry| {
+                StageSource::Function(FunctionDescriptor::new(library.function(entry).unwrap()))
+            };
+            let desc = ComputePipelineDescriptor::new(function(&kernel, "hs_sample"));
+            let compute = device
+                .new_compute_pipeline_state(&desc, |s| Ok(vec![2; s.len()]))
+                .unwrap();
+            let mut desc = RenderPipelineDescriptor::new(function(&draw, "rd_entry_vertex"));
+            desc.fragment = Some(function(&draw, "rd_entry_fragment"));
+            desc.color_attachments[0] =
+                Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            let render = render_state(name, &device, &desc);
+            let target = readable(&device, PixelFormat::RGBA8Unorm, 1, 2);
+            let pf = PixelFormat::RG10UnormX12;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            let fit = device.heap_texture_size_and_align(&d).unwrap();
+            let block = device
+                .take_block(MemoryClass::Private, MemoryClass::Private.block_len())
+                .unwrap();
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: fit.size,
+            };
+            let queue = device.new_command_queue(1).unwrap();
+            let command = queue.command_buffer().unwrap();
+            let mut encoder = command
+                .compute_command_encoder(DispatchType::Serial)
+                .unwrap();
+            encoder.use_heap(block.id).unwrap();
+            // Create it after the declaration, before dispatch.
+            let texture = device.new_heap_texture(&d, Some(1), heap, 0).unwrap();
+            let id = texture.gpu_resource_id().to_bits();
+            let mut buffers = Buffers::new(&device);
+            let args = buffers.of(&device, &[id.to_le_bytes(); 2].concat());
+            let out = buffers.of(&device, &[0; 256]);
+            encoder.set_compute_pipeline_state(&compute).unwrap();
+            encoder.set_buffer(Some(&args), 0, 0).unwrap();
+            encoder.set_buffer(Some(&out), 0, 1).unwrap();
+            encoder.set_sampler_state(Some(&sampler), 0).unwrap();
+            let dispatch = encoder.dispatch_threadgroups([1; 3], [2, 2, 1]);
+            encoder.end_encoding();
+
+            let position = buffers.of(&device, &[0; 16]);
+            let words = [
+                position.gpu_address(),
+                id,
+                sampler.gpu_resource_id().to_bits(),
+            ];
+            let entry = buffers.of(&device, &words.map(u64::to_le_bytes).concat());
+            let mut encoder = command
+                .render_command_encoder(&pass(&target, None))
+                .unwrap();
+            let memory = std::sync::Arc::downgrade(&device.block(block.id).unwrap());
+            let held = memory.strong_count();
+            for _ in 0..2 {
+                encoder.use_heap(block.id).unwrap();
+                assert_eq!(
+                    memory.strong_count(),
+                    held,
+                    "{name}: already kept for compute"
+                );
+            }
+            encoder
+                .use_resource(Resource::Buffer(&position), ResourceUsage::READ)
+                .unwrap();
+            encoder.set_render_pipeline_state(&render).unwrap();
+            encoder.set_vertex_buffer(Some(&entry), 0, 0).unwrap();
+            encoder.set_fragment_buffer(Some(&entry), 0, 0).unwrap();
+            let draw = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+            encoder.end_encoding();
+            let refused = |result: &Result<(), crate::Error>| {
+                matches!(
+                    result, Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
+                        pixel_format,
+                        cause: crate::TextureFormatCause::Conversion,
+                    })) if *pixel_format == pf
+                )
+            };
+            assert!(
+                refused(&dispatch) && refused(&draw),
+                "{name}: {dispatch:?} {draw:?}"
+            );
+            // Neither an unrelated block nor the original block after release is affected.
+            let kept = [
+                device.block(block.id).unwrap(),
+                device.block(position.block()).unwrap(),
+            ];
+            let mut heaps = crate::texture::DeclaredHeaps::default();
+            heaps.insert(position.block(), 1);
+            heaps.check_float_handles(&kept).unwrap();
+            assert!(heaps.insert(block.id, 0));
+            assert!(!heaps.insert(block.id, 0));
+            let view = texture
+                .new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, Some(3))
+                .unwrap();
+            drop(texture);
+            assert!(refused(&heaps.check_float_handles(&kept)));
+            drop(view);
+            heaps.check_float_handles(&kept).unwrap();
+        });
+    }
+
+    #[test]
     fn every_device_reads_samples_and_gathers_extended_range_values() {
         let Some(library) = library() else {
             return;

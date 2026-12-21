@@ -2497,14 +2497,25 @@ impl Building {
 
     /// Keeps `block` until the command buffer retires, handed over by the current segment's
     /// submission part where another API shares it ([`Segment::handed`]).
-    pub(crate) fn keep_block(&mut self, block: &Arc<Block>) {
+    /// Returns its index in [`Self::kept_blocks`], stable as recording only appends.
+    pub(crate) fn keep_block(&mut self, block: &Arc<Block>) -> usize {
         let blocks = &mut self.gpu.blocks;
-        if !blocks.iter().rev().any(|kept| Arc::ptr_eq(kept, block)) {
-            blocks.push(Arc::clone(block));
-        }
+        let index = blocks
+            .iter()
+            .rposition(|kept| Arc::ptr_eq(kept, block))
+            .unwrap_or_else(|| {
+                let next = blocks.len();
+                blocks.push(Arc::clone(block));
+                next
+            });
         // SAFETY: hold, then note: the command buffer's blocks keep `block` now, until it retires
         // or drops.
         unsafe { self.hand_block(block) };
+        index
+    }
+
+    pub(crate) fn kept_blocks(&self) -> &[Arc<Block>] {
+        &self.gpu.blocks
     }
 
     /// Keeps `block`, which the commands may read and write none of, until the command buffer

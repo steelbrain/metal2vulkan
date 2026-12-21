@@ -163,7 +163,7 @@ use crate::render::{
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
-use crate::texture::{StorageGap, Texture, TextureInner, TextureObject};
+use crate::texture::{DeclaredHeaps, StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::alpha_test_code;
@@ -951,7 +951,7 @@ struct Declarations {
     /// device cannot write without a format ([`TextureObject::storage_gap`]).
     unstored_write: Option<StorageGap>,
     /// The heaps' blocks `use_heap` declared, each once.
-    heaps: Vec<BlockId>,
+    heaps: DeclaredHeaps,
     /// A read declaration covers an attachment the pass holds out of its home layout
     /// ([`Pass::held`]): a draw that may read beyond its slots then counts in
     /// [`Metrics::unslotted_attachment_reads`](crate::Metrics::unslotted_attachment_reads).
@@ -967,8 +967,7 @@ impl Declarations {
     fn reads(&self, texture: &Texture) -> bool {
         let hazard = texture.hazard_id();
         (self.each.iter()).any(|&([id, _], access, ..)| id == hazard && access.reads())
-            || (TextureObject::object(texture).heap_block())
-                .is_some_and(|b| self.heaps.contains(&b))
+            || (TextureObject::object(texture).heap_block()).is_some_and(|b| self.heaps.contains(b))
     }
 }
 
@@ -1942,11 +1941,23 @@ impl RenderCommandEncoder {
         let mut aliases = Aliases::default();
         for &(table, slot, access) in &draws.textures {
             let stored = access.writes() || draws.storage_reads.contains(&(table, slot));
-            let alias = (self.tables[table].texture(slot)).and_then(|t| t.alias());
-            if let (true, true, Some(alias), Some(slots)) =
-                (lowered[table], stored, alias, aliases.slots.get_mut(table))
-            {
-                slots.push((slot, alias.form));
+            let Some(texture) = self.tables[table].texture(slot) else {
+                continue;
+            };
+            if stored {
+                if let (true, Some(alias), Some(slots)) = (
+                    lowered[table],
+                    texture.alias(),
+                    aliases.slots.get_mut(table),
+                ) {
+                    slots.push((slot, alias.form));
+                }
+            } else if let Some(codes) = texture.sampled_codes() {
+                // A sampled photo plane also needs a shader specialized for its codes.
+                match (lowered[table], aliases.slots.get_mut(table)) {
+                    (true, Some(slots)) => slots.push((slot, codes)),
+                    _ => return Err(texture.conversion_gap()),
+                }
             }
         }
         let mut words = 0;
@@ -3647,6 +3658,10 @@ impl RenderCommandEncoder {
                 if !texture.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
+                // An indirect read has no slot at which to specialize the shader.
+                if texture.sampled_codes().is_some() {
+                    return Err(texture.conversion_gap());
+                }
                 // A texture of `Memoryless` storage: plain Metal fails the command buffer.
                 if texture.memoryless() {
                     building.invalid_resource();
@@ -3724,15 +3739,14 @@ impl RenderCommandEncoder {
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
-        building.keep_block(&block);
+        let index = building.keep_block(&block);
         let unmoved = alias::unmoved(building.device.core(), heap);
         let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
         if !uses.is_empty() {
             // A read moves nothing in place, so the rendering goes on.
             building.aliases(&uses, true)?;
         }
-        if !self.declared.heaps.contains(&heap) {
-            self.declared.heaps.push(heap);
+        if self.declared.heaps.insert(heap, index) {
             // An attachment in the heap that the pass holds out of its home layout.
             self.declared.held |= (self.pass.held())
                 .any(|attachment| TextureObject::object(attachment).heap_block() == Some(heap));
@@ -4405,6 +4419,13 @@ impl RenderCommandEncoder {
         // either binds its content again.
         if let Some(base) = &self.base {
             let floats = base.inner.compiled.draws.handle_float_images;
+            if floats {
+                let building = (self.building.as_deref())
+                    .expect("an encoder holds its command buffer's recording until it ends");
+                self.declared
+                    .heaps
+                    .check_float_handles(building.kept_blocks())?;
+            }
             let live = |gauge| floats && self.core.counters.live(gauge) > 0;
             let handles = (live(Gauge::ChromaTextures), live(Gauge::TwoPlaneTextures));
             if handles != (self.chroma.handles, self.chroma.plane_handles) {

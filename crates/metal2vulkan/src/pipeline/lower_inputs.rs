@@ -374,8 +374,9 @@ pub struct LoweringInputs {
     /// Texture slots bound in one of Apple's extended-range formats
     /// (`VariantKey::extended_range`): each such slot is declared as an image of the format's raw
     /// unsigned texels (`metal::format::ExtendedRange::raw_format`), whose reads decode Metal's
-    /// values and whose writes encode them. A sample or gather of such a slot is
-    /// `NotImplemented(Format)`.
+    /// values and whose writes encode them. The identity arrays also hold the sampled
+    /// unsigned image of a single-level 2D `R10Unorm_X6` or `RG10Unorm_X12` slot.
+    /// A runtime sampler reads level zero of such a plane for every mip filter.
     #[cfg_attr(
         feature = "serde",
         serde(default, with = "crate::pipeline::serde_pairs")

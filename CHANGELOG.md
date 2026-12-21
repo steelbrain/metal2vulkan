@@ -19,6 +19,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   its own input attachment.
   A consumer can use `CommandBuffer::add_submitted_handler` to order a read on another
   queue after the last segment of a writer reaches Vulkan.
+  Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
+  with the default swizzle.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

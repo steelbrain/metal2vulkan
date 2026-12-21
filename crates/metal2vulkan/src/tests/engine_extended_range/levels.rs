@@ -2,10 +2,9 @@
 //!
 //! The conformance crate's probe `extended_linear_mip_blends` measures Metal's linear mip filter
 //! of the `BGR10_XR` and `BGRA10_XR` forms, the padded forms (blending two levels) and the bfloat
-//! forms (reading the nearest one's level). The identity domains hold no identity array class for
-//! a slot bound in an extended-range format (`lower::texture::identity_class`), so such a sample is
-//! refused with its texture argument, `IdentityCause::TextureState`, 2D and 3D, and the runtime
-//! makes no texture of these formats (`Gap::TextureFormat`).
+//! forms (reading the nearest one's level). Linear padded planes use an unsigned 2D
+//! identity array. Other forms still refuse the slot with `IdentityCause::TextureState` only
+//! where their sampling rule is otherwise supported.
 
 use super::samples::{sample_kernel, words, Through};
 use super::*;
@@ -19,10 +18,9 @@ fn constexpr_words(linear: bool, mip: SamplerMipFilter) -> u64 {
 }
 
 /// Each measured form's sample through a constexpr sampler of a nearest and a linear mip filter,
-/// under a nearest and a linear filter, `float` and `half`: refused on every profile, naming the
-/// texture argument (`IdentityCause::TextureState`).
+/// under a nearest and a linear filter, `float` and `half`. Only linear padded planes compile.
 #[test]
-fn an_extended_range_slot_textures_mip_filters_are_refused_with_its_slot() {
+fn only_linear_padded_planes_have_a_sampled_extended_range_slot() {
     let forms = [
         ExtendedRange::Bgr10 { srgb: false },
         ExtendedRange::Bgr10 { srgb: true },
@@ -59,6 +57,10 @@ fn an_extended_range_slot_textures_mip_filters_are_refused_with_its_slot() {
                             &mut meter(),
                             SPIRV_WORDS,
                         );
+                        if matches!(form, ExtendedRange::R10X6 | ExtendedRange::Rg10X12) {
+                            r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                            continue;
+                        }
                         match r {
                             Err(Error::Unsupported(u)) => assert_eq!(
                                 u.cause,
@@ -74,7 +76,7 @@ fn an_extended_range_slot_textures_mip_filters_are_refused_with_its_slot() {
             }
         }
     }
-    assert_eq!(refused, 2 * 2 * 2 * 3 * forms.len());
+    assert_eq!(refused, 2 * 2 * 2 * 3 * (forms.len() - 2));
 }
 
 /// [`sample_kernel`]'s nearest or linear sample through `through`, of `texture3d<float, sample>`
