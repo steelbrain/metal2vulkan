@@ -439,9 +439,8 @@ fn from_queries_divides_an_instance_step_where_the_divisor_feature_is_enabled() 
 /// `vertexAttributeInstanceRateDivisor` and without `supportsNonZeroFirstInstance`, `ima_vertex`'s
 /// mark layout at the constant step links to that binding, both modules L3-valid. On the
 /// portability subset of `moltenvk-m3`, whose `minVertexInputBindingStrideAlignment` of 1 makes a
-/// stride of 0 illegal (`VUID-VkVertexInputBindingDescription-stride-04456`), it is refused as
-/// `Unsupported{VertexInputLayout}`. Before the vertex-rate form both were
-/// `Unsupported{VertexStepRate}`, needing the divisor.
+/// stride of 0 illegal (`VUID-VkVertexInputBindingDescription-stride-04456`), it pulls the
+/// constant step's attribute in the shader.
 #[test]
 fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
     let Some(library) = ima_library() else {
@@ -481,12 +480,13 @@ fn from_queries_fetches_a_constant_step_at_vertex_rate_with_stride_zero() {
             .unwrap_or_else(|e| panic!("lavapipe: {:?}: {e}", stage.stage));
     }
     let portable = fixed_function_device("moltenvk-m3");
-    match portable.compile_render_pipeline(&d, &Budget::standard()) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::VertexInputLayout, "moltenvk-m3: {u:?}")
-        }
-        other => panic!("moltenvk-m3: {:?}", other.map(|_| "compiled")),
-    }
+    let p = (portable.compile_render_pipeline(&d, &Budget::standard()))
+        .unwrap_or_else(|e| panic!("moltenvk-m3: {e:?}"));
+    assert!(
+        (p.vertex_input.pulled.iter())
+            .any(|a| a.buffer_index == 1 && a.step_function == VertexStepFunction::Constant),
+        "moltenvk-m3: the constant step is pulled"
+    );
 }
 
 /// Under the identity domains with no buffer robustness, the de-indexed form's key, whose fragment

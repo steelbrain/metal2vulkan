@@ -1006,19 +1006,19 @@ A `RenderPipeline` holds:
 - `vertex_input`: Vulkan bindings and attributes. Outside the identity domains every attribute is
   pulled in the shader through a checked descriptor view: nothing bounds fixed-function input
   without buffer robustness (VUID-vkCmdDraw-None-02721), which the translator never leaves an
-  access to. Under the identity domains nothing is pulled, as the pulled fetch reads through a
-  descriptor: every attribute is fetched in fixed function
-  (a fetch outside its buffer reads what the device gives), an unnormalized signed-integer format
-  into a variable declared `int`, the constant step at vertex rate on a binding of stride 0 (no
-  divisor); an attribute fixed-function input cannot take is refused,
+  access to. Under the identity domains, fixed-function input fetches an unnormalized
+  signed-integer format into an `int` variable and the constant step at vertex rate on a
+  binding of stride 0. Where an attribute's offset or static stride exceeds the device's limit
+  or breaks the format's alignment or a portability rule, the shader reads it from the buffer's
+  device address. A state made for indirect command buffers pulls every attribute. Link can refuse
   `Unsupported{VertexStepRate}` (a per-instance rate above 1, naming the missing
   `vertexAttributeInstanceRateDivisor` or the `maxVertexAttribDivisor` it passes; a device that
   lacks only `supportsNonZeroFirstInstance` takes the divisor, and the consumer refuses each draw
   through it at a base instance other than 0),
   `Unsupported{Format}` (a format the device cannot fetch as `VERTEX_BUFFER`,
-  and `FloatRGB9E5`) or `Unsupported{VertexInputLayout}` (an offset or stride off the format's
-  alignment or past the device's limits, more attributes or layouts than its limits, or the
-  constant step's stride of 0 under the portability subset);
+  and `FloatRGB9E5`) or `Unsupported{VertexInputLayout}` (more fixed-function attributes or
+  layouts than the device allows, or a fixed-function attribute past a nonzero static stride
+  when strides are dynamic state);
 - `graphics`: the fixed-function state (topology, attachment formats and blend states, sample
   count, dynamic states, input attachments, ...). Build
   `VkPipelineColorBlendStateCreateInfo::pAttachments` from `graphics.color_blend_attachments()`.
