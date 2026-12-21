@@ -1,4 +1,4 @@
-//! `BGR10_XR` and `BGRA10_XR` textures read, sampled and gathered in kernels, under a device cfg on
+//! Both `BGR10_XR` formats and `BGRA10_XR` read, sampled and gathered in kernels, under a device cfg on
 //! every device of the cfg's kind, through the owned fixture `fpv_swizzled_reads` over a 4 by 2
 //! texture of shader-read usage whose texels hold the codes [`CODES`] and a view of it made with a
 //! swizzle:
@@ -10,6 +10,8 @@
 //!   it too, on lavapipe the map of lavapipe's own conversion of the field ([`lavapipe_sample`]),
 //!   and a sample of a `BGRA10_XR` texel whose low bits hold ones within `63/64` of a code step
 //!   (the runtime's known gaps);
+//! - `BGR10_XR_sRGB` decodes RGB with the signed sRGB transfer, within one step of Metal's
+//!   decode table, and leaves alpha at one. A linear sample decodes the filtered code.
 //! - a gather of each component answers its four texels' values, and through the swizzled view
 //!   the component the swizzle names, a `Zero` or `One` lane its constant;
 //! - a linear sample between four texels answers the value of their codes' mean, within the
@@ -36,9 +38,6 @@
 //!   which no function wrote (`Device::new_texture` zeroes it); a sample past its edge through a
 //!   border of opaque white reads alpha 1, the plane's border; through an argument buffer's `float`
 //!   member, a nearest sample answers the same.
-//!
-//! - no texture of `BGR10_XR_sRGB` is made, of the usages a `BGR10_XR` one is made with, nor a
-//!   view of a `BGR10_XR` texture as it (the runtime's README, Known gaps of textures).
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -110,8 +109,24 @@ mod on_device {
         ((f64::from(c) - 384.0) / 510.0) as f32
     }
 
+    const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
+
+    // Metal's table rounds to steps of 1/8192. Allow one step for this and the
+    // device's division and Pow. The original linear formats still compare bitwise.
+    fn agrees(format: PixelFormat, got: [f32; 4], want: [f32; 4]) -> bool {
+        if format == SRGB {
+            return (0..4).all(|j| (got[j] - want[j]).abs() <= 1.0 / 8192.0);
+        }
+        bits(got) == bits(want)
+    }
+
     /// Metal's texel of `codes` in `format`: alpha clamped to `[0, 1]`, `BGR10_XR`'s 1.
     fn texel(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
+        if format == SRGB {
+            let form = metal2vulkan::metal::format::ExtendedRange::Bgr10 { srgb: true };
+            let [r, g, b, _] = codes.map(|c| form.read_value(c, false).expect("valid code"));
+            return [r, g, b, 1.0];
+        }
         let alpha = match format {
             PixelFormat::BGR10XR => 1.0,
             _ => value(codes[3]).clamp(0.0, 1.0),
@@ -133,7 +148,7 @@ mod on_device {
             .flat_map(|(i, &[r, g, b, a])| {
                 let odd = i % 2 == 1;
                 match format {
-                    PixelFormat::BGR10XR => {
+                    PixelFormat::BGR10XR | SRGB => {
                         let top = if odd { 3 << 30 } else { 0 };
                         (b | g << 10 | r << 20 | top).to_le_bytes().to_vec()
                     }
@@ -184,12 +199,13 @@ mod on_device {
         (state, texture, sampler): (&ComputePipelineState, &Texture, &SamplerState),
         positions: &[[u8; 8]],
     ) -> Vec<[f32; 4]> {
+        assert!((1..=16).contains(&positions.len()));
         let mut arena = Arena::new(device);
         let at = arena.buffer();
         let out = arena.buffer();
         let bytes: Vec<u8> = positions.iter().flatten().copied().collect();
         let contents = at.contents().expect("a Shared buffer");
-        // SAFETY: the buffer holds 256 bytes, at least the 64 written, and no work is pending.
+        // SAFETY: the buffer holds 256 bytes, at most 16 positions take 128, and no work is pending.
         unsafe { (bytes.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), bytes.len()) };
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -210,7 +226,7 @@ mod on_device {
         assert_eq!(command_buffer.error(), None);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
-        // buffer holds 256 bytes, at most 8 threads write 128.
+        // buffer holds 256 bytes, at most 16 threads write 256.
         let floats =
             unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * n as usize) };
         (floats.chunks(4))
@@ -256,10 +272,10 @@ mod on_device {
         x.map(f32::to_bits)
     }
 
-    /// BGR10_XR_sRGB uses BGR10_XR's UNORM image and is available as both a texture and a view.
+    /// A `BGR10_XR_sRGB` texture, and a `BGR10_XR_sRGB` view of a `BGR10_XR` texture, are made of each
+    /// usage and storage mode `BGR10_XR`'s is.
     #[test]
     fn bgr10_xr_srgb_textures_and_views_are_supported() {
-        const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
         each_device(Label::ExtendedRangePrivate, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             for usage in [
@@ -286,6 +302,282 @@ mod on_device {
                 }
             }
             println!("{name}: BGR10_XR_sRGB texture and view supported");
+        });
+    }
+
+    /// What the four pipelines of
+    /// [`a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one`] read of
+    /// one texture whose texels are all alike: a kernel at a slot and through an argument buffer,
+    /// and a fragment function at a slot and through one.
+    struct Readers {
+        slot_kernel: ComputePipelineState,
+        handle_kernel: ComputePipelineState,
+        slot_draw: crate::RenderPipelineState,
+        handle_draw: crate::RenderPipelineState,
+        nearest: SamplerState,
+        color: Texture,
+    }
+
+    impl Readers {
+        fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
+            use crate::tests::draw::on_device::{floats, pass, read, run as finish, Buffers, SIDE};
+            use crate::PrimitiveType;
+            let step = |r: Result<(), crate::Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let at_slot = run(
+                device,
+                (&self.slot_kernel, texture, &self.nearest),
+                &[texel_at(1, 1)],
+            )[0];
+            let mut buffers = Buffers::new(device);
+            let id = texture.gpu_resource_id().to_bits();
+            // `hs_sample`'s two members, both of the texture.
+            let members = buffers.of(device, &[id.to_le_bytes(); 2].concat());
+            let out = buffers.of(device, &[0; 256]);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            step(encoder.set_compute_pipeline_state(&self.handle_kernel));
+            step(encoder.set_buffer(Some(&members), 0, 0));
+            step(encoder.set_buffer(Some(&out), 0, 1));
+            step(encoder.set_sampler_state(Some(&self.nearest), 0));
+            step(encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ));
+            step(encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]));
+            encoder.end_encoding();
+            finish(name, &command_buffer);
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+            // the buffer holds 256 bytes, the 16 float4s written.
+            let written =
+                unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+            // Its `float` member's sample through the constexpr nearest sampler.
+            let through_kernel: [f32; 4] = std::array::from_fn(|c| written[4 + c]);
+
+            // `first_texel_fragment`'s read of texel (0, 0), over the whole target; then
+            // `rd_entry_fragment`'s sample, over the pixel whose centre its triangle holds.
+            let positions = buffers.of(device, &floats(&[-1., -1., 3., -1., -1., 3.]));
+            let colors = buffers.of(device, &floats(&[0.0; 12]));
+            let pixel = [4u32, 3];
+            let corner = buffers.of(device, &floats(&[0.12, 0.12, 0.0, 1.0]));
+            let entry = [
+                corner.gpu_address(),
+                id,
+                self.nearest.gpu_resource_id().to_bits(),
+            ];
+            let entry = buffers.of(device, &entry.map(u64::to_le_bytes).concat());
+            let texel = |bytes: Vec<u8>| -> [f32; 4] {
+                let at = 16 * (pixel[1] * SIDE + pixel[0]) as usize;
+                std::array::from_fn(|c| {
+                    let at = at + 4 * c;
+                    f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+                })
+            };
+            let drawn = [&self.slot_draw, &self.handle_draw].map(|state| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&self.color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                step(encoder.set_render_pipeline_state(state));
+                if std::ptr::eq(state, &self.slot_draw) {
+                    step(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    step(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    step(encoder.set_fragment_texture(Some(texture), 0));
+                } else {
+                    step(encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ));
+                    step(encoder.use_resource(Resource::Buffer(&corner), ResourceUsage::READ));
+                    step(encoder.set_vertex_buffer(Some(&entry), 0, 0));
+                    step(encoder.set_fragment_buffer(Some(&entry), 0, 0));
+                }
+                step(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                finish(name, &command_buffer);
+                texel(read(&self.color, 16))
+            });
+            [at_slot, through_kernel, drawn[0], drawn[1]]
+        }
+    }
+
+    /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
+    /// content lowered for `BGR10_XR_sRGB` (`Metrics::xr_srgb_contents`) once, at the first dispatch
+    /// or draw that reaches such a texture, and run it at each (`Metrics::xr_srgb_launches`), which
+    /// reads Metal's decoded colours. Over an `RGBA8Unorm` and a `BGR10_XR` texture none makes or
+    /// runs one, while no texture of the format lives and while a render target of it no shader
+    /// reads does; while one shaders may read lives, those at a slot still run none, and those that
+    /// reach a texture through a handle run the content they made, the other texture's values as
+    /// they were.
+    #[test]
+    fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
+        use crate::tests::draw::on_device::{
+            descriptor, examples, library as assembled, state as render_state, target,
+        };
+        let (Some(slots), Some(heap), Some(draws), Some(entries)) = (
+            library(),
+            library_at(&fixtures_dir().join("examples/heap_samples.ll")),
+            examples(),
+            assembled(&engine_dir().join("resident_draws.ll")),
+        ) else {
+            return;
+        };
+        each_device(Label::ExtendedRangeSrgbVariants, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let function = heap.function("hs_sample").expect("the kernel");
+            let handles = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
+            let mut entry = descriptor(&draws, "colored_fragment", FLOAT);
+            let of = |name: &str| {
+                let function = entries.function(name).expect("the function");
+                StageSource::Function(FunctionDescriptor::new(function))
+            };
+            entry.vertex = of("rd_entry_vertex");
+            entry.fragment = Some(of("rd_entry_fragment"));
+            let readers = Readers {
+                slot_kernel: state(&device, &slots, "fpv_swz_read"),
+                handle_kernel: (device
+                    .new_compute_pipeline_state(&handles, |samplers| Ok(vec![2; samplers.len()])))
+                .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}")),
+                slot_draw: render_state(
+                    name,
+                    &device,
+                    &descriptor(&draws, "first_texel_fragment", FLOAT),
+                ),
+                handle_draw: render_state(name, &device, &entry),
+                nearest: device
+                    .new_sampler_state(&SamplerDescriptor::new(), 1)
+                    .unwrap(),
+                color: target(&device, FLOAT, TextureUsage::RENDER_TARGET),
+            };
+            let made = |format: PixelFormat, index: u32, texel: [u8; 4]| {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
+                d.storage_mode = StorageMode::Shared;
+                d.usage = TextureUsage::SHADER_READ;
+                let texture = (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let region = Region {
+                    origin: [0; 3],
+                    size: [4, 4, 1],
+                };
+                let bytes = texel.repeat(16);
+                (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), 16, 64))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                texture
+            };
+            // Codes on the linear part, below zero, and past one, each a different lane.
+            const CODE: [u32; 4] = [1000, 300, 390, 0];
+            let word = (CODE[2] | CODE[1] << 10 | CODE[0] << 20 | 3 << 30).to_le_bytes();
+            let counted = || {
+                let counters = device.counters();
+                let m = counters.metrics();
+                (
+                    m.xr_srgb_contents,
+                    m.xr_srgb_launches,
+                    counters.gauges().xr_srgb_textures,
+                )
+            };
+            // The contents made and launched by one read of `texture` by each reader, whose values
+            // are `want`'s, within `step`.
+            let round = |texture: &Texture, want: [f32; 4], step: f32, what: &str| {
+                let before = counted();
+                for (i, got) in readers.read(name, &device, texture).iter().enumerate() {
+                    assert!(
+                        (0..4).all(|c| (got[c] - want[c]).abs() <= step),
+                        "{name}: {what}: reader {i}: {got:?} for {want:?}"
+                    );
+                }
+                let after = counted();
+                (after.0 - before.0, after.1 - before.1, after.2)
+            };
+            let plain = made(PixelFormat::RGBA8Unorm, 1, [255, 0, 255, 0]);
+            let linear = made(PixelFormat::BGR10XR, 2, word);
+            let plain_texel = [1.0, 0.0, 1.0, 0.0];
+            let linear_texel = texel(PixelFormat::BGR10XR, CODE);
+            let others = |live: u64, launches: u64, what: &str| {
+                let got = round(&plain, plain_texel, 0.0, what);
+                assert_eq!(got, (0, launches, live), "{name}: RGBA8Unorm, {what}");
+                // A driver's own conversion of the field (`lavapipe_sample`) is within this.
+                let got = round(&linear, linear_texel, 1.0 / 1024.0, what);
+                assert_eq!(got, (0, launches, live), "{name}: BGR10_XR, {what}");
+            };
+            others(0, 0, "no texture of the format");
+            let rendered = target(&device, SRGB, TextureUsage::RENDER_TARGET);
+            others(0, 0, "a render target alone of the format");
+
+            let srgb = made(SRGB, 3, word);
+            let decoded = texel(SRGB, CODE);
+            assert!((0..3).all(|c| (decoded[c] - linear_texel[c]).abs() > 1.0 / 256.0));
+            let first = round(&srgb, decoded, 1.0 / 8192.0, "the first reads");
+            assert_eq!(first, (4, 4, 1), "{name}: one content a pipeline");
+            let again = round(&srgb, decoded, 1.0 / 8192.0, "the second reads");
+            assert_eq!(again, (0, 4, 1), "{name}: no content again");
+            // A pipeline that may reach the live texture through a handle runs its content.
+            others(1, 2, "a texture of the format alive");
+            drop((srgb, rendered));
+            others(0, 0, "none alive again");
+            println!(
+                "{name}: contents for BGR10_XR_sRGB: 4 made, one a pipeline, run only where one \
+                 is reached"
+            );
+        });
+    }
+
+    /// One backing image, viewed both ways through the same shader. Cover all 1024 codes,
+    /// both sides of the transfer knee, all four padding patterns and out-of-bounds reads.
+    #[test]
+    fn bgr10_xr_srgb_views_decode_every_code_and_keep_alpha_one() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeViews, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 1).unwrap();
+            let nearest = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .unwrap();
+            let read = state(&device, &library, "fpv_swz_read");
+            const WIDTH: u32 = 352;
+            let codes = |x: u32| [x, x + WIDTH, (x + 2 * WIDTH) % 1024, 0];
+            let raw: Vec<_> = (0..WIDTH)
+                .flat_map(|x| {
+                    let [r, g, b, _] = codes(x);
+                    (b | g << 10 | r << 20 | (x & 3) << 30).to_le_bytes()
+                })
+                .collect();
+            let mut d = TextureDescriptor::new(TextureType::Type2D, SRGB, WIDTH, 1);
+            d.storage_mode = StorageMode::Shared;
+            d.usage = TextureUsage::SHADER_READ;
+            let image = device.new_texture(&d, Some(1)).unwrap();
+            let region = Region {
+                origin: [0; 3],
+                size: [WIDTH, 1, 1],
+            };
+            let row = u64::from(WIDTH) * 4;
+            image
+                .replace_region(region, 0, 0, HostBytes::from(&raw[..]), row, row)
+                .unwrap();
+            let linear = PixelFormat::BGR10XR;
+            let view = image
+                .new_texture_view(linear, TextureType::Type2D, 0..1, 0..1, Some(2))
+                .unwrap();
+            for (format, texture) in [(SRGB, &image), (linear, &view)] {
+                let positions: Vec<_> = (0..WIDTH).map(|x| texel_at(x, 0)).collect();
+                for (i, chunk) in positions.chunks(16).enumerate() {
+                    let got = run(&device, (&read, texture, &nearest), chunk);
+                    for (j, v) in got.into_iter().enumerate() {
+                        let c = codes((16 * i + j) as u32);
+                        let want = texel(format, c);
+                        assert!(
+                            agrees(format, v, want),
+                            "{name}: {format:?} {c:?}: {v:?} for {want:?}"
+                        );
+                        assert_eq!(v[3], 1.0, "{name}: {format:?} padding");
+                    }
+                }
+                let outside = [texel_at(WIDTH, 0), texel_at(0, 1), texel_at(u32::MAX, 0)];
+                for v in run(&device, (&read, texture, &nearest), &outside) {
+                    assert_eq!(v, [0.0, 0.0, 0.0, 1.0], "{name}: {format:?} outside");
+                }
+            }
         });
     }
 
@@ -654,8 +946,12 @@ mod on_device {
             let gathers = ["x", "y", "z", "w"]
                 .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
             use TextureSwizzle::{Alpha, Blue, Red, Zero};
-            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
-                let texel_bytes = if format == PixelFormat::BGR10XR { 4 } else { 8 };
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
+                let texel_bytes = if format == PixelFormat::BGRA10XR {
+                    8
+                } else {
+                    4
+                };
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
                 d.usage = TextureUsage::SHADER_READ;
                 d.storage_mode = StorageMode::Shared;
@@ -695,17 +991,24 @@ mod on_device {
                 let got = run(&device, (&read, &texture, &nearest), &texels);
                 let got_nearest = run(&device, (&sample, &texture, &nearest), &centres);
                 for (i, w) in want.iter().enumerate() {
-                    assert_eq!(bits(got[i]), bits(*w), "{name}: {format:?}: read {i}");
+                    assert!(
+                        agrees(format, got[i], *w),
+                        "{name}: {format:?}: read {i}: {:?} for {w:?}",
+                        got[i]
+                    );
                     let n = got_nearest[i];
                     // A `BGRA10_XR` texel whose fields' low 6 bits hold ones samples them in,
                     // within `63/64` of a code step (the runtime's known gaps).
                     match format == PixelFormat::BGRA10XR && i % 2 == 1 {
                         false => {
-                            let w = match lavapipe {
+                            let w = match lavapipe && format != SRGB {
                                 true => lavapipe_sample(format, CODES[i]),
                                 false => *w,
                             };
-                            assert_eq!(bits(n), bits(w), "{name}: {format:?}: sample {i}");
+                            assert!(
+                                agrees(format, n, w),
+                                "{name}: {format:?}: sample {i}: {n:?} for {w:?}"
+                            );
                         }
                         true => assert!(
                             (0..4).all(|j| (n[j] - w[j]).abs() <= LOW_BITS),
@@ -722,7 +1025,10 @@ mod on_device {
                 for (c, gather) in gathers.iter().enumerate() {
                     let got = run(&device, (gather, &texture, &nearest), &between)[0];
                     let w: [f32; 4] = std::array::from_fn(|k| quad[k][c]);
-                    assert_eq!(bits(got), bits(w), "{name}: {format:?}: gather {c}");
+                    assert!(
+                        agrees(format, got, w),
+                        "{name}: {format:?}: gather {c}: {got:?} for {w:?}"
+                    );
                 }
                 let got = run(&device, (&sample, &texture, &linear), &between)[0];
                 let codes = |x: usize, y: usize| CODES[y * W as usize + x];
@@ -733,6 +1039,11 @@ mod on_device {
                         .sum::<f64>()
                         / 4.0;
                     let w = (mean - 384.0) / 510.0;
+                    let w = match format {
+                        SRGB if w.abs() <= 0.04045 => w / 12.92,
+                        SRGB => ((w.abs() + 0.055) / 1.055).powf(2.4).copysign(w),
+                        _ => w,
+                    };
                     let diff = (f64::from(got[c]) - w).abs();
                     // The device's filter, and the low bits of two `BGRA10_XR` texels.
                     assert!(
@@ -761,12 +1072,19 @@ mod on_device {
                 let got = run(&device, (&read, &view, &nearest), &texels);
                 for (i, w) in want.iter().enumerate() {
                     let w = swizzled(*w, swizzle);
-                    assert_eq!(bits(got[i]), bits(w), "{name}: {format:?}: view read {i}");
+                    assert!(
+                        agrees(format, got[i], w),
+                        "{name}: {format:?}: view read {i}: {:?} for {w:?}",
+                        got[i]
+                    );
                 }
                 for (c, gather) in gathers.iter().enumerate() {
                     let got = run(&device, (gather, &view, &nearest), &between)[0];
                     let w: [f32; 4] = std::array::from_fn(|k| swizzled(quad[k], swizzle)[c]);
-                    assert_eq!(bits(got), bits(w), "{name}: {format:?}: view gather {c}");
+                    assert!(
+                        agrees(format, got, w),
+                        "{name}: {format:?}: view gather {c}: {got:?} for {w:?}"
+                    );
                 }
                 drop((view, texture));
             }
@@ -777,7 +1095,7 @@ mod on_device {
     }
 
     /// `hs_sample` over a `BGRA10_XR` texture at its argument buffer's `half` member and a
-    /// `BGR10_XR` one at its `float` member, each 2 by 2 of [`CODES`]' first four texels: each
+    /// linear or sRGB `BGR10_XR` one at its `float` member, each 2 by 2 of [`CODES`]' first four texels: each
     /// thread samples its texel's centre through the constexpr nearest sampler and through the
     /// nearest sampler at slot 0. A `float` answer is the texel's value (lavapipe's
     /// [`lavapipe_sample`]), a `half` one within a `half` step of it (the member's handle names the
@@ -804,7 +1122,11 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}"));
             let codes = &CODES[..4];
             let made = |format: PixelFormat, index: u32| {
-                let texel_bytes = if format == PixelFormat::BGR10XR { 4 } else { 8 };
+                let texel_bytes = if format == PixelFormat::BGRA10XR {
+                    8
+                } else {
+                    4
+                };
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
                 d.usage = TextureUsage::SHADER_READ;
                 let texture = (device.new_texture(&d, Some(index)))
@@ -820,67 +1142,74 @@ mod on_device {
                 texture
             };
             let h = made(PixelFormat::BGRA10XR, 1);
-            let f = made(PixelFormat::BGR10XR, 2);
-            let mut arena = Arena::new(&device);
-            let held = arena.buffer();
-            let out = arena.buffer();
-            let ids: Vec<u8> = [&h, &f]
-                .iter()
-                .flat_map(|t| t.gpu_resource_id().to_bits().to_le_bytes())
-                .collect();
-            let contents = held.contents().expect("a Shared buffer");
-            // SAFETY: the buffer holds 256 bytes, at least the 16 written, and no work is pending.
-            unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&state)
-                .expect("the state");
-            encoder
-                .set_buffer(Some(&held), 0, 0)
-                .expect("the argument buffer");
-            encoder.set_buffer(Some(&out), 0, 1).expect("the output");
-            (encoder.set_sampler_state(Some(&nearest), 0)).expect("the sampler");
-            for texture in [&h, &f] {
-                (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
-                    .expect("a texture");
-            }
-            (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            let contents = out.contents().expect("a Shared buffer");
-            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
-            // the buffer holds 256 bytes, the 16 float4s written.
-            let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
-            for (i, &c) in codes.iter().enumerate() {
-                let half = texel(PixelFormat::BGRA10XR, c);
-                let float = texel(PixelFormat::BGR10XR, c);
-                let at =
-                    |k: usize| -> [f32; 4] { std::array::from_fn(|j| floats[16 * i + 4 * k + j]) };
-                for (k, through) in [(0, "constexpr"), (2, "slot")] {
-                    let got = at(k);
-                    // A `half` step, and an odd texel's low bits (`bytes_of`).
-                    let low = if i % 2 == 1 { LOW_BITS } else { 0.0 };
-                    let near = (0..4).all(|j| (got[j] - half[j]).abs() <= 1.0 / 1024.0 + low);
-                    assert!(
-                        near,
-                        "{name}: BGRA10_XR half {through} {i}: {got:?} for {half:?}"
-                    );
-                    // Lavapipe's conversion of the field (`lavapipe_sample`).
-                    let float = match cfg!(m2v_cpu_icd) {
-                        true => lavapipe_sample(PixelFormat::BGR10XR, c),
-                        false => float,
+            for format in [PixelFormat::BGR10XR, SRGB] {
+                let f = made(format, 2);
+                let mut arena = Arena::new(&device);
+                let held = arena.buffer();
+                let out = arena.buffer();
+                let ids: Vec<u8> = [&h, &f]
+                    .iter()
+                    .flat_map(|t| t.gpu_resource_id().to_bits().to_le_bytes())
+                    .collect();
+                let contents = held.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 256 bytes, at least the 16 written, and no work is pending.
+                unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder
+                    .set_compute_pipeline_state(&state)
+                    .expect("the state");
+                encoder
+                    .set_buffer(Some(&held), 0, 0)
+                    .expect("the argument buffer");
+                encoder.set_buffer(Some(&out), 0, 1).expect("the output");
+                (encoder.set_sampler_state(Some(&nearest), 0)).expect("the sampler");
+                for texture in [&h, &f] {
+                    (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
+                        .expect("a texture");
+                }
+                (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                let contents = out.contents().expect("a Shared buffer");
+                // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+                // the buffer holds 256 bytes, the 16 float4s written.
+                let floats =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+                for (i, &c) in codes.iter().enumerate() {
+                    let half = texel(PixelFormat::BGRA10XR, c);
+                    let float = texel(format, c);
+                    let at = |k: usize| -> [f32; 4] {
+                        std::array::from_fn(|j| floats[16 * i + 4 * k + j])
                     };
-                    let got = at(k + 1);
-                    assert_eq!(bits(got), bits(float), "{name}: BGR10_XR {through} {i}");
+                    for (k, through) in [(0, "constexpr"), (2, "slot")] {
+                        let got = at(k);
+                        // A `half` step, and an odd texel's low bits (`bytes_of`).
+                        let low = if i % 2 == 1 { LOW_BITS } else { 0.0 };
+                        let near = (0..4).all(|j| (got[j] - half[j]).abs() <= 1.0 / 1024.0 + low);
+                        assert!(
+                            near,
+                            "{name}: BGRA10_XR half {through} {i}: {got:?} for {half:?}"
+                        );
+                        // Lavapipe's conversion of the field (`lavapipe_sample`).
+                        let float = match cfg!(m2v_cpu_icd) && format != SRGB {
+                            true => lavapipe_sample(format, c),
+                            false => float,
+                        };
+                        let got = at(k + 1);
+                        assert!(
+                            agrees(format, got, float),
+                            "{name}: {format:?} {through} {i}: {got:?} for {float:?}"
+                        );
+                    }
                 }
             }
-            drop((command_buffer, queue, state, nearest, h, f));
+            drop((state, nearest, h));
             println!("{name}: extended-range textures sampled through an argument buffer");
         });
     }
@@ -1306,7 +1635,7 @@ mod on_device {
     fn stored(format: PixelFormat, codes: [u32; 4]) -> Vec<u8> {
         let [r, g, b, a] = codes;
         match format {
-            PixelFormat::BGR10XR => (b | g << 10 | r << 20 | 3 << 30).to_le_bytes().to_vec(),
+            PixelFormat::BGR10XR | SRGB => (b | g << 10 | r << 20 | 3 << 30).to_le_bytes().to_vec(),
             _ => [b, g, r, a]
                 .iter()
                 .flat_map(|c| ((c << 6) as u16).to_le_bytes())
@@ -1315,30 +1644,298 @@ mod on_device {
     }
 
     /// The codes Metal stores for the value `v` of each channel (red first).
-    fn codes(v: [f32; 4]) -> [u32; 4] {
-        let x = metal2vulkan::metal::format::ExtendedRange::Bgra10 { srgb: false };
+    fn codes(format: PixelFormat, v: [f32; 4]) -> [u32; 4] {
+        let x = metal2vulkan::metal::format::ExtendedRange::of_codes(format).expect("XR format");
         std::array::from_fn(|c| x.write_code(v[c], c == 3).expect("a code"))
     }
 
     /// The codes Metal's blend of one and zero, added, stores for the value `v` of each channel
     /// (red first): the value clamped as its blend clamps its source, each color channel to the
-    /// values of codes 0 and 1022, a NaN to code 0's, alpha to `[0, 1]`, a NaN to 0.
-    fn blended_codes(v: [f32; 4]) -> [u32; 4] {
-        let low = (-384.0f64 / 510.0) as f32;
-        let high = (638.0f64 / 510.0) as f32;
-        codes(std::array::from_fn(|c| {
-            let (lo, hi) = match c {
-                3 => (0.0, 1.0),
-                _ => (low, high),
-            };
-            match v[c].is_nan() {
-                true => lo,
-                false => v[c].clamp(lo, hi),
-            }
-        }))
+    /// values of codes 0 and 1022 as the linear codes read them, `(c - 384) / 510`, a NaN to code
+    /// 0's, alpha to `[0, 1]`, a NaN to 0. `BGR10_XR_sRGB`'s source is a linear-light value, so it
+    /// is clamped to the same before the sRGB encode (code 947 at the top), not to the decodes of
+    /// its own codes.
+    fn blended_codes(format: PixelFormat, v: [f32; 4]) -> [u32; 4] {
+        let linear = metal2vulkan::metal::format::ExtendedRange::of_codes(PixelFormat::BGR10XR)
+            .expect("XR format");
+        let low = linear.read_value(0, false).expect("lowest code");
+        let high = linear.read_value(1022, false).expect("highest blend code");
+        codes(
+            format,
+            std::array::from_fn(|c| {
+                let (lo, hi) = match c {
+                    3 => (0.0, 1.0),
+                    _ => (low, high),
+                };
+                match v[c].is_nan() {
+                    true => lo,
+                    false => v[c].clamp(lo, hi),
+                }
+            }),
+        )
     }
 
-    /// Every device renders `BGR10_XR` and `BGRA10_XR` targets as Metal stores them, of shared and
+    /// Two color attachments and one sample. At half opacity over green the red
+    /// and green channels must both be linear 0.5 (code 759). Averaging their encoded values
+    /// would give 639. A second draw adds to the first in the same pass.
+    fn blend_srgb(name: &str, device: &Device, library: &Library, input: bool) {
+        use crate::tests::draw::on_device::{
+            descriptor, floats, pass, read, run, state, target, Buffers, SIDE,
+        };
+        use crate::texture::TextureObject;
+        use crate::{
+            Buffer, ClearColor, ColorAttachmentDescriptor, LoadAction, PrimitiveType,
+            RenderPassDescriptor, RenderPipelineState,
+        };
+        use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+
+        let _grant = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+        let mut d = TextureDescriptor::new(TextureType::Type2D, SRGB, SIDE, SIDE);
+        d.storage_mode = StorageMode::Shared;
+        d.usage = TextureUsage::UNKNOWN;
+        let color = device.new_texture(&d, Some(1)).expect("XR target");
+        let extra = PixelFormat::R8Unorm;
+        let other = target(device, extra, TextureUsage::RENDER_TARGET);
+        let in_place = device.core().tile_image_color_read
+            || (!device.core().feedback_loop && color.takes_input() && other.takes_input());
+        if input {
+            assert!(!device.core().feedback_loop);
+        }
+        let pipeline = |src, dst, op, mask, alpha_to_one| {
+            let mut d = descriptor(library, "colored_fragment", SRGB);
+            d.alpha_to_one = alpha_to_one;
+            d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(extra));
+            let c = d.color_attachments[0].as_mut().expect("one color");
+            c.blending_enabled = true;
+            c.source_rgb_blend_factor = src;
+            c.destination_rgb_blend_factor = dst;
+            c.rgb_blend_operation = op;
+            c.write_mask = mask;
+            c.source_alpha_blend_factor = src;
+            c.destination_alpha_blend_factor = dst;
+            state(name, device, &d)
+        };
+        let over = pipeline(
+            F::SourceAlpha,
+            F::OneMinusSourceAlpha,
+            O::Add,
+            M::ALL,
+            false,
+        );
+        let add = pipeline(F::One, F::One, O::Add, M::ALL, false);
+        let mut buffers = Buffers::new(device);
+        let positions = buffers.of(device, &floats(&[-1., -1., 3., -1., -1., 3.]));
+        let first = buffers.of(device, &floats(&[1., 0., -0.25, 0.5].repeat(3)));
+        let second = buffers.of(device, &floats(&[0.75, -0.25, 0.125, 0.].repeat(3)));
+        let mut p = pass(&color, None);
+        p.color_attachments[0].clear_color = ClearColor::new(0., 1., 0., 1.);
+        p.color_attachments[1].texture = Some(other);
+        let queue = device.new_command_queue(1).expect("queue");
+        let mixed = [0.5, 0.5, -0.125, 1.];
+        // The second draw fetches the first draw's stored codes. Near zero, adding
+        // 0.125 back to the quantized blue is distinguishable from adding it to -0.125.
+        let [r, g, b, _] = texel(SRGB, codes(SRGB, mixed)).map(|v| half_value(half_bits(v)));
+        let added = [r + 0.75, g - 0.25, b + 0.125, 1.];
+        let check = |pass: &RenderPassDescriptor,
+                     draws: &[(&RenderPipelineState, &Buffer)],
+                     expected: [f32; 4],
+                     reads: u64,
+                     what: &str| {
+            let counters = device.counters();
+            let before = counters.metrics();
+            let cb = queue.command_buffer().expect("command buffer");
+            let mut enc = cb.render_command_encoder(pass).expect("encoder");
+            enc.set_vertex_buffer(Some(&positions), 0, 0)
+                .expect("positions");
+            for &(pipeline, colors) in draws {
+                enc.set_render_pipeline_state(pipeline).expect("state");
+                enc.set_vertex_buffer(Some(colors), 0, 1).expect("colors");
+                enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                    .expect("draw");
+            }
+            enc.end_encoding();
+            run(name, &cb);
+            let after = counters.metrics();
+            let [r, g, b, _] = codes(SRGB, expected);
+            for &bytes in read(&color, 4).as_chunks::<4>().0 {
+                let word = u32::from_le_bytes(bytes);
+                assert_eq!(word >> 30, 3, "{name}: {what}: padding");
+                for (shift, code) in [(20, r), (10, g), (0, b)] {
+                    let got = (word >> shift) & 1023u32;
+                    // A saturated highlight must reach the last code, past the input clamp.
+                    let tolerance = u32::from(code != 1023);
+                    assert!(
+                        got.abs_diff(code) <= tolerance,
+                        "{name}: {what}: {word:#x} at {shift}, expected {code}, got {got}"
+                    );
+                }
+            }
+            assert_eq!(
+                after.attachment_in_place_reads - before.attachment_in_place_reads,
+                if in_place { reads } else { 0 },
+                "{name}: {what}: in-place reads"
+            );
+        };
+        assert_eq!(&codes(SRGB, mixed)[..2], &[759, 759]);
+        check(&p, &[(&over, &first)], mixed, 1, "over");
+        check(
+            &p,
+            &[(&over, &first), (&add, &second)],
+            added,
+            2,
+            "over then add",
+        );
+
+        // Only attachment zero takes alpha to one. Both RGB factors see it before
+        // the shader blends, even though the target has no stored alpha channel.
+        if device
+            .core()
+            .translator
+            .profile()
+            .enabled()
+            .features
+            .contains(&metal2vulkan::device::VkFeature::AlphaToOne)
+        {
+            let red = buffers.of(device, &floats(&[1., 0., 0., 0.5].repeat(3)));
+            check(
+                &p,
+                &[(&over, &red)],
+                [0.5, 0.5, 0., 1.],
+                1,
+                "ordinary alpha",
+            );
+            let opaque = pipeline(F::SourceAlpha, F::OneMinusSourceAlpha, O::Add, M::ALL, true);
+            check(&p, &[(&opaque, &red)], [1., 0., 0., 1.], 0, "alpha to one");
+            let keep = pipeline(F::OneMinusSourceAlpha, F::SourceAlpha, O::Add, M::ALL, true);
+            check(
+                &p,
+                &[(&keep, &red)],
+                [0., 1., 0., 1.],
+                1,
+                "alpha to one reversed",
+            );
+            println!("{name}: XR sRGB alpha to one and both source-alpha factors");
+        }
+
+        // Load red with alternating padding bits. Both forms have destination alpha
+        // one. The colors differ in every lane, exposing any missing R/B exchange.
+        p.color_attachments[0].load_action = LoadAction::Load;
+        let region = Region {
+            origin: [0; 3],
+            size: [SIDE, SIDE, 1],
+        };
+        let words = bytes_of(SRGB, &vec![[894, 384, 384, 0]; (SIDE * SIDE) as usize]);
+        let values = buffers.of(device, &floats(&[0.875, 0.25, 0.5, 0.5].repeat(3)));
+        for (src, dst, op, mask, reads, rgb) in [
+            (F::One, F::One, O::Add, M::RED, 1, [1.875, 0., 0.]),
+            (
+                F::DestinationColor,
+                F::Zero,
+                O::Add,
+                M::ALL,
+                1,
+                [0.875, 0., 0.],
+            ),
+            (
+                F::OneMinusDestinationColor,
+                F::One,
+                O::Add,
+                M::ALL,
+                1,
+                [1., 0.25, 0.5],
+            ),
+            (
+                F::Zero,
+                F::OneMinusSourceColor,
+                O::Add,
+                M::ALL,
+                1,
+                [0.125, 0., 0.],
+            ),
+            (
+                F::SourceAlphaSaturated,
+                F::DestinationAlpha,
+                O::Add,
+                M::ALL,
+                1,
+                [1., 0., 0.],
+            ),
+            (
+                F::DestinationAlpha,
+                F::OneMinusDestinationAlpha,
+                O::Add,
+                M::ALL,
+                0,
+                [0.875, 0.25, 0.5],
+            ),
+            (
+                F::SourceAlpha,
+                F::Zero,
+                O::Add,
+                M::ALL,
+                0,
+                [0.4375, 0.125, 0.25],
+            ),
+            (F::One, F::One, O::Subtract, M::ALL, 1, [-0.125, 0.25, 0.5]),
+            (
+                F::One,
+                F::One,
+                O::ReverseSubtract,
+                M::ALL,
+                1,
+                [0.125, -0.25, -0.5],
+            ),
+            (F::BlendColor, F::Zero, O::Min, M::ALL, 1, [0.875, 0., 0.]),
+            (F::Zero, F::BlendAlpha, O::Max, M::ALL, 1, [1., 0.25, 0.5]),
+        ] {
+            color
+                .replace_region(
+                    region,
+                    0,
+                    0,
+                    HostBytes::from(&words[..]),
+                    u64::from(SIDE) * 4,
+                    0,
+                )
+                .unwrap();
+            let state = pipeline(src, dst, op, mask, false);
+            let what = format!("{src:?} {dst:?} {op:?} {mask:?}");
+            let [r, g, b] = rgb;
+            check(&p, &[(&state, &values)], [r, g, b, 1.], reads, &what);
+        }
+        println!(
+            "{name}: XR sRGB source-over, additive and 11 blend cases, in place {in_place}, feedback loop {}",
+            color.looped()
+        );
+    }
+
+    #[test]
+    fn bgr10_xr_srgb_blends_in_linear_light() {
+        let Some(library) = crate::tests::draw::on_device::examples() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeSrgbBlend, |name, _, device| {
+            blend_srgb(name, &device, &library, false);
+        });
+    }
+
+    #[test]
+    fn bgr10_xr_srgb_blends_without_the_feedback_loop() {
+        use crate::floor::ATTACHMENT_READ_EXTENSIONS;
+        use crate::tests::command::on_device::each_device_with;
+        let Some(library) = crate::tests::draw::on_device::examples() else {
+            return;
+        };
+        let options = || crate::DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..crate::DeviceOptions::default()
+        };
+        each_device_with(Label::ExtendedRangeSrgbInput, options, |name, _, device| {
+            blend_srgb(name, &device, &library, true);
+        });
+    }
+
+    /// Every device renders both `BGR10_XR` formats and `BGRA10_XR` targets as Metal stores them, of shared and
     /// of private storage: a clear through `half`, a draw of each `half` output's kernel-write code,
     /// and a draw that blends with one and zero, added, of its clamped output's (the module docs).
     #[test]
@@ -1361,9 +1958,9 @@ mod on_device {
         let outputs = outputs();
         let clear = [0.25, -0.25, 1.175_490_196_078_431_4, 0.75];
         each_device(Label::ExtendedRangeTargets, |name, _, device| {
-            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
                 let unit = match format {
-                    PixelFormat::BGR10XR => 4,
+                    PixelFormat::BGR10XR | SRGB => 4,
                     _ => 8,
                 };
                 let state = |blended: bool| {
@@ -1381,7 +1978,7 @@ mod on_device {
                 };
                 let states = [state(false), state(true)];
                 // Straight alpha-over, whose color factors read the source's alpha.
-                let over = {
+                let over = (format == PixelFormat::BGR10XR).then(|| {
                     let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
                     d.fragment = Some(function("rt6_fill_rgba16float"));
                     let mut a = ColorAttachmentDescriptor::new(format);
@@ -1396,7 +1993,7 @@ mod on_device {
                     (state.finish_pipeline())
                         .unwrap_or_else(|e| panic!("{name}: {format:?} over: {e}"));
                     state
-                };
+                });
                 for storage in [StorageMode::Shared, StorageMode::Private] {
                     let what = format!("{format:?} {storage:?}");
                     let mut t = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
@@ -1466,7 +2063,8 @@ mod on_device {
                     encoder.end_encoding();
                     run(name, &command_buffer);
                     let through_half = clear.map(|v| half_value(half_bits(v as f32)));
-                    let want = stored(format, codes(through_half)).repeat((SIDE * SIDE) as usize);
+                    let want =
+                        stored(format, codes(format, through_half)).repeat((SIDE * SIDE) as usize);
                     assert_eq!(read(), want, "{name}: {what}: the clear's codes");
                     // The draws over the cleared target, unblended then blended.
                     p.color_attachments[0].load_action = LoadAction::Load;
@@ -1487,19 +2085,49 @@ mod on_device {
                             .iter()
                             .flat_map(|o| {
                                 let v = o.map(half_value);
-                                stored(format, if blended { blended_codes(v) } else { codes(v) })
+                                stored(
+                                    format,
+                                    if blended {
+                                        blended_codes(format, v)
+                                    } else {
+                                        codes(format, v)
+                                    },
+                                )
                             })
                             .collect();
                         let got = read();
-                        assert_eq!(
-                            got, want,
-                            "{name}: {what}: the draw's codes, blended {blended}"
-                        );
+                        if format == SRGB {
+                            // The device's transfer can differ from Metal's table by one code.
+                            assert_eq!(got.len(), want.len());
+                            for (i, (&g, &w)) in got
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
+                                .zip(want.as_chunks::<4>().0)
+                                .enumerate()
+                            {
+                                let (g, w) = (u32::from_le_bytes(g), u32::from_le_bytes(w));
+                                assert_eq!(g >> 30, 3, "{name}: {what}: top bits {i}");
+                                for shift in [0, 10, 20] {
+                                    let code = |word: u32| (word >> shift) & 1023u32;
+                                    assert!(
+                                        code(g).abs_diff(code(w)) <= 1,
+                                        "{name}: {what}: pixel {i}, bit {shift}, blended {blended}: {} for {}",
+                                        code(g), code(w)
+                                    );
+                                }
+                            }
+                        } else {
+                            assert_eq!(
+                                got, want,
+                                "{name}: {what}: the draw's codes, blended {blended}"
+                            );
+                        }
                     }
                     // `BGR10_XR`'s straight alpha-over over words whose two top bits are ones,
                     // which its blend writes as zeros: the source's alpha read from the first
                     // output's alpha lane, its alpha factors zero.
-                    if format == PixelFormat::BGR10XR && storage == StorageMode::Shared {
+                    if let (Some(over), StorageMode::Shared) = (&over, storage) {
                         let words: Vec<u8> = (0..SIDE * SIDE)
                             .flat_map(|_| (3u32 << 30 | 384 << 20 | 384 << 10 | 384).to_le_bytes())
                             .collect();
@@ -1522,7 +2150,7 @@ mod on_device {
                         let draw = |r: Result<(), crate::Error>| {
                             r.unwrap_or_else(|e| panic!("{name}: {e}"))
                         };
-                        draw(encoder.set_render_pipeline_state(&over));
+                        draw(encoder.set_render_pipeline_state(over));
                         draw(encoder.set_fragment_buffer(Some(&values), 0, 0));
                         draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
                         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
