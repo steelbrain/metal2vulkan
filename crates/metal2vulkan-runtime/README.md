@@ -6587,9 +6587,12 @@ cache is answered compile-required on both.
     `minVertexInputBindingStrideAlignment` and a field ending past a static stride without
     `vertexAttributeAccessBeyondStride`;
   - a fixed-function fetch at a displacement of 2^32 bytes or more can wrap back into a small
-    buffer. In `vertex-fetch-past-4gib-small-buffer` the vertex and instance fetches at strides 4
-    and 12 on llvmpipe and Adreno 840 read words of the binding where Metal reads zero. The
-    shader fetch at stride 6 checks the displacement before reading;
+    buffer: Vulkan computes the displacement from 32-bit values (`vertexIndex * stride`). Metal
+    documents no value for a vertex fetch past its buffer, so what such a fetch reads is the
+    device's (rule 1). In `vertex-fetch-past-4gib-small-buffer` the vertex and instance fetches
+    at strides 4 and 12 on llvmpipe and Adreno 840 read words of the binding where an M3 Max reads
+    zero, and the case does not compare them. The shader fetch at stride 6 checks the
+    displacement before reading;
   - a layout of `MTLBufferLayoutStrideDynamic` takes the stride its slot's last bind set:
     `set_vertex_buffer_with_attribute_stride` (`setVertexBuffer:offset:attributeStride:atIndex:`;
     the range call is a loop of it), `set_vertex_buffer_offset_with_attribute_stride` and

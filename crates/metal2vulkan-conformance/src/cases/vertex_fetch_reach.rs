@@ -9,7 +9,8 @@
 //! the buffer, while a fetch that computed the displacement in 32 bits would wrap back inside it.
 //! The case asks what Metal reads there, through both of our fetches: the device's own
 //! fixed-function input (a stride of 4 or 12, aligned for a 32-bit format) and the pulled one (a
-//! stride of 6, which fixed-function input cannot align a 32-bit format to).
+//! stride of 6, which fixed-function input cannot align a 32-bit format to). What a far fetch reads
+//! is compared at a stride of 6 alone (see [Undefined in Metal](#undefined-in-metal)).
 //!
 //! # The draws
 //!
@@ -38,7 +39,36 @@
 //! The fixture `vertex_fetch_reach` writes `(v, vid + iid)` at `out[(vid + iid) & 3]` (each id with
 //! its base, as Metal counts them), and the attribute buffer holds `0x10 + w` at word `w`, so each
 //! segment's words name the bytes its draw fetched. `out` is made holding `UNWRITTEN` and read
-//! whole.
+//! whole, and each draw's segment is a site under `out`, `draw-0` to `draw-13` in the table's
+//! order. A compared draw's site compares both words of each slot; an undefined draw's site holds
+//! the same bytes and compares the ids' column alone (`row_offset` 4, a word every 8 bytes).
+//!
+//! # Undefined in Metal
+//!
+//! The six far draws through fixed-function input, at strides 4 and 12 (draws 1, 2, 3, 5, 11 and
+//! 12), run in the pass, so a refusal or a fault there still shows, but what they fetch is not
+//! compared:
+//!
+//! - **Metal states no value for a vertex fetch past its buffer's end.** Apple's pages for
+//!   `MTLVertexDescriptor`, `MTLVertexAttributeDescriptor` and `MTLVertexBufferLayoutDescriptor`
+//!   (its `stride` included) state no bounds rule. The Metal Shading Language specification (4.1)
+//!   gives an out-of-bounds read's value for texture buffers alone (section 2.9.1): "For a format
+//!   without an alpha channel (such as R, RG, or RGB), an out-of-bounds read returns (0, 0, 0, 1).
+//!   For a format with alpha (such as RGBA), an out-of-bounds read returns (0, 0, 0, 0)."
+//! - **Vulkan lets the displacement wrap.** Its vertex input address (section 28.4, "Vertex Input
+//!   Address Calculation", 1.4.366) is `effectiveVertexOffset = vertexIndex * stride` of 32-bit
+//!   values, with no wider product stated. A wrapped displacement lies inside the binding, and
+//!   robust buffer access (section 9.6.1) lets a read "outside of the checked range" produce
+//!   "Values from anywhere within the memory range(s) bound to the underlying buffer object". Only
+//!   robust buffer access 2 (section 9.6.2) promises zero, for a read the bounds check sees outside:
+//!   "Reads from a vertex input outside of the checked range will produce zero values".
+//! - **Rule 1 does not emulate undefined Metal behaviour.** On the M3 Max (macOS 27.0.1, 26A434)
+//!   the case's three runs read zero at every far fetch, strides 4, 12 and 6 alike, and llvmpipe
+//!   and the Adreno 840 read the wrapped words at strides 4 and 12. Making fixed-function input
+//!   read zero there would take a guard on every attribute of every draw on every device.
+//!
+//! The pulled fetch at a stride of 6 computes the displacement in 64 bits and reads zero past the
+//! buffer, as the M3 Max does, so its far draws stay compared.
 //!
 //! # Safety
 //!
@@ -57,7 +87,7 @@ use crate::render::{
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, VertexAttribute,
     VertexBufferLayout, VertexLayout, VertexStride,
 };
-use crate::transcript::{ByteLayout, Element, Node, Observed, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
 use metal2vulkan::metal::{IndexType, PrimitiveType, VertexFormat, VertexStepFunction};
 
 /// The owned fixture: a rasterization-disabled vertex function that fetches one `uint`
@@ -142,10 +172,23 @@ fn index_bytes() -> Vec<u8> {
     INDICES.iter().flat_map(|i| i.to_le_bytes()).collect()
 }
 
-/// One draw: the pipeline (an index of [`pipelines`]) and the draw step.
+/// One draw: the pipeline (an index of [`pipelines`]), the draw step, and whether what it fetches
+/// is compared: false for a far draw through fixed-function input (the module's section
+/// "Undefined in Metal").
 struct Draw {
     pipeline: usize,
     step: RenderStep,
+    compared: bool,
+}
+
+impl Draw {
+    /// The draw, its fetches not compared.
+    fn undefined(self) -> Draw {
+        Draw {
+            compared: false,
+            ..self
+        }
+    }
 }
 
 /// Four vertices of pipeline `pipeline` from vertex `first`.
@@ -158,6 +201,7 @@ fn vertices(pipeline: usize, first: u32) -> Draw {
             count: FETCHES,
             instances: 1,
         },
+        compared: true,
     }
 }
 
@@ -175,6 +219,7 @@ fn indexed(indices: Handle, from: u64, base_vertex: i32) -> Draw {
             base_vertex,
             base_instance: 0,
         },
+        compared: true,
     }
 }
 
@@ -192,6 +237,7 @@ fn instances(pipeline: usize, indices: Handle, base_instance: u32) -> Draw {
             base_vertex: 0,
             base_instance,
         },
+        compared: true,
     }
 }
 
@@ -199,18 +245,18 @@ fn instances(pipeline: usize, indices: Handle, base_instance: u32) -> Draw {
 fn draws(indices: Handle) -> Vec<Draw> {
     vec![
         vertices(0, 0),
-        vertices(0, FAR),
-        indexed(indices, 0, FAR as i32),
-        indexed(indices, 4, 0),
+        vertices(0, FAR).undefined(),
+        indexed(indices, 0, FAR as i32).undefined(),
+        indexed(indices, 4, 0).undefined(),
         vertices(1, 0),
-        vertices(1, WRAP_12),
+        vertices(1, WRAP_12).undefined(),
         vertices(2, 0),
         vertices(2, WRAP_6),
         instances(3, indices, 0),
         instances(4, indices, 0),
         instances(5, indices, 0),
-        instances(3, indices, FAR),
-        instances(4, indices, WRAP_12),
+        instances(3, indices, FAR).undefined(),
+        instances(4, indices, WRAP_12).undefined(),
         instances(5, indices, WRAP_6),
     ]
 }
@@ -218,6 +264,29 @@ fn draws(indices: Handle) -> Vec<Draw> {
 /// Bytes `out` holds: one segment a draw.
 fn out_bytes() -> u64 {
     SEGMENT_BYTES * draws(Handle(0)).len() as u64
+}
+
+/// The layout of draw `at`'s segment of `out`: both words of each slot where the draw is
+/// compared, else the ids' column alone.
+fn segment_layout(at: usize, compared: bool) -> ByteLayout {
+    let from = at as u64 * SEGMENT_BYTES;
+    match compared {
+        true => ByteLayout::buffer(from, SEGMENT_BYTES, Element::U32),
+        false => ByteLayout {
+            region: Region::Buffer {
+                offset: from,
+                length: SEGMENT_BYTES,
+            },
+            element: Element::U32,
+            row_offset: 4,
+            row_elements: 1,
+            row_pitch: 8,
+            rows: FETCHES,
+            image_pitch: SEGMENT_BYTES as u32,
+            images: 1,
+            gaps: Gaps::Ignored,
+        },
+    }
 }
 
 /// The pass: no attachment at a 1 by 1 extent, the attributes bound once, and per draw its
@@ -313,10 +382,23 @@ impl Case for VertexFetchReach {
                 at: "out".to_owned(),
                 failure,
             })?;
-        sites.push(Node::leaf(
-            "out",
-            Observed::bytes(read, ByteLayout::buffer(0, out_bytes(), Element::U32)),
-        ));
+        let segments = draws(indices)
+            .iter()
+            .enumerate()
+            .map(|(at, draw)| {
+                let from = at * SEGMENT_BYTES as usize;
+                let bytes = read.get(from..from + SEGMENT_BYTES as usize).ok_or(at)?;
+                Ok(Node::leaf(
+                    format!("draw-{at}"),
+                    Observed::bytes(bytes.to_vec(), segment_layout(at, draw.compared)),
+                ))
+            })
+            .collect::<Result<Vec<Node>, usize>>()
+            .map_err(|at| Abort {
+                at: "out".to_owned(),
+                failure: Failure::named("ShortRead", format!("out holds no segment for draw {at}")),
+            })?;
+        sites.push(Node::branch("out", segments));
         Ok(())
     }
 }
@@ -376,6 +458,44 @@ mod tests {
             );
         }
         assert_eq!(STRIDES, [4, 12, 6]);
+    }
+
+    /// The draws whose fetches are not compared are the far draws through fixed-function input,
+    /// strides 4 and 12, and no other: every control and every stride-6 draw is compared.
+    #[test]
+    fn the_uncompared_draws_are_the_far_fixed_function_ones() {
+        for (at, draw) in draws(Handle(0)).iter().enumerate() {
+            let far = match draw.step {
+                RenderStep::Draw { first, .. } => first > 0,
+                RenderStep::DrawIndexed {
+                    offset,
+                    base_vertex,
+                    base_instance,
+                    ..
+                } => offset > 0 || base_vertex > 0 || base_instance > 0,
+                _ => panic!("draw {at} is not a draw"),
+            };
+            let VertexStride::Bytes(stride) = LAYOUTS[draw.pipeline][0].stride else {
+                panic!("draw {at} has no fixed stride");
+            };
+            assert_eq!(draw.compared, !far || stride == 6, "draw {at}");
+        }
+    }
+
+    /// An undefined draw's layout reads the ids' column: one word at byte 4 of each 8-byte slot.
+    #[test]
+    fn an_undefined_segment_compares_the_ids_alone() {
+        let layout = segment_layout(1, false);
+        assert_eq!(layout.row_offset, 4);
+        assert_eq!(layout.row_elements * layout.element.size(), 4);
+        assert_eq!(layout.row_pitch * layout.rows, SEGMENT_BYTES as u32);
+        assert_eq!(
+            layout.region,
+            Region::Buffer {
+                offset: SEGMENT_BYTES,
+                length: SEGMENT_BYTES
+            }
+        );
     }
 
     /// A draw's indexed form reads only the indices the buffer holds.
