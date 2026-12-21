@@ -5856,7 +5856,10 @@ pub struct Gauges {
     /// before them to retire, which may reach them through set 1 with no handle of them; none
     /// waits where nothing was in flight at the release. Once that work has retired, an index is
     /// vacated, so [`descriptor_slots`](Self::descriptor_slots) no longer counts it, and an object
-    /// goes to the reaper thread. An object the reaper thread is given counts until it has freed
+    /// goes to the reaper thread. A released texture's image that an upload or a command buffer
+    /// still holds counts from the release, but for one its buffer keeps for a copy back, which
+    /// counts in [`managed_overs_released`](Self::managed_overs_released) until the upload that
+    /// makes the copy takes it. An object the reaper thread is given counts until it has freed
     /// it, and an imported or exported block or memory of its own another object held, given back,
     /// counts until the block-maker thread has freed it. So once this reads 0 with no command
     /// buffer live, every release made before is done.

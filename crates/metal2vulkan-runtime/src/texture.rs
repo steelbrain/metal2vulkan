@@ -1041,6 +1041,10 @@ pub(crate) struct Image {
     /// one that kept it for its own work (an upload, a command buffer), let it go once that work
     /// retired. `None` where no texture let go of it.
     released: Mutex<Option<memory::Mark>>,
+    /// Its texture was released, and it counts in
+    /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until its own release does
+    /// ([`release_waits`](Self::release_waits)).
+    waiting: AtomicBool,
     /// A drawable's image ([`Device::new_drawable_texture`]): whose turn it is between the
     /// consumer's acquires and presents. `None` for every other image.
     drawable: Option<Drawable>,
@@ -1455,6 +1459,24 @@ impl Zeroing {
 }
 
 impl Image {
+    /// The program released its texture, and a holder of its own work (an upload, a command
+    /// buffer) may keep it past that: its release counts as waiting from here until it is given
+    /// up ([`Drop`]), which counts until the image is freed. Its second plane's and its shadow's
+    /// do with it, which an upload's moves home hold as they hold it.
+    pub(crate) fn release_waits(&self) {
+        if !self.waiting.swap(true, Ordering::Relaxed) {
+            self.core.counters.rise(Gauge::ReleasesWaiting);
+        }
+        if let Some(plane) = &self.plane {
+            plane.release_waits();
+        }
+        if let Some(shadowing) = &self.shadowing {
+            if let Some(shadow) = &*lock(&shadowing.shadow) {
+                shadow.release_waits();
+            }
+        }
+    }
+
     /// The resources that alias its memory, where it is an exported surface's plane in place
     /// (`crate::handed::Aliases`).
     pub(crate) fn aliases(&self) -> Option<&Arc<Aliases>> {
@@ -1765,6 +1787,7 @@ impl Image {
             first: vk::ImageLayout::UNDEFINED,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
+            waiting: AtomicBool::new(false),
             zero: None,
             imported: None,
             drawable: None,
@@ -1799,6 +1822,10 @@ impl Drop for Image {
             },
         };
         self.core.pool.release_marked(&self.core, free, released);
+        // After the release rose, so the gauge does not dip between the two.
+        if *self.waiting.get_mut() {
+            self.core.counters.fall(Gauge::ReleasesWaiting);
+        }
     }
 }
 
@@ -1867,6 +1894,8 @@ impl Drop for TextureInner {
         if self.holds_xr_srgb() {
             core.counters.fall(Gauge::XrSrgbTextures);
         }
+        // Its buffer keeps its image for a copy back.
+        let mut kept = false;
         // A view's id and image are its parent's, which it keeps.
         if self.view.is_none() {
             if let Some(named) =
@@ -1877,7 +1906,8 @@ impl Drop for TextureInner {
                     // Its buffer keeps its image where a copy back is owed, which the next
                     // submission makes (`crate::over::ManagedOvers`).
                     Some(_) => {
-                        if named.buffer.over_entries().release(self.id) {
+                        kept = named.buffer.over_entries().release(self.id);
+                        if kept {
                             core.counters.count(Metric::ManagedOverReleases);
                             core.work.owe_back(&named.buffer);
                         }
@@ -1965,6 +1995,11 @@ impl Drop for TextureInner {
         // Last, after its elements and views: its image's release, wherever its last holder lets
         // it go, waits for the work committed by now and goes after these.
         if let Body::Image(image) = &self.body {
+            // One its buffer keeps counts in `Gauges::managed_overs_released` until an upload
+            // takes it (`crate::over::ManagedOvers`).
+            if self.view.is_none() && !kept {
+                image.release_waits();
+            }
             let mark = core.pool.mark();
             let mut released = lock(&image.released);
             *released = Some(released.map_or(mark, |earlier| earlier.later(mark)));
@@ -2612,6 +2647,7 @@ impl Device {
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
             released: Mutex::new(None),
+            waiting: AtomicBool::new(false),
             imported: None,
             zero: None,
             drawable: Some(Drawable {
@@ -3090,6 +3126,7 @@ impl Device {
             // Unmoved, it owes the uploads no move (`crate::alias`).
             homed: AtomicBool::new(unmoved),
             released: Mutex::new(None),
+            waiting: AtomicBool::new(false),
             zero,
             drawable: None,
             plane,
@@ -5842,6 +5879,7 @@ fn second_plane(
         first: vk::ImageLayout::UNDEFINED,
         homed: AtomicBool::new(false),
         released: Mutex::new(None),
+        waiting: AtomicBool::new(false),
         zero: zeroed.then(|| Zero::of(plan, d.mipmap_level_count, shape)),
         imported: None,
         drawable: None,
@@ -11958,6 +11996,7 @@ impl Device {
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
             homed: AtomicBool::new(general),
             released: Mutex::new(None),
+            waiting: AtomicBool::new(false),
             imported: None,
             zero: None,
             drawable: None,

@@ -1028,11 +1028,13 @@ const SETTLE_STEP: std::time::Duration = std::time::Duration::from_millis(10);
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Whether `next`, read after `before`, counts every release made before `before` as done: each
-/// gauge the matrix's records carry ([`HELD`]) reads as it did, and no release waits.
+/// gauge the matrix's records carry ([`HELD`]) reads as it did, and no release waited in either.
+/// `next` alone does not say so: a read takes the gauges one at a time, so it may count an object
+/// freed before it came to the releases waiting.
 fn settled(before: &Gauges, next: &Gauges) -> bool {
     let still = (HELD.iter()).all(|&(gauge, _)| before.get(gauge) == next.get(gauge));
     let waiting = |live: &Gauges| live.get("releases_waiting").copied().unwrap_or(0);
-    still && waiting(next) == 0
+    still && waiting(before) == 0 && waiting(next) == 0
 }
 
 /// What the play's device left once [`NewRuntime::end`] tore it down: the runtime's gauges, read
@@ -3949,10 +3951,10 @@ impl Backend for NewRuntime {
 
     /// The gauges once the runtime's own threads have freed what the frame's work held: what the
     /// program released goes on the block-maker and reaper threads once the work committed before
-    /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until no
-    /// release waits and two reads in a row agree on every gauge the matrix's records carry
-    /// ([`HELD`]), for at most `SETTLE_LIMIT`, past which the last read stands. With them, the
-    /// play's own objects of each of those kinds (`play_holds`).
+    /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until in
+    /// two reads in a row no release waits and every gauge the matrix's records carry ([`HELD`])
+    /// agrees ([`settled`]), for at most `SETTLE_LIMIT`, past which the last read stands. With
+    /// them, the play's own objects of each of those kinds (`play_holds`).
     fn settled_live(&mut self) -> Gauges {
         let deadline = std::time::Instant::now() + SETTLE_LIMIT;
         let mut live = self.live();

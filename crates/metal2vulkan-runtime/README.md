@@ -626,7 +626,9 @@ in its memory.
   `surface_import_bytes` the imports', the exports' (exported blocks, and an opaque handle's
   surfaces in place) and the surface plane imports' bytes; `releases_waiting`
   counts the releases not yet done: those of textures and sampler states that wait for work in
-  flight (Set 1 and index grants), then each object until the reaper thread has freed it, and
+  flight (Set 1 and index grants), a released texture's image while an upload or a command buffer
+  still holds it (one its buffer keeps for a copy back counts in `managed_overs_released` until an
+  upload takes it), then each object until the reaper thread has freed it, and
   each imported or exported block given back until the block-maker thread has freed it. So once
   it reads 0 with no command buffer live, every release made before is done. `unfreed_bytes`
   counts the bytes of what that thread has been handed to free and has not yet freed (textures'
@@ -2426,9 +2428,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   and buffers) has retired, so that work reads them as they were. With no such work in flight an
   index is vacated at once. Views still follow their index if it is waiting or being vacated
   (`Gauges::releases_waiting` counts what waits). An image that an upload (its move home, a copy)
-  or a command buffer still holds then goes once that holder retired too, and waits for no
-  command buffer committed after the release. Work committed after the release holds none of
-  them: the harness's own row `releases_under_work` holds what waits, the live textures and the
+  or a command buffer still holds then goes once that holder retired too, counted as waiting until
+  then, and waits for no command buffer committed after the release. Work committed after the
+  release holds none of them: the harness's own row `releases_under_work` holds what waits, the live textures and the
   texture blocks' bytes flat from its 100th iteration to its 200th, each releasing 16 textures and
   views while three command buffers that write 1 GiB each keep the GPU running, read with that
   work in flight. Metal leaves that read undefined: a program that

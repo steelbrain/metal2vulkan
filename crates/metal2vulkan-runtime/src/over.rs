@@ -684,6 +684,16 @@ impl Entry {
     fn of(&self, texture: u32) -> bool {
         self.texture == texture && !self.released
     }
+
+    /// Its copy back, for the upload that makes it to take, with its image. A released texture's
+    /// release counts as waiting from here, as the entry leaves
+    /// [`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released).
+    fn taken(&self) -> Back {
+        if self.released {
+            self.image.release_waits();
+        }
+        (self.texture, self.copy, Arc::clone(&self.image))
+    }
 }
 
 /// A Managed buffer's textures over its device copy in an image of their own (`Entry`), each owing
@@ -961,7 +971,7 @@ impl ManagedOvers {
             .iter_mut()
             .filter(|entry| entry.released && entry.back)
         {
-            backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+            backs.push(entry.taken());
             entry.back = false;
             took = true;
         }
@@ -1025,7 +1035,7 @@ impl ManagedOvers {
         let mut entries = lock(&self.entries);
         for entry in entries.iter_mut() {
             if entry.back && range.is_none_or(|range| meets(entry.range, range)) {
-                backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+                backs.push(entry.taken());
                 entry.back = false;
             }
         }
@@ -1074,7 +1084,7 @@ impl ManagedOvers {
                 let (start, end) = entry.range;
                 let covered = (ranges.iter()).any(|&(from, to)| from <= start && end <= to);
                 if !(first && covered) {
-                    backs.push((entry.texture, entry.copy, Arc::clone(&entry.image)));
+                    backs.push(entry.taken());
                 }
             }
         }
