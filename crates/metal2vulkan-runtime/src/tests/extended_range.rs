@@ -336,33 +336,48 @@ mod on_device {
             ])
         }
 
-        /// The pipelines, their reading functions lowered by the runtime, or, where `compiled`,
-        /// given to it as the consumer compiled them. Sampler indices 1 and 2 are granted.
+        /// The pipelines, their functions lowered by the runtime, or, where `compiled`, given to it
+        /// as the consumer compiled them. Sampler indices 1 and 2 are granted.
         fn new(name: &str, device: &Device, of: &[Library; 4], compiled: bool) -> Readers {
             use crate::tests::draw::on_device::{descriptor, state, target};
             const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
-            let source = |library: &Library, entry: &str, compiled: bool| {
-                let function = library.function(entry).expect("the function");
-                let function = FunctionDescriptor::new(function);
-                if !compiled {
-                    return StageSource::Function(function);
-                }
-                let inputs = metal2vulkan::pipeline::LoweringInputs::new();
+            let function = |library: &Library, entry: &str| {
+                FunctionDescriptor::new(library.function(entry).expect("the function"))
+            };
+            // As the consumer compiles `entry`, its push fields from `push_base`.
+            let compile = |library: &Library, entry: &str, push_base: u32| {
+                let inputs = metal2vulkan::pipeline::LoweringInputs {
+                    push_base,
+                    ..Default::default()
+                };
                 let budget = metal2vulkan::Budget::standard();
-                let made = device
-                    .translator()
-                    .compile_function(&function, &inputs, &budget);
-                StageSource::Compiled(made.unwrap_or_else(|e| panic!("{name}: {entry}: {e}")))
+                (device.translator())
+                    .compile_function(&function(library, entry), &inputs, &budget)
+                    .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
             };
             let kernel = |library: &Library, entry: &str| {
-                let d = ComputePipelineDescriptor::new(source(library, entry, compiled));
+                let d = ComputePipelineDescriptor::new(match compiled {
+                    true => StageSource::Compiled(compile(library, entry, 0)),
+                    false => StageSource::Function(function(library, entry)),
+                });
                 (device.new_compute_pipeline_state(&d, |samplers| Ok(vec![2; samplers.len()])))
                     .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
             };
             let draw = |library: &Library, vertex: &str, fragment: &str| {
                 let mut d = descriptor(&of[2], "colored_fragment", FLOAT);
-                d.vertex = source(library, vertex, false);
-                d.fragment = Some(source(library, fragment, compiled));
+                (d.vertex, d.fragment) = if compiled {
+                    let vertex = compile(library, vertex, 0);
+                    let fragment = compile(library, fragment, vertex.fragment_push_base());
+                    (
+                        StageSource::Compiled(vertex),
+                        Some(StageSource::Compiled(fragment)),
+                    )
+                } else {
+                    (
+                        StageSource::Function(function(library, vertex)),
+                        Some(StageSource::Function(function(library, fragment))),
+                    )
+                };
                 state(name, device, &d)
             };
             Readers {
