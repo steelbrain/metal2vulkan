@@ -478,7 +478,6 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
 #[cfg(test)]
 mod tests {
     use super::{ycbcr_store, ConvertedLayout, ConvertedPlanes};
-    use crate::bind::ycbcr_store::store_rows;
     use crate::metal::format::{YCbCrMatrix, YCbCrRange};
     use crate::metal::PixelFormat;
     use crate::pipeline::{own_kernel, OwnKernel};
@@ -522,51 +521,34 @@ mod tests {
         }
     }
 
-    /// Check the products the kernel emits. Only the full-range luma weights need 64 bits,
-    /// and those are nonnegative. In particular no negative chroma weight gets a wide multiply.
-    fn check_products(planes: ConvertedPlanes) {
-        use crate::spirv::ir::{BinOp, Inst, Type, ValueOrigin};
-        use std::collections::BTreeSet;
+    /// The kernel's arithmetic holds no 64-bit product and no signed 64-bit integer: some
+    /// drivers miscompile a 64-bit product's high word. Its block's address is a `u64`, only
+    /// ever added to.
+    fn check_no_wide_arithmetic(planes: ConvertedPlanes) {
+        use crate::spirv::ir::{BinOp, Inst, Type};
 
         let module = ycbcr_store(planes).expect("the module");
-        let mut wide = BTreeSet::new();
+        let wide = |ty: &Type, signed: Option<bool>| match ty {
+            Type::Int {
+                width: 64,
+                signed: s,
+            } => signed.is_none_or(|signed| signed == *s),
+            _ => false,
+        };
+        for (_, ty) in module.types().iter() {
+            assert!(!wide(ty, Some(true)), "{planes:?}: a signed 64-bit integer");
+        }
         for node in module.blocks().iter().flat_map(|b| &b.insts) {
             let Inst::Binary {
-                op: BinOp::IMul,
-                a,
-                b,
-                ..
+                op: BinOp::IMul, a, ..
             } = node.inst
             else {
                 continue;
             };
-            for input in [a, b] {
-                let value = module.value(input).expect("a factor");
-                let ValueOrigin::Const(c) = value.origin else {
-                    continue;
-                };
-                let ty = module.types().get(value.ty).expect("a type");
-                if matches!(
-                    ty,
-                    Type::Int {
-                        width: 64,
-                        signed: true
-                    }
-                ) {
-                    let weight = module.consts().scalar_bits(c).expect("a weight").0 as i64;
-                    assert!(weight >= 0, "{planes:?}: wide product by {weight}");
-                    wide.insert(weight);
-                }
-            }
+            let factor = module.value(a).expect("a factor");
+            let ty = module.types().get(factor.ty).expect("a type");
+            assert!(!wide(ty, None), "{planes:?}: a 64-bit product");
         }
-        let want = match planes.range {
-            YCbCrRange::Video => BTreeSet::new(),
-            YCbCrRange::Full => {
-                let rows = store_rows(planes.range, planes.matrix, planes.layout.bits());
-                BTreeSet::from(rows[0].weights)
-            }
-        };
-        assert_eq!(wide, want, "{planes:?}");
     }
 
     /// The store kernel of each layout, range and matrix is valid SPIR-V (the owned verifier and
@@ -588,7 +570,7 @@ mod tests {
                         range,
                         matrix,
                     };
-                    check_products(planes);
+                    check_no_wide_arithmetic(planes);
                     for (stem, profile) in &profiles {
                         let module = ycbcr_store(planes).expect("the module");
                         if let Err(e) = crate::spirv::testing::check_valid(module, profile) {
