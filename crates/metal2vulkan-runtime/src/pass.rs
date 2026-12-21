@@ -1191,7 +1191,7 @@ impl Pass {
                 extent: vk::Extent2D { width, height },
             })
             .layer_count(self.layers)
-            .color_attachments(&colors);
+            .color_attachments(colors);
         if let Some(depth) = &depth {
             info = info.depth_attachment(depth);
         }

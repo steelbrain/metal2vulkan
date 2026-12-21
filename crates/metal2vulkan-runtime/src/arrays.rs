@@ -1826,6 +1826,25 @@ fn write(
         .image_info(infos)
 }
 
+impl Device {
+    /// No Metal counterpart: grants the consumer `first..first + count` of `class`, the range it
+    /// names, so the resource IDs it chooses from it reproduce in replay. A texture or a sampler
+    /// state is made at an index of a grant of its class, and so is each constexpr sampler a
+    /// pipeline state numbers. A grant lasts as long as the device.
+    ///
+    /// Err: [`Limit::IndexRange`] where the range is empty or leaves the class's
+    /// ([`IndexClass::range`]); [`Refusal::IndicesGranted`] where one of its indices is granted
+    /// already.
+    pub fn grant_indices(
+        &self,
+        class: IndexClass,
+        first: u32,
+        count: u32,
+    ) -> Result<IndexGrant, Error> {
+        lock(&self.core().arrays.grants).grant(class, first, count)
+    }
+}
+
 #[cfg(test)]
 mod sampler_write_tests {
     use super::{InlineChanged, InlineSamplers};
@@ -1870,24 +1889,5 @@ mod sampler_write_tests {
         }
         assert!(changed.spilled.is_some());
         assert_eq!(changed.as_slice().len(), SAMPLER_ARRAYS as usize + 2);
-    }
-}
-
-impl Device {
-    /// No Metal counterpart: grants the consumer `first..first + count` of `class`, the range it
-    /// names, so the resource IDs it chooses from it reproduce in replay. A texture or a sampler
-    /// state is made at an index of a grant of its class, and so is each constexpr sampler a
-    /// pipeline state numbers. A grant lasts as long as the device.
-    ///
-    /// Err: [`Limit::IndexRange`] where the range is empty or leaves the class's
-    /// ([`IndexClass::range`]); [`Refusal::IndicesGranted`] where one of its indices is granted
-    /// already.
-    pub fn grant_indices(
-        &self,
-        class: IndexClass,
-        first: u32,
-        count: u32,
-    ) -> Result<IndexGrant, Error> {
-        lock(&self.core().arrays.grants).grant(class, first, count)
     }
 }
