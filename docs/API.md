@@ -1081,17 +1081,21 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
   of a format without the colour attachment feature takes one sample alone, and the runtime holds
   no texture in its word's format, so no pass renders or resolves one.
-- A single-sample `R32Float` color attachment that the device can render to but cannot blend
-  into can add the source red to the stored red in the fragment stage (`ChannelWrite::OrderedAdd`).
-  The output must be `float` or a vector of `float` with red enabled in the write mask, both
-  RGB factors `One` and the operation `Add`. The attachment stays `R32_SFLOAT`. The shader reads
-  its input attachment and adds in 32-bit float. The pipeline disables fixed-function blending
-  there. Where native blending is available it stays in use.
-  This path requires `VariantKey::input_attachments`, a non-arrayed float input at the
-  attachment's index below `IN_PLACE_COLORS`, and the rasterization-order feature and
-  both flags described below. It is available without the feedback loop only. A missing or
-  incompatible input gives `NeedsInput(OrderedColorInput)`. A copy between draws cannot
-  replace the ordered read within a draw.
+- A `R32Float`, `RG32Float`, or `RGBA32Float` color attachment that the device can render to but
+  cannot blend into can evaluate supported blend equations in the fragment stage
+  (`ChannelWrite::FloatBlend`), over an ordered in-place read of the attachment. The output must
+  be `float`, `half`, or a vector of up to four lanes. The attachment stays in its native 32-bit
+  float format, the shader blends in 32-bit float (using IEEE 754 `NMin`/`NMax` for `Min`, `Max`,
+  and `SourceAlphaSaturated`), and the pipeline disables fixed-function blending there. Where
+  native blending is available it stays in use.
+  This path requires a non-arrayed float input at the attachment's index below `IN_PLACE_COLORS`
+  and primitive-ordered in-place reads: either `VariantKey::input_attachments` with
+  `VK_EXT_rasterization_order_attachment_access` (without the feedback loop) or
+  `VariantKey::tile_image_attachments` with `VK_EXT_shader_tile_image`'s coherent colour read. A
+  missing or incompatible input gives `NeedsInput(OrderedColorInput)`. Blend factors that need
+  constant blend color or dual-source outputs, `alphaToOneEnabled` when it affects written alpha
+  or RGB factors, and `alphaToCoverageEnabled` on attachment 0 when alpha is written stay on the
+  existing path. A copy between draws cannot replace the ordered read within a draw.
 - A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
   attachment, and the consumer records a barrier of the subpass's dependency on itself, by region,
   before each draw that reads input attachments after an earlier draw of the subpass, or its load

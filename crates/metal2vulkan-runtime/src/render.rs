@@ -391,10 +391,11 @@ pub(crate) struct Draws {
     /// `RGB10A8_2P_XR10` attachment whose plane the pass renders in the feedback layout
     /// (`crate::render_encoder`).
     pub(crate) planes_fetched: Vec<u32>,
-    /// The colours of `fetched` the fragment function reads through its input attachment where
-    /// the word a draw pushes for it says so (`StageInterface::in_place_colors`), sorted: on a
-    /// device without the attachment feedback loop, a draw reads such a colour in place where the
-    /// pass renders it as its own input (`crate::render_pass::own_input`).
+    /// The colours the fragment function reads through its input attachment where the word a draw
+    /// pushes for it says so (`StageInterface::in_place_colors`), sorted: both framebuffer-fetched
+    /// colours (`fetched`) on a device without the attachment feedback loop and 32-bit float
+    /// shader-blended colours (which may appear here without `fetched`), where the pass renders
+    /// each colour as its own input (`crate::render_pass::own_input`).
     pub(crate) in_place_colors: Vec<u32>,
     /// The slots of `own_pixel` whose texel reads read the input attachment of the colour their
     /// resource ID's word names where it says so (`StageInterface::in_place_textures`), sorted: on
@@ -3123,7 +3124,7 @@ impl RenderCompiled {
     /// content for the pass fetches through elements holding 2D array views
     /// ([`RenderPipelineState::for_pass`]). 0 for a content that fetches none.
     pub(crate) fn arrayed_fetches(&self, pass: &Pass) -> u8 {
-        (self.draws.fetched.iter())
+        (self.draws.fetched.iter().chain(&self.draws.in_place_colors))
             .filter(|&&color| {
                 (pass.colors.get(color as usize))
                     .and_then(Option::as_ref)

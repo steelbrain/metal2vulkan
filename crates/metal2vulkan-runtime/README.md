@@ -7436,13 +7436,14 @@ cache is answered compile-required on both.
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
   (imageless) states each attachment image's format list, which a drawable's swapchain may make
   its images without.
-  A single-sample `R32Float` target with no native blend can use its own input for a
-  `float` output adding the source red to the destination red (both factors `One`, operation
-  `Add`, red enabled). The target must be one of the first four colours and the device must
-  order input reads within a draw (`floor::Capabilities::raster_order`). The fragment shader adds
-  in 32-bit float and the Vulkan pipeline writes the result without blending. This content
-  has only the own inputs form. A draw in a pass without inputs gets `DrawKind::FetchedAttachment`.
-  A copy between draws could lose contributions from earlier fragments of the same draw.
+  A `R32Float`, `RG32Float`, or `RGBA32Float` target with no native blend can evaluate supported
+  blend equations in the fragment shader over its own ordered input attachment
+  (`floor::Capabilities::raster_order`, without the feedback loop) or coherent tile image
+  (`Core::tile_image_color_read`, with the feedback loop). The target must be one of the first
+  four colours, the fragment shader blends in 32-bit float, and the Vulkan pipeline writes the
+  result without fixed-function blending. Without the feedback loop this content has only the
+  own inputs form, and a draw in a pass without inputs gets `DrawKind::FetchedAttachment`. A copy
+  between draws could lose contributions from earlier fragments of the same draw.
 - In place, on a device without the feedback loop: a draw reads a colour attachment at the
   fragment's own pixel through the subpass's input attachment of that colour, with nothing
   copied, where the pass is of the own inputs form (above), the colour is below 4, and the read

@@ -15,9 +15,10 @@
 //! channel with a rule is Metal's pipeline error, which link refuses (`ColorAttachment`): nothing
 //! converts it.
 //!
-//! The map names only what changes these words (`color_writes::words`): every channel the
-//! function does not round is `ChannelWrite::Device`. So one module serves every format whose
-//! writes lower alike. What a pipeline's own attachment makes of each output is the pipeline's,
+//! The map names only what changes these words (`color_writes::words`): every channel that
+//! neither rounds in the shader nor runs a 32-bit float shader blend (`ChannelWrite::FloatBlend`)
+//! is `ChannelWrite::Device`. So one module serves every format whose writes lower alike. What a
+//! pipeline's own attachment makes of each output is the pipeline's,
 //! and link notes it (`color_writes::conversion_notes`): the device's conversion
 //! (`PrecisionNote::DeviceColorConversion`), the device's rounding of a blend Metal rounds to
 //! nearest even (`PrecisionNote::BlendedWriteRounding`), and the NaN a half-float channel stores
@@ -62,33 +63,38 @@ pub(crate) fn plan(
     let Some(rules) = cx.inputs.color_writes.get(&color).copied() else {
         return Ok(());
     };
-    if rules[0] == Some(ChannelWrite::OrderedAdd) {
-        use crate::pipeline::sym::{PushField, SampledType};
-        if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
-            || cx.inputs.tile_image_attachments
-            || cx.inputs.arrayed_fetches.contains(&color)
-        {
-            return Err(crate::error::Error::NeedsInput(
-                crate::error::RuntimeInput::OrderedColorInput,
-            ));
+    if rules.iter().flatten().any(|r| r.is_float_blend())
+        && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half))
+    {
+        use crate::device::VkFeature as VF;
+        use crate::error::{Error, Feature, RuntimeInput, Unsupported};
+        use crate::pipeline::sym::SampledType;
+
+        let feats = &cx.profile.fields().enabled.features;
+        let ordered = if cx.inputs.tile_image_attachments {
+            feats.contains(&VF::ShaderTileImageColorReadAccess)
+        } else {
+            feats.contains(&VF::RasterizationOrderColorAttachmentAccess)
+                && !feats.contains(&VF::AttachmentFeedbackLoopLayout)
+        };
+        if !(1..=4).contains(&f.lanes) || !ordered || cx.inputs.arrayed_fetches.contains(&color) {
+            return Err(Unsupported::not_implemented(Feature::Format).into());
         }
-        if f.float_fmt() != Some(FloatFmt::F32) || cx.inputs.multisampled {
-            return Err(crate::error::Unsupported::not_implemented(
-                crate::error::Feature::FramebufferFetch,
-            )
-            .into());
+        if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float) {
+            return Err(Error::NeedsInput(RuntimeInput::OrderedColorInput));
         }
         cx.families
             .fragment
             .inputs
             .insert(color, SampledType::Float);
-        cx.families.fragment.in_place_colors.insert(color, false);
-        cx.push.insert(PushField::FetchedColor {
-            color,
-            texels: SampledType::Float,
-        });
+        cx.families
+            .fragment
+            .in_place_colors
+            .entry(color)
+            .or_insert(false);
         cx.facts
             .insert(crate::pipeline::facts::RuntimeFact::FramebufferFetch { color });
+        crate::lower::fragment::fetch::plan_sample(cx)?;
     }
     let io = &mut cx.families.stage_io.interface;
     io.color_writes.insert(color, rules);
@@ -122,8 +128,8 @@ pub(crate) fn plan(
 }
 
 /// Output `x` (form `f`) to color attachment `color`, each lane the plan rounds rounded to nearest
-/// even (`color_writes::HALF_NEAREST`), or add the red output to its ordered
-/// R32Float input. Other lanes keep the function's result.
+/// even (`color_writes::HALF_NEAREST`), or blended in 32-bit float over its ordered in-place
+/// input. Other lanes keep the function's result.
 pub(crate) fn round(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -131,31 +137,133 @@ pub(crate) fn round(
     f: Form,
     x: Value,
 ) -> BResult<Value> {
-    if cx
-        .plan
-        .families
-        .stage_io
-        .interface
-        .color_writes
-        .get(&color)
-        .is_some_and(|rules| rules[0] == Some(ChannelWrite::OrderedAdd))
-    {
-        let previous = crate::lower::fragment::input::texel(cx, fb, color)?;
-        let red = fb.composite_extract(previous, &[0])?;
-        let source = if f.lanes == 1 {
-            x
-        } else {
-            fb.composite_extract(x, &[0])?
-        };
-        let sum = fb.binary_no_contraction(crate::spirv::ir::BinOp::FAdd, source, red)?;
-        return if f.lanes == 1 {
-            Ok(sum)
-        } else {
-            fb.composite_insert(sum, x, &[0])
-        };
+    if matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
+        if let Some(rules) = cx
+            .plan
+            .families
+            .stage_io
+            .interface
+            .color_writes
+            .get(&color)
+            .copied()
+            .filter(|rs| {
+                rs.iter()
+                    .take(usize::from(f.lanes))
+                    .flatten()
+                    .any(|r| r.is_float_blend())
+            })
+        {
+            return emit_float_blend(cx, fb, color, f, x, &rules);
+        }
     }
     let Some(rules) = cx.plan.families.stage_io.rounded.get(&color).copied() else {
         return Ok(x);
     };
     color_write::round(fb, f, x, &rules)
+}
+
+fn emit_float_blend(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    color: u32,
+    f: Form,
+    x: Value,
+    rules: &[Option<ChannelWrite>; 4],
+) -> BResult<Value> {
+    use crate::lower::arith::{ops, Held};
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use crate::spirv::ir::{BinOp, GlslOp};
+
+    let dst = crate::lower::fragment::input::texel(cx, fb, color)?;
+    let scalar = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 1,
+    };
+    let (zero, one) = (ops::fsplat(fb, scalar, 0.0)?, ops::fsplat(fb, scalar, 1.0)?);
+    let lanes = usize::from(f.lanes).min(4);
+    let mut written = [zero; 4];
+    for (i, slot) in written.iter_mut().enumerate().take(lanes) {
+        *slot = if f.lanes == 1 {
+            x
+        } else {
+            fb.composite_extract(x, &[i as u32])?
+        };
+    }
+    let src_a = if f.lanes == 4 { written[3] } else { one };
+    let need_da = rules.iter().flatten().any(|r| {
+        matches!(
+            r,
+            ChannelWrite::FloatBlend {
+                has_alpha: true,
+                ..
+            }
+        )
+    });
+    let dst_a = if need_da {
+        fb.composite_extract(dst, &[3])?
+    } else {
+        one
+    };
+    let sub1 = |fb: &mut FunctionBuilder<'_>, v| fb.binary_no_contraction(BinOp::FSub, one, v);
+    let term = |fb: &mut FunctionBuilder<'_>, val, fac, (s_i, d_i)| -> BResult<Value> {
+        if fac == F::One {
+            return Ok(val);
+        }
+        let k = match fac {
+            F::Zero => zero,
+            F::SourceColor => s_i,
+            F::OneMinusSourceColor => sub1(fb, s_i)?,
+            F::SourceAlpha => src_a,
+            F::OneMinusSourceAlpha => sub1(fb, src_a)?,
+            F::DestinationColor => d_i,
+            F::OneMinusDestinationColor => sub1(fb, d_i)?,
+            F::DestinationAlpha => dst_a,
+            F::OneMinusDestinationAlpha => sub1(fb, dst_a)?,
+            F::SourceAlphaSaturated => {
+                let inv = sub1(fb, dst_a)?;
+                fb.glsl(GlslOp::NMin, &[src_a, inv])?
+            }
+            _ => zero,
+        };
+        fb.binary_no_contraction(BinOp::FMul, val, k)
+    };
+    for (i, (slot, rule)) in written
+        .iter_mut()
+        .zip(rules.iter().copied())
+        .enumerate()
+        .take(lanes)
+    {
+        let Some(ChannelWrite::FloatBlend {
+            source,
+            destination,
+            operation,
+            ..
+        }) = rule
+        else {
+            continue;
+        };
+        let (s_i, d_i) = (*slot, fb.composite_extract(dst, &[i as u32])?);
+        *slot = match operation {
+            O::Min => fb.glsl(GlslOp::NMin, &[s_i, d_i])?,
+            O::Max => fb.glsl(GlslOp::NMax, &[s_i, d_i])?,
+            O::Add | O::Subtract | O::ReverseSubtract => {
+                let st = term(fb, s_i, source, (s_i, d_i))?;
+                let dt = term(fb, d_i, destination, (s_i, d_i))?;
+                let (op, a, b) = match operation {
+                    O::Add => (BinOp::FAdd, st, dt),
+                    O::Subtract => (BinOp::FSub, st, dt),
+                    _ => (BinOp::FSub, dt, st),
+                };
+                fb.binary_no_contraction(op, a, b)?
+            }
+            _ => s_i,
+        };
+    }
+    let ty = ops::ty(fb, f.with(Held::Float(FloatFmt::F32)))?;
+    match f.lanes {
+        1 => Ok(written[0]),
+        2 => fb.composite_construct(ty, &[written[0], written[1]]),
+        3 => fb.composite_construct(ty, &[written[0], written[1], written[2]]),
+        _ => fb.composite_construct(ty, &written),
+    }
 }

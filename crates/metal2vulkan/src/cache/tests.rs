@@ -674,6 +674,20 @@ fn the_version_633_member_round_trips() {
     assert_ne!(encode(&half), encode(&bfloat));
 }
 
+/// Format version 634 replaces `ChannelWrite::OrderedAdd` with `ChannelWrite::FloatBlend`.
+#[test]
+fn the_version_634_member_round_trips() {
+    use crate::metal::{BlendFactor, BlendOperation};
+    use crate::pipeline::lower_inputs::ChannelWrite;
+    let blend = ChannelWrite::FloatBlend {
+        source: BlendFactor::One,
+        destination: BlendFactor::OneMinusSourceAlpha,
+        operation: BlendOperation::Add,
+        has_alpha: true,
+    };
+    assert_eq!(decode::<ChannelWrite>(&encode(&blend)), Ok(blend));
+}
+
 /// The precision notes format versions 153, 155 and 161 joined from every side encode and decode
 /// together in one render pipeline: `PrecisionNote::CubeGradientFootprint`,
 /// `HalfTexelConversion` and `SrgbTexelDecode`, each beside the others rather than only on its own
