@@ -655,9 +655,9 @@ fn the_version_602_member_round_trips() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
-/// Format version 632 encodes `IoType::bfloat`, keeping `bfloat` distinct from IEEE `half`.
+/// Format version 633 encodes `IoType::bfloat`, keeping `bfloat` distinct from IEEE `half`.
 #[test]
-fn the_version_632_member_round_trips() {
+fn the_version_633_member_round_trips() {
     use crate::pipeline::stage_io::{IoNumeric, IoType};
     let half = IoType {
         numeric: IoNumeric::Float,
