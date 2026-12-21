@@ -49,6 +49,11 @@
 //!   of a drawable not acquired, a second acquire, and a second present; a command buffer dropped
 //!   uncommitted leaves its drawable acquired, and the swapchain goes once a command buffer with
 //!   commands committed after the acquire has completed.
+//! - GPU-waited acquires (`CommandBuffer::acquire_drawable`): waits on a binary semaphore on the
+//!   GPU without an upload, refuses invalid calls and rolls back uncommitted acquires, keeps the
+//!   wait on an `OutOfMemory` withdrawal retry so the semaphore is unsignalled, and reports
+//!   per-semaphore `binary_wait_submitted` across pre-acquire abandonment, two-acquire
+//!   split-segment abandonment, injected pre-submit OOM device loss and post-loss commits.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -60,10 +65,10 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, Device,
-        Error, IndexClass, Instance, LoadAction, PixelFormat, Refusal, RenderPassDescriptor,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferError,
+        CommandBufferStatus, CommandQueue, Device, Error, IndexClass, Instance, LoadAction,
+        PixelFormat, Refusal, RenderPassDescriptor, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::prelude::VkResult;
     use ash::vk;
@@ -1571,4 +1576,405 @@ mod on_device {
             });
         });
     }
+
+    /// Shared helpers for GPU binary-semaphore acquire tests (`CommandBuffer::acquire_drawable`).
+    struct AsyncHarness<'a> {
+        name: &'a str,
+        device: &'a Device,
+    }
+
+    impl AsyncHarness<'_> {
+        fn drawable(&self, index: u32) -> (StandIn, Texture) {
+            let (info, desc) = (swapchain(USAGE), descriptor(TextureUsage::RENDER_TARGET));
+            let s = StandIn::new(self.device, &info);
+            // SAFETY: `s` matches `info` in the undefined layout; destroyed after completion.
+            let t = unsafe {
+                self.device
+                    .new_drawable_texture(&desc, Some(index), s.image, &info)
+            }
+            .expect("drawable");
+            (s, t)
+        }
+
+        /// Signals (`wait == false`) or waits on (`wait == true`, then idles the queue) `sem` on
+        /// the presenting queue to stand in for `vkAcquireNextImageKHR` or check signal state.
+        fn sem(&self, sem: vk::Semaphore, wait: bool) {
+            let s = [vk::SemaphoreSubmitInfo::default()
+                .semaphore(sem)
+                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
+            let (w, sig): (&[_], &[_]) = if wait { (&s, &[]) } else { (&[], &s) };
+            let info = [vk::SubmitInfo2::default()
+                .wait_semaphore_infos(w)
+                .signal_semaphore_infos(sig)];
+            let vk = &self.device.raw().device;
+            self.device
+                .with_present_queue(|q| {
+                    // SAFETY: `sem` is a live binary semaphore; `q` is held under the queue lock.
+                    unsafe {
+                        vk.queue_submit2(q, &info, vk::Fence::null())?;
+                        wait.then(|| vk.queue_wait_idle(q)).transpose()
+                    }
+                })
+                .expect("binary semaphore submit");
+        }
+
+        fn commit(
+            &self,
+            q: &CommandQueue,
+            tex: &Texture,
+            [acq, ready]: [vk::Semaphore; 2],
+            clear: Option<ClearColor>,
+            fails: u32,
+        ) -> CommandBuffer {
+            self.sem(acq, false);
+            let cb = q.command_buffer().unwrap();
+            // SAFETY: `acq` signalled above, `ready` unsignalled; both live past retirement.
+            unsafe {
+                cb.acquire_drawable(tex, acq).unwrap();
+                if clear.is_some() {
+                    pass(&cb, tex, clear);
+                }
+                cb.present_drawable(tex, ready).unwrap();
+            }
+            if fails > 0 {
+                self.device
+                    .core()
+                    .fail_submits
+                    .store(fails, Ordering::Relaxed);
+            }
+            cb.commit().unwrap();
+            cb
+        }
+
+        /// Asserts `cb.binary_wait_submitted(sem) == submitted` and proves `sem`'s Vulkan signal
+        /// state under validation (leaving `sem` unsignalled).
+        fn check(&self, cb: &CommandBuffer, sem: vk::Semaphore, submitted: bool) {
+            assert_eq!(cb.binary_wait_submitted(sem), submitted, "{}", self.name);
+            if submitted {
+                self.sem(sem, false);
+            }
+            self.sem(sem, true);
+        }
+
+        fn abandon(&self, q: &CommandQueue, cb: &CommandBuffer, waits: &[(vk::Semaphore, bool)]) {
+            q.abandon();
+            finished(self.name, cb);
+            assert_eq!(
+                cb.error(),
+                Some(CommandBufferError::NotRun),
+                "{}",
+                self.name
+            );
+            for &(sem, submitted) in waits {
+                self.check(cb, sem, submitted);
+            }
+        }
+
+        /// # Safety
+        ///
+        /// Every submission using `drawables` or `sems` has completed.
+        unsafe fn cleanup(&self, drawables: Vec<(StandIn, Texture)>, sems: &[vk::Semaphore]) {
+            for (s, t) in drawables {
+                drop(t);
+                // SAFETY: the caller's contract.
+                unsafe { s.destroy(self.device) };
+            }
+            for &sem in sems {
+                // SAFETY: the caller's contract.
+                unsafe { self.device.raw().device.destroy_semaphore(sem, None) };
+            }
+            within("views", || self.device.counters().gauges().textures == 0);
+        }
+    }
+
+    /// Acquiring a drawable through `CommandBuffer::acquire_drawable` waits on the acquire binary
+    /// semaphore on the GPU without an upload, refuses invalid calls and rolls back uncommitted
+    /// acquires, keeps the wait on an `OutOfMemory` withdrawal retry so the semaphore is
+    /// unsignalled, and reports per-semaphore `binary_wait_submitted` accurately across pre-acquire
+    /// and two-acquire split-segment abandonment.
+    #[test]
+    fn every_device_acquires_a_drawable_on_the_gpu_and_handles_oom() {
+        each_device(Label::PresentAsyncAcquire, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 4096, 4).unwrap();
+            let h = AsyncHarness {
+                name,
+                device: &device,
+            };
+            let counters = device.counters();
+            let [acq, acq2, extra, ready, ready2] = [(); 5].map(|_| semaphore(&device));
+            let (mut arena, q) = (Arena::new(&device), device.new_command_queue(4).unwrap());
+            let init = q.command_buffer().unwrap();
+            init.record_for_test(&[], |_, _| {}).unwrap();
+            init.commit().unwrap();
+            finished(name, &init);
+
+            let stages = vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
+                | vk::PipelineStageFlags2::TRANSFER;
+            let d = h.drawable(4096);
+            let plain = device
+                .new_texture_for_views(&descriptor(TextureUsage::RENDER_TARGET))
+                .unwrap();
+            let probe = q.command_buffer().unwrap();
+            // SAFETY: each acquire is refused, or `probe` drops uncommitted without submitting.
+            unsafe {
+                let r = |t, s| refusal(name, probe.acquire_drawable(t, s));
+                assert_eq!(r(&plain, acq), Refusal::NotDrawable, "{name}");
+                probe.acquire_drawable(&d.1, acq).unwrap();
+                assert_eq!(r(&d.1, acq), Refusal::DrawableSemaphoreRepeated, "{name}");
+                assert_eq!(r(&d.1, extra), Refusal::DrawableAcquired, "{name}");
+                assert_eq!(
+                    refusal(name, probe.present_drawable(&d.1, acq)),
+                    Refusal::DrawableSemaphoreRepeated,
+                    "{name}: present reuses acquire semaphore"
+                );
+                probe.present_drawable(&d.1, ready).unwrap();
+                assert_eq!(
+                    r(&d.1, ready),
+                    Refusal::DrawableSemaphoreRepeated,
+                    "{name}: acquire reuses present semaphore"
+                );
+            }
+            assert!(!probe.binary_wait_submitted(acq) && !probe.binary_wait_submitted(extra));
+            drop((probe, plain));
+
+            // Cross-CB uncommitted rollback: dropping acquire before present (or reacquiring
+            // between drops) must not let the stale present restore `Acquired`.
+            {
+                let a = q.command_buffer().unwrap();
+                let b = q.command_buffer().unwrap();
+                // SAFETY: neither command buffer is committed; semaphores live through cleanup.
+                unsafe {
+                    a.acquire_drawable(&d.1, acq).unwrap();
+                    b.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(a);
+                drop(b);
+
+                let a2 = q.command_buffer().unwrap();
+                let b2 = q.command_buffer().unwrap();
+                let c2 = q.command_buffer().unwrap();
+                // SAFETY: uncommitted rollback checks only; semaphores live through cleanup.
+                unsafe {
+                    a2.acquire_drawable(&d.1, acq).unwrap();
+                    b2.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(a2);
+                // SAFETY: uncommitted rollback check.
+                unsafe { c2.acquire_drawable(&d.1, acq).unwrap() };
+                drop(b2);
+                // SAFETY: uncommitted rollback check; `c2`'s acquisition turn stays valid.
+                unsafe { c2.present_drawable(&d.1, ready).unwrap() };
+                drop(c2);
+
+                let a3 = q.command_buffer().unwrap();
+                let b3 = q.command_buffer().unwrap();
+                // SAFETY: uncommitted rollback check, present dropped before acquire.
+                unsafe {
+                    a3.acquire_drawable(&d.1, acq).unwrap();
+                    b3.present_drawable(&d.1, ready).unwrap();
+                }
+                drop(b3);
+                drop(a3);
+            }
+
+            let out = arena.buffer();
+            let p = Presenting {
+                name,
+                device: &device,
+                drawable: &d.1,
+                image: d.0.image,
+                ready,
+                out: &out,
+            };
+            let waits = || crate::device::lock(&device.core().work.waiting_infos);
+            let has_acq = |w: &[(vk::Semaphore, _)]| w.contains(&(acq, stages));
+            let c0 = ClearColor::new(0.2, 0.6, 0.0, 1.0);
+            let px0 = [0u8, 153, 51, 255].repeat(32);
+            for (clear, from) in [(Some(c0), Presenter::Thread), (None, Presenter::Handler)] {
+                settled(&device);
+                h.sem(acq, false);
+                waits().clear();
+                let before = counters.metrics();
+                let cb = q.command_buffer().unwrap();
+                // SAFETY: `acq` was signalled above for `d` and lives until retirement.
+                unsafe { cb.acquire_drawable(&d.1, acq) }.unwrap();
+                p.frame(cb.clone(), clear, from);
+                let after = counters.metrics();
+                assert!(cb.binary_wait_submitted(acq) && !cb.binary_wait_submitted(extra));
+                assert_eq!(
+                    (
+                        after.upload_barriers,
+                        after.submissions - before.submissions,
+                        after.barriers - before.barriers
+                    ),
+                    (before.upload_barriers, 1, 3),
+                    "{name} {from:?}: zero upload barriers, one submission, three barriers"
+                );
+                assert!(
+                    waits().iter().any(|(c, w)| c.is_some() && has_acq(w)),
+                    "{name}"
+                );
+                assert_eq!(texels(&out), px0, "{name} {from:?}");
+            }
+
+            // OOM withdrawal keeps `acq` on the empty retry submission so it is unsignalled.
+            waits().clear();
+            let oom = h.commit(&q, &d.1, [acq, ready], Some(c0), 2);
+            oom.wait_until_scheduled().unwrap();
+            finished(name, &oom);
+            assert_eq!(oom.error(), Some(CommandBufferError::OutOfMemory), "{name}");
+            assert!(
+                waits()
+                    .last()
+                    .is_some_and(|(c, w)| c.is_none() && has_acq(w)),
+                "{name}"
+            );
+            h.check(&oom, acq, true);
+            assert!(!oom.binary_wait_submitted(extra), "{name}");
+            drop(oom);
+
+            let (gate, sig) = (
+                device.new_shared_event().unwrap(),
+                device.new_shared_event().unwrap(),
+            );
+
+            // Pre-acquire blocked abandonment leaves `acq` unsubmitted.
+            let d_pre = h.drawable(4097);
+            h.sem(acq, false);
+            let q_pre = device.new_command_queue(4).unwrap();
+            let cb = q_pre.command_buffer().unwrap();
+            cb.encode_wait_for_event(gate.as_event(), 1).unwrap();
+            // SAFETY: `acq` is signalled and `ready` is unsignalled; both live past completion.
+            unsafe {
+                cb.acquire_drawable(&d_pre.1, acq).unwrap();
+                cb.present_drawable(&d_pre.1, ready).unwrap();
+            }
+            cb.commit().unwrap();
+            h.abandon(&q_pre, &cb, &[(acq, false)]);
+            drop(cb);
+
+            // Two-acquire split-segment abandonment: segment 0 submits and consumes `acq` for A,
+            // then segment 1 waits on `gate` with `acq2` for B and is abandoned (`NotRun`).
+            let (d_a, d_b) = (h.drawable(4098), h.drawable(4099));
+            h.sem(acq, false);
+            h.sem(acq2, false);
+            let q_split = device.new_command_queue(4).unwrap();
+            let cb = q_split.command_buffer().unwrap();
+            // SAFETY: `acq`/`acq2` signalled, `ready`/`ready2` unsignalled; all live past completion.
+            unsafe {
+                cb.acquire_drawable(&d_a.1, acq).unwrap();
+                cb.encode_signal_event(sig.as_event(), 1).unwrap();
+                cb.encode_wait_for_event(gate.as_event(), 1).unwrap();
+                cb.acquire_drawable(&d_b.1, acq2).unwrap();
+                cb.present_drawable(&d_a.1, ready).unwrap();
+                cb.present_drawable(&d_b.1, ready2).unwrap();
+            }
+            cb.commit().unwrap();
+            assert!(
+                sig.wait_until_signaled_value(1, Duration::from_secs(5))
+                    .unwrap(),
+                "{name}"
+            );
+            h.abandon(&q_split, &cb, &[(acq, true), (acq2, false)]);
+            assert!(!cb.binary_wait_submitted(extra), "{name}");
+            drop(cb);
+
+            // SAFETY: every submission that used the images and semaphores has completed.
+            unsafe { h.cleanup(vec![d, d_pre, d_a, d_b], &[acq, acq2, extra, ready, ready2]) };
+        });
+    }
+
+    /// Under injected pre-submit `ERROR_OUT_OF_DEVICE_MEMORY` failures across all three attempts
+    /// (taken as a device loss while the test's real `VkDevice` stays live) or a commit made after
+    /// a loss, no `vkQueueSubmit2` carrying the `acquire_drawable` binary wait succeeded, so
+    /// `binary_wait_submitted` answers `false` and the semaphore stays signalled. (Unlike these
+    /// pre-submit failures, a genuine driver `VK_ERROR_DEVICE_LOST` from `vkQueueSubmit2` leaves
+    /// the semaphore potentially in use until `vkDeviceWaitIdle` or device teardown.)
+    #[test]
+    fn every_device_leaves_acquire_wait_unsubmitted_at_device_loss() {
+        each_device(Label::PresentAsyncAcquireLoss, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 4096, 2).unwrap();
+            let h = AsyncHarness {
+                name,
+                device: &device,
+            };
+            let [acq, ready] = [(); 2].map(|_| semaphore(&device));
+            let q = device.new_command_queue(4).unwrap();
+            let (d_lost, d_after) = (h.drawable(4096), h.drawable(4097));
+
+            // Three injected pre-submit OOM failures: initial, retry and withdrawn retry -> loss.
+            let lost = h.commit(
+                &q,
+                &d_lost.1,
+                [acq, ready],
+                Some(ClearColor::new(0.1, 0.2, 0.3, 1.0)),
+                3,
+            );
+            lost.wait_until_scheduled().unwrap();
+            finished(name, &lost);
+            assert!(
+                matches!(lost.error(), Some(CommandBufferError::DeviceLost { .. })),
+                "{name}: {:?}",
+                lost.error()
+            );
+            assert!(device.loss().is_some(), "{name}: device lost");
+            h.check(&lost, acq, false);
+
+            // A command buffer committed after the loss also leaves its acquire wait unsubmitted.
+            let after = h.commit(&q, &d_after.1, [acq, ready], None, 0);
+            finished(name, &after);
+            assert_eq!(
+                after.error(),
+                Some(CommandBufferError::DeviceLost { in_flight: false }),
+                "{name}"
+            );
+            h.check(&after, acq, false);
+
+            drop((lost, after));
+            // SAFETY: every submission that used the images and semaphores has completed.
+            unsafe { h.cleanup(vec![d_lost, d_after], &[acq, ready]) };
+        });
+    }
+}
+
+#[test]
+fn segment_binary_waits_lower_into_staged_waits_and_split_submit_infos() {
+    use ash::vk::{self, Handle};
+    let acq = vk::Semaphore::from_raw(0x1234);
+    let stages =
+        vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::TRANSFER;
+    let mk = |raw: Option<u64>, waits, seq| {
+        let mut seg = crate::command::Segment::default();
+        (seg.command, seg.binary_waits) = (raw.map(vk::CommandBuffer::from_raw), waits);
+        crate::submit::stage(&seg, seq, &mut Vec::new())
+    };
+    let parts = [
+        mk(Some(0x1111), Vec::new(), 0),
+        mk(Some(0x5678), vec![(acq, stages)], 1),
+    ];
+    let w = &parts[1].waits[0];
+    assert_eq!(parts[1].waits.len(), 1);
+    assert_eq!(
+        (w.semaphore, w.value, w.stage_mask.as_raw()),
+        (acq, 0, stages.as_raw())
+    );
+    let merged = crate::submit::infos(&parts);
+    assert_eq!(merged.len(), 2);
+    assert!(merged[0].waits.is_empty());
+    assert_eq!(merged[1].waits[0].semaphore, acq);
+
+    // `submit::parts` retains a segment that carries only a binary wait (no commands or signals).
+    let wait_only = mk(None, vec![(acq, stages)], 2);
+    let progress = vk::Semaphore::from_raw(0x9999);
+    let built = crate::submit::parts::<&[()], ()>(
+        vec![wait_only],
+        0,
+        &[],
+        (progress, 1),
+        (&[], &[]),
+        |_, _| None,
+    );
+    assert_eq!(built.len(), 1);
+    assert_eq!(built[0].1.len(), 1);
+    assert_eq!(built[0].1[0].waits[0].semaphore, acq);
 }

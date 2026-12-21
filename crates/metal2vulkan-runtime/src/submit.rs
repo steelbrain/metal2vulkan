@@ -949,11 +949,12 @@ struct Flushes {
     copied: Vec<Range>,
 }
 
-/// One part of a submit info: a segment's or an upload's commands and its signals, and for a
+/// One part of a submit info: a segment's or an upload's commands, waits and signals, and for a
 /// submission's first, the wait for a sparse bind (`submit`). A segment of a command buffer of the
 /// guest's also names that command buffer (`seq`, its commit number; None for the runtime's own),
-/// the events whose signals it counted, each with the value its event had submitted before
-/// ([`stage`]), and the moves of heap textures its commands record in place
+/// any command buffer and its `acquire_drawable` binary semaphore waits it carries
+/// (`binary_waits`), the events whose signals it counted, each with the value its event had
+/// submitted before ([`stage`]), and the moves of heap textures its commands record in place
 /// (`crate::alias::Aliased`): what its withdrawal from a submission that failed for want of
 /// memory undoes or records in its stead ([`withdraw`]).
 #[derive(Default)]
@@ -964,6 +965,10 @@ pub(crate) struct Staged {
     pub(crate) seq: Option<u64>,
     pub(crate) counted: Vec<(Arc<EventInner>, u64)>,
     pub(crate) moves: Vec<vk::ImageMemoryBarrier2<'static>>,
+    /// Command buffer and its
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) binary
+    /// semaphore waits carried in `waits`.
+    pub(crate) binary_waits: Option<(Arc<CbInner>, Vec<vk::Semaphore>)>,
 }
 
 /// One `VkSubmitInfo2` of a submission: the waits of its first segment, the commands of each of
@@ -975,8 +980,9 @@ pub(crate) struct Info<'a> {
 }
 
 /// The submit infos of a submission's segments, in order: a segment that waits on nothing joins
-/// the info before it where that one signals nothing, so only a signal, or the wait for a sparse
-/// bind, starts a new one. The GPU runs the command buffers of one info in order, as it runs those
+/// the info before it where that one signals nothing, so only a signal, or a wait (a sparse
+/// bind's, a surface release point's, or an `acquire_drawable` binary semaphore wait), starts a
+/// new one. The GPU runs the command buffers of one info in order, as it runs those
 /// of consecutive infos, and a driver may pay for each info: the UHD 630's paid about 160 us
 /// apiece, measured with a probe build of the runtime.
 pub(crate) fn infos(segments: &[Staged]) -> Vec<Info<'_>> {
@@ -2780,7 +2786,11 @@ impl WorkState {
                 }
             }
         }
-        let staged = stage(segment, seq, &mut group.watch);
+        let mut staged = stage(segment, seq, &mut group.watch);
+        if !segment.binary_waits.is_empty() {
+            let waits = segment.binary_waits.iter().map(|&(wait, _)| wait).collect();
+            staged.binary_waits = Some((Arc::clone(&entry.cb), waits));
+        }
         let at = (pending.seq, pending.next);
         if let Some((.., since)) =
             (fifo.held_since).take_if(|&mut (seq, next, _)| (seq, next) == at)
@@ -3161,7 +3171,9 @@ fn ready(segment: &Segment) -> bool {
 /// A ready segment's submit info. Its waits for events' values submit nothing: a ready segment's
 /// every wait is met by the host's value or by a signal already submitted on the device's one
 /// `VkQueue`, earlier in its submission order, and the barrier ending each segment with commands
-/// (`record::end`) orders every later command after the signaller's, as a semaphore wait would. A
+/// (`record::end`) orders every later command after the signaller's, as a semaphore wait would.
+/// Any consumer binary acquire semaphores (`CommandBuffer::acquire_drawable`) go into `waits` with
+/// their stage masks. A
 /// signal not above the highest value submitted or set is left out; each other signals the
 /// event's semaphore to its next count, so the semaphore only rises, by one a signal
 /// (`crate::event`).
@@ -3169,7 +3181,7 @@ fn ready(segment: &Segment) -> bool {
 /// with it. It names its command buffer, numbered `seq`, each event whose signal it counted with
 /// the value that event had submitted before, and its moves in place (`crate::alias`), for a
 /// withdrawal ([`withdraw`]).
-fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>>) -> Staged {
+pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>>) -> Staged {
     let mut staged = Staged {
         command: segment
             .command
@@ -3177,6 +3189,13 @@ fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>>) -> Stage
         seq: Some(seq),
         ..Staged::default()
     };
+    staged
+        .waits
+        .extend(segment.binary_waits.iter().map(|&(semaphore, stage)| {
+            vk::SemaphoreSubmitInfo::default()
+                .semaphore(semaphore)
+                .stage_mask(stage)
+        }));
     if let Some(part) = &segment.aliased {
         staged.moves.clone_from(&part.moves);
     }
@@ -3474,8 +3493,8 @@ pub(crate) fn put_ahead<S, C>(
 /// lead (`WorkState::close`). Uploads the host waits for that use memory another API shares go
 /// as a part of their own: `leads` then begins with 0, and `submit` sends that part in the call
 /// of the part after it. The last part's value is `progress`'s `value`, which also covers
-/// the parts left empty, and each part's one above the one before. A segment with no commands
-/// and no signals is left out, and so is a part left empty.
+/// the parts left empty, and each part's one above the one before. A segment with no commands,
+/// waits or signals is left out, and so is a part left empty.
 ///
 /// `acquired[p]` holds what part `p` acquires of memory another API shares, `released[p]` what
 /// it releases, both what the part uses but where the uploads go as a part of their own
@@ -3509,7 +3528,9 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
     parts.reverse();
     let none: &[P] = &[];
     for (at, (_, part)) in parts.iter_mut().enumerate() {
-        part.retain(|staged| staged.command.is_some() || !staged.signals.is_empty());
+        part.retain(|staged| {
+            staged.command.is_some() || !staged.signals.is_empty() || !staged.waits.is_empty()
+        });
         let (acquire, release) = (
             acquired.get(at).map_or(none, |list| &**list),
             released.get(at).map_or(none, |list| &**list),
@@ -4215,9 +4236,11 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
     let result = match failed {
         true => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
         // SAFETY: every command buffer is executable and in no other pending submission; each
-        // wait is a sparse bind's, on a signal submitted earlier, or an exported surface's
-        // release point, a sync file imported into its own binary semaphore for this one wait
-        // (`crate::release`), and every signal raises its semaphore; the queue is held.
+        // wait is a sparse bind's, on a signal submitted earlier, an exported surface's release
+        // point (a sync file imported into its own binary semaphore for this one wait,
+        // `crate::release`), or a consumer drawable acquire binary semaphore
+        // (`CommandBuffer::acquire_drawable`), and every signal raises its semaphore; the queue is
+        // held.
         false => unsafe { core.device.queue_submit2(*queue, &infos, vk::Fence::null()) },
     };
     let nanos = times::host_time().saturating_sub(began);
@@ -4230,7 +4253,16 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
         core.counters.submit_call_during_free(nanos);
     }
     let met_free = Some(met_free);
-    result.map_err(|result| (result, Timed { nanos, met_free }))
+    result
+        .map(|()| {
+            for (cb, waits) in part
+                .iter()
+                .filter_map(|staged| staged.binary_waits.as_ref())
+            {
+                cb.record_submitted_binary_waits(waits);
+            }
+        })
+        .map_err(|result| (result, Timed { nanos, met_free }))
 }
 
 /// Withdraws the command buffers of the guest's from `parts`, the parts of a submission whose
@@ -4238,8 +4270,9 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
 /// alone: each segment of one loses its commands, its event signals and the consumer's binary
 /// semaphores it signals, and keeps its progress signal, as every segment of the runtime's keeps
 /// its commands (uploads, copy-ins, makings, hand-overs, the moves the checks found owed,
-/// `crate::alias::stage`) and its progress signal. A segment of the guest's submits no wait of
-/// its own ([`stage`]), so the waits each keeps are the runtime's. Where a withdrawn segment's
+/// `crate::alias::stage`) and its progress signal. Withdrawn segments keep `staged.waits` intact
+/// (both runtime waits and `CommandBuffer::acquire_drawable` binary waits, so the retry submission
+/// still unsignals them). Where a withdrawn segment's
 /// commands moved heap textures from undefined in place, a command buffer of the runtime's,
 /// recorded here into `settles`, takes its place and makes those moves: its staging marked those
 /// textures moved (`crate::alias`). Each event signal withdrawn is undone, the last first: its

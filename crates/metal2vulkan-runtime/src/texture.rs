@@ -29,10 +29,12 @@
 //!
 //! A drawable's texture ([`Device::new_drawable_texture`]) is over an image of the consumer's
 //! swapchain, which the runtime never destroys. Its home layout is a texture's of its usage; it
-//! moves there only once the consumer acquired it ([`Texture::drawable_acquired`]), in the upload
-//! of the next commit as a new texture's image does, from undefined the first time and from
-//! the present layout after a present, which keeps its texels. The command buffer that presents
-//! it moves it from home to the present layout at its end
+//! moves there only once the consumer acquired it, either in the upload of the next commit as a
+//! new texture's image does ([`Texture::drawable_acquired`], after waiting on the acquire's fence)
+//! or in a command buffer's segment after a GPU wait on the acquire's binary semaphore
+//! ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)), from undefined
+//! the first time and from the present layout after a present, which keeps its texels. The command
+//! buffer that presents it moves it from home to the present layout at its end
 //! ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
 
 use crate::alias::{Homed, Moved, Placement};
@@ -959,12 +961,19 @@ pub(crate) struct Image {
 
 /// A drawable's image's turn, between the consumer's acquires and presents.
 struct Drawable {
-    turn: Mutex<Turn>,
+    turn: Mutex<TurnState>,
     /// The move home the last acquire owes starts in the present layout, which keeps the texels:
     /// the acquire followed a committed present. Else it starts undefined, as a swapchain's new
     /// image is. Decided at the acquire, as the submit thread records the move after the commit
     /// of the command buffer that presents the image again.
     from_present: AtomicBool,
+}
+
+/// Turn and monotonic generation so an uncommitted rollback only undoes its own acquisition turn.
+#[derive(Clone, Copy)]
+struct TurnState {
+    turn: Turn,
+    generation: u64,
 }
 
 /// Whose a drawable's image is.
@@ -974,7 +983,8 @@ enum Turn {
     New,
     /// The presentation engine's, presented since its last acquire.
     Engine,
-    /// The runtime's, acquired: in its home layout from the next upload on.
+    /// The runtime's, acquired: in its home layout from the next upload or
+    /// `CommandBuffer::acquire_drawable` segment on.
     Acquired,
     /// A command buffer not yet committed presents it.
     Presenting,
@@ -2277,9 +2287,10 @@ impl Device {
     /// No Metal counterpart of its making: the texture a `CAMetalDrawable` answers (`texture`),
     /// at `index`, over `image`, an image of the consumer's swapchain, made with `swapchain` on
     /// this device. The runtime never destroys the image or frees its memory: the consumer does,
-    /// with its swapchain, once every command buffer that used the image has completed, and the
-    /// move home of its last acquire with it, as the crate's guide says (Presenting, Destroying a
-    /// swapchain); the texture's views may outlive the image. The texture's descriptor is a 2D texture of one level of the swapchain's image extent, its
+    /// with its swapchain, once every command buffer that encoded into, acquired or presented the
+    /// image has completed, and the move home of its last acquire with it, as the crate's guide
+    /// says (Presenting, Destroying a swapchain); the texture's views may outlive the image. The
+    /// texture's descriptor is a 2D texture of one level of the swapchain's image extent, its
     /// image's format the one the runtime holds the pixel format in, and its home layout, views,
     /// elements of set 1 and hazards a texture's of its usage, as [`Device::new_texture`] makes
     /// them. Its other-format views are [`Gap::TextureView`], and a draw that reads it as an
@@ -2287,8 +2298,10 @@ impl Device {
     /// and no feedback usage.
     ///
     /// The image is the presentation engine's until the consumer acquires it: it is used from
-    /// [`Texture::drawable_acquired`] to the commit of the command buffer that presents it
-    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
+    /// [`Texture::drawable_acquired`] (fence path) or
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (binary
+    /// semaphore path; see its safety contract) to the commit of the command buffer that presents
+    /// it ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)), and then
     /// again after the next acquire. Metal hands a drawable out from `nextDrawable` and takes it
     /// back at its present; here the consumer owns the swapchain, the acquires and the presents.
     ///
@@ -2310,9 +2323,16 @@ impl Device {
     ///   ([`RawDevice::queue_family_index`](crate::RawDevice::queue_family_index)), and no
     ///   drawable texture is over it while this one lives. It is not acquired, or acquired and in
     ///   the undefined layout, as `vkGetSwapchainImagesKHR` gives it.
-    /// - The swapchain is destroyed only once every command buffer that used the texture has
-    ///   completed, and a command buffer with commands committed after its last acquire has too;
-    ///   the texture is not used after.
+    /// - The image is used only while acquired, via [`Texture::drawable_acquired`] (after waiting
+    ///   for the acquire's fence) or
+    ///   [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) (following
+    ///   its safety contract).
+    /// - The swapchain is destroyed only once every command buffer that encoded into, acquired
+    ///   ([`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable)) or
+    ///   presented the texture has completed, each present of its image has completed, and (where
+    ///   the last acquire used [`Texture::drawable_acquired`] without a committed present since) a
+    ///   command buffer with commands committed after that acquire has completed; the texture is
+    ///   not used after.
     pub unsafe fn new_drawable_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -2398,7 +2418,10 @@ impl Device {
             imported: None,
             zero: None,
             drawable: Some(Drawable {
-                turn: Mutex::new(Turn::New),
+                turn: Mutex::new(TurnState {
+                    turn: Turn::New,
+                    generation: 0,
+                }),
                 from_present: AtomicBool::new(false),
             }),
             plane: None,
@@ -7840,14 +7863,17 @@ impl Texture {
 
     /// No Metal counterpart: the runtime's part of `CAMetalLayer`'s `nextDrawable`, for a
     /// drawable's texture ([`Device::new_drawable_texture`]) whose swapchain image the consumer has
-    /// acquired. The image moves to its home layout in the upload of the next commit, ahead of
-    /// every command buffer committed after the call: from the present layout where a command
-    /// buffer presented it, which keeps its texels as Vulkan keeps a presented image's, else from
-    /// undefined. The texture is used from here until the commit of the command buffer that
-    /// presents it ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
+    /// acquired with a fence. The image moves to its home layout in the upload of the next commit,
+    /// ahead of every command buffer committed after the call: from the present layout where a
+    /// command buffer presented it, which keeps its texels as Vulkan keeps a presented image's,
+    /// else from undefined. The texture is used from here until the commit of the command buffer
+    /// that presents it
+    /// ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
     ///
     /// The consumer acquires with a fence and waits for it before the call: the move waits on no
-    /// semaphore, so the presentation engine's reads of the image are to be done.
+    /// semaphore, so the presentation engine's reads of the image are to be done. Where the
+    /// consumer acquires with a binary semaphore instead of waiting on the CPU, use
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable).
     ///
     /// Err: [`Refusal::NotDrawable`] for a texture not over a swapchain's image;
     /// [`Refusal::DrawableAcquired`] for a drawable acquired and not presented since;
@@ -7856,35 +7882,91 @@ impl Texture {
     /// # Safety
     ///
     /// The consumer acquired the image (`vkAcquireNextImageKHR`) since its texture was made or
-    /// last presented, and waited for the acquire's fence; its swapchain is not destroyed. These
-    /// are Vulkan's rules on a swapchain's image, which the runtime cannot check.
+    /// last presented, and waited for the acquire's fence before calling. The swapchain is not
+    /// destroyed until every command buffer that uses or presents the texture, each present of its
+    /// image, and a command buffer with commands committed after this call (carrying the queued
+    /// move home) have completed. These are Vulkan's rules on a swapchain's image, which the
+    /// runtime cannot check.
     pub unsafe fn drawable_acquired(&self) -> Result<(), Error> {
+        let (from_present, generation) = self.turn_acquire()?;
+        let core = &self.inner.core;
+        core.work
+            .home(core, self.inner.imaged())
+            .inspect_err(|_| self.unacquire(from_present, generation))
+    }
+
+    /// Advances a drawable's turn from `New` or `Engine` to `Acquired`, returning whether it came
+    /// from a committed present (`from_present`) and the acquisition generation.
+    ///
+    /// Err: [`Refusal::NotDrawable`]; [`Refusal::DrawableAcquired`].
+    pub(crate) fn turn_acquire(&self) -> Result<(bool, u64), Error> {
         let drawable = self
             .inner
             .image_of()
             .and_then(|image| image.drawable.as_ref())
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
-        let before = {
-            let mut turn = lock(&drawable.turn);
-            let before = *turn;
-            let from_present = match before {
-                Turn::New => false,
-                Turn::Engine => true,
-                Turn::Acquired | Turn::Presenting => {
-                    return Err(Error::Refused(Refusal::DrawableAcquired))
-                }
-            };
-            // Before the move is owed: the submit thread reads it as it records the move.
-            drawable.from_present.store(from_present, Ordering::Relaxed);
-            *turn = Turn::Acquired;
-            before
+        let mut state = lock(&drawable.turn);
+        let from_present = match state.turn {
+            Turn::New => false,
+            Turn::Engine => true,
+            Turn::Acquired | Turn::Presenting => {
+                return Err(Error::Refused(Refusal::DrawableAcquired));
+            }
         };
-        let core = &self.inner.core;
-        let homed = core.work.home(core, self.inner.imaged());
-        if homed.is_err() {
-            *lock(&drawable.turn) = before;
+        // Before the move is owed: the submit thread reads it as it records the move.
+        drawable.from_present.store(from_present, Ordering::Relaxed);
+        state.generation = state.generation.wrapping_add(1);
+        state.turn = Turn::Acquired;
+        Ok((from_present, state.generation))
+    }
+
+    /// Restores a drawable's turn to `Engine` (`from_present`) or `New` after an uncommitted
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) or a failed
+    /// upload enqueue, if `generation` still matches the live acquisition turn.
+    pub(crate) fn unacquire(&self, from_present: bool, generation: u64) {
+        let prev = match from_present {
+            true => Turn::Engine,
+            false => Turn::New,
+        };
+        if let Some(drawable) = self
+            .inner
+            .image_of()
+            .and_then(|image| image.drawable.as_ref())
+        {
+            let mut state = lock(&drawable.turn);
+            if state.generation == generation
+                && matches!(state.turn, Turn::Acquired | Turn::Presenting)
+            {
+                state.turn = prev;
+                state.generation = state.generation.wrapping_add(1);
+            }
         }
-        homed
+    }
+
+    /// The move of a drawable's whole image from `UNDEFINED` (first acquire) or `PRESENT_SRC_KHR`
+    /// (after a committed present) to its home layout, chained to the segment's
+    /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable) binary
+    /// semaphore wait at `COLOR_ATTACHMENT_OUTPUT | TRANSFER`.
+    pub(crate) fn acquire_barrier(&self, from_present: bool) -> vk::ImageMemoryBarrier2<'static> {
+        let image = self.inner.imaged();
+        let old = match from_present {
+            true => vk::ImageLayout::PRESENT_SRC_KHR,
+            false => vk::ImageLayout::UNDEFINED,
+        };
+        vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(
+                vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT
+                    | vk::PipelineStageFlags2::TRANSFER,
+            )
+            .src_access_mask(vk::AccessFlags2::NONE)
+            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+            .old_layout(old)
+            .new_layout(image.home)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(image.image)
+            .subresource_range(whole(image.aspects))
     }
 
     /// `gpuResourceID`: its index and the translator's `TextureWord` of its pixel format and
@@ -9122,44 +9204,51 @@ pub(crate) trait TextureObject {
     }
 
     /// A command buffer presents the drawable: it is the runtime's, acquired, from now presented
-    /// by that command buffer.
+    /// by that command buffer. Returns the acquisition generation.
     ///
     /// Err: [`Refusal::NotDrawable`]; [`Refusal::DrawableNotAcquired`].
-    fn present_turn(&self) -> Result<(), Error> {
+    fn present_turn(&self) -> Result<u64, Error> {
         let drawable = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
             .ok_or(Error::Refused(Refusal::NotDrawable))?;
-        let mut turn = lock(&drawable.turn);
-        if *turn != Turn::Acquired {
+        let mut state = lock(&drawable.turn);
+        if state.turn != Turn::Acquired {
             return Err(Error::Refused(Refusal::DrawableNotAcquired));
         }
-        *turn = Turn::Presenting;
-        Ok(())
+        state.turn = Turn::Presenting;
+        Ok(state.generation)
     }
 
     /// The command buffer that presents the drawable was dropped uncommitted: it is acquired
-    /// again, for another present.
-    fn unpresent(&self) {
+    /// again, for another present, if `generation` still matches the pending present.
+    fn unpresent(&self, generation: u64) {
         if let Some(drawable) = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
         {
-            *lock(&drawable.turn) = Turn::Acquired;
+            let mut state = lock(&drawable.turn);
+            if state.turn == Turn::Presenting && state.generation == generation {
+                state.turn = Turn::Acquired;
+            }
         }
     }
 
     /// The command buffer that presents the drawable is committed: the image is the presentation
     /// engine's once that command buffer has run, in the present layout.
-    fn presented(&self) {
+    fn presented(&self, generation: u64) {
         if let Some(drawable) = self
             .object()
             .image_of()
             .and_then(|image| image.drawable.as_ref())
         {
-            *lock(&drawable.turn) = Turn::Engine;
+            let mut state = lock(&drawable.turn);
+            if state.turn == Turn::Presenting && state.generation == generation {
+                state.turn = Turn::Engine;
+                state.generation = state.generation.wrapping_add(1);
+            }
         }
     }
 
