@@ -254,7 +254,8 @@ impl Case for ExtendedRangeBlend {
         let mut allowances = vec![crate::replay::notice_allowance(
             Degradation::HalfOutputFastMathBlend.code(),
         )];
-        // A `BGR10_XR` or `BGRA10_XR` target's blend of its codes (`blend_notices`).
+        // An extended-range target's blend, of its codes or, into `BGR10_XR_sRGB`, in linear light
+        // (`blend_notices`).
         allowances.extend(blend_notices(self.format.format, Some(&self.blend)));
         allowances
     }

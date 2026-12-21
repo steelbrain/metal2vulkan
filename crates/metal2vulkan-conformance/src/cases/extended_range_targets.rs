@@ -270,7 +270,8 @@ pub(super) fn half_bytes() -> Vec<u8> {
 }
 
 /// The notices a pipeline announces that blends `blend` into an attachment of `format`, where the
-/// attachment is `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10`, whose images blend their codes: `extended-range-blend`
+/// attachment holds an extended-range format's codes. A `BGR10_XR`, `BGRA10_XR` or
+/// `RGB10A8_2P_XR10` image blends its codes: `extended-range-blend`
 /// where the blend stores more than its source as it is, and `extended-range-blend-window` beside
 /// it where its corrected source term can leave the code range. This restates the translator's
 /// classification from the blend's factors (`PrecisionNote::ExtendedRangeBlendWindow`) for the
@@ -278,16 +279,29 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// window; an addition of one and one and premultiplied source-over do not. A `BGR10_XR` blend
 /// whose destination factor is one minus the source's alpha (straight and premultiplied
 /// source-over) reads that alpha from the first output and writes the two top bits as zeros,
-/// `extended-range-documented-padding` ([`padding_apart`]). A blend the family does not draw is a
-/// panic here, so a new one is classified before it is recorded. Every texel still compares
-/// exactly: a difference is the gap the notes describe.
+/// `extended-range-documented-padding` ([`padding_apart`]).
+///
+/// A `BGR10_XR_sRGB` attachment's blend runs in the fragment function, in linear light, so the
+/// notes of a blend's window and padding are not its. Each blend this family draws that stores more
+/// than its source reads the destination, and announces three: `extended-range-blend` and
+/// `extended-range-fetch` on every venue, and `unordered-fetch-within-draw` on every venue but one
+/// that reads a color in place through its tile image (the attachment feedback loop with coherent
+/// `VK_EXT_shader_tile_image` color reads). That one announces `undefined-fetch-in-helpers` in its
+/// place, which no case declares. A venue that orders input attachment reads within a draw
+/// announces `unordered-fetch-within-draw` too: the note is the function's, whatever read a draw
+/// takes. Each draw here is one fullscreen triangle, which overlaps itself nowhere, so no texel
+/// depends on that order.
+///
+/// A blend the family does not draw is a panic here, so a new one is classified before it is
+/// recorded. Every texel still compares exactly: a difference is the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
+    let linear = format == PixelFormat::BGR10XRSRGB;
     let codes = matches!(
         format,
         PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10
     );
-    let Some(blend) = blend.filter(|_| codes) else {
+    let Some(blend) = blend.filter(|_| codes || linear) else {
         return Vec::new();
     };
     let window = match (blend.source_rgb, blend.destination_rgb) {
@@ -300,7 +314,12 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
         other => panic!("a blend this family does not draw: {other:?}"),
     };
     let mut notes = vec![Degradation::ExtendedRangeBlend];
-    if window {
+    if linear {
+        notes.extend([
+            Degradation::ExtendedRangeFetch,
+            Degradation::UnorderedFetchWithinDraw,
+        ]);
+    } else if window {
         notes.push(Degradation::ExtendedRangeBlendWindow);
     }
     if padding_apart(format, Some(blend)) {

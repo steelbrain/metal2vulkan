@@ -758,8 +758,9 @@ impl Case for MaskedDraw {
     }
 
     /// The family's notices, and the second draw's blend of a `BGR10_XR` or `BGRA10_XR` target's
-    /// codes (`blend_notices`): every texel compares exactly, a `BGR10_XR` word's codes and its two
-    /// top bits apart where the blend keys it (`padding_apart`).
+    /// codes, or into a `BGR10_XR_sRGB` one in linear light (`blend_notices`): every texel compares
+    /// exactly, a `BGR10_XR` word's codes and its two top bits apart where the blend keys it
+    /// (`padding_apart`).
     fn allowances(&self) -> Vec<Allowance> {
         let mut allowances = notices();
         allowances.extend(blend_notices(self.format.format, self.blend.as_ref()));

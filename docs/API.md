@@ -2273,7 +2273,8 @@ category, and says what makes an operation carry the note and what may differ. E
   measured. The sample may read another level or filter than Metal's near a boundary.
 - `metal2vulkan-degrade-unordered-fetch-within-draw` (precision).
   `PrecisionNote::UnorderedFetchWithinDraw`: A fragment function reads a color attachment
-  (framebuffer fetch) other than in place through its tile image
+  (framebuffer fetch, or the destination of a blend the function itself makes, as of
+  `BGR10_XR_sRGB`) other than in place through its tile image
   (`LoweringInputs::tile_image_attachments`, ordered as Metal orders it). It reads the attachment
   as an input attachment, and the runtime records a barrier of the draws' subpass's dependency on
   itself, by region, before each draw that reads input attachments after an earlier draw of its
@@ -2294,7 +2295,8 @@ category, and says what makes an operation carry the note and what may differ. E
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).
-  `PrecisionNote::UndefinedFetchInHelpers`: A fragment function reads a colour attachment in place
+  `PrecisionNote::UndefinedFetchInHelpers`: A fragment function reads a colour attachment (or the
+  destination of a blend the function itself makes) in place
   through its tile image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`, on
   a device whose attachment feedback loop and coherent tile-image colour reads the runtime takes),
   on every device it is lowered for. Vulkan makes the value the read returns in a helper
