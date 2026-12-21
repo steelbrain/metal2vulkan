@@ -809,14 +809,16 @@ pub enum Refusal {
         slice_count: u32,
     },
     /// [`Texture::new_texture_view`](crate::Texture::new_texture_view) of a slice count the view's
-    /// type does not take: other than one for a 2D view, other than six for a cube, or not a
+    /// type does not take: other than one for a 1D or 2D view, other than six for a cube, or not a
     /// multiple of six for a cube array.
     ///
     /// Basis: metal-documented (Apple's `makeTextureView(pixelFormat:textureType:levels:slices:)`
     /// page: "The length value of the sliceRange parameter needs to be 6 if the new texture type
     /// value is MTLTextureType.typeCube, or a multiple of 6 if the new texture type value is
     /// MTLTextureType.typeCubeArray"; and measured on an Apple M3 Max, macOS 27.0.1: plain Metal
-    /// asserts "newSliceRange.length(2) must equal (1) for textureType (MTLTextureType2D)").
+    /// asserts "newSliceRange.length(2) must equal (1) for textureType (MTLTextureType2D)",
+    /// and on an Apple M4 Pro, macOS 27.2.1, Metal validation asserts
+    /// "newSliceRange.length(2) must equal (1) for textureType (MTLTextureType1D)").
     TextureViewSlices {
         /// The view's texture type.
         texture_type: TextureType,

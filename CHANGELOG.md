@@ -21,6 +21,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   queue after the last segment of a writer reaches Vulkan.
   Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
   with the default swizzle.
+  earlier primitives of the same draw at the fragment's pixel. A 1D texture view can select
+  any one slice of a 1D array.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
   `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.

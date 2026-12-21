@@ -3048,13 +3048,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `replace_region` and `get_bytes` through it reach the parent's levels and slices under it, and a
   view of a texture over a buffer names the parent's bytes in it; its hazards are its parent's. Built:
   the parent's own pixel format, over every slice in the parent's type, a slice subrange of a 1D
-  or 2D array or of a cube array's cubes, a 2D texture as a 2D array of its one slice, one slice
-  of a 2D array as a 2D texture, a cube's or a cube array's faces as a 2D texture (one face) or a
-  2D array (any faces), six of a cube array's faces as a cube, and a cube as a cube array of one
-  cube, each over any level subrange; a view of a view is a view of the first parent. Refused, as
-  Metal's validation
-  stops them: an empty range of levels or slices, or one past the parent's
-  (`Refusal::TextureViewRange`), a slice count the view's type does not take
+  or 2D array or of a cube array's cubes, one slice of a 1D or 2D array as a 1D or 2D texture
+  respectively, a 2D texture as a 2D array of its one slice, a cube's or a cube array's faces as
+  a 2D texture (one face) or a 2D array (any faces), six of a cube array's faces as a cube, and a
+  cube as a cube array of one cube, each over any level subrange. A view of a view is a view of
+  the first parent. Metal's validation stops an empty range of levels or slices or one past the
+  parent's (`Refusal::TextureViewRange`), a slice count the view's type does not take
   (`Refusal::TextureViewSlices`), and another pixel format of a texture made without
   `PixelFormatView` usage (`Refusal::TextureViewFormat`). Every view of a texture of `Memoryless`
   storage is `Refusal::MemorylessView`, as plain Metal answers nil for each (probe
