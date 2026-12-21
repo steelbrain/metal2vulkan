@@ -67,7 +67,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 /// The most render pass objects, and the most framebuffers, the device keeps for its recent
 /// passes.
-pub(crate) const KEPT: usize = 64;
+pub(crate) const KEPT: usize = 256;
 
 #[cfg(test)]
 thread_local! {
