@@ -2335,6 +2335,13 @@ fn output_part(
             let x = fb.composite_extract(x, &[o.field])?;
             ops::member_to_bools(fb, x, o.link.form.lanes)?
         }
+        // A scalar colour inserted in a returned struct can go straight to the store.
+        // A later insert of another field leaves that value unchanged. Keep the extract
+        // where no dominating source supplies the whole member.
+        Returned::Struct if o.color.is_some() && o.link.form.lanes == 1 => {
+            let field = fb.composite_extract(x, &[o.field])?;
+            fb.member_source(field).unwrap_or(field)
+        }
         Returned::Struct => fb.composite_extract(x, &[o.field])?,
         Returned::Value | Returned::Void => x,
     };

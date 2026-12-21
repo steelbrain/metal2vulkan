@@ -1933,3 +1933,80 @@ fn a_multisampled_tile_image_fetch_reads_its_own_sample() {
     });
     assert!(sample_id, "the read's sample is the invocation's SampleId");
 }
+
+/// A later zero inserted in a second output must leave the first store's source intact.
+/// The position's x component and the constant go straight to their respective stores.
+#[test]
+fn scalar_color_stores_use_the_inserted_values() {
+    use crate::pipeline::sym::VaryingKey;
+    use crate::spirv::ir::{ConstKind, Constant, GlobalKind, ValueOrigin};
+
+    let source = r#"target datalayout = "e-p:64:64-i1:8:8-i8:8-i16:16-i32:32-i64:64-v128:128:128"
+target triple = "air64_v28-apple-macosx26.0.0"
+define <{ float, float }> @colors(<4 x float> %pos) memory(none) {
+  %x = extractelement <4 x float> %pos, i64 0
+  %a = insertvalue <{ float, float }> poison, float %x, 0
+  %b = insertvalue <{ float, float }> %a, float 0.0, 1
+  ret <{ float, float }> %b
+}
+!air.fragment = !{!0}
+!air.version = !{!5}
+!air.language_version = !{!6}
+!0 = !{ptr @colors, !1, !2}
+!1 = !{!3, !4}
+!2 = !{!7}
+!7 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!3 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float"}
+!4 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float"}
+!5 = !{i32 2, i32 8, i32 0}
+!6 = !{!"Metal", i32 4, i32 0, i32 0}"#;
+    let bc = match crate::pipeline::testing::llvm_assemble_text(source) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("{why}"),
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let (_, module) = typed_module(&bc, "colors", &p).expect("colors");
+        let nodes = module.blocks().iter().flat_map(|b| &b.insts);
+        let stored = |color| {
+            let key = VaryingKey::color(color, 0);
+            let output = module
+                .globals()
+                .iter()
+                .find(|g| matches!(&g.kind, GlobalKind::Io { key: k, .. } if k == &key))
+                .expect("colour output");
+            nodes
+                .clone()
+                .find_map(|n| match n.inst {
+                    Inst::Store { ptr, value, .. } if ptr == output.value => Some(value),
+                    _ => None,
+                })
+                .expect("colour store")
+        };
+        let mut extracts = nodes
+            .clone()
+            .filter(|n| matches!(n.inst, Inst::CompositeExtract { .. }));
+        let x = extracts.next().expect("position lane").result.expect("x");
+        assert_eq!(stored(0), x, "{stem}: first colour");
+        assert!(
+            extracts.next().is_none(),
+            "{stem}: only the position lane remains"
+        );
+        let ValueOrigin::Const(zero) = module.value(stored(1)).expect("second colour").origin
+        else {
+            panic!("{stem}: second colour is not constant");
+        };
+        assert!(
+            matches!(
+                module.consts().get(zero).map(|d| &d.kind),
+                Ok(ConstKind::Plain(Constant::Scalar { bits, .. })) if bits.0 == 0
+            ),
+            "{stem}: second colour"
+        );
+        let a = compile(&bc, "colors", &p).expect("compile");
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+    }
+}
