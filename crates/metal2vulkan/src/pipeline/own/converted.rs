@@ -9,6 +9,10 @@
 //! the device converts into the plane's unsigned normalized texel: Vulkan lets it store either
 //! code nearest the value times the format's largest code, so the code stored is the device's
 //! rounding (`PrecisionNote::DeviceColorConversion`, which the pass carries).
+//!
+//! A chroma row or a video-range luma row fits in an `i32` ([`narrow`]). This avoids a
+//! 64-bit product with a negative factor, whose high word some drivers miscompile. Full-range
+//! luma can reach `(2^b - 1) 2^26`, so it keeps `i64`. Its weights are nonnegative.
 
 use super::samples::{block_address, f32_value, types, word};
 use crate::bind::ycbcr_store::{mean_bits, store_rows, StoreRow};
@@ -143,6 +147,18 @@ fn k32s(fb: &mut FunctionBuilder<'_>, i32_: TypeId, v: i32) -> BResult<Value> {
     fb.module().const_value(c)
 }
 
+/// The largest step of a channel (`bind::ycbcr_store`): `RoundEven(2048 h)` of `h` in `[0, 1]`.
+const LAST_STEP: i64 = 2048;
+
+/// Whether the products and all partial sums of this row fit in an `i32`, including the
+/// rounding term. For a 4:2:0 chroma mean each of the four sums is shifted down by at
+/// least 14 bits before addition, and the rounding term there is at most 128.
+fn narrow(row: StoreRow) -> bool {
+    let weights: i64 = row.weights.iter().map(|w| w.abs() * LAST_STEP).sum();
+    let reach = (row.offset << row.shift).abs() + weights + (1 << (row.shift - 1));
+    reach <= i64::from(i32::MAX)
+}
+
 /// The types and constants the store's arithmetic takes.
 #[derive(Clone, Copy)]
 struct Arith {
@@ -156,12 +172,25 @@ struct Arith {
 }
 
 impl Arith {
+    /// Whether this row needs 64-bit arithmetic ([`narrow`]).
+    fn wide(&self, row: usize) -> bool {
+        !narrow(self.rows[row])
+    }
+
+    /// The constant `v` of the row's integer type ([`narrow`]).
+    fn k(&self, fb: &mut FunctionBuilder<'_>, row: usize, v: i64) -> BResult<Value> {
+        match self.wide(row) {
+            true => k64s(fb, self.i64_, v),
+            false => k32s(fb, self.i32_, v as i32),
+        }
+    }
+
     /// Each channel's step of `texel`: clamped to `[0, 1]` (a NaN 0), `RoundEven(2048 h)`, as an
-    /// `i64`.
+    /// `i32`.
     fn steps(&self, fb: &mut FunctionBuilder<'_>, texel: Value) -> BResult<[Value; 3]> {
         let zero = f32_value(fb, self.f32_, 0.0)?;
         let one = f32_value(fb, self.f32_, 1.0)?;
-        let scale = f32_value(fb, self.f32_, 2048.0)?;
+        let scale = f32_value(fb, self.f32_, LAST_STEP as f32)?;
         let mut steps = [texel; 3];
         for (c, step) in steps.iter_mut().enumerate() {
             let v = fb.composite_extract(texel, &[c as u32])?;
@@ -169,39 +198,46 @@ impl Arith {
             let v = fb.glsl(GlslOp::NMin, &[v, one])?;
             let v = fb.binary(BinOp::FMul, v, scale)?;
             let v = fb.glsl(GlslOp::RoundEven, &[v])?;
-            let v = fb.convert(ConvOp::ConvertFToS, v, self.i32_)?;
-            *step = fb.convert(ConvOp::SConvert, v, self.i64_)?;
+            *step = fb.convert(ConvOp::ConvertFToS, v, self.i32_)?;
         }
         Ok(steps)
     }
 
     /// Row `row`'s sum over `steps`, before its rounding term: `(offset << shift) + weights .
-    /// steps`.
+    /// steps`, of the row's integer type.
     fn sum(&self, fb: &mut FunctionBuilder<'_>, row: usize, steps: [Value; 3]) -> BResult<Value> {
         let r = self.rows[row];
-        let mut sum = k64s(fb, self.i64_, r.offset << r.shift)?;
+        let mut sum = self.k(fb, row, r.offset << r.shift)?;
         for (weight, step) in r.weights.into_iter().zip(steps) {
-            let weight = k64s(fb, self.i64_, weight)?;
+            let weight = self.k(fb, row, weight)?;
+            let step = match self.wide(row) {
+                true => fb.convert(ConvOp::SConvert, step, self.i64_)?,
+                false => step,
+            };
             let term = fb.binary(BinOp::IMul, weight, step)?;
             sum = fb.binary(BinOp::IAdd, sum, term)?;
         }
         Ok(sum)
     }
 
-    /// `(value + add) >> shift` (arithmetic), clamped to the codes, as the `float` a plane's
-    /// texel takes: the code over `2^8 - 1`, or its 10-bit word over `2^16 - 1`.
+    /// `(value + add) >> shift` (arithmetic) of row `row`'s integer type, clamped to the codes,
+    /// as the `float` a plane's texel takes: the code over `2^8 - 1`, or its 10-bit word over
+    /// `2^16 - 1`.
     fn texel_value(
         &self,
         fb: &mut FunctionBuilder<'_>,
+        row: usize,
         value: Value,
-        add: i64,
-        shift: u32,
+        (add, shift): (i64, u32),
     ) -> BResult<Value> {
-        let add = k64s(fb, self.i64_, add)?;
-        let shift = k64s(fb, self.i64_, i64::from(shift))?;
+        let add = self.k(fb, row, add)?;
+        let shift = self.k(fb, row, i64::from(shift))?;
         let v = fb.binary(BinOp::IAdd, value, add)?;
         let v = fb.binary(BinOp::ShiftRightArithmetic, v, shift)?;
-        let v = fb.convert(ConvOp::SConvert, v, self.i32_)?;
+        let v = match self.wide(row) {
+            true => fb.convert(ConvOp::SConvert, v, self.i32_)?,
+            false => v,
+        };
         let low = k32s(fb, self.i32_, 0)?;
         let high = k32s(fb, self.i32_, (1 << self.bits) - 1)?;
         let code = fb.glsl(GlslOp::SClamp, &[v, low, high])?;
@@ -218,7 +254,7 @@ impl Arith {
     fn code(&self, fb: &mut FunctionBuilder<'_>, row: usize, steps: [Value; 3]) -> BResult<Value> {
         let shift = self.rows[row].shift;
         let sum = self.sum(fb, row, steps)?;
-        self.texel_value(fb, sum, 1 << (shift - 1), shift)
+        self.texel_value(fb, row, sum, (1 << (shift - 1), shift))
     }
 
     /// Row `row`'s 4:2:0 code of a group's four texels' `steps`, as the plane's `float`: each
@@ -230,14 +266,14 @@ impl Arith {
         group: &[[Value; 3]; 4],
     ) -> BResult<Value> {
         let f = mean_bits(self.bits);
-        let down = k64s(fb, self.i64_, i64::from(self.rows[row].shift - f))?;
-        let mut total = k64s(fb, self.i64_, 0)?;
+        let down = self.k(fb, row, i64::from(self.rows[row].shift - f))?;
+        let mut total = self.k(fb, row, 0)?;
         for &steps in group {
             let sum = self.sum(fb, row, steps)?;
             let floored = fb.binary(BinOp::ShiftRightArithmetic, sum, down)?;
             total = fb.binary(BinOp::IAdd, total, floored)?;
         }
-        self.texel_value(fb, total, 1 << (f + 1), f + 2)
+        self.texel_value(fb, row, total, (1 << (f + 1), f + 2))
     }
 
     /// `ivec2(x, y)` of unsigned `x` and `y`.
@@ -442,6 +478,7 @@ pub(super) fn ycbcr_store(planes: ConvertedPlanes) -> BResult<TypedModule> {
 #[cfg(test)]
 mod tests {
     use super::{ycbcr_store, ConvertedLayout, ConvertedPlanes};
+    use crate::bind::ycbcr_store::store_rows;
     use crate::metal::format::{YCbCrMatrix, YCbCrRange};
     use crate::metal::PixelFormat;
     use crate::pipeline::{own_kernel, OwnKernel};
@@ -485,6 +522,53 @@ mod tests {
         }
     }
 
+    /// Check the products the kernel emits. Only the full-range luma weights need 64 bits,
+    /// and those are nonnegative. In particular no negative chroma weight gets a wide multiply.
+    fn check_products(planes: ConvertedPlanes) {
+        use crate::spirv::ir::{BinOp, Inst, Type, ValueOrigin};
+        use std::collections::BTreeSet;
+
+        let module = ycbcr_store(planes).expect("the module");
+        let mut wide = BTreeSet::new();
+        for node in module.blocks().iter().flat_map(|b| &b.insts) {
+            let Inst::Binary {
+                op: BinOp::IMul,
+                a,
+                b,
+                ..
+            } = node.inst
+            else {
+                continue;
+            };
+            for input in [a, b] {
+                let value = module.value(input).expect("a factor");
+                let ValueOrigin::Const(c) = value.origin else {
+                    continue;
+                };
+                let ty = module.types().get(value.ty).expect("a type");
+                if matches!(
+                    ty,
+                    Type::Int {
+                        width: 64,
+                        signed: true
+                    }
+                ) {
+                    let weight = module.consts().scalar_bits(c).expect("a weight").0 as i64;
+                    assert!(weight >= 0, "{planes:?}: wide product by {weight}");
+                    wide.insert(weight);
+                }
+            }
+        }
+        let want = match planes.range {
+            YCbCrRange::Video => BTreeSet::new(),
+            YCbCrRange::Full => {
+                let rows = store_rows(planes.range, planes.matrix, planes.layout.bits());
+                BTreeSet::from(rows[0].weights)
+            }
+        };
+        assert_eq!(wide, want, "{planes:?}");
+    }
+
     /// The store kernel of each layout, range and matrix is valid SPIR-V (the owned verifier and
     /// `spirv-val`) on every committed profile, and the public function makes it there.
     #[test]
@@ -504,6 +588,7 @@ mod tests {
                         range,
                         matrix,
                     };
+                    check_products(planes);
                     for (stem, profile) in &profiles {
                         let module = ycbcr_store(planes).expect("the module");
                         if let Err(e) = crate::spirv::testing::check_valid(module, profile) {
