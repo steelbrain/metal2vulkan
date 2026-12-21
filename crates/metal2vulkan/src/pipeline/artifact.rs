@@ -734,8 +734,10 @@ pub enum PrecisionNote {
     /// A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a function lowered for one
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`) applies the signed
     /// transfer, by the device's division and `Pow` to the nearest `1 / 8192` step, after the device
-    /// filters the codes: a sample that mixes texels can differ from Metal's filter of the decoded
-    /// linear-light values.
+    /// filters the codes, where Metal filters the decoded linear-light values: a sample that mixes
+    /// texels of unlike codes lies far from Metal's and can take the other sign (up to 0.45 apart
+    /// inside the texture in the conformance case `extended-swizzles-bgr10xr-srgb`, whose texels
+    /// are random codes). A read, a gather and a nearest sample inside the texture mix none.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device

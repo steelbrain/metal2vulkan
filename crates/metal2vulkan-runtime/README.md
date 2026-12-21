@@ -2534,9 +2534,14 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or read to Metal's values where the texture's word names them. A fragment function
   writes the codes and a pass clears to them. For linear XR a pass can resolve the codes, and a
   blend whose source the function can correct is Vulkan's blend of the codes (docs/API.md).
-  `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. Its shader paths apply the signed sRGB
-  transfer to texel reads, samples, gathers, clears, stores and blends, and resolves remain
-  refused because averaging the stored nonlinear codes would not match Metal.
+  `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. A draw or dispatch that binds a texture or view
+  of it that shaders may read at a slot its functions read, or, while one lives on the device, that
+  runs a function that may reach a `float` colour texture through a handle, runs the state's content
+  lowered for it (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB
+  transfer after the device's sample, gather or read. The state's own content, which every other
+  draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
+  the same transfer (docs/API.md), and a pass that resolves one is refused
+  (`RenderPassKind::Resolve`), as averaging the codes would mix nonlinear values.
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -2563,8 +2568,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `use_resource` is refused. A dispatch or draw that can read float image handles is also
   refused when a block declared with `use_heap` contains a live indexed padded plane, even
   if the shader would select another texture in that block.
-- Other formats requiring conversion (the extended-range `_sRGB` formats, the two-plane one's
-  among them, bfloat, YCbCr, decoded, copies-only, 24-bit depth held as 32-bit float) are
+- Other formats requiring conversion (`BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`, bfloat, YCbCr,
+  decoded, copies-only, 24-bit depth held as 32-bit float) are
   `Gap::TextureFormat`. Past the query's extent, layers or sample counts it is
   `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
@@ -3189,15 +3194,34 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
-  sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
+  sample across the edge blends toward it; a `BGR10_XR_sRGB` texture's reads the sRGB decode of
+  `BGR10_XR`'s two values, `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
-- `BGR10_XR_sRGB` samples, gathers and texel reads decode the stored XR codes with the signed
-  sRGB transfer. The texture shares the `BGR10_XR` UNORM image and its attachment paths encode
-  clears and stores with the same transfer. The sample, gather and texel paths keep the conversion
-  format specific, so other texture formats use their existing lowering.
-- A `BGR10_XR_sRGB` shader blend decodes any required destination, blends in `float`
-  and stores the encoded result at each draw. Metal keeps `half` values through the pass
+- A function compiled outside the runtime, and a mesh state's, has no content lowered for
+  `BGR10_XR_sRGB`: a draw or dispatch that binds a texture of it that shaders may read at a slot of
+  such a function, or, while one lives on the device, that runs a state with such a function whose
+  functions may reach a `float` colour texture through a handle, is `Gap::TextureFormat` of the
+  format, cause `Conversion`. Trigger: a guest's walk or kept stream that meets one.
+- A dispatch or draw encoded while no `BGR10_XR_sRGB` texture that shaders may read lives on the
+  device runs its functions' content lowered without the format (`LoweringInputs::xr_srgb_handles`
+  off), so one made after that work was encoded and reached by it through a handle (a heap's texture
+  under `useHeap:`, its resource ID written into an argument buffer before the commit) is read
+  undecoded, as its image's raw UNORM fields. A texture bound at a slot is bound when the work is
+  encoded, so a slot meets no such edge. Trigger: a guest's walk or kept stream that makes such a
+  texture after encoding the work that reads it.
+- A linear sample of a `BGR10_XR_sRGB` texture decodes the device's filter of the codes, where
+  Metal filters the decoded values. Between texels of unlike codes the two lie far apart, up to
+  0.45 and of unlike sign in the conformance case `extended-swizzles-bgr10xr-srgb`, whose texels
+  are random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather and a nearest
+  sample inside the texture mix no texels.
+- The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
+  content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`); the
+  device's map of contents keeps it.
+- A `BGR10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
+  `[-0.7529, 1.2510]` in linear light as Metal does, blends in `float`
+  and stores the encoded result at each draw. Metal rounds the sum to `half` and keeps `half`
+  values through the pass
   (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
@@ -6305,7 +6329,8 @@ cache is answered compile-required on both.
   buffers bound so, or for its textures written through their storage alias; and a render
   state's content for a pass it does
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
-  array); a compute or render state's content for the 4:2:2 textures a dispatch or draw reaches;
+  array); a compute or render state's content for the 4:2:2 textures, those held in two planes or
+  those of `BGR10_XR_sRGB` a dispatch or draw reaches;
   and a render content's depth range twin. Each is made once and kept, with its content or in the
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws

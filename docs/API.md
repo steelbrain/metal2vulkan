@@ -214,16 +214,16 @@ the runtime's, the command line's, the compile worker's and every validation too
   UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`): `BGR10_XR` in
   `A2B10G10R10_UNORM_PACK32` with alpha read as one, `BGRA10_XR` in `R16G16B16A16_UNORM`, each
   viewed with red and blue exchanged to keep Metal blue in the low field. The format table holds
-  `BGR10_XR_sRGB` in the same image. Its word names the format so sample, gather and texel reads
-  apply the signed sRGB transfer before returning Metal values. Every
+  `BGR10_XR_sRGB` in `BGR10_XR`'s image, whose colors only a function lowered for the texture
+  decodes (below). Every
   `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
   argument buffer, keeps the device's value, maps every lane, and selects the mapped lane where
   the texture's word (a slot's pushed ID's; a member's carried in its handle, bit 30 and the
-  word's low bits) names one of those formats and the lane holds a channel's code (by the word's
-  border texels), with no branch. For linear XR formats each lane is mapped from the field's
-  normalized value `u` to Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a
-  16-bit field). `BGR10_XR_sRGB` applies the signed sRGB transfer to that XR value. A read's and
-  a gather's code is first taken whole, alpha is clamped to `[384, 894]`, and the quotient is formed as two
+  word's low bits) names one of those formats (one range test, raw values 550 to 554, where
+  `BGR10_XR_sRGB` is 555) and the lane holds a channel's code (by the word's
+  border texels), with no branch: each lane is mapped from the field's normalized value `u` to
+  Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a 16-bit field), a read's and
+  a gather's code first taken whole, alpha's clamped to `[384, 894]`, and the quotient formed as two
   products whose sum rounds once, the sum decorated `NoContraction` so no device factors it into one
   product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
   constants are made once per binding in the function's first block. A read the device's
@@ -233,7 +233,20 @@ the runtime's, the command line's, the compile worker's and every validation too
   through a border address mode reads the device's border in code space (opaque white `1.2529`,
   `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a
   `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a
-  code step); both are the runtime's known gaps. For a single-level 2D
+  code step); both are the runtime's known gaps.
+  A `BGR10_XR_sRGB` texture is decoded by a function lowered for it: name each slot bound to one in
+  `LoweringInputs::xr_srgb_slots`, and set `LoweringInputs::xr_srgb_handles` for a function that may
+  reach one through a handle (`StageInterface::handle_float_images`). There the range test reaches
+  555, and each `float` or `half` sample, gather and read takes its mapped color lanes through the
+  signed sRGB transfer, rounded to the nearest `1 / 8192`, where the word names the format: one
+  routine for each lane count, which the function's sites call and whose division and `Pow` run
+  only for such a texture. The transfer runs after the device's filter of the codes, where Metal
+  filters the decoded values, so a sample that mixes texels of unlike codes lies far from Metal's
+  (`PrecisionNote::SrgbTexelDecode` gives the size), and a border texel reads the transfer of the
+  border's code. A function lowered without the inputs holds no transfer and
+  reads such a texture's raw UNORM fields. The two inputs enter the compile key only where set, and
+  a function that makes no such access compiles as without them.
+  For a single-level 2D
   `R10Unorm_X6` or `RG10Unorm_X12` texture at a direct slot, supply the slot's
   `LoweringInputs::extended_range` entry and bind its unsigned image.
   `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
@@ -1147,7 +1160,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
   the device's coverage cannot read.
   A `BGR10_XR_sRGB` attachment uses the same UNORM image as `BGR10_XR`. Clears and stores
-  encode the signed sRGB color channels. A fetch decodes them before rounding to `half`.
+  encode the signed sRGB color channels. A fetch decodes them and clamps them to
+  `[-0.7529, 1.2510]`, the values of `BGR10_XR`'s codes 0 and 1022, before rounding to `half`: the
+  bounds Metal's tile holds a color to, so codes 947 and up read 1.2510.
+  A blend clamps its source to the same bounds in linear light, a NaN to the lower, before the
+  sRGB encode, so a blend of one and zero, added, stores no code past 947; a sum of source and
+  destination is not clamped again and can store any code.
   Alpha reads as one regardless of the two padding bits. The fragment function performs
   RGB addition, subtraction, reverse subtraction, minimum and maximum in linear light.
   With `alphaToOneEnabled`, only attachment zero takes source alpha as one for both
@@ -2461,8 +2479,14 @@ category, and says what makes an operation carry the note and what may differ. E
   format, or the sRGB form of a BC, PVRTC, ETC2, EAC or ASTC format, through the texture's or its
   decoded twin's sRGB view), so it holds where a command binds such a texture, at an argument
   buffer's texture access, and for a render pipeline that reads an sRGB color attachment as an
-  input attachment, on every device. Where a storage texture holds the format through its UNORM
-  alias (at a slot), the module decodes the codes (or the
+  input attachment, on every device. A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a
+  function lowered for one (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`)
+  takes the signed sRGB transfer, by the device's division and `Pow` to the nearest `1 / 8192`,
+  after the device filters the codes, where Metal filters the decoded values: a sample that mixes
+  texels of unlike codes lies far from Metal's and can take the other sign (up to 0.45 apart inside
+  the texture in the conformance case `extended-swizzles-bgr10xr-srgb`, whose texels are random
+  codes). A read, a gather and a nearest sample inside the texture mix none. Where a storage
+  texture holds the format through its UNORM alias (at a slot), the module decodes the codes (or the
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
   the same way, and records the note where the profile holds an 8-bit sRGB format's texture
@@ -2715,9 +2739,13 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
   fragment function blends an XR color attachment by more than storing its source as it is
-  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB` the shader blends in `float`
+  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB` the shader blends in `float`,
+  source and destination each clamped to `[-0.7529, 1.2510]` in linear light,
   and encodes the result at each draw. A destination read decodes those quantized codes
-  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Overlapping fragments
+  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Metal rounds the sum to `half`
+  before it encodes, which the shader does not: of the 8,192 texels of the conformance cases
+  `xr-blend-bgr10xr-srgb-add` and `-premul`, 584 and 713 differ on lavapipe, the largest
+  differences 3 and 4 codes of red. Overlapping fragments
   in a draw can see different results without ordered attachment reads.
   On `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM
   codes, with a source term the function corrects so the blend
@@ -2771,7 +2799,8 @@ category, and says what makes an operation carry the note and what may differ. E
   fragment function reads a color input or shader blend destination of a
   `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or
   `RGB10A8_2P_XR10` color attachment. For `BGR10_XR_sRGB` the device also computes the signed
-  sRGB transfer (`PrecisionNote::DevicePackConversion`). The measurements below cover linear XR.
+  sRGB transfer (`PrecisionNote::DevicePackConversion`), whose value is clamped to
+  `[-0.7529, 1.2510]`. The measurements below cover linear XR.
   The read decodes the code the attachment's image holds and rounds its value to
   `half`; an `RGB10A8_2P_XR10` read's alpha is its alpha plane's byte over 255, rounded to `half`.
   Metal's tile holds, through the render pass, the `half` each draw or clear wrote, its color
@@ -3205,7 +3234,11 @@ category, and says what makes an operation carry the note and what may differ. E
   (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour 1.64 steps) beyond the `Pow`'s bound, a
   `half` result within one `half` ulp. A texture buffer held as words converts its
   extended-range texels the same way, and encodes a write's 8-bit sRGB colour by
-  `unorm4x8_srgb`'s pack; its `float` read and write record the note where the profile holds an
+  `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at 32 of the
+  16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code beside
+  Metal's, where a write to an attachment or a texture slot of the format rounds the magnitude to
+  such a step and corrects those 32; its `float` read and write record the note where the profile
+  holds an
   extended-range format's texture buffers as words, and its write where it holds an 8-bit sRGB
   one's so, the routine converting every format the profile holds as words. Its other
   conversions are exact: a normalized code to its correctly rounded quotient, a value to the exact

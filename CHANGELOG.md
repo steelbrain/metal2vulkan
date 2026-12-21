@@ -34,8 +34,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   Converted YCbCr stores work every row in 32-bit integers, with no 64-bit product.
   A 1D texture view can select any one slice of a 1D array.
   `BGR10_XR_sRGB` textures support sampling, storage access, clears and render stores with
-  signed sRGB conversion. The shader blends in linear light, decoding the destination when
-  needed.
+  signed sRGB conversion, sampled by shader variants lowered only where such a texture is bound
+  or may be reached through a handle. The shader blends in linear light, decoding the destination
+  when needed.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
   `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.

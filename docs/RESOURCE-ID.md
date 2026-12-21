@@ -102,9 +102,12 @@ buffer's texture's, takes the border texel an index outside the level reads on a
 bits 0-11 of the word, for the sampler's border color; a texture buffer's whose word has bit 13
 set, from the border texels of the format its code names, as an argument buffer's texture buffer
 held as words does from the code its handle carries. A `float` or `half` sample, gather or read of a
-sampled colour image tests the word's format for `BGR10_XR` (554) and `BGRA10_XR` (552), whose
+sampled colour image tests the word's format for `BGR10_XR` (554), `BGRA10_XR` (552) and
+`RGB10A8_2P_XR10` (550), whose
 images hold their codes as UNORM, and maps each lane that bits 0-11 mark as a channel's
-(docs/API.md); a function that makes such a read of an argument buffer's texture carries the
+(docs/API.md); at a slot `LoweringInputs::xr_srgb_slots` names the test also takes
+`BGR10_XR_sRGB` (555), whose colours the site then decodes; a function that makes such a read of an
+argument buffer's texture carries the
 test in bit 30 of the texture's handle, beside the word's bits 0-13. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
@@ -177,15 +180,29 @@ test. The marks are the translator's own, formed in the shader from the word; no
 | Texture | Bits 28-30 | Bits 16-22 |
 |---|---|---|
 | 4:2:2 (`LoweringInputs::chroma_handles`) | 29 | 16: `BGRG422`; the rest 0 |
+| `BGR10_XR`, `BGRA10_XR` | 30; 28 is the word's bit 12 | the word's bits 0-13 in bits 16-29 |
 | `RGB10A8_2P_XR10` | 29 and 30 | the word's bits 0-12 in bits 16-28 |
+| `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_handles`) | 28, 29 and 30 | the word's bits 0-11 in bits 16-27 |
 | two-plane, held as its planes (`LoweringInputs::two_plane_handles`) | 28 and 29 | 16: full range; 17-18: the matrix as the word's bits 14-15; 19-22: the shape |
 
 The shape bits of a two-plane format: 19, its codes are bytes (else the high 10 bits of 16-bit
 words); 20, its chroma plane holds a pair for each luma row (4:2:2, 4:4:4); 21, for each luma
-column (4:4:4); 22, its texels read the codes themselves (`RGB*_2P`), not converted. A 4:2:2 or
-two-plane reader tests bits 28-30 together, never bit 28 alone, which an `RGB10A8_2P_XR10` handle
-may carry; a two-plane reader tests its format's shape bits with them (mask `0x7078_0000`), and an
-`RGB10A8_2P_XR10` reader bits 29 and 30. The handle of element 5 over a full-range BT.601 surface:
+column (4:4:4); 22, its texels read the codes themselves (`RGB*_2P`), not converted.
+
+Each reader tests as many of the marks as the function's other handles make it:
+
+- a two-plane reader tests bits 28-30 together, never bit 28 alone, which is the word's bit 12 in
+  a handle of a format without alpha, and its format's shape bits with them (mask `0x7078_0000`);
+- a 4:2:2 reader tests bit 29 alone, and bits 28-30 together, 29 set and the others clear, in a
+  function lowered under `two_plane_handles` or `xr_srgb_handles`;
+- an `RGB10A8_2P_XR10` reader tests bits 29 and 30, both set, and under `xr_srgb_handles` bit 28
+  too, clear, as the format has alpha;
+- the extended-range decode maps the codes of every handle with bit 30 set, and under
+  `xr_srgb_handles` takes the sRGB transfer where bits 28-30 are all set.
+
+A function lowered without `xr_srgb_handles` marks no `BGR10_XR_sRGB` texture: its handle keeps the
+word's bits, bit 30 clear, and its reads answer the image's raw UNORM fields. The handle of element
+5 over a full-range BT.601 surface:
 
 | Format | Handle |
 |---|---|
