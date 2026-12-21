@@ -1009,6 +1009,67 @@ mod on_device {
     /// where the device's linear image lies at its pitch, and in an image of its own.
     const FORMS: [(u32, bool); 2] = [(1, false), (2, true)];
 
+    /// A view of a view of a surface's RGB10A8_2P_XR10 texture keeps both planes after the
+    /// texture and first view go. A kernel reads the surface's alpha bytes through it. A clear
+    /// through it reaches both planes, including where each needs a copy, and where the view
+    /// has render-target usage alone and no element in the second-plane array.
+    #[test]
+    fn every_device_reads_and_renders_both_planes_through_a_surface_s_own_format_view() {
+        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
+            return;
+        };
+        let filled: Vec<u8> = (0..SIDE)
+            .flat_map(|y| (0..SIDE).map(move |x| surface_texel(x, y).1))
+            .collect();
+        let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
+        each_device(Label::TwoPlaneSurfaceView, |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 12))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (usage, base) in [(TARGET, 0), (TextureUsage::RENDER_TARGET, 6)] {
+                for (index, apart) in FORMS {
+                    let first = base + index;
+                    let (buffer, original, at, rows) =
+                        surface_texture(name, &device, usage, (first, apart));
+                    let view = |texture: &Texture, index| {
+                        (texture.new_texture_view(
+                            TWO,
+                            TextureType::Type2D,
+                            0..1,
+                            0..1,
+                            Some(index),
+                        ))
+                        .unwrap_or_else(|e| panic!("{name}: view {index}: {e}"))
+                    };
+                    let parent = view(&original, first + 2);
+                    let child = view(&parent, first + 4);
+                    let readable = usage.contains(TextureUsage::SHADER_READ);
+                    assert_eq!(parent.two_plane(), readable, "{name}: the view's element");
+                    assert_eq!(child.two_plane(), readable, "{name}: its view's element");
+                    drop((original, parent));
+                    if readable {
+                        assert_eq!(plane_bytes(name, &device, &reads, &child), filled, "{name}");
+                    }
+                    let command = queue.command_buffer().expect("a command buffer");
+                    let clear = pass(&[Some(&child)], Some(CLEAR));
+                    let encoder = (command.render_command_encoder(&clear))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    encoder.end_encoding();
+                    run(name, &command);
+                    let (words, bytes) = surface_planes(&buffer, at, rows);
+                    for (i, &byte) in bytes.iter().enumerate() {
+                        let (rgb, top) = word(&words, i);
+                        assert_eq!(top, 0, "{name}: texel {i}: the clear's top bits");
+                        assert_eq!((rgb, u32::from(byte)), cleared, "{name}: texel {i}");
+                    }
+                    if readable {
+                        assert_eq!(plane_bytes(name, &device, &reads, &child), bytes, "{name}");
+                    }
+                }
+            }
+        });
+    }
+
     /// A surface's texture of the format of render-target usage alone, in each of [`FORMS`]
     /// ([`surface_texture`]), which a guest gives a kernel anyway, though Metal reads a texture in
     /// a shader only where its usage has `ShaderRead`: the runtime does not emulate that read, and

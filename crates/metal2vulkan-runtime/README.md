@@ -3238,9 +3238,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`FormatCause::TwoPlaneSamples`: the alpha plane is an image of one sample, and Metal's
   multisampled two-plane target is unmeasured); and one whose planes pass the device's
   `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture in the
-  format reads and renders the texture's alpha plane of its own levels and slices, nothing copied;
-  one that shaders read or a pass renders in another format, or of a texture whose image holds no
-  alpha plane (a surface plane's), is `Gap::TextureView` of `SecondPlane`, as it would read one
+  format reads and renders the texture's alpha plane of its own levels and slices, including
+  a surface's alpha plane. One that shaders read or a pass renders in another format, or of a
+  texture that holds no alpha plane, is `Gap::TextureView` of `SecondPlane`, as it would read one
   plane of the two, and one that shaders read through a swizzle other than each channel from
   itself is `Gap::TwoPlaneUse` of `Swizzle`, as such a texture's own is; an attachment of the
   format whose texture holds no plane that renders is `Gap::RenderPass` of `SecondPlane`.
@@ -3991,8 +3991,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `VK_NV_linear_color_attachment`'s linear rendering) copies both planes of a texture made with
   `RenderTarget` usage for `LinearFeatures`: the RTX 2080 counted 10 copies for an 8 x 8 texture
   that a kernel read, a pass cleared and a draw blended into, where the RX 7900 XTX lays both
-  planes in place and copies nothing. A view of such a texture that shaders read or a pass
-  renders is `Gap::TextureView` of `SecondPlane`, and `ShaderWrite` usage is
+  planes in place and copies nothing. A view in the same format shares the surface's two
+  planes, including their copies where needed. A view in another format that shaders read or
+  a pass renders is `Gap::TextureView` of `SecondPlane`. `ShaderWrite` usage is
   `Gap::TextureOverBuffer`.
 - A two-plane surface whose rows are not at the device's linear pitch is copied: the 3840 x 2160
   `444f` surface of `YCBCR8_444_2P` a consumer's walk met, rows 4,096 and 8,192 bytes apart, is

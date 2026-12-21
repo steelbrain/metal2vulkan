@@ -2590,11 +2590,9 @@ pub enum TextureViewKind {
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
     /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one,
-    /// in another pixel format than the texture's, or of a texture whose image holds no second
-    /// plane (a surface plane's, or a texture over a surface's two planes, whose alpha plane is a
-    /// texture of its own: [`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)): it
-    /// would read one plane of the two. A view in the texture's own format takes the texture's
-    /// second plane of its own levels and slices
+    /// in another pixel format than the texture's, or of a texture that holds no second plane.
+    /// A view in the texture's own format takes the texture's second plane of its own levels
+    /// and slices, including a surface's alpha plane
     /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     SecondPlane,
 }
@@ -3991,7 +3989,7 @@ impl fmt::Display for Gap {
             Gap::TextureView {
                 kind: TextureViewKind::SecondPlane,
             } => f.write_str(
-                "a texture view shaders read or a pass renders, of a format Metal holds in two planes (RGB10A8_2P_XR10) or of a texture of one, is not built: the runtime holds the second plane of a texture's own alone",
+                "a texture view shaders read or a pass renders involving RGB10A8_2P_XR10 needs the texture's own format and both planes",
             ),
             Gap::TextureView {
                 kind: TextureViewKind::TextureBuffer,

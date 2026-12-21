@@ -7223,21 +7223,28 @@ impl Transfer {
 }
 
 impl TextureInner {
-    /// The second plane of a texture over a surface's two planes ([`Buffer::new_ycbcr_texture`]):
-    /// a two-plane YCbCr texture's chroma plane or an alpha plane, which a command that reaches
-    /// the texture reaches too; `None` for any other texture.
+    /// A surface's second plane ([`Buffer::new_ycbcr_texture`]): a YCbCr texture's chroma
+    /// plane or an alpha plane. A view in the texture's own format shares its alpha plane.
+    /// Even a view of a view keeps the texture that owns both planes as its parent.
+    fn surface_plane(&self) -> Option<&Texture> {
+        let root = self.view.as_ref().map_or(self, |view| &view.parent);
+        root.planes
+            .as_ref()
+            .filter(|_| self.descriptor.pixel_format == root.descriptor.pixel_format)
+            .map(|planes| &planes.plane)
+    }
+
+    /// A command that reaches the texture reaches its surface's second plane too.
     pub(crate) fn plane_texture(&self) -> Option<&Arc<TextureInner>> {
-        (self.planes.as_ref()).map(|planes| &planes.plane.inner)
+        self.surface_plane().map(|plane| &plane.inner)
     }
 
     /// The alpha plane over a surface's second plane of a texture of a format with a second plane
     /// of its own (`metal::format::second_plane`, [`Buffer::new_ycbcr_texture`]), which a pass
     /// renders as an attachment of its own; `None` for any other texture.
     pub(crate) fn alpha_plane(&self) -> Option<&Texture> {
-        let second = formats::second_plane(self.descriptor.pixel_format).is_some();
-        (self.planes.as_ref())
-            .filter(|_| second)
-            .map(|planes| &planes.plane)
+        self.surface_plane()
+            .filter(|_| formats::second_plane(self.descriptor.pixel_format).is_some())
     }
 
     /// Whether it is a two-plane YCbCr texture held as its planes ([`Buffer::new_ycbcr_texture`]),
@@ -7804,9 +7811,9 @@ impl Texture {
     /// one cube, and six slices of a square 2D array as a cube, or a multiple of six as a cube
     /// array, its image made cube-compatible where the device's format query takes the flag, each
     /// over any level subrange. A view of an `RGB10A8_2P_XR10` texture in that format takes
-    /// the texture's alpha plane of its own levels and slices: its element of set 2 a view of
-    /// the plane, and a pass that attaches it renders
-    /// the plane's level beside it, as the texture's own does; nothing is copied. A texture's image
+    /// the texture's alpha plane of its own levels and slices, including a surface's alpha plane.
+    /// Where shaders read the view its element of set 2 is a view of that plane. A pass renders
+    /// the plane's level beside the view, as it does for the texture. A texture's image
     /// lists the formats Metal views
     /// it as that the device holds in a viewed form of the image format's compatibility class: its
     /// sRGB sibling whatever its usage, and with `PixelFormatView` usage, or an empty usage
@@ -8025,10 +8032,9 @@ impl Texture {
         if p.storage_mode == StorageMode::Memoryless {
             return Err(Error::Refused(Refusal::MemorylessView));
         }
-        // A view of a texture whose alpha plane over a surface is a texture of its own is refused
-        // below where shaders read it or a pass renders it, as a view of a texture whose image
-        // holds no second plane is.
-        if inner.planes.is_some() && inner.alpha_plane().is_none() {
+        // A YCbCr texture held as its planes has no view. An alpha plane over a surface
+        // takes the same view checks as one held by the image below.
+        if inner.held_as_planes() {
             return Err(Error::Unsupported(Gap::YCbCrPlanes {
                 pixel_format: p.pixel_format,
                 cause: YCbCrPlanesGap::View,
@@ -8132,12 +8138,16 @@ impl Texture {
         // does not make.
         let reaches = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let second = formats::second_plane(pixel_format).is_some();
-        let own_plane = second && pixel_format == p.pixel_format && inner.imaged().plane.is_some();
-        if (second || inner.imaged().plane.is_some()) && reaches && !own_plane {
+        let image = inner.imaged();
+        let alpha = image
+            .plane
+            .as_ref()
+            .or_else(|| inner.alpha_plane().map(|plane| plane.inner.imaged()));
+        let own_plane = second && pixel_format == p.pixel_format && alpha.is_some();
+        if (second || alpha.is_some()) && reaches && !own_plane {
             return gap(TextureViewKind::SecondPlane);
         }
         plane_read(&d, &plan)?;
-        let image = inner.imaged();
         // The texture's own format, which its image is of but where it renders through its word
         // (`Plan::image_format`).
         let own = (inner.view.as_ref())
@@ -8244,11 +8254,7 @@ impl Texture {
         ));
         // Where shaders read it over a second plane, its element of set 2: a view of the plane of
         // its levels and slices, through the plane's own mapping, as the texture's element is.
-        let planes = inner
-            .imaged()
-            .plane
-            .as_ref()
-            .filter(|_| own_plane && plan.read);
+        let planes = alpha.filter(|_| own_plane && plan.read);
         let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
         let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
             let usage = sampled_view_usage(plane.made_usage, None, components);
@@ -10855,8 +10861,9 @@ impl Buffer {
     /// [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment), as its alpha plane is
     /// never at home in the attachment feedback layout. A pass renders the texture's colour words and its alpha plane, as two
     /// colour attachments, into the buffer's bytes (or the copies' images, which go back to them).
-    /// Its copies move its colour words alone, as Metal's do; a view of it that shaders read or a
-    /// pass renders is [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
+    /// Its copies move its colour words alone, as Metal's do. A view in its own format reads and
+    /// renders both planes. One that shaders read or a pass renders in another format is
+    /// [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
     ///
     /// Err: [`Gap::TextureFormat`] for a format not held as its planes;
     /// [`Refusal::YCbCrTargetExtent`] for an `RGB8_420_2P` texture of `RenderTarget` usage, or of
@@ -11002,9 +11009,9 @@ impl Buffer {
     /// `planes[0]`, its colour words; its alpha plane an `R8Unorm` texture of `d`'s size over
     /// `planes[1]`, its alpha bytes, of `d`'s shader-read and render-target usage, whose view
     /// through the format's mapping (its byte in every lane) is the texture's element of set 2
-    /// where shaders read the texture, its usage's `ShaderRead`: that view is made here alone, as
-    /// no other reader of set 2 reads an alpha plane over a surface (`Device::texture_answered`
-    /// names the readers). A pass renders the plane as the texture's alpha attachment
+    /// where shaders read the texture, its usage's `ShaderRead`. A view in the texture's format
+    /// makes its own element over the same plane ([`Texture::new_texture_view`]).
+    /// A pass renders the plane as the texture's alpha attachment
     /// ([`TextureInner::alpha_plane`]). Each is the image [`Buffer::new_texture`] makes over the
     /// buffer, in place where the device's linear image takes it and the counted copy elsewhere.
     ///
