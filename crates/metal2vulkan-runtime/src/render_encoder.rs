@@ -583,13 +583,23 @@ struct InPlace {
     /// Each slot of the fragment function of `Draws::in_place_textures` whose texture is such a
     /// colour's, with the colour.
     slots: Vec<(u32, u32)>,
-    /// The colours of `Draws::in_place_colors` that are such colours.
-    colors: Vec<u32>,
+    /// Bit `c` for each Metal colour `c` the draw reads in place.
+    colors: u8,
 }
 
 impl InPlace {
     fn reads(&self) -> bool {
-        !self.slots.is_empty() || !self.colors.is_empty()
+        !self.slots.is_empty() || self.colors != 0
+    }
+
+    /// The caller found the target at `color` in the pass's Metal colour attachments.
+    fn read_color(&mut self, color: u32) {
+        const { assert!(crate::pass::MAX_COLOR_ATTACHMENTS <= u8::BITS as usize) }
+        self.colors |= 1 << color;
+    }
+
+    fn reads_color(&self, color: u32) -> bool {
+        self.colors & 1u8.checked_shl(color).unwrap_or(0) != 0
     }
 }
 
@@ -3243,33 +3253,17 @@ impl RenderCommandEncoder {
             .expect("an encoder holds its command buffer's recording until it ends");
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
-            // Binding `c` the view of colour `c` where the pass renders it as its own input, in
-            // the general layout it renders it in; the others stay unwritten, as no read takes
-            // them (a partially bound binding).
-            let infos: Vec<(u32, [vk::DescriptorImageInfo; 1])> = self
-                .pass
-                .input_colors()
-                .enumerate()
-                .filter_map(|(color, t)| {
-                    let t = t.filter(|t| crate::render_pass::own_input(t))?;
-                    let info = vk::DescriptorImageInfo::default()
-                        .image_view(t.attachment.view)
-                        .image_layout(vk::ImageLayout::GENERAL);
-                    Some((color as u32, [info]))
-                })
-                .collect();
-            let writes: Vec<vk::WriteDescriptorSet> = (infos.iter())
-                .map(|(color, info)| {
-                    vk::WriteDescriptorSet::default()
-                        .dst_set(set)
-                        .dst_binding(*color)
-                        .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
-                        .image_info(info)
-                })
-                .collect();
-            // SAFETY: the set is the command buffer's, which no pending work names; each view is
-            // a colour attachment's of the pass, which the command buffer keeps until it retires.
-            unsafe { core.device.update_descriptor_sets(&writes, &[]) };
+            // Keep the holes in the pass's colours, including through its second planes.
+            let views = self.pass.input_colors().map(|target| {
+                target
+                    .filter(|t| crate::render_pass::own_input(t))
+                    .map(|t| t.attachment.view)
+            });
+            with_input_writes(set, views, |writes| {
+                // SAFETY: the set is the command buffer's, which no pending work names. It keeps
+                // the pass's attachments and their views until it retires.
+                unsafe { core.device.update_descriptor_sets(writes, &[]) };
+            });
             self.inputs = Some(set);
             self.inputs_bound = false;
         }
@@ -5727,7 +5721,7 @@ impl RenderCommandEncoder {
                             == crate::PixelFormat::RGB10A82PXR10)
                     || target.texture.descriptor().pixel_format == crate::PixelFormat::BGR10XRSRGB)
             {
-                found.in_place.colors.push(color);
+                found.in_place.read_color(color);
                 continue;
             }
             let texture = &target.texture;
@@ -5816,7 +5810,7 @@ impl RenderCommandEncoder {
                     && target.stand_in.is_none()
                     && target.attachment.aspects == vk::ImageAspectFlags::COLOR);
             if in_place_pass && target.texture.emulation() == FormatEmulation::Direct {
-                found.in_place.colors.push(color);
+                found.in_place.read_color(color);
             } else {
                 return fetched();
             }
@@ -6666,6 +6660,36 @@ fn store_converted(
 #[path = "tests/render_offsets.rs"]
 mod offset_tests;
 
+#[cfg(test)]
+#[path = "tests/input_writes.rs"]
+mod input_tests;
+
+/// Set 3, binding `c` for colour `c` where the pass renders it as its own input, in the general
+/// layout it renders it in. Leave the other bindings unwritten. `Pass::input_colors` yields at
+/// most `IN_PLACE_COLORS` entries, holes included. The image infos live through `update`.
+fn with_input_writes(
+    set: vk::DescriptorSet,
+    views: impl Iterator<Item = Option<vk::ImageView>>,
+    update: impl FnOnce(&[vk::WriteDescriptorSet<'_>]),
+) {
+    let mut infos = [vk::DescriptorImageInfo::default(); IN_PLACE_COLORS as usize];
+    let mut writes = [vk::WriteDescriptorSet::default(); IN_PLACE_COLORS as usize];
+    let mut count = 0;
+    for (color, (view, info)) in views.zip(&mut infos).enumerate() {
+        let Some(view) = view else { continue };
+        *info = vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::GENERAL);
+        writes[count] = vk::WriteDescriptorSet::default()
+            .dst_set(set)
+            .dst_binding(color as u32)
+            .descriptor_type(vk::DescriptorType::INPUT_ATTACHMENT)
+            .image_info(std::slice::from_ref(info));
+        count += 1;
+    }
+    update(&writes[..count]);
+}
+
 impl Drop for RenderCommandEncoder {
     fn drop(&mut self) {
         self.end();
@@ -6977,7 +7001,7 @@ fn fill_push(
             // The pass's attachment's texture's second element, which the draw's attachment reads
             // checked (`attachment_reads`), or, where it reads the colour in place, bit 31.
             FieldValue::FetchedColor(color) => {
-                let index = match in_place.colors.contains(&color) {
+                let index = match in_place.reads_color(color) {
                     true => IN_PLACE,
                     false => (pass.colors.get(color as usize))
                         .and_then(Option::as_ref)
