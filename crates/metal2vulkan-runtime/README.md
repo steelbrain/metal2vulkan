@@ -4329,12 +4329,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   GPU, where Metal reports a span over the update's run. Work with no fence between it is ordered as
   well, where Metal may run it at once.
 - `barrier_after_queue_stages` on compute, render and blit encoders is
-  `barrierAfterQueueStages:beforeStages:`, taking no stages: it records nothing, since every
-  encoder already runs after all the queue's earlier work, all stages after all stages. An encoder
-  that wrote owes a barrier at its end, a `Serial` dispatch takes one at a hazard and a
-  `Concurrent` encoder begins with one; a render pass and each blit command that reads or writes
-  memory run after every earlier command and before every later one, through barriers of their
-  own or a command buffer's end barrier; and each Vulkan command buffer ends with a barrier, which
+  `barrierAfterQueueStages:beforeStages:`, taking no stages. It closes a blit encoder's run of
+  fills and adds no barrier of its own. Every encoder already runs after all the queue's earlier
+  work, all stages after all stages. An encoder that wrote owes a barrier at its end. A
+  `Serial` dispatch takes one at a hazard and a `Concurrent` encoder begins with one. A render
+  pass, a run of fills and each other blit command that reads or writes memory run after every
+  earlier command and before every later one, through barriers of their own or a command
+  buffer's end barrier. Each Vulkan command buffer ends with a barrier, which
   orders it before the later ones on the device's one `VkQueue`.
 - `CommandQueue::abandon` ends every command buffer of the queue held at an event wait or not yet
   scheduled with `NotRun` and runs its handlers, as a Mac drops a dead process's held work, each
@@ -5095,8 +5096,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one
   `vkCmdCopyBuffer` of the up to 3 bytes before those words and the up to 3 after them (up to 6
   where no whole word lies inside) from the zero source's 8 bytes of that value, so it writes each
-  byte of the range and no other, as Metal fills byte by byte; between the same two barriers, a fill
-  of a Shared buffer marking the segment as a copy into one does. Refused (`Refusal::FillRange`), as
+  byte of the range and no other. Ascending disjoint fills of one buffer share the same two
+  barriers unless the buffer is placed in a heap or a texture copy may intervene. Adjacent
+  ranges of whole words filled with the same value become one fill. The last fill waits until
+  the next call that cannot extend it or the encoder's end. A fill of a Shared buffer marks
+  the segment as a copy into one does. Refused (`Refusal::FillRange`), as
   Metal's validation stops them: an empty range and one past the buffer's end.
 - `synchronize_resource` is `synchronizeResource:`, counted in `Metrics::synchronizations` and
   never a submission of its own. Of a Managed buffer with a device copy it records one
