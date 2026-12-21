@@ -121,6 +121,35 @@ pub(crate) fn end_own(core: &Core, command: vk::CommandBuffer) -> Result<(), vk:
     unsafe { core.device.end_command_buffer(command) }
 }
 
+/// A secondary command buffer of `recorder` ([`Recorder::secondary`]), begun for a transient
+/// resolve's draws. For the device tests, the begin fails out of device memory in place of the
+/// driver's calls while `Core::fail_secondary_begins` takes one.
+pub(crate) fn next_secondary(
+    core: &Core,
+    recorder: &mut Recorder,
+    inheritance: &vk::CommandBufferInheritanceInfo<'_>,
+) -> Result<vk::CommandBuffer, Error> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if fails(&core.fail_secondary_begins) {
+        return Err(Error::Vulkan {
+            call: "vkBeginCommandBuffer",
+            result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+        });
+    }
+    recorder.secondary(&core.device, inheritance)
+}
+
+/// Ends `secondary`, recording ([`next_secondary`]). For the device tests, the end fails out of
+/// device memory in place of the driver's call while `Core::fail_secondary_ends` takes one.
+pub(crate) fn end_secondary(core: &Core, secondary: vk::CommandBuffer) -> Result<(), vk::Result> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if fails(&core.fail_secondary_ends) {
+        return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+    }
+    // SAFETY: the command buffer is recording, and only its encoder has it, which ends it once.
+    unsafe { core.device.end_command_buffer(secondary) }
+}
+
 /// Runs `record`, a recording of the runtime's own on the submit thread that begins and ends its
 /// command buffer ([`next_own`], [`end_own`]): an upload's begin, a hand-over of memory another
 /// API shares, the moves of heap textures from undefined that a withdrawn command buffer made.
@@ -427,6 +456,16 @@ impl Recorders {
             (recorders.len(), tables)
         };
         [tables(&idle.warm), tables(&idle.cold)]
+    }
+
+    /// For the device tests: the primary and the secondary command buffers each idle recorder
+    /// holds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle_buffers(&self) -> Vec<[usize; 2]> {
+        let idle = lock(&self.idle);
+        (idle.warm.iter().chain(&idle.cold))
+            .map(|recorder| [recorder.buffers.len(), recorder.secondary.len()])
+            .collect()
     }
 
     /// At teardown: destroys every idle recorder.

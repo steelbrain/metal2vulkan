@@ -254,6 +254,8 @@ mod texture_facts;
 mod texture_rows;
 mod tiled_copies;
 mod times;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod transient_resolve;
 mod translate;
 mod translator_fields;
 mod two_plane_targets;

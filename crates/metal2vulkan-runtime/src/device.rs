@@ -373,6 +373,13 @@ pub(crate) struct Core {
     /// driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more begins of a transient resolve's secondary command
+    /// buffer (`record::next_secondary`) fail out of device memory in place of the driver's calls.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_secondary_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more ends of one (`record::end_secondary`) do.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_secondary_ends: std::sync::atomic::AtomicU32,
     /// For the device tests: the segments' command buffers whose commands ended
     /// (`command::Building::close`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1262,6 +1269,10 @@ impl Device {
             allocation_cap: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_begins: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_secondary_begins: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_secondary_ends: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             segment_ends: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

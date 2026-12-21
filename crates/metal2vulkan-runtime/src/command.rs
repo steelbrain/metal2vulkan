@@ -1731,7 +1731,7 @@ impl Building {
         inheritance: &vk::CommandBufferInheritanceInfo<'_>,
     ) -> Result<Option<vk::CommandBuffer>, Error> {
         let recorder = self.gpu.recorder.as_mut().expect("a primary is recording");
-        match recorder.secondary(&self.device.core().device, inheritance) {
+        match record::next_secondary(self.device.core(), recorder, inheritance) {
             Ok(secondary) => {
                 self.forget_bindings();
                 Ok(Some(secondary))
@@ -1749,8 +1749,7 @@ impl Building {
     ) -> (vk::CommandBuffer, bool) {
         let primary = self.last().command.expect("a secondary has a primary");
         self.forget_bindings();
-        // SAFETY: the encoder owns this recording and closes it exactly once.
-        let ready = match unsafe { self.device.core().device.end_command_buffer(secondary) } {
+        let ready = match record::end_secondary(self.device.core(), secondary) {
             Ok(()) => true,
             Err(result) => {
                 self.secondary_error.get_or_insert(result);
