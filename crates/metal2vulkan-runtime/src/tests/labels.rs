@@ -738,6 +738,8 @@ labels! {
     MemorylessGpuRun = "memoryless_gpu_run",
     MemorylessHeap = "memoryless_heap",
     MemorylessRefusals = "memoryless_refusals",
+    MemorylessResolveResume = "memoryless_resolve_resume",
+    MemorylessResolveStores = "memoryless_resolve_stores",
     MemorylessTransientFetch = "memoryless_transient_fetch",
     MemorylessTransientFetchWithoutLoop = "memoryless_transient_fetch_without_loop",
     MemorylessUses = "memoryless_uses",

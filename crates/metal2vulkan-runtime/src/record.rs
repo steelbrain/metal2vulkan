@@ -23,13 +23,15 @@ pub(crate) const IDLE_MAX: usize = 64;
 /// 28 (Iris Xe), outside the moments a play's work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
 
-/// A command pool and the command buffers allocated from it so far, the first `used` of them
-/// recording, recorded, or spent by a failed begin ([`next`](Recorder::next)), and the hazard sets of the Metal command buffer recording with it,
-/// recycled with it so their table is not made again for each command buffer.
+/// A command pool, its primary and secondary command buffers and the hazard sets of the Metal
+/// command buffer recording with it. The first `used` primaries and `secondary_used` secondaries
+/// are recording, recorded or spent by a failed begin. The pool reset recycles both kinds.
 pub(crate) struct Recorder {
     pool: vk::CommandPool,
     buffers: Vec<vk::CommandBuffer>,
     used: usize,
+    secondary: Vec<vk::CommandBuffer>,
+    secondary_used: usize,
     pub(crate) hazards: Hazards,
 }
 
@@ -39,23 +41,52 @@ impl Recorder {
     /// (section 6.4) states no state for a command buffer whose `vkBeginCommandBuffer` failed, so
     /// it is not begun again before that reset.
     pub(crate) fn next(&mut self, device: &ash::Device) -> Result<vk::CommandBuffer, Error> {
-        if self.used == self.buffers.len() {
+        let begin = vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        self.start(device, vk::CommandBufferLevel::PRIMARY, &begin)
+    }
+
+    /// A drawing subpass, allocated and reset with its primary.
+    pub(crate) fn secondary(
+        &mut self,
+        device: &ash::Device,
+        inheritance: &vk::CommandBufferInheritanceInfo<'_>,
+    ) -> Result<vk::CommandBuffer, Error> {
+        let begin = vk::CommandBufferBeginInfo::default()
+            .flags(
+                vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT
+                    | vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE,
+            )
+            .inheritance_info(inheritance);
+        self.start(device, vk::CommandBufferLevel::SECONDARY, &begin)
+    }
+
+    fn start(
+        &mut self,
+        device: &ash::Device,
+        level: vk::CommandBufferLevel,
+        begin: &vk::CommandBufferBeginInfo<'_>,
+    ) -> Result<vk::CommandBuffer, Error> {
+        let (buffers, used) = if level == vk::CommandBufferLevel::PRIMARY {
+            (&mut self.buffers, &mut self.used)
+        } else {
+            (&mut self.secondary, &mut self.secondary_used)
+        };
+        if *used == buffers.len() {
             let info = vk::CommandBufferAllocateInfo::default()
                 .command_pool(self.pool)
-                .level(vk::CommandBufferLevel::PRIMARY)
+                .level(level)
                 .command_buffer_count(1);
             // SAFETY: the pool is this recorder's, used by one thread at a time.
             let buffer = unsafe { device.allocate_command_buffers(&info) }
                 .map_err(Error::vulkan("vkAllocateCommandBuffers"))?[0];
-            self.buffers.push(buffer);
+            buffers.push(buffer);
         }
-        let buffer = self.buffers[self.used];
-        self.used += 1;
-        let begin = vk::CommandBufferBeginInfo::default()
-            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool, and
-        // never begun since.
-        unsafe { device.begin_command_buffer(buffer, &begin) }
+        let buffer = buffers[*used];
+        // A failed begin must not reuse an invalid buffer before the pool is reset.
+        *used += 1;
+        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool.
+        unsafe { device.begin_command_buffer(buffer, begin) }
             .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
         Ok(buffer)
     }
@@ -308,6 +339,8 @@ impl Recorders {
             pool,
             buffers: Vec::new(),
             used: 0,
+            secondary: Vec::new(),
+            secondary_used: 0,
             hazards: Hazards::default(),
         })
     }
@@ -336,6 +369,18 @@ impl Recorders {
         // the pool to be destroyed.
         let reset = unsafe { core.device.reset_command_pool(recorder.pool, flags) };
         recorder.used = 0;
+        recorder.secondary_used = 0;
+        // Reuse at most one secondary per cached primary. A single command buffer can
+        // contain arbitrarily many render encoders. Its burst need not stay in an idle pool.
+        let keep = recorder.buffers.len();
+        if reset.is_ok() && recorder.secondary.len() > keep {
+            // SAFETY: the pool has just been reset and no recording refers to these buffers.
+            unsafe {
+                core.device
+                    .free_command_buffers(recorder.pool, &recorder.secondary[keep..])
+            };
+            recorder.secondary.truncate(keep);
+        }
         match warm {
             true => recorder.hazards.clear(),
             false => recorder.hazards = Hazards::default(),

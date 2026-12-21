@@ -30,10 +30,11 @@
 //! passes of one subpass may differ in. Each input reference names its colour attachment itself,
 //! so the input attachments of both alias the same colour slots.
 //!
-//! A pass's begin names its own render pass object, of its attachments' load and store operations,
-//! layouts and resolves, and, where the encoder ends its rendering early and begins it again, that
-//! object's twin that loads every attachment, made at the first such end ([`Begun::resume`]); a
-//! framebuffer of the pass's views, made with its own object; and the clear values. Each command
+//! A pass has its own object, a framebuffer of its views made with that object, and clear values.
+//! An early end makes a compatible object that loads what the first rendering stored
+//! ([`Begun::resume`]). An uninterrupted resolve of transient colours can instead use a compatible
+//! object that discards the samples ([`Begun::execute`]). In that case a secondary holds the
+//! draws until the stores are known. Both objects can use the same framebuffer. Each command
 //! buffer keeps what its passes began through until it retires. The device keeps the last [`KEPT`]
 //! render pass objects its passes began, and the last [`KEPT`] framebuffers ([`Framed`]): a
 //! framebuffer names its views and was made with an object, and a texture frees its views as it
@@ -58,7 +59,7 @@
 use crate::counters::Gauge;
 use crate::device::{lock, Core};
 use crate::error::Error;
-use crate::pass::{Pass, Target};
+use crate::pass::{Pass, RenderPassDescriptor, StoreAction, Target};
 use crate::reaper::{Free, Job};
 use crate::texture::AttachmentView;
 use ash::vk;
@@ -73,6 +74,9 @@ pub(crate) const KEPT: usize = 256;
 thread_local! {
     /// The framebuffers this thread's passes made (`vkCreateFramebuffer`), which a test reads.
     pub(crate) static FRAMEBUFFERS_MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The object this thread last passed to vkCmdBeginRenderPass2.
+    #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+    static LAST_BEGIN: std::cell::Cell<Option<vk::RenderPass>> = const { std::cell::Cell::new(None) };
 }
 
 /// The attachments' formats and samples of a pass, which a render pipeline knows: what a render
@@ -185,6 +189,16 @@ impl Shape {
             depth_stencil,
             depth_stencil_resolve: None,
         }
+    }
+
+    /// Only the multisample colours change. Colour slots may have holes. The resolve
+    /// attachments, packed after the colours, still store the result.
+    fn discarding_sources(&self) -> Shape {
+        let mut shape = self.clone();
+        for &at in self.colors.iter().flatten() {
+            shape.attachments[at as usize].store = vk::AttachmentStoreOp::DONT_CARE;
+        }
+        shape
     }
 
     /// The same object with every attachment but a resolve's loaded: a pass's begin again after
@@ -546,6 +560,20 @@ impl RenderPasses {
         }
     }
 
+    /// Store operations of this thread's last begin, while the device still keeps its object.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn last_stores(&self) -> Vec<vk::AttachmentStoreOp> {
+        let pass = LAST_BEGIN.take().expect("a render pass began");
+        let kept = lock(&self.kept);
+        let (shape, _, _) = kept
+            .passes
+            .entries
+            .iter()
+            .find(|(_, object, _)| object.pass == pass)
+            .expect("the render pass is still cached");
+        shape.attachments.iter().map(|a| a.store).collect()
+    }
+
     /// The render pass object a render pipeline of `form` is made against, of the own inputs
     /// form where `inputs`, else of the no inputs form: the one the device holds of them while a
     /// pipeline content holds it, else a new one.
@@ -642,10 +670,39 @@ pub(crate) fn own_inputs(pass: &Pass) -> bool {
     pass.input_colors().flatten().all(own_input)
 }
 
-/// What a pass's begins name: its render pass object, and the twin that loads every attachment,
-/// made at the encoder's first early end of the rendering; its framebuffer; its clear values, by
-/// attachment; and its form. A command buffer keeps what it holds until it retires
-/// ([`Begun::held`]).
+/// The only attachments are transient multisample colours, each resolved directly into a
+/// persistent texture. A rendering which might be resumed still has to keep every sample.
+pub(crate) fn transient_resolve(pass: &Pass, descriptor: &RenderPassDescriptor) -> bool {
+    pass.resolving
+        && pass.objects.is_some()
+        && pass.layers == 1
+        && pass.depth.is_none()
+        && pass.stencil.is_none()
+        && pass.planes.is_empty()
+        && descriptor.visibility_result_buffer.is_none()
+        && pass
+            .colors
+            .iter()
+            .zip(&descriptor.color_attachments)
+            .all(|(target, a)| {
+                let Some(t) = target else { return true };
+                a.store_action == StoreAction::MultisampleResolve
+                    && t.writes_whole(pass.reach)
+                    && t.attachment
+                        .view_usage
+                        .contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT)
+                    && t.stand_in.is_none()
+                    && t.ycbcr.is_none()
+                    && t.resolve.as_ref().is_some_and(|r| {
+                        r.stand_in.is_none()
+                            && r.copy.is_none()
+                            && r.texture.descriptor().storage_mode != crate::StorageMode::Memoryless
+                    })
+            })
+}
+
+/// A pass's render pass object and its compatible twin, framebuffer, clear values by
+/// attachment and form. A command buffer keeps the objects until it retires ([`Begun::held`]).
 pub(crate) struct Begun {
     held: Arc<BegunHeld>,
     clears: Vec<vk::ClearValue>,
@@ -655,11 +712,12 @@ pub(crate) struct Begun {
 /// The objects of a pass's begins that its command buffer keeps.
 pub(crate) struct BegunHeld {
     begin: Arc<Object>,
-    /// The shape of `begin`, of which the twin is made ([`Begun::resume`]): here, out of the
-    /// render encoder, which holds the pass inline (`tests::command`'s bound on its size).
+    /// Both possible twins come from this shape. Keep it out of the render encoder, which
+    /// holds the pass inline (`tests::command`'s bound on its size).
     shape: Shape,
-    /// The twin that loads every attachment, once the encoder ended the rendering early.
-    resume: OnceLock<Arc<Object>>,
+    /// A compatible object, either for a resume after an interruption, or for the final
+    /// resolve of an uninterrupted rendering. Only one of the two can be recorded.
+    twin: OnceLock<Arc<Object>>,
     framebuffer: Arc<Framebuffer>,
 }
 
@@ -684,7 +742,7 @@ impl Begun {
     /// Err: [`Error::Vulkan`] where it cannot be made.
     pub(crate) fn resume(&self, core: &Arc<Core>) -> Result<(), Error> {
         let held = &self.held;
-        if held.resume.get().is_some() {
+        if held.twin.get().is_some() {
             return Ok(());
         }
         let resumed = held.shape.resumed();
@@ -693,7 +751,7 @@ impl Begun {
             false => lock(&core.render_passes.kept).pass(core, &resumed)?,
         };
         // Only the pass's encoder sets it, and it found it empty above.
-        held.resume.get_or_init(|| twin);
+        held.twin.get_or_init(|| twin);
         Ok(())
     }
 
@@ -713,10 +771,70 @@ impl Begun {
     ) {
         let held = &self.held;
         let object = match resumed {
-            true => (held.resume.get())
+            true => (held.twin.get())
                 .expect("the twin is made before the rendering ends early (`Begun::resume`)"),
             false => &held.begin,
         };
+        // SAFETY: the caller records inline, with this framebuffer and compatible object.
+        unsafe { self.start(device, command, pass, object, vk::SubpassContents::INLINE) };
+    }
+
+    /// The first rendering's drawing commands may run under either store operation.
+    pub(crate) fn inheritance(&self) -> vk::CommandBufferInheritanceInfo<'static> {
+        vk::CommandBufferInheritanceInfo::default()
+            .render_pass(self.held.begin.pass)
+            .framebuffer(self.held.framebuffer.framebuffer)
+    }
+
+    /// Begins the first rendering for a transient resolve. Only the uninterrupted final
+    /// rendering can discard the multisample colours. If its object cannot be made, store.
+    ///
+    /// # Safety
+    ///
+    /// As for `begin`. The secondary was recorded with this pass's inheritance and has ended.
+    pub(crate) unsafe fn execute(
+        &self,
+        device: &ash::Device,
+        primary: vk::CommandBuffer,
+        pass: &Pass,
+        secondary: vk::CommandBuffer,
+        discard: bool,
+    ) {
+        let held = &self.held;
+        let object = if discard {
+            let core = &held.begin.core;
+            held.twin.get_or_init(|| {
+                let shape = held.shape.discarding_sources();
+                lock(&core.render_passes.kept)
+                    .pass(core, &shape)
+                    .unwrap_or_else(|_| Arc::clone(&held.begin))
+            })
+        } else {
+            &held.begin
+        };
+        // SAFETY: the objects differ only in store operations. The framebuffer and the
+        // secondary's inheritance are compatible with both. Only this primary executes it.
+        unsafe {
+            self.start(
+                device,
+                primary,
+                pass,
+                object,
+                vk::SubpassContents::SECONDARY_COMMAND_BUFFERS,
+            );
+            device.cmd_execute_commands(primary, &[secondary]);
+        }
+    }
+
+    unsafe fn start(
+        &self,
+        device: &ash::Device,
+        command: vk::CommandBuffer,
+        pass: &Pass,
+        object: &Object,
+        contents: vk::SubpassContents,
+    ) {
+        let held = &self.held;
         let [width, height] = pass.reach;
         let info = vk::RenderPassBeginInfo::default()
             .render_pass(object.pass)
@@ -726,10 +844,12 @@ impl Begun {
                 extent: vk::Extent2D { width, height },
             })
             .clear_values(&self.clears);
-        let contents = vk::SubpassBeginInfo::default().contents(vk::SubpassContents::INLINE);
+        let contents = vk::SubpassBeginInfo::default().contents(contents);
         // SAFETY: as the caller states; the framebuffer was made with the pass's own object, which
         // its twin is compatible with, of the pass's views; the render area is the framebuffer's.
         unsafe { device.cmd_begin_render_pass2(command, &info, &contents) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        LAST_BEGIN.set(Some(info.render_pass));
     }
 }
 
@@ -904,7 +1024,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
         held: Arc::new(BegunHeld {
             begin,
             shape,
-            resume: OnceLock::new(),
+            twin: OnceLock::new(),
             framebuffer,
         }),
         clears: laid.iter().map(|l| l.clear).collect(),

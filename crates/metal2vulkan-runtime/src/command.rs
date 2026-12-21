@@ -335,6 +335,8 @@ pub(crate) struct Building {
     writes_unbound: bool,
     gpu: Gpu,
     handlers: Handlers,
+    /// A failed secondary cannot be executed. endEncoding has no error return, so fail commit.
+    secondary_error: Option<vk::Result>,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
     /// timestamp recorded.
     started: bool,
@@ -720,6 +722,7 @@ impl CommandBuffer {
                             submitted: Vec::new(),
                             completed: Vec::new(),
                         },
+                        secondary_error: None,
                         started: false,
                         stamps: None,
                         owed: None,
@@ -1650,6 +1653,12 @@ impl Building {
     /// layout in its last segment's end barrier, a command buffer begun for them where the
     /// segment has none, and the segment signals their semaphores.
     fn finish(&mut self) -> Result<(), Error> {
+        if let Some(result) = self.secondary_error {
+            return Err(Error::Vulkan {
+                call: "vkEndCommandBuffer",
+                result,
+            });
+        }
         if self.nothing_for_gpu() {
             return Ok(());
         }
@@ -1709,16 +1718,56 @@ impl Building {
             }
         }
         self.last().command = Some(command);
+        self.forget_bindings();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::Begin);
+        Ok(command)
+    }
+
+    /// Start a compatible secondary for a render pass with optional stores. Allocation
+    /// failure simply leaves the caller recording inline with the usual stores.
+    pub(crate) fn secondary(
+        &mut self,
+        inheritance: &vk::CommandBufferInheritanceInfo<'_>,
+    ) -> Result<Option<vk::CommandBuffer>, Error> {
+        let recorder = self.gpu.recorder.as_mut().expect("a primary is recording");
+        match recorder.secondary(&self.device.core().device, inheritance) {
+            Ok(secondary) => {
+                self.forget_bindings();
+                Ok(Some(secondary))
+            }
+            Err(Error::Vulkan { result, .. }) if crate::submit::short_of_memory(result) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Return the segment's primary and whether it can execute this secondary. The primary's
+    /// bindings are undefined across vkCmdExecuteCommands.
+    pub(crate) fn end_secondary(
+        &mut self,
+        secondary: vk::CommandBuffer,
+    ) -> (vk::CommandBuffer, bool) {
+        let primary = self.last().command.expect("a secondary has a primary");
+        self.forget_bindings();
+        // SAFETY: the encoder owns this recording and closes it exactly once.
+        let ready = match unsafe { self.device.core().device.end_command_buffer(secondary) } {
+            Ok(()) => true,
+            Err(result) => {
+                self.secondary_error.get_or_insert(result);
+                false
+            }
+        };
+        (primary, ready)
+    }
+
+    fn forget_bindings(&mut self) {
         self.bound = None;
         self.views.unbound();
         self.drawn = None;
         self.looped = None;
         self.planes = [false; 2];
-        self.pushed = Pushed::default();
+        self.pushes_lost();
         self.vertex.clear();
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        self.loop_log.push(LoopEvent::Begin);
-        Ok(command)
     }
 
     /// Ends the last segment's commands, if it has any, `moves` in its end barrier and `end`, the
@@ -2537,8 +2586,8 @@ impl Building {
         self.gpu.queries.take(self.device.core())
     }
 
-    /// The push bytes are undefined from now: an execution of an indirect command buffer's
-    /// commands left them so, and the next draw pushes its own again.
+    /// A new recording or the execution of indirect commands or a secondary leaves the push
+    /// bytes undefined. The next draw pushes its own again.
     pub(crate) fn pushes_lost(&mut self) {
         self.pushed = Pushed::default();
     }

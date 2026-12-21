@@ -1074,8 +1074,12 @@ pub struct RenderCommandEncoder {
     building: Option<Box<Building>>,
     /// The checked pass, for its second barrier and to begin its rendering again.
     pass: Pass,
-    /// The command buffer the pass records into.
+    /// The command buffer the pass records into, a secondary while a resolve's stores can wait.
     command: vk::CommandBuffer,
+    /// The transient multisample sources may be discarded if the pass ends uninterrupted.
+    discard: bool,
+    /// The first rendering's draws are recording in a secondary.
+    secondary: bool,
     /// The vertex function's argument tables, then the fragment function's, then a mesh state's
     /// object function's and mesh function's ([`crate::render::OBJECT`], [`crate::render::MESH`]).
     tables: [Tables; TABLES],
@@ -1254,6 +1258,8 @@ impl CommandBuffer {
                     core,
                     building: Some(building),
                     command,
+                    discard: crate::render_pass::transient_resolve(&pass, descriptor),
+                    secondary: false,
                     tables,
                     memoryless: false,
                     pipeline: None,
@@ -3169,11 +3175,10 @@ impl RenderCommandEncoder {
     }
 
     /// `setColorStoreAction:atIndex:`: the store action of the colour attachment at `index`, which
-    /// its pass left `Unknown`. The pass stores every attachment
-    /// ([`StoreAction::Unknown`]), so a `Store` or a `DontCare` changes nothing the device does:
-    /// the texels are kept, one of the outcomes Metal allows a `DontCare`. An attachment with a
-    /// resolve texture began resolving into it, so an action that resolves changes nothing
-    /// either. An index with no attachment is nothing to store.
+    /// its pass left `Unknown`. The pass keeps the texels even for a `DontCare`, one of the
+    /// outcomes Metal allows. An attachment with a resolve texture still resolves into it.
+    /// A late change also keeps the samples of a transient colour across its final resolve.
+    /// An index with no attachment is nothing to store.
     ///
     /// Err: [`Refusal::ResolveTexture`] for an action that
     /// resolves an attachment with no resolve texture; [`Gap::RenderPass`] of
@@ -3185,7 +3190,10 @@ impl RenderCommandEncoder {
         action: StoreAction,
         index: usize,
     ) -> Result<(), Error> {
-        later_store(action, self.pass.colors.get(index).and_then(Option::as_ref))
+        later_store(action, self.pass.colors.get(index).and_then(Option::as_ref))?;
+        // A late override can request StoreAndMultisampleResolve even after a draw.
+        self.discard = false;
+        Ok(())
     }
 
     /// `setDepthStoreAction:`: the store action of the depth attachment, as
@@ -4797,7 +4805,16 @@ impl RenderCommandEncoder {
             self.inputs_written()?;
         }
         // The rendering begins at the encoder's first draw, after what that draw records outside
-        // it first.
+        // it first. Only a draw can need a secondary. An early interruption and a pass
+        // that only clears and resolves stay inline.
+        if !self.begun && self.discard {
+            let objects = self.pass.objects.as_ref().expect("a transient resolve");
+            let inheritance = objects.inheritance();
+            if let Some(secondary) = self.building().secondary(&inheritance)? {
+                self.command = secondary;
+                self.secondary = true;
+            }
+        }
         self.rendering();
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands
         // may each set a pipeline of their own.
@@ -6059,8 +6076,8 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         self.shadows_written();
-        let command = self.command;
         self.interrupt(false, |building, core| {
+            let command = building.current_command()?;
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
             // until it retires.
             unsafe {
@@ -6252,11 +6269,13 @@ impl RenderCommandEncoder {
             return;
         }
         self.begun = true;
-        // SAFETY: the command buffer records outside any rendering, which the encoder's begin
-        // left so, and keeps each attachment's texture until it retires; each attachment, and
-        // each stand-in, is in the layout the pass names, the begin's first barrier or a move to
-        // the feedback layout having moved it.
-        unsafe { self.pass.begin(&self.core.device, self.command, false) };
+        // A secondary inherits the rendering. Its primary begins it in execute_secondary.
+        if !self.secondary {
+            // SAFETY: the command buffer records outside any rendering and keeps each texture
+            // until it retires. The first barrier or a move to the feedback layout placed
+            // each attachment and stand-in in the layout the pass names.
+            unsafe { self.pass.begin(&self.core.device, self.command, false) };
+        }
         // Its load writes what it clears or does not care for.
         if self.pass.loads_write() {
             self.written_again();
@@ -6278,6 +6297,42 @@ impl RenderCommandEncoder {
             |image| pass.resolving && pass.resolves().any(|r| r.attachment.image == image);
         let mut images = images;
         images.any(|image| pass.clears(image) || resolves(image))
+    }
+
+    /// Finish the first rendering's draws, then begin the primary's render pass with the
+    /// stores they need. An interruption reloads the samples, so it must keep them all.
+    fn execute_secondary(&mut self, finished: bool) {
+        if !self.secondary {
+            return;
+        }
+        let secondary = self.command;
+        let (primary, ready) = self.building().end_secondary(secondary);
+        self.command = primary;
+        self.secondary = false;
+        let device = &self.core.device;
+        if ready {
+            let objects = self.pass.objects.as_ref().expect("a transient resolve");
+            // SAFETY: the primary is outside rendering. The secondary inherited this pass
+            // and framebuffer. The command buffer keeps the objects until retirement.
+            unsafe {
+                objects.execute(
+                    device,
+                    primary,
+                    &self.pass,
+                    secondary,
+                    finished && self.discard,
+                )
+            };
+        } else {
+            // SAFETY: the same primary, recording inline. Commit will report the failed end.
+            unsafe { self.pass.begin(device, primary, false) };
+        }
+        // A resume records inline. Executing the secondary left the primary's state undefined.
+        self.inputs_bound = false;
+        self.dirty = ALL;
+        self.topology = None;
+        self.recorded = None;
+        self.push_filled = false;
     }
 
     /// Ends the pass's rendering, has `record` record into the command buffer, and begins the
@@ -6314,6 +6369,7 @@ impl RenderCommandEncoder {
         if !self.begun {
             self.rendering();
         }
+        self.execute_secondary(false);
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let core = &*self.core;
@@ -6371,6 +6427,7 @@ impl RenderCommandEncoder {
         if self.pass.resolving {
             self.written_again();
         }
+        self.execute_secondary(true);
         let Some(mut building) = self.building.take() else {
             return;
         };
@@ -7198,9 +7255,8 @@ fn attachment_read(cause: AttachmentReadCause) -> Error {
 }
 
 /// A store action an encoder sets for an attachment its pass left unknown, `target` where the
-/// pass has that attachment: the pass stores it whatever the action, and resolves it where it
-/// names a resolve texture, so only an action the rendering could not have begun with is
-/// refused.
+/// pass has that attachment. Late actions keep the texels. The resolve is fixed by whether
+/// the pass names a resolve texture.
 ///
 /// Err: [`Refusal::ResolveTexture`] for an action that resolves an attachment that does not;
 /// [`Gap::RenderPass`] of [`RenderPassKind::LateStore`] for one that does not resolve an
