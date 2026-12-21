@@ -27,6 +27,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   queue after the last segment of a writer reaches Vulkan.
   Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
   with the default swizzle.
+  Converted YCbCr stores keep chroma in 32-bit arithmetic to avoid losing colour on
+  drivers that miscompile 64-bit products with a negative factor.
   A 1D texture view can select any one slice of a 1D array.
   `BGR10_XR_sRGB` textures support sampling, storage access, clears and render stores with
   signed sRGB conversion. The shader blends in linear light, decoding the destination when
