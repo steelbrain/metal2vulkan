@@ -2754,6 +2754,31 @@ impl ComputePipelineState {
         false
     }
 
+    /// No Metal counterpart: bitmasks `(used, writable)` of buffer slots (`0..31`) that dispatches
+    /// with this pipeline may read or write. Returns `u32::MAX` for the corresponding mask when the
+    /// kernel reads or writes through an unbound address (`reads_unbound`, `writes_unbound`).
+    pub fn buffer_masks(&self) -> (u32, u32) {
+        let interface = &self.inner.compiled.whole.interface;
+        let mut used = 0u32;
+        let mut writable = 0u32;
+        for &(slot, access) in &interface.buffers {
+            if slot < BUFFER_SLOTS {
+                let bit = 1 << slot;
+                used |= bit;
+                if access.writes() {
+                    writable |= bit;
+                }
+            }
+        }
+        if interface.writes_unbound {
+            writable = u32::MAX;
+        }
+        if interface.reads_unbound || interface.writes_unbound {
+            used = u32::MAX;
+        }
+        (used, writable)
+    }
+
     /// No Metal counterpart as such: each texture slot the kernel uses, by index, ascending, with
     /// the access a dispatch of the state marks in its encoder's hazards for the texture bound
     /// there, read from the same interface: `ReadOnly` where the kernel samples, reads or only
