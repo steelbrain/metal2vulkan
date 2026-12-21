@@ -2781,17 +2781,14 @@ impl RenderCompiled {
             let (lowered, _) = lower(true)?;
             RenderCompiled::of(core, &lowered, self.content.clone(), &budget, || {
                 let mut bare_descriptor;
-                let bare_base = if bare_vertex_untouched(
-                    self.content.1,
-                    &self.content.2,
-                    self.content.3,
-                ) {
-                    bare_descriptor = descriptor.clone();
-                    bare_descriptor.vertex = lowered.vertex.clone();
-                    &bare_descriptor
-                } else {
-                    descriptor
-                };
+                let bare_base =
+                    if bare_vertex_untouched(self.content.1, &self.content.2, self.content.3) {
+                        bare_descriptor = descriptor.clone();
+                        bare_descriptor.vertex = lowered.vertex.clone();
+                        &bare_descriptor
+                    } else {
+                        descriptor
+                    };
                 Ok(lowered_content(core, bare_base, &self.content, (true, false), &budget)?.0)
             })
         })();

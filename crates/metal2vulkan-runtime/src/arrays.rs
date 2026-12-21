@@ -1844,7 +1844,10 @@ mod sampler_write_tests {
 
         let replaced = InlineSamplers::placement(&input, true);
         assert!(replaced.spilled.is_none());
-        assert_eq!(replaced.as_slice(), &[(0, Some(s0)), (2, Some(s2)), (1, None)]);
+        assert_eq!(
+            replaced.as_slice(),
+            &[(0, Some(s0)), (2, Some(s2)), (1, None)]
+        );
     }
 
     #[test]

@@ -1372,9 +1372,7 @@ impl InlineBarriers {
     }
 
     fn as_slice(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
-        self.spilled
-            .as_deref()
-            .unwrap_or(&self.stack[..self.len])
+        self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
     }
 }
 
