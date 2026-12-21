@@ -245,6 +245,7 @@ labels! {
     CommandTimesLate = "command_times_late",
     CommandTwoQueues = "command_two_queues",
     CommandTwoQueuesEvent = "command_two_queues_event",
+    CommandTwoQueuesOnePass = "command_two_queues_one_pass",
     CommandTwoQueuesSent = "command_two_queues_sent",
     CommandTwoQueuesSignals = "command_two_queues_signals",
     CommandTwoQueuesSplitSignals = "command_two_queues_split_signals",

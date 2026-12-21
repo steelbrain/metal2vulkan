@@ -244,7 +244,7 @@ pub(crate) mod on_device {
         DispatchType, Error, Fence, Gauges, Instance, MemoryClass, Metrics, Refusal, SharedEvent,
     };
     use ash::vk;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::sync::{Arc, Mutex};
     use std::thread;
@@ -2721,17 +2721,20 @@ pub(crate) mod on_device {
     /// oldest submission, so it has room for two.
     const LONG_RUN: u64 = 20_000_000;
 
-    /// Two queues behind the busy gate ([`Busy::new`]), so nothing they submit completes until
-    /// it opens: A, its expected run [`LONG_RUN`], commits five command buffers, then B, its run
-    /// [`BODY_RUN`], one. Each copies the cursor's word to its own word of the log, then fills
-    /// the cursor with its number, 1 to 5 for A's and 6 for B's, so the log names the command
-    /// buffer that ran just before each (0 for none). `encode(number, command_buffer, after)`
-    /// encodes before (`after` false) and after that copy and fill. A's held work is checked
-    /// before `body` runs and B commits: A1 and A2 submitted, the rest each scheduled with its
-    /// scheduled handler run, `held` saying whether A holds a group and how many A holds for room,
-    /// not yet in a group (`Metrics::held_for_room`): A3 in a group and A4 and A5 for room, or,
-    /// where A3 signals an event, A3 to A5 for room. B's is staged, or held for an event's value,
-    /// before the gate opens. Returns the log of A1 to B1 once each completed.
+    /// Two queues behind the busy gate ([`Busy::new`]), so nothing they submit completes until it
+    /// opens. Neither submits anything ahead of it: the submit thread takes in what completed only
+    /// as a pass begins, so an earlier command buffer's submission, seen complete here, could still
+    /// fill a place of A's in a pass that a loaded host leaves running. A, its expected run
+    /// [`LONG_RUN`], commits five command buffers, then B, its run [`BODY_RUN`], one. Each copies
+    /// the cursor's word to its own word of the log, then fills the cursor with its number, 1 to 5
+    /// for A's and 6 for B's, so the log names the command buffer that ran just before each (0 for
+    /// none). `encode(number, command_buffer, after)` encodes before (`after` false) and after that
+    /// copy and fill. A's held work is checked before `body` runs and B commits: A1 and A2
+    /// submitted, the rest each scheduled with its scheduled handler run, `held` saying whether A
+    /// holds a group and how many A holds for room, not yet in a group (`Metrics::held_for_room`):
+    /// A3 in a group and A4 and A5 for room, or, where A3 signals an event, A3 to A5 for room. B's
+    /// is staged, or held for an event's value, before the gate opens. Returns the log of A1 to B1
+    /// once each completed.
     pub(crate) fn two_queues(
         name: &str,
         device: &Device,
@@ -2743,11 +2746,8 @@ pub(crate) mod on_device {
         let (log, cursor) = (arena.buffer(), arena.buffer());
         let (a, b) = (queue(device), queue(device));
         for (queue, run) in [(&a, LONG_RUN), (&b, BODY_RUN)] {
-            let first = queue.command_buffer().expect("a command buffer");
-            (first.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            first.commit().expect("a commit");
-            finished(name, &first);
-            first.queue().set_run_for_test(run);
+            let probe = queue.command_buffer().expect("a command buffer");
+            probe.queue().set_run_for_test(run);
         }
         let busy = Busy::new(device);
         let scheduled = Arc::new(AtomicUsize::new(0));
@@ -2794,6 +2794,73 @@ pub(crate) mod on_device {
         // SAFETY: the buffer is alive and 256 bytes long, and no command writes it now.
         let words = |at: usize| unsafe { contents.cast::<u32>().as_ptr().add(at).read_volatile() };
         (1..=6).map(|at| words(at) & 0xff).collect()
+    }
+
+    /// Keeps the submit thread in one pass (`crate::submit`), begun before [`OnePass::new`]
+    /// returns, until this drops, as a host that wakes the thread late can: it takes every commit
+    /// made meanwhile, and nothing that completes. A thread of its own commits one command buffer
+    /// after another, each on a new queue, so each goes at once, and each with a scheduled handler,
+    /// which the pass runs before that submission, that returns once the next is committed.
+    struct OnePass {
+        stop: Arc<AtomicBool>,
+        commits: Option<thread::JoinHandle<()>>,
+    }
+
+    impl OnePass {
+        fn new(device: &Device) -> OnePass {
+            let stop = Arc::new(AtomicBool::new(false));
+            let (begun, begins) = mpsc::channel::<()>();
+            let (device, stopped) = (device.clone(), Arc::clone(&stop));
+            let commits = thread::spawn(move || {
+                let mut last: Option<mpsc::Sender<()>> = None;
+                while !stopped.load(Ordering::SeqCst) {
+                    let (entered, enters) = mpsc::channel::<()>();
+                    let (release, released) = mpsc::channel::<()>();
+                    let next = queue(&device).command_buffer().expect("a command buffer");
+                    (next.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+                    (next.add_scheduled_handler(move |_| {
+                        let _ = entered.send(());
+                        let _ = released.recv();
+                    }))
+                    .expect("a handler");
+                    next.commit().expect("a commit");
+                    // The handler before returns as its sender drops.
+                    drop(last.replace(release));
+                    enters.recv().expect("the pass runs the handler");
+                    let _ = begun.send(());
+                }
+            });
+            begins.recv().expect("the pass begins");
+            OnePass {
+                stop,
+                commits: Some(commits),
+            }
+        }
+    }
+
+    impl Drop for OnePass {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::SeqCst);
+            if let Some(Err(panic)) = self.commits.take().map(thread::JoinHandle::join) {
+                if !thread::panicking() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+        }
+    }
+
+    /// [`two_queues`] finds A's work held as it says where one pass of the submit thread runs from
+    /// before its first commit until that check ([`OnePass`]), so the thread takes in none of
+    /// what completes meanwhile. The log is that of
+    /// [`every_device_runs_a_queues_command_buffer_ahead_of_another_queues_backlog`].
+    #[test]
+    fn every_device_holds_a_queues_backlog_alike_in_a_pass_begun_before_it() {
+        each_device(Label::CommandTwoQueuesOnePass, |name, _, device| {
+            let pass = OnePass::new(&device);
+            let encode = |_: u32, _: &CommandBuffer, _: bool| {};
+            let log = two_queues(name, &device, (true, 2), encode, |_, _| drop(pass));
+            assert_eq!(log, [0, 1, 6, 3, 4, 2], "{name}: the one run before each");
+        });
     }
 
     /// One queue's command buffer committed after another queue's backlog runs ahead of all but
