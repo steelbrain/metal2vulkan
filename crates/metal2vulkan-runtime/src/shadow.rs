@@ -34,9 +34,9 @@
 //! Where the pass cleared the attachment and the draw is the pass's first, the rendered level and
 //! layer holds only the clear colour inside Metal's render area: where every read of that level
 //! and layer lies in it alone and inside that area, the shadow's is cleared to the same colour
-//! (the pass's clear value, the shadow of the attachment's format) in place of the copy, and the
-//! rest of what the draw reads is copied. A draw of the pass recorded before, of any pipeline,
-//! leaves the copy.
+//! (the pass's clear value, where the shadow matches its format or is an equivalent
+//! 8-bit sRGB/UNORM twin endpoint clear) in place of the copy, and the rest of what the draw
+//! reads is copied. A draw of the pass recorded before, of any pipeline, leaves the copy.
 //!
 //! A slot the fragment function reads only at its own pixel (`StageModule::own_pixel_textures`)
 //! reads the rectangle of the draw's scissor, a pixel wider each way for its helper invocations,

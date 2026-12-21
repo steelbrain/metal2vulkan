@@ -326,9 +326,9 @@ struct Shadowed {
     /// The bytes of a texel.
     texel: u64,
     held: Held,
-    /// The colour the pass cleared the rendered level and layer to, where the shadow is of the
-    /// attachment's format, so that a clear of the shadow with it writes the texels the pass's
-    /// clear wrote (`crate::shadow`); `None` elsewhere.
+    /// The colour the pass cleared the rendered level and layer to, where clearing the shadow with
+    /// it writes the exact texels the pass's clear wrote (`crate::shadow`, same format or an
+    /// equivalent 8-bit sRGB/UNORM twin endpoint clear); `None` elsewhere.
     cleared: Option<vk::ClearColorValue>,
     /// The pass resolves into the image: each end of its rendering may write it other than as
     /// its attachment.
@@ -3481,7 +3481,11 @@ impl RenderCommandEncoder {
                         .find(|t| t.texture.hazard_id() == hazard)
                         .expect("an attachment a draw reads is one of its pass's");
                     let a = &target.attachment;
-                    let same = texture.shadow_format() == Some(a.format);
+                    let cleared = target.clear_color().filter(|color| {
+                        texture.shadow_format().is_some_and(|shadow_format| {
+                            shadow_clear_equivalent(shadow_format, a.format, color)
+                        })
+                    });
                     let resolved = self.pass.resolving
                         && (self.pass.resolves()).any(|r| r.attachment.image == a.image);
                     self.shadowed.push(Shadowed {
@@ -3494,7 +3498,7 @@ impl RenderCommandEncoder {
                         home: a.home,
                         texel: target.texture.texel_bytes(),
                         held: Held::default(),
-                        cleared: target.clear_color().filter(|_| same),
+                        cleared,
                         resolved,
                     });
                     self.shadowed.len() - 1
@@ -7170,5 +7174,205 @@ mod render_table_reuse_tests {
         assert_eq!(table.copied, 0);
         assert_eq!(table.memoryless, 0);
         assert!(Tables::default().buffers.is_empty());
+    }
+}
+
+/// Number of leading sRGB-encoded channels when `a` and `b` are 8-bit sRGB/UNORM twins with
+/// identical channel layout; `None` for any other pair.
+fn srgb_unorm_twin_channels(a: vk::Format, b: vk::Format) -> Option<usize> {
+    use vk::Format as F;
+    match (a, b) {
+        (F::R8G8B8A8_UNORM, F::R8G8B8A8_SRGB)
+        | (F::R8G8B8A8_SRGB, F::R8G8B8A8_UNORM)
+        | (F::B8G8R8A8_UNORM, F::B8G8R8A8_SRGB)
+        | (F::B8G8R8A8_SRGB, F::B8G8R8A8_UNORM)
+        | (F::A8B8G8R8_UNORM_PACK32, F::A8B8G8R8_SRGB_PACK32)
+        | (F::A8B8G8R8_SRGB_PACK32, F::A8B8G8R8_UNORM_PACK32) => Some(3),
+        (F::R8G8_UNORM, F::R8G8_SRGB) | (F::R8G8_SRGB, F::R8G8_UNORM) => Some(2),
+        (F::R8_UNORM, F::R8_SRGB) | (F::R8_SRGB, F::R8_UNORM) => Some(1),
+        _ => None,
+    }
+}
+
+/// Whether `vkCmdClearColorImage` with `color` on a shadow of `shadow_format` writes the exact
+/// same bytes as clearing an attachment of `attachment_format` with `color`.
+///
+/// Same-format clears are always equivalent. For 8-bit sRGB/UNORM twins, Vulkan guarantees exact
+/// bit-identical encoding at the clamped endpoints (`<= 0.0` -> `0x00`, `>= 1.0` -> `0xFF`) for
+/// every sRGB-encoded channel while keeping alpha linear in both formats (rejecting `NaN` in
+/// alpha on 4-channel twins). Intermediate values in `(0.0, 1.0)` and `NaN` stay on the copy path
+/// to avoid driver-dependent 1-LSB rounding drift at quantization boundaries.
+fn shadow_clear_equivalent(
+    shadow_format: vk::Format,
+    attachment_format: vk::Format,
+    color: &vk::ClearColorValue,
+) -> bool {
+    if shadow_format == attachment_format {
+        return true;
+    }
+    let Some(srgb_channels) = srgb_unorm_twin_channels(shadow_format, attachment_format) else {
+        return false;
+    };
+    // SAFETY: `srgb_unorm_twin_channels` matches only 8-bit normalized float-cleared formats, for
+    // which `pass::clear_color` initializes `color.float32`.
+    let rgba = unsafe { color.float32 };
+    rgba[..srgb_channels].iter().all(|&c| c <= 0.0 || c >= 1.0)
+        && (srgb_channels < 3 || !rgba[3].is_nan())
+}
+
+#[cfg(test)]
+mod shadow_clear_twin_tests {
+    use super::*;
+
+    fn rgba(v: [f32; 4]) -> vk::ClearColorValue {
+        vk::ClearColorValue { float32: v }
+    }
+
+    #[test]
+    fn same_format_always_equivalent() {
+        let mid = rgba([0.25, 0.5, 0.75, 0.5]);
+        assert!(shadow_clear_equivalent(
+            vk::Format::B8G8R8A8_SRGB,
+            vk::Format::B8G8R8A8_SRGB,
+            &mid,
+        ));
+        assert!(shadow_clear_equivalent(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::Format::R8G8B8A8_UNORM,
+            &mid,
+        ));
+    }
+
+    #[test]
+    fn srgb_unorm_twins_accept_endpoints_with_any_valid_linear_alpha() {
+        let rgba_pairs = [
+            (vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB),
+            (vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM),
+            (vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB),
+            (vk::Format::B8G8R8A8_SRGB, vk::Format::B8G8R8A8_UNORM),
+            (
+                vk::Format::A8B8G8R8_UNORM_PACK32,
+                vk::Format::A8B8G8R8_SRGB_PACK32,
+            ),
+            (
+                vk::Format::A8B8G8R8_SRGB_PACK32,
+                vk::Format::A8B8G8R8_UNORM_PACK32,
+            ),
+        ];
+        for (a, b) in rgba_pairs {
+            for clear in [
+                [0.0, 0.0, 0.0, 0.0],
+                [-0.0, 0.0, 0.0, -0.0],
+                [0.0, 0.0, 0.0, 1.0],
+                [1.0, 1.0, 1.0, 1.0],
+                [1.0, 0.0, 1.0, 0.37],
+                [-0.5, 1.5, 0.0, 0.5],
+                [0.0, 1.0, 0.0, -0.25],
+                [1.0, 1.0, 0.0, 1.75],
+                [f32::NEG_INFINITY, f32::INFINITY, 0.0, 1.0],
+                [0.0, 1.0, 0.0, f32::INFINITY],
+                [0.0, 1.0, 0.0, f32::NEG_INFINITY],
+            ] {
+                assert!(
+                    shadow_clear_equivalent(a, b, &rgba(clear)),
+                    "expected equivalent for {}/{} clear={clear:?}",
+                    a.as_raw(),
+                    b.as_raw(),
+                );
+            }
+        }
+
+        for (a, b) in [
+            (vk::Format::R8G8_UNORM, vk::Format::R8G8_SRGB),
+            (vk::Format::R8G8_SRGB, vk::Format::R8G8_UNORM),
+        ] {
+            for clear in [
+                [0.0, 0.0, 0.5, 0.5],
+                [1.0, 0.0, 0.25, f32::NAN],
+                [-0.0, 1.5, 0.0, 0.0],
+            ] {
+                assert!(
+                    shadow_clear_equivalent(a, b, &rgba(clear)),
+                    "expected R8G8 equivalent for {}/{} clear={clear:?}",
+                    a.as_raw(),
+                    b.as_raw(),
+                );
+            }
+        }
+
+        for (a, b) in [
+            (vk::Format::R8_UNORM, vk::Format::R8_SRGB),
+            (vk::Format::R8_SRGB, vk::Format::R8_UNORM),
+        ] {
+            for clear in [
+                [0.0, 0.5, 0.5, 0.5],
+                [1.0, 0.25, 0.75, f32::NAN],
+                [-0.25, 0.0, 0.0, 0.0],
+            ] {
+                assert!(
+                    shadow_clear_equivalent(a, b, &rgba(clear)),
+                    "expected R8 equivalent for {}/{} clear={clear:?}",
+                    a.as_raw(),
+                    b.as_raw(),
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn srgb_unorm_twins_reject_intermediate_rgb_and_nan() {
+        for clear in [
+            [0.5, 0.0, 0.0, 1.0],
+            [0.0, 0.003_130_8, 0.0, 1.0],
+            [0.0, 0.0, 0.214_041_14, 1.0],
+            [f32::NAN, 0.0, 0.0, 1.0],
+            [0.0, f32::NAN, 0.0, 1.0],
+            [0.0, 0.0, f32::NAN, 1.0],
+            [0.0, 0.0, 0.0, f32::NAN],
+        ] {
+            assert!(!shadow_clear_equivalent(
+                vk::Format::B8G8R8A8_UNORM,
+                vk::Format::B8G8R8A8_SRGB,
+                &rgba(clear),
+            ));
+            assert!(!shadow_clear_equivalent(
+                vk::Format::B8G8R8A8_SRGB,
+                vk::Format::B8G8R8A8_UNORM,
+                &rgba(clear),
+            ));
+        }
+
+        for clear in [
+            [0.5, 0.0, 0.0, 1.0],
+            [0.0, 0.5, 0.0, 1.0],
+            [0.0, f32::NAN, 0.0, 1.0],
+        ] {
+            assert!(!shadow_clear_equivalent(
+                vk::Format::R8G8_UNORM,
+                vk::Format::R8G8_SRGB,
+                &rgba(clear),
+            ));
+        }
+        for clear in [[0.5, 0.0, 0.0, 1.0], [f32::NAN, 0.0, 0.0, 1.0]] {
+            assert!(!shadow_clear_equivalent(
+                vk::Format::R8_UNORM,
+                vk::Format::R8_SRGB,
+                &rgba(clear),
+            ));
+        }
+    }
+
+    #[test]
+    fn non_twin_formats_rejected() {
+        let zero = rgba([0.0, 0.0, 0.0, 0.0]);
+        for (a, b) in [
+            (vk::Format::R8G8B8A8_UNORM, vk::Format::B8G8R8A8_SRGB),
+            (vk::Format::R8G8_UNORM, vk::Format::R8G8B8A8_SRGB),
+            (vk::Format::R8_UNORM, vk::Format::R8G8_SRGB),
+            (vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SNORM),
+            (vk::Format::B8G8R8A8_SRGB, vk::Format::R32_UINT),
+        ] {
+            assert!(!shadow_clear_equivalent(a, b, &zero));
+        }
     }
 }
