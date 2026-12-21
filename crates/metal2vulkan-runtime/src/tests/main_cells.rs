@@ -141,3 +141,78 @@ fn a_draw_that_waited_for_a_make_that_failed_makes_the_pipeline_itself() {
         "the second draw's wait, at its own site; the failed make's none"
     );
 }
+
+#[test]
+fn bare_vertex_reuses_untouched_lowering_only() {
+    use crate::kernel_map::{Aliases, Chroma};
+    use crate::render::bare_vertex_untouched;
+    use crate::texture::AliasForm;
+    use metal2vulkan::metal::format::ExtendedRange;
+
+    let clean_aliases = Aliases::default();
+    let clean_chroma = Chroma::default();
+    assert!(bare_vertex_untouched(0, &clean_aliases, clean_chroma));
+
+    // Fragment-only encode-time overrides (`words` bits 32..63, `slots[1]`, `planes[1]`) leave
+    // the vertex lowering untouched and still allow vertex module reuse in `bare`.
+    let frag_aliases = Aliases {
+        slots: [
+            Vec::new(),
+            vec![(2, AliasForm::Codes(ExtendedRange::Rg10X12))],
+        ],
+    };
+    let frag_chroma = Chroma {
+        slots: [0, 0b10],
+        handles: false,
+        planes: [0, 0b100],
+        plane_handles: false,
+    };
+    assert!(bare_vertex_untouched(
+        1u64 << 32,
+        &frag_aliases,
+        frag_chroma
+    ));
+
+    // Any vertex word bit, vertex storage alias, vertex 4:2:2/two-plane slot, or stage-spanning
+    // chroma/two-plane handle forces `bare` to re-lower the vertex stage cleanly.
+    assert!(!bare_vertex_untouched(1, &clean_aliases, clean_chroma));
+    let vertex_aliases = Aliases {
+        slots: [
+            vec![(0, AliasForm::Codes(ExtendedRange::Rg10X12))],
+            Vec::new(),
+        ],
+    };
+    assert!(!bare_vertex_untouched(0, &vertex_aliases, clean_chroma));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            slots: [1, 0],
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            handles: true,
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            planes: [1, 0],
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            plane_handles: true,
+            ..clean_chroma
+        }
+    ));
+}
