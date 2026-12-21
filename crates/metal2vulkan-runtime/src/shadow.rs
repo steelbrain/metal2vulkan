@@ -176,16 +176,24 @@ pub(crate) fn own_pixel(level: u32, layer: u32, size: [u32; 2], scissor: [[u32; 
     }
 }
 
+/// The width and height of mip `level` for a root image of extent `base`.
+pub(crate) fn mip_extent(base: [u32; 2], level: u32) -> [u32; 2] {
+    [(base[0] >> level).max(1), (base[1] >> level).max(1)]
+}
+
 /// What a draw reads through any other slot: every level and layer of a texture whose first
 /// level and layer are `level` and `layer` of its image, of `levels` levels and `layers` layers,
 /// the image's first level `size` texels. One area a level.
 pub(crate) fn whole(level: u32, levels: u32, layer: u32, layers: u32, size: [u32; 2]) -> Vec<Area> {
     (level..level + levels)
-        .map(|level| Area {
-            level,
-            layers: [layer, layer + layers],
-            x: [0, (size[0] >> level).max(1)],
-            y: [0, (size[1] >> level).max(1)],
+        .map(|level| {
+            let [w, h] = mip_extent(size, level);
+            Area {
+                level,
+                layers: [layer, layer + layers],
+                x: [0, w],
+                y: [0, h],
+            }
         })
         .collect()
 }
@@ -202,16 +210,15 @@ pub(crate) fn clears(areas: &[Area], rendered: (u32, u32), area: [u32; 2]) -> bo
             .all(|a| a.layers == [layer, layer + 1] && a.x[1] <= area[0] && a.y[1] <= area[1])
 }
 
-/// The subresources `areas` reach, each a level and a range of its layers, the ranges of one level
-/// joined where they meet or overlap: what a copy's barriers move, each subresource once.
-pub(crate) fn ranges(areas: &[Area]) -> Vec<(u32, [u32; 2])> {
-    let mut ranges: Vec<(u32, [u32; 2])> = (areas.iter())
-        .filter(|area| !area.is_empty())
-        .map(|area| (area.level, area.layers))
-        .collect();
+/// Joins sorted or unsorted `(level, [first, end])` subresource ranges where they meet or
+/// overlap on the same mip level.
+fn join_ranges(mut ranges: Vec<(u32, [u32; 2])>) -> Vec<(u32, [u32; 2])> {
     ranges.sort_unstable();
     let mut joined: Vec<(u32, [u32; 2])> = Vec::new();
     for (level, layers) in ranges {
+        if layers[0] >= layers[1] {
+            continue;
+        }
         match joined.last_mut() {
             Some((last, span)) if *last == level && layers[0] <= span[1] => {
                 span[1] = span[1].max(layers[1]);
@@ -220,6 +227,74 @@ pub(crate) fn ranges(areas: &[Area]) -> Vec<(u32, [u32; 2])> {
         }
     }
     joined
+}
+
+/// The subresources `areas` reach, each a level and a range of its layers, the ranges of one level
+/// joined where they meet or overlap: what a copy's barriers move, each subresource once.
+pub(crate) fn ranges(areas: &[Area]) -> Vec<(u32, [u32; 2])> {
+    join_ranges(
+        (areas.iter())
+            .filter(|area| !area.is_empty())
+            .map(|area| (area.level, area.layers))
+            .collect(),
+    )
+}
+
+/// Subresource ranges from `copied` that overwrite their entire mip level (`[0, mip_w) × [0, mip_h)`)
+/// and any cleared color subresource `cleared`, safe to transition from `VK_IMAGE_LAYOUT_UNDEFINED`
+/// before the clear/copy writes them.
+pub(crate) fn full_overwrite_ranges(
+    copied: &[Area],
+    base: [u32; 2],
+    cleared: Option<(u32, u32)>,
+) -> Vec<(u32, [u32; 2])> {
+    let mut full: Vec<(u32, [u32; 2])> = copied
+        .iter()
+        .filter(|area| {
+            !area.is_empty() && {
+                let [w, h] = mip_extent(base, area.level);
+                area.x == [0, w] && area.y == [0, h]
+            }
+        })
+        .map(|area| (area.level, area.layers))
+        .collect();
+    if let Some((level, layer)) = cleared {
+        full.push((level, [layer, layer + 1]));
+    }
+    join_ranges(full)
+}
+
+/// Splits each subresource range in `ranges` into contiguous `(discard_from_undefined, range)`
+/// runs according to whether each layer is completely overwritten in `full`.
+pub(crate) fn away_ranges(
+    ranges: &[(u32, [u32; 2])],
+    full: &[(u32, [u32; 2])],
+) -> Vec<(bool, (u32, [u32; 2]))> {
+    let mut out = Vec::with_capacity(ranges.len());
+    for &(level, [first, end]) in ranges {
+        if first >= end {
+            continue;
+        }
+        let mut cursor = first;
+        for &(f_level, [f_first, f_end]) in full {
+            if f_level != level || f_end <= cursor || f_first >= end {
+                continue;
+            }
+            if f_first > cursor {
+                out.push((false, (level, [cursor, f_first])));
+            }
+            let hi = f_end.min(end);
+            out.push((true, (level, [cursor.max(f_first), hi])));
+            cursor = hi;
+            if cursor >= end {
+                break;
+            }
+        }
+        if cursor < end {
+            out.push((false, (level, [cursor, end])));
+        }
+    }
+    out
 }
 
 /// `ranges` parted at the rendered `level` and `layer`: whether one of them holds it, and the
@@ -480,5 +555,77 @@ fn add(areas: &mut Vec<Area>, area: Area) {
             areas.push(bound);
         }
         false => areas.push(area),
+    }
+}
+
+#[cfg(test)]
+mod away_ranges_tests {
+    use super::{away_ranges, full_overwrite_ranges, mip_extent, ranges, Area};
+
+    fn box_area(level: u32, layers: [u32; 2], x: [u32; 2], y: [u32; 2]) -> Area {
+        Area {
+            level,
+            layers,
+            x,
+            y,
+        }
+    }
+
+    #[test]
+    fn full_clear_and_full_copies_transition_from_undefined_while_partials_preserve() {
+        let base = [101, 55];
+        assert_eq!(mip_extent(base, 0), [101, 55]);
+        assert_eq!(mip_extent(base, 1), [50, 27]);
+
+        // Full clear on layer 0 only -> single UNDEFINED range.
+        let cleared = [box_area(0, [0, 1], [0, 32], [0, 32])];
+        let full = full_overwrite_ranges(&[], base, Some((0, 0)));
+        assert_eq!(
+            away_ranges(&ranges(&cleared), &full),
+            vec![(true, (0, [0, 1]))]
+        );
+
+        // Cleared layer 0 + partial copy on layer 1 -> split into UNDEFINED + preserved.
+        let mixed = [
+            box_area(0, [0, 1], [0, 32], [0, 32]),
+            box_area(0, [1, 2], [4, 16], [4, 16]),
+        ];
+        let full_mixed = full_overwrite_ranges(&mixed[1..], base, Some((0, 0)));
+        assert_eq!(
+            away_ranges(&ranges(&mixed), &full_mixed),
+            vec![(true, (0, [0, 1])), (false, (0, [1, 2]))]
+        );
+
+        // Full copy on middle layer 2 inside [0, 5) splits cleanly into false / true / false.
+        let full_mid = full_overwrite_ranges(
+            &[box_area(0, [2, 3], [0, 101], [0, 55])],
+            base,
+            None,
+        );
+        assert_eq!(
+            away_ranges(&[(0, [0, 5])], &full_mid),
+            vec![
+                (false, (0, [0, 2])),
+                (true, (0, [2, 3])),
+                (false, (0, [3, 5])),
+            ]
+        );
+
+        // Odd mip level 1 full copy matches shifted extent [50, 27], while two disjoint partials
+        // that together span [0, 50) stay conservative (false).
+        let mip_full = box_area(1, [0, 3], [0, 50], [0, 27]);
+        let two_halves = [
+            box_area(1, [3, 4], [0, 25], [0, 27]),
+            box_area(1, [3, 4], [25, 50], [0, 27]),
+        ];
+        let full_mip = full_overwrite_ranges(
+            &[mip_full, two_halves[0], two_halves[1]],
+            base,
+            None,
+        );
+        assert_eq!(
+            away_ranges(&[(1, [0, 4])], &full_mip),
+            vec![(true, (1, [0, 3])), (false, (1, [3, 4]))]
+        );
     }
 }
