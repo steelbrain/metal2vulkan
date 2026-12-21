@@ -59,7 +59,7 @@ order, and a lower one never overrides a higher one.
    its identity, environment and policy-switch items for `metal2vulkan-runtime`, where the
    driver-bug table is `src/driver_bugs.rs`, made with its first row. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for the twenty-three below only. A second form chosen by anything else is not allowed.
+   second form, for the twenty-seven below only. A second form chosen by anything else is not allowed.
    Each form's mechanics, its figures and the known gaps it records are in the runtime README's
    sections its row links; its row carries its ruling date.
 
@@ -88,6 +88,10 @@ order, and a lower one never overrides a higher one.
    | Render pipelines as a front and a back library, each `VkPipeline` a fast link of the two (ruled 12-14) | `VK_KHR_pipeline_library` and `VK_EXT_graphics_pipeline_library` with `graphicsPipelineLibrary`, `graphicsPipelineLibraryFastLinking` and `graphicsPipelineLibraryIndependentInterpolationDecoration` | [Pipeline libraries](crates/metal2vulkan-runtime/README.md#pipeline-libraries), [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
    | Shared memory's host coherence | the host-coherent flag of the memory type Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one first | [Shared memory's coherence](crates/metal2vulkan-runtime/README.md#shared-memorys-coherence) |
    | Rows of a texture over a buffer (ruled 12-14) | the linear image's row pitch for the format (the layout the device reports, or its refusal of the explicit layout) differing from the texture's, with the texture-buffer format row, and unified memory or a device-local copy | [Textures](crates/metal2vulkan-runtime/README.md#textures) |
+   | The shader's addition for an `R32Float` target without native blending (ruled 12-20) | `R32_SFLOAT` without `COLOR_ATTACHMENT_BLEND`, with ordered colour input reads within a draw, on a device without the attachment feedback loop | [Render encoders](crates/metal2vulkan-runtime/README.md#render-encoders) |
+   | Memoryless textures on transient memory (ruled 12-20) | a lazily allocated memory type (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`) the texture's transient image can use | [Textures](crates/metal2vulkan-runtime/README.md#textures), [Known gaps of textures](crates/metal2vulkan-runtime/README.md#known-gaps-of-textures) |
+   | Vertex attributes the vertex shader fetches (ruled 12-20) | a layout past `maxVertexInputBindingStride` or `maxVertexInputAttributeOffset`, or one the portability subset's vertex rules refuse | [Render pipeline states](crates/metal2vulkan-runtime/README.md#render-pipeline-states) |
+   | The unswizzled fetch tail of set 1 (ruled 12-20) | the update-after-bind limits holding set 1 with the tail, and the descriptor-set layout support query taking it | [Set 1 and index grants](crates/metal2vulkan-runtime/README.md#set-1-and-index-grants) |
 
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
    layouts, direct addresses (for a compute function's buffer arguments, bound buffers where
