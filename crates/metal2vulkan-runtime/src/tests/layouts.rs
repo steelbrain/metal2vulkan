@@ -2620,17 +2620,14 @@ mod on_device {
             }
             let before = olds().len();
             clear(1, 1, 255);
-            let last = olds().split_off(before);
-            println!(
-                "whole level clear: {name}: the last pass's moves of the image from {:?}",
-                last.iter()
-                    .map(|layout| layout.as_raw())
-                    .collect::<Vec<_>>()
-            );
+            // The old layouts by their numbers (`VkImageLayout`).
+            let last: Vec<i32> = (olds().split_off(before).into_iter())
+                .map(|layout| layout.as_raw())
+                .collect();
+            println!("whole level clear: {name}: the last pass's moves of the image from {last:?}");
             assert!(
-                last.first()
-                    .is_none_or(|&layout| layout == vk::ImageLayout::UNDEFINED),
-                "{name}: the last pass's first move of the image from the undefined layout: \
+                (last.first()).is_none_or(|&layout| layout == vk::ImageLayout::UNDEFINED.as_raw()),
+                "{name}: the last pass's first move of the image from the undefined layout (0): \
                  {last:?}"
             );
             for (level, slice, red) in [(0, 0, 51), (0, 1, 102), (1, 0, 153), (1, 1, 255)] {
