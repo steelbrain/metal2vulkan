@@ -206,7 +206,8 @@ mod on_device {
     }
 
     /// The values written to a texture of `format`, a texel each: two past either end of a
-    /// normalized range, then values whose codes the format holds exactly.
+    /// normalized range, then values whose codes the format holds exactly; of `BGR10_XR_sRGB` the
+    /// last texels' colours are [`corrected_steps`].
     fn values(format: PixelFormat) -> Vec<[f32; 4]> {
         let mut out = vec![[-1.0, 2.0, 1.5, 1.25], [0.0, -0.5, 1.0, -0.25]];
         for i in 2..WIDTH {
@@ -241,7 +242,36 @@ mod on_device {
             };
             out.push(texel);
         }
+        if format == PixelFormat::BGR10XRSRGB {
+            let steps = corrected_steps();
+            let mut texels = out.iter_mut().rev();
+            for lanes in steps.chunks(3) {
+                let texel = texels.next().expect("a texel for each three steps");
+                texel[..lanes.len()].copy_from_slice(lanes);
+            }
+        }
         out
+    }
+
+    /// The values, whole `1 / 8192`s from 0 to 2, whose `BGR10_XR_sRGB` code in Metal's table is not
+    /// the one the sRGB transfer rounds to. The shader takes each of these codes from its own table
+    /// whatever the device's `Pow` gives, so every device stores Metal's.
+    fn corrected_steps() -> Vec<f32> {
+        let form = ExtendedRange::Bgr10 { srgb: true };
+        let steps: Vec<f32> = (0..=2 * 8192u32)
+            .filter(|&step| {
+                let v = f64::from(step) / 8192.0;
+                let encoded = match v <= 0.003_130_8 {
+                    true => v * 12.92,
+                    false => 1.055 * v.powf(1.0 / 2.4) - 0.055,
+                };
+                let code = (encoded * 510.0).round_ties_even().min(639.0) as u32 + 384;
+                form.write_code(v as f32, false) != Some(code)
+            })
+            .map(|step| step as f32 / 8192.0)
+            .collect();
+        assert_eq!(steps.len(), 32);
+        steps
     }
 
     /// The bytes Metal stores for `v` written to a texture of `format`.

@@ -590,6 +590,30 @@ fn function_keys_cover_their_inputs() {
     assert_ne!(writes(&[(0, unorm)]), bgr10);
     assert_ne!(bgr10, unorm_colors(&[(1, metal::PixelFormat::BGR10XR)]));
     assert_ne!(bgr10, unorm_colors(&[(0, metal::PixelFormat::BGRA10XR)]));
+    // So are the slots bound to a `BGR10_XR_sRGB` texture, each slot, and whether one may be
+    // reached through a handle: a function lowered for neither is never taken for one that is.
+    let xr_srgb = |slots: &[u32], handles| {
+        let mut i = LoweringInputs::new();
+        i.xr_srgb_slots = (slots.iter())
+            .map(|&index| crate::pipeline::sym::SlotRef {
+                stage: crate::pipeline::sym::Stage::Vertex,
+                class: crate::pipeline::sym::SlotClass::Texture,
+                index,
+            })
+            .collect();
+        i.xr_srgb_handles = handles;
+        a.function_compile_key(&fd, &i)
+    };
+    let keys = [
+        with_true,
+        xr_srgb(&[0], false),
+        xr_srgb(&[1], false),
+        xr_srgb(&[], true),
+        xr_srgb(&[0], true),
+    ];
+    for (i, key) in keys.iter().enumerate() {
+        assert!(!keys[..i].contains(key), "{i}");
+    }
 }
 
 /// A key without the emulated-simdgroups input and the later ones hashes the inputs as it did
