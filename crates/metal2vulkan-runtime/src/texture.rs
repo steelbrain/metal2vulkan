@@ -1864,7 +1864,7 @@ impl Drop for TextureInner {
         if self.two_plane {
             core.counters.fall(Gauge::TwoPlaneTextures);
         }
-        if self.xr_srgb() {
+        if self.holds_xr_srgb() {
             core.counters.fall(Gauge::XrSrgbTextures);
         }
         // A view's id and image are its parent's, which it keeps.
@@ -7605,7 +7605,7 @@ impl TextureInner {
     /// Whether it is an image of `BGR10_XR_sRGB` that shaders may read through its index, at a slot
     /// or a handle, which only a function lowered for one decodes
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`).
-    fn xr_srgb(&self) -> bool {
+    fn holds_xr_srgb(&self) -> bool {
         self.descriptor.pixel_format == PixelFormat::BGR10XRSRGB
             && self.index.is_some()
             && self.image_of().is_some()
@@ -7615,7 +7615,7 @@ impl TextureInner {
     /// Counts it live while it lives where shaders may read it as `BGR10_XR_sRGB`
     /// ([`Gauge::XrSrgbTextures`]), once at its making; its drop ends the count.
     fn count_xr_srgb(&self) {
-        if self.xr_srgb() {
+        if self.holds_xr_srgb() {
             self.core.counters.rise(Gauge::XrSrgbTextures);
         }
     }
@@ -9959,7 +9959,7 @@ pub(crate) trait TextureObject {
     /// Whether it is a texture of `BGR10_XR_sRGB` that shaders may read, whose colours only a
     /// function lowered for it decodes (`LoweringInputs::xr_srgb_slots`).
     fn xr_srgb(&self) -> bool {
-        self.object().xr_srgb()
+        self.object().holds_xr_srgb()
     }
 
     /// Whether it is a texture of a format Metal holds in two planes whose second plane is its
