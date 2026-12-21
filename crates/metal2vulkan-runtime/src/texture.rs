@@ -3129,7 +3129,10 @@ impl Device {
         // alpha plane through the view of its format's mapping (`Planes`'s `element`), made where
         // shaders read the texture alone (`Buffer::new_ycbcr_texture`), as the second reader never
         // reads it: one of render-target usage alone is at home in the attachment layout, which no
-        // sampled-image element may name (`VUID-VkWriteDescriptorSet-descriptorType-04149`). The
+        // sampled-image element may name (`VUID-VkWriteDescriptorSet-descriptorType-04149`). A
+        // view of that texture in its own format, where shaders read the view, is the first
+        // reader through an element of its own, a view of the same alpha plane of the view's
+        // levels and slices (`Texture::new_texture_view`). The
         // second image of a texture whose own image holds the first plane ([`Image`]'s `plane`)
         // is the element where it has a sampled view, made for the first reader or the second
         // (`Plan::second_plane`). A reader added later names itself here, with the view it reads.
@@ -8130,11 +8133,12 @@ impl Texture {
         let (shape, usage) = checked(&d)?;
         let mut plan = form(inner.core.translator.profile(), &d, usage)?;
         // A view of a format with a second plane, or of a texture holding one, that shaders read
-        // or a pass renders: in the texture's own format, over a second plane the texture holds,
-        // it takes that plane of its own levels and slices (its element of set 2 below, and a
-        // pass's plane attachment, `TextureObject::plane_attachment`) and reads it as the texture
-        // does (`plane_read`); in another, it would read one plane of the two, which the runtime
-        // does not make.
+        // or a pass renders: in the texture's own format, over a second plane the texture holds
+        // (its image's, or a surface's alpha plane), it takes that plane of its own levels and
+        // slices (its element of set 2 below, and a pass's plane attachment: the image's plane
+        // through `TextureObject::plane_attachment`, a surface's through
+        // `TextureInner::alpha_plane`) and reads it as the texture does (`plane_read`); in another,
+        // it would read one plane of the two, which the runtime does not make.
         let reaches = plan.read || plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let second = formats::second_plane(pixel_format).is_some();
         let image = inner.imaged();

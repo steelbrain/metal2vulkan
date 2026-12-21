@@ -1070,6 +1070,48 @@ mod on_device {
         });
     }
 
+    /// A view in another format (`RGBA8Unorm`) of a surface's RGB10A8_2P_XR10 texture, or of its
+    /// view in its own format, that shaders read and a pass renders, in each of [`FORMS`], is
+    /// still `Gap::TextureView` of `SecondPlane`: it would read one plane of the two.
+    #[test]
+    fn every_device_refuses_a_surface_s_two_plane_view_in_another_format() {
+        use crate::TextureViewKind;
+        each_device(Label::TwoPlaneSurfaceViewFormat, |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (index, apart) in FORMS {
+                let (_buffer, original, _, _) =
+                    surface_texture(name, &device, TARGET, (index, apart));
+                let own = (original.new_texture_view(
+                    TWO,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    Some(index + 2),
+                ))
+                .unwrap_or_else(|e| panic!("{name}: the own-format view: {e}"));
+                for (what, texture) in [("the texture", &original), ("its own-format view", &own)] {
+                    let view = (texture.new_texture_view(
+                        PixelFormat::RGBA8Unorm,
+                        TextureType::Type2D,
+                        0..1,
+                        0..1,
+                        Some(index + 4),
+                    ))
+                    .map(|_| ());
+                    let second = matches!(
+                        &view,
+                        Err(Error::Unsupported(Gap::TextureView {
+                            kind: TextureViewKind::SecondPlane
+                        }))
+                    );
+                    assert!(second, "{name}: an RGBA8Unorm view of {what}: {view:?}");
+                }
+            }
+            println!("{name}: an RGBA8Unorm view of a surface's two-plane texture is refused");
+        });
+    }
+
     /// A surface's texture of the format of render-target usage alone, in each of [`FORMS`]
     /// ([`surface_texture`]), which a guest gives a kernel anyway, though Metal reads a texture in
     /// a shader only where its usage has `ShaderRead`: the runtime does not emulate that read, and
