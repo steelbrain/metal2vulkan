@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The entries the map holds at most.
-pub(crate) const KERNEL_ENTRIES: usize = 1024;
+pub(crate) const KERNEL_ENTRIES: usize = 2048;
 
 /// What a pipeline state compiles: the translator's key of its descriptor
 /// (`Device::compute_pipeline_key`: the kernel's AIR and entry, its constant values, linked
