@@ -25,7 +25,8 @@ const SLOT: SlotRef = SlotRef {
 
 /// Each of `fpv_swizzled_reads`' kernels of a read, a sample and a gather of its texture, lowered
 /// with its slot named in `LoweringInputs::xr_srgb_slots`, validates on every committed profile and
-/// takes its value through the transfer: one call of the one routine that holds a `Pow`. Lowered
+/// takes each code through the one transfer routine. The sample filters four decoded taps
+/// where a single-level linear footprint applies and keeps the device sample elsewhere. Lowered
 /// without it the module holds neither, and one lowered with a slot the kernel does not declare is
 /// that module, word for word. Both record `PrecisionNote::SrgbTexelDecode`, whose class covers
 /// the transfer.
@@ -49,7 +50,17 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
             assert_eq!(pow_calls(&plain.module.words), (0, 0), "{what}");
             let decoded = compiled(&named);
             link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(pow_calls(&decoded.module.words), (1, 1), "{what}");
+            let sample = entry == "fpv_swz_sample";
+            let calls = if sample { 5 } else { 1 };
+            assert_eq!(pow_calls(&decoded.module.words), (calls, 1), "{what}");
+            assert_eq!(
+                decoded
+                    .precision
+                    .contains(&PrecisionNote::BicubicFilterArithmetic),
+                sample,
+                "{what}: {:?}",
+                decoded.precision
+            );
             for m in [&plain, &decoded] {
                 let note = PrecisionNote::SrgbTexelDecode;
                 assert!(m.precision.contains(&note), "{what}: {:?}", m.precision);
@@ -106,4 +117,37 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
         }
     }
     assert!(ran.iter().all(|&n| n > 0), "{ran:?}");
+}
+
+/// Forty sample sites per slot share one four-fetch body per binding and
+/// the same signed transfer. Count the static instructions in the module.
+#[test]
+fn repeated_xr_samples_share_the_filter_for_each_binding() {
+    use super::engine_handles::count;
+    const OP_IMAGE_FETCH: u16 = 95;
+    let entry = "grd_half_many_samples";
+    let Some(bc) = fixture(entry) else {
+        return;
+    };
+    let mut ran = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for indices in [3..4, 0..8] {
+            let mut inputs = LowerInputs::new();
+            let slots = indices.len();
+            for index in indices {
+                inputs.xr_srgb_slots.insert(SlotRef {
+                    stage: Stage::Fragment,
+                    class: SlotClass::Texture,
+                    index,
+                });
+            }
+            let what = format!("{entry} on {stem}, {slots} slots");
+            let compiled =
+                compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(count(&compiled, OP_IMAGE_FETCH), 4 * slots, "{what}");
+            assert_eq!(pow_calls(&compiled.module.words), (5 * slots, 1), "{what}");
+            ran += 1;
+        }
+    }
+    assert!(ran > 0);
 }

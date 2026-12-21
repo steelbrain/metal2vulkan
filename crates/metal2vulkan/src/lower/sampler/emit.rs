@@ -933,6 +933,15 @@ pub(super) fn sampled_value(
         None => texel,
     };
     let texel = live_or_zero(fb, live, texel)?;
+    if let Some(r) = s.xr_linear {
+        // Keep the device sample unconditional for implicit derivatives.
+        let x = super::xr::sample(cx, fb, s, r, texel)?;
+        let Some(form) = s.texel else {
+            return Err(cx.fail("an XR sample without a texel form"));
+        };
+        let held = held_texel(fb, image.texel, form, x)?;
+        return with_word(cx, fb, &s.result, held, None);
+    }
     texel_value(cx, fb, s, image, texel)
 }
 
