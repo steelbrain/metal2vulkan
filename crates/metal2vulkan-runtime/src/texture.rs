@@ -1082,21 +1082,90 @@ struct Resolving {
     image: Mutex<Option<Resolved>>,
 }
 
+impl Resolving {
+    /// An attachment view for each renderable format in the texture's view list, all sharing
+    /// the same optimal image. Only a new format needs a device query or a view creation.
+    fn attachment(
+        &self,
+        core: &Arc<Core>,
+        format: vk::Format,
+    ) -> Result<(vk::Image, vk::ImageView), Error> {
+        let mut kept = lock(&self.image);
+        if let Some(made) = &*kept {
+            if let Some(&(_, view)) = made.views.iter().find(|(f, _)| *f == format) {
+                return Ok((made.image, view));
+            }
+        }
+        let (d, shape, plan) = &self.made;
+        if format != plan.format
+            && (!plan.view_formats.contains(&format)
+                || !core
+                    .format_features(format)
+                    .1
+                    .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT))
+        {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::ResolveUsage,
+            }));
+        }
+        let made = match &mut *kept {
+            Some(made) => made,
+            None => {
+                // SAFETY: the plan checked the optimal image's usage at this shape (Plan::resolves).
+                let (image, backing, bytes, ..) =
+                    unsafe { make(core, d, shape, plan, Bind::Pooled) }
+                        .map_err(|unmade| unmade.error(d))?;
+                core.counters.rise(Gauge::ResolveImages);
+                core.counters.rise_by(Gauge::ResolveImageBytes, bytes);
+                kept.insert(Resolved {
+                    core: Arc::clone(core),
+                    image,
+                    backing,
+                    bytes,
+                    views: Vec::new(),
+                })
+            }
+        };
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        // SAFETY: the bound image is 2D of one level and layer, of this format or mutable
+        // with it listed. The view needs only the attachment usage, checked above.
+        let view = unsafe {
+            image_view(
+                core,
+                made.image,
+                vk::ImageViewType::TYPE_2D,
+                format,
+                vk::ComponentMapping::default(),
+                range,
+                Some(vk::ImageUsageFlags::COLOR_ATTACHMENT),
+            )
+        }?;
+        made.views.push((format, view));
+        Ok((made.image, view))
+    }
+}
+
 /// The one-sample image a pass resolves into in place of a texture's linear image, and its
-/// attachment view: made at the first pass that resolves into the texture, kept for every later
-/// one, and freed with the texture. The resolve images gauges count it.
+/// attachment views, one per format a pass resolves into. The image and its views are made
+/// on first use and freed together with the texture. The resolve images gauges count it.
 struct Resolved {
     core: Arc<Core>,
     image: vk::Image,
     backing: Backing,
     bytes: u64,
-    view: vk::ImageView,
+    views: Vec<(vk::Format, vk::ImageView)>,
 }
 
 impl Drop for Resolved {
     fn drop(&mut self) {
         let free = Free::Resolved {
-            view: self.view,
+            views: std::mem::take(&mut self.views),
             image: self.image,
             backing: self.backing,
             bytes: self.bytes,
@@ -2596,10 +2665,10 @@ impl Device {
             (offset, bytes_per_row),
             Some(laid),
         );
-        let fit = without_loop_where_unfit(&mut plan, |plan| {
+        let fit = fit_linear(&mut plan, over.bind, |plan, bind| {
             // SAFETY: the device is live, and `plan` was checked against its image format query;
             // the buffer's block is the device's.
-            unsafe { in_place_fit(core, d, &shape, plan, over.bind) }
+            unsafe { in_place_fit(core, d, &shape, plan, bind) }
         });
         match fit {
             Ok(()) => Ok(None),
@@ -2754,9 +2823,6 @@ impl Device {
         // explicit `DRM_FORMAT_MOD_LINEAR` image, the bytes from there its move home acquires.
         let mut acquired = None;
         let mut span = None;
-        // In place, where its linear image takes the attachment usage for resolves, the bytes
-        // from its first texel a resolve into it may reach (`render_reach`).
-        let mut resolve_reach = None;
         let (bind, mut block) = match source {
             Source::Plain => (Bind::Pooled, None),
             Source::Heap(block, heap, offset) => {
@@ -2811,7 +2877,7 @@ impl Device {
                 if let Bind::InPlace { handle: None, .. } = over.bind {
                     first = vk::ImageLayout::PREINITIALIZED;
                 }
-                (acquired, resolve_reach, span) = (over.acquired, over.resolve_reach, over.span);
+                (acquired, span) = (over.acquired, over.span);
                 let under = Under::Buffer {
                     _buffer: buffer.clone(),
                 };
@@ -2820,7 +2886,7 @@ impl Device {
         };
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
-        let mut made = without_loop_where_unfit(&mut plan, |plan| {
+        let mut made = fit_linear(&mut plan, bind, |plan, bind| {
             // SAFETY: the device is live, and `plan` was checked against its image format query
             // (a retry's without the usages its query was asked with first); a heap's or a
             // buffer's block is the device's, and the texture holds it.
@@ -2871,21 +2937,7 @@ impl Device {
         // there to the feedback layout and back where it took the feedback usage
         // (`Plan::linear_loop`).
         let laid_over = named.as_ref().is_some_and(|n| n.form == Form::InPlace);
-        // A pass resolves into a linear image in place where its subresource lies within its
-        // own rows and the buffer, as a resolve may write back any byte of it (Vulkan's
-        // multisample resolve operations); else it takes no attachment use, and stays in place.
-        let resolved = laid_over
-            && resolve_reach.is_some_and(|reach| {
-                let color = vk::ImageSubresource {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: 0,
-                    array_layer: 0,
-                };
-                // SAFETY: the image is the device's, linear, of one level and layer of a colour
-                // format.
-                let layout = unsafe { core.device.get_image_subresource_layout(image, color) };
-                in_reach(layout.size, Some(reach))
-            });
+        let resolved = laid_over && plan.linear_resolves;
         // A draw reads such an image through the feedback loop where it took the feedback usage,
         // on a device with the loop; else through its shadow, where the device makes one for the
         // linear image in place, as it does for the image of its own of a device without the loop
@@ -3309,8 +3361,8 @@ pub(crate) struct Plan {
     /// colour attachment usage too, so that a pass resolves into it as into the optimal image of
     /// `resolves`: where the plan resolves, the device's linear tiling features hold the
     /// attachment and its image format query makes the linear image with it at the texture's
-    /// extent ([`check_over`]). Its layout is the one it has without it on every venue counted
-    /// (`RenderPassKind::ResolveUsage`), so no texture leaves its place for it.
+    /// extent ([`check_over`]). If the attachment cannot fit, [`fit_linear`] tries the image
+    /// without that usage so the texture can stay in place.
     linear_resolves: bool,
     /// The linear image of a texture in place over a buffer takes the sampled and feedback usages
     /// too, so that a draw reads it as an attachment of its own pass through the attachment
@@ -4341,16 +4393,17 @@ pub(crate) fn linear_rounding(rows: &[(u64, u64)], texel: u64) -> Option<u64> {
 /// `rows` (its height times its pitch) or the buffer's `rest` from it, the fewer. A store, a clear
 /// or a resolve of an attachment may read and write back any byte of the subresource bound for it
 /// (Vulkan's load and store operations), the bytes of its rows that are not texels among them, so
-/// that subresource is to lie within the texture's own rows and the buffer.
+/// the attachment's backing must fit within both the texture's own rows and the buffer.
 pub(crate) fn render_reach(rows: u64, rest: u64) -> u64 {
     rows.min(rest)
 }
 
-/// Whether a linear image whose subresource the device advertises as `size` bytes from its place
-/// lies in place within `reach`, a render target's ([`render_reach`]); a texture of any other
-/// usage, `None`, writes its texels alone, and its subresource may end past them.
-pub(crate) fn in_reach(size: u64, reach: Option<u64>) -> bool {
-    reach.is_none_or(|reach| size <= reach)
+/// An attachment may have padding beyond the advertised subresource. Measure both ends from
+/// the first texel. A linear image starts at its binding, an explicit dma-buf plane at its
+/// offset in the import. Other usages (`None`) write only texels.
+pub(crate) fn in_reach(layout: &vk::SubresourceLayout, required: u64, reach: Option<u64>) -> bool {
+    let backing = required.saturating_sub(layout.offset);
+    reach.is_none_or(|reach| layout.size.max(backing) <= reach)
 }
 
 /// The subresource layout (its offset, size and row pitch among them) and the memory alignment
@@ -5536,19 +5589,25 @@ fn linear_input_usage(usage: vk::ImageUsageFlags, inputs: bool) -> vk::ImageUsag
     }
 }
 
-/// Makes `attempt` of `plan`, and where its linear image in place does not lie as the texture's
-/// bytes do with the feedback usage (`Plan::linear_loop`) or, on a device without the loop, the
-/// input attachment usage (`Plan::linear_inputs`), of the plan without it, as a draw then reads
-/// the texture through its shadow, or a pass that attaches it takes the no inputs form.
-fn without_loop_where_unfit<T>(
+/// Retry a linear image without optional attachment usages before copying. A resolve-only
+/// attachment can use a separate image (`Resolving`), leaving the original sampled in place.
+fn fit_linear<T>(
     plan: &mut Plan,
-    mut attempt: impl FnMut(&Plan) -> Result<T, Unmade>,
+    mut bind: Bind,
+    mut attempt: impl FnMut(&Plan, Bind) -> Result<T, Unmade>,
 ) -> Result<T, Unmade> {
-    let made = attempt(plan);
+    let mut made = attempt(plan, bind);
     if matches!(made, Err(Unmade::Unfit(_))) && (plan.linear_loop || plan.linear_inputs) {
         plan.linear_loop = false;
         plan.linear_inputs = false;
-        return attempt(plan);
+        made = attempt(plan, bind);
+    }
+    if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_resolves {
+        plan.linear_resolves = false;
+        if let Bind::InPlace { reach, .. } = &mut bind {
+            *reach = None;
+        }
+        made = attempt(plan, bind);
     }
     made
 }
@@ -5578,7 +5637,7 @@ fn linear_info<'a>(
 
 /// Why the device's linear image `image` of `bind`, a [`Bind::InPlace`], does not lie as the
 /// texture's bytes do, with its memory `requirements` and an allocation of its own required
-/// (`own`): its rows at another pitch, a render target's subresource past its reach, its place off
+/// (`own`): its rows at another pitch, an attachment's backing past its reach, its place off
 /// its memory alignment, or its other memory requirements (another memory type, an allocation of
 /// its own, a size past the block); `None` where it lies there.
 ///
@@ -5618,7 +5677,7 @@ unsafe fn unfit(
             .is_some_and(|end| end <= block_len);
     if layout.offset != 0 || layout.row_pitch != bytes_per_row {
         Some(OverCause::Pitch)
-    } else if !in_reach(layout.size, reach) {
+    } else if !in_reach(&layout, requirements.size, reach) {
         Some(OverCause::RenderReach)
     } else if !(base + at).is_multiple_of(requirements.alignment) {
         Some(OverCause::Alignment)
@@ -5731,11 +5790,11 @@ fn explicit_info<'a>(
 /// Whether the explicit `DRM_FORMAT_MOD_LINEAR` image of `bind`, a render target's, has its plane,
 /// as the device laid it (`laid`, [`explicit_image`]), end past its `reach` ([`in_reach`]): a
 /// store, a clear or a resolve may write back any byte of it ([`OverCause::RenderReach`]).
-fn explicit_past_reach(laid: &vk::SubresourceLayout, bind: Bind) -> bool {
+fn explicit_past_reach(laid: &vk::SubresourceLayout, required: u64, bind: Bind) -> bool {
     let Bind::InPlace { reach, .. } = bind else {
         return false;
     };
-    !in_reach(laid.size, reach)
+    !in_reach(laid, required, reach)
 }
 
 /// The count of live allocations a texture's own import of a dma-buf is held to: the device's
@@ -5946,7 +6005,7 @@ unsafe fn explicit_fit(
     let (image, laid) = unsafe { explicit_image(core, &info, bind, plan.unit) }?;
     // SAFETY: the image is the device's.
     let requirements = unsafe { device.get_image_memory_requirements(image) };
-    let past = explicit_past_reach(&laid, bind);
+    let past = explicit_past_reach(&laid, requirements.size, bind);
     // SAFETY: nothing else holds the image, which is bound to nothing.
     unsafe { device.destroy_image(image, None) };
     let types = dma_buf_types(core, fd)?;
@@ -6148,9 +6207,6 @@ struct OverBind {
     /// Over an import (a dma-buf's one import, or host memory's), the import's buffer and the
     /// image's offset in it: the range its move home keeps.
     acquired: Option<(vk::Buffer, u64)>,
-    /// Where its linear image takes the attachment usage for resolves, the bytes from its first
-    /// texel a resolve into it may reach ([`render_reach`]).
-    resolve_reach: Option<u64>,
     /// Of an explicit `DRM_FORMAT_MOD_LINEAR` image ([`Laid::DmaBuf`]), which lies at the start
     /// of an import of its own, the bytes of the import's buffer its move home acquires from its
     /// place: its rows, within the buffer ([`render_reach`]); else its memory requirements' size.
@@ -6195,11 +6251,11 @@ fn over_bind(
             block_len: memory.len,
             at: at + offset,
             bytes_per_row,
-            reach: (usage.contains(TextureUsage::RENDER_TARGET)).then_some(reach),
+            reach: (usage.contains(TextureUsage::RENDER_TARGET) || plan.linear_resolves)
+                .then_some(reach),
             dma_buf,
         },
         acquired,
-        resolve_reach: plan.linear_resolves.then_some(reach),
         span: dma_buf.map(|_| reach),
     }
 }
@@ -6248,7 +6304,7 @@ enum Bind {
     /// A linear image, made preinitialized (made undefined for the import `handle`, where the
     /// memory is an import's), at `at` in a block at `base` in the allocation `memory`, of type
     /// `memory_type` and of `block_len` bytes, where the device lays its rows `bytes_per_row`
-    /// apart from there; of a render target, where its subresource ends within `reach` bytes of
+    /// apart from there. An attachment's backing must end within `reach` bytes of
     /// there ([`in_reach`]). Over a dma-buf's one import, where `dma_buf` names the fd its block
     /// holds of the dma-buf (`memory::Block::dma_buf`), an explicit `DRM_FORMAT_MOD_LINEAR` image
     /// instead, its one plane at `base + at` at `bytes_per_row`, bound at the start of an import
@@ -6468,7 +6524,7 @@ impl Made {
             ..
         } = bind
         {
-            if laid.is_some_and(|laid| explicit_past_reach(&laid, bind)) {
+            if laid.is_some_and(|laid| explicit_past_reach(&laid, requirements.size, bind)) {
                 return Err(Unmade::Unfit(OverCause::RenderReach));
             }
             // SAFETY: the image is the device's, unbound, made for the dma-buf's handle; the
@@ -8961,16 +9017,16 @@ pub(crate) trait TextureObject {
     /// texture takes where its format renders (`Plan::resolves`), its linear image in place over
     /// a buffer of the runtime's own memory included (`Plan::linear_resolves`). A texture in place
     /// over a buffer of the runtime's own memory whose linear image takes none (its linear tiling
-    /// does not render its format, or its subresource reaches past its own rows or its buffer),
+    /// does not render its format, or its attachment backing exceeds its own rows or its buffer),
     /// where its plan's optimal image does, resolves into its resolve image (`Resolved`, made at
-    /// its first resolve), and so does a view of it of its format, with the copy the pass's end
+    /// its first resolve), as do its renderable views, with the copy the pass's end
     /// makes of it into the buffer's bytes, a copy Metal does not make.
     ///
     /// Err: [`Gap::RenderPass`] of [`RenderPassKind::ResolveUsage`] for a texture whose image has
     /// none and that has no resolve image: a depth or stencil texture made without `RenderTarget`
     /// usage, a colour texture of a type but 2D, a 2D array, a cube or a cube array or whose format
     /// the device's optimal image does not render, a texture in place over a dma-buf's import, and
-    /// a view of another format of a texture in place whose linear image takes none;
+    /// a view whose format cannot render into the resolve image;
     /// [`Refusal::AttachmentPlace`] past a texture over a buffer's one level and slice;
     /// [`Error::Vulkan`] where its resolve image cannot be made; as [`attachment`] of no depth
     /// plane for the rest, so a 3D texture is [`Gap::RenderPass`] of
@@ -9000,12 +9056,8 @@ pub(crate) trait TextureObject {
         else {
             return Err(gap());
         };
-        let (d, shape, plan) = &resolving.made;
-        // A view of the texture resolves into its parent's resolve image where it is of its
-        // format: its one level and slice are the parent's.
-        if object.format != plan.format {
-            return Err(gap());
-        }
+        let (d, _, _) = &resolving.made;
+        let format = object.format;
         let (buffer, region) = named.region(unit, d).ok_or_else(gap)?;
         // As `attachment_view` refuses a place past the texture's one level and slice.
         if level != 0 || slice != 0 || layers != 1 {
@@ -9017,41 +9069,7 @@ pub(crate) trait TextureObject {
             return Err(Error::Refused(Refusal::AttachmentPlace { level, slice }));
         }
         let core = &object.core;
-        let mut kept = lock(&resolving.image);
-        let (view, image) = match &*kept {
-            Some(made) => (made.view, made.image),
-            None => {
-                // SAFETY: the device is live, and the texture's plan checked the image's usage
-                // against its image format query for the shape (`Plan::resolves`).
-                let (image, backing, bytes, ..) =
-                    unsafe { make(core, d, shape, plan, Bind::Pooled) }
-                        .map_err(|unmade| unmade.error(d))?;
-                core.counters.rise(Gauge::ResolveImages);
-                core.counters.rise_by(Gauge::ResolveImageBytes, bytes);
-                let mut made = Resolved {
-                    core: Arc::clone(core),
-                    image,
-                    backing,
-                    bytes,
-                    view: vk::ImageView::null(),
-                };
-                let range = vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                };
-                let identity = vk::ComponentMapping::default();
-                let kind = vk::ImageViewType::TYPE_2D;
-                // SAFETY: the image is bound, 2D of one level and layer, of the plan's format,
-                // with the attachment usage; a refusal frees it as `made` drops.
-                made.view =
-                    unsafe { image_view(core, image, kind, plan.format, identity, range, None) }?;
-                let made = kept.insert(made);
-                (made.view, made.image)
-            }
-        };
+        let (image, view) = resolving.attachment(core, format)?;
         let attachment = Attachment {
             view,
             held: None,
@@ -9065,11 +9083,11 @@ pub(crate) trait TextureObject {
             // under unified image layouts.
             home: core.home(vk::ImageLayout::TRANSFER_SRC_OPTIMAL),
             extent: [d.width, d.height],
-            format: plan.format,
+            format,
             word: None,
             samples: vk::SampleCountFlags::TYPE_1,
             linear: false,
-            view_usage: plan.image_usage(),
+            view_usage: vk::ImageUsageFlags::COLOR_ATTACHMENT,
         };
         let texel = u64::from(unit.bytes);
         let copy = ResolveCopy {
@@ -10151,8 +10169,8 @@ impl Buffer {
     /// image is a linear image in the bytes shaders reach (a Managed buffer's device copy, where
     /// it has one), made preinitialized so that its move home keeps the bytes, in the general
     /// layout, where the device lays such an image's rows at `bytes_per_row` and the place meets
-    /// its memory alignment, and, of a texture with render-target usage, where the subresource
-    /// the device advertises ends within the texture's own rows (`height` rows of
+    /// its memory alignment, and, of a texture with render-target usage, where both the
+    /// subresource and its required backing fit within the texture's own rows (`height` rows of
     /// `bytes_per_row`) and the buffer: the GPU reaches the buffer's bytes, and nothing is copied
     /// that the buffer does not copy. What differs: the bytes of a render-target texture's rows
     /// that are not texels may be rewritten with their earlier values while a pass renders it, as
@@ -10204,7 +10222,7 @@ impl Buffer {
     ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
     /// its memory alignment, a format or usage its linear tiling lacks, memory that spilled, a
-    /// render target whose advertised subresource passes its rows or the buffer, an import the
+    /// render target whose backing passes its rows or the buffer, an import the
     /// external query does not take, a dma-buf's on a device without the foreign queue family,
     /// host memory's on a discrete or virtual device, whose shaders would read it across the
     /// device's link at each use, a texture whose optimal image is extended for its views' storage
@@ -10342,8 +10360,8 @@ impl Buffer {
     /// ([`OverCause`]), where `new_texture` would make the counted copy: another pitch, an offset
     /// off the linear image's memory alignment, a format or usage the linear tiling lacks, a
     /// linear image made plain alone for a texture whose image is extended for its views' storage
-    /// ([`OverCause::ViewStorage`]), memory that spilled, a render target whose advertised
-    /// subresource passes its rows or the buffer, an import the external query does not take, a
+    /// ([`OverCause::ViewStorage`]), memory that spilled, a render target whose backing passes
+    /// its rows or the buffer, an import the external query does not take, a
     /// dma-buf's on a device without the foreign queue family, host memory's on a discrete or
     /// virtual device, an import over several dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
     /// place over host memory's import, the make runs and waits for its restore as

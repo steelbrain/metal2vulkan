@@ -114,11 +114,11 @@ pub(crate) enum Free {
     LevelViews(Vec<vk::ImageView>),
     /// A dropped swizzled target's fetch-tail element and unswizzled attachment-fetch view.
     Fetched(u32, vk::ImageView),
-    /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment view
+    /// A dropped texture's resolve image (`crate::texture`'s `Resolved`), its attachment views
     /// and its memory of `bytes`, freed as a texture's are; the resolve images gauges fall with
     /// it.
     Resolved {
-        view: vk::ImageView,
+        views: Vec<(vk::Format, vk::ImageView)>,
         image: vk::Image,
         backing: Backing,
         bytes: u64,
@@ -370,7 +370,7 @@ pub(crate) fn free(core: &Core, object: Free) {
             device.destroy_image_view(view, None);
         },
         Free::Resolved {
-            view,
+            views,
             image,
             backing,
             bytes,
@@ -378,7 +378,9 @@ pub(crate) fn free(core: &Core, object: Free) {
             // SAFETY: no pending work uses them: every command buffer whose pass resolved into
             // the image held its texture until it retired.
             unsafe {
-                device.destroy_image_view(view, None);
+                for (_, view) in views {
+                    device.destroy_image_view(view, None);
+                }
                 device.destroy_image(image, None);
                 free_backing(core, backing);
             }

@@ -1106,6 +1106,104 @@ mod on_device {
         });
     }
 
+    /// The attachment can require padding past the buffer rows even when the sampled
+    /// image fits. A separate resolve must use the view's format as a direct one does.
+    #[test]
+    fn every_device_resolves_into_an_srgb_view_over_a_linear_buffer() {
+        each_device(Label::ResolveOverView, |name, _, device| {
+            const SIZE: u32 = 600;
+            let format = PixelFormat::BGRA8Unorm;
+            let srgb = PixelFormat::BGRA8UnormSRGB;
+            let samples = four_of(name, &device, srgb, SIZE).expect("four samples");
+            let alignment = device
+                .minimum_linear_texture_alignment(format)
+                .expect("alignment");
+            let pitch = (u64::from(SIZE) * 4).next_multiple_of(alignment);
+            let len = u64::from(SIZE) * pitch;
+            let block = device
+                .take_block(MemoryClass::Shared, len + 256)
+                .expect("a block");
+            let buffer = device.new_buffer(block.id, 0, len, None).expect("a buffer");
+            let tail = device
+                .new_buffer(block.id, len, 256, None)
+                .expect("a sentinel");
+            let sentinel = tail.contents().expect("host bytes");
+            // SAFETY: no commands are using the buffer yet.
+            unsafe { sentinel.as_ptr().write_bytes(0xee, 256) };
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIZE, SIZE);
+            td.usage = TextureUsage::SHADER_READ;
+            let index = IndexClass::Texture.range().start;
+            device
+                .grant_indices(IndexClass::Texture, index, 2)
+                .expect("a grant");
+            let over = buffer
+                .new_texture(&td, Some(index), 0, pitch)
+                .expect("a texture");
+            let separate = !over
+                .object()
+                .image_usage()
+                .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+            let in_place = over.copied_over().is_none();
+            println!("{name}: pitch {pitch}, in place {in_place}, separate resolve {separate}");
+            let view = over
+                .new_texture_view(srgb, td.texture_type, 0..1, 0..1, Some(index + 1))
+                .expect("an sRGB view");
+            let linear = four_of(name, &device, format, SIZE).expect("four samples");
+            let mut first = pass(&linear, None);
+            first.color_attachments[0].clear_color = CLEAR;
+            first.color_attachments[0].store_action = StoreAction::MultisampleResolve;
+            first.color_attachments[0].resolve_texture = Some(over.clone());
+            let mut p = pass(&samples, None);
+            let c = &mut p.color_attachments[0];
+            c.clear_color = CLEAR;
+            c.store_action = StoreAction::MultisampleResolve;
+            c.resolve_texture = Some(view.clone());
+            let counters = device.counters();
+            let images = counters.gauges().resolve_images;
+            let before = counters.metrics().resolve_copies;
+            for _ in 0..2 {
+                for (descriptor, encoded) in [(&first, false), (&p, true)] {
+                    passes(name, &device, &[descriptor]);
+                    let bytes = read_at(&over, SIZE, 4, 0, 0);
+                    if encoded {
+                        cleared(name, &bytes);
+                    } else {
+                        for texel in bytes.as_chunks::<4>().0 {
+                            assert!(
+                                texel
+                                    .iter()
+                                    .zip([191, 128, 64, 255])
+                                    .all(|(&a, b)| a.abs_diff(b) <= 1),
+                                "{name}: linear {texel:?}"
+                            );
+                        }
+                    }
+                    // SAFETY: the command buffer has completed and the sentinel is still live.
+                    assert_eq!(
+                        unsafe { std::slice::from_raw_parts(sentinel.as_ptr(), 256) },
+                        &[0xee; 256]
+                    );
+                    assert_eq!(
+                        counters.gauges().resolve_images - images,
+                        u64::from(separate)
+                    );
+                }
+            }
+            assert_eq!(
+                counters.metrics().resolve_copies - before,
+                4 * u64::from(separate)
+            );
+            if separate {
+                let before = counters.metrics().image_view_creates.count;
+                let (a, _) = over.resolve_attachment(0, 0, 1).expect("linear attachment");
+                let (b, _) = view.resolve_attachment(0, 0, 1).expect("sRGB attachment");
+                assert_eq!(a.image, b.image);
+                assert_ne!(a.view, b.view);
+                assert_eq!(counters.metrics().image_view_creates.count, before);
+            }
+        });
+    }
+
     /// The module's resolve depth plane, read of a 3D resolve texture alone, as Metal with its
     /// validation layer off reads it (probe `resolve_depth_planes.m` in the conformance crate):
     /// a 4-sample `RGBA8Unorm` colour cleared to [`CLEAR`] beside a 4-sample `Depth32Float` depth
