@@ -2566,8 +2566,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   writes and attachment clears leave the low six bits zero. A runtime sampler reads level zero
   for every mip filter. Reads and filtered samples use device arithmetic
   (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md).
-  A precompiled function cannot select this variant. An indirect declaration with
-  `use_resource` is refused. A dispatch or draw that can read float image handles is also
+  A precompiled function cannot select this variant. Compute kernels may also use these planes
+  through argument buffers. Declare each plane with `use_resource` and write its full
+  [resource ID](../../docs/RESOURCE-ID.md#the-texture-word), including the format word.
+  A write through a handle needs storage writes without a format for the unsigned view.
+  The handle filter uses four taps when both filters are linear, one otherwise. It does not
+  reproduce anisotropy or select between differing minification and magnification filters.
+  Render encoders still refuse indirect access. A dispatch or draw that can read float image handles is also
   refused when a block declared with `use_heap` contains a live indexed padded plane, even
   if the shader would select another texture in that block.
 - Other formats requiring conversion (`BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`, bfloat, YCbCr,

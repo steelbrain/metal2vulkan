@@ -604,8 +604,17 @@ fn function_keys_cover_their_inputs() {
         i.xr_srgb_handles = handles;
         a.function_compile_key(&fd, &i)
     };
+    // A padded photo plane needs its own lowering even alongside an XR handle.
+    let padded = |xr| {
+        let mut i = LoweringInputs::new();
+        i.padded_handles = true;
+        i.xr_srgb_handles = xr;
+        a.function_compile_key(&fd, &i)
+    };
     let keys = [
         with_true,
+        padded(false),
+        padded(true),
         xr_srgb(&[0], false),
         xr_srgb(&[1], false),
         xr_srgb(&[], true),
@@ -706,6 +715,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", two_plane_handles: false", "")
                 .replace(", xr_srgb_slots: {}", "")
                 .replace(", xr_srgb_handles: false", "")
+                .replace(", padded_handles: false", "")
                 .replace(", input_attachments: {}", "")
                 .replace(", tile_image_attachments: false", "")
                 .replace(", texture_rows: false", ""),

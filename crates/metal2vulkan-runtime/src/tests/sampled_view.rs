@@ -830,6 +830,13 @@ fn photo_planes_keep_their_padded_codes_for_sampling_storage_and_rendering() {
             .usage
             .contains(U::SAMPLED | U::STORAGE | U::COLOR_ATTACHMENT));
         assert_eq!(plan.alias.map(|a| a.form), Some(AliasForm::Codes(codes)));
+        // An exported surface offers only the unextended image usage.
+        assert!(plan.storage);
+        let surface = plan.unextended();
+        assert!(surface.linear_usage().contains(U::SAMPLED));
+        assert!(!surface.linear_usage().contains(U::STORAGE));
+        assert!(surface.alias.is_none());
+        assert!(!surface.storage);
         d.mipmap_level_count = 2;
         assert!(form(&profile, &d, usage).is_err());
         d.mipmap_level_count = 1;

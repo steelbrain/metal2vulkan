@@ -898,12 +898,50 @@ mod on_device {
                     "{name}: {result:?}"
                 );
             };
-            refused(encoder.use_resource(Resource::Texture(&texture), ResourceUsage::READ));
+            // Declaration precedes pipeline selection. Refuse at dispatch instead.
+            encoder
+                .use_resource(Resource::Texture(&texture), ResourceUsage::READ)
+                .unwrap();
             encoder.set_compute_pipeline_state(&state).unwrap();
             encoder.set_texture(Some(&texture), 0).unwrap();
             encoder.set_buffer(Some(&arena.buffer()), 0, 0).unwrap();
             encoder.set_buffer(Some(&arena.buffer()), 0, 1).unwrap();
             refused(encoder.dispatch_threadgroups([1; 3], [1; 3]));
+            encoder.end_encoding();
+
+            // A precompiled function reading the plane by handle also cannot specialize.
+            let Some(kernel) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
+                return;
+            };
+            let function = FunctionDescriptor::new(kernel.function("hs_sample").unwrap());
+            let mut desc = ComputePipelineDescriptor::new(StageSource::Function(function.clone()));
+            let compiled = device
+                .translator()
+                .compile_function(
+                    &function,
+                    &desc.lowering_inputs(),
+                    &metal2vulkan::Budget::standard(),
+                )
+                .unwrap();
+            desc.kernel = StageSource::Compiled(compiled);
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let sampler = device
+                .new_sampler_state(&SamplerDescriptor::new(), 1)
+                .unwrap();
+            let state = device
+                .new_compute_pipeline_state(&desc, |s| Ok(vec![2; s.len()]))
+                .unwrap();
+            let mut encoder = command
+                .compute_command_encoder(DispatchType::Serial)
+                .unwrap();
+            encoder
+                .use_resource(Resource::Texture(&texture), ResourceUsage::READ)
+                .unwrap();
+            encoder.set_compute_pipeline_state(&state).unwrap();
+            encoder.set_buffer(Some(&arena.buffer()), 0, 0).unwrap();
+            encoder.set_buffer(Some(&arena.buffer()), 0, 1).unwrap();
+            encoder.set_sampler_state(Some(&sampler), 0).unwrap();
+            refused(encoder.dispatch_threadgroups([1; 3], [2, 2, 1]));
             encoder.end_encoding();
         });
     }
@@ -919,8 +957,27 @@ mod on_device {
         ) else {
             return;
         };
+
+        use crate::tests::storage_element::on_device::ARGUMENT_KERNELS;
+        // A uint-only writer cannot access the float plane in the same heap.
+        let source = ARGUMENT_KERNELS
+            .replace("write_texture_2d.v4f32", "write_texture_2d.u.v4i32")
+            .replace("texture2d<float, write>", "texture2d<uint, write>")
+            .replace(
+                "<4 x float> <float 1.0, float 0.5, float 0.25, float 1.0>",
+                "<4 x i32> <i32 7, i32 0, i32 0, i32 1>",
+            )
+            .replace("<4 x float>, i32, i32)", "<4 x i32>, i32, i32)");
+        let writer = match metal2vulkan_devtools::llvm_assemble_text(&source) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the uint writer"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("the uint writer: {error:?}"),
+        };
         each_device(Label::PaddedPhotoHeap, |name, _, device| {
-            let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let sampler = device
                 .new_sampler_state(&SamplerDescriptor::new(), 1)
@@ -946,10 +1003,16 @@ mod on_device {
             let block = device
                 .take_block(MemoryClass::Private, MemoryClass::Private.block_len())
                 .unwrap();
+            let mut integer =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R32Uint, 2, 2);
+            integer.storage_mode = StorageMode::Private;
+            integer.usage = TextureUsage::SHADER_WRITE;
+            let need = device.heap_texture_size_and_align(&integer).unwrap();
+            let at = fit.size.next_multiple_of(need.align);
             let heap = HeapRange {
                 block: block.id,
                 offset: 0,
-                len: fit.size,
+                len: at + need.size,
             };
             let queue = device.new_command_queue(1).unwrap();
             let command = queue.command_buffer().unwrap();
@@ -1010,6 +1073,27 @@ mod on_device {
                 refused(&dispatch) && refused(&draw),
                 "{name}: {dispatch:?} {draw:?}"
             );
+
+            {
+                let dst = device
+                    .new_heap_texture(&integer, Some(4), heap, at)
+                    .unwrap();
+                let writer = state(&device, &writer, "argument_write");
+                let arg = buffers.of(&device, &dst.gpu_resource_id().to_bits().to_le_bytes());
+                let queue = device.new_command_queue(1).unwrap();
+                let cmd = queue.command_buffer().unwrap();
+                let mut enc = cmd.compute_command_encoder(DispatchType::Serial).unwrap();
+                enc.use_heap(block.id).unwrap();
+                enc.use_resource(Resource::Texture(&dst), ResourceUsage::WRITE)
+                    .unwrap();
+                enc.set_compute_pipeline_state(&writer).unwrap();
+                enc.set_buffer(Some(&arg), 0, 0).unwrap();
+                enc.dispatch_threadgroups([1; 3], [2, 2, 1]).unwrap();
+                enc.end_encoding();
+                cmd.commit().unwrap();
+                finished(name, &cmd);
+                assert_eq!(cmd.error(), None);
+            }
             // Neither an unrelated block nor the original block after release is affected.
             let kept = [
                 device.block(block.id).unwrap(),
@@ -1202,12 +1286,9 @@ mod on_device {
         });
     }
 
-    /// `hs_sample` over a `BGRA10_XR` texture at its argument buffer's `half` member and a
-    /// linear or sRGB `BGR10_XR` one at its `float` member, each 2 by 2 of [`CODES`]' first four texels: each
-    /// thread samples its texel's centre through the constexpr nearest sampler and through the
-    /// nearest sampler at slot 0. A `float` answer is the texel's value (lavapipe's
-    /// [`lavapipe_sample`]), a `half` one within a `half` step of it (the member's handle names the
-    /// format, `lower::texture::extended_unorm`).
+    /// `hs_sample` samples a 2 by 2 `BGRA10_XR` texture through its `half` argument beside
+    /// an XR texture or a padded photo plane through its `float` argument. The constexpr
+    /// sampler is nearest. The slot's sampler is linear for the photo planes.
     #[test]
     fn every_device_samples_extended_range_textures_through_an_argument_buffer() {
         let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
@@ -1216,10 +1297,14 @@ mod on_device {
         each_device(Label::ExtendedRangeArgumentBuffer, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut desc = SamplerDescriptor::new();
+            desc.min_filter = SamplerMinMagFilter::Linear;
+            desc.mag_filter = SamplerMinMagFilter::Linear;
+            let linear = device.new_sampler_state(&desc, 3).unwrap();
             let function = library.function("hs_sample").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -1229,28 +1314,59 @@ mod on_device {
                 .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![2; samplers.len()])))
             .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}"));
             let codes = &CODES[..4];
+            let plane =
+                |format| matches!(format, PixelFormat::R10UnormX6 | PixelFormat::RG10UnormX12);
             let made = |format: PixelFormat, index: u32| {
-                let texel_bytes = if format == PixelFormat::BGRA10XR {
-                    8
-                } else {
-                    4
+                let texel_bytes = match format {
+                    PixelFormat::R10UnormX6 => 2,
+                    PixelFormat::BGRA10XR => 8,
+                    _ => 4,
                 };
-                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
+                let side = if plane(format) { 3 } else { 2 };
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, side, side);
                 d.usage = TextureUsage::SHADER_READ;
                 let texture = (device.new_texture(&d, Some(index)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                 let whole = Region {
                     origin: [0; 3],
-                    size: [2, 2, 1],
+                    size: [side, side, 1],
                 };
-                let written = bytes_of(format, codes);
-                let row = 2 * texel_bytes;
-                (texture.replace_region(whole, 0, 0, HostBytes::from(&written[..]), row, row * 2))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let written = match format {
+                    // The four codes lie at the corners. The zero cross makes each
+                    // linear sample 9/16 of its corner, even with every padding bit set.
+                    PixelFormat::R10UnormX6 | PixelFormat::RG10UnormX12 => [
+                        codes[0], [0; 4], codes[1], [0; 4], [0; 4], [0; 4], codes[2], [0; 4],
+                        codes[3],
+                    ]
+                    .iter()
+                    .flat_map(|texel| {
+                        texel[..texel_bytes as usize / 2]
+                            .iter()
+                            .flat_map(|c| (((c << 6) | 63) as u16).to_le_bytes())
+                    })
+                    .collect(),
+                    _ => bytes_of(format, codes),
+                };
+                let side = u64::from(side);
+                let row = side * texel_bytes;
+                (texture.replace_region(
+                    whole,
+                    0,
+                    0,
+                    HostBytes::from(&written[..]),
+                    row,
+                    row * side,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                 texture
             };
             let h = made(PixelFormat::BGRA10XR, 1);
-            for format in [PixelFormat::BGR10XR, SRGB] {
+            for format in [
+                PixelFormat::BGR10XR,
+                SRGB,
+                PixelFormat::R10UnormX6,
+                PixelFormat::RG10UnormX12,
+            ] {
                 let f = made(format, 2);
                 let mut arena = Arena::new(&device);
                 let held = arena.buffer();
@@ -1273,7 +1389,8 @@ mod on_device {
                     .set_buffer(Some(&held), 0, 0)
                     .expect("the argument buffer");
                 encoder.set_buffer(Some(&out), 0, 1).expect("the output");
-                (encoder.set_sampler_state(Some(&nearest), 0)).expect("the sampler");
+                let sampler = if plane(format) { &linear } else { &nearest };
+                (encoder.set_sampler_state(Some(sampler), 0)).expect("the sampler");
                 for texture in [&h, &f] {
                     (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
                         .expect("a texture");
@@ -1291,7 +1408,17 @@ mod on_device {
                     unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
                 for (i, &c) in codes.iter().enumerate() {
                     let half = texel(PixelFormat::BGRA10XR, c);
-                    let float = texel(format, c);
+                    let padded = plane(format);
+                    let float = if padded {
+                        let green = if format == PixelFormat::RG10UnormX12 {
+                            c[1]
+                        } else {
+                            0
+                        };
+                        [c[0] as f32 / 1023.0, green as f32 / 1023.0, 0.0, 1.0]
+                    } else {
+                        texel(format, c)
+                    };
                     let at = |k: usize| -> [f32; 4] {
                         std::array::from_fn(|j| floats[16 * i + 4 * k + j])
                     };
@@ -1305,13 +1432,21 @@ mod on_device {
                             "{name}: BGRA10_XR half {through} {i}: {got:?} for {half:?}"
                         );
                         // Lavapipe's conversion of the field (`lavapipe_sample`).
-                        let float = match cfg!(m2v_cpu_icd) && format != SRGB {
+                        let float = match cfg!(m2v_cpu_icd) && format == PixelFormat::BGR10XR {
                             true => lavapipe_sample(format, c),
                             false => float,
                         };
+                        let float = match (padded, k) {
+                            (true, 2) => [float[0] * 0.5625, float[1] * 0.5625, 0.0, 1.0],
+                            _ => float,
+                        };
                         let got = at(k + 1);
                         assert!(
-                            agrees(format, got, float),
+                            if padded {
+                                (0..4).all(|j| (got[j] - float[j]).abs() <= f32::EPSILON)
+                            } else {
+                                agrees(format, got, float)
+                            },
                             "{name}: {format:?} {through} {i}: {got:?} for {float:?}"
                         );
                     }

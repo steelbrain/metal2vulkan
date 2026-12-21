@@ -251,6 +251,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   `LoweringInputs::extended_range` entry and bind its unsigned image.
   `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
   `padded_plane_clear` gives the integer clear values with zero padding.
+  For a compute kernel that can reach these planes through an argument buffer, set
+  `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word.
+  The handle selects the unsigned image at the same index. A write needs storage writes without
+  a format for that view. The runtime selects the variant for explicit `use_resource` declarations.
   A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's

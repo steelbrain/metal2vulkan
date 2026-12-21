@@ -279,6 +279,8 @@ pub struct HeapPlan {
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
     /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
     pub atomic: Option<(ImageHandleClass, ImageDecl)>,
+    /// Unsigned class of the same binding for a dynamically selected 10-bit plane.
+    pub padded: Option<(ImageHandleClass, ImageDecl)>,
     /// A `read_write` storage group whose level count is queried: the sampled class of its shape
     /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
     /// the count is the level count of the sampled view the set-1 sampled array holds at the same
@@ -301,6 +303,7 @@ impl HeapPlan {
             class: None,
             decl: None,
             atomic: None,
+            padded: None,
             levels: None,
             volatile: false,
         }
@@ -1255,7 +1258,25 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             }
             false => None,
         };
-        heap.push((*group, declared, atomic, levels));
+        let padded = if super::padded_shape(cx, shape) && h.texel == Some(TexelClass::Float) {
+            let mut raw = h.clone();
+            raw.texel = Some(TexelClass::Uint);
+            let (class, mut decl) = declare_heap_as(cx, &raw, shape, false)?;
+            // R16_UINT supplies zero for G. A write to it discards G.
+            decl.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
+            Some((class, decl))
+        } else {
+            None
+        };
+        heap.push((*group, declared, atomic, levels, padded));
+    }
+    if heap.iter().any(|(_, _, _, _, p)| p.is_some()) {
+        // The two planes use the same conversion, with the same precision note.
+        cx.families
+            .arith
+            .converts(crate::metal::format::ExtendedRange::Rg10X12);
+        cx.families.access.heap_padded = true;
+        cx.families.access.heap_extended = true;
     }
     if let Some(needs) = input {
         return Err(needs);
@@ -1264,12 +1285,15 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // store through any other at the same element, whichever of the array's classes each goes
     // through (a group's atomic its `R32` class, its reads and writes the formatless one).
     let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    for (group, (class, _), _, _) in &heap {
+    // A padded plane can meet the unsigned array's other accesses too.
+    for (group, (class, _), _, _, padded) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
-            let u = array_uses.entry(array_of(*class)).or_default();
-            u.read |= h.uses.read;
-            u.write |= h.uses.write;
-            u.atomic |= h.uses.atomic;
+            for class in std::iter::once(*class).chain(padded.map(|(c, _)| c)) {
+                let u = array_uses.entry(array_of(class)).or_default();
+                u.read |= h.uses.read;
+                u.write |= h.uses.write;
+                u.atomic |= h.uses.atomic;
+            }
         }
     }
     // A slot's texture is an element of its class's array too, so a load through a slot may meet
@@ -1290,13 +1314,15 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         .map(|(array, _)| *array)
         .collect();
     let in_volatile_array = |class: ImageHandleClass| volatile_arrays.contains(&array_of(class));
-    for (group, (class, decl), atomic, levels) in heap {
+    for (group, (class, decl), atomic, levels, padded) in heap {
         if let Some(h) = cx.families.texture.heap.get_mut(&group) {
             h.class = Some(class);
             h.decl = Some(decl);
             h.atomic = atomic;
+            h.padded = padded;
             h.levels = levels;
-            h.volatile = in_volatile_array(class);
+            h.volatile =
+                in_volatile_array(class) || padded.is_some_and(|(c, _)| in_volatile_array(c));
         }
     }
     for (index, d) in decls {

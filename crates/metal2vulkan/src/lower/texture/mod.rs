@@ -204,6 +204,12 @@ mod atomic;
 pub(crate) mod chroma;
 mod cooperative;
 mod emit;
+
+// A blue border triplet of 010 cannot occur in a texture word: a channel
+// taking one at opaque black also takes one at opaque white. Both padded
+// plane formats have a zero blue channel. Keep bit 29 clear (chroma).
+pub(crate) const PADDED_MARK: u32 =
+    extended_unorm::HANDLE_EXTENDED | (0b010 << (HANDLE_WORD_SHIFT + 6));
 pub(crate) mod extended_unorm;
 pub(crate) mod planes;
 mod rows;
@@ -214,8 +220,8 @@ mod words;
 
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_word, live_or_zero, rgb9e5_word, slot_image, with_word,
-    NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element, identity_word, live_or_zero, padded_element, padded_test, rgb9e5_word,
+    slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
@@ -337,6 +343,17 @@ impl ImageRef {
     }
 }
 
+/// A compute function under a declaration of a padded plane can reach one
+/// through a float 2D handle. A texture slot has its own, fixed format.
+pub(crate) fn padded_shape(cx: &SelectCx<'_>, shape: ImageShape) -> bool {
+    cx.inputs.padded_handles
+        && cx.stage == crate::pipeline::sym::Stage::Kernel
+        && shape.dim == ImageDim::D2
+        && !shape.array
+        && !shape.ms
+        && !shape.depth
+}
+
 /// A `read`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Read {
@@ -370,6 +387,8 @@ pub struct Read {
     /// raw texel ([`extended_range::decode`](crate::lower::arith::extended_range::decode)), and
     /// selects Metal's out-of-bounds texel (zero, alpha the format's) in the shader.
     pub extended: Option<crate::metal::format::ExtendedRange>,
+    /// An unsigned plane is one arm of this handle access.
+    pub padded: bool,
     /// A read of a texture of MSL's `memory_coherence_device` (`Texture::device_coherent`): its
     /// coherence, as a buffer's `*_coherent` access takes it ([`device_coherent`]), in place of
     /// the function's.
@@ -388,6 +407,14 @@ fn read_words(r: &Read) -> u32 {
         + if r.alpha { 12 } else { 0 }
         + if r.level_views { 48 } else { 0 }
         + if r.image.heap() { 32 } else { 0 }
+        + if r.padded {
+            // The format test, unsigned fetch, check and conversion in the second arm.
+            224 + crate::lower::arith::extended_range::DECODE_WORDS
+                + r.texel.read_words()
+                + r.through.map_or(0, Through::words)
+        } else {
+            0
+        }
         + r.through.map_or(0, Through::words)
         + match r.through {
             Some(t) if r.image.heap() && t.sampler.bordered() => 32,
@@ -483,6 +510,8 @@ pub struct Write {
     /// The slot's variant binds a texture of this extended-range format: the write encodes the
     /// raw texel ([`extended_range::encode`](crate::lower::arith::extended_range::encode)).
     pub extended: Option<crate::metal::format::ExtendedRange>,
+    /// An unsigned plane is one arm of this handle access.
+    pub padded: bool,
     /// The slot's storage class ([`storage_class`]): a converting one moves or encodes the
     /// written channels (`RotateArgb`'s rotation, `SrgbEncode`'s codes).
     pub class: StorageImageClass,
@@ -820,7 +849,9 @@ impl TextureStrategy {
             TextureStrategy::Write(w) => {
                 96 + if w.guard { 48 } else { 0 }
                     + if w.image.heap() { 40 } else { 0 }
-                    + if w.extended.is_some() {
+                    + if w.padded {
+                        224 + crate::lower::arith::extended_range::ENCODE_WORDS
+                    } else if w.extended.is_some() {
                         crate::lower::arith::extended_range::ENCODE_WORDS
                     } else {
                         0
@@ -1006,7 +1037,10 @@ pub fn declare(
             continue;
         };
         // And the `R32` class a group's texture atomic goes through.
-        for (class, decl) in std::iter::once((class, decl)).chain(h.atomic) {
+        for (class, decl) in std::iter::once((class, decl))
+            .chain(h.atomic)
+            .chain(h.padded)
+        {
             if d.heap.contains_key(&class) {
                 continue;
             }
@@ -1782,7 +1816,7 @@ pub(crate) fn storage_class(
 
 /// The extended-range format of texture slot `image`'s variant (`LoweringInputs::extended_range`),
 /// if it binds one: the function then reads and writes the bound texture's raw texels. A heap
-/// element is never one (the binder refuses such a member).
+/// element has no fixed format. A padded plane's handle selects its conversion at run time.
 pub(crate) fn extended_range(
     cx: &SelectCx<'_>,
     image: ImageRef,
@@ -2085,8 +2119,9 @@ fn select_read(
     // device's robustness.
     let cube_element =
         matches!(image, ImageRef::Slot(_)) && slot::samples_cube_element(storage, shape);
+    let padded = image.heap() && float && padded_shape(cx, shape);
     let check = match slot::read_check(cx, shape.dim == ImageDim::Buffer) {
-        ReadCheck::Device if extended.is_some() || cube_element => ReadCheck::Shader,
+        ReadCheck::Device if extended.is_some() || padded || cube_element => ReadCheck::Shader,
         c => c,
     };
     // A storage read at a level reads the slot's level views, and past the bound level count
@@ -2168,6 +2203,7 @@ fn select_read(
         through,
         srgb_codes,
         extended,
+        padded,
         coherent: None,
     })
 }
@@ -2369,6 +2405,9 @@ fn select_write(
         texel,
         guard,
         extended,
+        padded: image.heap()
+            && matches!(texel.conv, TexelConv::F16 | TexelConv::F32)
+            && padded_shape(cx, shape),
         class,
         saturate,
         half_up,

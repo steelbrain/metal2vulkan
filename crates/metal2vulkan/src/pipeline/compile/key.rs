@@ -477,6 +477,9 @@ pub fn function_key(
     if inputs.xr_srgb_handles {
         h.bytes(b"xr-srgb-handles");
     }
+    if inputs.padded_handles {
+        h.bytes(b"padded-handles");
+    }
     // Appended only when set, as `signed_color_attachments`: a fragment function whose render pass
     // takes no input attachment keeps its key.
     if !inputs.input_attachments.is_empty() {

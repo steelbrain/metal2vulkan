@@ -3411,9 +3411,9 @@ pub(crate) struct Plan {
     storage: bool,
     /// The storage alias of a texture made for shader writes whose own format the device does not
     /// store through a storage view ([`stores`]; [`storage_alias`]), which the image lists and is
-    /// extended for. The texture has no storage element at its resource ID's index: its views of
-    /// the alias are the run of level elements a slot's variant reads
-    /// ([`TextureObject::hold_levels`]).
+    /// extended for. A slot's variant reads the alias's run of level elements
+    /// ([`TextureObject::hold_levels`]). A padded plane may also have an unsigned storage
+    /// element at its resource ID's index ([`Self::padded_storage`]).
     alias: Option<StorageAlias>,
     /// Whether a storage view of the plan's format reads without a format: the format's
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the format query a translator's
@@ -3683,6 +3683,22 @@ impl Plan {
         (self.read || render).then(|| self.second_plane(format.into(), components.into()))
     }
 
+    /// Whether a compute function can write a padded plane through its resource ID. Its alias
+    /// already stores the codes in the image's own unsigned format. A write through a handle
+    /// needs that format's storage write without a format too.
+    fn padded_storage(
+        &self,
+        profile: &metal2vulkan::device::DeviceProfile,
+        alias: Option<StorageAlias>,
+    ) -> bool {
+        matches!(alias, Some(StorageAlias { format, form: AliasForm::Codes(codes) })
+            if format == self.format && codes.linear_padded_plane())
+            && profile.supports_format(
+                self.format.into(),
+                FormatUsage::StorageImageWriteWithoutFormat,
+            )
+    }
+
     /// The plan without the storage usage for its views of another format (`extended`).
     fn unextended(&self) -> Plan {
         let mut usage = self.usage;
@@ -3691,6 +3707,7 @@ impl Plan {
         }
         Plan {
             usage,
+            storage: self.storage && usage.contains(vk::ImageUsageFlags::STORAGE),
             extended: false,
             alias: None,
             view_formats: self.view_formats.clone(),
@@ -5047,6 +5064,7 @@ fn listed(
     if plan.extended {
         plan.usage |= vk::ImageUsageFlags::STORAGE;
         plan.alias = alias;
+        plan.storage = plan.padded_storage(profile, alias);
     }
     plan
 }
@@ -5125,8 +5143,8 @@ fn stores(profile: &metal2vulkan::device::DeviceProfile, mapping: &formats::Form
 
 /// How a texture made for shader writes whose own format the device does not store through a
 /// storage view ([`stores`]) is written ([`Plan`]'s `alias`): through a view of its format's
-/// storage alias, in the run of level elements a slot reads ([`TextureObject::hold_levels`]),
-/// never at an element its resource ID names.
+/// storage alias, in the run of level elements a slot reads ([`TextureObject::hold_levels`]).
+/// A padded plane can also expose its unsigned element to compute handles ([`Plan::padded_storage`]).
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct StorageAlias {
     /// The format of the alias's views: the choice's, or, for a choice declared without a format,
@@ -6967,8 +6985,8 @@ impl Made {
             )?),
             _ => None,
         };
-        // A texture written through its storage alias has no storage view here: its alias's views
-        // are the run of level elements a slot reads (`TextureObject::hold_levels`).
+        // A storage alias has its own run of level elements for slots. A padded plane can
+        // additionally have a storage view here for a write through a handle.
         let storage = match plan.storage.then_some((plan.format, own)) {
             Some(format) => Some(view(
                 storage_view_type(shape.view_type),
@@ -8251,7 +8269,7 @@ impl Texture {
             && !plan.storage
             && image.view_formats.contains(&plan.format)
             && !image.surface();
-        // A texture written through its storage alias has no storage view of its own format.
+        // Whether this view needs the parent image extended for storage in its own format.
         let root = (inner.view.as_ref()).map_or(inner, |view| &view.parent);
         let extended = plan.storage && (image.storage.is_none() || root.alias.is_some());
         // A view whose own format the device does not store is written through a view of its
@@ -8266,6 +8284,9 @@ impl Texture {
                 alias.format == image.format || image.view_formats.contains(&alias.format)
             })
             .filter(|_| image.usage.contains(vk::ImageUsageFlags::STORAGE));
+        if usable.contains(vk::ImageUsageFlags::STORAGE) && plan.padded_storage(profile, alias) {
+            plan.storage = true;
+        }
         if !usable.contains(vk::ImageUsageFlags::SAMPLED) {
             plan.sampled = None;
         }
@@ -9965,8 +9986,8 @@ pub(crate) trait TextureObject {
         self.object().alias
     }
 
-    /// A sampled slot of an integer-backed photo plane must decode the codes.
-    /// Precompiled functions and argument-buffer handles cannot select that variant.
+    /// The raw-code conversion of an integer-backed photo plane. A precompiled function
+    /// cannot select this variant.
     fn sampled_codes(&self) -> Option<AliasForm> {
         if self.emulation() != FormatEmulation::ExtendedRange {
             return None;
@@ -10028,6 +10049,15 @@ pub(crate) trait TextureObject {
     fn unread(&self) -> Option<PixelFormat> {
         let inner = self.object();
         (inner.stores() && !inner.storage_reads).then_some(inner.descriptor.pixel_format)
+    }
+
+    /// An explicitly declared compute texture can have both an alias for direct
+    /// slots and an unsigned storage element for argument-buffer writes.
+    fn handle_write_gap(&self) -> Option<StorageGap> {
+        if self.sampled_codes().is_some() && self.object().stores() {
+            return None;
+        }
+        self.storage_gap(true, false)
     }
 
     /// What a function's storage use of it lacks ([`Gap::StorageElement`] but its slot): an

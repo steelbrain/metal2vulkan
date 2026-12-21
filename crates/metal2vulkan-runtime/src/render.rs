@@ -4235,9 +4235,10 @@ pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chrom
         planes: [planes, _],
         plane_handles,
         srgb_handles,
+        padded_handles,
     } = chroma;
     (words as u32) == 0
         && aliases.slots[0].is_empty()
         && (slots, planes) == (0, 0)
-        && !(handles || plane_handles || srgb_handles)
+        && !(handles || plane_handles || srgb_handles || padded_handles)
 }
