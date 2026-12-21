@@ -435,11 +435,13 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
     }
 }
 
-/// A `float` sample site calls no sRGB transfer on every committed profile: the identity
-/// decode's word test names no `_sRGB` format (`lower::texture::extended_unorm`, the runtime makes
-/// no `BGR10_XR_sRGB` texture), so no site calls a routine that takes a `Pow`, and the module holds
-/// no `Pow` at all. A call to such a routine at every `float` or `half` sample, gather and read
-/// took a sample-heavy frame from 2.63 to 11.02 ms of GPU time on an RTX 5080.
+/// A `float` sample site of a function lowered for no `BGR10_XR_sRGB` texture calls no sRGB
+/// transfer on every committed profile: the identity decode's word test names no `_sRGB` format
+/// (`lower::texture::extended_unorm`), so no site calls a routine that takes a `Pow`, and the
+/// module holds no `Pow` at all. Only a function lowered under `LoweringInputs::xr_srgb_slots` or
+/// `LoweringInputs::xr_srgb_handles`, for the draws and dispatches that reach such a texture,
+/// decodes one (`engine_xr_srgb`). A call to such a routine at every `float` or `half` sample,
+/// gather and read took a sample-heavy frame from 2.63 to 11.02 ms of GPU time on an RTX 5080.
 #[test]
 fn a_float_sample_site_calls_no_srgb_transfer() {
     let Some(bc) = assemble("slot_sample_fragment", SLOT_SAMPLE_FRAGMENT) else {

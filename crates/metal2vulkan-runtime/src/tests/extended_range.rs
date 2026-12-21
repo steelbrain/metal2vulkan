@@ -306,59 +306,110 @@ mod on_device {
         });
     }
 
-    /// What the four pipelines of
-    /// [`a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one`] read of
-    /// one texture whose texels are all alike: a kernel at a slot and through an argument buffer,
-    /// and a fragment function at a slot and through one.
+    /// Four pipelines that read one texture: a kernel at a slot and one through an argument buffer,
+    /// then a fragment function at a slot and one through an argument buffer.
     struct Readers {
-        slot_kernel: ComputePipelineState,
-        handle_kernel: ComputePipelineState,
-        slot_draw: crate::RenderPipelineState,
-        handle_draw: crate::RenderPipelineState,
+        kernels: [ComputePipelineState; 2],
+        draws: [crate::RenderPipelineState; 2],
         nearest: SamplerState,
-        color: Texture,
+        /// Each draw's target.
+        colors: [Texture; 2],
+    }
+
+    /// What [`Readers::encode`] encoded: each reader's dispatch or draw, its answer, and what the
+    /// kernels write.
+    struct Encoded {
+        answers: [Result<(), crate::Error>; 4],
+        command_buffer: crate::CommandBuffer,
+        written: [crate::Buffer; 2],
     }
 
     impl Readers {
-        fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
-            use crate::tests::draw::on_device::{floats, pass, read, run as finish, Buffers, SIDE};
-            use crate::PrimitiveType;
+        /// The fixtures' libraries: the slot kernel's, the argument buffer kernel's, the slot
+        /// draw's, the argument buffer draw's. None where `llvm-as` is missing.
+        fn libraries() -> Option<[Library; 4]> {
+            Some([
+                library()?,
+                library_at(&fixtures_dir().join("examples/heap_samples.ll"))?,
+                crate::tests::draw::on_device::examples()?,
+                library_at(&engine_dir().join("resident_draws.ll"))?,
+            ])
+        }
+
+        /// The pipelines, their reading functions lowered by the runtime, or, where `compiled`,
+        /// given to it as the consumer compiled them. Sampler indices 1 and 2 are granted.
+        fn new(name: &str, device: &Device, of: &[Library; 4], compiled: bool) -> Readers {
+            use crate::tests::draw::on_device::{descriptor, state, target};
+            const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
+            let source = |library: &Library, entry: &str, compiled: bool| {
+                let function = library.function(entry).expect("the function");
+                let function = FunctionDescriptor::new(function);
+                if !compiled {
+                    return StageSource::Function(function);
+                }
+                let inputs = metal2vulkan::pipeline::LoweringInputs::new();
+                let budget = metal2vulkan::Budget::standard();
+                let made = device
+                    .translator()
+                    .compile_function(&function, &inputs, &budget);
+                StageSource::Compiled(made.unwrap_or_else(|e| panic!("{name}: {entry}: {e}")))
+            };
+            let kernel = |library: &Library, entry: &str| {
+                let d = ComputePipelineDescriptor::new(source(library, entry, compiled));
+                (device.new_compute_pipeline_state(&d, |samplers| Ok(vec![2; samplers.len()])))
+                    .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
+            };
+            let draw = |library: &Library, vertex: &str, fragment: &str| {
+                let mut d = descriptor(&of[2], "colored_fragment", FLOAT);
+                d.vertex = source(library, vertex, false);
+                d.fragment = Some(source(library, fragment, compiled));
+                state(name, device, &d)
+            };
+            Readers {
+                kernels: [kernel(&of[0], "fpv_swz_read"), kernel(&of[1], "hs_sample")],
+                draws: [
+                    draw(&of[2], "colored_vertex", "first_texel_fragment"),
+                    draw(&of[3], "rd_entry_vertex", "rd_entry_fragment"),
+                ],
+                nearest: (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}")),
+                colors: [(); 2].map(|()| target(device, FLOAT, TextureUsage::RENDER_TARGET)),
+            }
+        }
+
+        /// Encodes each reader's dispatch or draw over `texture`.
+        fn encode(&self, name: &str, device: &Device, texture: &Texture) -> Encoded {
+            use crate::tests::draw::on_device::{floats, pass, Buffers};
             let step = |r: Result<(), crate::Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let at_slot = run(
-                device,
-                (&self.slot_kernel, texture, &self.nearest),
-                &[texel_at(1, 1)],
-            )[0];
             let mut buffers = Buffers::new(device);
             let id = texture.gpu_resource_id().to_bits();
+            let written = [(); 2].map(|()| buffers.of(device, &[0; 256]));
+            let position = buffers.of(device, &texel_at(1, 1));
             // `hs_sample`'s two members, both of the texture.
             let members = buffers.of(device, &[id.to_le_bytes(); 2].concat());
-            let out = buffers.of(device, &[0; 256]);
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =
                 (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            step(encoder.set_compute_pipeline_state(&self.handle_kernel));
-            step(encoder.set_buffer(Some(&members), 0, 0));
-            step(encoder.set_buffer(Some(&out), 0, 1));
             step(encoder.set_sampler_state(Some(&self.nearest), 0));
+            step(encoder.set_compute_pipeline_state(&self.kernels[0]));
+            step(encoder.set_texture(Some(texture), 0));
+            step(encoder.set_buffer(Some(&written[0]), 0, 0));
+            step(encoder.set_buffer(Some(&position), 0, 1));
+            let at_slot = encoder.dispatch_threads([1; 3], [1; 3]);
+            step(encoder.set_compute_pipeline_state(&self.kernels[1]));
+            step(encoder.set_texture(None, 0));
+            step(encoder.set_buffer(Some(&members), 0, 0));
+            step(encoder.set_buffer(Some(&written[1]), 0, 1));
             step(encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ));
-            step(encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]));
+            let by_handle = encoder.dispatch_threadgroups([1; 3], [2, 2, 1]);
             encoder.end_encoding();
-            finish(name, &command_buffer);
-            let contents = out.contents().expect("a Shared buffer");
-            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
-            // the buffer holds 256 bytes, the 16 float4s written.
-            let written =
-                unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
-            // Its `float` member's sample through the constexpr nearest sampler.
-            let through_kernel: [f32; 4] = std::array::from_fn(|c| written[4 + c]);
 
             // `first_texel_fragment`'s read of texel (0, 0), over the whole target; then
-            // `rd_entry_fragment`'s sample, over the pixel whose centre its triangle holds.
+            // `rd_entry_fragment`'s sample, over the pixel ([`PIXEL`]) whose centre its triangle
+            // holds.
             let positions = buffers.of(device, &floats(&[-1., -1., 3., -1., -1., 3.]));
             let colors = buffers.of(device, &floats(&[0.0; 12]));
-            let pixel = [4u32, 3];
             let corner = buffers.of(device, &floats(&[0.12, 0.12, 0.0, 1.0]));
             let entry = [
                 corner.gpu_address(),
@@ -366,19 +417,12 @@ mod on_device {
                 self.nearest.gpu_resource_id().to_bits(),
             ];
             let entry = buffers.of(device, &entry.map(u64::to_le_bytes).concat());
-            let texel = |bytes: Vec<u8>| -> [f32; 4] {
-                let at = 16 * (pixel[1] * SIDE + pixel[0]) as usize;
-                std::array::from_fn(|c| {
-                    let at = at + 4 * c;
-                    f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
-                })
-            };
-            let drawn = [&self.slot_draw, &self.handle_draw].map(|state| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&self.color, None)))
+            let drawn = [0, 1].map(|by_handle| {
+                let into = pass(&self.colors[by_handle], None);
+                let mut encoder = (command_buffer.render_command_encoder(&into))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                step(encoder.set_render_pipeline_state(state));
-                if std::ptr::eq(state, &self.slot_draw) {
+                step(encoder.set_render_pipeline_state(&self.draws[by_handle]));
+                if by_handle == 0 {
                     step(encoder.set_vertex_buffer(Some(&positions), 0, 0));
                     step(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                     step(encoder.set_fragment_texture(Some(texture), 0));
@@ -388,84 +432,100 @@ mod on_device {
                     step(encoder.set_vertex_buffer(Some(&entry), 0, 0));
                     step(encoder.set_fragment_buffer(Some(&entry), 0, 0));
                 }
-                step(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                let drawn = encoder.draw_primitives(crate::PrimitiveType::Triangle, 0, 3, 1, 0);
                 encoder.end_encoding();
-                finish(name, &command_buffer);
-                texel(read(&self.color, 16))
+                drawn
             });
-            [at_slot, through_kernel, drawn[0], drawn[1]]
+            let [drawn_slot, drawn_handle] = drawn;
+            Encoded {
+                answers: [at_slot, by_handle, drawn_slot, drawn_handle],
+                command_buffer,
+                written,
+            }
+        }
+
+        /// What each reader reads of `texture`, whose texels are all alike.
+        fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
+            use crate::tests::draw::on_device::{read, run as finish, SIDE};
+            /// The pixel read of each draw's target.
+            const PIXEL: [u32; 2] = [4, 3];
+            let encoded = self.encode(name, device, texture);
+            for (i, answer) in encoded.answers.iter().enumerate() {
+                assert!(answer.is_ok(), "{name}: reader {i}: {answer:?}");
+            }
+            finish(name, &encoded.command_buffer);
+            let kernel = |k: usize, at: usize| -> [f32; 4] {
+                let contents = encoded.written[k].contents().expect("a Shared buffer");
+                // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the
+                // host; the buffer holds 256 bytes, 16 float4s.
+                let floats =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+                std::array::from_fn(|c| floats[4 * at + c])
+            };
+            let pixel = |color: &Texture| -> [f32; 4] {
+                let bytes = read(color, 16);
+                let at = 16 * (PIXEL[1] * SIDE + PIXEL[0]) as usize;
+                std::array::from_fn(|c| {
+                    let at = at + 4 * c;
+                    f32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+                })
+            };
+            // `hs_sample`'s second float4 is its `float` member's.
+            [
+                kernel(0, 0),
+                kernel(1, 1),
+                pixel(&self.colors[0]),
+                pixel(&self.colors[1]),
+            ]
         }
     }
+
+    /// A Shared 4 by 4 texture of `format` that shaders read, at `index`, each texel `texel`.
+    fn filled(
+        name: &str,
+        device: &Device,
+        format: PixelFormat,
+        index: u32,
+        texel: [u8; 4],
+    ) -> Texture {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
+        d.storage_mode = StorageMode::Shared;
+        d.usage = TextureUsage::SHADER_READ;
+        let texture = (device.new_texture(&d, Some(index)))
+            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        let region = Region {
+            origin: [0; 3],
+            size: [4, 4, 1],
+        };
+        let bytes = texel.repeat(16);
+        (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), 16, 64))
+            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        texture
+    }
+
+    /// Codes past one, below zero and on the transfer's linear part, each a lane's (red first), and
+    /// the texel that holds them.
+    const LANES: [u32; 4] = [1000, 300, 390, 0];
+    const LANES_TEXEL: [u8; 4] =
+        (LANES[2] | LANES[1] << 10 | LANES[0] << 20 | 3 << 30).to_le_bytes();
 
     /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
     /// content lowered for `BGR10_XR_sRGB` once (`Metrics::translations_at_encode`), at the first
     /// dispatch or draw that may reach such a texture, and read Metal's decoded colours. Over an
     /// `RGBA8Unorm` and a `BGR10_XR` texture none makes one while no texture of the format lives,
-    /// or only a render target of it no shader reads. While one shaders may read lives, those at a
-    /// slot still make none for the other two, and those that reach a texture through a handle make
-    /// theirs, which reads the other two as the plain content does.
+    /// or only one no shader reads through an index: a render target alone, and a texture made for
+    /// its views. While one shaders may read lives, those at a slot still make none for the other
+    /// two, and those that reach a texture through a handle make theirs, which reads the other two
+    /// as the plain content does.
     #[test]
     fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
-        use crate::tests::draw::on_device::{
-            descriptor, examples, library as assembled, state as render_state, target,
-        };
-        let (Some(slots), Some(heap), Some(draws), Some(entries)) = (
-            library(),
-            library_at(&fixtures_dir().join("examples/heap_samples.ll")),
-            examples(),
-            assembled(&engine_dir().join("resident_draws.ll")),
-        ) else {
+        let Some(libraries) = Readers::libraries() else {
             return;
         };
         each_device(Label::ExtendedRangeSrgbVariants, |name, _, device| {
-            let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
-            let function = heap.function("hs_sample").expect("the kernel");
-            let handles = ComputePipelineDescriptor::new(StageSource::Function(
-                FunctionDescriptor::new(function),
-            ));
-            const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
-            let mut entry = descriptor(&draws, "colored_fragment", FLOAT);
-            let of = |name: &str| {
-                let function = entries.function(name).expect("the function");
-                StageSource::Function(FunctionDescriptor::new(function))
-            };
-            entry.vertex = of("rd_entry_vertex");
-            entry.fragment = Some(of("rd_entry_fragment"));
-            let readers = Readers {
-                slot_kernel: state(&device, &slots, "fpv_swz_read"),
-                handle_kernel: (device
-                    .new_compute_pipeline_state(&handles, |samplers| Ok(vec![2; samplers.len()])))
-                .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}")),
-                slot_draw: render_state(
-                    name,
-                    &device,
-                    &descriptor(&draws, "first_texel_fragment", FLOAT),
-                ),
-                handle_draw: render_state(name, &device, &entry),
-                nearest: device
-                    .new_sampler_state(&SamplerDescriptor::new(), 1)
-                    .unwrap(),
-                color: target(&device, FLOAT, TextureUsage::RENDER_TARGET),
-            };
-            let made = |format: PixelFormat, index: u32, texel: [u8; 4]| {
-                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
-                d.storage_mode = StorageMode::Shared;
-                d.usage = TextureUsage::SHADER_READ;
-                let texture = (device.new_texture(&d, Some(index)))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                let region = Region {
-                    origin: [0; 3],
-                    size: [4, 4, 1],
-                };
-                let bytes = texel.repeat(16);
-                (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), 16, 64))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                texture
-            };
-            // Codes on the linear part, below zero, and past one, each a different lane.
-            const CODE: [u32; 4] = [1000, 300, 390, 0];
-            let word = (CODE[2] | CODE[1] << 10 | CODE[0] << 20 | 3 << 30).to_le_bytes();
+            let readers = Readers::new(name, &device, &libraries, false);
             let made_at_encode = || device.counters().metrics().translations_at_encode;
             let live = || device.core().counters.live(Gauge::XrSrgbTextures);
             // The contents one read of `texture` by each reader made, whose values are `want`'s,
@@ -480,36 +540,79 @@ mod on_device {
                 }
                 made_at_encode() - before
             };
-            let plain = made(PixelFormat::RGBA8Unorm, 1, [255, 0, 255, 0]);
-            let linear = made(PixelFormat::BGR10XR, 2, word);
-            let linear_texel = texel(PixelFormat::BGR10XR, CODE);
+            let plain = filled(name, &device, PixelFormat::RGBA8Unorm, 1, [255, 0, 255, 0]);
+            let linear = filled(name, &device, PixelFormat::BGR10XR, 2, LANES_TEXEL);
+            let linear_texel = texel(PixelFormat::BGR10XR, LANES);
             let others = |what: &str| {
                 let plain = round(&plain, [1.0, 0.0, 1.0, 0.0], 0.0, what);
                 // A driver's own conversion of the field (`lavapipe_sample`) is within this.
                 [plain, round(&linear, linear_texel, 1.0 / 1024.0, what)]
             };
             assert_eq!(others("no texture of the format"), [0, 0], "{name}");
-            let rendered = target(&device, SRGB, TextureUsage::RENDER_TARGET);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, SRGB, 4, 4);
+            d.usage = TextureUsage::RENDER_TARGET;
+            let rendered = (device.new_texture(&d, Some(3)))
+                .unwrap_or_else(|error| panic!("{name}: a render target: {error}"));
             assert_eq!(live(), 0, "{name}: a render target alone of the format");
-            assert_eq!(others("a render target of the format"), [0, 0], "{name}");
+            d.usage = TextureUsage::SHADER_READ;
+            let for_views = (device.new_texture_for_views(&d))
+                .unwrap_or_else(|error| panic!("{name}: a texture for views: {error}"));
+            assert_eq!(live(), 0, "{name}: a texture of the format with no index");
+            assert_eq!(others("none a shader reads"), [0, 0], "{name}");
 
-            let srgb = made(SRGB, 3, word);
+            let srgb = filled(name, &device, SRGB, 4, LANES_TEXEL);
             assert_eq!(live(), 1, "{name}: a texture shaders read");
             let alive = others("a texture of the format alive");
             assert_eq!(alive, [2, 0], "{name}: the two that reach one by handle");
-            let decoded = texel(SRGB, CODE);
+            let decoded = texel(SRGB, LANES);
             assert!((0..3).all(|c| (decoded[c] - linear_texel[c]).abs() > 1.0 / 256.0));
             let first = round(&srgb, decoded, 1.0 / 8192.0, "the first reads");
             assert_eq!(first, 2, "{name}: the two at a slot");
             let again = round(&srgb, decoded, 1.0 / 8192.0, "the second reads");
             assert_eq!(again, 0, "{name}: each made once");
-            drop((srgb, rendered));
+            drop((srgb, rendered, for_views));
             assert_eq!(live(), 0, "{name}: none alive again");
             assert_eq!(others("none alive again"), [0, 0], "{name}");
             println!(
                 "{name}: contents for BGR10_XR_sRGB: 4 made, one a pipeline, only where one may \
                  be reached"
             );
+        });
+    }
+
+    /// Functions the consumer compiled, which the runtime cannot lower for `BGR10_XR_sRGB`, are
+    /// refused where they would read its raw codes (`TextureFormatCause::Conversion`): at a slot
+    /// bound to such a texture, and through an argument buffer while one lives, whatever texture
+    /// the buffer holds. Over a `BGR10_XR` texture with none alive all four run.
+    #[test]
+    fn every_device_refuses_bgr10_xr_srgb_to_functions_the_consumer_compiled() {
+        let Some(libraries) = Readers::libraries() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeSrgbCompiled, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let readers = Readers::new(name, &device, &libraries, true);
+            // Whether each reader is refused `texture`; any other answer but its run fails.
+            let refused = |texture: &Texture| {
+                (readers.encode(name, &device, texture).answers).map(|answer| match answer {
+                    Ok(()) => false,
+                    Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
+                        pixel_format: SRGB,
+                        cause: crate::TextureFormatCause::Conversion,
+                    })) => true,
+                    Err(error) => panic!("{name}: {error}"),
+                })
+            };
+            let linear = filled(name, &device, PixelFormat::BGR10XR, 1, LANES_TEXEL);
+            assert_eq!(refused(&linear), [false; 4], "{name}: none alive");
+            let srgb = filled(name, &device, SRGB, 2, LANES_TEXEL);
+            let by_handle = [false, true, false, true];
+            assert_eq!(refused(&linear), by_handle, "{name}: one alive");
+            assert_eq!(refused(&srgb), [true; 4], "{name}: one bound");
+            drop(srgb);
+            assert_eq!(refused(&linear), [false; 4], "{name}: none alive again");
+            println!("{name}: BGR10_XR_sRGB refused to functions the consumer compiled");
         });
     }
 

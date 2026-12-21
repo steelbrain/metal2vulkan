@@ -142,6 +142,37 @@ fn a_draw_that_waited_for_a_make_that_failed_makes_the_pipeline_itself() {
     );
 }
 
+/// `Chroma` gives each function's texture slots of each kind apart, a `BGR10_XR_sRGB` one, which it
+/// keeps in both masks, as neither a 4:2:2 one nor one held in two planes; and a content is made
+/// for the kinds it holds, and for no other.
+#[test]
+fn a_slot_in_both_masks_is_of_bgr10_xr_srgb_alone() {
+    use crate::kernel_map::Chroma;
+    let all = Chroma {
+        slots: [0b101, 0b1100],
+        planes: [0b110, 0b1010],
+        ..Chroma::default()
+    };
+    let kinds = [0, 1].map(|of| [all.pairs(of), all.second_planes(of), all.srgb(of)]);
+    assert_eq!(kinds, [[0b001, 0b010, 0b100], [0b0100, 0b0010, 0b1000]]);
+    for of in [0, 1] {
+        let of = |mask: u128| [[mask, 0], [0, mask]][of];
+        for (slots, planes, held) in [
+            (1, 0, [true, false, false]),
+            (0, 1, [false, true, false]),
+            (1, 1, [false, false, true]),
+        ] {
+            let c = Chroma {
+                slots: of(slots),
+                planes: of(planes),
+                ..Chroma::default()
+            };
+            assert!(c.any());
+            assert_eq!([c.four_two_two(), c.two_plane(), c.xr_srgb()], held);
+        }
+    }
+}
+
 #[test]
 fn bare_vertex_reuses_untouched_lowering_only() {
     use crate::kernel_map::{Aliases, Chroma};

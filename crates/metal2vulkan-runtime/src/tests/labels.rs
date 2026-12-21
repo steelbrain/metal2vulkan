@@ -464,6 +464,7 @@ labels! {
     ExtendedRangeSrgbBlend = "extended_range_srgb_blend",
     ExtendedRangeSrgbInput = "extended_range_srgb_input",
     ExtendedRangeSrgbTwins = "extended_range_srgb_twins",
+    ExtendedRangeSrgbCompiled = "extended_range_srgb_compiled",
     ExtendedRangeSrgbVariants = "extended_range_srgb_variants",
     ExtendedRangeTargets = "extended_range_targets",
     ExtendedRangeViews = "extended_range_views",
