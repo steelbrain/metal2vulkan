@@ -3469,18 +3469,21 @@ impl RenderCommandEncoder {
             places.push(place);
         }
         // Each shadow's reads, each with whether it is at the fragment's own pixel, planned
-        // together: one copy's regions share no texel.
-        let mut reading: Vec<Vec<(Area, bool)>> = vec![Vec::new(); self.shadowed.len()];
-        for (read, &place) in reads.iter().zip(&places) {
-            reading[place].extend(read.areas.iter().map(|&area| (area, read.own_pixel)));
-        }
-        let planned: Vec<Vec<Planned>> = (self.shadowed.iter_mut())
-            .zip(&reading)
-            .map(|(s, reads)| match reads.is_empty() {
+        // together: one copy's regions share no texel. Reuse one scratch buffer across shadows.
+        let mut reading: Vec<(Area, bool)> = Vec::new();
+        let mut planned: Vec<Vec<Planned>> = Vec::with_capacity(self.shadowed.len());
+        for (slot, s) in self.shadowed.iter_mut().enumerate() {
+            reading.clear();
+            for (read, &place) in reads.iter().zip(&places) {
+                if place == slot {
+                    reading.extend(read.areas.iter().map(|&area| (area, read.own_pixel)));
+                }
+            }
+            planned.push(match reading.is_empty() {
                 true => Vec::new(),
-                false => s.held.plan(reads),
-            })
-            .collect();
+                false => s.held.plan(&reading),
+            });
+        }
         if planned.iter().all(Vec::is_empty) {
             return Ok(());
         }
@@ -4473,12 +4476,19 @@ impl RenderCommandEncoder {
         if !draws.fetched.is_empty() && self.drew {
             self.pixel_owed = true;
             self.owed |= !self.pixel_regions();
-            let fetched: Vec<u32> = (draws.fetched.iter())
-                .filter_map(|&color| self.pass.colors.get(color as usize)?.as_ref())
-                .map(|target| target.texture.hazard_id())
-                .collect();
-            for shadowed in (self.shadowed.iter_mut()).filter(|s| fetched.contains(&s.hazard)) {
-                shadowed.barrier();
+            if !self.shadowed.is_empty() {
+                for shadowed in &mut self.shadowed {
+                    let hit = draws.fetched.iter().any(|&color| {
+                        self.pass
+                            .colors
+                            .get(color as usize)
+                            .and_then(Option::as_ref)
+                            .is_some_and(|target| target.texture.hazard_id() == shadowed.hazard)
+                    });
+                    if hit {
+                        shadowed.barrier();
+                    }
+                }
             }
         }
         let reads = match self.facts.attachments {
