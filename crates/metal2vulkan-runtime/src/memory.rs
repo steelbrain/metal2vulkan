@@ -2517,12 +2517,11 @@ impl Pool {
     /// Sets the idle rule's gauges of each class: when the oldest idle allocation the rule weighs
     /// became idle, and its reserve's bytes ([`State::aging`]). The block-maker thread sets them at
     /// the start of each pass, which follows each change that moves them (an allocation gone idle,
-    /// or taken again, wakes it), and the device's making as it stocks the pool, so a take or a
-    /// give-back sorts no allocations.
+    /// or taken again, wakes it), and the device's making as it stocks the pool.
     fn age(&self, state: &State) {
         for class in MemoryClass::ALL {
             let (weighed, reserve) = state.aging(class, false);
-            let oldest = weighed.first().map_or(0, |&(since, _)| since.at);
+            let oldest = weighed.map_or(0, |(since, _)| since.at);
             let shared = class == MemoryClass::Shared;
             (self.counters).idle_since(shared, oldest);
             (self.counters).reserve_bytes(shared, reserve);
@@ -2541,7 +2540,7 @@ impl Pool {
         if let Some(retiring) = (allocations.iter()).find(|allocation| allocation.retiring) {
             return Rule::Free(retiring.memory, Cause::Spilled);
         }
-        let Some(&(since, memory)) = state.aging(class, pass == Pass::Quiet).0.first() else {
+        let Some((since, memory)) = state.aging(class, pass == Pass::Quiet).0 else {
             return Rule::Keep;
         };
         match pass {
@@ -2841,8 +2840,8 @@ impl State {
         Some((allocation.carve(base), idle_since, long, ahead))
     }
 
-    /// The class's idle allocations the idle rule weighs, as when each became idle and its memory,
-    /// the oldest first, and the bytes of its reserve. The last idle unit allocation, of
+    /// The oldest idle allocation the idle rule weighs, as when it became idle and its memory,
+    /// and the bytes of the class's reserve. The last idle unit allocation, of
     /// [`ALLOCATION_LEN`], in the order the allocations were made is the reserve, the class's
     /// wholly free unit ([`whole`](Self::whole)): while the device is in use the rule neither
     /// weighs nor frees it. Takes land in the first allocation with room, so the last is the one
@@ -2852,19 +2851,18 @@ impl State {
     /// the device's life. Where `quiet`, the device is quiet ([`QUIET_NANOS`]): a class that holds
     /// a block keeps its reserve, so the take that ends the quiet lands in memory made ahead, and
     /// a class that holds none has no reserve, and the rule weighs every idle allocation of it.
-    fn aging(&self, class: MemoryClass, quiet: bool) -> (Vec<(Stamp, vk::DeviceMemory)>, u64) {
+    fn aging(&self, class: MemoryClass, quiet: bool) -> (Option<(Stamp, vk::DeviceMemory)>, u64) {
         let index = class.index();
         let idle = (self.allocations[index].iter())
             .filter(|allocation| allocation.live == 0 && !allocation.retiring);
         let in_use = self.shares[index].in_use > 0;
         let reserve =
             (idle.clone().rfind(|allocation| allocation.unit())).filter(|_| !quiet || in_use);
-        let mut weighed: Vec<(Stamp, vk::DeviceMemory)> = idle
+        let oldest = idle
             .filter(|allocation| reserve.is_none_or(|reserve| reserve.memory != allocation.memory))
             .map(|allocation| (allocation.idle_since, allocation.memory))
-            .collect();
-        weighed.sort_unstable_by_key(|&(since, _)| (since.at, since.events));
-        (weighed, reserve.map_or(0, |reserve| reserve.len))
+            .min_by_key(|&(since, _)| (since.at, since.events));
+        (oldest, reserve.map_or(0, |reserve| reserve.len))
     }
 
     /// Whether an allocation of the pool holds a block: the device holds a block of the pool (a
@@ -3261,7 +3259,7 @@ pub(crate) fn run(core: Arc<Core>) {
         let step;
         (state, step) = idle_step(&core, state, pass, &mut held);
         let mut wake = match step {
-            Idle::Freed => continue,
+            Idle::Freed | Idle::Recheck => continue,
             Idle::Wake(wake) => wake,
         };
         if binding {
@@ -3426,6 +3424,9 @@ enum Idle {
     /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or a
     /// staging region.
     Freed,
+    /// The selection changed during the wait. The next pass checks its own candidate before
+    /// answering a request to free idle memory.
+    Recheck,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
     Wake(Wake),
 }
@@ -3438,9 +3439,9 @@ enum Idle {
 /// has had no span live for the quiet time, or at once for a call short of memory, and, once the
 /// device is quiet and holds no block of the pool, the first too. The pool's lock is dropped for
 /// each free, and to learn whether an allocation's wait is over (`Wait::over`): the allocation goes
-/// only where it is still in the idle time whose wait was checked, by its stamp, so one that a take
-/// landed in meanwhile and whose last block came back is weighed again in a later pass, by the wait
-/// that give-back noted, and the older wait is never written over it. In the block-maker thread's
+/// only where it is still in the idle time whose wait was checked, by its stamp, and the rule
+/// still selects it. A change of candidate starts a new pass with that candidate's wait, even
+/// where the previous wait has not finished. In the block-maker thread's
 /// pass ([`run`]), and in the pass of an allocation that failed for want of memory, on its own
 /// thread ([`free_idle_inline`]).
 fn idle_step<'a>(
@@ -3480,9 +3481,9 @@ fn idle_step<'a>(
     let mut gone = None;
     for class in MemoryClass::ALL {
         let due = match pool.rule(&state, class, pass) {
-            Rule::Free(memory, cause) => {
-                let Some((since, mut wait)) =
-                    (state.find(class, memory)).map(|a| (a.idle_since, a.wait))
+            Rule::Free(memory, _) => {
+                let Some((id, since, mut wait)) =
+                    (state.find(class, memory)).map(|a| (a.id, a.idle_since, a.wait))
                 else {
                     continue;
                 };
@@ -3496,20 +3497,24 @@ fn idle_step<'a>(
                 // Its idle time is the one the wait was read in while its stamp is the same: a
                 // take counts one of the device's events under the lock, so the give-back that
                 // makes it idle again stamps a later idle time, with the wait it noted.
-                match state.find(class, memory) {
-                    // Idle since the wait was read, and the work it waits for completed.
-                    Some(allocation)
-                        if allocation.idle_since == since && allocation.live == 0 && over => {}
-                    // The same idle time, its work not complete, or a take that still holds a
-                    // block in it: the wait checked is this idle time's, moved on by the check.
-                    Some(allocation) if allocation.idle_since == since => {
-                        allocation.wait = wait;
-                        *held |= allocation.live == 0;
-                        continue;
-                    }
-                    // A take landed in it and its last block came back while the lock was
-                    // dropped: a later idle time, whose own wait stays and the next pass weighs.
-                    Some(_) | None => continue,
+                let Some(allocation) = state.find(class, memory) else {
+                    return (state, Idle::Recheck);
+                };
+                if allocation.id != id || allocation.idle_since != since || allocation.live != 0 {
+                    return (state, Idle::Recheck);
+                }
+                allocation.wait = wait;
+                // A take elsewhere can make this the reserve or bring the idle bytes below
+                // the bound. A returned spill takes priority even over an unfinished wait.
+                let Rule::Free(current, cause) = pool.rule(&state, class, pass) else {
+                    return (state, Idle::Recheck);
+                };
+                if current != memory {
+                    return (state, Idle::Recheck);
+                }
+                if !over {
+                    *held = true;
+                    continue;
                 }
                 gone = (state.take_out(class, memory)).map(|allocation| (allocation, cause));
                 pool.settle(&mut state, class);
@@ -4782,3 +4787,7 @@ pub(crate) fn free_all(core: &mut Core) {
         free_allocation(core, allocation);
     }
 }
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[path = "tests/retirement.rs"]
+mod retirement_tests;

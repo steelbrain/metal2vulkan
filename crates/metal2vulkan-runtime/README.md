@@ -559,7 +559,9 @@ in its memory.
   26.3.2), in one guest session, such a make took 30.7 ms for a 16 MiB Shared unit and 34.3 ms
   for a staging region. Each free is made
   one at a time, after `BlockMappings::unmap` of it, once every command buffer committed before it
-  went idle that may reach past what it keeps has retired. A command buffer may reach past what it keeps where it
+  went idle that may reach past what it keeps has retired. After checking for retirement outside
+  the pool lock, the thread checks the idle rule again under the lock. A different allocation
+  selected in the meantime gets its own retirement check. A command buffer may reach past what it keeps where it
   dispatches or draws with a pipeline state whose functions may reach a resource through something
   other than their bound slots, for any use (`PipelineInterface::reaches_unbound_handles`: an
   argument buffer's resources, an address stored in a buffer, a resource ID, ray tracing, a call
