@@ -22,7 +22,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
   with the default swizzle.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
-  AIR's metadata ABI and canonicalization, as a crate of its own.
+  AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
+  `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that
   names what is missing; where a device's answer can differ from Metal's, the operation carries a
   static precision note.

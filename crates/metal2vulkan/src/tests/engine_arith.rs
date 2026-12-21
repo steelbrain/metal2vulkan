@@ -1047,8 +1047,11 @@ declare <2 x float> @air.convert.f.v2f32.f.v2f8e5m2(<2 x i8>)
 declare <4 x float> @air.unpack.snorm.rgb10a2.v4f32(i32)
 declare i32 @air.pack.snorm.rgb10a2.v4f32(<4 x float>)
 declare float @air.mad.f32(float, float, float)
+declare <3 x float> @air.mad.v3f32(<3 x float>, <3 x float>, <3 x float>)
 declare <4 x float> @air.mad.v4f32(<4 x float>, <4 x float>, <4 x float>)
 declare half @air.mad.f16(half, half, half)
+declare <3 x half> @air.mad.v3f16(<3 x half>, <3 x half>, <3 x half>)
+declare <4 x half> @air.mad.v4f16(<4 x half>, <4 x half>, <4 x half>)
 ";
 
 /// `%name` = an opaque `i64` with bits `v`: two opaque words ([`oi`]) put together.
@@ -2610,8 +2613,10 @@ fn opcodes_without_names(words: &[u32]) -> Vec<u32> {
 /// `NoContraction`, with no `Fma`; and the interpreter answers the probe's inputs as the M3 Max
 /// did, 0 where the fused value is not: `(1 + 2^-12)^2 - (1 + 2^-11)` (`2^-24` fused) on `float`
 /// and on each lane of `float4`, and `(1 + 2^-6)^2 - (1 + 2^-5)` (`2^-12` fused) on `half`.
+/// Check the same expansion and rounding lane by lane for the additional vector forms in
+/// iOS OpenGL ES shaders.
 #[test]
-fn opencl_mad_is_its_multiply_and_its_addition() {
+fn mad_is_its_multiply_and_its_addition() {
     let float_in = format!(
         "{}{}",
         of("a", 1.0 + 2f32.powi(-12)),
@@ -2622,25 +2627,6 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
         of("a", 1.0 + 2f32.powi(-6)),
         of("c", -(1.0 + 2f32.powi(-5)))
     );
-    let mut splats = String::new();
-    for v in ["a", "c"] {
-        let mut prev = "undef".to_string();
-        for lane in 0..4 {
-            splats.push_str(&format!(
-                "  %v{v}{lane} = insertelement <4 x float> {prev}, float %{v}, i32 {lane}\n"
-            ));
-            prev = format!("%v{v}{lane}");
-        }
-    }
-    // The four lanes' bits, or'd: 0 where every lane is +0.
-    let mut lanes = String::new();
-    for lane in 0..4 {
-        lanes.push_str(&format!(
-            "  %x{lane} = extractelement <4 x float> %v, i32 {lane}\n  %w{lane} = bitcast float \
-             %x{lane} to i32\n"
-        ));
-    }
-    lanes.push_str("  %o0 = or i32 %w0, %w1\n  %o1 = or i32 %o0, %w2\n  %r = or i32 %o1, %w3\n");
     let kernel = |name: &'static str, body: String, float: bool| Kernel {
         name,
         body,
@@ -2649,7 +2635,7 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
         needs: &[],
         note: None,
     };
-    let ks = [
+    let mut ks = vec![
         kernel(
             "mad_f32",
             format!("{float_in}  %r = call float @air.mad.f32(float %a, float %a, float %c)\n"),
@@ -2659,22 +2645,6 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
             "mul_add_f32",
             format!("{float_in}  %p = fmul float %a, %a\n  %r = fadd float %p, %c\n"),
             true,
-        ),
-        kernel(
-            "mad_v4f32",
-            format!(
-                "{float_in}{splats}  %v = call <4 x float> @air.mad.v4f32(<4 x float> %va3, <4 \
-                 x float> %va3, <4 x float> %vc3)\n{lanes}"
-            ),
-            false,
-        ),
-        kernel(
-            "mul_add_v4f32",
-            format!(
-                "{float_in}{splats}  %p = fmul <4 x float> %va3, %va3\n  %v = fadd <4 x float> \
-                 %p, %vc3\n{lanes}"
-            ),
-            false,
         ),
         kernel(
             "mad_f16",
@@ -2693,6 +2663,58 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
             true,
         ),
     ];
+    for (mad, twin, width, elem, suffix) in [
+        ("mad_v3f32", "mul_add_v3f32", 3, "float", "v3f32"),
+        ("mad_v4f32", "mul_add_v4f32", 4, "float", "v4f32"),
+        ("mad_v3f16", "mul_add_v3f16", 3, "half", "v3f16"),
+        ("mad_v4f16", "mul_add_v4f16", 4, "half", "v4f16"),
+    ] {
+        let ty = format!("<{width} x {elem}>");
+        let (mut inputs, prefix) = match elem {
+            "half" => (half_in.clone(), "h"),
+            _ => (float_in.clone(), ""),
+        };
+        for v in ["a", "c"] {
+            inputs.push_str(&format!(
+                "  %i{v} = insertelement {ty} undef, {elem} %{prefix}{v}, i32 0\n  \
+                 %v{v} = shufflevector {ty} %i{v}, {ty} undef, <{width} x i32> zeroinitializer\n"
+            ));
+        }
+        // OR the lanes' bits. Only +0 in every lane gives zero.
+        let mut lanes = String::new();
+        let mut bits = "0".to_string();
+        for lane in 0..width {
+            lanes.push_str(&format!(
+                "  %x{lane} = extractelement {ty} %v, i32 {lane}\n"
+            ));
+            if elem == "half" {
+                lanes.push_str(&format!(
+                    "  %b{lane} = bitcast half %x{lane} to i16\n  %w{lane} = zext i16 %b{lane} to i32\n"
+                ));
+            } else {
+                lanes.push_str(&format!("  %w{lane} = bitcast float %x{lane} to i32\n"));
+            }
+            let next = if lane + 1 == width {
+                "%r".to_string()
+            } else {
+                format!("%o{lane}")
+            };
+            lanes.push_str(&format!("  {next} = or i32 {bits}, %w{lane}\n"));
+            bits = next;
+        }
+        ks.push(kernel(
+            mad,
+            format!(
+                "{inputs}  %v = call {ty} @air.mad.{suffix}({ty} %va, {ty} %va, {ty} %vc)\n{lanes}"
+            ),
+            false,
+        ));
+        ks.push(kernel(
+            twin,
+            format!("{inputs}  %p = fmul {ty} %va, %va\n  %v = fadd {ty} %p, %vc\n{lanes}"),
+            false,
+        ));
+    }
     let Some(bitcode) = assemble("mad", &module(&ks)) else {
         return;
     };
@@ -2720,7 +2742,7 @@ fn opencl_mad_is_its_multiply_and_its_addition() {
                 khr.is_empty() && glsl_fma_results(&words).is_empty(),
                 "{what}: fused"
             );
-            if mad.name != "mad_f16" {
+            if mad.name.ends_with("f32") {
                 let (muls, decorated) = results_and_no_contraction(&words, crate::spv::Op::FMul);
                 let (adds, _) = results_and_no_contraction(&words, crate::spv::Op::FAdd);
                 // Every fadd, the inputs' included, carries no flags.
