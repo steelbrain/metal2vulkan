@@ -368,6 +368,65 @@ fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
     }
 }
 
+/// A `BGR10_XR_sRGB` shader blend clamps its source, and the destination a blend reads, to the
+/// linear-light values of codes 0 and 1022, as Metal's blend and its tile do (an Apple M3 Max, the
+/// conformance suite's recordings): every channel `xr-blend-bgr10xr-srgb-one-zero` stores for a
+/// source past `638 / 510` is code 947, the encode of that value, and `-add`'s destination term is
+/// code 1022's linear value where its code decodes past it. On every venue the fragment's words
+/// hold the bounds as constants, `638 / 510` for the source and `638` times the `f32` nearest
+/// `1 / 510` for the fetched destination (`lower::texture::extended_unorm::fetched`), and not the
+/// decode of code 1022 (Metal's table step 13672 over 8192, 1.6689), which a clamp of the source
+/// to the sRGB twin's own codes would hold.
+#[test]
+fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
+    use crate::metal::format::extended_srgb::SRGB_DECODE_STEPS;
+    use crate::metal::BlendFactor as F;
+    let Some(bc) = fixture() else { return };
+    // Whether `words` hold a one-word `OpConstant` (43) of the bits of `value`.
+    let holds = |words: &[u32], value: f32| {
+        let mut at = 5;
+        while at < words.len() {
+            let (count, op) = ((words[at] >> 16) as usize, words[at] & 0xFFFF);
+            if op == 43 && count == 4 && words.get(at + 3) == Some(&value.to_bits()) {
+                return true;
+            }
+            at += count.max(1);
+        }
+        false
+    };
+    let source = 638.0f32 / 510.0;
+    let destination = 638.0f32 * (1.0f32 / 510.0);
+    let decoded = f32::from(SRGB_DECODE_STEPS[638]) / 8192.0;
+    assert_ne!(source.to_bits(), destination.to_bits());
+    for stem in VENUES {
+        let p = venue(stem);
+        let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
+        for (name, dst, fetches) in [("one-zero", F::Zero, false), ("add", F::One, true)] {
+            let what = format!("{stem} {name}");
+            let mut r = pipeline_of(PixelFormat::BGR10XRSRGB, ColorWriteMask::ALL, true);
+            let c = r.color_attachments[0].as_mut().expect("attachment");
+            c.destination_rgb_blend_factor = dst;
+            c.destination_alpha_blend_factor = dst;
+            let inputs = fragment_inputs(&r, &p);
+            let f = compile_with(&bc, "rt6_fill_rgba16float", &p, &inputs)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let l =
+                link(&[&v, &f], &render(&r), &p).unwrap_or_else(|e| panic!("{what}: link: {e}"));
+            let words = relocate(&f, &l.table).expect("relocate");
+            assert!(holds(&words, source), "{what}: the source's linear bound");
+            assert!(
+                !holds(&words, decoded),
+                "{what}: code 1022's decode as a bound"
+            );
+            assert_eq!(
+                holds(&words, destination),
+                fetches,
+                "{what}: the destination's linear bound"
+            );
+        }
+    }
+}
+
 /// The fixture's `float4` and `half4` fills compile for both `BGR10_XR` formats, `BGRA10_XR` and an
 /// `RGB10A8_2P_XR10` attachment on every venue: the function records the attachment
 /// (`StageIo::extended_unorm_colors`, with `RGB10A8_2P_XR10`'s alpha plane at Vulkan's color

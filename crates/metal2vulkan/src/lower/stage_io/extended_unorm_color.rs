@@ -23,7 +23,9 @@
 //! 1, its two alpha bits ones, as Metal writes them.
 //!
 //! `BGR10_XR_sRGB` blends in linear light ([`linear_blend`]). When needed the
-//! destination is a decoded color fetch. The input clamp ends at code 1022, but
+//! destination is a decoded color fetch. The source is clamped to the linear-light values of codes
+//! 0 and 1022, as a linear attachment's ([`clamped`]), and the fetched destination to the same
+//! (`lower::texture::extended_unorm::fetched`), each below code 947 after the sRGB encode, but
 //! the blend's result can reach code 1023 at the signed sRGB store.
 //!
 //! Where the pipeline blends there, the output is first clamped as Metal's blend clamps its source
@@ -133,7 +135,7 @@ pub(super) fn encode(
     let codes_form = ExtendedRange::of_codes(e.pixel_format).unwrap_or(PLANE_CODES);
     let v = super::extended_color::held(fb, codes_form, f, x)?;
     let v = match e.blend {
-        Some(_) => clamped(cx, fb, codes_form, v)?,
+        Some(_) => clamped(cx, fb, v)?,
         None => v,
     };
     if e.blend.is_some_and(|b| plane_multiply(e.pixel_format, &b)) {
@@ -248,12 +250,17 @@ pub(super) fn plane_value(
 fn clamped(
     cx: &mut crate::lower::emit::EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    codes: ExtendedRange,
     v: Value,
 ) -> BResult<Value> {
-    // The endpoints are linear-light values even when the attachment holds sRGB codes.
-    let (Some(low), Some(high)) = (codes.read_value(0, false), codes.read_value(1022, false))
-    else {
+    // The values of codes 0 and 1022 as the linear codes read them, `(c - 384) / 510`, for every
+    // form here: `BGR10_XR_sRGB`'s source is a linear-light value, which Metal's blend clamps to
+    // these before the sRGB encode (code 947 at the top), not to the decodes of its own codes 0
+    // and 1022 (the Apple M3 Max's `xr-blend-bgr10xr-srgb-one-zero`: every channel past 1.2510
+    // stores code 947, and a NaN code 0).
+    let (Some(low), Some(high)) = (
+        PLANE_CODES.read_value(0, false),
+        PLANE_CODES.read_value(1022, false),
+    ) else {
         return Err(cx.fail("an extended UNORM blend without XR color codes"));
     };
     let lo = per_lane_f(fb, [low, low, low, 0.0])?;

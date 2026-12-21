@@ -767,7 +767,8 @@ impl Fields {
 /// channel order after the view's components), its fields `fields` (module docs, **A color
 /// attachment's read**): each lane's code taken whole, less 384 (`n`), clamped to the codes 0 and
 /// 1022 (alpha to `[0, 510]`, and kept at 1 where the view reads it so), times [`FETCH_STEP`],
-/// decoded through the signed sRGB transfer for `BGR10_XR_sRGB`'s RGB lanes, then rounded to
+/// decoded through the signed sRGB transfer for `BGR10_XR_sRGB`'s RGB lanes and clamped to the
+/// linear-light values of codes 0 and 1022, then rounded to
 /// `half` by the device's narrowing (`narrow::round`).
 pub(crate) fn fetched(fb: &mut FunctionBuilder<'_>, fields: Fields, x: SValue) -> BResult<SValue> {
     let f = f32_ty(fb)?;
@@ -796,6 +797,13 @@ pub(crate) fn fetched(fb: &mut FunctionBuilder<'_>, fields: Fields, x: SValue) -
             lanes: 4,
         };
         let rgb = signed_srgb_decode(fb, form, v)?;
+        // Metal's tile holds the decoded colour clamped to the linear-light values of codes 0 and
+        // 1022, a linear attachment's bounds: code 1022 decodes to 1.6689, which the tile holds
+        // as 1.2510 (the Apple M3 Max's `xr-blend-bgr10xr-srgb-add` and `-premul`, whose
+        // destination term is the tile's value).
+        let low = splat_f32(fb, 4, lo * FETCH_STEP)?;
+        let high = splat_f32(fb, 4, hi * FETCH_STEP)?;
+        let rgb = fb.glsl(GlslOp::FClamp, &[rgb, low, high])?;
         fb.vector_shuffle(rgb, v, &[0, 1, 2, 7])?
     } else {
         v
