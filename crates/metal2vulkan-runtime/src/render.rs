@@ -4227,13 +4227,20 @@ impl crate::kept::Handle for RenderPipelineState {
 }
 
 /// Returns whether the vertex stage uses none of the pass's encode-time slot overrides (`words`,
-/// storage `aliases`, or `chroma` 4:2:2 / two-plane lowering), allowing a `bare` fallback to
-/// reuse the already-lowered vertex module.
+/// storage `aliases`, or `chroma`'s 4:2:2, two-plane or `BGR10_XR_sRGB` lowering), allowing a
+/// `bare` fallback to reuse the already-lowered vertex module.
 pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chroma) -> bool {
+    // Each field by name, so that one added is one decided here.
+    let Chroma {
+        slots: [pairs, _],
+        handles,
+        planes: [planes, _],
+        plane_handles,
+        srgb: [srgb, _],
+        srgb_handles,
+    } = chroma;
     (words as u32) == 0
         && aliases.slots[0].is_empty()
-        && chroma.slots[0] == 0
-        && !chroma.handles
-        && chroma.planes[0] == 0
-        && !chroma.plane_handles
+        && (pairs, planes, srgb) == (0, 0, 0)
+        && !(handles || plane_handles || srgb_handles)
 }

@@ -153,7 +153,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
     let clean_chroma = Chroma::default();
     assert!(bare_vertex_untouched(0, &clean_aliases, clean_chroma));
 
-    // Fragment-only encode-time overrides (`words` bits 32..63, `slots[1]`, `planes[1]`) leave
+    // Fragment-only encode-time overrides (`words` bits 32..63, `slots[1]`, `planes[1]`, `srgb[1]`) leave
     // the vertex lowering untouched and still allow vertex module reuse in `bare`.
     let frag_aliases = Aliases {
         slots: [
@@ -166,6 +166,8 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         handles: false,
         planes: [0, 0b100],
         plane_handles: false,
+        srgb: [0, 0b1000],
+        srgb_handles: false,
     };
     assert!(bare_vertex_untouched(
         1u64 << 32,
@@ -173,8 +175,8 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         frag_chroma
     ));
 
-    // Any vertex word bit, vertex storage alias, vertex 4:2:2/two-plane slot, or stage-spanning
-    // chroma/two-plane handle forces `bare` to re-lower the vertex stage cleanly.
+    // Any vertex word bit, vertex storage alias, vertex 4:2:2, two-plane or `BGR10_XR_sRGB` slot, or
+    // stage-spanning handle of one forces `bare` to re-lower the vertex stage cleanly.
     assert!(!bare_vertex_untouched(1, &clean_aliases, clean_chroma));
     let vertex_aliases = Aliases {
         slots: [
@@ -212,6 +214,22 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         &clean_aliases,
         Chroma {
             plane_handles: true,
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            srgb: [1, 0],
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            srgb_handles: true,
             ..clean_chroma
         }
     ));
