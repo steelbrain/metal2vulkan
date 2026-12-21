@@ -1140,6 +1140,7 @@ labels! {
     WholeCopyInLayouts = "whole_copy_in_layouts",
     WholeCopyInMoves = "whole_copy_in_moves",
     WholeCopyInRefills = "whole_copy_in_refills",
+    WholeLevelClearKeeps = "whole_level_clear_keeps",
     WordBoundVariants = "word_bound_variants",
     WordHeapTargets = "word_heap_targets",
     WordTargetReads = "word_target_reads",

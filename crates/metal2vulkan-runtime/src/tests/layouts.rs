@@ -45,7 +45,10 @@
 //! are bound to the runtime's own imports of its export, which the record does not tell from
 //! another API's. A later move of its first level from the undefined layout is a discard, which
 //! the image's next step must be a copy into its whole first level, from a buffer or from another
-//! image, to make good. Any other second move of an image that moved home is a
+//! image, or a rendering whose loads write its whole first level, to make good: each aspect of the
+//! attachment's view cleared or not cared for, and none loaded, over a render area at the origin
+//! of the level's width and height, in every layer of the view, in a rendering that does not
+//! resume another (`vkCmdBeginRendering` alone; a render pass's begin is a use). Any other second move of an image that moved home is a
 //! step that drops its bytes, as is a discard that any other step follows, and any other command
 //! that names it before its move home (a copy into it among them) reads or writes it in a layout
 //! it is not in; each is noted against the device.
@@ -118,6 +121,8 @@ enum Step {
     CopyIn { whole: bool },
     /// A copy from an image into it, and whether a region of it writes its whole first level.
     ImageCopyIn { whole: bool },
+    /// A rendering's attachment whose loads write its whole first level ([`written_whole`]).
+    WholeRendering,
     /// Any other command that names it, `what` saying which.
     Use(&'static str),
 }
@@ -158,7 +163,7 @@ pub(crate) struct Moves {
     /// Of `uses`, the copies from a buffer into an image.
     pub(crate) copies_in: u64,
     /// The moves from the undefined layout of an image that had moved home, each followed by a
-    /// copy into its whole first level.
+    /// copy into its whole first level or a rendering that writes it whole.
     pub(crate) discards: u64,
     /// The steps out of order: a second move home of an image, or a step before its move home.
     pub(crate) broken: Vec<String>,
@@ -550,10 +555,10 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
         let discarded = record.discarding.remove(&(device, image));
         let made_good = matches!(
             step,
-            Step::CopyIn { whole: true } | Step::ImageCopyIn { whole: true }
+            Step::CopyIn { whole: true } | Step::ImageCopyIn { whole: true } | Step::WholeRendering
         );
         if discarded && !made_good {
-            let broken = format!("{shown}: a move from the undefined layout not followed by a copy into its whole first level");
+            let broken = format!("{shown}: a move from the undefined layout not followed by a copy into or a rendering of its whole first level");
             moves.broken.push(broken);
         }
         match step {
@@ -594,6 +599,14 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
                 }
                 moves.uses += 1;
                 moves.discards += u64::from(discarded && whole);
+            }
+            Step::WholeRendering => {
+                if !*homed {
+                    let broken = format!("{shown}: an attachment before its move home");
+                    moves.broken.push(broken);
+                }
+                moves.uses += 1;
+                moves.discards += u64::from(discarded);
             }
             Step::Use(what) => {
                 if !*homed {
@@ -1430,19 +1443,30 @@ unsafe extern "system" fn cmd_begin_rendering(
     info: *const vk::RenderingInfo<'_>,
 ) {
     let (device, driver) = driver_of(command_buffer);
-    let mut named = Vec::new();
+    let (mut named, mut steps) = (Vec::new(), Vec::new());
     // SAFETY: the caller's rendering info, its attachments and its optional depth and stencil.
-    let (colors, depth, stencil) = unsafe {
+    let (given, colors, depth, stencil) = unsafe {
         let info = &*info;
         (
+            info,
             slice(info.p_color_attachments, info.color_attachment_count),
             info.p_depth_attachment.as_ref(),
             info.p_stencil_attachment.as_ref(),
         )
     };
+    let slots: Vec<_> = (colors.iter().map(|a| (a, vk::ImageAspectFlags::COLOR)))
+        .chain(depth.map(|a| (a, vk::ImageAspectFlags::DEPTH)))
+        .chain(stencil.map(|a| (a, vk::ImageAspectFlags::STENCIL)))
+        .collect();
+    let wholes = written_whole(device, given, &slots);
     for attachment in colors.iter().chain(depth).chain(stencil) {
         if let Some(image) = image_of(device, attachment.image_view) {
             named.push(("an attachment", image, attachment.image_layout));
+            let step = match wholes.contains(&image) {
+                true => Step::WholeRendering,
+                false => Step::Use("an attachment"),
+            };
+            steps.push((image, step));
         }
         if let Some(image) = image_of(device, attachment.resolve_image_view) {
             named.push((
@@ -1450,26 +1474,73 @@ unsafe extern "system" fn cmd_begin_rendering(
                 image,
                 attachment.resolve_image_layout,
             ));
+            steps.push((image, Step::Use("a resolve attachment")));
         }
     }
     let colors: Vec<vk::ImageView> = colors.iter().map(|a| a.image_view).collect();
-    began(command_buffer, device, named, &colors);
+    began(command_buffer, device, named, steps, &colors);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_begin_rendering)(command_buffer, info) }
 }
 
-/// A rendering's begin on `command_buffer` of `device`: each of `named` is used and noted, and
-/// each colour attachment of `colors` whose view and image were made while recording rendered.
+/// The images whose first level a `vkCmdBeginRendering` of `device` with `info` writes whole as
+/// its loads begin, of the attachments of `slots`, each with the aspect its slot writes: each
+/// aspect of the attachment's view named by a slot that clears it or does not care for it and by
+/// none that loads it, over a render area at the origin of the level's width and height, in every
+/// layer of the view, in a rendering that resumes none and views no other layers.
+fn written_whole(
+    device: vk::Device,
+    info: &vk::RenderingInfo<'_>,
+    slots: &[(&vk::RenderingAttachmentInfo<'_>, vk::ImageAspectFlags)],
+) -> HashSet<vk::Image> {
+    let anew = !info.flags.contains(vk::RenderingFlags::RESUMING) && info.view_mask == 0;
+    let area = info.render_area;
+    let record = record();
+    // Each image's aspects its views name, and those its slots write whole.
+    let mut written: HashMap<vk::Image, [vk::ImageAspectFlags; 2]> = HashMap::new();
+    let mut kept = HashSet::new();
+    for &(slot, aspect) in slots {
+        let Some(&(image, _, range)) = record.views.get(&(device, slot.image_view)) else {
+            continue;
+        };
+        let level = record.extents.get(&(device, image)).is_some_and(|extent| {
+            let size = [area.extent.width, area.extent.height, extent.depth];
+            [area.offset.x, area.offset.y] == [0; 2] && size == [extent.width, extent.height, 1]
+        });
+        let whole = anew
+            && level
+            && range.base_mip_level == 0
+            && info.layer_count >= range.layer_count
+            && matches!(
+                slot.load_op,
+                vk::AttachmentLoadOp::CLEAR | vk::AttachmentLoadOp::DONT_CARE
+            );
+        let [viewed, wrote] = written.entry(image).or_default();
+        *viewed |= range.aspect_mask;
+        match whole {
+            true => *wrote |= aspect,
+            false => {
+                kept.insert(image);
+            }
+        }
+    }
+    (written.into_iter())
+        .filter(|(image, [viewed, wrote])| !kept.contains(image) && wrote.contains(*viewed))
+        .map(|(image, _)| image)
+        .collect()
+}
+
+/// A rendering's begin on `command_buffer` of `device`: each of `named` is noted, `steps` are its
+/// steps, and each colour attachment of `colors` whose view and image were made while recording
+/// rendered.
 fn began(
     command_buffer: vk::CommandBuffer,
     device: vk::Device,
     named: Vec<(&'static str, vk::Image, vk::ImageLayout)>,
+    steps: Vec<(vk::Image, Step)>,
     colors: &[vk::ImageView],
 ) {
-    let used = named
-        .iter()
-        .map(|&(what, image, _)| (image, Step::Use(what)));
-    step(command_buffer, used.collect::<Vec<_>>());
+    step(command_buffer, steps);
     note(device, named);
     let mut record = record();
     for view in colors {
@@ -1609,7 +1680,10 @@ unsafe extern "system" fn cmd_begin_render_pass2(
             colors.push(view);
         }
     }
-    began(command_buffer, device, named, &colors);
+    let steps = (named.iter())
+        .map(|&(what, image, _)| (image, Step::Use(what)))
+        .collect();
+    began(command_buffer, device, named, steps, &colors);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_begin_render_pass2)(command_buffer, begin, contents) }
 }
@@ -1681,6 +1755,43 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
         "{:?}",
         moves.broken
     );
+}
+
+/// A move of an image's first level from the undefined layout after its move home is made good by
+/// a rendering that writes that level whole, and by no rendering short of one: one that loads it,
+/// or writes part of it, follows the discard as a step that drops its bytes.
+#[test]
+fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
+    use ash::vk::Handle;
+    let device = vk::Device::from_raw(1);
+    let [whole, short] = [2, 3].map(vk::Image::from_raw);
+    let command_buffer = vk::CommandBuffer::from_raw(4);
+    let mut record = Record::default();
+    record.homed.insert((device, whole), false);
+    record.homed.insert((device, short), false);
+    let undefined = Step::Home(vk::ImageLayout::UNDEFINED);
+    let steps = vec![
+        (whole, undefined),
+        (short, undefined),
+        (whole, undefined),
+        (short, undefined),
+        (whole, Step::WholeRendering),
+        (short, Step::Use("an attachment")),
+    ];
+    record.steps.insert(command_buffer, steps);
+    take(&mut record, device, command_buffer);
+    let moves = &record.moves[&device];
+    assert_eq!(
+        (moves.homes, moves.uses, moves.discards),
+        (2, 2, 1),
+        "homes, uses, discards"
+    );
+    assert_eq!(moves.broken.len(), 1, "{:?}", moves.broken);
+    let shown = format!(
+        "image {:#x}: a move from the undefined layout",
+        short.as_raw()
+    );
+    assert!(moves.broken[0].starts_with(&shown), "{:?}", moves.broken);
 }
 
 mod on_device {
@@ -2445,6 +2556,101 @@ mod on_device {
             );
             drop((after, command_buffer, queue, texture, source));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A `Clear` pass over the whole of level 1 of slice 1 of a two-level, two-slice texture of
+    /// shader-read and render-target usage keeps the other three subresources' texels: where the
+    /// pass moves the image out of home, it moves that level and slice alone from the undefined
+    /// layout (`render_encoder::away_discards_old`). Each subresource first takes a `Clear` pass
+    /// of a colour of its own; the last pass clears level 1 of slice 1 to a fifth, and each
+    /// subresource then reads back its own colour. The last pass's first move of the image, where
+    /// it makes one (a device without unified image layouts, whose texture's home is not the
+    /// layout the pass renders in), is from the undefined layout; whether it made one is printed.
+    #[test]
+    fn a_whole_level_clear_keeps_every_other_level_and_slice() {
+        let _recording = Recording::start();
+        each_device(Label::WholeLevelClearKeeps, |name, _, device| {
+            let handle = device.core().device.handle();
+            let mut d = TextureDescriptor::new(
+                TextureType::Type2DArray,
+                PixelFormat::RGBA8Unorm,
+                WIDTH,
+                HEIGHT,
+            );
+            d.mipmap_level_count = 2;
+            d.array_length = 2;
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            d.storage_mode = StorageMode::Shared;
+            let texture = (device.new_texture_for_views(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            // A pass that clears `level` of `slice` whole to opaque `red` codes of 255.
+            let clear = |level: u32, slice: u32, red: u8| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut pass = RenderPassDescriptor::default();
+                let color = &mut pass.color_attachments[0];
+                color.texture = Some(texture.clone());
+                color.level = level;
+                color.slice = slice;
+                color.load_action = LoadAction::Clear;
+                color.store_action = StoreAction::Store;
+                color.clear_color = ClearColor {
+                    red: f64::from(red) / 255.0,
+                    green: 0.0,
+                    blue: 0.0,
+                    alpha: 1.0,
+                };
+                let encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
+            let olds = || {
+                (named(handle, texture.image()).into_iter())
+                    .filter(|n| n.what == "a barrier's old layout")
+                    .map(|n| n.layout)
+                    .collect::<Vec<_>>()
+            };
+            let reds = [(0, 0, 51), (0, 1, 102), (1, 0, 153), (1, 1, 204)];
+            for (level, slice, red) in reds {
+                clear(level, slice, red);
+            }
+            let before = olds().len();
+            clear(1, 1, 255);
+            let last = olds().split_off(before);
+            println!(
+                "whole level clear: {name}: the last pass's moves of the image from {:?}",
+                last.iter()
+                    .map(|layout| layout.as_raw())
+                    .collect::<Vec<_>>()
+            );
+            assert!(
+                last.first()
+                    .is_none_or(|&layout| layout == vk::ImageLayout::UNDEFINED),
+                "{name}: the last pass's first move of the image from the undefined layout: \
+                 {last:?}"
+            );
+            for (level, slice, red) in [(0, 0, 51), (0, 1, 102), (1, 0, 153), (1, 1, 255)] {
+                let [width, height] = [WIDTH >> level, HEIGHT >> level];
+                let row = u64::from(width) * 4;
+                let mut bytes = vec![0xee; (row * u64::from(height)) as usize];
+                let len = bytes.len() as u64;
+                let region = Region {
+                    origin: [0; 3],
+                    size: [width, height, 1],
+                };
+                (texture.get_bytes(&mut bytes, row, len, region, level, slice))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                assert!(
+                    bytes.chunks(4).all(|texel| texel == [red, 0, 0, 255]),
+                    "{name}: level {level} of slice {slice} holds red {red}, from {:?}",
+                    &bytes[..4]
+                );
+            }
+            drop((texture, queue));
         });
     }
 }
