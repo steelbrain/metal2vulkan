@@ -13,9 +13,10 @@
 //! (`PrecisionNote::DeviceColorConversion`); it rounds none of them.
 //!
 //! The map names each rule as far as it changes the function's words ([`words`]): a channel the
-//! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), and every other
-//! channel is [`ChannelWrite::Device`], whose conversion the device makes, whatever the format,
-//! the blend or the device. So a fragment function linked into pipelines that differ only
+//! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), a 32-bit float
+//! channel blended in the shader keeps its blend rule ([`ChannelWrite::FloatBlend`]), and every
+//! other channel is [`ChannelWrite::Device`], whose conversion the device makes, whatever the
+//! format, the blend or the device. So a fragment function linked into pipelines that differ only
 //! there compiles under one map, once: a sweep of blend states (one of them of factors one and
 //! zero) does, and so do formats whose writes lower to the same words, such as `BGRA8Unorm` and
 //! `RGBA16Float` at Metal's default rounding. What each pipeline's own attachments make of the
@@ -45,8 +46,10 @@
 //! (`PrecisionNote::CoverageReadsRoundedAlpha`, [`pipeline_writes`]). An alpha its write mask does
 //! not store keeps the device's conversion, which stores nothing, so the coverage reads it as
 //! computed, as Metal's does. A format whose conversion Metal was not measured with keeps the
-//! device's conversion too, and so does a 32-bit float attachment that blends so, whose stored
-//! value is the device's blend arithmetic.
+//! device's conversion too, and so does a natively blended 32-bit float attachment, whose stored
+//! value is the device's blend arithmetic (where the device lacks native 32-bit float blending
+//! and orders in-place reads, supported blend equations run in the fragment shader as
+//! [`ChannelWrite::FloatBlend`]).
 //!
 //! `Device::compile_render_pipeline` derives the map for a `Function` fragment stage from every
 //! color attachment of the pipeline's descriptor ([`color_writes`]); the fragment function
@@ -75,14 +78,14 @@ use crate::pipeline::stage_io::IoRole;
 use crate::pipeline::sym::PushField;
 
 /// The color writes of a fragment function writing the attachments `written` (dual-source index
-/// 0) of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
-/// `alpha_to_coverage`, its half-float channels rounding by `rounding`) on profile `p` (the
-/// module docs): each channel's rule as far as it changes the function's words ([`words`]), so
-/// pipelines whose rules differ only where the words do not compile the function under one map.
+/// 0) of a pipeline whose color attachments are `colors` (`rounding` holds alpha-to-coverage,
+/// alpha-to-one and the half-float rounding mode) on profile `p` (the module docs): each
+/// channel's rule as far as it changes the function's words ([`words`]), so pipelines whose rules
+/// differ only where the words do not compile the function under one map.
 pub(crate) fn color_writes(
     written: impl IntoIterator<Item = u32>,
     colors: &[Option<ColorAttachmentDescriptor>],
-    rounding: (bool, TextureWriteRoundingMode),
+    rounding: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> BTreeMap<u32, [Option<ChannelWrite>; 4]> {
     written
@@ -104,51 +107,45 @@ pub(crate) fn color_writes(
 pub(crate) fn takes_metal_rule(
     attachment: u32,
     colors: &[Option<ColorAttachmentDescriptor>],
-    rounding: (bool, TextureWriteRoundingMode),
+    rounding: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> bool {
-    metal_rules(attachment, colors, rounding, p)
-        .is_some_and(|rules| rules.iter().flatten().any(|r| *r != ChannelWrite::Device))
+    metal_rules(attachment, colors, rounding, p).is_some_and(|rules| {
+        rules
+            .iter()
+            .flatten()
+            .any(|r| *r != ChannelWrite::Device && !r.is_float_blend())
+    })
 }
 
-/// A fragment writing this attachment must add the red output to its own input.
-/// Link leaves the hardware blend off, including when no output writes there.
-pub(crate) fn ordered_add(
+/// Whether attachment `attachment` uses a fragment-shader 32-bit float blend on `p`.
+pub(crate) fn float_blends(
     attachment: u32,
-    c: &ColorAttachmentDescriptor,
+    colors: &[Option<ColorAttachmentDescriptor>],
+    modes: (bool, bool),
     p: &DeviceProfile,
 ) -> bool {
-    let features = &p.fields().enabled.features;
-    c.pixel_format == metal::PixelFormat::R32Float
-        && c.blending_enabled
-        && c.write_mask.contains(metal::ColorWriteMask::RED)
-        && c.source_rgb_blend_factor == metal::BlendFactor::One
-        && c.destination_rgb_blend_factor == metal::BlendFactor::One
-        && c.rgb_blend_operation == metal::BlendOperation::Add
-        && attachment < crate::pipeline::IN_PLACE_COLORS
-        && p.supports_format(crate::vk::Format::R32_SFLOAT, FormatUsage::ColorAttachment)
-        && !p.supports_format(
-            crate::vk::Format::R32_SFLOAT,
-            FormatUsage::ColorAttachmentBlend,
-        )
-        && features.contains(&VkFeature::RasterizationOrderColorAttachmentAccess)
-        && !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
+    colors
+        .get(attachment as usize)
+        .copied()
+        .flatten()
+        .is_some_and(|c| float_shader_blend(attachment, &c, modes, p).is_some())
 }
 
 /// Each channel's rule of Metal's for a fragment function's output to attachment `attachment`
 /// of a pipeline whose color attachments are `colors` (alpha-to-coverage on where
-/// `alpha_to_coverage`, rounding by `rounding`) on `p`, before [`words`]: `None` where the
-/// attachment is absent, a word attachment (whose output is the word the function encodes,
-/// `word_colors`), or takes no rule.
+/// `alpha_to_coverage`, alpha-to-one on where `alpha_to_one`, rounding by `rounding`) on `p`,
+/// before [`words`]: `None` where the attachment is absent, a word attachment (whose output is
+/// the word the function encodes, `word_colors`), or takes no rule.
 fn metal_rules(
     attachment: u32,
     colors: &[Option<ColorAttachmentDescriptor>],
-    (alpha_to_coverage, rounding): (bool, TextureWriteRoundingMode),
+    (alpha_to_coverage, alpha_to_one, rounding): (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> Option<[Option<ChannelWrite>; 4]> {
     let c = colors.get(attachment as usize).copied().flatten()?;
-    if ordered_add(attachment, &c, p) {
-        return Some([Some(ChannelWrite::OrderedAdd), None, None, None]);
+    if let Some(rules) = float_shader_blend(attachment, &c, (alpha_to_coverage, alpha_to_one), p) {
+        return Some(rules);
     }
     if word_color(attachment, &c, alpha_to_coverage, p).is_some() {
         return None;
@@ -161,15 +158,135 @@ fn metal_rules(
     }
 }
 
+/// Shader-emulated per-channel rules for `R32Float`, `RG32Float`, and `RGBA32Float` when blending
+/// is enabled without `COLOR_ATTACHMENT_BLEND` and in-place color reads are primitive-ordered.
+fn float_shader_blend(
+    attachment: u32,
+    c: &ColorAttachmentDescriptor,
+    (alpha_to_coverage, alpha_to_one): (bool, bool),
+    p: &DeviceProfile,
+) -> Option<[Option<ChannelWrite>; 4]> {
+    use metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M, PixelFormat as P};
+
+    if !c.blending_enabled || attachment >= crate::pipeline::IN_PLACE_COLORS {
+        return None;
+    }
+    let (vk_fmt, format_mask, has_alpha) = match c.pixel_format {
+        P::R32Float => (crate::vk::Format::R32_SFLOAT, M::RED, false),
+        P::RG32Float => (crate::vk::Format::R32G32_SFLOAT, M::RED | M::GREEN, false),
+        P::RGBA32Float => (crate::vk::Format::R32G32B32A32_SFLOAT, M::ALL, true),
+        _ => return None,
+    };
+    let feats = &p.fields().enabled.features;
+    let ordered = feats.contains(&VkFeature::ShaderTileImageColorReadAccess)
+        || (feats.contains(&VkFeature::RasterizationOrderColorAttachmentAccess)
+            && !feats.contains(&VkFeature::AttachmentFeedbackLoopLayout));
+    let unspec = c.write_mask.contains(M::UNSPECIALIZED);
+    let mask = (if unspec { M::ALL } else { c.write_mask }) & format_mask;
+    // Alpha-to-coverage samples attachment 0's alpha before blending, and alpha-to-one replaces
+    // source alpha with 1 before blending (and overwrites a shader-blended alpha output).
+    if !ordered
+        || mask.is_empty()
+        || !p.supports_format(vk_fmt, FormatUsage::ColorAttachment)
+        || p.supports_format(vk_fmt, FormatUsage::ColorAttachmentBlend)
+        || (mask.contains(M::ALPHA) && (alpha_to_one || (attachment == 0 && alpha_to_coverage)))
+    {
+        return None;
+    }
+    let c = c.specialized();
+    let alpha_f = |f: F| match f {
+        F::Zero => Some(F::Zero),
+        F::One | F::SourceAlphaSaturated => Some(F::One),
+        F::SourceColor | F::SourceAlpha => Some(F::SourceAlpha),
+        F::OneMinusSourceColor | F::OneMinusSourceAlpha => Some(F::OneMinusSourceAlpha),
+        F::DestinationColor | F::DestinationAlpha => Some(F::DestinationAlpha),
+        F::OneMinusDestinationColor | F::OneMinusDestinationAlpha => {
+            Some(F::OneMinusDestinationAlpha)
+        }
+        _ => None,
+    };
+    let valid_f = |f: F| {
+        alpha_f(f).is_some()
+            || matches!(
+                f,
+                F::BlendColor | F::OneMinusBlendColor | F::BlendAlpha | F::OneMinusBlendAlpha
+            )
+    };
+    let valid_op = |op: O| {
+        matches!(
+            op,
+            O::Add | O::Subtract | O::ReverseSubtract | O::Min | O::Max
+        )
+    };
+    let facs = [
+        c.source_rgb_blend_factor,
+        c.destination_rgb_blend_factor,
+        c.source_alpha_blend_factor,
+        c.destination_alpha_blend_factor,
+    ];
+    let ops = [c.rgb_blend_operation, c.alpha_blend_operation];
+    if !ops.into_iter().all(valid_op) || !facs.into_iter().all(valid_f) {
+        return None;
+    }
+    let src_a = [
+        F::SourceAlpha,
+        F::OneMinusSourceAlpha,
+        F::SourceAlphaSaturated,
+    ];
+    let rule = |source, destination, operation| {
+        Some(ChannelWrite::FloatBlend {
+            source,
+            destination,
+            operation,
+            has_alpha,
+        })
+    };
+    let rgb = if mask.intersects(M::RED | M::GREEN | M::BLUE) {
+        let (sr, dr, op) = (
+            c.source_rgb_blend_factor,
+            c.destination_rgb_blend_factor,
+            c.rgb_blend_operation,
+        );
+        match op {
+            O::Min | O::Max => rule(F::One, F::One, op),
+            _ if alpha_to_one && (src_a.contains(&sr) || src_a.contains(&dr)) => return None,
+            _ if alpha_f(sr).is_some() && alpha_f(dr).is_some() => rule(sr, dr, op),
+            _ => return None,
+        }
+    } else {
+        None
+    };
+    let alpha = if mask.contains(M::ALPHA) {
+        let (sa, da, op) = (
+            c.source_alpha_blend_factor,
+            c.destination_alpha_blend_factor,
+            c.alpha_blend_operation,
+        );
+        match op {
+            O::Min | O::Max => rule(F::One, F::One, op),
+            _ => rule(alpha_f(sa)?, alpha_f(da)?, op),
+        }
+    } else {
+        None
+    };
+    Some([
+        mask.contains(M::RED).then_some(rgb).flatten(),
+        mask.contains(M::GREEN).then_some(rgb).flatten(),
+        mask.contains(M::BLUE).then_some(rgb).flatten(),
+        alpha,
+    ])
+}
+
 /// `rule` as far as it changes the fragment function's words (`lower::stage_io::color_write`):
 /// the rule itself for a channel the function rounds to nearest even
-/// ([`ChannelWrite::FloatNearestEven`]), and [`ChannelWrite::Device`] for every other rule. The
-/// device's conversion stores such a channel, and the function writes it as computed. A unorm,
-/// snorm or sRGB channel's rule, a small float's, a half-float channel's at Metal's default
-/// rounding, and one rounded after a blend of other factors all give the same words.
+/// ([`ChannelWrite::FloatNearestEven`]) or blends in the shader ([`ChannelWrite::FloatBlend`]),
+/// and [`ChannelWrite::Device`] for every other rule. The device's conversion stores such a
+/// channel, and the function writes it as computed. A unorm, snorm or sRGB channel's rule, a
+/// small float's, a half-float channel's at Metal's default rounding, and one rounded after a
+/// blend of other factors all give the same words.
 fn words(rule: ChannelWrite) -> ChannelWrite {
     match rule {
-        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::OrderedAdd => rule,
+        ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. } => rule,
         _ => ChannelWrite::Device,
     }
 }
@@ -203,7 +320,7 @@ pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
             mantissa: 10..,
             signed: true,
         } if half => LaneWrite::Exact,
-        ChannelWrite::OrderedAdd => LaneWrite::Exact,
+        ChannelWrite::FloatBlend { .. } => LaneWrite::Exact,
         ChannelWrite::FloatNearestEven { .. } => LaneWrite::Rounded,
         ChannelWrite::BlendedNearestEven { .. } => LaneWrite::Blended,
         _ => LaneWrite::Device,
@@ -227,7 +344,7 @@ pub(crate) fn lane_write(rule: ChannelWrite, half: bool) -> LaneWrite {
 pub(crate) fn conversion_notes(
     fragment: Option<&FunctionArtifact>,
     colors: &[Option<ColorAttachmentDescriptor>],
-    rounding: (bool, TextureWriteRoundingMode),
+    rounding: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> Vec<PrecisionNote> {
     let mut notes = BTreeSet::new();
@@ -284,7 +401,16 @@ pub(crate) fn pipeline_writes(
             .and_then(|i| colors.get(i))
             .and_then(Option::as_ref)
     };
-    let blended = |c: &u32| attachment(c).is_some_and(blends_output);
+    let float_blended = |c: &u32| {
+        a.interface
+            .io
+            .color_writes
+            .get(c)
+            .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend()))
+    };
+    let blended = |c: &u32| {
+        attachment(c).is_some_and(|s| blends_output(s) || (stores_output(s) && float_blended(c)))
+    };
     if a.interface.io.half_blend_colors.iter().any(blended) {
         insert(&mut notes, PrecisionNote::HalfOutputPrecision);
     }
@@ -404,8 +530,12 @@ pub(crate) fn check(
     let unattached = io.unattached_colors.iter().all(|&c| {
         colors.get(c as usize).copied().flatten().is_none() && !(alpha_to_coverage && c == 0)
     });
-    if writes_hold(fragment, colors, (alpha_to_coverage, rounding), p)
-        && wanted_extended_range(fragment, colors, rounding) == io.extended_range_colors
+    if writes_hold(
+        fragment,
+        colors,
+        (alpha_to_coverage, r.alpha_to_one, rounding),
+        p,
+    ) && wanted_extended_range(fragment, colors, rounding) == io.extended_range_colors
         && wanted_extended_unorm(fragment, colors, r.alpha_to_one) == io.extended_unorm_colors
         && wanted_word_colors(fragment, colors, alpha_to_coverage, p) == io.word_colors
         && wanted_rotated(fragment, colors, p) == io.rotated_colors
@@ -937,7 +1067,7 @@ pub(crate) fn wanted_extended_range(
 pub(crate) fn wanted(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
-    rounding: (bool, TextureWriteRoundingMode),
+    rounding: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> BTreeMap<u32, [Option<ChannelWrite>; 4]> {
     color_writes(written(fragment), colors, rounding, p)
@@ -967,7 +1097,7 @@ fn written(fragment: &FunctionArtifact) -> impl Iterator<Item = u32> + '_ {
 fn writes_hold(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
-    rounding: (bool, TextureWriteRoundingMode),
+    rounding: (bool, bool, TextureWriteRoundingMode),
     p: &DeviceProfile,
 ) -> bool {
     wanted(fragment, colors, rounding, p) == fragment.interface.io.color_writes

@@ -407,8 +407,8 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
-        // Only the colour feature, where an ordered input can implement R32Float addition
-        // (`closed`). A consumer may also enable it for its own framebuffer fetches.
+        // Only the colour feature, where an ordered input can implement 32-bit float shader
+        // blending (`closed`). A consumer may also enable it for its own framebuffer fetches.
         E::ExtRasterizationOrderAttachmentAccess => fact(false, None, &[]),
         E::KhrDynamicRendering => fact(false, Some(3), &[]),
         // Object and mesh functions. `VK_KHR_spirv_1_4` is core at the 1.2 floor.
@@ -551,6 +551,12 @@ fn stage_flag_feature(flag: StageCreateFlag) -> VkFeature {
     }
 }
 
+const FLOAT32_COLOR_FORMATS: [vk::Format; 3] = [
+    vk::Format::R32_SFLOAT,
+    vk::Format::R32G32_SFLOAT,
+    vk::Format::R32G32B32A32_SFLOAT,
+];
+
 /// The closed enable set of `features` and `extensions` on a device of `api`: each feature with a
 /// member, the first of its exposing extensions that `available` lists (a feature none exposes
 /// is dropped), every consumed extension of `extensions` that `api` does not make redundant, and
@@ -560,13 +566,12 @@ fn closed(
     api: ApiVersion,
     features: BTreeSet<VkFeature>,
     extensions: &BTreeSet<VkExtension>,
-    r32: impl Fn(FormatUsage) -> bool,
+    unblendable_float32: bool,
 ) -> EnableSet {
-    // Use only the colour member, only for a renderable R32_SFLOAT lacking
+    // Use only the colour member, only when a renderable 32-bit float format lacks
     // native blending, on the path that renders through input attachments.
-    let ordered_add = !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
-        && r32(FormatUsage::ColorAttachment)
-        && !r32(FormatUsage::ColorAttachmentBlend);
+    let ordered_blend =
+        !features.contains(&VkFeature::AttachmentFeedbackLoopLayout) && unblendable_float32;
     let requirements_available = |e: VkExtension| {
         let mut need = BTreeSet::from([e]);
         close_requirements(&mut need, api);
@@ -587,7 +592,7 @@ fn closed(
         // A feature an extension the core does not consume exposes (one that names refusals,
         // `ExtensionFacts::consumed`) stays off with it: `VK_EXT_mesh_shader`'s `taskShader` and
         // `meshShader` until the runtime enables mesh shading.
-        let ordered = ordered_add && f == VkFeature::RasterizationOrderColorAttachmentAccess;
+        let ordered = ordered_blend && f == VkFeature::RasterizationOrderColorAttachmentAccess;
         if !ordered && exposing.is_some_and(|&e| !facts(e).consumed) {
             continue;
         }
@@ -628,9 +633,18 @@ impl DeviceDescription {
     /// holds (VUID-VkDeviceCreateInfo-robustBufferAccess-10247).
     pub fn recommended_enables(&self) -> EnableSet {
         let features = co_enabled(self.features.iter().copied());
-        closed(self.api_version, features, &self.extensions, |usage| {
-            self.formats.supports(vk::Format::R32_SFLOAT, usage)
-        })
+        let unblendable_float32 = FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
+            self.formats.supports(fmt, FormatUsage::ColorAttachment)
+                && !self
+                    .formats
+                    .supports(fmt, FormatUsage::ColorAttachmentBlend)
+        });
+        closed(
+            self.api_version,
+            features,
+            &self.extensions,
+            unblendable_float32,
+        )
     }
 
     /// This description restricted to what the consumer enabled at `vkCreateDevice`: features
@@ -785,10 +799,19 @@ impl Device {
     pub fn required_enables(&self) -> EnableSet {
         let f = self.profile().fields();
         let features = co_enabled(f.enabled.features.iter().copied());
-        closed(f.api_version, features, &f.enabled.extensions, |usage| {
+        let unblendable_float32 = FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
             self.profile()
-                .supports_format(vk::Format::R32_SFLOAT, usage)
-        })
+                .supports_format(fmt, FormatUsage::ColorAttachment)
+                && !self
+                    .profile()
+                    .supports_format(fmt, FormatUsage::ColorAttachmentBlend)
+        });
+        closed(
+            f.api_version,
+            features,
+            &f.enabled.extensions,
+            unblendable_float32,
+        )
     }
 }
 

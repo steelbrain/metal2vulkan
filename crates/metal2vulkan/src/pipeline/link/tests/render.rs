@@ -38,7 +38,11 @@ fn compiled_for(
         out.interface.io.color_writes = crate::pipeline::color_writes::wanted(
             fragment,
             &r.color_attachments,
-            (r.alpha_to_coverage, r.texture_write_rounding_mode),
+            (
+                r.alpha_to_coverage,
+                r.alpha_to_one,
+                r.texture_write_rounding_mode,
+            ),
             p,
         );
     }
@@ -203,7 +207,11 @@ fn color_writes_are_the_pipelines() {
         let writes = |inputs: &LinkInputs| match inputs {
             LinkInputs::Render(r) => {
                 let colors = &r.color_attachments;
-                let rounding = (r.alpha_to_coverage, r.texture_write_rounding_mode);
+                let rounding = (
+                    r.alpha_to_coverage,
+                    r.alpha_to_one,
+                    r.texture_write_rounding_mode,
+                );
                 crate::pipeline::color_writes::wanted(&fa, colors, rounding, &p)
             }
             _ => unreachable!(),
@@ -219,7 +227,11 @@ fn color_writes_are_the_pipelines() {
             LinkInputs::Render(r) => crate::pipeline::color_writes::takes_metal_rule(
                 0,
                 &r.color_attachments,
-                (r.alpha_to_coverage, r.texture_write_rounding_mode),
+                (
+                    r.alpha_to_coverage,
+                    r.alpha_to_one,
+                    r.texture_write_rounding_mode,
+                ),
                 &p,
             ),
             _ => unreachable!(),
@@ -402,7 +414,11 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
             LinkInputs::Render(r) => crate::pipeline::color_writes::wanted(
                 &fa,
                 &r.color_attachments,
-                (r.alpha_to_coverage, r.texture_write_rounding_mode),
+                (
+                    r.alpha_to_coverage,
+                    r.alpha_to_one,
+                    r.texture_write_rounding_mode,
+                ),
                 &p,
             )
             .get(&0)
@@ -413,7 +429,7 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
         let unstored = crate::pipeline::color_writes::color_writes(
             [0],
             &[Some(rgb)],
-            (true, Mode::TowardZero),
+            (true, false, Mode::TowardZero),
             &p,
         )[&0][3];
         assert_ne!(unstored, nearest, "{stem}");

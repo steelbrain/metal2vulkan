@@ -515,6 +515,7 @@ impl Facts {
             )
         });
         self.attachments = !draws.fetched.is_empty()
+            || !draws.in_place_colors.is_empty()
             || (draws.textures.iter()).any(|&(table, slot, _)| {
                 tables[table].texture(slot).is_some_and(|texture| {
                     let hazard = texture.hazard_id();
@@ -4595,18 +4596,22 @@ impl RenderCommandEncoder {
         // (`pixel_regions`), in place or through the feedback loop, else, through the loop, the
         // global one a memory barrier owes; without the loop it copies again what it reads of
         // what the earlier draws left out of date in the shadow.
-        if !draws.fetched.is_empty() && self.drew {
+        if (!draws.fetched.is_empty() || !draws.in_place_colors.is_empty()) && self.drew {
             self.pixel_owed = true;
             self.owed |= !self.pixel_regions();
             if !self.shadowed.is_empty() {
                 for shadowed in &mut self.shadowed {
-                    let hit = draws.fetched.iter().any(|&color| {
-                        self.pass
-                            .colors
-                            .get(color as usize)
-                            .and_then(Option::as_ref)
-                            .is_some_and(|target| target.texture.hazard_id() == shadowed.hazard)
-                    });
+                    let hit = draws
+                        .fetched
+                        .iter()
+                        .chain(&draws.in_place_colors)
+                        .any(|&color| {
+                            self.pass
+                                .colors
+                                .get(color as usize)
+                                .and_then(Option::as_ref)
+                                .is_some_and(|target| target.texture.hazard_id() == shadowed.hazard)
+                        });
                     if hit {
                         shadowed.barrier();
                     }
@@ -5789,6 +5794,31 @@ impl RenderCommandEncoder {
                     rendered: target.range(),
                     from: target.layout,
                 });
+            }
+        }
+        // In-place-only colour reads (such as 32-bit float shader blends) have no pushed sampled
+        // fallback and must read the pass's own input attachment or coherent tile image.
+        for &color in &draws.in_place_colors {
+            if draws.fetched.binary_search(&color).is_ok() {
+                continue;
+            }
+            let fetched = || {
+                Err(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::FetchedAttachment,
+                }))
+            };
+            let Some(target) = (self.pass.colors.get(color as usize)).and_then(Option::as_ref)
+            else {
+                return fetched();
+            };
+            let in_place_pass = (self.own_inputs() && crate::render_pass::own_input(target))
+                || (self.core.tile_image_color_read
+                    && target.stand_in.is_none()
+                    && target.attachment.aspects == vk::ImageAspectFlags::COLOR);
+            if in_place_pass && target.texture.emulation() == FormatEmulation::Direct {
+                found.in_place.colors.push(color);
+            } else {
+                return fetched();
             }
         }
         Ok(found)

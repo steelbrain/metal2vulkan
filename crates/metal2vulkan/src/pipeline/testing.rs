@@ -213,7 +213,11 @@ pub fn fragment_inputs(
     inputs.color_writes = crate::pipeline::color_writes::color_writes(
         0..r.color_attachments.len() as u32,
         &r.color_attachments,
-        (r.alpha_to_coverage, r.texture_write_rounding_mode),
+        (
+            r.alpha_to_coverage,
+            r.alpha_to_one,
+            r.texture_write_rounding_mode,
+        ),
         p,
     );
     inputs.extended_range_colors = crate::pipeline::color_writes::extended_range_colors(

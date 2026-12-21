@@ -1703,7 +1703,7 @@ pub enum VaryingCause {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RuntimeInput {
-    /// An additive R32Float output requires its ordered subpass input.
+    /// A shader-blended 32-bit float output requires its ordered in-place color input.
     OrderedColorInput,
     /// The format of a storage texture on a profile that cannot access it without one: the
     /// slot's `StorageImageChoice`.

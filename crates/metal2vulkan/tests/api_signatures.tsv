@@ -10455,10 +10455,10 @@ variant	metal2vulkan::pipeline::BufferKind::IntersectionFunctionTable	Intersecti
 variant	metal2vulkan::pipeline::BufferKind::VisibleFunctionTable	VisibleFunctionTable
 variant	metal2vulkan::pipeline::ChannelWrite::BlendedNearestEven	BlendedNearestEven { mantissa: u8, signed: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::Device	Device
+variant	metal2vulkan::pipeline::ChannelWrite::FloatBlend	FloatBlend { source: metal::BlendFactor, destination: metal::BlendFactor, operation: metal::BlendOperation, has_alpha: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::FloatNearestEven	FloatNearestEven { mantissa: u8, signed: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::FloatTowardZero	FloatTowardZero { mantissa: u8, signed: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::HalfUnorm	HalfUnorm { bits: u8 }
-variant	metal2vulkan::pipeline::ChannelWrite::OrderedAdd	OrderedAdd
 variant	metal2vulkan::pipeline::ChannelWrite::Snorm	Snorm { bits: u8, blended: bool }
 variant	metal2vulkan::pipeline::ChannelWrite::Srgb	Srgb
 variant	metal2vulkan::pipeline::ChannelWrite::Unorm	Unorm { bits: u8 }
