@@ -37,8 +37,8 @@
 //!   border of opaque white reads alpha 1, the plane's border; through an argument buffer's `float`
 //!   member, a nearest sample answers the same.
 //!
-//! - no texture of `BGR10_XR_sRGB` is made, of the usages a `BGR10_XR` one is made with, nor a
-//!   view of a `BGR10_XR` texture as it (the runtime's README, Known gaps of textures).
+//! - a `BGR10_XR_sRGB` texture and view use the `BGR10_XR` UNORM image and the lowered signed
+//!   sRGB conversion paths, while the remaining raw two-plane sRGB format stays refused.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -256,22 +256,10 @@ mod on_device {
         x.map(f32::to_bits)
     }
 
-    /// No texture of `BGR10_XR_sRGB` is made, of any usage `BGR10_XR` is made with, nor a view of
-    /// a `BGR10_XR` texture as it: each is `Gap::TextureFormat` of the format, cause `Conversion`
-    /// (the runtime's README, Known gaps of textures).
+    /// BGR10_XR_sRGB uses BGR10_XR's UNORM image and is available as both a texture and a view.
     #[test]
-    fn bgr10_xr_srgb_textures_and_views_are_refused() {
-        use crate::{Error, Gap, TextureFormatCause};
+    fn bgr10_xr_srgb_textures_and_views_are_supported() {
         const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
-        let refused = |made: &Result<Texture, Error>| {
-            matches!(
-                made,
-                Err(Error::Unsupported(Gap::TextureFormat {
-                    pixel_format,
-                    cause: TextureFormatCause::Conversion,
-                })) if *pixel_format == SRGB
-            )
-        };
         each_device(Label::ExtendedRangePrivate, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             for usage in [
@@ -287,19 +275,17 @@ mod on_device {
                     let linear = device
                         .new_texture(&d, Some(1))
                         .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
-                    let view =
-                        linear.new_texture_view(SRGB, TextureType::Type2D, 0..1, 0..1, Some(2));
-                    assert!(
-                        refused(&view),
-                        "{name}: a view of {usage:?}: {:?}",
-                        view.map(|_| ())
-                    );
+                    let view = linear
+                        .new_texture_view(SRGB, TextureType::Type2D, 0..1, 0..1, Some(2))
+                        .unwrap_or_else(|error| panic!("{name}: a view of {usage:?}: {error}"));
+                    drop(view);
                     d.pixel_format = SRGB;
-                    let made = device.new_texture(&d, Some(3));
-                    assert!(refused(&made), "{name}: {usage:?}: {:?}", made.map(|_| ()));
+                    device
+                        .new_texture(&d, Some(3))
+                        .unwrap_or_else(|error| panic!("{name}: {usage:?}: {error}"));
                 }
             }
-            println!("{name}: no texture or view of BGR10_XR_sRGB");
+            println!("{name}: BGR10_XR_sRGB texture and view supported");
         });
     }
 

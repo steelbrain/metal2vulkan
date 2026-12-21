@@ -2534,10 +2534,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or read to Metal's values where the texture's word names them. A fragment function
   writes the codes and a pass clears to them. For linear XR a pass can resolve the codes, and a
   blend whose source the function can correct is Vulkan's blend of the codes (docs/API.md).
-  No texture or view of `BGR10_XR_sRGB` is made (Known gaps of textures); the translator's
-  pipelines encode its attachments' colour channels by the signed sRGB transfer and blend them
-  in linear light, and the runtime refuses resolves (`RenderPassKind::Resolve`) of it because
-  averaging the stored codes would mix nonlinear values.
+  `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. Its shader paths apply the signed sRGB
+  transfer to texel reads, samples, gathers, clears, stores and blends, and resolves remain
+  refused because averaging the stored nonlinear codes would not match Metal.
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -3193,13 +3192,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
-- No texture or view of `BGR10_XR_sRGB` is made, on every device (`Gap::TextureFormat`, cause
-  `Conversion`), and so no drawable of it. No sample, gather or read of a sampled image decodes
-  its codes: an identity function's word test names no `_sRGB` format, so no sample site pays
-  an sRGB transfer. Its attachments' clears,
-  stores, reads and blends, which the pipeline knows when it is made, are the translator's
-  (docs/API.md); a texture of it waits for a form of its samples that costs other formats
-  nothing.
+- `BGR10_XR_sRGB` samples, gathers and texel reads decode the stored XR codes with the signed
+  sRGB transfer. The texture shares the `BGR10_XR` UNORM image and its attachment paths encode
+  clears and stores with the same transfer. The sample, gather and texel paths keep the conversion
+  format specific, so other texture formats use their existing lowering.
 - A `BGR10_XR_sRGB` shader blend decodes any required destination, blends in `float`
   and stores the encoded result at each draw. Metal keeps `half` values through the pass
   (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,

@@ -757,3 +757,26 @@ fn bfloat_attachments_store_metals_codes() {
         }
     }
 }
+
+/// The BGR10_XR_sRGB writer quantizes the input to 1/8192 before encoding it.
+/// These 32 exceptions make the shader's analytic transfer select Metal's table
+/// index at every one of the 16,385 possible quantized inputs.
+#[test]
+fn bgr10_srgb_encode_corrections_match_metals_table() {
+    let expected = |input: u32| {
+        SRGB_ENCODE_FIRST
+            .partition_point(|&first| u32::from(first) <= input)
+            .saturating_sub(1) as u32
+    };
+    for input in 0..=2 * 8192 {
+        let value = f64::from(input) / 8192.0;
+        let analytic = (srgb_encode(value) * 510.0)
+            .round_ties_even()
+            .clamp(0.0, 639.0) as u32;
+        let corrected = super::BGR10_SRGB_ENCODE_OVERRIDES
+            .iter()
+            .find_map(|&(step, code)| (step == input).then_some(code))
+            .unwrap_or(analytic);
+        assert_eq!(corrected, expected(input), "input {input}");
+    }
+}
