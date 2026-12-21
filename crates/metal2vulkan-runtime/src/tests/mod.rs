@@ -112,6 +112,7 @@ mod kernel_variants;
 mod kernels;
 pub(crate) mod labels;
 mod large;
+mod later_attachment_reads;
 mod later_cells;
 mod layered;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
