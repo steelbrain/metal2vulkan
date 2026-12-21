@@ -1347,6 +1347,7 @@ mod on_device {
         use crate::d3d11::import_query;
         use crate::hazard::HeapId;
         use crate::tests::command::on_device::each_device;
+        use crate::tests::labels::Label;
         use crate::tests::real_size::on_device::{
             copy_out, differs, library, read, sampled, Cells, Plane, Readers, PICTURES,
         };
