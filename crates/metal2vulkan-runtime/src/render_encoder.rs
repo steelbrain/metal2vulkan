@@ -646,7 +646,7 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
 /// `attributeStride` (0 for a plain bind, as plain Metal reads a vertex layout of
 /// `MTLBufferLayoutStrideDynamic` bound so), which such a layout at the slot fetches at.
 #[derive(Clone, Default)]
-enum Bound {
+pub(crate) enum Bound {
     #[default]
     Empty,
     Buffer {
@@ -662,14 +662,14 @@ enum Bound {
 /// (`crate::kept`). A binding only replaces a slot.
 #[derive(Default)]
 pub(crate) struct Tables {
-    buffers: Box<[Bound]>,
-    textures: Box<[Option<Lent<Texture>>]>,
-    samplers: Box<[Option<Lent<SamplerState>>]>,
+    pub(crate) buffers: Box<[Bound]>,
+    pub(crate) textures: Box<[Option<Lent<Texture>>]>,
+    pub(crate) samplers: Box<[Option<Lent<SamplerState>>]>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
-    copied: u32,
+    pub(crate) copied: u32,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
     /// whose function uses one fails its command buffer, as plain Metal's does.
-    memoryless: u128,
+    pub(crate) memoryless: u128,
 }
 
 impl Tables {
@@ -1328,18 +1328,18 @@ fn reached(t: &Target, reach: [u32; 2]) -> Reached<'_> {
     }
 }
 
-const INLINE_BARRIERS: usize = 12;
+pub(crate) const INLINE_BARRIERS: usize = 12;
 
 /// Small stack-first buffer for per-pass image memory barriers, avoiding heap allocation on the
 /// common case of <= [`INLINE_BARRIERS`] moving attachments/resolves/stand-ins.
-struct InlineBarriers {
+pub(crate) struct InlineBarriers {
     stack: [vk::ImageMemoryBarrier2<'static>; INLINE_BARRIERS],
     len: usize,
-    spilled: Option<Vec<vk::ImageMemoryBarrier2<'static>>>,
+    pub(crate) spilled: Option<Vec<vk::ImageMemoryBarrier2<'static>>>,
 }
 
 impl InlineBarriers {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             stack: [vk::ImageMemoryBarrier2::default(); INLINE_BARRIERS],
             len: 0,
@@ -1347,7 +1347,7 @@ impl InlineBarriers {
         }
     }
 
-    fn push(&mut self, item: vk::ImageMemoryBarrier2<'static>) {
+    pub(crate) fn push(&mut self, item: vk::ImageMemoryBarrier2<'static>) {
         if let Some(vec) = &mut self.spilled {
             vec.push(item);
             return;
@@ -1369,11 +1369,11 @@ impl InlineBarriers {
         }
     }
 
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.spilled.as_ref().map_or(self.len == 0, Vec::is_empty)
     }
 
-    fn as_slice(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+    pub(crate) fn as_slice(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
         self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
     }
 }
@@ -7225,7 +7225,7 @@ fn away_discards_old(t: &Target, pass: &Pass) -> bool {
 }
 
 /// Pure check behind [`away_discards_old`] for a target subresource's initial barrier.
-fn subresource_overwritten_on_away(
+pub(crate) fn subresource_overwritten_on_away(
     ycbcr: bool,
     volume: bool,
     extent_matches: bool,
@@ -7253,66 +7253,6 @@ fn subresource_overwritten_on_away(
     color_ok && depth_ok && stencil_ok
 }
 
-#[cfg(test)]
-mod inline_barriers_tests {
-    use super::{InlineBarriers, INLINE_BARRIERS};
-    use ash::vk;
-
-    #[test]
-    fn inline_and_spilled_preserve_order_without_losing_items() {
-        let mut buf = InlineBarriers::new();
-        assert!(buf.is_empty());
-        assert!(buf.as_slice().is_empty());
-
-        for i in 0..INLINE_BARRIERS as u32 {
-            let b = vk::ImageMemoryBarrier2::default().src_queue_family_index(i);
-            buf.push(b);
-        }
-        assert!(buf.spilled.is_none());
-        assert_eq!(buf.as_slice().len(), INLINE_BARRIERS);
-
-        // Spill past the stack capacity and keep pushing.
-        for i in INLINE_BARRIERS as u32..(INLINE_BARRIERS as u32 + 5) {
-            let b = vk::ImageMemoryBarrier2::default().src_queue_family_index(i);
-            buf.push(b);
-        }
-        assert!(buf.spilled.is_some());
-        let got: Vec<u32> = buf
-            .as_slice()
-            .iter()
-            .map(|b| b.src_queue_family_index)
-            .collect();
-        let want: Vec<u32> = (0..(INLINE_BARRIERS as u32 + 5)).collect();
-        assert_eq!(got, want);
-    }
-}
-
-#[cfg(test)]
-mod render_table_reuse_tests {
-    use super::Tables;
-    use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
-
-    #[test]
-    fn clear_preserves_backing_allocations_and_resets_flags() {
-        let mut table = Tables::new();
-        let b_ptr = table.buffers.as_ptr();
-        let t_ptr = table.textures.as_ptr();
-        let s_ptr = table.samplers.as_ptr();
-        table.copied = 3;
-        table.memoryless = 0b101;
-        table.clear();
-        assert_eq!(table.buffers.len(), BUFFER_SLOTS as usize);
-        assert_eq!(table.textures.len(), TEXTURE_SLOTS as usize);
-        assert_eq!(table.samplers.len(), SAMPLER_SLOTS as usize);
-        assert_eq!(table.buffers.as_ptr(), b_ptr);
-        assert_eq!(table.textures.as_ptr(), t_ptr);
-        assert_eq!(table.samplers.as_ptr(), s_ptr);
-        assert_eq!(table.copied, 0);
-        assert_eq!(table.memoryless, 0);
-        assert!(Tables::default().buffers.is_empty());
-    }
-}
-
 /// Number of leading sRGB-encoded channels when `a` and `b` are 8-bit sRGB/UNORM twins with
 /// identical channel layout; `None` for any other pair.
 fn srgb_unorm_twin_channels(a: vk::Format, b: vk::Format) -> Option<usize> {
@@ -7338,7 +7278,7 @@ fn srgb_unorm_twin_channels(a: vk::Format, b: vk::Format) -> Option<usize> {
 /// every sRGB-encoded channel while keeping alpha linear in both formats (rejecting `NaN` in
 /// alpha on 4-channel twins). Intermediate values in `(0.0, 1.0)` and `NaN` stay on the copy path
 /// to avoid driver-dependent 1-LSB rounding drift at quantization boundaries.
-fn shadow_clear_equivalent(
+pub(crate) fn shadow_clear_equivalent(
     shadow_format: vk::Format,
     attachment_format: vk::Format,
     color: &vk::ClearColorValue,
@@ -7354,265 +7294,4 @@ fn shadow_clear_equivalent(
     let rgba = unsafe { color.float32 };
     rgba[..srgb_channels].iter().all(|&c| c <= 0.0 || c >= 1.0)
         && (srgb_channels < 3 || !rgba[3].is_nan())
-}
-
-#[cfg(test)]
-mod shadow_clear_twin_tests {
-    use super::*;
-
-    fn rgba(v: [f32; 4]) -> vk::ClearColorValue {
-        vk::ClearColorValue { float32: v }
-    }
-
-    #[test]
-    fn same_format_always_equivalent() {
-        let mid = rgba([0.25, 0.5, 0.75, 0.5]);
-        assert!(shadow_clear_equivalent(
-            vk::Format::B8G8R8A8_SRGB,
-            vk::Format::B8G8R8A8_SRGB,
-            &mid,
-        ));
-        assert!(shadow_clear_equivalent(
-            vk::Format::R8G8B8A8_UNORM,
-            vk::Format::R8G8B8A8_UNORM,
-            &mid,
-        ));
-    }
-
-    #[test]
-    fn srgb_unorm_twins_accept_endpoints_with_any_valid_linear_alpha() {
-        let rgba_pairs = [
-            (vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB),
-            (vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM),
-            (vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB),
-            (vk::Format::B8G8R8A8_SRGB, vk::Format::B8G8R8A8_UNORM),
-            (
-                vk::Format::A8B8G8R8_UNORM_PACK32,
-                vk::Format::A8B8G8R8_SRGB_PACK32,
-            ),
-            (
-                vk::Format::A8B8G8R8_SRGB_PACK32,
-                vk::Format::A8B8G8R8_UNORM_PACK32,
-            ),
-        ];
-        for (a, b) in rgba_pairs {
-            for clear in [
-                [0.0, 0.0, 0.0, 0.0],
-                [-0.0, 0.0, 0.0, -0.0],
-                [0.0, 0.0, 0.0, 1.0],
-                [1.0, 1.0, 1.0, 1.0],
-                [1.0, 0.0, 1.0, 0.37],
-                [-0.5, 1.5, 0.0, 0.5],
-                [0.0, 1.0, 0.0, -0.25],
-                [1.0, 1.0, 0.0, 1.75],
-                [f32::NEG_INFINITY, f32::INFINITY, 0.0, 1.0],
-                [0.0, 1.0, 0.0, f32::INFINITY],
-                [0.0, 1.0, 0.0, f32::NEG_INFINITY],
-            ] {
-                assert!(
-                    shadow_clear_equivalent(a, b, &rgba(clear)),
-                    "expected equivalent for {}/{} clear={clear:?}",
-                    a.as_raw(),
-                    b.as_raw(),
-                );
-            }
-        }
-
-        for (a, b) in [
-            (vk::Format::R8G8_UNORM, vk::Format::R8G8_SRGB),
-            (vk::Format::R8G8_SRGB, vk::Format::R8G8_UNORM),
-        ] {
-            for clear in [
-                [0.0, 0.0, 0.5, 0.5],
-                [1.0, 0.0, 0.25, f32::NAN],
-                [-0.0, 1.5, 0.0, 0.0],
-            ] {
-                assert!(
-                    shadow_clear_equivalent(a, b, &rgba(clear)),
-                    "expected R8G8 equivalent for {}/{} clear={clear:?}",
-                    a.as_raw(),
-                    b.as_raw(),
-                );
-            }
-        }
-
-        for (a, b) in [
-            (vk::Format::R8_UNORM, vk::Format::R8_SRGB),
-            (vk::Format::R8_SRGB, vk::Format::R8_UNORM),
-        ] {
-            for clear in [
-                [0.0, 0.5, 0.5, 0.5],
-                [1.0, 0.25, 0.75, f32::NAN],
-                [-0.25, 0.0, 0.0, 0.0],
-            ] {
-                assert!(
-                    shadow_clear_equivalent(a, b, &rgba(clear)),
-                    "expected R8 equivalent for {}/{} clear={clear:?}",
-                    a.as_raw(),
-                    b.as_raw(),
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn srgb_unorm_twins_reject_intermediate_rgb_and_nan() {
-        for clear in [
-            [0.5, 0.0, 0.0, 1.0],
-            [0.0, 0.003_130_8, 0.0, 1.0],
-            [0.0, 0.0, 0.214_041_14, 1.0],
-            [f32::NAN, 0.0, 0.0, 1.0],
-            [0.0, f32::NAN, 0.0, 1.0],
-            [0.0, 0.0, f32::NAN, 1.0],
-            [0.0, 0.0, 0.0, f32::NAN],
-        ] {
-            assert!(!shadow_clear_equivalent(
-                vk::Format::B8G8R8A8_UNORM,
-                vk::Format::B8G8R8A8_SRGB,
-                &rgba(clear),
-            ));
-            assert!(!shadow_clear_equivalent(
-                vk::Format::B8G8R8A8_SRGB,
-                vk::Format::B8G8R8A8_UNORM,
-                &rgba(clear),
-            ));
-        }
-
-        for clear in [
-            [0.5, 0.0, 0.0, 1.0],
-            [0.0, 0.5, 0.0, 1.0],
-            [0.0, f32::NAN, 0.0, 1.0],
-        ] {
-            assert!(!shadow_clear_equivalent(
-                vk::Format::R8G8_UNORM,
-                vk::Format::R8G8_SRGB,
-                &rgba(clear),
-            ));
-        }
-        for clear in [[0.5, 0.0, 0.0, 1.0], [f32::NAN, 0.0, 0.0, 1.0]] {
-            assert!(!shadow_clear_equivalent(
-                vk::Format::R8_UNORM,
-                vk::Format::R8_SRGB,
-                &rgba(clear),
-            ));
-        }
-    }
-
-    #[test]
-    fn non_twin_formats_rejected() {
-        let zero = rgba([0.0, 0.0, 0.0, 0.0]);
-        for (a, b) in [
-            (vk::Format::R8G8B8A8_UNORM, vk::Format::B8G8R8A8_SRGB),
-            (vk::Format::R8G8_UNORM, vk::Format::R8G8B8A8_SRGB),
-            (vk::Format::R8_UNORM, vk::Format::R8G8_SRGB),
-            (vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SNORM),
-            (vk::Format::B8G8R8A8_SRGB, vk::Format::R32_UINT),
-        ] {
-            assert!(!shadow_clear_equivalent(a, b, &zero));
-        }
-    }
-}
-
-#[cfg(test)]
-mod away_layout_tests {
-    use super::subresource_overwritten_on_away;
-    use ash::vk;
-
-    #[test]
-    fn uses_undefined_only_when_every_present_aspect_discards_full_2d_extent() {
-        let color = vk::ImageAspectFlags::COLOR;
-        let depth = vk::ImageAspectFlags::DEPTH;
-        let stencil = vk::ImageAspectFlags::STENCIL;
-        let ds = depth | stencil;
-        let clear = vk::AttachmentLoadOp::CLEAR;
-        let dont_care = vk::AttachmentLoadOp::DONT_CARE;
-        let load = vk::AttachmentLoadOp::LOAD;
-
-        // Color Clear and DontCare over full extent allow UNDEFINED; Load or partial/3D/YCbCr do not.
-        assert!(subresource_overwritten_on_away(
-            false, false, true, color, clear, None, None
-        ));
-        assert!(subresource_overwritten_on_away(
-            false, false, true, color, dont_care, None, None
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false, false, true, color, load, None, None
-        ));
-        assert!(!subresource_overwritten_on_away(
-            true, false, true, color, clear, None, None
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false, true, true, color, clear, None, None
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false, false, false, color, clear, None, None
-        ));
-
-        // Depth-only and stencil-only Clear/DontCare allow UNDEFINED; Load preserves contents.
-        assert!(subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            depth,
-            clear,
-            Some(clear),
-            None
-        ));
-        assert!(subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            stencil,
-            dont_care,
-            None,
-            Some(dont_care)
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            depth,
-            load,
-            Some(load),
-            None
-        ));
-
-        // Combined D24S8/D32S8 requires BOTH depth and stencil to be CLEAR or DONT_CARE.
-        assert!(subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            ds,
-            clear,
-            Some(clear),
-            Some(dont_care)
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            ds,
-            clear,
-            Some(clear),
-            None
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            ds,
-            clear,
-            Some(clear),
-            Some(load)
-        ));
-        assert!(!subresource_overwritten_on_away(
-            false,
-            false,
-            true,
-            ds,
-            clear,
-            None,
-            Some(clear)
-        ));
-    }
 }

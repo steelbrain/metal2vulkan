@@ -1723,14 +1723,14 @@ fn texel_write(
 
 /// Stack-first list of `(array, sampler)` entries for sampler placement, spilling only past
 /// [`SAMPLER_ARRAYS`].
-struct InlineSamplers {
+pub(crate) struct InlineSamplers {
     stack: [(usize, Option<vk::Sampler>); SAMPLER_ARRAYS as usize],
     len: usize,
-    spilled: Option<Vec<(usize, Option<vk::Sampler>)>>,
+    pub(crate) spilled: Option<Vec<(usize, Option<vk::Sampler>)>>,
 }
 
 impl InlineSamplers {
-    fn placement(elements: &[(usize, Option<vk::Sampler>)], displaced: bool) -> Self {
+    pub(crate) fn placement(elements: &[(usize, Option<vk::Sampler>)], displaced: bool) -> Self {
         let mut out = Self {
             stack: [(0, None); SAMPLER_ARRAYS as usize],
             len: 0,
@@ -1765,21 +1765,21 @@ impl InlineSamplers {
         self.spilled = Some(vec);
     }
 
-    fn as_slice(&self) -> &[(usize, Option<vk::Sampler>)] {
+    pub(crate) fn as_slice(&self) -> &[(usize, Option<vk::Sampler>)] {
         self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
     }
 }
 
 /// Stack-first list of changed `(array, vk::Sampler)` entries, spilling only past
 /// [`SAMPLER_ARRAYS`].
-struct InlineChanged {
+pub(crate) struct InlineChanged {
     stack: [(usize, vk::Sampler); SAMPLER_ARRAYS as usize],
     len: usize,
-    spilled: Option<Vec<(usize, vk::Sampler)>>,
+    pub(crate) spilled: Option<Vec<(usize, vk::Sampler)>>,
 }
 
 impl InlineChanged {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             stack: [(0, vk::Sampler::null()); SAMPLER_ARRAYS as usize],
             len: 0,
@@ -1787,7 +1787,7 @@ impl InlineChanged {
         }
     }
 
-    fn push(&mut self, item: (usize, vk::Sampler)) {
+    pub(crate) fn push(&mut self, item: (usize, vk::Sampler)) {
         if let Some(vec) = &mut self.spilled {
             vec.push(item);
             return;
@@ -1803,11 +1803,11 @@ impl InlineChanged {
         self.spilled = Some(vec);
     }
 
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.spilled.as_ref().map_or(self.len == 0, Vec::is_empty)
     }
 
-    fn as_slice(&self) -> &[(usize, vk::Sampler)] {
+    pub(crate) fn as_slice(&self) -> &[(usize, vk::Sampler)] {
         self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
     }
 }
@@ -1842,52 +1842,5 @@ impl Device {
         count: u32,
     ) -> Result<IndexGrant, Error> {
         lock(&self.core().arrays.grants).grant(class, first, count)
-    }
-}
-
-#[cfg(test)]
-mod sampler_write_tests {
-    use super::{InlineChanged, InlineSamplers};
-    use crate::floor::SAMPLER_ARRAYS;
-    use ash::vk::{self, Handle};
-
-    #[test]
-    fn placement_stays_inline_and_appends_missing_defaults_when_displaced() {
-        let s0 = vk::Sampler::from_raw(10);
-        let s2 = vk::Sampler::from_raw(20);
-        let input = [(0, Some(s0)), (2, Some(s2))];
-
-        let kept = InlineSamplers::placement(&input, false);
-        assert!(kept.spilled.is_none());
-        assert_eq!(kept.as_slice(), &input);
-
-        let replaced = InlineSamplers::placement(&input, true);
-        assert!(replaced.spilled.is_none());
-        assert_eq!(
-            replaced.as_slice(),
-            &[(0, Some(s0)), (2, Some(s2)), (1, None)]
-        );
-    }
-
-    #[test]
-    fn placement_and_changed_spill_cleanly_past_sampler_arrays() {
-        let s = |id| vk::Sampler::from_raw(id);
-        let extra = [
-            (0, Some(s(1))),
-            (1, Some(s(2))),
-            (2, Some(s(3))),
-            (0, Some(s(4))),
-        ];
-        let placed = InlineSamplers::placement(&extra, false);
-        assert!(placed.spilled.is_some());
-        assert_eq!(placed.as_slice(), &extra);
-
-        let mut changed = InlineChanged::new();
-        assert!(changed.is_empty());
-        for i in 0..SAMPLER_ARRAYS as usize + 2 {
-            changed.push((i % SAMPLER_ARRAYS as usize, s(i as u64 + 1)));
-        }
-        assert!(changed.spilled.is_some());
-        assert_eq!(changed.as_slice().len(), SAMPLER_ARRAYS as usize + 2);
     }
 }
