@@ -55,7 +55,7 @@
 //! half-float's finite value past the largest to the infinity, an `RG11B10Float` one's held at the
 //! largest) and an `RGB9E5Float` word's mantissas half up, as Metal's texture buffer does. An 8-bit
 //! sRGB colour channel is encoded by the MSL transfer through the device's `Pow` and
-//! `PackUnorm4x8`, and an extended-range texel by `extended_range::encode` (both
+//! `PackUnorm4x8`, and an extended-range texel by `extended_range::encode_by_transfer` (both
 //! `PrecisionNote::DevicePackConversion`).
 //!
 //! A texel of four or eight bytes is written with plain stores of its words. A texel of one or two
@@ -1219,7 +1219,7 @@ fn write_texel(
             )
         }
         WordLayout::Extended(form) => {
-            let raw = crate::lower::arith::extended_range::encode(fb, form, v)?;
+            let raw = crate::lower::arith::extended_range::encode_by_transfer(fb, form, v)?;
             extended_words(fb, form, raw)
         }
     }

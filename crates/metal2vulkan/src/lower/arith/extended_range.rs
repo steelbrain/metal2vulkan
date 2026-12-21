@@ -373,9 +373,29 @@ pub(crate) fn write_codes(
     form: ExtendedRange,
     v: Value,
 ) -> BResult<Value> {
-    match form.padded() {
-        true => padded_codes(fb, form, v),
-        false => linear_codes(fb, form, v),
+    match form {
+        ExtendedRange::Bgr10 { srgb: true } => bgr10_srgb_codes(fb, v),
+        _ if form.padded() => padded_codes(fb, form, v),
+        _ => linear_codes(fb, form, v),
+    }
+}
+
+/// [`encode`]'s raw texel where the texture's format is known only at run time, in the texture
+/// buffer routine every function that writes one as `float` holds (`lower::texture::words`): a
+/// `BGR10_XR_sRGB` write there takes the transfer alone, within one code of Metal's at 32 of the
+/// table's 16,385 steps ([`BGR10_SRGB_ENCODE_OVERRIDES`]), whose corrections every such function
+/// would hold (`PrecisionNote::DevicePackConversion`).
+pub(crate) fn encode_by_transfer(
+    fb: &mut FunctionBuilder<'_>,
+    form: ExtendedRange,
+    v: Value,
+) -> BResult<Value> {
+    match form {
+        ExtendedRange::Bgr10 { srgb: true } => {
+            let code = linear_codes(fb, form, v)?;
+            pack(fb, form, code)
+        }
+        _ => encode(fb, form, v),
     }
 }
 
@@ -460,9 +480,8 @@ pub(crate) fn bfloat_stored(
     fb.vector_shuffle(code, zero, bfloat_lanes(form))
 }
 
-/// Metal encodes BGR10_XR_sRGB through its measured 1/8192 table. The analytic
-/// transfer lands one code away at 32 of the 16,385 table inputs, so correct those
-/// inputs after the same quantization Metal applies.
+/// The steps of Metal's `BGR10_XR_sRGB` encode table (the input's magnitude in `1 / 8192`s) where
+/// the transfer lands one code away, each with Metal's code less 384: 32 of the 16,385.
 const BGR10_SRGB_ENCODE_OVERRIDES: [(u32, u32); 32] = [
     (123, 66),
     (136, 70),
@@ -498,6 +517,11 @@ const BGR10_SRGB_ENCODE_OVERRIDES: [(u32, u32); 32] = [
     (13354, 631),
 ];
 
+/// The codes a write of `value` (a `vec4` of `f32`, red first) to a `BGR10_XR_sRGB` attachment or
+/// texture slot stores: the magnitude quantized to `1 / 8192` as Metal's table quantizes it, its
+/// transfer times 510 rounded to nearest even, corrected at [`BGR10_SRGB_ENCODE_OVERRIDES`], the
+/// sign restored about code 384 and clamped to the codes. Alpha's lane is no code: [`pack`] writes
+/// the format's two top bits as ones.
 fn bgr10_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value> {
     let f = floats();
     let value = clean(fb, value)?;
@@ -542,9 +566,6 @@ fn bgr10_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value
 /// transfer, signed, clamped to the linear values of codes 0 and 1023 (alpha to `[0, 1]`), times
 /// 510, `RoundEven`, plus 384; a two-plane form's alpha byte `RoundEven(255 a)`.
 fn linear_codes(fb: &mut FunctionBuilder<'_>, form: ExtendedRange, v: Value) -> BResult<Value> {
-    if matches!(form, ExtendedRange::Bgr10 { srgb: true }) {
-        return bgr10_srgb_codes(fb, v);
-    }
     let f = floats();
     let v = clean(fb, v)?;
     let colour = srgb_lanes(form);
