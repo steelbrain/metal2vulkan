@@ -130,6 +130,38 @@ fn the_device_keeps_the_last_sixty_four() {
     assert_eq!(kept.len(), KEPT);
 }
 
+/// What the device stops keeping it hands back, for the caller to drop once it has let go of the
+/// lock over what it keeps: a framebuffer's drop gives the reaper a job. The 65th value kept hands
+/// back the least recently used, and a retain the values it forgets; none is dropped inside.
+#[test]
+fn the_device_hands_back_what_it_stops_keeping() {
+    let values: Vec<std::sync::Arc<u32>> = (0..=KEPT as u32).map(std::sync::Arc::new).collect();
+    let mut kept: Kept<u32, std::sync::Arc<u32>> = Kept::new();
+    for key in 0..KEPT as u32 {
+        assert!(
+            kept.keep(key, std::sync::Arc::clone(&values[key as usize]))
+                .is_none(),
+            "nothing goes out below {KEPT}"
+        );
+    }
+    let out = kept.keep(KEPT as u32, std::sync::Arc::clone(&values[KEPT]));
+    let out = out.expect("the 65th hands one back");
+    assert_eq!(*out, 0, "the least recently used");
+    assert_eq!(
+        std::sync::Arc::strong_count(&values[0]),
+        2,
+        "not dropped inside"
+    );
+    drop(out);
+    let gone = kept.retain(|key| key % 2 == 0);
+    assert_eq!(gone.len(), KEPT / 2, "the odd keys");
+    assert!(gone.iter().all(|value| **value % 2 == 1));
+    assert!(gone
+        .iter()
+        .all(|value| std::sync::Arc::strong_count(value) == 2));
+    assert_eq!(kept.len(), KEPT / 2, "the even keys, 2 to 64");
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::Core;
