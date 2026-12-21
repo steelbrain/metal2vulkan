@@ -2192,6 +2192,73 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A pairing taken at a completion the thread saw late holds for its period all the same. The
+    /// completion thread is held in a listener until 150 ms after the first command buffer
+    /// completed on the GPU, so the device's first pairing, taken as the thread goes on, trails
+    /// that command buffer's end by as much, and the second's completion, seen soon after its end,
+    /// moves the pairing's host time back by the difference. The third's completion then takes
+    /// another only where 100 ms passed since the first was taken.
+    #[test]
+    fn every_device_without_calibration_keeps_a_pairing_its_period_though_a_completion_moves_it() {
+        let options = || DeviceOptions {
+            without: &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::CommandPairingPeriod, options, |name, _, device| {
+            const HELD: u64 = crate::times::CALIBRATION_PERIOD * 3 / 2;
+            let core = device.core();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let (entered, inside) = mpsc::channel::<()>();
+            let (resume, parked) = mpsc::channel::<()>();
+            let event = shared_event(&device);
+            event
+                .notify_listener(1, move |_| {
+                    let _ = entered.send(());
+                    let _ = parked.recv();
+                })
+                .expect("a listener");
+            event.set_signaled_value(1);
+            (inside.recv_timeout(PATIENCE)).expect("the listener");
+            let submissions = counters.metrics().submissions;
+            let first = queue_fill(&queue, &buffer, 1);
+            within(name, || counters.metrics().submissions > submissions);
+            (core.done.wait(core, core.work.progress())).expect("the first's submission");
+            let completed = host_time();
+            thread::sleep(Duration::from_nanos(HELD));
+            let taken = Instant::now();
+            drop(resume);
+            finished(name, &first);
+            assert!(
+                first.gpu_end_time() >= completed + HELD,
+                "{name}: the first is placed where the thread saw it"
+            );
+            assert_eq!(counters.completion_pairings(), 1, "{name}: the first's");
+            let second = queue_fill(&queue, &buffer, 2);
+            finished(name, &second);
+            let third = queue_fill(&queue, &buffer, 3);
+            finished(name, &third);
+            let periods = taken.elapsed().as_nanos() as u64 / crate::times::CALIBRATION_PERIOD + 1;
+            let pairings = counters.completion_pairings();
+            println!(
+                "{name}: {pairings} pairings in {:?}; GPU ends {} {} {}",
+                taken.elapsed(),
+                first.gpu_end_time(),
+                second.gpu_end_time(),
+                third.gpu_end_time()
+            );
+            assert!(
+                (1..=periods).contains(&pairings),
+                "{name}: {pairings} pairings in {:?}",
+                taken.elapsed()
+            );
+            assert_eq!(word(&buffer), 3, "{name}");
+            drop((first, second, third, event, queue, buffer, arena, device));
+        });
+    }
+
     /// A burst of 64 command buffers committed back to back with no wait: each submission ends at
     /// most sixteen of them, and a batch kept while three submissions run goes once they complete,
     /// with no host wait to send it.

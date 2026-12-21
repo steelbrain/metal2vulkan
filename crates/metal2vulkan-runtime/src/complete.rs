@@ -1036,9 +1036,7 @@ pub(crate) fn run(core: Arc<Core>) {
             let stamped = times::host_time();
             let mut calibrated = stamped;
             if stamps.iter().any(Option::is_some)
-                && calibration.is_none_or(|last| {
-                    stamped.saturating_sub(last.host()) >= times::CALIBRATION_PERIOD
-                })
+                && calibration.is_none_or(|last| last.due(stamped))
             {
                 let taken = match core.calibrated {
                     Some(_) => {

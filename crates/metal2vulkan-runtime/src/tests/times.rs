@@ -2,9 +2,9 @@
 //! the wrap of their valid bits; timestamps placed on the host clock by a calibration either side
 //! of its reading, by the completion seen where the calibration would place them after it, and by
 //! the kernel start where it would place them before it; the overlap pairings taken at completions
-//! allow; and the host clock they are placed on rising.
+//! allow; the period a pairing holds for; and the host clock they are placed on rising.
 
-use crate::times::{Calibration, Ticks};
+use crate::times::{Calibration, Ticks, CALIBRATION_PERIOD};
 
 /// A calibration that read the GPU's tick `tick` at host nanosecond `host`.
 fn calibration(tick: u64, host: u64) -> Calibration {
@@ -161,6 +161,37 @@ fn completion_pairings_overlap_two_command_buffers_by_at_most_their_latencies_di
             "gap {gap}: the overlap is the latencies' difference less the gap"
         );
     }
+}
+
+/// A pairing holds for its period from when it was taken, however far a placement moved its host
+/// time: earlier, by a completion seen sooner after its end than the pairing's own, or later, by a
+/// kernel start.
+#[test]
+fn a_pairing_is_due_a_period_after_it_was_taken_wherever_a_placement_moved_it() {
+    let ticks = Ticks::new(1.0, 64);
+    const TAKEN: u64 = 1_000_000_000;
+    let due_at = |pairing: Calibration, what: &str| {
+        assert!(!pairing.due(TAKEN), "{what}: as it was taken");
+        assert!(
+            !pairing.due(TAKEN + CALIBRATION_PERIOD - 1),
+            "{what}: early"
+        );
+        assert!(pairing.due(TAKEN + CALIBRATION_PERIOD), "{what}: late");
+    };
+    due_at(calibration(5_000, TAKEN), "not moved");
+    // A completion seen 1 ms after the pairing, of a run whose end the pairing places 60 ms after
+    // it: the pairing's host time moves 59 ms earlier.
+    let mut earlier = calibration(5_000, TAKEN);
+    let end = 5_000 + 60_000_000;
+    let placed = earlier.place(&ticks, (end - 1_000, end), (0, TAKEN + 1_000_000));
+    assert_eq!(placed.1, TAKEN + 1_000_000);
+    due_at(earlier, "moved earlier");
+    // A kernel start 40 ms after where the pairing places the start: it moves 40 ms later.
+    let mut later = calibration(5_000, TAKEN);
+    let within = (TAKEN + 40_000_000, TAKEN + 50_000_000);
+    let placed = later.place(&ticks, (5_000, 6_000), within);
+    assert_eq!(placed.0, TAKEN + 40_000_000);
+    due_at(later, "moved later");
 }
 
 #[test]

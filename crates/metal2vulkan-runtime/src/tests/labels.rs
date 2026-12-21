@@ -227,6 +227,7 @@ labels! {
     CommandInfos = "command_infos",
     CommandLockWait = "command_lock_wait",
     CommandPairAgain = "command_pair_again",
+    CommandPairingPeriod = "command_pairing_period",
     CommandPlaces = "command_places",
     CommandPools = "command_pools",
     CommandQueueLockWait = "command_queue_lock_wait",

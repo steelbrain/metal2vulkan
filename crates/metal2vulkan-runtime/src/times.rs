@@ -296,9 +296,10 @@ impl Calibration {
         Some(Calibration { tick, host: seen })
     }
 
-    /// The host time it holds.
-    pub(crate) fn host(&self) -> u64 {
-        self.host
+    /// Whether a completion at host time `now` takes another pairing in its place: once
+    /// [`CALIBRATION_PERIOD`] has passed since it.
+    pub(crate) fn due(&self, now: u64) -> bool {
+        now.saturating_sub(self.host) >= CALIBRATION_PERIOD
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
