@@ -461,7 +461,7 @@ fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile)
     inputs.color_writes = crate::pipeline::color_writes::color_writes(
         0..colors.len() as u32,
         colors,
-        (false, Default::default()),
+        (false, false, Default::default()),
         p,
     );
     inputs.extended_range_colors =

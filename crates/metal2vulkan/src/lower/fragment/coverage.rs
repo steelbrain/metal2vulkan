@@ -193,8 +193,21 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         && !p
             .enabled
             .portability_withholds(VkFeature::ShaderSampleRateInterpolationFunctions);
+    let float_blend = e.ep.outputs.iter().any(|o| match o.role {
+        crate::air::abi::OutputRole::RenderTarget {
+            attachment: crate::air::abi::AbiInt::Const(color),
+            index: 0,
+            ..
+        } => cx
+            .inputs
+            .color_writes
+            .get(&color)
+            .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend())),
+        _ => false,
+    });
     let attachments = super::rog::declared(cx)
-        || used(&|r| matches!(r, ParamRole::ColorInput { .. } | ParamRole::Imageblock(_)));
+        || used(&|r| matches!(r, ParamRole::ColorInput { .. } | ParamRole::Imageblock(_)))
+        || float_blend;
     let refusal = if matches!(
         e.ep.stage,
         AirStage::Fragment {

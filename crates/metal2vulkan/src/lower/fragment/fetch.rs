@@ -79,7 +79,7 @@ pub(crate) fn half_float_format(pf: crate::metal::PixelFormat) -> bool {
 /// `SampleId`: Metal runs a function that reads a color attachment once per covered sample, reading
 /// its own sample, and a `SampleId` input runs a Vulkan fragment shader once per covered sample.
 /// Nothing for one sample.
-pub(super) fn plan_sample(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+pub(crate) fn plan_sample(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if !cx.inputs.multisampled || cx.families.fragment.fetch_sample.is_some() {
         return Ok(());
     }

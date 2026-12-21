@@ -293,9 +293,10 @@ only from the push:
 - A colour read (`[[color(n)]]`, `StageInterface::in_place_colors`): its pushed word
   (`PushField::FetchedColor`) is `IN_PLACE` alone, and the read takes colour `n`'s input; with bit
   31 clear the word is the element it reads, as without it.
-- An ordered addition to `R32Float` (`ChannelWrite::OrderedAdd`) always reads the destination
-  through the input. The consumer supplies `IN_PLACE` and orders the read as for an in-place
-  colour fetch. It cannot select a sampled element for the addition.
+- A 32-bit float shader blend (`ChannelWrite::FloatBlend`) always reads the destination directly
+  through its input attachment or coherent tile image with no `PushField::FetchedColor` word. The
+  consumer orders the read as for an in-place colour fetch (`StageInterface::in_place_colors`) and
+  cannot substitute a sampled element.
   For an `RGB10A8_2P_XR10` read that needs its alpha input, push `IN_PLACE` for the colour.
   The second plane uses its own input binding with no `PushField::FetchedPlane` word.
   Both bindings must be below `IN_PLACE_COLORS`. A texture slot cannot select either plane.

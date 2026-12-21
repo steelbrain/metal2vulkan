@@ -532,12 +532,12 @@ fn conversion_notes(
     fragment: Option<&FunctionArtifact>,
     p: &DeviceProfile,
 ) -> Vec<PrecisionNote> {
-    crate::pipeline::color_writes::conversion_notes(
-        fragment,
-        &r.color_attachments,
-        (r.alpha_to_coverage, r.texture_write_rounding_mode),
-        p,
-    )
+    let modes = (
+        r.alpha_to_coverage,
+        r.alpha_to_one,
+        r.texture_write_rounding_mode,
+    );
+    crate::pipeline::color_writes::conversion_notes(fragment, &r.color_attachments, modes, p)
 }
 
 /// The color attachments fragment stage `fs` writes (`GraphicsState::color_outputs`), bit `n`
