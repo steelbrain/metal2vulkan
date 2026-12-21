@@ -1852,7 +1852,18 @@ mod on_device {
             let counters = device.counters();
             let before = counters.metrics();
             let cb = queue.command_buffer().expect("command buffer");
-            let mut enc = cb.render_command_encoder(pass).expect("encoder");
+            // Without the feedback loop a pass of its own clears, and the drawing pass loads:
+            // where the drawing pass clears as it loads and its first draw reads the target in
+            // place, RADV with the loop switched off reads the texels from before the clear
+            // (Mesa 26.3.2, a Radeon 780M). Vulkan orders the clear before that read with no
+            // barrier ("Render Pass Load Operations"). RADV offers the loop on every device.
+            let mut pass = pass.clone();
+            if input && pass.color_attachments[0].load_action == LoadAction::Clear {
+                let clear = cb.render_command_encoder(&pass).expect("clearing encoder");
+                clear.end_encoding();
+                pass.color_attachments[0].load_action = LoadAction::Load;
+            }
+            let mut enc = cb.render_command_encoder(&pass).expect("encoder");
             enc.set_vertex_buffer(Some(&positions), 0, 0)
                 .expect("positions");
             for &(pipeline, colors) in draws {
