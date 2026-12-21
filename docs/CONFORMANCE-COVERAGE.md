@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1572 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9570 |
+| ledger rows (a case whose gap is recorded) | 9543 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5939,15 +5939,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
-| `xr-masked-bgr10xr-srgb-blue-green` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
-| `xr-masked-bgr10xr-srgb-red` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgr10xr-srgb-blue-green` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
+| `xr-masked-bgr10xr-srgb-red` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
+| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -6131,10 +6125,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `buffer-bind-off-alignment` | refused: the consumer's own (dispatchType) |
 | `buffer-bind-off-alignment` | Metal itself refuses the bind: its API validation stops the pass ("Compute Function(vwp_words): the offset into the buffer src that is bound at Buffer index 0 m… |
-| `xr-clear-routes-bgr10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `xr-clear-routes-bgr10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
 | `xr-clear-routes-bgra10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-bgr10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-bgr10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
+| `xr-draw-bgr10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
+| `xr-draw-bgr10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
 | `xr-draw-bgra10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-bgra10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-planes-float` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
@@ -10184,30 +10178,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `visible-tables-stage-tile` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
 | `visible-tables-stage-vertex` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
 | `visible-tables-stage-vertex-and-fragment` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
+| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
+| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |

@@ -16,8 +16,7 @@
 //!   Metal's ([`stored`]): exactly, but an `RGB9E5Float` texture the device stores itself, whose
 //!   conversion is the device's, each channel within one step of its 9-bit mantissa;
 //! - a kernel's `access::read_write` slot then reads each texel back (`fpv_srgb_read_write`) as
-//!   the format's texel read decodes the bytes ([`read`]), within `2^-20` or one `1/8192` table
-//!   step for signed sRGB. Metal defines
+//!   the format's texel read decodes the bytes ([`read`]), within `2^-20`; Metal defines
 //!   `read_write` reads for its read-write tier formats alone, and none of these is one, so the
 //!   reference is the format's `access::read`. Where the runtime's own query of the texture at
 //!   that slot rules the read out ([`slot_gap`], `TextureObject::storage_gap` as the compute
@@ -62,7 +61,6 @@ mod on_device {
         TextureBacking, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, FormatUsage};
-    use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::vk;
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -70,8 +68,7 @@ mod on_device {
     /// it directly (`None` for a format always held through another), and its storage alias, the
     /// format of the view a slot writes it through where it does not (`None` where that is the
     /// image's own format, which the texture's image is then made of).
-    type Case = (PixelFormat, usize, Option<vk::Format>, Option<vk::Format>);
-    const CASES: [Case; 9] = [
+    const CASES: [(PixelFormat, usize, Option<vk::Format>, Option<vk::Format>); 8] = [
         (
             PixelFormat::BGRA8Unorm,
             4,
@@ -95,23 +92,11 @@ mod on_device {
         (PixelFormat::RGBX16Float, 8, None, None),
         (PixelFormat::BGR10XR, 4, None, Some(vk::Format::R32_UINT)),
         (
-            PixelFormat::BGR10XRSRGB,
-            4,
-            None,
-            Some(vk::Format::R32_UINT),
-        ),
-        (
             PixelFormat::BGRA10XR,
             8,
             None,
             Some(vk::Format::R16G16B16A16_UINT),
         ),
-    ];
-
-    /// The padded 10-bit formats written beside [`CASES`], each held directly in its own format.
-    const PADDED: [Case; 2] = [
-        (PixelFormat::R10UnormX6, 2, None, None),
-        (PixelFormat::RG10UnormX12, 4, None, None),
     ];
 
     /// As a device that stores none of `B8G8R8A8_UNORM`, `A2R10G10B10_UNORM_PACK32` and
@@ -223,12 +208,6 @@ mod on_device {
                 PixelFormat::RGBX16Float => {
                     [i as f32 / 64.0, -(i as f32) / 16.0, i as f32 * 2.0, 0.5]
                 }
-                PixelFormat::BGR10XRSRGB => {
-                    let form = ExtendedRange::Bgr10 { srgb: true };
-                    let [r, g, b] =
-                        codes(1023).map(|c| form.read_value(c, false).expect("XR code"));
-                    [r, g, b, 1.0]
-                }
                 PixelFormat::BGR10XR | PixelFormat::BGRA10XR => {
                     let value = |c: u32| ((f64::from(c) - 384.0) / 510.0) as f32;
                     let c = codes(1023).map(value);
@@ -270,9 +249,8 @@ mod on_device {
                 }
                 bytes
             }
-            PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB => {
-                let form = ExtendedRange::of_codes(format).expect("XR format");
-                let c = |v| form.write_code(v, false).expect("XR code");
+            PixelFormat::BGR10XR => {
+                let c = |v| xr(v, false) as u32;
                 (c(b) | c(g) << 10 | c(r) << 20 | 3 << 30)
                     .to_le_bytes()
                     .to_vec()
@@ -316,13 +294,14 @@ mod on_device {
                     1.0,
                 ]
             }
-            PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB => {
-                let form = ExtendedRange::of_codes(format).expect("XR format");
-                let c = |shift: u32| {
-                    form.read_value((word(0) >> shift) & 0x3ff, false)
-                        .expect("XR code")
-                };
-                [c(20), c(10), c(0), 1.0]
+            PixelFormat::BGR10XR => {
+                let w = u64::from(word(0));
+                [
+                    xr((w >> 20) & 0x3ff),
+                    xr((w >> 10) & 0x3ff),
+                    xr(w & 0x3ff),
+                    1.0,
+                ]
             }
             PixelFormat::BGRA10XR => {
                 let w = u64::from(word(0)) | u64::from(word(4)) << 32;
@@ -369,13 +348,7 @@ mod on_device {
     /// Each case written at a kernel's write slot, a fragment function's and a kernel's
     /// `read_write` slot, its bytes compared with Metal's, then read back through the
     /// `read_write` slot, or that read refused where [`slot_gap`] rules it out.
-    fn writes(
-        name: &str,
-        device: &Device,
-        kernels: &Library,
-        draws: &Library,
-        cases: impl IntoIterator<Item = Case>,
-    ) {
+    fn writes(name: &str, device: &Device, kernels: &Library, draws: &Library) {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let mut buffers = Buffers::new(device);
@@ -390,7 +363,10 @@ mod on_device {
             ("fpv_srgb_cover", Some("fpv_srgb_fragment_write")),
         );
         let (mut through, mut refused) = (Vec::new(), Vec::new());
-        for (format, len, own, _) in cases {
+        for (format, len, own, _) in CASES.into_iter().chain([
+            (PixelFormat::R10UnormX6, 2, None, None),
+            (PixelFormat::RG10UnormX12, 4, None, None),
+        ]) {
             let direct = !through_alias(device, own);
             if !direct {
                 through.push(format);
@@ -480,14 +456,8 @@ mod on_device {
                     .collect();
                 let want = read(format, bytes);
                 for c in 0..4 {
-                    // Metal's signed sRGB decode table rounds to steps of 1/8192.
-                    let tolerance = if format == PixelFormat::BGR10XRSRGB && c < 3 {
-                        1.0 / 8192.0
-                    } else {
-                        2f32.powi(-20)
-                    };
                     assert!(
-                        (got[c] - want[c]).abs() <= tolerance,
+                        (got[c] - want[c]).abs() <= 2f32.powi(-20),
                         "{name}: {format:?}: texel {i} channel {c} read back {got:?}, the \
                          format's read {want:?}"
                     );
@@ -495,7 +465,7 @@ mod on_device {
             }
         }
         println!(
-            "{name}: each tested format written at a kernel's, a fragment function's and a read_write \
+            "{name}: every format written at a kernel's, a fragment function's and a read_write \
              slot as Metal stores it and read back but where the read is refused; through its \
              storage alias: {through:?}; read refused (Gap::StorageElement, ReadWithoutFormat): \
              {refused:?}"
@@ -511,31 +481,12 @@ mod on_device {
     }
 
     #[test]
-    fn bgr10_xr_srgb_storage_alias_preserves_packed_channels() {
-        let Some((kernels, draws)) = libraries() else {
-            return;
-        };
-        each_device(Label::StorageAliasSrgbXr, |name, _, device| {
-            // The same R32_UINT alias must keep blue in the low bits in either view.
-            let twins = [PixelFormat::BGR10XR, PixelFormat::BGR10XRSRGB]
-                .map(|format| (format, 4, None, Some(vk::Format::R32_UINT)));
-            writes(name, &device, &kernels, &draws, twins)
-        });
-    }
-
-    #[test]
     fn every_device_writes_each_format_at_a_slot_as_metal_stores_it() {
         let Some((kernels, draws)) = libraries() else {
             return;
         };
         each_device(Label::StorageAliases, |name, _, device| {
-            writes(
-                name,
-                &device,
-                &kernels,
-                &draws,
-                CASES.into_iter().chain(PADDED),
-            )
+            writes(name, &device, &kernels, &draws)
         });
     }
 
@@ -547,15 +498,7 @@ mod on_device {
         each_device_with(
             Label::StorageAliasesDescribed,
             described(aliased),
-            |name, _, device| {
-                writes(
-                    name,
-                    &device,
-                    &kernels,
-                    &draws,
-                    CASES.into_iter().chain(PADDED),
-                )
-            },
+            |name, _, device| writes(name, &device, &kernels, &draws),
         );
     }
 

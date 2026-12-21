@@ -364,26 +364,6 @@ mod on_device {
                 Some(gap(RenderPassKind::Resolve).to_string()),
                 "{name}: one sample"
             );
-            // Averaging UNORM codes would resolve BGR10_XR_sRGB in nonlinear space.
-            let srgb = PixelFormat::BGR10XRSRGB;
-            if four(name, &device, PixelFormat::BGR10XR).is_ok() {
-                let xr = four(name, &device, srgb).expect("same 4-sample UNORM image");
-                let into = target(&device, srgb, TextureUsage::RENDER_TARGET);
-                let mut p = pass(&xr, None);
-                p.color_attachments[0].resolve_texture = Some(into);
-                for action in [
-                    StoreAction::MultisampleResolve,
-                    StoreAction::StoreAndMultisampleResolve,
-                ] {
-                    p.color_attachments[0].store_action = action;
-                    assert_eq!(
-                        refused(&device, &p).map(|e| e.to_string()),
-                        Some(gap(RenderPassKind::Resolve).to_string()),
-                        "{name}: nonlinear XR resolve with {action:?}"
-                    );
-                }
-                println!("{name}: both nonlinear XR resolve actions refused");
-            }
             // An integer format's resolve, where the device makes a 4-sample one.
             if let Ok(ints) = four(name, &device, PixelFormat::RGBA8Uint) {
                 let into = target(&device, PixelFormat::RGBA8Uint, TextureUsage::RENDER_TARGET);

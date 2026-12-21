@@ -5214,6 +5214,13 @@ fn form(
     if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
         chroma_pairs_use(d, usage)?;
     }
+    // `BGR10_XR_sRGB` would be held as `BGR10_XR`'s UNORM codes, but the shader's conversion of
+    // them is not yet Metal's for its reads, samples, gathers, clears and draws (the README's
+    // Known gaps of textures): no texture or view of it is made, on every device, as before the
+    // format shared `BGR10_XR`'s image.
+    if pf == PixelFormat::BGR10XRSRGB {
+        return Err(gap(TextureFormatCause::Conversion));
+    }
     let word = (TextureWord::of(pf, d.swizzle))
         .ok_or_else(|| gap(TextureFormatCause::Word))?
         .0;

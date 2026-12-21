@@ -2537,7 +2537,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   For `BGR10_XR_sRGB` the shader applies the signed sRGB transfer to the colour channels.
   It blends in linear light and fetches the destination only when needed. The runtime
   refuses resolves (`RenderPassKind::Resolve`) because averaging the stored codes
-  would mix nonlinear values.
+  would mix nonlinear values. No texture or view of `BGR10_XR_sRGB` is made yet
+  (Known gaps of textures).
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -3193,6 +3194,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
+- No texture or view of `BGR10_XR_sRGB` is made, on every device (`Gap::TextureFormat`, cause
+  `Conversion`), and so no drawable of it: the conversions of its codes that the shader makes
+  are not yet Metal's. Metal reads each colour code `c` as `s / 8192`, `s` the step of its
+  decode table (`metal::format::extended_srgb`), where the shader takes the transfer of
+  `(c - 384) / 510` by the device's `Pow`; a sample filters the codes before the transfer where
+  Metal filters the decoded values; and on lavapipe the conformance suite's draws, clears and
+  blends into a target of the format store codes other than Metal's.
 - A `BGR10_XR_sRGB` shader blend decodes any required destination, blends in `float`
   and stores the encoded result at each draw. Metal keeps `half` values through the pass
   (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,
