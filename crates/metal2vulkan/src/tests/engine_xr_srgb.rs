@@ -65,7 +65,8 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
 /// `a4_heap_sample`, which samples an argument buffer's `float` texture, lowered under
 /// `LoweringInputs::xr_srgb_handles` validates and takes each sample through the transfer, alone
 /// and with `LoweringInputs::chroma_handles` and `LoweringInputs::two_plane_handles`, on every
-/// committed profile that compiles it, where lowered under any of those two alone it holds none;
+/// committed profile that compiles it, those with room for the second-plane array alone under the
+/// last; lowered under any of those two without it, it holds none;
 /// `fpv_swz_read`, which reaches no texture through a handle, lowers under it to the module it
 /// lowers to without it, word for word.
 #[test]
@@ -74,9 +75,9 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
     else {
         return;
     };
-    let mut ran = 0;
+    let mut ran = [0; 4];
     for (stem, p) in committed_profiles().expect("profiles") {
-        for bits in 0..4u32 {
+        for bits in 0..4usize {
             let mut without = LowerInputs::new();
             without.chroma_handles = bits & 1 != 0;
             without.two_plane_handles = bits & 2 != 0;
@@ -88,10 +89,12 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
                 assert_eq!(pow_calls(&plain.module.words), (0, 0), "{what}");
                 let decoded = compile_with(&heap, "a4_heap_sample", &p, &with)
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
-                link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
                 let (calls, pows) = pow_calls(&decoded.module.words);
                 assert!(calls > 0 && pows == 1, "{what}: ({calls}, {pows})");
-                ran += 1;
+                if !with.two_plane_handles || p.second_planes() {
+                    link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                    ran[bits] += 1;
+                }
             }
             let what = format!("fpv_swz_read on {stem}, combination {bits}");
             let compiled = |inputs: &LowerInputs| {
@@ -102,5 +105,5 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
             assert_eq!(plain.module.words, under.module.words, "{what}");
         }
     }
-    assert!(ran > 0);
+    assert!(ran.iter().all(|&n| n > 0), "{ran:?}");
 }
