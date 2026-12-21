@@ -784,6 +784,54 @@ fn returned_member(
     None
 }
 
+/// Returns whether `e` is a vertex function with a body and at least one user varying output
+/// that [`uniform_varyings`] may need to analyze.
+pub(crate) fn has_uniform_varying_candidates(e: &crate::air::Entry) -> bool {
+    use crate::air::abi::{OutputRole, Stage as AirStage};
+
+    matches!(e.ep.stage, AirStage::Vertex { .. })
+        && e.module
+            .func(e.func)
+            .and_then(|f| f.body.as_ref())
+            .is_some()
+        && e.ep
+            .outputs
+            .iter()
+            .any(|o| matches!(o.role, OutputRole::VertexOutput(_)))
+}
+
+/// Returns the parameter indices of `e`'s vertex inputs fetched at `PerInstance` or `Constant`
+/// step under `inputs` (either fixed-function or pulled).
+pub(crate) fn uniform_varyings_stepped(
+    e: &crate::air::Entry,
+    inputs: &crate::lower::select::LowerInputs,
+) -> Vec<u32> {
+    use crate::air::abi::AbiInt;
+    use crate::metal::VertexStepFunction as Step;
+    use crate::pipeline::lower_inputs::VertexFetch;
+
+    e.ep.params
+        .iter()
+        .filter(|b| match &b.role {
+            ParamRole::VertexInput { location } => match location.index {
+                AbiInt::Const(index) => match inputs
+                    .vertex_fetch
+                    .as_ref()
+                    .and_then(|p| p.attributes.get(&index))
+                {
+                    Some(VertexFetch::Pulled { step_function, .. }) => {
+                        matches!(step_function, Step::PerInstance | Step::Constant)
+                    }
+                    _ => inputs.instanced_attributes.contains(&index),
+                },
+                AbiInt::Global(_) => false,
+            },
+            _ => false,
+        })
+        .map(|b| b.param)
+        .collect()
+}
+
 /// The user varyings vertex function `e`, compiled under `inputs`, writes the same value at every
 /// vertex of a primitive (`StageIo::uniform_outputs`), sorted. At each return, in a block every
 /// vertex of a primitive reaches alike, the varying's field of the returned value is uniform
@@ -797,11 +845,9 @@ pub(crate) fn uniform_varyings(
     inputs: &crate::lower::select::LowerInputs,
     m: &mut crate::budget::Meter,
 ) -> Result<BTreeSet<VaryingKey>, Error> {
-    use crate::air::abi::{AbiInt, OutputRole, Stage as AirStage};
+    use crate::air::abi::{OutputRole, Stage as AirStage};
     use crate::air::ir::{InstKind, Type};
     use crate::lower::simd::uniform::Uniformity;
-    use crate::metal::VertexStepFunction as Step;
-    use crate::pipeline::lower_inputs::VertexFetch;
 
     let mut out = BTreeSet::new();
     if !matches!(e.ep.stage, AirStage::Vertex { .. }) {
@@ -824,27 +870,7 @@ pub(crate) fn uniform_varyings(
     }
     // The attributes the vertices of one instance read alike: pulled at a per-instance or
     // constant step, or fetched in fixed function from a layout stepped per instance.
-    let stepped: Vec<u32> =
-        e.ep.params
-            .iter()
-            .filter(|b| match &b.role {
-                ParamRole::VertexInput { location } => match location.index {
-                    AbiInt::Const(index) => match inputs
-                        .vertex_fetch
-                        .as_ref()
-                        .and_then(|p| p.attributes.get(&index))
-                    {
-                        Some(VertexFetch::Pulled { step_function, .. }) => {
-                            matches!(step_function, Step::PerInstance | Step::Constant)
-                        }
-                        _ => inputs.instanced_attributes.contains(&index),
-                    },
-                    AbiInt::Global(_) => false,
-                },
-                _ => false,
-            })
-            .map(|b| b.param)
-            .collect();
+    let stepped = uniform_varyings_stepped(e, inputs);
     let returns_struct = func
         .and_then(|f| match e.module.types().get(f.ty) {
             Some(Type::Function { ret, .. }) => e.module.types().get(*ret),

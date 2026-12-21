@@ -1021,3 +1021,34 @@ impl FunctionConstantValue {
         }
     }
 }
+
+#[cfg(test)]
+impl Function {
+    /// Synthetic vertex [`Function`] carrying `name` and `air_hash` without bitcode parsing, for
+    /// offline cache unit tests on hosts without `llvm-as`.
+    pub(crate) fn synthetic(name: &str, air_hash: Hash256) -> Function {
+        let table = Arc::new(Table {
+            content_hash: air_hash,
+            functions: vec![FunctionEntry {
+                name: name.to_owned(),
+                stage: FunctionStage::Vertex,
+                air_hash,
+                constants: Vec::new(),
+                module: 0,
+                bitcode: 0..0,
+                source: EntrySource::Module { index: 0 },
+                post_tessellation: false,
+            }],
+            dynamic: Dynamic::none(),
+        });
+        let held = Arc::new(Held {
+            bytes: Box::new([]),
+            table,
+            library: Weak::new(),
+        });
+        Function {
+            module: held,
+            index: 0,
+        }
+    }
+}

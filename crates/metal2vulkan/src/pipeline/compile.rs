@@ -585,11 +585,18 @@ pub fn stage_inputs(
 ) -> Result<StageInputs, Error> {
     guarded(|| {
         let open_cl = inputs.open_cl_mode();
-        let specialized = entries.specialized(fd, inputs.call_stack_depth(), open_cl, m)?;
+        let depth = inputs.call_stack_depth();
+        let specialized = entries.specialized(fd, depth, open_cl, m)?;
         color_inputs_attached(&specialized.spec, inputs)?;
         let spec = &specialized.spec;
-        let inputs = lower_inputs(spec, inputs, p, m)?;
-        let uniform = crate::lower::stage_io::uniform_varyings(spec, &inputs, m)?;
+        let cache = UniformCache {
+            entries,
+            fd,
+            depth,
+            open_cl,
+        };
+        let inputs = lower_inputs_with(spec, inputs, p, Some(cache), m)?;
+        let uniform = entries.uniform_varyings(fd, depth, open_cl, spec, &inputs, m)?;
         let writes = raw_indices_written(spec, &inputs);
         Ok(StageInputs {
             inputs,
@@ -947,9 +954,15 @@ pub(crate) const KEPT_DECODE_BYTES: u64 = 32 << 20;
 /// floor push-base reuse across larger pipeline sweeps even after specialized AIR entries rotate.
 pub(crate) const KEPT_PUSH_ENDS: usize = 128;
 
+/// The most uniform-varying sets one [`StageEntries`] keeps: each entry is only the specialized
+/// stage key, stepped vertex parameter indices, the small `BTreeSet<VaryingKey>` result, and `Spent`,
+/// so keeping more than [`KEPT_ENTRIES`] avoids re-running `Uniformity::among_primitive` across
+/// pipeline state sweeps.
+pub(crate) const KEPT_UNIFORM_VARYINGS: usize = 128;
+
 /// What a [`StageEntries`] holds: its specialized entries, its plain answers, its module decodes,
-/// and its vertex push-end placements, each least recently used first, the bytes the entries and
-/// the decodes hold, and the totals its counts report.
+/// its vertex push-end placements and its vertex uniform-varying sets, each least recently used
+/// first, the bytes the entries and the decodes hold, and the totals its counts report.
 #[derive(Default)]
 struct Kept {
     entries: Vec<StageEntry>,
@@ -959,6 +972,8 @@ struct Kept {
     decodes: Vec<KeptDecode>,
     /// Cached `vertex_push_end` results keyed by vertex [`FunctionCompileKey`].
     push_ends: Vec<KeptPushEnd>,
+    /// Cached `uniform_varyings` results keyed by `(air_hash, fd, depth, open_cl_mode, stepped)`.
+    uniform_varyings: Vec<KeptUniformVaryings>,
     bytes: u64,
     made: u64,
     found: u64,
@@ -975,6 +990,11 @@ struct Kept {
     push_ends_made: u64,
     #[cfg(test)]
     push_ends_found: u64,
+    /// The uniform-varying analyses computed vs reused from [`Self::uniform_varyings`] (tests only).
+    #[cfg(test)]
+    uniform_varyings_made: u64,
+    #[cfg(test)]
+    uniform_varyings_found: u64,
 }
 
 /// One cached vertex push-end placement of [`StageEntries`], keyed by the vertex stage's
@@ -983,6 +1003,28 @@ struct KeptPushEnd {
     vertex_key: FunctionCompileKey,
     push_end: u32,
     spent: Spent,
+}
+
+/// One cached `uniform_varyings` result of [`StageEntries`], keyed by the specialized vertex stage
+/// descriptor and `PerInstance`/`Constant`-stepped attribute parameters, with what computing it
+/// charged.
+struct KeptUniformVaryings {
+    air_hash: Hash256,
+    function: FunctionDescriptor,
+    depth: u32,
+    open_cl_mode: bool,
+    stepped: Vec<u32>,
+    uniform: BTreeSet<VaryingKey>,
+    spent: Spent,
+}
+
+/// Borrowing context for caching `uniform_varyings` lookups inside `StageEntries`.
+#[derive(Clone, Copy)]
+struct UniformCache<'a> {
+    entries: &'a StageEntries,
+    fd: &'a FunctionDescriptor,
+    depth: u32,
+    open_cl: bool,
 }
 
 /// One module decode of [`StageEntries`], with what tells it apart: the bitcode's own AIR hash,
@@ -1305,6 +1347,64 @@ impl StageEntries {
         kept.as_ref()
             .map_or((0, 0), |k| (k.push_ends_made, k.push_ends_found))
     }
+
+    /// The uniform user varyings written by `spec` under `inputs`, cached by `(fd, depth,
+    /// open_cl_mode, stepped)` with exact [`Meter`] charge replay. Skips locking when `spec` has
+    /// no uniform-varying candidates (e.g. non-vertex stages or void/bodyless functions).
+    pub(crate) fn uniform_varyings(
+        &self,
+        fd: &FunctionDescriptor,
+        depth: u32,
+        open_cl_mode: bool,
+        spec: &air::Entry,
+        inputs: &LowerInputs,
+        m: &mut Meter,
+    ) -> Result<BTreeSet<VaryingKey>, Error> {
+        if !crate::lower::stage_io::has_uniform_varying_candidates(spec) {
+            return Ok(BTreeSet::new());
+        }
+        let air_hash = fd.function.info().air_hash;
+        let stepped = crate::lower::stage_io::uniform_varyings_stepped(spec, inputs);
+        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached, spent)) =
+            lock().take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
+        {
+            m.spend(spent)?;
+            return Ok(cached);
+        }
+        let (value, spent) =
+            m.measured(|m| crate::lower::stage_io::uniform_varyings(spec, inputs, m))?;
+        let mut kept = lock();
+        if let Some((theirs, _)) =
+            kept.take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
+        {
+            return Ok(theirs);
+        }
+        #[cfg(test)]
+        {
+            kept.uniform_varyings_made += 1;
+        }
+        kept.uniform_varyings.push(KeptUniformVaryings {
+            air_hash,
+            function: fd.clone(),
+            depth,
+            open_cl_mode,
+            stepped,
+            uniform: value.clone(),
+            spent,
+        });
+        kept.evict();
+        Ok(value)
+    }
+
+    /// How many uniform-varying analyses it has computed vs reused, over its whole life.
+    #[cfg(test)]
+    pub(crate) fn uniform_varyings_counts(&self) -> (u64, u64) {
+        let kept = self.kept.lock();
+        kept.as_ref().map_or((0, 0), |k| {
+            (k.uniform_varyings_made, k.uniform_varyings_found)
+        })
+    }
 }
 
 impl Kept {
@@ -1324,6 +1424,33 @@ impl Kept {
         }
         Some(found)
     }
+
+    /// The cached uniform-varying set for `(air_hash, fd, depth, open_cl_mode, stepped)`.
+    fn take_uniform_varyings(
+        &mut self,
+        air_hash: &Hash256,
+        fd: &FunctionDescriptor,
+        depth: u32,
+        open_cl_mode: bool,
+        stepped: &[u32],
+    ) -> Option<(BTreeSet<VaryingKey>, Spent)> {
+        let at = self.uniform_varyings.iter().position(|entry| {
+            entry.air_hash == *air_hash
+                && entry.depth == depth
+                && entry.open_cl_mode == open_cl_mode
+                && entry.stepped == stepped
+                && entry.function == *fd
+        })?;
+        let entry = self.uniform_varyings.remove(at);
+        let found = (entry.uniform.clone(), entry.spent);
+        self.uniform_varyings.push(entry);
+        #[cfg(test)]
+        {
+            self.uniform_varyings_found += 1;
+        }
+        Some(found)
+    }
+
     /// The entry of `fd` at `depth` whose function's AIR hash is `air_hash`, made the most
     /// recently used, with what making it charged: `None` where none is held. The hash is
     /// compared first, so a scan reads a function descriptor only where the hashes agree.
@@ -1452,6 +1579,9 @@ impl Kept {
         }
         while self.push_ends.len() > KEPT_PUSH_ENDS.max(1) {
             self.push_ends.remove(0);
+        }
+        while self.uniform_varyings.len() > KEPT_UNIFORM_VARYINGS.max(1) {
+            self.uniform_varyings.remove(0);
         }
     }
 }
@@ -2616,6 +2746,7 @@ fn instanced_attributes(
     spec: &air::Entry,
     inputs: &LowerInputs,
     desc: Option<&VertexDescriptor>,
+    cache: Option<UniformCache<'_>>,
     m: &mut Meter,
 ) -> Result<BTreeSet<u32>, Error> {
     let (Some(projection), Some(desc)) = (&inputs.vertex_fetch, desc) else {
@@ -2648,10 +2779,14 @@ fn instanced_attributes(
     if stepped.is_empty() {
         return Ok(stepped);
     }
-    let without = crate::lower::stage_io::uniform_varyings(spec, inputs, m)?;
+    let query = |li: &LowerInputs, m: &mut Meter| match cache {
+        Some(c) => (c.entries).uniform_varyings(c.fd, c.depth, c.open_cl, spec, li, m),
+        None => crate::lower::stage_io::uniform_varyings(spec, li, m),
+    };
+    let without = query(inputs, m)?;
     let mut with = inputs.clone();
     with.instanced_attributes = stepped;
-    let uniform = crate::lower::stage_io::uniform_varyings(spec, &with, m)?;
+    let uniform = query(&with, m)?;
     Ok(if uniform == without {
         BTreeSet::new()
     } else {
@@ -2684,6 +2819,18 @@ fn lower_inputs(
     spec: &air::Entry,
     inputs: InputsFrom<'_>,
     p: &DeviceProfile,
+    m: &mut Meter,
+) -> Result<LowerInputs, Error> {
+    lower_inputs_with(spec, inputs, p, None, m)
+}
+
+/// [`lower_inputs`], with the uniform-varying analyses it runs read through `cache` where one is
+/// given.
+fn lower_inputs_with(
+    spec: &air::Entry,
+    inputs: InputsFrom<'_>,
+    p: &DeviceProfile,
+    cache: Option<UniformCache<'_>>,
     m: &mut Meter,
 ) -> Result<LowerInputs, Error> {
     match inputs {
@@ -2726,7 +2873,7 @@ fn lower_inputs(
             // vertex function's fragment function reads Vulkan's, Metal's there.
             out.primitive_id_varying = primitive_id && primitive_id_varying_on(p);
             out.indirect_range = indirect;
-            out.instanced_attributes = instanced_attributes(spec, &out, desc, m)?;
+            out.instanced_attributes = instanced_attributes(spec, &out, desc, cache, m)?;
             out.widened_varyings = widened.clone();
             Ok(key::canonical_inputs(&out))
         }
@@ -3000,7 +3147,16 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     let ordered = ordered_entry(r, m)?;
     let spec = &ordered.spec;
     color_inputs_attached(spec, r.inputs)?;
-    let inputs = lower_inputs(spec, r.inputs, p, m)?;
+    let cache = match r.shared {
+        Shared::Entry(entries, fd) => Some(UniformCache {
+            entries,
+            fd,
+            depth: r.inputs.call_stack_depth(),
+            open_cl: r.inputs.open_cl_mode(),
+        }),
+        _ => None,
+    };
+    let inputs = lower_inputs_with(spec, r.inputs, p, cache, m)?;
     // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
     // grid it walks: none of the other forms. It is refused first, so the variant asked with
     // another form is refused as itself.
@@ -3528,7 +3684,9 @@ mod push_end_tests {
         // Cache hit must not rerun the closure and must charge identical work and ledger peak.
         let mut m2 = Meter::new(&budget);
         let hit = entries
-            .push_end(key(1), &mut m2, |_| unreachable!("cached push_end recomputed"))
+            .push_end(key(1), &mut m2, |_| {
+                unreachable!("cached push_end recomputed")
+            })
             .expect("cached hit");
         assert_eq!(hit, 32);
         assert_eq!(entries.push_ends(), (1, 1));
@@ -3593,5 +3751,249 @@ mod push_end_tests {
             .expect("recompute evicted LRU key(2)");
         assert!(recomputed);
         assert_eq!(after_evict, 64);
+    }
+}
+
+#[cfg(test)]
+mod uniform_varyings_tests {
+    use super::*;
+    use crate::Budget;
+
+    fn vertex_entry_returning_constant() -> air::Entry {
+        use crate::air::abi::{
+            AirAbi, ArgTypeInfo, CompileOptions, EntryPoint, ModuleLimits, OutputBinding,
+            OutputRole, ParamBinding, ParamRole, Slot, Stage as AbiStage, UserKey,
+        };
+        use crate::air::ir::{
+            Body, CallConv, Const, Constant, DataLayout, FnAttrs, Function as IrFunction, Idx,
+            Inst, InstId, InstKind, Linkage, Module as IrModule, ModuleParts, Param, ParamAttrs,
+            Type, UnnamedAddr, Value, Visibility,
+        };
+
+        let mut m = Meter::new(&Budget::standard());
+        let mut parts = ModuleParts {
+            data_layout: DataLayout::default(),
+            ..ModuleParts::default()
+        };
+        let void_ty = parts.types.intern(Type::Void, &mut m).expect("void");
+        let f32_ty = parts.types.intern(Type::Float, &mut m).expect("float");
+        let fn_ty = parts
+            .types
+            .intern(
+                Type::Function {
+                    ret: f32_ty,
+                    params: Box::new([f32_ty]),
+                    vararg: false,
+                },
+                &mut m,
+            )
+            .expect("fn_ty");
+        let ret_const = parts
+            .consts
+            .intern(
+                Constant {
+                    ty: f32_ty,
+                    value: Const::Null,
+                },
+                &mut m,
+            )
+            .expect("ret_const");
+        let sym = parts.symbols.intern(b"vs_main", &mut m).expect("sym");
+        let mut body = Body::default();
+        let inst = body
+            .push_inst(
+                Inst {
+                    kind: InstKind::Ret(Some(Value::Const(ret_const))),
+                    ty: void_ty,
+                },
+                &mut m,
+            )
+            .expect("ret inst");
+        body.blocks
+            .push(
+                crate::air::ir::Block {
+                    start: inst,
+                    end: InstId::new(u32::try_from(inst.index()).expect("inst") + 1),
+                    name: None,
+                },
+                &mut m,
+            )
+            .expect("block");
+        let func = parts
+            .funcs
+            .push(
+                IrFunction {
+                    name: sym,
+                    ty: fn_ty,
+                    linkage: Linkage::External,
+                    visibility: Visibility::Default,
+                    unnamed_addr: UnnamedAddr::Significant,
+                    cconv: CallConv::C,
+                    attrs: FnAttrs::default(),
+                    ret_attrs: ParamAttrs::default(),
+                    params: Box::new([Param::default()]),
+                    body: Some(body),
+                    section: None,
+                    align: None,
+                },
+                &mut m,
+            )
+            .expect("ir fn");
+        let module = IrModule::new(parts, &mut m).expect("verified module");
+        let location = Slot {
+            index: AbiInt::Const(0),
+            count: AbiInt::Const(1),
+        };
+        let ep = EntryPoint {
+            func,
+            stage: AbiStage::Vertex { patch: None },
+            params: vec![ParamBinding {
+                param: 0,
+                role: ParamRole::VertexInput { location },
+                unused: false,
+                predicate: None,
+                ty: ArgTypeInfo::default(),
+                name: None,
+            }],
+            outputs: vec![OutputBinding {
+                field: 0,
+                role: OutputRole::VertexOutput(UserKey(Box::from(*b"color"))),
+                shared: false,
+                predicate: None,
+                ty: ArgTypeInfo::default(),
+                name: None,
+            }],
+            name: DiagName::new("vs_main"),
+            user_annotation: None,
+            mismatched_component_counts: false,
+        };
+        let abi = AirAbi {
+            air_version: None,
+            language: None,
+            compile: CompileOptions::default(),
+            limits: ModuleLimits::default(),
+            entries: vec![ep],
+            function_constants: Vec::new(),
+            static_samplers: Vec::new(),
+            global_bindings: Vec::new(),
+            visible_function_refs: Vec::new(),
+            visible_functions: Vec::new(),
+            core_image_kernels: Vec::new(),
+            linkage_signature: None,
+            structs: Vec::new(),
+            producer: None,
+        };
+        let req = SpecRequest {
+            entry: "vs_main".to_owned(),
+            constants: BTreeMap::new(),
+            call_stack_depth: 0,
+            open_cl_mode: false,
+        };
+        air::canon::specialize(module, &abi, &req, &mut m).expect("specialized")
+    }
+
+    fn fd_tag(tag: usize) -> FunctionDescriptor {
+        let mut hash = [0u8; 32];
+        hash[..std::mem::size_of::<usize>()].copy_from_slice(&tag.to_le_bytes());
+        FunctionDescriptor::new(Function::synthetic("vs_main", hash))
+    }
+
+    #[test]
+    fn uniform_varyings_cache_replays_charges_differentiates_stepped_and_evicts_lru() {
+        let entries = StageEntries::new();
+        let budget = Budget::standard();
+        let spec = vertex_entry_returning_constant();
+        let fd1 = fd_tag(1);
+        let inputs_plain = LowerInputs::new();
+
+        // Non-vertex stages bypass the cache entirely without populating entries.
+        let mut frag_spec = spec.clone();
+        frag_spec.ep.stage = AbiStage::Fragment {
+            early_fragment_tests: false,
+        };
+        let frag_res = entries
+            .uniform_varyings(
+                &fd1,
+                0,
+                false,
+                &frag_spec,
+                &inputs_plain,
+                &mut Meter::new(&budget),
+            )
+            .expect("fragment fast-path");
+        assert!(frag_res.is_empty());
+        assert_eq!(entries.uniform_varyings_counts(), (0, 0));
+
+        // Vertex miss -> hit must return equal VaryingKey set and replay exact Meter charges.
+        let mut m1 = Meter::new(&budget);
+        let u1 = entries
+            .uniform_varyings(&fd1, 0, false, &spec, &inputs_plain, &mut m1)
+            .expect("first miss");
+        assert!(u1.contains(&VaryingKey::user(b"color")));
+        assert_eq!(entries.uniform_varyings_counts(), (1, 0));
+
+        let mut m2 = Meter::new(&budget);
+        let u2 = entries
+            .uniform_varyings(&fd1, 0, false, &spec, &inputs_plain, &mut m2)
+            .expect("cached hit");
+        assert_eq!(u1, u2);
+        assert_eq!(entries.uniform_varyings_counts(), (1, 1));
+        assert_eq!(m2.work(), m1.work());
+        assert_eq!(m2.ledger_peak(), m1.ledger_peak());
+        assert_eq!(m2.ledger(), m1.ledger());
+
+        // Different `stepped` attributes (instanced vs per-vertex) must not collide.
+        let mut inputs_inst = LowerInputs::new();
+        inputs_inst.instanced_attributes.insert(0);
+        let u_inst = entries
+            .uniform_varyings(
+                &fd1,
+                0,
+                false,
+                &spec,
+                &inputs_inst,
+                &mut Meter::new(&budget),
+            )
+            .expect("instanced miss");
+        assert_eq!(u_inst, u1);
+        assert_eq!(entries.uniform_varyings_counts(), (2, 1));
+
+        // Filling past KEPT_UNIFORM_VARYINGS evicts the LRU entry (`fd1` plain after `fd1` inst
+        // was added; touch `fd1` inst so `fd1` plain is oldest).
+        let _ = entries
+            .uniform_varyings(
+                &fd1,
+                0,
+                false,
+                &spec,
+                &inputs_inst,
+                &mut Meter::new(&budget),
+            )
+            .expect("touch instanced");
+        for i in 0..KEPT_UNIFORM_VARYINGS {
+            let fdi = fd_tag(100 + i);
+            let _ = entries
+                .uniform_varyings(
+                    &fdi,
+                    0,
+                    false,
+                    &spec,
+                    &inputs_plain,
+                    &mut Meter::new(&budget),
+                )
+                .expect("evict fill");
+        }
+        let made_before = entries.uniform_varyings_counts().0;
+        let _ = entries
+            .uniform_varyings(
+                &fd1,
+                0,
+                false,
+                &spec,
+                &inputs_plain,
+                &mut Meter::new(&budget),
+            )
+            .expect("recomputed after LRU eviction");
+        assert_eq!(entries.uniform_varyings_counts().0, made_before + 1);
     }
 }
