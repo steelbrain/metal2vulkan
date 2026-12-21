@@ -1188,8 +1188,8 @@ pub(crate) fn float_texel_notes(
 /// A read, sample, or gather of `image` (shape `shape`) with a `half` or `float` result, which an
 /// 8-bit sRGB format bound to it would decode (`metal::texel_format`): of a sampled color texture
 /// (not a texture buffer, a depth texture, or a storage slot), whose bound format is never known,
-/// the access reads the device's decode through its view, and the module records
-/// `PrecisionNote::SrgbTexelDecode`.
+/// the access reads the device's decode through its view or, for `BGR10_XR_sRGB`, applies
+/// the signed transfer to its UNORM codes. Both record `PrecisionNote::SrgbTexelDecode`.
 pub(crate) fn srgb_texels(
     cx: &mut SelectCx<'_>,
     image: ImageRef,

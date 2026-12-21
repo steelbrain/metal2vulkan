@@ -1273,7 +1273,7 @@ pub fn emit(
 /// border texels they hold (`AccessPlan::heap_border`), or samples, gathers or reads an argument
 /// buffer's texture as a `float` sampled image, with `lower::texture::extended_unorm`'s
 /// `HANDLE_EXTENDED` where the word names a format held as UNORM codes, and
-/// `lower::texture::planes::HANDLE_PLANES` beside it for `RGB10A8_2P_XR10`
+/// bit 29 beside it for `RGB10A8_2P_XR10` and `BGR10_XR_sRGB`
 /// (`AccessPlan::heap_extended`), or reaches an argument buffer's texture
 /// buffer held as words and its stage's `SpecKey::TexelBufferWords` holds
 /// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
@@ -1332,7 +1332,7 @@ fn emit_identity_handle(
         false => h,
     };
     // Where the function maps an argument buffer's extended-range texture's codes, whether the
-    // word names such a format, and `RGB10A8_2P_XR10`'s plane mark beside it
+    // word names such a format, and the mark distinguishing two-plane and sRGB textures
     // (`lower::texture::extended_unorm::handle_marks`).
     let h = match extended {
         true => {

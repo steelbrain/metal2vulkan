@@ -150,6 +150,7 @@ pub struct FragmentPass<'a> {
     pub(crate) raster_sample_count: u32,
     pub(crate) rasterization_enabled: bool,
     pub(crate) alpha_to_coverage: bool,
+    pub(crate) alpha_to_one: bool,
     pub(crate) max_call_stack_depth: u32,
     /// The pipeline's `textureWriteRoundingMode`.
     pub(crate) texture_write_rounding_mode: crate::metal::TextureWriteRoundingMode,
@@ -175,6 +176,7 @@ impl<'a> From<&'a RenderPipelineDescriptor> for FragmentPass<'a> {
             raster_sample_count: d.raster_sample_count,
             rasterization_enabled: d.rasterization_enabled,
             alpha_to_coverage: d.alpha_to_coverage,
+            alpha_to_one: d.alpha_to_one,
             max_call_stack_depth: d.max_fragment_call_stack_depth,
             texture_write_rounding_mode: d.texture_write_rounding_mode,
             sample_mask: None,
@@ -195,6 +197,7 @@ impl<'a> From<&'a MeshPipelineDescriptor> for FragmentPass<'a> {
             raster_sample_count: d.raster_sample_count,
             rasterization_enabled: d.rasterization_enabled,
             alpha_to_coverage: d.alpha_to_coverage,
+            alpha_to_one: d.alpha_to_one,
             max_call_stack_depth: 1,
             texture_write_rounding_mode: d.texture_write_rounding_mode,
             sample_mask: None,
@@ -2701,7 +2704,7 @@ pub(crate) fn fragment_inputs(
         d.texture_write_rounding_mode,
     );
     out.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments);
+        crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments, d.alpha_to_one);
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
     if v.input_attachments || v.tile_image_attachments {

@@ -1428,15 +1428,17 @@ impl Pass {
                     if !matches!(formats::sampled_type(pf), Some(SampledType::Float)) {
                         return Err(Error::Refused(Refusal::ResolveFormat { pixel_format: pf }));
                     }
-                    // `BGR10_XR`'s and `BGRA10_XR`'s codes average as their values do (the map
-                    // is affine), the device rounding the average.
-                    if !matches!(
-                        texture.emulation(),
-                        FormatEmulation::Direct
-                            | FormatEmulation::RotatedView
-                            | FormatEmulation::AlphaInRed
-                            | FormatEmulation::ExtendedRangeUnorm
-                    ) {
+                    // Only the linear XR codes average as their values do. Resolving
+                    // BGR10_XR_sRGB in UNORM space would average nonlinear codes.
+                    if pf == PixelFormat::BGR10XRSRGB
+                        || !matches!(
+                            texture.emulation(),
+                            FormatEmulation::Direct
+                                | FormatEmulation::RotatedView
+                                | FormatEmulation::AlphaInRed
+                                | FormatEmulation::ExtendedRangeUnorm
+                        )
+                    {
                         return Err(gap(RenderPassKind::Resolve));
                     }
                     let into = ResolveInto {

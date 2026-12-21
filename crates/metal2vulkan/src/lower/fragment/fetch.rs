@@ -30,15 +30,13 @@
 //! `_sRGB` twins): Metal's tile memory holds such an attachment as `half` through a render pass
 //! and rounds it to the codes only at the store, so a fetch or a blend onto what an earlier draw of
 //! the pass wrote sees that draw's `half`, which the codes the attachment holds do not keep. A
-//! fetch of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment, held as the UNORM codes of
-//! its bits, decodes the codes and records `PrecisionNote::ExtendedRangeFetch`
-//! (`color::select_param`). A fetch of an `_sRGB` twin, held raw ([`codes_round_the_tile`]), and a
-//! blend into one the function writes, are not implemented: refused on every device
-//! (`Feature::Format`, at the attachment; here, in `color::select_param`, and in
-//! `stage_io::extended_color`). An unblended write, a masked one
-//! included, is built: a kept channel's code is the encode of the `half` the tile keeps there.
-//! `metal2vulkan-runtime` makes `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` in the UNORM formats
-//! of their bits (`RGB10A8_2P_XR10`'s alpha in an `R8_UNORM` plane of its own), and no `_sRGB` twin
+//! fetch of either `BGR10_XR` format, `BGRA10_XR` or `RGB10A8_2P_XR10` decodes the
+//! UNORM codes and records `PrecisionNote::ExtendedRangeFetch` (`color::select_param`).
+//! `BGR10_XR_sRGB` applies the signed sRGB transfer. Its shader blend shares the fetch
+//! when it needs the destination (`stage_io::extended_unorm_color`).
+//! The other sRGB formats are held raw ([`codes_round_the_tile`]). A fetch or blend of
+//! those is refused at the attachment (`Feature::Format` in `color::select_param` and
+//! `stage_io::extended_color`). The runtime makes no texture for those raw formats
 //! (`Gap::TextureFormat`).
 
 use crate::device::requirements::VkFeature;

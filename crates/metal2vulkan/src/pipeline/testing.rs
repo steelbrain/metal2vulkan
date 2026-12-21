@@ -221,7 +221,7 @@ pub fn fragment_inputs(
         r.texture_write_rounding_mode,
     );
     inputs.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments);
+        crate::pipeline::color_writes::extended_unorm_colors(&r.color_attachments, r.alpha_to_one);
     inputs.word_colors =
         crate::pipeline::color_writes::word_colors(&r.color_attachments, r.alpha_to_coverage, p);
     inputs.rotated_colors = crate::pipeline::color_writes::rotated_colors(&r.color_attachments, p);
@@ -461,6 +461,24 @@ fn instructions(words: &[u32]) -> Result<Vec<(crate::spv::Op, &[u32])>, String> 
         at = at.get(count..).unwrap_or_default();
     }
     Ok(insts)
+}
+
+/// The entry function alone, excluding shared routines such as XR texture decoders.
+#[cfg(test)]
+pub(crate) fn entry_opcodes(words: &[u32]) -> Vec<crate::spv::Op> {
+    use crate::spv::Op;
+    let insts = instructions(words).expect("SPIR-V instructions");
+    let entry = insts
+        .iter()
+        .find(|(op, _)| *op == Op::EntryPoint)
+        .expect("entry point")
+        .1[2];
+    insts
+        .into_iter()
+        .skip_while(|(op, w)| *op != Op::Function || w[2] != entry)
+        .take_while(|(op, _)| *op != Op::FunctionEnd)
+        .map(|(op, _)| op)
+        .collect()
 }
 
 /// Check that every atomic of the module `words` operates on a place: its pointer operand is the

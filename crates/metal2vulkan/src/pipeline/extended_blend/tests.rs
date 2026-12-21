@@ -183,6 +183,65 @@ fn every_factor_pair_and_operation_is_classified_at_the_corners() {
     assert!(counted.iter().all(|&c| c > 0), "{counted:?}");
 }
 
+/// Every specialized RGB equation of the nonlinear twin has exactly one outcome.
+/// In particular, a source factor can need a fetch even with a zero destination term.
+/// BGR10 has no alpha channel. Its alpha equation cannot add a read or refusal.
+#[test]
+fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let pf = PixelFormat::BGR10XRSRGB;
+    let available = |f| {
+        matches!(
+            f,
+            F::Zero
+                | F::One
+                | F::SourceColor
+                | F::OneMinusSourceColor
+                | F::SourceAlpha
+                | F::OneMinusSourceAlpha
+                | F::DestinationColor
+                | F::OneMinusDestinationColor
+                | F::DestinationAlpha
+                | F::OneMinusDestinationAlpha
+                | F::SourceAlphaSaturated
+        )
+    };
+    for &src in F::ALL {
+        for &dst in F::ALL {
+            for &op in O::ALL {
+                let mut b = blend(src, dst, op);
+                b.source_alpha = F::BlendAlpha;
+                b.destination_alpha = F::Source1Alpha;
+                let (src, dst, op) = (b.source_rgb, b.destination_rgb, b.rgb_operation);
+                let replace = (src, dst, op) == (F::One, F::Zero, O::Add);
+                let extrema = matches!(op, O::Min | O::Max);
+                let supported = extrema || (available(src) && available(dst));
+                let needs_dst = extrema
+                    || matches!(src, F::DestinationColor | F::OneMinusDestinationColor)
+                    || !matches!(
+                        dst,
+                        F::Zero | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated
+                    );
+                let want = match (replace || !supported, needs_dst) {
+                    (true, _) => None,
+                    (false, true) => Some(ShaderBlend::Fetch),
+                    (false, false) => Some(ShaderBlend::Source),
+                };
+                assert_eq!(shader_blend(pf, &b), want, "{b:?}");
+                assert_eq!(covered(pf, &b), replace, "{b:?}");
+                for linear in [
+                    PixelFormat::BGR10XR,
+                    PixelFormat::BGRA10XR,
+                    PixelFormat::RGB10A82PXR10,
+                ] {
+                    assert_eq!(shader_blend(linear, &b), None, "{linear:?} {b:?}");
+                }
+            }
+        }
+    }
+}
+
 /// The blends the notes name: straight alpha-over, a source factor of zero, a minimum and a maximum
 /// hold the window; an addition of one and one, premultiplied source-over and a destination factor
 /// of the source's color do not; one and zero, added, carries no note.

@@ -140,15 +140,16 @@ fn direct_formats_round_trip() {
         match candidates[0].emulation {
             FormatEmulation::Direct => back.entry(candidates[0].format).or_default().push(pf),
             FormatEmulation::ExtendedRange => {}
-            // `BGR10_XR`'s and `BGRA10_XR`'s bits in the UNORM format of the same bits, which
-            // `BGR10A2Unorm` and `RGBA16Unorm` hold directly, and `RGB10A8_2P_XR10`'s color
-            // plane as `BGR10_XR`'s; no raw-held form names them, and the image is the only
-            // candidate, for its attachments too.
+            // The UNORM image is the only candidate for XR codes, including attachments.
+            // Its view maps the stored fields to Metal's channel order.
             FormatEmulation::ExtendedRangeUnorm => {
                 assert!(
                     matches!(
                         pf,
-                        PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10
+                        PixelFormat::BGR10XR
+                            | PixelFormat::BGR10XRSRGB
+                            | PixelFormat::BGRA10XR
+                            | PixelFormat::RGB10A82PXR10
                     ),
                     "{pf:?}"
                 );
@@ -211,6 +212,27 @@ fn direct_formats_round_trip() {
             more => panic!("{format:?} is the direct format of {more:?}"),
         }
     }
+}
+
+#[test]
+fn bgr10_xr_srgb_attachment_clears_encode_the_color_channels() {
+    let rgba = [0.18, 0.5, 0.8, 1.0];
+    let clear = extended_unorm_clear(PixelFormat::BGR10XRSRGB, rgba).expect("XR clear");
+    let srgb = ExtendedRange::Bgr10 { srgb: true };
+    let linear = ExtendedRange::Bgr10 { srgb: false };
+    for lane in 0..3 {
+        let half =
+            crate::float16::f16_bits_to_f32(crate::float16::f32_to_f16_bits(rgba[lane] as f32));
+        let code = srgb.write_code(half, false).expect("sRGB code");
+        let expected = (code as f32 + 0.0005) / 1023.0;
+        assert_eq!(clear[2 - lane], expected, "lane {lane}");
+        assert_ne!(
+            code,
+            linear.write_code(half, false).expect("linear code"),
+            "lane {lane} must use the sRGB transfer"
+        );
+    }
+    assert_eq!(clear[3], 1.0);
 }
 
 /// The component letters of a Vulkan format name with R and B exchanged
@@ -325,13 +347,13 @@ fn numeric_types_and_packed_layouts_agree() {
             };
             assert_eq!(ty, expect, "{pf:?} -> {name}");
             // A YCbCr format's image holds the texels Metal reads, an `_sRGB` twin's decoded.
-            // And its attachment the function's floats.
+            // The shader decodes BGR10_XR_sRGB from its UNORM codes.
             let decoded = matches!(
                 c.emulation,
                 FormatEmulation::YCbCr
                     | FormatEmulation::YCbCrRendered
                     | FormatEmulation::YCbCrPassRefused
-            );
+            ) || pf == PixelFormat::BGR10XRSRGB;
             assert_eq!(
                 (pf.name().contains("sRGB") || pf.name().ends_with("SRGB")) && !decoded,
                 name.contains("_SRGB"),

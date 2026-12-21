@@ -210,29 +210,32 @@ the runtime's, the command line's, the compile worker's and every validation too
   class index one array. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads
   take the device's sRGB decode with `PrecisionNote::SrgbTexelDecode`, and no texture is sparse
-  (the runtime makes none). A `BGR10_XR` or `BGRA10_XR` texture is held in the
-  UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`: `A2R10G10B10_UNORM_PACK32`,
-  alpha read as one, and `R16G16B16A16_UNORM` viewed with red and blue exchanged), so every
+  (the runtime makes none). A `BGR10_XR`, `BGR10_XR_sRGB` or `BGRA10_XR` texture is held in the
+  UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`). Both `BGR10_XR` formats
+  use `A2B10G10R10_UNORM_PACK32` with alpha read as one. `BGRA10_XR` uses `R16G16B16A16_UNORM`.
+  The views exchange red and blue to keep Metal blue in the low field. Every
   `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
-  argument buffer, keeps the device's value, maps every lane, and selects the mapped lane where
-  the texture's word (a slot's pushed ID's; a member's carried in its handle, bit 30 and the
-  word's low bits) names one of those formats and the lane holds a channel's code (by the word's
-  border texels), with no branch: each lane is mapped from the field's normalized value `u` to
+  argument buffer, tests the texture's word (a slot's pushed ID or a member's handle,
+  bits 28-30). For these formats it maps each lane that holds a channel's code, identified by the
+  word's border texels. It maps the field's normalized value `u` to
   Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a 16-bit field), a read's and
   a gather's code first taken whole, alpha's clamped to `[384, 894]`, and the quotient formed as two
   products whose sum rounds once, the sum decorated `NoContraction` so no device factors it into one
-  product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
-  constants are made once per binding in the function's first block. A read the device's
+  product. A shared shader routine applies the signed sRGB transfer to `BGR10_XR_sRGB`
+  colour lanes only. Its branch leaves the image operation in straight-line code.
+  A slot's word test is made once per binding in the function's first block. A read the device's
   robustness bounds tests its operands, at every such read, and reads a code lane outside as 0,
   Metal's out-of-bounds texel. A sample is the
-  device's filter of the codes, which the map keeps. Not built yet: a sample past the edge
-  through a border address mode reads the device's border in code space (opaque white `1.2529`,
-  `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a `BGRA10_XR`
-  texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a code step);
-  both are the runtime's known gaps. For a single-level 2D `R10Unorm_X6` or `RG10Unorm_X12`
-  texture at a direct slot, supply the slot's `LoweringInputs::extended_range` entry and bind
-  its unsigned image. `metal::format::ExtendedRange::linear_padded_plane` identifies these
-  formats. Its `padded_plane_clear` gives the integer clear values with zero padding.
+  device's filter of the codes, which the map keeps. For `BGR10_XR_sRGB` this can differ from
+  decoding each tap before filtering (`PrecisionNote::SrgbTexelDecode`). Not built yet: a sample
+  past the edge through a border address mode reads the device's border in code space (opaque
+  white `1.2529`, `BGRA10_XR`'s `1.2549`; black `-0.7529`; before any sRGB transfer) where Metal's
+  is 0 or 1, and a sample of a `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them
+  in (within `63/64` of a code step); both are the runtime's known gaps. For a single-level 2D
+  `R10Unorm_X6` or `RG10Unorm_X12` texture at a direct slot, supply the slot's
+  `LoweringInputs::extended_range` entry and bind its unsigned image.
+  `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
+  `padded_plane_clear` gives the integer clear values with zero padding.
   A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's
@@ -1112,10 +1115,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   Apple's extended-range formats (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB`
   twins) as `half` through the render pass and rounds it to the codes only at the store, so a
   read or a blend after an earlier draw's write sees that draw's `half`, which the stored codes do
-  not keep. A read of a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment decodes the code
-  the image holds (below) and records `PrecisionNote::ExtendedRangeFetch`. A read of an `_sRGB`
-  twin, and a blend into one, are refused on every device (`Unsupported{Format}` at the color
-  attachment, a read naming its cause `FormatCause::ExtendedRangeRead`). A read of an
+  not keep. A read of a `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment
+  decodes the stored code and records `PrecisionNote::ExtendedRangeFetch`. Reads and blends
+  of `BGRA10_XR_sRGB` and `RGB10A8_2P_XR10_sRGB` are refused on every device
+  (`Unsupported{Format}` at the color attachment, a read naming its cause `FormatCause::ExtendedRangeRead`). A read of an
   `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane takes that lane from
   the attachment's alpha plane at the fragment's pixel, its byte's value rounded to `half`.
   With the attachment feedback loop the consumer pushes the second-plane array's element
@@ -1135,7 +1138,18 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   (`Unsupported{Format}` at color attachment 0, naming its cause
   `FormatCause::ExtendedRangeCoverage`): the function writes raw texels or codes there, whose alpha
   the device's coverage cannot read.
-  A `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
+  A `BGR10_XR_sRGB` attachment uses the same UNORM image as `BGR10_XR`. Clears and stores
+  encode the signed sRGB color channels. A fetch decodes them before rounding to `half`.
+  Alpha reads as one regardless of the two padding bits. The fragment function performs
+  RGB addition, subtraction, reverse subtraction, minimum and maximum in linear light.
+  With `alphaToOneEnabled`, only attachment zero takes source alpha as one for both
+  RGB blend factors. Source-over then needs no destination read.
+  It fetches the destination at the current pixel and sample only when the equation uses
+  its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
+  or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source
+  returns `NotImplemented(Format)`. The runtime refuses resolves that would average
+  nonlinear codes.
+  A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
   channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
   kernel write's code) as its field's value a little up over the field's maximum (a quarter of a
   16-bit field's unit, 1/2000 of a 10-bit code), which a device's conversion to nearest, toward
@@ -1909,7 +1923,7 @@ category, and says what makes an operation carry the note and what may differ. E
   color resolve averages through Vulkan's `AVERAGE` mode, which leaves the rounding of the average
   (and the sRGB encoding) to the device: any
   color attachment but an extended-range one held raw and one resolving into its format's sRGB
-  twin (each resolved after the pass); a `BGR10_XR` or `BGRA10_XR` attachment, held as the UNORM
+  twin (each resolved after the pass); an attachment of either `BGR10_XR` format or `BGRA10_XR`, held as the UNORM
   codes of its bits, averages its codes as the values average, a `BGRA10_XR` field keeping the
   average's fraction of a code in its six low bits, which Metal writes as zero (lavapipe: 146 of
   the 4,096 fields of `xr-gradient-bgra10xr-unblended-x4`, within 48 of a code's 64 steps). Also, on every device, a resolve into an 8-bit UNORM attachment's
@@ -2242,8 +2256,8 @@ category, and says what makes an operation carry the note and what may differ. E
   no probe covers. The branch keeps the AIR's lanes, so that operation may answer over the lanes
   that take the arm where Metal's answers over the block's. A branch Metal was measured to
   speculate is speculated, and one it was measured to keep is kept, with no note.
-- `metal2vulkan-degrade-device-sample-level` (precision). `PrecisionNote::DeviceSampleLevel`: An
-  extended-range texture's (`BGR10_XR_sRGB` and `BGRA10_XR_sRGB`) fragment sample at an
+- `metal2vulkan-degrade-device-sample-level` (precision). `PrecisionNote::DeviceSampleLevel`: A
+  raw extended-range texture's (`BGRA10_XR_sRGB`) fragment sample at an
   implicit level, or with explicit gradients, on every device: its texels are read in the shader, at
   Vulkan's level of detail computed there and Metal's level rule, where a constexpr sampler states a
   mip filter or a runtime sampler's word does. The device takes the level of detail by Vulkan's
@@ -2443,7 +2457,9 @@ category, and says what makes an operation carry the note and what may differ. E
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
   the same way, and records the note where the profile holds an 8-bit sRGB format's texture
   buffers of some usage as words (`metal::format::texel_buffer_form`): its routine reads every
-  format the profile holds so for some usage.
+  format the profile holds so for some usage. For `BGR10_XR_sRGB` the shader decodes the
+  signed sRGB channels after filtering the UNORM codes. Across different texels the result
+  can differ from filtering in linear light.
 - `metal2vulkan-degrade-function-storage-assumed` (precision).
   `PrecisionNote::FunctionStorageAssumed`: A vertex or fragment function keeps more private memory
   (its `alloca`s, a call stack among them, or constants held as `Private` variables) than the floor,
@@ -2690,9 +2706,13 @@ category, and says what makes an operation carry the note and what may differ. E
   the image's alpha and Metal's alpha into its red, so a channel may store one code apart from
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
-  fragment function writes a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color attachment the
-  pipeline blends by more than storing its source as it is (`LoweringInputs::extended_unorm_colors`).
-  The device blends the image's UNORM codes, with a source term the function corrects so the blend
+  fragment function blends an XR color attachment by more than storing its source as it is
+  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB` the shader blends in `float`
+  and encodes the result at each draw. A destination read decodes those quantized codes
+  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Overlapping fragments
+  in a draw can see different results without ordered attachment reads.
+  On `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM
+  codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every
   draw, where Metal blends `half` values and its tile keeps them through the pass;
   `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at every
@@ -2740,8 +2760,11 @@ category, and says what makes an operation carry the note and what may differ. E
   bits; the texture's bytes (`getBytes:`, a copy into a buffer) hold 0 there where that device's
   hold 3.
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
-  fragment function reads (`[[color(n)]]`) a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
-  attachment. The read decodes the code the attachment's image holds and rounds its value to
+  fragment function reads a color input or shader blend destination of a
+  `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or
+  `RGB10A8_2P_XR10` color attachment. For `BGR10_XR_sRGB` the device also computes the signed
+  sRGB transfer (`PrecisionNote::DevicePackConversion`). The measurements below cover linear XR.
+  The read decodes the code the attachment's image holds and rounds its value to
   `half`; an `RGB10A8_2P_XR10` read's alpha is its alpha plane's byte over 255, rounded to `half`.
   Metal's tile holds, through the render pass, the `half` each draw or clear wrote, its color
   clamped to the halves of codes 0 and 1022 and its alpha to `[0, 1]`, and rounds it to a code
