@@ -20,12 +20,13 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   earlier primitives of the same draw at the fragment's pixel. With that ordering, an
   `R32Float` target that lacks native blending accepts a single-sample float addition through
   its own input attachment.
+  Without the attachment feedback loop, a fragment function can read an `RGB10A8_2P_XR10`
+  colour and its alpha where the subpass takes both planes as inputs below index 4.
   A consumer can use `CommandBuffer::add_submitted_handler` to order a read on another
   queue after the last segment of a writer reaches Vulkan.
   Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
   with the default swizzle.
-  earlier primitives of the same draw at the fragment's pixel. A 1D texture view can select
-  any one slice of a 1D array.
+  A 1D texture view can select any one slice of a 1D array.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own. It recognizes the `float3`,
   `half3` and `half4` forms of `air.mad` in iOS OpenGL ES shaders.

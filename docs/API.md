@@ -1117,12 +1117,14 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   twin, and a blend into one, are refused on every device (`Unsupported{Format}` at the color
   attachment, a read naming its cause `FormatCause::ExtendedRangeRead`). A read of an
   `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane takes that lane from
-  the attachment's alpha plane: the second-plane array's element the consumer pushes for it
-  (`PushField::FetchedPlane`, the attachment's texture's own index), which holds the plane at home
-  in the attachment feedback layout, fetched at the fragment's pixel, its byte's value rounded to
-  `half`. A device without the attachment feedback loop refuses that read
-  (`Unsupported{FramebufferFetch}` needing `VkFeature::AttachmentFeedbackLoopLayout`, at the color
-  attachment), and one through a 2D array view is refused on every device (`Unsupported{Format}`,
+  the attachment's alpha plane at the fragment's pixel, its byte's value rounded to `half`.
+  With the attachment feedback loop the consumer pushes the second-plane array's element
+  (`PushField::FetchedPlane`, the texture's own index), which holds the plane at home in the
+  feedback layout. Without it, `LoweringInputs::input_attachments` must name both planes as
+  float inputs below `IN_PLACE_COLORS` (4). The function reads alpha from the second input's
+  red lane. With neither form the read is `Unsupported{FramebufferFetch}` needing
+  `VkFeature::AttachmentFeedbackLoopLayout` at the color attachment.
+  A read through a 2D array view is refused on every device (`Unsupported{Format}`,
   naming `FormatCause::TwoPlaneAlphaRead`). The function's structure decides whether the lane is
   used: any use of the input but an extract of lane 0, 1 or 2, a shuffle that takes none of lane
   3, or an insert over lane 3, of the input or of a value that carries it whole (a `phi`, `select`
@@ -1496,8 +1498,9 @@ for dependency in &pipeline.dependencies {
   own view, while the texture's reads and writes stay on the class without a format. A heap set
   the consumer keeps for every command holds each live texture at its resource ID, texture
   buffers among them. Push constants carry the values the runtime writes per command.
-- A layout whose stages read a second plane has set `pipeline::SECOND_PLANE_SET` (2), the
-  second-plane array: binding 0, sampled images, element `i` the view of the second plane of the
+- A layout whose stages sample or fetch a second plane through an element has set
+  `pipeline::SECOND_PLANE_SET` (2). Binding 0 holds the second-plane array of sampled images.
+  Element `i` is the view of the second plane of the
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
   A layout with set 3 (below) and no second plane holds set 2 empty. The consumer allocates
   set 2 only once a texture of a two-plane format lives. Beside set 1 it
@@ -1513,7 +1516,9 @@ for dependency in &pipeline.dependencies {
   against a render pass object whose one subpass takes each colour attachment below
   `IN_PLACE_COLORS` as the input attachment of its own index too, in the general layout, with a
   by-region dependency of the subpass on itself. Sets 1 and 2 are present, each empty where
-  the stages read no array of it. An ordered addition always reads its input attachment.
+  the stages read no array of it. An `RGB10A8_2P_XR10` alpha input is bound at the index
+  `metal::format::second_plane_attachments` gives it, after the last Metal colour.
+  An ordered addition always reads its input attachment.
   For other reads the consumer selects the input per draw through the words it
   pushes (`StageInterface::in_place_colors`, `StageInterface::in_place_textures`,
   [RESOURCE-ID.md](RESOURCE-ID.md), "In-place reads"); a draw's reads after earlier draws of the

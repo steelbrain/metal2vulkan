@@ -791,7 +791,10 @@ pub struct LoweringInputs {
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is
     /// of the pixel format's own class (no word attachment, no extended-range format held raw, no
-    /// format of two planes). Under it:
+    /// YCbCr format). Both planes of `RGB10A8_2P_XR10` below the bound are float inputs.
+    /// A colour fetch needing alpha without the feedback loop requires both and reads
+    /// alpha directly from the second input. A texture slot cannot select either plane.
+    /// Under it:
     ///
     /// - a `[[color(n)]]` read of such a colour through a 2D element (not one of
     ///   [`arrayed_fetches`](Self::arrayed_fetches)) tests bit 31 of its pushed word

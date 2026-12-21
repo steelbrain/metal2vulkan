@@ -3224,12 +3224,16 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   feedback loop, every `RGB10A8_2P_XR10` render target the device makes (`Device::new_texture`,
   `Device::new_heap_texture`) has its alpha plane at home in the feedback layout, read or not, and its pass renders
   it there; RADV keeps an image in that layout uncompressed (no DCC), so a pass that renders such
-  a plane may cost more there than one in the attachment layout. A device without the loop
-  refuses that read at creation (needing `VkFeature::AttachmentFeedbackLoopLayout`, at the
-  attachment), and a draw whose plane the device's image format query did not make in that
-  layout, or whose texture lies over a surface's two planes (`Buffer::new_ycbcr_texture`, whose
-  alpha plane is never at home there), is `Gap::Draw` of `FetchedAttachment`. Trigger for the
-  refusals: a guest's walk or kept stream that meets one.
+  a plane may cost more there than one in the attachment layout. A draw on that device whose
+  plane the image format query did not make in the feedback layout, or whose texture lies over a
+  surface's two planes (`Buffer::new_ycbcr_texture`, whose alpha plane is never at home there),
+  is `Gap::Draw` of `FetchedAttachment`.
+  Without the loop, the read needs the colour and alpha planes as input attachments.
+  Both Vulkan colour indices must be below 4. The alpha planes follow the last Metal colour
+  in attachment order. A pipeline past that bound still needs
+  `VkFeature::AttachmentFeedbackLoopLayout`. A draw in a pass without inputs is
+  `Gap::Draw` of `FetchedAttachment`. The runtime makes no shadow of the alpha plane.
+  Trigger for the refusals: a guest's walk or kept stream that meets one.
 - The runtime makes no texture of a padded 10-bit `_sRGB` format, `RGB10A2Unorm_sRGB`,
   a bfloat format or an extended-range `_sRGB` twin
   (`BGR10_XR_sRGB`, `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`) (`Gap::TextureFormat`, above), and
@@ -7364,21 +7368,22 @@ cache is answered compile-required on both.
   without it.
 - On a device without the feedback loop, every pass renders through a render pass object of one
   subpass (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic
-  rendering. The object is of one of two forms. Of the own inputs form, the subpass takes each
-  colour attachment of an index below 4 (the translator's `IN_PLACE_COLORS`, Vulkan's least
-  `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`, so no limit
-  decides it), but a second plane, as its input attachment of the same index too, in the general
-  layout, the one Vulkan leaves an attachment that is both, and depends on itself, from colour
-  attachment writes to input attachment reads, by region. A pass takes it where each colour it
-  attaches below 4 is its own input: its view takes the input attachment usage and the pass
-  renders it in place, not through a stand-in. Every other pass takes the no inputs form: no
-  input attachment and no dependency, and its draws read attachments by the copy form above. On
-  such a device a colour render target's image takes the input attachment usage where its image
+  rendering. In the own inputs form, the subpass also takes each colour attachment below
+  index 4 as an input attachment at the same index. This includes an `RGB10A8_2P_XR10`
+  alpha plane below that bound. The translator's `IN_PLACE_COLORS` is 4, Vulkan's minimum
+  for both `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`.
+  These attachments use the general layout. The subpass has a by-region self-dependency
+  from colour attachment writes to input attachment reads. A pass takes this form when each
+  attachment below 4 has the input attachment usage and the pass renders it in place.
+  Every other pass takes the no inputs form, with no input attachment or self-dependency.
+  Its draws read attachments by the copy form above where one exists.
+  A colour render target's image takes the input attachment usage where its image
   format query offers it beside the rest, a linear image in place (a texture over a buffer, a
   surface plane) where its linear tiling's features hold the colour attachment and its query
   offers it, its bytes still where they were, and its home is the general layout where it would
-  be the attachment layout; a drawable takes it where its swapchain's images do. Every render
-  pipeline content that can run with or without inputs makes its `VkPipeline`s for both forms of its
+  be the attachment layout. A drawable takes it where its swapchain's images do. A fragment
+  function that needs an `RGB10A8_2P_XR10` alpha input has only the own inputs form.
+  Every other render pipeline content makes its `VkPipeline`s against both forms of its
   attachment formats and samples, each make of one form's making the other form's of the same
   class and raster state, so `finish_pipeline` makes both forms' main pipelines and no draw makes
   one a draw of the other form would not, and a draw takes the one of its pass's form: one
@@ -7404,17 +7409,21 @@ cache is answered compile-required on both.
   copied, where the pass is of the own inputs form (above), the colour is below 4, and the read
   is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
-  `A8Unorm`'s alpha in red, which the read moves to alpha), or a texture slot the fragment
-  function reads only at its own pixel, does not write, and binds a texture whose image, first
+  `A8Unorm`'s alpha in red, which the read moves to alpha), an `RGB10A8_2P_XR10` colour
+  read with both planes below 4, or a texture slot the fragment function reads only at its
+  own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
   attachment's, which the pass renders as no other attachment. Such a pipeline's fragment
   function reads set 3, the input attachments, through the device's layout of them, the
   translator's in-place variant (`VariantKey::input_attachments`, which the runtime asks for every
   render content's own inputs form on such a device), and each read tests the word the draw
   pushes (`docs/RESOURCE-ID.md`, "In-place reads"), so one pipeline serves the draws whose texture
-  is the attachment and those whose is not, and no draw makes a pipeline. Such a content's no
-  inputs form is a second translation, lowered without the variant, whose slots, push fields and
-  attachment reads are the first's (else the state is refused, `DrawInputCause::DescriptorSet`);
+  is the attachment and those whose is not, and no draw makes a pipeline. For a colour read
+  needing an `RGB10A8_2P_XR10` alpha input, the draw sets the in-place bit for the colour
+  and the function takes alpha directly from the other input's red channel. Neither plane is
+  selected by a texture slot. Where the no inputs form exists, it uses a second translation,
+  lowered without the variant, whose slots, push fields and attachment reads are the first's
+  (else the state is refused, `DrawInputCause::DescriptorSet`);
   the render record names its lowering too, so a later boot reads it with no lowering. A pass whose draws read in place writes one set 3, with the views of the
   colours it renders as their own inputs, taken from its command buffer's runs of the device's
   shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
@@ -7740,10 +7749,10 @@ cache is answered compile-required on both.
   texture of a pass that renders more than one layer (the fragment's own layer would be read), a
   texture of an image another attachment of the pass shares (two planes of one surface; an
   `RGB10A8_2P_XR10` attachment's own alpha plane is not one), an `RGB10A8_2P_XR10` attachment
-  whose alpha the function reads where its plane is not at home in the feedback layout, a swizzled
-  attachment whose feedback-loop or shadow fetch needs an unswizzled tail slot that the device
-  does not hold or has exhausted, a surface plane the pass renders in its stand-in (below), and
-  every attachment on a device without the attachment reads.
+  whose alpha the function needs where neither the feedback layout nor both inputs are
+  available, a swizzled attachment whose feedback-loop or shadow fetch needs an unswizzled tail
+  slot that the device does not hold or has exhausted, a surface plane the pass renders in its
+  stand-in (below), and every attachment on a device without the attachment reads.
 - A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090

@@ -293,6 +293,9 @@ only from the push:
 - An ordered addition to `R32Float` (`ChannelWrite::OrderedAdd`) always reads the destination
   through the input. The consumer supplies `IN_PLACE` and orders the read as for an in-place
   colour fetch. It cannot select a sampled element for the addition.
+  For an `RGB10A8_2P_XR10` read that needs its alpha input, push `IN_PLACE` for the colour.
+  The second plane uses its own input binding with no `PushField::FetchedPlane` word.
+  Both bindings must be below `IN_PLACE_COLORS`. A texture slot cannot select either plane.
 
 `metal2vulkan::pipeline::in_place_word` computes the slot's word, and the test vectors below hold
 it for the least, a middle and the greatest index and each colour.

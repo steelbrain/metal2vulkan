@@ -532,8 +532,9 @@ pub(crate) struct RenderCompiled {
     /// The words twin, where a stage declares `SpecKey::TexelBufferWords`.
     words: Option<Box<RenderWords>>,
     /// On a device without the attachment feedback loop, the content's `VkPipeline`s of the no
-    /// inputs form ([`Bare`]). Absent on a device with the loop and for a fragment
-    /// function that requires an ordered input attachment.
+    /// inputs form ([`Bare`]). Absent on a device with the loop, for a fragment function that
+    /// requires an ordered input attachment, and for one that needs a second plane's input
+    /// attachment.
     bare: Option<Box<Bare>>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
@@ -2124,7 +2125,6 @@ impl Fixed {
     fn form(&self) -> crate::render_pass::Form {
         crate::render_pass::Form {
             colors: self.colors.clone(),
-            planes: self.planes,
             depth: self.depth,
             stencil: self.stencil,
             samples: self.samples,
@@ -2417,7 +2417,8 @@ impl RenderCompiled {
     /// ([`Draws::arrays`]), with its shader modules and no `VkPipeline` made. On a device without
     /// the feedback loop, where its fragment function reads an input attachment, with the
     /// translation of the descriptor `bare` lowers for the no inputs form too ([`Bare`]),
-    /// unless it requires an ordered input attachment.
+    /// unless it requires an ordered input attachment or reads an alpha plane that needs its own
+    /// input.
     fn of(
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
@@ -2431,10 +2432,20 @@ impl RenderCompiled {
             translator.compile_render_pipeline(lowered, budget)
         })
         .map_err(Error::translation)?;
-        let bare = match !core.feedback_loop
-            && reads_input_attachments(&pipeline.layout.sets)
-            && !requires_ordered_input(&pipeline)
-        {
+        let colors = (lowered.color_attachments).map(|color| color.map(|c| c.pixel_format));
+        let inputs = !core.feedback_loop && reads_input_attachments(&pipeline.layout.sets);
+        // A two-plane colour fetch reads its alpha at the plane's own input binding.
+        // It has no sampled form without the loop. Keep the own-inputs form alone.
+        let plane_input = inputs
+            && metal2vulkan::metal::format::second_plane_attachments(&colors)
+                .iter()
+                .any(|&(_, plane)| {
+                    pipeline.layout.sets.iter().any(|set| {
+                        set.set == metal2vulkan::pipeline::INPUT_ATTACHMENT_SET
+                            && set.bindings.iter().any(|binding| binding.binding == plane)
+                    })
+                });
+        let bare = match inputs && !plane_input && !requires_ordered_input(&pipeline) {
             true => {
                 let bare = bare()?;
                 let compiled = translating(core, of, || {
@@ -2457,7 +2468,7 @@ impl RenderCompiled {
         }
         let content = Content {
             samples: lowered.raster_sample_count,
-            colors: (lowered.color_attachments).map(|color| color.map(|c| c.pixel_format)),
+            colors,
             class,
             indirect: lowered.support_indirect_command_buffers,
             made_for: content,
@@ -2469,7 +2480,7 @@ impl RenderCompiled {
             },
             mesh: None,
         };
-        Self::compiled(core, &pipeline, bare.as_ref(), content)
+        Self::compiled(core, &pipeline, bare.as_ref(), plane_input, content)
     }
 
     /// The translation of mesh descriptor `d`, whose stages are lowered here, with its shader
@@ -2500,7 +2511,7 @@ impl RenderCompiled {
             },
             mesh: Some(mesh),
         };
-        Self::compiled(core, &pipeline, None, content)
+        Self::compiled(core, &pipeline, None, false, content)
     }
 
     /// The content of translated `pipeline`, of what its descriptor states beside it (`content`):
@@ -2512,10 +2523,13 @@ impl RenderCompiled {
     /// reads an input attachment and no second translation that reads none, of the same slots and
     /// push fields, is given. An ordered blend has only the own inputs form and requires
     /// its ordering at the draw.
+    /// A read of an alpha plane through its own input (`plane_input`) has only the first
+    /// translation and requires that form at the draw.
     fn compiled(
         core: &Arc<Core>,
         pipeline: &RenderPipeline,
         bare: Option<&RenderPipeline>,
+        plane_input: bool,
         content: Content,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
@@ -2626,6 +2640,9 @@ impl RenderCompiled {
                 if !pass.ordered || !draws.inputs {
                     return Err(draw_input(DrawInputCause::DescriptorSet));
                 }
+                return Ok((Some(pass), None));
+            }
+            if plane_input {
                 return Ok((Some(pass), None));
             }
             let bare_pass = passes.compat(core, &fixed.form(), false)?;
@@ -2828,7 +2845,7 @@ impl RenderCompiled {
     /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
     /// where `raster` sets sample positions and the fragment module interpolates at a sample,
     /// or [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment) where an ordered
-    /// blend needs an input attachment and the pass provides none.
+    /// blend or an alpha plane needs an input attachment and the pass provides none.
     /// [`Error::Vulkan`] where the pipeline cannot be made.
     pub(crate) fn pipeline(
         &self,
@@ -2850,7 +2867,8 @@ impl RenderCompiled {
             lines: raster.lines && polygons,
             positions: raster.positions,
         };
-        // Both direct and indirect draws select the pipeline here.
+        // A pass with no input attachments cannot run a shader reading the alpha plane
+        // through one. Both direct and indirect draws select their pipeline here.
         if !inputs && self.pass.is_some() && self.bare.is_none() {
             return Err(Error::Unsupported(Gap::Draw {
                 kind: crate::DrawKind::FetchedAttachment,

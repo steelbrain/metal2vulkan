@@ -6,7 +6,7 @@
 //! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
 //!
 //! - Own inputs: the subpass takes each colour attachment below
-//!   [`IN_PLACE_COLORS`], but a second plane, as the
+//!   [`IN_PLACE_COLORS`], including any second plane, as the
 //!   input attachment of the same index too, in the general layout, the one Vulkan leaves a colour
 //!   and input attachment of one subpass (`VUID-VkSubpassDescription2-layout-02528`), and depends
 //!   on itself, from colour attachment writes to input attachment reads, by region, so a barrier
@@ -82,8 +82,6 @@ pub(crate) struct Form {
     /// Each colour attachment's format by index, `UNDEFINED` for none, and past them the second
     /// planes of the colours Metal holds in two planes.
     pub(crate) colors: Vec<vk::Format>,
-    /// How many of `colors`' last entries are second planes, which are no input attachments.
-    pub(crate) planes: usize,
     /// The depth and the stencil attachment's formats, `UNDEFINED` for none: one attachment of
     /// the format, where both are set.
     pub(crate) depth: vk::Format,
@@ -162,8 +160,7 @@ impl Shape {
                 })
             })
             .collect();
-        let metal = form.colors.len() - form.planes;
-        let inputs = inputs.then(|| colors[..metal.min(IN_PLACE_COLORS as usize)].to_vec());
+        let inputs = inputs.then(|| colors[..colors.len().min(IN_PLACE_COLORS as usize)].to_vec());
         let format = match form.depth {
             vk::Format::UNDEFINED => form.stencil,
             depth => depth,
@@ -639,12 +636,10 @@ pub(crate) fn own_input(t: &Target) -> bool {
         && t.attachment.input()
 }
 
-/// Whether `pass` renders through the own inputs form: each colour attachment it attaches below
-/// [`IN_PLACE_COLORS`] is its own input ([`own_input`]).
+/// Whether `pass` renders through the own inputs form: each colour attachment (including any
+/// second plane) below [`IN_PLACE_COLORS`] is its own input ([`own_input`]).
 pub(crate) fn own_inputs(pass: &Pass) -> bool {
-    (pass.colors.iter().take(IN_PLACE_COLORS as usize))
-        .flatten()
-        .all(own_input)
+    pass.input_colors().flatten().all(own_input)
 }
 
 /// What a pass's begins name: its render pass object, and the twin that loads every attachment,
@@ -886,9 +881,9 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
             stencil_resolve.map_or(vk::ResolveModeFlags::NONE, |r| r.mode),
         )
     });
-    // Of the own inputs form, each colour attachment below the bound is its own input.
+    // Of the own inputs form, each colour attachment (and second plane) below the bound is its own input.
     let inputs = own_inputs(pass);
-    let bound = metal.min(IN_PLACE_COLORS as usize);
+    let bound = colors.len().min(IN_PLACE_COLORS as usize);
     let input_refs = inputs.then(|| colors[..bound].to_vec());
     // Declared before the lock, so they drop after it, on every way out.
     let mut gone = Vec::new();
