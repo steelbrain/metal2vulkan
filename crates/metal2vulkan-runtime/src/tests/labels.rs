@@ -463,6 +463,7 @@ labels! {
     ExtendedRangePrivate = "extended_range_private",
     ExtendedRangeSrgbBlend = "extended_range_srgb_blend",
     ExtendedRangeSrgbInput = "extended_range_srgb_input",
+    ExtendedRangeSrgbClear = "extended_range_srgb_clear",
     ExtendedRangeSrgbTwins = "extended_range_srgb_twins",
     ExtendedRangeSrgbCompiled = "extended_range_srgb_compiled",
     ExtendedRangeSrgbVariants = "extended_range_srgb_variants",

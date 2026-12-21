@@ -1783,10 +1783,20 @@ mod on_device {
         )
     }
 
+    /// The pass whose load clears the target [`blend_srgb`] blends over.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Cleared {
+        /// The drawing pass.
+        ByItsPass,
+        /// A pass of its own, ended before the drawing pass, which loads the target.
+        Before,
+    }
+
     /// Two color attachments and one sample. At half opacity over green the red
     /// and green channels must both be linear 0.5 (code 759). Averaging their encoded values
-    /// would give 639. A second draw adds to the first in the same pass.
-    fn blend_srgb(name: &str, device: &Device, library: &Library, input: bool) {
+    /// would give 639. A second draw adds to the first in the same pass. `cleared` says which pass
+    /// clears the target to that green.
+    fn blend_srgb(name: &str, device: &Device, library: &Library, cleared: Cleared) {
         use crate::tests::draw::on_device::{
             descriptor, floats, pass, read, run, state, target, Buffers, SIDE,
         };
@@ -1806,9 +1816,6 @@ mod on_device {
         let other = target(device, extra, TextureUsage::RENDER_TARGET);
         let in_place = device.core().tile_image_color_read
             || (!device.core().feedback_loop && color.takes_input() && other.takes_input());
-        if input {
-            assert!(!device.core().feedback_loop);
-        }
         let pipeline = |src, dst, op, mask, alpha_to_one| {
             let mut d = descriptor(library, "colored_fragment", SRGB);
             d.alpha_to_one = alpha_to_one;
@@ -1852,13 +1859,10 @@ mod on_device {
             let counters = device.counters();
             let before = counters.metrics();
             let cb = queue.command_buffer().expect("command buffer");
-            // Without the feedback loop a pass of its own clears, and the drawing pass loads:
-            // where the drawing pass clears as it loads and its first draw reads the target in
-            // place, RADV with the loop switched off reads the texels from before the clear
-            // (Mesa 26.3.2, a Radeon 780M). Vulkan orders the clear before that read with no
-            // barrier ("Render Pass Load Operations"). RADV offers the loop on every device.
             let mut pass = pass.clone();
-            if input && pass.color_attachments[0].load_action == LoadAction::Clear {
+            if cleared == Cleared::Before
+                && pass.color_attachments[0].load_action == LoadAction::Clear
+            {
                 let clear = cb.render_command_encoder(&pass).expect("clearing encoder");
                 clear.end_encoding();
                 pass.color_attachments[0].load_action = LoadAction::Load;
@@ -2034,12 +2038,13 @@ mod on_device {
             return;
         };
         each_device(Label::ExtendedRangeSrgbBlend, |name, _, device| {
-            blend_srgb(name, &device, &library, false);
+            blend_srgb(name, &device, &library, Cleared::ByItsPass);
         });
     }
 
-    #[test]
-    fn bgr10_xr_srgb_blends_without_the_feedback_loop() {
+    /// The blend on a device without the attachment feedback loop's extensions
+    /// (`DeviceOptions::without`), the target cleared as `cleared` says.
+    fn blend_srgb_without_the_loop(label: Label, cleared: Cleared) {
         use crate::floor::ATTACHMENT_READ_EXTENSIONS;
         use crate::tests::command::on_device::each_device_with;
         let Some(library) = crate::tests::draw::on_device::examples() else {
@@ -2049,9 +2054,34 @@ mod on_device {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..crate::DeviceOptions::default()
         };
-        each_device_with(Label::ExtendedRangeSrgbInput, options, |name, _, device| {
-            blend_srgb(name, &device, &library, true);
+        each_device_with(label, options, |name, _, device| {
+            assert!(!device.core().feedback_loop, "{name}: the loop is off");
+            blend_srgb(name, &device, &library, cleared);
         });
+    }
+
+    /// A pass of its own clears the target, and the drawing pass loads it. Where the drawing pass
+    /// clears the target itself and its first draw reads it in place, RADV with the feedback loop
+    /// switched off reads the target as it was before the clear, a known driver fault (Radeon
+    /// 780M, RADV, Mesa 26.3.2, job 105583), which
+    /// [`bgr10_xr_srgb_blends_over_its_pass_s_clear_without_the_feedback_loop`] holds.
+    #[test]
+    fn bgr10_xr_srgb_blends_without_the_feedback_loop() {
+        blend_srgb_without_the_loop(Label::ExtendedRangeSrgbInput, Cleared::Before);
+    }
+
+    /// The drawing pass clears the target as it loads, and its first draw reads the target in
+    /// place, through the subpass's input attachment. A known driver fault fails this test: with
+    /// the feedback loop switched off, that draw reads the target as it was before the clear, code
+    /// 0 in every channel, and stores red code 651 where the blend over the clear's green gives
+    /// 759 (Radeon 780M, RADV, Mesa 26.3.2, job 105583). Vulkan orders the clear before the read
+    /// with no barrier: a load operation "happens-before any recorded command which accesses the
+    /// sample in that render pass instance" ("Render Pass Load Operations"). RADV lists the loop's
+    /// extensions on every device, so a program meets the runtime's loop there and not this path.
+    #[test]
+    #[ignore = "a known RADV fault with the feedback loop off; run it by name with --run-ignored only"]
+    fn bgr10_xr_srgb_blends_over_its_pass_s_clear_without_the_feedback_loop() {
+        blend_srgb_without_the_loop(Label::ExtendedRangeSrgbClear, Cleared::ByItsPass);
     }
 
     /// Every device renders both `BGR10_XR` formats and `BGRA10_XR` targets as Metal stores them, of shared and
