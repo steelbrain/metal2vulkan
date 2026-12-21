@@ -913,7 +913,7 @@ pub(crate) fn stage_uses_direct_arguments(
 /// (`Device::compile_function`).
 ///
 /// **Bounded.** It keeps at most 32 specialized entries and at most 64 MiB of them (each entry
-/// counted as the ledger bytes specializing it held), at most 32 plain answers, and at most 4
+/// counted as the ledger bytes specializing it held), at most 32 plain answers, and at most 16
 /// module decodes and 32 MiB of them (each counted as the ledger bytes decoding it held); past
 /// any of those, the least recently used go, so an object that outlives one creation never grows
 /// without bound. A refusal is not kept: the next ask makes it again.
@@ -932,10 +932,10 @@ pub(crate) const KEPT_ENTRIES: usize = 32;
 /// an object shared between creations holds a fraction of one attempt's room.
 pub(crate) const KEPT_ENTRY_BYTES: u64 = 64 << 20;
 
-/// The most module decodes one [`StageEntries`] keeps, whatever their sizes: a render creation's
-/// three stages and one more, which is the window a sweep of states, or a library's entries
-/// compiled in turn, asks over.
-pub(crate) const KEPT_DECODES: usize = 4;
+/// The most module decodes one [`StageEntries`] keeps, whatever their sizes: enough for a shared
+/// device's concurrent compile workers across several metallibs while remaining bounded by
+/// [`KEPT_DECODE_BYTES`] (32 MiB).
+pub(crate) const KEPT_DECODES: usize = 16;
 
 /// The most bytes of module decodes one [`StageEntries`] keeps: 32 MiB, each decode counted as
 /// the ledger bytes decoding it held. Half the entries' room, and a sixteenth of one
