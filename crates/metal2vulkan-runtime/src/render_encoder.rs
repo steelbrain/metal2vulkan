@@ -5533,15 +5533,16 @@ impl RenderCommandEncoder {
     }
 
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture whose
-    /// image the pass renders and that reaches the attachment's level and layer reads the
-    /// attachment: from the vertex or the fragment function, never written, of an image a draw may
-    /// read so that one attachment of the pass renders. Through the feedback loop, one that reaches
-    /// neither reads its image at home, or, once the pass moved the image, in the feedback layout,
-    /// never written, and the pass's first draw that reads an attachment moves its image. Without
-    /// the loop, one that reaches the attachment reads the image's shadow, into which the draw
-    /// copies what it reads first, and one that reaches neither reads its image at home. A slot
-    /// the function only queries (`Draws::queried`) reads no texel and is none of these, in every
-    /// stage: its element is the one a slot that reaches neither names.
+    /// image the pass renders and that reaches the level and layer of one of the image's
+    /// attachments reads the attachment: from the vertex or the fragment function, never written,
+    /// of an image a draw may read so that one attachment of the pass renders. Through the
+    /// feedback loop, one that reaches none reads its image at home, or, once the pass moved the
+    /// image, in the feedback layout, never written, and the pass's first draw that reads an
+    /// attachment moves its image. Without the loop, one that reaches the attachment reads the
+    /// image's shadow, into which the draw copies what it reads first, and one that reaches none
+    /// reads its image at home. A slot the function only queries (`Draws::queried`) reads no
+    /// texel and is none of these, in every stage: its element is the one a slot that reaches none
+    /// names.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
     /// texture or its input attachment at the fragment's own pixel. An `RGB10A8_2P_XR10`
@@ -5596,12 +5597,20 @@ impl RenderCommandEncoder {
             if shared().any(stored) {
                 return Err(attachment_read(AttachmentReadCause::StoredPlane));
             }
-            let mut rendered = shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
-            let Some(target) = rendered.next() else {
+            let rendered = || shared().filter(|t| t.stand_in.is_none() && t.ycbcr.is_none());
+            let Some(first) = rendered().next() else {
                 continue;
             };
+            // The first attachment of the image whose level and layer the texture reaches, of
+            // every attachment of it the pass renders; else the first, which stands for the image
+            // the pass moved.
+            let reached = rendered().find(|t| {
+                let a = &t.attachment;
+                texture.reaches(a.level, a.layer, a.layers)
+            });
+            let reaches = reached.is_some();
+            let target = reached.unwrap_or(first);
             let a = &target.attachment;
-            let reaches = texture.reaches(a.level, a.layer, a.layers);
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
             if !reaches && !moved {
@@ -5623,7 +5632,7 @@ impl RenderCommandEncoder {
                 .or_else(|| access.writes().then_some(AttachmentReadCause::Written))
                 .or_else(|| stage_read.filter(|_| reaches))
                 .or_else(|| {
-                    (rendered.next().is_some()).then_some(AttachmentReadCause::SharedImage)
+                    (rendered().nth(1).is_some()).then_some(AttachmentReadCause::SharedImage)
                 });
             if let Some(cause) = cause {
                 return Err(attachment_read(cause));
