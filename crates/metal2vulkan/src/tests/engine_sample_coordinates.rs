@@ -684,8 +684,8 @@ fn a_pairs_pixel_factor_is_made_once() {
         };
         assert_eq!(
             (count(O::ImageQuerySizeLod), count(O::FDiv)),
-            (1, 1),
-            "{stem}: level-0 size queries and divisions"
+            (1, 3),
+            "{stem}: level-0 size queries and divisions, including the signed sRGB routine"
         );
     }
 }
