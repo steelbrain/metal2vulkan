@@ -3,8 +3,8 @@
 //! A pointer phi's lowered representation refuses some incoming values, and each family that owns
 //! a representation asks about its own: a static fat pointer refuses a constant other than null
 //! and a blob pointer (`access::lowered_pointer`), a wide pointer anything neither null nor wide
-//! (`dynamic::lowered_pointer`), and a handle, an arena or typed-object offset, and a blob offset
-//! any constant (`handle`, `local`, `blob`). Every read of the phi's representation (each
+//! (`dynamic::lowered_pointer`). A local arena takes only planned threadgroup globals or private
+//! nulls as constants (`local::lowered_pointer`). Every read of the phi's representation (each
 //! operand, each block-crossing use) asked again, a walk of the incoming values per read, which
 //! was quadratic in a function whose many uses read a phi of many incoming values. Each answer is a
 //! function of the body, the memory plan, and the root sets selection read before any instruction
@@ -19,7 +19,7 @@ use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, Error};
 use crate::lower::select::SelectCx;
 
-use super::{blob, dynamic, pointer};
+use super::{blob, dynamic, local, pointer};
 
 /// The incoming values of every pointer phi of the function, by phi.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -34,6 +34,8 @@ pub struct PhiFacts {
 pub(super) struct Incoming {
     /// Some incoming value is a constant.
     pub(super) constant: bool,
+    /// Every constant names a global with a known offset in the threadgroup arena.
+    pub(super) tg_globals_only: bool,
     /// Some incoming value is a constant other than the null pointer (or an undefined one),
     /// whatever its space.
     pub(super) not_null: bool,
@@ -64,7 +66,7 @@ impl PhiFacts {
 }
 
 /// Read every pointer phi's incoming values in the entry function, once each.
-pub fn plan(cx: &SelectCx<'_>, m: &mut Meter) -> Result<PhiFacts, Error> {
+pub fn plan(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<PhiFacts, Error> {
     let mut facts = PhiFacts::default();
     let result = fill(cx, &mut facts, m);
     match result {
@@ -76,7 +78,7 @@ pub fn plan(cx: &SelectCx<'_>, m: &mut Meter) -> Result<PhiFacts, Error> {
     }
 }
 
-fn fill(cx: &SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Error> {
+fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Error> {
     let entry = std::mem::size_of::<(InstId, Incoming)>();
     for (id, inst) in cx.body.insts.iter() {
         let InstKind::Phi { incoming, .. } = &inst.kind else {
@@ -87,6 +89,7 @@ fn fill(cx: &SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Er
         }
         m.tick(1)?;
         let mut constant = false;
+        let mut tg_globals_only = true;
         let mut not_null = false;
         let mut fat = None;
         let mut not_wide = false;
@@ -96,6 +99,9 @@ fn fill(cx: &SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Er
             // A pointer loaded through the null pointer is the null pointer in any phi's form
             // (`pointer::phi_incoming`).
             let null = pointer::null_constant(cx, *x) || pointer::null_load(cx, *x);
+            if let Value::Const(c) = *x {
+                tg_globals_only &= local::plan_phi_offset(cx, c, m)?;
+            }
             constant |= is_const;
             not_null |= is_const && !pointer::null_pointer_constant(cx, *x);
             not_wide |= !null && (is_const || !dynamic::is_wide(cx, *x));
@@ -118,6 +124,7 @@ fn fill(cx: &SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<(), Er
             id,
             Incoming {
                 constant,
+                tg_globals_only,
                 not_null,
                 fat: fat.unwrap_or(Fat::Plain),
                 not_wide,
