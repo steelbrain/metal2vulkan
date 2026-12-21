@@ -313,6 +313,9 @@ pub(crate) struct Core {
     /// The driver-bug row `floor::DriverBug::InputAttachmentReads` applies. Keep single-sample
     /// input attachments in use through an empty final subpass.
     pub(crate) separate_input_stores: bool,
+    /// The driver drops a drawless colour resolve of a loaded attachment
+    /// (`floor::DriverBug::DrawlessResolve`).
+    pub(crate) drawless_resolve: bool,
     /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
     /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
     /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
@@ -853,6 +856,9 @@ pub struct DeviceOptions {
     /// so every pipeline and rendering agrees on the number of subpasses.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) separate_input_stores: bool,
+    /// For the device tests: exercise the drawless colour resolve row on any driver.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) drawless_resolve: bool,
     /// For the device tests: the view of a device that reports its features otherwise, taking
     /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
     /// so device creation enables none that is taken away, and the translator's description and
@@ -1353,6 +1359,11 @@ impl Device {
             .contains(&DriverBug::InputAttachmentReads);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let separate_input_stores = separate_input_stores || options.separate_input_stores;
+        let drawless_resolve = capabilities
+            .driver_bugs
+            .contains(&DriverBug::DrawlessResolve);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let drawless_resolve = drawless_resolve || options.drawless_resolve;
         let core = Arc::new(Core {
             instance,
             physical: raw,
@@ -1375,6 +1386,7 @@ impl Device {
             unified_layouts: capabilities.unified_layouts,
             raster_order: capabilities.raster_order,
             separate_input_stores,
+            drawless_resolve,
             raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
             render_passes,
             capture_replay: match capabilities.buffer_device_address_capture_replay {

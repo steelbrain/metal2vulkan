@@ -1117,6 +1117,7 @@ labels! {
     ReportedLossUploadWait = "reported_loss_upload_wait",
     ResolveColor = "resolve_color",
     ResolveDepth = "resolve_depth",
+    ResolveDrawless = "resolve_drawless",
     ResolveOver = "resolve_over",
     ResolveOverView = "resolve_over_view",
     ResolvePlane = "resolve_plane",

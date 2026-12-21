@@ -9,6 +9,8 @@
 //! rendering's load clears or its end resolves into, for which the rendering begins first. An
 //! encoder that owes none and draws nothing records no rendering: its loads keep the texels and
 //! its stores store them, which no rendering changes (`Metrics::renderings_not_begun`).
+//! Where the driver drops a drawless colour resolve, a pass that only loads and resolves
+//! can resolve its images directly (`RenderCommandEncoder::resolve_loaded`).
 //!
 //! The pass orders itself as a blit's copy does. Its first barrier runs it after every earlier
 //! command, makes their writes visible to it, and moves each attachment whose home is
@@ -7699,13 +7701,109 @@ impl RenderCommandEncoder {
         )
     }
 
-    /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the writes of its visibility
-    /// results, and the pass's second barrier, owed where no attachment moves home. A pass that
-    /// drew nothing begins its rendering here where its load clears an attachment, it resolves, or
-    /// a visibility result mode's query is open, and else records none
-    /// (`Metrics::renderings_not_begun`): loads and stores alone change nothing Metal defines.
+    /// `endEncoding`: ends the pass, writes its visibility results and records the
+    /// second barrier, owed where no attachment moves home. A pass that drew
+    /// nothing begins a rendering here for clears, resolves or an open visibility
+    /// query. On drivers that drop a drawless resolve, a pass that only loads and
+    /// resolves colour can resolve its images directly instead. Loads and stores
+    /// alone need no rendering (`Metrics::renderings_not_begun`).
     pub fn end_encoding(mut self) {
         self.end();
+    }
+
+    /// A driver can drop the resolve when nothing draws. For a pass that only
+    /// loads and resolves colours, use an image resolve there. Check the whole
+    /// pass before changing any layout. The normal begin and end still own the
+    /// textures, any copies back and the barriers around the work.
+    fn resolve_loaded(&mut self) -> bool {
+        if !self.pass.resolving
+            || !self.core.drawless_resolve
+            || self.results.open()
+            || self.pass.loads_write()
+            || self.pass.stands_in
+            || !self.pass.planes.is_empty()
+            || self
+                .pass
+                .depth
+                .iter()
+                .chain(&self.pass.stencil)
+                .any(|t| t.resolve.is_some())
+        {
+            return false;
+        }
+        for t in self.pass.colors.iter().flatten() {
+            if t.ycbcr.is_some() {
+                return false;
+            }
+            let Some(r) = &t.resolve else { continue };
+            // A move already recorded for a rendering must stay paired with
+            // that rendering. A move still owed can take the transfer layout.
+            if (t.moves() && !t.at_home)
+                || (r.moves() && !r.at_home)
+                || !TextureObject::object(&t.texture).can_transfer_resolve(
+                    &t.attachment,
+                    vk::ImageUsageFlags::TRANSFER_SRC,
+                    false,
+                )
+                || !TextureObject::object(&r.texture).can_transfer_resolve(
+                    &r.attachment,
+                    vk::ImageUsageFlags::TRANSFER_DST,
+                    r.copy.is_some(),
+                )
+            {
+                return false;
+            }
+        }
+
+        // Keep GENERAL, in particular on a linear image that aliases its buffer.
+        // Use the pass's first and last barriers for the other layouts, including
+        // a resolve image's move from UNDEFINED and back for the copy out.
+        for t in self.pass.colors.iter_mut().flatten() {
+            let Some(r) = &mut t.resolve else { continue };
+            if t.layout != vk::ImageLayout::GENERAL {
+                t.layout = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+            }
+            if r.layout != vk::ImageLayout::GENERAL {
+                r.layout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+            }
+            r.at_home = r.moves();
+            t.at_home = t.moves();
+        }
+        self.away_deferred = true;
+        self.flush_away();
+        let [width, height] = self.pass.reach;
+        let layers = |a: &crate::texture::Attachment| vk::ImageSubresourceLayers {
+            aspect_mask: a.aspects,
+            mip_level: a.level,
+            base_array_layer: a.layer,
+            layer_count: a.layers,
+        };
+        for t in self.pass.colors.iter().flatten() {
+            let Some(r) = &t.resolve else { continue };
+            let region = vk::ImageResolve::default()
+                .src_subresource(layers(&t.attachment))
+                .dst_subresource(layers(&r.attachment))
+                .extent(vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                });
+            // SAFETY: pass::resolve checked sample counts, equal formats and
+            // extents, and the same layer count. Both images take the transfer
+            // usage in the checked format. The pass holds them in these layouts
+            // and its reach fits both. No rendering has begun.
+            unsafe {
+                self.core.device.cmd_resolve_image(
+                    self.command,
+                    t.attachment.image,
+                    t.layout,
+                    r.attachment.image,
+                    r.layout,
+                    &[region],
+                );
+            }
+        }
+        true
     }
 
     fn end(&mut self) {
@@ -7713,10 +7811,10 @@ impl RenderCommandEncoder {
             return;
         }
         let owes = self.pass.clears_any() || self.pass.resolving || self.results.open();
-        if !self.begun && owes {
+        if !self.begun && owes && !self.resolve_loaded() {
             self.rendering();
         }
-        // The rendering's end resolves into the resolve textures.
+        // Ending the rendering or resolving the images writes the resolve textures.
         if self.pass.resolving {
             self.written_again();
         }
@@ -7789,7 +7887,7 @@ impl RenderCommandEncoder {
             building.owe_pass();
         } else {
             // SAFETY: the command buffer records outside any rendering; each attachment the
-            // barrier moves is in the layout the pass rendered it in.
+            // barrier moves is in the layout the pass used it in.
             unsafe {
                 device.cmd_pipeline_barrier2(
                     self.command,

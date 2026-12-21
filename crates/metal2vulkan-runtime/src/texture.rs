@@ -2483,7 +2483,7 @@ impl Device {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn linear_memory_alignment(&self, d: &TextureDescriptor) -> Option<u64> {
         let (shape, plan, _) = self.prepare(d).ok()?;
-        linear_layout(self.core(), d, &shape, &plan).map(|(_, align)| align)
+        linear_layout(self.core(), d, &shape, &plan).map(|(_, needs)| needs.alignment)
     }
 
     /// For the device tests: the bytes from its first texel that the device's linear image of `d`
@@ -2504,6 +2504,21 @@ impl Device {
     ) -> Option<(vk::SubresourceLayout, u64)> {
         let (shape, plan, _) = self.prepare(d).ok()?;
         linear_layout(self.core(), d, &shape, &plan)
+            .map(|(layout, needs)| (layout, needs.alignment))
+    }
+
+    /// For the device tests: does the linear image take the memory type of
+    /// the buffer's GPU bytes? A Managed buffer can have a separate copy.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn linear_takes_buffer_memory(
+        &self,
+        buffer: &Buffer,
+        d: &TextureDescriptor,
+    ) -> Option<bool> {
+        let d = buffer.over_descriptor(d);
+        let (shape, plan, _) = self.prepare(&d).ok()?;
+        let (_, needs) = linear_layout(self.core(), &d, &shape, &plan)?;
+        Some(needs.memory_type_bits & Ground::of(self.core(), buffer).memory_types != 0)
     }
 
     /// For the device tests: the device's image format query of the optimal image of a texture of
@@ -4838,7 +4853,7 @@ pub(crate) fn in_reach(layout: &vk::SubresourceLayout, required: u64, reach: Opt
     reach.is_none_or(|reach| layout.size.max(backing) <= reach)
 }
 
-/// The subresource layout (its offset, size and row pitch among them) and the memory alignment
+/// The subresource layout (its offset, size and row pitch among them) and memory requirements
 /// of a linear image of `d`, `shape` and `plan`, where the device makes one: the image is made,
 /// read and destroyed, never bound.
 fn linear_layout(
@@ -4846,7 +4861,7 @@ fn linear_layout(
     d: &TextureDescriptor,
     shape: &Shape,
     plan: &Plan,
-) -> Option<(vk::SubresourceLayout, u64)> {
+) -> Option<(vk::SubresourceLayout, vk::MemoryRequirements)> {
     let max = linear_extent(core, shape, plan, None)?;
     if d.width > max.width || d.height > max.height {
         return None;
@@ -4872,7 +4887,7 @@ fn linear_layout(
         device.destroy_image(image, None);
         (layout, requirements)
     };
-    Some((layout, requirements.alignment))
+    Some((layout, requirements))
 }
 
 /// The checks a texture's descriptor and a view's both take, with the shape and the usage taken:
@@ -8265,6 +8280,34 @@ impl TextureInner {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn has_storage_view(&self) -> bool {
         self.imaged().storage.is_some()
+    }
+
+    /// `vkCmdResolveImage` works on the images, without the attachment
+    /// views. Check the format and usage of the image it will actually reach,
+    /// including the optimal resolve image of a linear texture (`copy`).
+    pub(crate) fn can_transfer_resolve(
+        &self,
+        a: &Attachment,
+        usage: vk::ImageUsageFlags,
+        copy: bool,
+    ) -> bool {
+        if a.word.is_some()
+            || a.volume
+            || a.aspects != vk::ImageAspectFlags::COLOR
+            || self.placement().is_some_and(|p| p.linked())
+        {
+            return false;
+        }
+        let image = self.imaged();
+        if copy {
+            let Some(resolving) = &image.resolving else {
+                return false;
+            };
+            let plan = &resolving.made.2;
+            plan.image_format() == a.format && plan.image_usage().contains(usage)
+        } else {
+            image.image == a.image && image.format == a.format && image.usage.contains(usage)
+        }
     }
 
     /// For the device tests: its image's usage.

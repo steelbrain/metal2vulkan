@@ -29,7 +29,8 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`,
 # `examples/capture_replay_repro/`, `examples/multisample_stencil_copy_repro.rs`,
 # `examples/raster_order_repro.rs`, on Android too, `examples/indirect_patch_instances_repro.rs`,
-# on macOS too): Vulkan's types, and the loader loaded through ash.
+# on macOS too, and `examples/drawless_resolve_repro.rs` on all four platforms) use Vulkan's types
+# and the loader loaded through ash.
 [target.'cfg(any(target_os = "android", target_os = "linux", target_os = "macos", windows))'.dev-dependencies]
 ash = { workspace = true, features = ["loaded"] }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -109,3 +110,8 @@ name = "raster_order_repro"
 # so and exits.
 [[example]]
 name = "indirect_patch_instances_repro"
+
+# A Vulkan 1.3 rendering that loads a multisampled colour and resolves it without a draw,
+# with a separate image resolve for comparison.
+[[example]]
+name = "drawless_resolve_repro"

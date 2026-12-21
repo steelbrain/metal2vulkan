@@ -29,6 +29,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   own input attachments.
   On affected Qualcomm drivers, single-sample passes keep colour input attachments in
   use through a second subpass so that reads under small scissors see earlier writes.
+  Drivers that drop a drawless resolve use an explicit image resolve for loaded colours
+  where the images support it.
   A `BGRA10_XR` attachment can blend in the fragment function when dual-source blending
   is unavailable or the equation needs decoded values, including destination alpha.
   A destination read uses the attachment feedback loop or an ordered colour input.
