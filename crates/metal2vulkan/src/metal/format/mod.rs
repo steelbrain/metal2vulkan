@@ -483,6 +483,7 @@ impl ExtendedRange {
             PixelFormat::BGR10XR => Some(ExtendedRange::Bgr10 { srgb: false }),
             PixelFormat::BGR10XRSRGB => Some(ExtendedRange::Bgr10 { srgb: true }),
             PixelFormat::BGRA10XR => Some(ExtendedRange::Bgra10 { srgb: false }),
+            PixelFormat::BGRA10XRSRGB => Some(ExtendedRange::Bgra10 { srgb: true }),
             _ => None,
         }
     }

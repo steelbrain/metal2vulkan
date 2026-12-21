@@ -1171,6 +1171,37 @@ fn formats_metal_names_are_named_and_refused_typed() {
     }
 }
 
+/// The XR sRGB formats that use integer storage images keep the same code form for storage.
+#[test]
+fn extended_range_storage_forms_name_their_raw_words() {
+    use PixelFormat as P;
+    for (pf, form, raw) in [
+        (
+            P::BGR10XR,
+            ExtendedRange::Bgr10 { srgb: false },
+            vk::Format::R32_UINT,
+        ),
+        (
+            P::BGR10XRSRGB,
+            ExtendedRange::Bgr10 { srgb: true },
+            vk::Format::R32_UINT,
+        ),
+        (
+            P::BGRA10XR,
+            ExtendedRange::Bgra10 { srgb: false },
+            vk::Format::R16G16B16A16_UINT,
+        ),
+        (
+            P::BGRA10XRSRGB,
+            ExtendedRange::Bgra10 { srgb: true },
+            vk::Format::R16G16B16A16_UINT,
+        ),
+    ] {
+        assert_eq!(ExtendedRange::of_codes(pf), Some(form), "{pf:?}");
+        assert_eq!(form.raw_format(), raw, "{pf:?}");
+    }
+}
+
 /// `R10Unorm_X6` and `RG10Unorm_X12` are held raw in their words' integer formats for sampling,
 /// storage and rendering (the shader decodes, filters and encodes them, `ExtendedRange::R10X6` and `Rg10X12`),
 /// and they and their `_sRGB` twins are the formats whose codes sit in the top bits of their own
