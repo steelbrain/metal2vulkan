@@ -924,9 +924,10 @@ pub(crate) fn stage_uses_direct_arguments(
 ///
 /// **Bounded.** It keeps at most 32 specialized entries and at most 64 MiB of them (each entry
 /// counted as the ledger bytes specializing it held), at most 32 plain answers, and at most 16
-/// module decodes and 32 MiB of them (each counted as the ledger bytes decoding it held); past
-/// any of those, the least recently used go, so an object that outlives one creation never grows
-/// without bound. A refusal is not kept: the next ask makes it again.
+/// module decodes and 32 MiB of them (each counted as the ledger bytes decoding it held), and at
+/// most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
+/// the least recently used go, so an object that outlives one creation never grows without bound.
+/// A refusal is not kept: the next ask makes it again.
 #[derive(Default)]
 pub struct StageEntries {
     kept: std::sync::Mutex<Kept>,
@@ -1558,7 +1559,8 @@ impl Kept {
         Some(found)
     }
 
-    /// Drop the least recently used entries, answers and decodes until the bounds hold, never the
+    /// Drop the least recently used entries, answers, decodes, push-end placements and
+    /// uniform-varying sets until the bounds hold, never the
     /// last one of any: a bound below one would make the object useless to the creation that is
     /// asking now.
     fn evict(&mut self) {
