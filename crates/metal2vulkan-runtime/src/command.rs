@@ -378,6 +378,8 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// Recycled render-encoder binding tables kept across render passes in one command buffer.
+    render_tables: Option<[crate::render_encoder::Tables; crate::render::TABLES]>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -717,6 +719,7 @@ impl CommandBuffer {
                         acquires: Vec::new(),
                         presents: Vec::new(),
                         marks: None,
+                        render_tables: None,
                     })),
                     ended: None,
                     times: Times::default(),
@@ -2181,6 +2184,25 @@ impl Building {
     /// Err: [`Error::Vulkan`] where the device makes no pool.
     pub(crate) fn input_set(&mut self, core: &Core) -> Result<vk::DescriptorSet, Error> {
         (self.gpu.input_sets.take(core, &core.input_sets)).map(|(set, _)| set)
+    }
+
+    /// Takes recycled render binding tables if a prior render pass returned them, else allocates
+    /// a fresh set once for the rest of this command buffer.
+    pub(crate) fn take_render_tables(
+        &mut self,
+    ) -> [crate::render_encoder::Tables; crate::render::TABLES] {
+        self.render_tables
+            .take()
+            .unwrap_or_else(|| std::array::from_fn(|_| crate::render_encoder::Tables::new()))
+    }
+
+    /// Returns cleared render binding tables for reuse by the next render pass in this command
+    /// buffer.
+    pub(crate) fn put_render_tables(
+        &mut self,
+        tables: [crate::render_encoder::Tables; crate::render::TABLES],
+    ) {
+        self.render_tables = Some(tables);
     }
 
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current
