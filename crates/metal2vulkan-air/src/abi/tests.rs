@@ -3072,6 +3072,9 @@ fn a_repeated_compile_option_states_it_once() {
     };
     let once = [
         "air.compile.denorms_disable",
+        "air.compile.native_double_disable",
+        "air.compile.native_long_long_disable",
+        "air.compile.native_wide_vectors_disable",
         "air.compile.fast_math_enable",
         "air.compile.framebuffer_fetch_disable",
     ];
@@ -3083,6 +3086,16 @@ fn a_repeated_compile_option_states_it_once() {
     };
     assert_eq!(options(&once).unwrap(), want);
     assert_eq!(options(&twice).unwrap(), want);
+    // Native-disable flags alone leave every other compile option at its default.
+    assert_eq!(
+        options(&[
+            "air.compile.native_double_disable",
+            "air.compile.native_long_long_disable",
+            "air.compile.native_wide_vectors_disable",
+        ])
+        .unwrap(),
+        CompileOptions::default()
+    );
     // Repeated next to each other, and each kind of option alone.
     assert_eq!(
         options(&[
@@ -3110,14 +3123,20 @@ fn closed_module_level_sets() {
         }),
         AbiError::UnknownKey,
     );
-    // Unknown compile option.
-    expect_abi(
-        module_with(|b| {
-            let n = node(b, &[S("air.compile.something_else")]);
-            b.named_md("air.compile_options", &[n]);
-        }),
-        AbiError::UnknownKey,
-    );
+    // Unknown compile options, including other native flags.
+    for option in [
+        "air.compile.something_else",
+        "air.compile.native_double_enable",
+        "air.compile.native_other_disable",
+    ] {
+        expect_abi(
+            module_with(|b| {
+                let n = node(b, &[S(option)]);
+                b.named_md("air.compile_options", &[n]);
+            }),
+            AbiError::UnknownKey,
+        );
+    }
     // Contradictory compile options, alone and after a repeat of the first.
     for list in [
         &[
