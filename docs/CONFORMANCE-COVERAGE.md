@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1572 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9541 |
+| ledger rows (a case whose gap is recorded) | 9559 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5907,6 +5907,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-alpha-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -5915,6 +5921,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -5923,6 +5935,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over unde… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-raw-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-masked-bgr10xr-red-over` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -8513,33 +8531,33 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `extended-swizzles-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `extended-swizzles-r10unormx6` | The runtime only makes an unswizzled padded plane. Metal applies the swizzle after decoding the texel, which needs the shader to select decoded channels and the… |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
+| `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
+| `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-r10unormx6` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
 | `extended-swizzles-r10unormx6` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
 | `extended-swizzles-r10unormx6` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-r10unormx6` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-r10unormx6-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
 | `extended-swizzles-r16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR16Bfloat). … |
 | `extended-swizzles-rg10unormx12` | The runtime only makes an unswizzled padded plane. Metal applies the swizzle after decoding the texel, which needs the shader to select decoded channels and the… |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
+| `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
+| `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-rg10unormx12` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
 | `extended-swizzles-rg10unormx12` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
 | `extended-swizzles-rg10unormx12` | The shader blends the decoded taps in device float arithmetic (BicubicFilterArithmetic). Metal's linear filter returns different low bits even where each tap ag… |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
-| `extended-swizzles-rg10unormx12` | The shader decodes the high ten bits by multiplying by the float nearest 1/1023 (DevicePackConversion). Metal rounds the quotient, one float step away for some … |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Filter arithmetic over our decode (`PrecisionNote::BicubicFilterArithmetic`; the case announces `metal2vulkan-degrade-device-texel-conversion`): the shader filt… |
+| `extended-swizzles-rg10unormx12` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
 | `extended-swizzles-rg10unormx12-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
 | `extended-swizzles-rg16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat).… |
 | `extended-swizzles-rgba16bfloat` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGBA16Bfloat… |
