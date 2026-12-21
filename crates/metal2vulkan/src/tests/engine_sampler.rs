@@ -425,8 +425,8 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 0, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
-        assert_eq!(count(&a, OP_SELECTION_MERGE), 1, "{stem}");
-        assert_eq!(count(&a, OP_PHI), 1, "{stem}");
+        assert_eq!(count(&a, OP_SELECTION_MERGE), 0, "{stem}");
+        assert_eq!(count(&a, OP_PHI), 0, "{stem}");
         assert_eq!(
             uncontracted_differences(&a.module.words),
             (1, 1),
@@ -448,7 +448,7 @@ fn a_float_sample_site_calls_no_srgb_transfer() {
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = ok(&bc, "f", &p);
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
-        assert_eq!(pow_calls(&a.module.words), (1, 1), "{stem}: (calls, Pows)");
+        assert_eq!(pow_calls(&a.module.words), (0, 0), "{stem}: (calls, Pows)");
     }
 }
 

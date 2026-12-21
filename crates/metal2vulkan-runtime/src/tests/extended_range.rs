@@ -37,8 +37,8 @@
 //!   border of opaque white reads alpha 1, the plane's border; through an argument buffer's `float`
 //!   member, a nearest sample answers the same.
 //!
-//! - a `BGR10_XR_sRGB` texture and view use the `BGR10_XR` UNORM image and the lowered signed
-//!   sRGB conversion paths, while the remaining raw two-plane sRGB format stays refused.
+//! - no texture of `BGR10_XR_sRGB` is made, of the usages a `BGR10_XR` one is made with, nor a
+//!   view of a `BGR10_XR` texture as it (the runtime's README, Known gaps of textures).
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 

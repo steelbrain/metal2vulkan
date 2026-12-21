@@ -359,6 +359,7 @@ impl Case for ExtendedRangePlanes {
         self.dispatch(side, sites, "split", split, [source, plane_out, alpha_out])?;
         let color = self.read(side, sites, "read-back/color", plane_out, self.color)?;
         let split_alpha = self.read(side, sites, "read-back/alpha", alpha_out, ALPHA)?;
+
         sites.push(
             Node::branch("output", Vec::new())
                 .with(Node::leaf(
