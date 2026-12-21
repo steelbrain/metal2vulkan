@@ -275,6 +275,10 @@ pub(crate) struct Core {
     /// The device-local memory types, one bit each: a texture's image takes the first its
     /// requirements allow.
     pub(crate) device_local: u32,
+    /// The `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT` memory types without `HOST_VISIBLE` or
+    /// `PROTECTED`, one bit each: a standalone transient `Memoryless` attachment takes a dedicated
+    /// allocation from one of these, preferring `device_local`.
+    pub(crate) lazily_allocated: u32,
     unified_memory: bool,
     pub(crate) counters: Counters,
     /// What the device's timestamps count.
@@ -502,6 +506,11 @@ pub(crate) struct Core {
     /// so does its read (`texture::over_allocate`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
     pub(crate) over_import_fd_reused: AtomicBool,
+    /// For the device tests: treat `device_local` as lazily allocated on a device that lists no
+    /// `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT` memory type, so transient `Memoryless` paths run
+    /// on every device (`tests::memoryless`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) simulate_lazily_allocated: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -1197,6 +1206,7 @@ impl Device {
                     .contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
             })
             .fold(0, |bits, (index, _)| bits | 1 << index);
+        let lazily_allocated = crate::texture::lazily_allocated_memory_types(&capabilities.memory);
 
         let work = Work::new();
         let alignment = memory::buffer_alignment(&device);
@@ -1220,6 +1230,7 @@ impl Device {
             memory_types,
             coherence: crate::coherence::Coherence::of(&capabilities.memory, memory_types, atom),
             device_local,
+            lazily_allocated,
             unified_memory,
             counters,
             ticks,
@@ -1299,6 +1310,8 @@ impl Device {
             over_import_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
             over_import_fd_reused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            simulate_lazily_allocated: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_shift: std::sync::atomic::AtomicI64::new(0),

@@ -728,6 +728,8 @@ labels! {
     MemorylessGpuRun = "memoryless_gpu_run",
     MemorylessHeap = "memoryless_heap",
     MemorylessRefusals = "memoryless_refusals",
+    MemorylessTransientFetch = "memoryless_transient_fetch",
+    MemorylessTransientFetchWithoutLoop = "memoryless_transient_fetch_without_loop",
     MemorylessUses = "memoryless_uses",
     MeshCosts = "mesh_costs",
     MeshDepthRange = "mesh_depth_range",
