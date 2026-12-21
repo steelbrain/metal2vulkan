@@ -346,28 +346,374 @@
                 {
                   "name": "out",
                   "observed": {
-                    "value": {
-                      "bytes": "EAAAAAAAAAARAAAAAQAAABIAAAACAAAAEwAAAAMAAAAAAAAAAAAAQAAAAAABAABAAAAAAAIAAEAAAAAAAwAAQAAAAAAAAABAAAAAAAEAAEAAAAAAAgAAQAAAAAADAABAAAAAAAAAAEAAAAAAAQAAQAAAAAACAABAAAAAAAMAAEAQAAAAAAAAABMAAAABAAAAFgAAAAIAAAAZAAAAAwAAAAAAAABYVVUVAAAAAFlVVRUAAAAAVlVVFQAAAABXVVUVEAAAAAAAAAAAABIAAQAAABMAAAACAAAAAAAVAAMAAAAAAAAArKqqKgAAAACtqqoqAAAAAK6qqioAAAAAq6qqKhAAAAAAAAAAEQAAAAEAAAASAAAAAgAAABMAAAADAAAAEAAAAAAAAAATAAAAAQAAABYAAAACAAAAGQAAAAMAAAAQAAAAAAAAAAAAEgABAAAAEwAAAAIAAAAAABUAAwAAAAAAAAAAAABAAAAAAAEAAEAAAAAAAgAAQAAAAAADAABAAAAAAFhVVRUAAAAAWVVVFQAAAABWVVUVAAAAAFdVVRUAAAAArKqqKgAAAACtqqoqAAAAAK6qqioAAAAAq6qqKg=="
-                    },
-                    "shape": {
-                      "bytes": {
-                        "region": {
-                          "buffer": {
-                            "offset": 0,
-                            "length": 448
-                          }
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "draw-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAARAAAAAQAAABIAAAACAAAAEwAAAAMAAAA="
                         },
-                        "element": "u32",
-                        "row_offset": 0,
-                        "row_elements": 112,
-                        "row_pitch": 448,
-                        "rows": 1,
-                        "image_pitch": 448,
-                        "images": 1,
-                        "gaps": "ignored"
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAEAAAAAAAQAAQAAAAAACAABAAAAAAAMAAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 32,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAEAAAAAAAQAAQAAAAAACAABAAAAAAAMAAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 64,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-3",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAEAAAAAAAQAAQAAAAAACAABAAAAAAAMAAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 96,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-4",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAATAAAAAQAAABYAAAACAAAAGQAAAAMAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 128,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-5",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAFhVVRUAAAAAWVVVFQAAAABWVVUVAAAAAFdVVRU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 160,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-6",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAAAABIAAQAAABMAAAACAAAAAAAVAAMAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 192,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-7",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAKyqqioAAAAAraqqKgAAAACuqqoqAAAAAKuqqio="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 224,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-8",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAARAAAAAQAAABIAAAACAAAAEwAAAAMAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 256,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-9",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAATAAAAAQAAABYAAAACAAAAGQAAAAMAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 288,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-10",
+                      "observed": {
+                        "value": {
+                          "bytes": "EAAAAAAAAAAAABIAAQAAABMAAAACAAAAAAAVAAMAAAA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 320,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-11",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAAAAEAAAAAAAQAAQAAAAAACAABAAAAAAAMAAEA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 352,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-12",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAFhVVRUAAAAAWVVVFQAAAABWVVUVAAAAAFdVVRU="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 384,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 4,
+                            "row_elements": 1,
+                            "row_pitch": 8,
+                            "rows": 4,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-13",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAKyqqioAAAAAraqqKgAAAACuqqoqAAAAAKuqqio="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 416,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
                       }
                     }
-                  }
+                  ]
                 },
                 {
                   "name": "notices",
@@ -412,82 +758,82 @@
       "chip": "apple-m3-max",
       "os_build": "26A434",
       "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order, each round on a fresh device, our shader cache carried over between the cases of a round; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 33.24 and ours at 33.24; the legs run one after the other, so the per-call margin is judged only when both are 26.0 or under and within 2.0x of each other",
-      "instrument": 307,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 7.85",
+      "instrument": 391,
       "times": {
         "case": "vertex-fetch-past-4gib-small-buffer",
         "calls": 12,
-        "in_calls": 36252666,
-        "on_cpu": 1791002,
-        "blocked": 34516333,
-        "elsewhere": 6050875,
-        "spend": 42219708,
-        "spend_least": 41635335,
-        "spend_most": 51115208,
+        "in_calls": 33655750,
+        "on_cpu": 1119418,
+        "blocked": 32537917,
+        "elsewhere": 4490667,
+        "spend": 38035500,
+        "spend_least": 36237876,
+        "spend_most": 56787750,
         "per_call": [
           {
             "call": "buffer",
             "least_calls": 3,
             "most_calls": 3,
-            "wall": 8166,
-            "on_cpu": 8334,
+            "wall": 2917,
+            "on_cpu": 3042,
             "blocked": 0,
-            "wall_least": 7916,
-            "wall_most": 9916,
-            "wall_total": 49082,
-            "on_cpu_total": 49584,
+            "wall_least": 2375,
+            "wall_most": 4542,
+            "wall_total": 28250,
+            "on_cpu_total": 28584,
             "blocked_total": 0
           },
           {
             "call": "library",
             "least_calls": 1,
             "most_calls": 1,
-            "wall": 28824000,
-            "on_cpu": 790250,
-            "blocked": 28073167,
-            "wall_least": 28106791,
-            "wall_most": 34395000,
-            "wall_total": 28824000,
-            "on_cpu_total": 790250,
-            "blocked_total": 28073167
+            "wall": 28534959,
+            "on_cpu": 628542,
+            "blocked": 27896042,
+            "wall_least": 26705292,
+            "wall_most": 41570625,
+            "wall_total": 28534959,
+            "on_cpu_total": 628542,
+            "blocked_total": 27896042
           },
           {
             "call": "read_buffer",
             "least_calls": 1,
             "most_calls": 1,
-            "wall": 8167,
-            "on_cpu": 8500,
+            "wall": 792,
+            "on_cpu": 875,
             "blocked": 0,
-            "wall_least": 7416,
-            "wall_most": 10250,
-            "wall_total": 8167,
-            "on_cpu_total": 8500,
+            "wall_least": 583,
+            "wall_most": 14167,
+            "wall_total": 792,
+            "on_cpu_total": 875,
             "blocked_total": 0
           },
           {
             "call": "render",
             "least_calls": 1,
             "most_calls": 1,
-            "wall": 6820958,
-            "on_cpu": 390000,
-            "blocked": 6430958,
-            "wall_least": 6649750,
-            "wall_most": 7994958,
-            "wall_total": 6820958,
-            "on_cpu_total": 390000,
-            "blocked_total": 6430958
+            "wall": 4958333,
+            "on_cpu": 185583,
+            "blocked": 4778500,
+            "wall_least": 4827458,
+            "wall_most": 6086667,
+            "wall_total": 4958333,
+            "on_cpu_total": 185583,
+            "blocked_total": 4778500
           },
           {
             "call": "render_pipeline",
             "least_calls": 6,
             "most_calls": 6,
-            "wall": 75416,
-            "on_cpu": 75667,
+            "wall": 27542,
+            "on_cpu": 27709,
             "blocked": 0,
-            "wall_least": 67458,
-            "wall_most": 83750,
-            "wall_total": 569250,
-            "on_cpu_total": 570833,
+            "wall_least": 26667,
+            "wall_most": 32625,
+            "wall_total": 257250,
+            "on_cpu_total": 258333,
             "blocked_total": 0
           }
         ]
