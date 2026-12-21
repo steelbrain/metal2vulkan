@@ -380,8 +380,43 @@ impl Device {
                     let s = stage_inputs(f, p, from(), entries, &mut Meter::new(b))?;
                     let key = self.function_compile_key(f, &s.inputs);
                     // The fragment function's push fields follow the vertex function's on the
-                    // floor, as `render_pipeline` compiles them.
-                    let end = entries.push_end(key, &mut Meter::new(b), |m| {
+                    // floor, as `render_pipeline` compiles them. Key on the pre-elision
+                    // fixed-function stepped attributes too so budget replay matches whichever
+                    // descriptor ran first without missing on unread or pulled attributes.
+                    let stepped: Vec<u32> = s
+                        .inputs
+                        .vertex_fetch
+                        .as_ref()
+                        .zip(d.vertex_descriptor.as_ref())
+                        .map(|(projection, vd)| {
+                            projection
+                                .attributes
+                                .iter()
+                                .filter(|(_, f)| {
+                                    use crate::pipeline::lower_inputs::VertexFetch;
+                                    matches!(
+                                        f,
+                                        VertexFetch::FixedFunction
+                                            | VertexFetch::SignedFixedFunction
+                                    )
+                                })
+                                .filter(|(idx, _)| {
+                                    vd.attributes
+                                        .get(idx)
+                                        .and_then(|attr| vd.layouts.get(&attr.buffer_index))
+                                        .is_some_and(|l| {
+                                            matches!(
+                                                l.step_function,
+                                                crate::metal::VertexStepFunction::PerInstance
+                                                    | crate::metal::VertexStepFunction::Constant
+                                            )
+                                        })
+                                })
+                                .map(|(&idx, _)| idx)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let end = entries.push_end(key, &stepped, &mut Meter::new(b), |m| {
                         vertex_push_end(f, p, from(), entries, m)
                     })?;
                     (key, Some(s.inputs), s.writes, s.varyings, s.uniform, end)
