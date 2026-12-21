@@ -1046,7 +1046,10 @@ pub(crate) fn run(core: Arc<Core>) {
                         calibrated = times::host_time();
                         read
                     }
-                    None => Calibration::seen(&core, stamps.iter().flatten().map(|s| s.1), seen),
+                    None => {
+                        let ends = stamps.iter().flatten().map(|s| s.1);
+                        Calibration::seen(&core, ends, seen, stamped)
+                    }
                 };
                 calibration = taken.or(calibration);
             }

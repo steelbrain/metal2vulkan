@@ -6,9 +6,13 @@
 
 use crate::times::{Calibration, Ticks, CALIBRATION_PERIOD};
 
-/// A calibration that read the GPU's tick `tick` at host nanosecond `host`.
+/// A calibration that read the GPU's tick `tick` at host nanosecond `host`, taken then.
 fn calibration(tick: u64, host: u64) -> Calibration {
-    Calibration { tick, host }
+    Calibration {
+        tick,
+        host,
+        taken: host,
+    }
 }
 
 #[test]

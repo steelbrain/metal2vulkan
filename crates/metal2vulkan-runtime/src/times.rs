@@ -243,11 +243,14 @@ impl CalibratedTimestamps {
 pub(crate) struct Calibration {
     pub(crate) tick: u64,
     pub(crate) host: u64,
+    /// The host time it was taken at, which no placement moves: its period runs from here
+    /// ([`due`](Self::due)).
+    pub(crate) taken: u64,
 }
 
 impl Calibration {
-    /// Reads the two clocks in one call, counted ([`Metrics::calibrations`]), or none where the
-    /// device has no clock calibration or the call fails.
+    /// Reads the two clocks in one call, counted ([`Metrics::calibrations`]), a pairing taken as
+    /// the call begins, or none where the device has no clock calibration or the call fails.
     ///
     /// [`Metrics::calibrations`]: crate::Metrics::calibrations
     pub(crate) fn read(core: &Core) -> Option<Calibration> {
@@ -272,19 +275,22 @@ impl Calibration {
         Some(Calibration {
             tick: values[0],
             host,
+            taken: began,
         })
     }
 
     /// The pairing of a device without clock calibration, taken at a completion: the latest of
     /// `ends`, the end timestamps of the command buffers the completion thread's round retires,
     /// with `seen`, the host time the thread saw the round complete, which no end of the round
-    /// passes. Counted ([`Metrics::completion_pairings`]); none where the round holds no end.
+    /// passes, taken at host time `taken`. Counted ([`Metrics::completion_pairings`]); none where
+    /// the round holds no end.
     ///
     /// [`Metrics::completion_pairings`]: crate::Metrics::completion_pairings
     pub(crate) fn seen(
         core: &Core,
         ends: impl IntoIterator<Item = u64>,
         seen: u64,
+        taken: u64,
     ) -> Option<Calibration> {
         let tick =
             ends.into_iter()
@@ -293,13 +299,17 @@ impl Calibration {
                     false => latest,
                 })?;
         core.counters.count(Metric::CompletionPairings);
-        Some(Calibration { tick, host: seen })
+        Some(Calibration {
+            tick,
+            host: seen,
+            taken,
+        })
     }
 
     /// Whether a completion at host time `now` takes another pairing in its place: once
-    /// [`CALIBRATION_PERIOD`] has passed since it.
+    /// [`CALIBRATION_PERIOD`] has passed since it was taken, wherever a placement moved it.
     pub(crate) fn due(&self, now: u64) -> bool {
-        now.saturating_sub(self.host) >= CALIBRATION_PERIOD
+        now.saturating_sub(self.taken) >= CALIBRATION_PERIOD
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
