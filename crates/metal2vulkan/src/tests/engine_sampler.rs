@@ -425,18 +425,67 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 0, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
-        // Only the shared sRGB transfer branches. The sample stays in straight-line code.
-        let entry = crate::pipeline::testing::entry_opcodes(&a.module.words);
-        for op in [OP_SELECTION_MERGE, OP_PHI] {
-            assert!(!entry.iter().any(|&o| o as u16 == op), "{stem}: entry {op}");
-            assert_eq!(count(&a, op), 1, "{stem}: module {op}");
-        }
+        assert_eq!(count(&a, OP_SELECTION_MERGE), 0, "{stem}");
+        assert_eq!(count(&a, OP_PHI), 0, "{stem}");
         assert_eq!(
             uncontracted_differences(&a.module.words),
             (1, 1),
             "{stem}: the extended-range decode's `w - 384`"
         );
     }
+}
+
+/// A `float` sample site calls no sRGB transfer on every committed profile: the identity
+/// decode's word test names no `_sRGB` format (`lower::texture::extended_unorm`, the runtime makes
+/// no `BGR10_XR_sRGB` texture), so no site calls a routine that takes a `Pow`, and the module holds
+/// no `Pow` at all. A call to such a routine at every `float` or `half` sample, gather and read
+/// took a sample-heavy frame from 2.63 to 11.02 ms of GPU time on an RTX 5080.
+#[test]
+fn a_float_sample_site_calls_no_srgb_transfer() {
+    let Some(bc) = assemble("slot_sample_fragment", SLOT_SAMPLE_FRAGMENT) else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let a = ok(&bc, "f", &p);
+        assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
+        assert_eq!(pow_calls(&a.module.words), (0, 0), "{stem}: (calls, Pows)");
+    }
+}
+
+/// Of the module's `OpFunctionCall`s, those whose callee's body holds a GLSL.std.450 `Pow`, and the
+/// module's `Pow`s in all.
+fn pow_calls(words: &[u32]) -> (usize, usize) {
+    const OP_EXT_INST: u32 = 12;
+    const OP_FUNCTION: u32 = 54;
+    const OP_FUNCTION_END: u32 = 56;
+    const OP_FUNCTION_CALL: u32 = 57;
+    const POW: u32 = 26;
+    let mut insts = Vec::new();
+    let mut i = 5;
+    while i < words.len() {
+        let len = (words[i] >> 16) as usize;
+        assert!(len > 0 && i + len <= words.len(), "malformed module");
+        insts.push(&words[i..i + len]);
+        i += len;
+    }
+    let op = |inst: &[u32]| inst[0] & 0xffff;
+    let mut with_pow = std::collections::HashSet::new();
+    let (mut current, mut pows) = (None, 0);
+    for inst in &insts {
+        match op(inst) {
+            OP_FUNCTION => current = Some(inst[2]),
+            OP_FUNCTION_END => current = None,
+            OP_EXT_INST if inst.len() > 4 && inst[4] == POW => {
+                pows += 1;
+                with_pow.extend(current);
+            }
+            _ => {}
+        }
+    }
+    let calls = (insts.iter())
+        .filter(|w| op(w) == OP_FUNCTION_CALL && w.len() > 3 && with_pow.contains(&w[3]))
+        .count();
+    (calls, pows)
 }
 
 /// Of the module's `OpFSub`s of the `f32` 384 (a scalar or a splat), how many there are and how

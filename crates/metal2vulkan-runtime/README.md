@@ -2534,11 +2534,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or read to Metal's values where the texture's word names them. A fragment function
   writes the codes and a pass clears to them. For linear XR a pass can resolve the codes, and a
   blend whose source the function can correct is Vulkan's blend of the codes (docs/API.md).
-  For `BGR10_XR_sRGB` the shader applies the signed sRGB transfer to the colour channels.
-  It blends in linear light and fetches the destination only when needed. The runtime
-  refuses resolves (`RenderPassKind::Resolve`) because averaging the stored codes
-  would mix nonlinear values. No texture or view of `BGR10_XR_sRGB` is made yet
-  (Known gaps of textures).
+  No texture or view of `BGR10_XR_sRGB` is made (Known gaps of textures); the translator's
+  pipelines encode its attachments' colour channels by the signed sRGB transfer and blend them
+  in linear light, and the runtime refuses resolves (`RenderPassKind::Resolve`) of it because
+  averaging the stored codes would mix nonlinear values.
   `RGB10A8_2P_XR10` uses `A2R10G10B10_UNORM_PACK32` with the two top bits zero, beside an
   `R8_UNORM` alpha plane of its own, made for a 2D texture that shaders read or a pass renders, in
   memory of the runtime's own (over a surface's two planes, a texture of its own, below) or, in a
@@ -3172,35 +3171,35 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   encoder and in its first, probe `memoryless_load_heap.m`). A command buffer that uses one as
   Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
   failed command buffer ran.
-- Each `float` or `half` sample, gather and read of a sampled colour image selects the XR
-  channels from its texture word (docs/API.md). A shared routine applies the signed transfer
-  only for `BGR10_XR_sRGB`. It decodes the result of the UNORM filter. This can differ from
-  filtering the decoded values in linear light (`PrecisionNote::SrgbTexelDecode`).
-  In a comparison of the linear mapping alone with branching on the texture word in one
+- Every `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
+  `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
+  of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
+  arithmetic and the select, and a read the device's robustness bounds pays its in-range test.
+  In the compute harness's GPU time, against the form that branched on the word, alternated in one
   run (medians of 4 rounds' p50s), `sampling`, `constexpr_sampling` and `texture_read` took +0.3%,
   +2.7% and +0.8% on an RX 7900 XTX (RADV, Mesa 26.2.6, Linux), +0.5%, +1.3% and -0.2% on an
   Iris Xe (ANV, Mesa 26.2.6, Linux), and +0.1%, +0.8% and 0.0% on an RTX 3090 (NVIDIA 620.70.06,
   Linux).
-  These figures exclude the sRGB routine and predate keeping `w - 384` uncontracted, which costs
+  These were measured before a sample's difference `w - 384` was kept uncontracted, which costs
   a device that would fuse it into the product before it one operation a sample.
 - A function with many `float` samples pays that map at each: one guest fragment function of 318
   of them is first created, with every driver cache off, in 23 s on KosmicKrisp (Mesa 26.3.1, an
   Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6, an Iris Xe, Linux), where
   the same function without the map took 14 to 18 s and 4.0 s. Both are past
   the 5 s creation ceiling the corpus tools check, as the function was without the map.
-- A sample of either `BGR10_XR` format or `BGRA10_XR` past its edge through a sampler's
+- A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
-  as `1.2529`, `BGRA10_XR`'s `1.2549`, black as `-0.7529`, before any sRGB transfer) where Metal reads 0 or 1, and a linear
+  as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
   sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
 - No texture or view of `BGR10_XR_sRGB` is made, on every device (`Gap::TextureFormat`, cause
-  `Conversion`), and so no drawable of it: the conversions of its codes that the shader makes
-  are not yet Metal's. Metal reads each colour code `c` as `s / 8192`, `s` the step of its
-  decode table (`metal::format::extended_srgb`), where the shader takes the transfer of
-  `(c - 384) / 510` by the device's `Pow`; a sample filters the codes before the transfer where
-  Metal filters the decoded values; and on lavapipe the conformance suite's draws, clears and
-  blends into a target of the format store codes other than Metal's.
+  `Conversion`), and so no drawable of it. No sample, gather or read of a sampled image decodes
+  its codes: an identity function's word test names no `_sRGB` format, so no sample site pays
+  an sRGB transfer. Its attachments' clears,
+  stores, reads and blends, which the pipeline knows when it is made, are the translator's
+  (docs/API.md); a texture of it waits for a form of its samples that costs other formats
+  nothing.
 - A `BGR10_XR_sRGB` shader blend decodes any required destination, blends in `float`
   and stores the encoded result at each draw. Metal keeps `half` values through the pass
   (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,

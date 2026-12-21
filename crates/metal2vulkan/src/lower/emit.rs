@@ -215,8 +215,6 @@ pub struct EmitCx<'a> {
     /// The sampling routines the function's samples call, each defined at its first call
     /// (`sampler::routine`).
     pub(crate) sampling: crate::lower::sampler::routine::Routines,
-    /// The signed sRGB transfer for XR samples, once per vector width.
-    pub(crate) xr_transfers: BTreeMap<u8, crate::spirv::ids::FuncId>,
     /// The quad votes and lanes the open SPIR-V block's fragment quad operations made, which its
     /// later ones share (`simd::QuadSeen`).
     pub(crate) quad: Rc<RefCell<crate::lower::simd::QuadSeen>>,
@@ -306,7 +304,6 @@ impl<'a> EmitCx<'a> {
             merged: BTreeSet::new(),
             fault: None,
             sampling: Default::default(),
-            xr_transfers: Default::default(),
             quad: Default::default(),
         }
     }
@@ -1016,7 +1013,6 @@ impl<'a> Emitter<'a> {
                 merged: BTreeSet::new(),
                 fault: None,
                 sampling: Default::default(),
-                xr_transfers: Default::default(),
                 quad: Default::default(),
             },
             vars: None,

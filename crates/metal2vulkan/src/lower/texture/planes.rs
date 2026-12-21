@@ -142,7 +142,7 @@ pub(crate) const HANDLE_CODES: u32 = 1 << (HANDLE_WORD_SHIFT + 6);
 
 /// The marks of an `RGB10A8_2P_XR10` texture's handle: [`HANDLE_PLANES`] with the extended-range
 /// mark, which `extended_unorm::handle_marks` sets where the function maps extended-range codes;
-/// bit 28 is clear because the format has alpha. The sRGB BGR format sets all three bits.
+/// the handle keeps its word's bits 0-12. Its reader tests these two bits alone.
 pub(crate) const ALPHA_MARKS: u32 = HANDLE_PLANES | super::extended_unorm::HANDLE_EXTENDED;
 
 /// The shape bits, which with [`HANDLE_KIND`] tell the formats held as their planes apart.
@@ -489,10 +489,9 @@ pub(crate) fn held(
             fb.binary(BinOp::IEqual, format, named)?
         }
         None => {
-            let mask = ku(fb, HANDLE_KIND)?;
-            let marks = fb.binary(BinOp::BitwiseAnd, bits, mask)?;
-            let alpha = ku(fb, ALPHA_MARKS)?;
-            fb.binary(BinOp::IEqual, marks, alpha)?
+            let both = ku(fb, ALPHA_MARKS)?;
+            let marks = fb.binary(BinOp::BitwiseAnd, bits, both)?;
+            fb.binary(BinOp::IEqual, marks, both)?
         }
     };
     let range = ku(fb, range)?;
@@ -1650,6 +1649,7 @@ mod tests {
         HANDLE_PLANES, HANDLE_PLANES_YCBCR,
     };
     use crate::lower::texture::chroma::{HANDLE_CHROMA, HANDLE_CHROMA_BGRG};
+    use crate::lower::texture::extended_unorm::HANDLE_EXTENDED;
     use crate::lower::texture::HANDLE_WORD_SHIFT;
     use crate::metal::format::ycbcr_format;
     use crate::metal::PixelFormat;
@@ -1739,22 +1739,14 @@ mod tests {
                     .collect(),
                 reader: (HANDLE_KIND, HANDLE_CHROMA),
             },
-            // Both formats carry the twelve border bits. Only BGR10_XR_sRGB lacks alpha.
+            // `RGB10A8_2P_XR10`: both marks, the word's bits 0-12 in bits 16-28, any of them.
             Kind {
                 what: "550".into(),
-                handles: (0..1u32 << 12)
-                    .map(|w| ALPHA_MARKS | w << HANDLE_WORD_SHIFT)
+                handles: (0..1u32 << 13)
+                    .map(|w| HANDLE_EXTENDED | HANDLE_PLANES | w << HANDLE_WORD_SHIFT)
                     .flat_map(around)
                     .collect(),
-                reader: (HANDLE_KIND, ALPHA_MARKS),
-            },
-            Kind {
-                what: "555".into(),
-                handles: (0..1u32 << 12)
-                    .map(|w| HANDLE_KIND | w << HANDLE_WORD_SHIFT)
-                    .flat_map(around)
-                    .collect(),
-                reader: (HANDLE_KIND, HANDLE_KIND),
+                reader: (ALPHA_MARKS, ALPHA_MARKS),
             },
         ];
         for (pf, _) in SHAPED {
@@ -1773,13 +1765,15 @@ mod tests {
     }
 
     /// Each kind's reader takes every handle of its own kind and none of any other: the 4:2:2,
-    /// the two XR formats sharing bit 29 and each two-plane format fall through one another.
+    /// `RGB10A8_2P_XR10` and every two-plane format's handles, each read by every other reader,
+    /// fall through. A two-plane reader tests the planes marks with the extended-range mark, never
+    /// bit 28 alone, which a `RGB10A8_2P_XR10` handle may carry.
     #[test]
     fn every_handle_kind_falls_through_every_other_reader() {
         let kinds = kinds();
         for reader in &kinds {
             let (mask, marks) = reader.reader;
-            if !matches!(reader.what.as_str(), "4:2:2" | "550" | "555") {
+            if reader.what != "4:2:2" && reader.what != "550" {
                 assert_eq!(mask & HANDLE_KIND, HANDLE_KIND, "{}", reader.what);
                 assert_eq!(marks & HANDLE_KIND, HANDLE_PLANES | HANDLE_PLANES_YCBCR);
             }

@@ -210,28 +210,29 @@ the runtime's, the command line's, the compile worker's and every validation too
   class index one array. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads
   take the device's sRGB decode with `PrecisionNote::SrgbTexelDecode`, and no texture is sparse
-  (the runtime makes none). A `BGR10_XR`, `BGR10_XR_sRGB` or `BGRA10_XR` texture is held in the
-  UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`). Both `BGR10_XR` formats
-  use `A2B10G10R10_UNORM_PACK32` with alpha read as one. `BGRA10_XR` uses `R16G16B16A16_UNORM`.
-  The views exchange red and blue to keep Metal blue in the low field. Every
+  (the runtime makes none). A `BGR10_XR` or `BGRA10_XR` texture is held in the
+  UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`): `BGR10_XR` in
+  `A2B10G10R10_UNORM_PACK32` with alpha read as one, `BGRA10_XR` in `R16G16B16A16_UNORM`, each
+  viewed with red and blue exchanged to keep Metal blue in the low field. The format table holds
+  `BGR10_XR_sRGB` in `BGR10_XR`'s image, but the runtime makes no texture or view of it, so no
+  word names it and no sample, gather or read decodes it. Every
   `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
-  argument buffer, tests the texture's word (a slot's pushed ID or a member's handle,
-  bits 28-30). For these formats it maps each lane that holds a channel's code, identified by the
-  word's border texels. It maps the field's normalized value `u` to
+  argument buffer, keeps the device's value, maps every lane, and selects the mapped lane where
+  the texture's word (a slot's pushed ID's; a member's carried in its handle, bit 30 and the
+  word's low bits) names one of those formats and the lane holds a channel's code (by the word's
+  border texels), with no branch: each lane is mapped from the field's normalized value `u` to
   Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a 16-bit field), a read's and
   a gather's code first taken whole, alpha's clamped to `[384, 894]`, and the quotient formed as two
   products whose sum rounds once, the sum decorated `NoContraction` so no device factors it into one
-  product. A shared shader routine applies the signed sRGB transfer to `BGR10_XR_sRGB`
-  colour lanes only. Its branch leaves the image operation in straight-line code.
-  A slot's word test is made once per binding in the function's first block. A read the device's
+  product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
+  constants are made once per binding in the function's first block. A read the device's
   robustness bounds tests its operands, at every such read, and reads a code lane outside as 0,
   Metal's out-of-bounds texel. A sample is the
-  device's filter of the codes, which the map keeps. For `BGR10_XR_sRGB` this can differ from
-  decoding each tap before filtering (`PrecisionNote::SrgbTexelDecode`). Not built yet: a sample
-  past the edge through a border address mode reads the device's border in code space (opaque
-  white `1.2529`, `BGRA10_XR`'s `1.2549`; black `-0.7529`; before any sRGB transfer) where Metal's
-  is 0 or 1, and a sample of a `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them
-  in (within `63/64` of a code step); both are the runtime's known gaps. For a single-level 2D
+  device's filter of the codes, which the map keeps. Not built yet: a sample past the edge
+  through a border address mode reads the device's border in code space (opaque white `1.2529`,
+  `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a
+  `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a
+  code step); both are the runtime's known gaps. For a single-level 2D
   `R10Unorm_X6` or `RG10Unorm_X12` texture at a direct slot, supply the slot's
   `LoweringInputs::extended_range` entry and bind its unsigned image.
   `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
@@ -2457,9 +2458,7 @@ category, and says what makes an operation carry the note and what may differ. E
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
   the same way, and records the note where the profile holds an 8-bit sRGB format's texture
   buffers of some usage as words (`metal::format::texel_buffer_form`): its routine reads every
-  format the profile holds so for some usage. For `BGR10_XR_sRGB` the shader decodes the
-  signed sRGB channels after filtering the UNORM codes. Across different texels the result
-  can differ from filtering in linear light.
+  format the profile holds so for some usage.
 - `metal2vulkan-degrade-function-storage-assumed` (precision).
   `PrecisionNote::FunctionStorageAssumed`: A vertex or fragment function keeps more private memory
   (its `alloca`s, a call stack among them, or constants held as `Private` variables) than the floor,
