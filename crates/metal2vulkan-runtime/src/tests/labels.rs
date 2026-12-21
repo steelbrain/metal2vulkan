@@ -1113,6 +1113,7 @@ labels! {
     VertexReadAfterDraw = "vertex_read_after_draw",
     VertexReadBarrier = "vertex_read_barrier",
     VertexReadManagedViewed = "vertex_read_managed_viewed",
+    VertexScaled = "vertex_scaled",
     VertexStaticReach = "vertex_static_reach",
     VertexStaticStrides = "vertex_static_strides",
     VertexStrides = "vertex_strides",

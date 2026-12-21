@@ -21,8 +21,8 @@
 //!   private list forms and a pipeline made for indirect command buffers,
 //!   `pipeline::link::vertex::vertex_fetch_projection_for`) each attribute is decoded in the
 //!   shader, and each decode is its own code: the 44 formats fixed function fetches are 44
-//!   modules. In either form a format the fixed-function path cannot fetch is refused: of the 45,
-//!   `FloatRGB9E5`, on every device (`metal::vertex::attribute_fetch`).
+//!   modules on the measured profile. A missing scaled vertex format also pulls that attribute.
+//!   Both forms refuse `FloatRGB9E5` on every device (`metal::vertex::attribute_fetch`).
 //! - **the step function: nothing, where the device fetches it.** Metal's constant step is a Vulkan
 //!   vertex-rate binding of stride 0 (`metal::vertex::attribute_fetch`,
 //!   `link::vertex::binding_stride`), which is `VertexAttribute` and `VertexBinding` state and

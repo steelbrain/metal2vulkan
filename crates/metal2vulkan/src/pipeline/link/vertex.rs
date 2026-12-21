@@ -17,8 +17,8 @@
 //!    signed-integer format is fetched in fixed function into a variable declared `int`
 //!    (`VertexFetch::SignedFixedFunction`), the device's `SINT` fetch sign-extending each
 //!    component as Metal's does;
-//! 2. the per-attribute choice of `metal::vertex::attribute_fetch` (format, step, profile), in
-//!    item 1's Vulkan format, which fetches every attribute in fixed function or refuses it.
+//! 2. `metal::vertex::fetch_as` checks the step and item 1's Vulkan format on the profile. It
+//!    pulls an integer attribute read as float where the device lacks its scaled vertex format.
 //!    A layout of Metal's **constant step** is answered there at vertex rate, and this module
 //!    emits its binding with a **stride of 0**
 //!    ([`binding_stride`]): a vertex-rate binding fetches element `vertexIndex`, Metal's constant
@@ -55,9 +55,8 @@
 //!    input would fetch at the stream position, where the function reads the vertex its index
 //!    names, and a command binds its vertex buffers by address alone.
 //!
-//! Items 2, 5 and 6 pull nothing: item 2's cases are `metal::vertex::attribute_fetch`'s refusals,
-//! and items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 3, 4 and 7 pull is read through
-//! the source buffer's device address, as every slot is read, at the layout's pushed stride
+//! Items 5 and 6 refuse as `Feature::VertexInputLayout`. What items 2, 3, 4 and 7 pull is read
+//! through the source buffer's device address at the layout's pushed stride
 //! (`PushField::VertexBufferStride`).
 //!
 //! A fixed-function entry keeps nothing of the format (`VertexFetch::FixedFunction`): no
