@@ -230,6 +230,7 @@ mod engine_widest_pin;
 mod engine_word_attachments;
 mod engine_word_phases;
 mod engine_workgroup_layout;
+mod engine_xr_srgb;
 mod engine_ycbcr_planes;
 mod engine_zero_factors;
 mod engine_zeroed_colors;

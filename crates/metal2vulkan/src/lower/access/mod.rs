@@ -879,6 +879,11 @@ pub struct AccessPlan {
     /// surface's range and matrix, and each such access through a handle reads Metal's texel where
     /// it is.
     pub heap_two_plane: bool,
+    /// With [`heap_extended`](Self::heap_extended), the function is lowered under
+    /// `LoweringInputs::xr_srgb_handles`: each heap handle carries whether its texture is of
+    /// `BGR10_XR_sRGB` (`lower::texture::extended_unorm::HANDLE_SRGB`), and each such access through a
+    /// handle takes its colours through the sRGB transfer where it is.
+    pub heap_xr_srgb: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each
     /// acquires its memory. Planned before any instruction is selected.
     pub spins: BTreeSet<InstId>,

@@ -789,6 +789,23 @@ pub struct LoweringInputs {
     /// such image through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub two_plane_handles: bool,
+    /// Texture slots bound to a texture of `BGR10_XR_sRGB`, whose image holds `BGR10_XR`'s codes
+    /// (`metal::format::FormatEmulation::ExtendedRangeUnorm`): under the identity domains each read,
+    /// sample and gather of a `float` or `half` sampled colour image at such a slot takes its mapped
+    /// colours through the signed sRGB transfer where the slot's resource ID's word names the format
+    /// (`lower::texture::extended_unorm`), after the device's filter
+    /// (`PrecisionNote::SrgbTexelDecode`). A function lowered without the slot holds no transfer and
+    /// reads such a texture's raw UNORM fields. A slot of another image type or access is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub xr_srgb_slots: BTreeSet<SlotRef>,
+    /// The function may reach a texture of `BGR10_XR_sRGB` through a handle (an argument buffer's
+    /// texture, a resource ID), as [`xr_srgb_slots`](Self::xr_srgb_slots) names one at a slot: under
+    /// the identity domains each texture handle it loads carries whether its texture is of the
+    /// format, and each such read, sample and gather through a handle takes the transfer where it
+    /// is. A function that reaches no such image through a handle
+    /// (`StageInterface::handle_float_images`) compiles as without it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub xr_srgb_handles: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is

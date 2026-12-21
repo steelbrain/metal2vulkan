@@ -215,7 +215,8 @@ pub struct EmitCx<'a> {
     /// The sampling routines the function's samples call, each defined at its first call
     /// (`sampler::routine`).
     pub(crate) sampling: crate::lower::sampler::routine::Routines,
-    /// The signed sRGB transfer for XR samples, once per vector width.
+    /// The sRGB transfer the sites lowered for `BGR10_XR_sRGB` call, one routine for each lane count
+    /// (`texture::extended_unorm`).
     pub(crate) xr_transfers: BTreeMap<u8, crate::spirv::ids::FuncId>,
     /// The quad votes and lanes the open SPIR-V block's fragment quad operations made, which its
     /// later ones share (`simd::QuadSeen`).

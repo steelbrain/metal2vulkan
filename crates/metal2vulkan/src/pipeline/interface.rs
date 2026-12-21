@@ -466,7 +466,9 @@ pub struct StageInterface {
     /// texels only in the function lowered under
     /// [`LoweringInputs::chroma_handles`](crate::pipeline::LoweringInputs::chroma_handles), and a
     /// texture held as its planes reads its converted texels only in the function lowered under
-    /// [`LoweringInputs::two_plane_handles`](crate::pipeline::LoweringInputs::two_plane_handles).
+    /// [`LoweringInputs::two_plane_handles`](crate::pipeline::LoweringInputs::two_plane_handles), and
+    /// one of `BGR10_XR_sRGB` its decoded colours only in the function lowered under
+    /// [`LoweringInputs::xr_srgb_handles`](crate::pipeline::LoweringInputs::xr_srgb_handles).
     #[cfg_attr(feature = "serde", serde(default))]
     pub handle_float_images: bool,
     /// The function may write a texture through a handle (an argument buffer's texture, a

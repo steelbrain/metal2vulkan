@@ -129,6 +129,19 @@ pub(crate) struct Held {
     pub(crate) bgrg: SValue,
 }
 
+/// The value `(mask, marks)` of a 4:2:2 texture's handle in a function lowered under
+/// `LoweringInputs::chroma_handles`: the handle is of one where `h & mask == marks`. Its mark alone;
+/// and where another texture's handle may share the mark, with `planes::HANDLE_PLANES_YCBCR` or
+/// `extended_unorm::HANDLE_EXTENDED` clear, as a 4:2:2 texture's leaves them (`planes::HANDLE_KIND`):
+/// a texture held in two planes', under `LoweringInputs::two_plane_handles` (`planes`), and
+/// `BGR10_XR_sRGB`'s, under `LoweringInputs::xr_srgb_handles` (`srgb`).
+pub(crate) const fn reader(planes: bool, srgb: bool) -> (u32, u32) {
+    match planes || srgb {
+        true => (super::planes::HANDLE_KIND, HANDLE_CHROMA),
+        false => (HANDLE_CHROMA, HANDLE_CHROMA),
+    }
+}
+
 /// How a read, sample or gather of a `float` 2D image whose texture is `bound` decodes (module
 /// docs): at every run at a slot `LoweringInputs::chroma_pairs` names, where its handle's marks
 /// say so under `LoweringInputs::chroma_handles`, and nowhere (`None`, nothing emitted) else.
@@ -157,20 +170,16 @@ pub(crate) fn held(
             }
             let h = cx.operand(fb, handle)?;
             let zero = ku(fb, 0)?;
-            // Under `LoweringInputs::two_plane_handles` a texture held in two planes shares the
-            // mark, with `planes::HANDLE_PLANES_YCBCR` or `extended_unorm::HANDLE_EXTENDED`, which
-            // a 4:2:2 texture's handle clears (`planes::HANDLE_KIND`).
-            let named = match cx.plan.families.access.heap_two_plane {
+            let access = &cx.plan.families.access;
+            let (mask, marks) = reader(access.heap_two_plane, access.heap_xr_srgb);
+            let mask = ku(fb, mask)?;
+            let kind = fb.binary(BinOp::BitwiseAnd, h, mask)?;
+            // One mark, set or not.
+            let named = match mask == marks {
+                true => fb.binary(BinOp::INotEqual, kind, zero)?,
                 false => {
-                    let mark = ku(fb, HANDLE_CHROMA)?;
-                    let mark = fb.binary(BinOp::BitwiseAnd, h, mark)?;
-                    fb.binary(BinOp::INotEqual, mark, zero)?
-                }
-                true => {
-                    let kind = ku(fb, super::planes::HANDLE_KIND)?;
-                    let kind = fb.binary(BinOp::BitwiseAnd, h, kind)?;
-                    let chroma = ku(fb, HANDLE_CHROMA)?;
-                    fb.binary(BinOp::IEqual, kind, chroma)?
+                    let marks = ku(fb, marks)?;
+                    fb.binary(BinOp::IEqual, kind, marks)?
                 }
             };
             let order = ku(fb, HANDLE_CHROMA_BGRG)?;

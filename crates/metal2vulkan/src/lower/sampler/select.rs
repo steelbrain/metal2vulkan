@@ -1405,6 +1405,7 @@ fn heap_extended(cx: &mut SelectCx<'_>, integer: bool, compare: bool, depth: boo
         cx.families.access.heap_extended = true;
         cx.families.access.heap_chroma = cx.inputs.chroma_handles;
         cx.families.access.heap_two_plane = cx.inputs.two_plane_handles;
+        cx.families.access.heap_xr_srgb = cx.inputs.xr_srgb_handles;
     }
 }
 

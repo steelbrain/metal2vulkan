@@ -1117,6 +1117,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         };
         let chroma = cx.inputs.chroma_pairs.contains(&slot);
         let two_plane = cx.inputs.two_plane_slots.contains(&slot);
+        let xr_srgb = cx.inputs.xr_srgb_slots.contains(&slot);
         cx.families
             .texture
             .slots
@@ -1124,6 +1125,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             .or_insert_with(|| SlotPlan {
                 chroma,
                 two_plane,
+                xr_srgb,
                 ..SlotPlan::new(slot, t.access)
             });
     }
@@ -2057,6 +2059,7 @@ fn select_read(
         cx.families.access.heap_extended = true;
         cx.families.access.heap_chroma = cx.inputs.chroma_handles;
         cx.families.access.heap_two_plane = cx.inputs.two_plane_handles;
+        cx.families.access.heap_xr_srgb = cx.inputs.xr_srgb_handles;
     }
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;

@@ -730,6 +730,12 @@ pub enum PrecisionNote {
     /// the same way, by the MSL transfer through the device's division and `Pow`, and records the
     /// note where the profile holds an 8-bit sRGB format's texture buffers as words: the routine
     /// reads every format the profile holds so.
+    ///
+    /// A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a function lowered for one
+    /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`) applies the signed
+    /// transfer, by the device's division and `Pow` to the nearest `1 / 8192` step, after the device
+    /// filters the codes: a sample that mixes texels can differ from Metal's filter of the decoded
+    /// linear-light values.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device

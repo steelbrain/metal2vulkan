@@ -468,6 +468,15 @@ pub fn function_key(
     if inputs.two_plane_handles {
         h.bytes(b"two-plane-handles");
     }
+    // Appended only when set: a function bound to no `BGR10_XR_sRGB` texture keeps its key.
+    if !inputs.xr_srgb_slots.is_empty() {
+        h.bytes(b"xr-srgb-slots")
+            .bytes(format!("{:?}", inputs.xr_srgb_slots).as_bytes());
+    }
+    // Appended only when set.
+    if inputs.xr_srgb_handles {
+        h.bytes(b"xr-srgb-handles");
+    }
     // Appended only when set, as `signed_color_attachments`: a fragment function whose render pass
     // takes no input attachment keeps its key.
     if !inputs.input_attachments.is_empty() {

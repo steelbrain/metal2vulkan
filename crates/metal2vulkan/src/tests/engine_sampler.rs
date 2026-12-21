@@ -454,7 +454,7 @@ fn a_float_sample_site_calls_no_srgb_transfer() {
 
 /// Of the module's `OpFunctionCall`s, those whose callee's body holds a GLSL.std.450 `Pow`, and the
 /// module's `Pow`s in all.
-fn pow_calls(words: &[u32]) -> (usize, usize) {
+pub(super) fn pow_calls(words: &[u32]) -> (usize, usize) {
     const OP_EXT_INST: u32 = 12;
     const OP_FUNCTION: u32 = 54;
     const OP_FUNCTION_END: u32 = 56;

@@ -1332,7 +1332,8 @@ fn emit_identity_handle(
         false => h,
     };
     // Where the function maps an argument buffer's extended-range texture's codes, whether the
-    // word names such a format, and `RGB10A8_2P_XR10`'s plane mark beside it
+    // word names such a format, and `RGB10A8_2P_XR10`'s plane mark beside it, and under
+    // `LoweringInputs::xr_srgb_handles` `BGR10_XR_sRGB`'s marks
     // (`lower::texture::extended_unorm::handle_marks`).
     let h = match extended {
         true => {
@@ -1340,7 +1341,11 @@ fn emit_identity_handle(
             let word = fb.composite_extract(id, &[1])?;
             let shift = k32(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
             let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
-            let marks = crate::lower::texture::extended_unorm::handle_marks(fb, format)?;
+            let marks = crate::lower::texture::extended_unorm::handle_marks(
+                fb,
+                format,
+                cx.plan.families.access.heap_xr_srgb,
+            )?;
             let h = fb.binary(BinOp::BitwiseOr, h, marks)?;
             // And, under `LoweringInputs::chroma_handles`, a 4:2:2 texture's marks in place of
             // the word's low bits (`lower::texture::chroma`), and under
