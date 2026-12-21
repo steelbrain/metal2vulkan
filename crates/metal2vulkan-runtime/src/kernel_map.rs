@@ -41,8 +41,8 @@ pub(crate) const KERNEL_ENTRIES: usize = 2048;
 /// argument's alignment, bit `i` the vertex function's slot `i` and bit `32 + i` the fragment
 /// function's, and the texture slots bound to a texture written through its storage alias
 /// (`aliases`' first the vertex function's, its second the fragment function's)
-/// (`RenderPipelineState::for_draws`); for either state's content for a 4:2:2 texture, where
-/// its draws or dispatches read one ([`Chroma`]); and for a compute state's variant lowered under
+/// (`RenderPipelineState::for_draws`); for either state's content for the textures only a function
+/// lowered for them reads, where its draws or dispatches reach one ([`Chroma`]); and for a compute state's variant lowered under
 /// `LoweringInputs::texture_rows` (`rows`), where a dispatch binds a texture held as rows of its
 /// buffer at a slot that may take them. Each is 0 (or false) for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -150,22 +150,29 @@ fn texture_slot(stage: Stage, index: u32) -> SlotRef {
 /// texture lives on the device (`LoweringInputs::chroma_handles`). Of a format Metal holds in two
 /// planes, whose second plane is its element of set 2: `planes`' texture slots bound to one, by
 /// the same bits (`LoweringInputs::two_plane_slots`), and, in `plane_handles`, whether one may be
-/// reached through a handle while one lives (`LoweringInputs::two_plane_handles`). A content made
+/// reached through a handle while one lives (`LoweringInputs::two_plane_handles`). Of
+/// `BGR10_XR_sRGB`, whose colours such a function takes through the sRGB transfer: `srgb`'s
+/// texture slots bound to one, by the same bits (`LoweringInputs::xr_srgb_slots`), and, in
+/// `srgb_handles`, whether one may be reached through a handle while one lives
+/// (`LoweringInputs::xr_srgb_handles`). A content made
 /// for a 4:2:2 texture is counted ([`Metric::ChromaContents`]) and each draw or dispatch of one
 /// too ([`Metric::ChromaLaunches`]); one made for a texture held in two planes likewise
-/// ([`Metric::TwoPlaneContents`], [`Metric::TwoPlaneLaunches`]).
+/// ([`Metric::TwoPlaneContents`], [`Metric::TwoPlaneLaunches`]), and one for a `BGR10_XR_sRGB`
+/// texture ([`Metric::XrSrgbContents`], [`Metric::XrSrgbLaunches`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Chroma {
     pub(crate) slots: [u128; 2],
     pub(crate) handles: bool,
     pub(crate) planes: [u128; 2],
     pub(crate) plane_handles: bool,
+    pub(crate) srgb: [u128; 2],
+    pub(crate) srgb_handles: bool,
 }
 
 impl Chroma {
     /// Whether a content is made for it: some slot, or a handle.
     pub(crate) fn any(self) -> bool {
-        self.four_two_two() || self.two_plane()
+        self.four_two_two() || self.two_plane() || self.xr_srgb()
     }
 
     /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.
@@ -176,6 +183,11 @@ impl Chroma {
     /// Whether a content is made for a texture held in two planes: some slot, or a handle.
     pub(crate) fn two_plane(self) -> bool {
         self.planes != [0; 2] || self.plane_handles
+    }
+
+    /// Whether a content is made for a texture of `BGR10_XR_sRGB`: some slot, or a handle.
+    pub(crate) fn xr_srgb(self) -> bool {
+        self.srgb != [0; 2] || self.srgb_handles
     }
 }
 

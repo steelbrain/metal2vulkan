@@ -1334,28 +1334,28 @@ impl NewRuntime {
     }
 
     /// The backend holding one texture of `format` live through the play, which no recorded call
-    /// reaches: a 2 by 2 2D texture of shader-read usage with no index of its own
-    /// (`rt::Device::new_texture_for_views`), or, for a format the runtime holds as its planes
-    /// (`metal2vulkan::metal::format::plane_formats`), the texture Metal makes over a surface's
-    /// planes (`rt::Buffer::new_ycbcr_texture`): 64 by 16 over a Shared buffer, each plane's rows
-    /// `LIVE_PLANE_ROW` bytes apart, at the texture class's last index, since a texture held as
-    /// its planes has its chroma plane at its index's element of the second-plane array. A
+    /// reaches, at the texture class's last index: a 2 by 2 2D texture of shader-read usage, or, for
+    /// a format the runtime holds as its planes (`metal2vulkan::metal::format::plane_formats`), the
+    /// texture Metal makes over a surface's planes (`rt::Buffer::new_ycbcr_texture`): 64 by 16 over
+    /// a Shared buffer, each plane's rows `LIVE_PLANE_ROW` bytes apart. The runtime counts a texture
+    /// held as its planes, and one of `BGR10_XR_sRGB`, live only where shaders reach it at an index. A
     /// measurement's arm: the runtime chooses contents by what lives on the device (a 4:2:2
     /// texture's handles content, `rt::Metrics::chroma_contents`; a two-plane texture's,
-    /// `rt::Metrics::two_plane_contents`), so a play holding one runs every state that reaches a
+    /// `rt::Metrics::two_plane_contents`; a `BGR10_XR_sRGB` texture's,
+    /// `rt::Metrics::xr_srgb_contents`), so a play holding one runs every state that reaches a
     /// float image through a handle on that content.
     pub fn with_live_texture(mut self, format: rt::PixelFormat) -> Result<Self, rt::Error> {
         let mut d = rt::TextureDescriptor::new(rt::TextureType::Type2D, format, 2, 2);
         d.usage = rt::TextureUsage::SHADER_READ;
+        let index = rt::IndexClass::Texture.range().end - 1;
         if plane_formats(format).is_none() {
-            self.live = Some((self.device.new_texture_for_views(&d)?, None));
+            self.live = Some((self.device.new_texture(&d, Some(index))?, None));
             return Ok(self);
         }
         (d.width, d.height) = (64, 16);
         let length = 2 * LIVE_PLANE_ROW * u64::from(d.height);
         let block = (self.device).take_block(rt::MemoryClass::Shared, length)?;
         let surface = (self.device).new_buffer(block.id, 0, length, None)?;
-        let index = rt::IndexClass::Texture.range().end - 1;
         let chroma = LIVE_PLANE_ROW * u64::from(d.height);
         let planes = [(0, LIVE_PLANE_ROW), (chroma, LIVE_PLANE_ROW)];
         let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
@@ -3680,6 +3680,8 @@ impl Backend for NewRuntime {
             ("chroma_launches", metrics.chroma_launches),
             ("two_plane_contents", metrics.two_plane_contents),
             ("two_plane_launches", metrics.two_plane_launches),
+            ("xr_srgb_contents", metrics.xr_srgb_contents),
+            ("xr_srgb_launches", metrics.xr_srgb_launches),
             ("rows_contents", metrics.rows_contents),
             ("rows_contents_unrun", metrics.rows_contents_unrun),
             ("rows_content_nanos", metrics.rows_content_nanos),

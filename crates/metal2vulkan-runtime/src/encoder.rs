@@ -1327,8 +1327,8 @@ impl ComputeCommandEncoder {
             return Ok(());
         }
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
-        // one lives on the device, and so for a texture held in two planes: a change of either
-        // decides the content again.
+        // one lives on the device, and so for a texture held in two planes and one of
+        // `BGR10_XR_sRGB`: a change of any decides the content again.
         let float_handles = inner.whole.interface.handle_float_images;
         if float_handles {
             self.heaps
@@ -1336,7 +1336,10 @@ impl ComputeCommandEncoder {
         }
         let handles = float_handles && self.core.counters.live(Gauge::ChromaTextures) > 0;
         let plane_handles = float_handles && self.core.counters.live(Gauge::TwoPlaneTextures) > 0;
-        if (handles, plane_handles) != (self.facts.chroma.handles, self.facts.chroma.plane_handles)
+        let srgb_handles = float_handles && self.core.counters.live(Gauge::XrSrgbTextures) > 0;
+        let held = &self.facts.chroma;
+        if (handles, plane_handles, srgb_handles)
+            != (held.handles, held.plane_handles, held.srgb_handles)
         {
             self.facts.aligned = false;
         }
@@ -1433,13 +1436,14 @@ impl ComputeCommandEncoder {
                     return Err(element(slot, gap));
                 }
             }
-            // The texture slots bound to a 4:2:2 texture, or to one held in two planes, which only
-            // a content lowered for it reads as Metal's texels.
-            let (mut slots, mut planes) = (0u128, 0u128);
+            // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
+            // `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels.
+            let (mut slots, mut planes, mut srgb) = (0u128, 0u128, 0u128);
             for &(slot, _) in &interface.textures {
                 if let Some(Some(t)) = self.textures.get(slot as usize) {
                     slots |= u128::from(t.chroma_pairs()) << slot;
                     planes |= u128::from(t.two_plane()) << slot;
+                    srgb |= u128::from(t.xr_srgb()) << slot;
                 }
             }
             let chroma = Chroma {
@@ -1447,6 +1451,8 @@ impl ComputeCommandEncoder {
                 handles,
                 planes: [planes, 0],
                 plane_handles,
+                srgb: [srgb, 0],
+                srgb_handles,
             };
             self.facts.chroma = chroma;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their
@@ -1498,6 +1504,9 @@ impl ComputeCommandEncoder {
                             return Err(Error::Unsupported(Gap::TwoPlaneUse {
                                 cause: TwoPlaneGap::CompiledFunction,
                             }));
+                        }
+                        if chroma.xr_srgb() {
+                            return Err(crate::texture::undecoded_xr_srgb());
                         }
                         match first {
                             Some(error) => return Err(error),
@@ -1582,12 +1591,16 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
-        // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
+        // A dispatch of a content lowered for a 4:2:2 texture, for one held in two planes, or for
+        // one of `BGR10_XR_sRGB`.
         if variant.is_some() && self.facts.chroma.four_two_two() {
             recording(&mut self.building).count(Metric::ChromaLaunches);
         }
         if variant.is_some() && self.facts.chroma.two_plane() {
             recording(&mut self.building).count(Metric::TwoPlaneLaunches);
+        }
+        if variant.is_some() && self.facts.chroma.xr_srgb() {
+            recording(&mut self.building).count(Metric::XrSrgbLaunches);
         }
         // What a kernel reads of a stage-in region the encoder never set is not established.
         if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {

@@ -431,7 +431,9 @@ pub(crate) struct Draws {
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
-    /// with a second plane lives, its content lowered under `LoweringInputs::two_plane_handles`.
+    /// with a second plane lives, its content lowered under `LoweringInputs::two_plane_handles`,
+    /// and while one of `BGR10_XR_sRGB` lives, its content lowered under
+    /// `LoweringInputs::xr_srgb_handles`.
     pub(crate) handle_float_images: bool,
     /// Whether a function reads set 2, the second-plane array
     /// (`crate::pipeline::reads_second_planes`): the content's pipelines are made with the
@@ -1428,8 +1430,9 @@ impl crate::Device {
     /// content that declares each such slot as its bound texture's storage alias and converts
     /// there (`LoweringInputs::storage_images`), and with `chroma`, the content that
     /// decodes the 4:2:2 textures it reaches (`LoweringInputs::chroma_pairs`,
-    /// `LoweringInputs::chroma_handles`) and reads those held in two planes
-    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). The device's map
+    /// `LoweringInputs::chroma_handles`), reads those held in two planes
+    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`) and decodes those of
+    /// `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`). The device's map
     /// of contents keeps
     /// each under the descriptor's key with them, and the cache directory neither reads nor keeps
     /// such a content's record (the record is the descriptor's own content's). Where `encode`,
@@ -1437,7 +1440,8 @@ impl crate::Device {
     /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics).
+    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for those of `BGR10_XR_sRGB` in
+    /// [`Metrics::xr_srgb_contents`](crate::Metrics).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
@@ -1468,6 +1472,9 @@ impl crate::Device {
                 }
                 if chroma.two_plane() {
                     core.counters.count(Metric::TwoPlaneContents);
+                }
+                if chroma.xr_srgb() {
+                    core.counters.count(Metric::XrSrgbContents);
                 }
                 let made = (|| -> Result<Arc<RenderCompiled>, Error> {
                     let budget = Budget::standard();
@@ -2309,6 +2316,8 @@ fn lowered_content(
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.planes[0]);
         inputs.two_plane_handles = chroma.plane_handles;
+        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb[0]);
+        inputs.xr_srgb_handles = chroma.srgb_handles;
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -2323,6 +2332,8 @@ fn lowered_content(
         inputs.chroma_handles = chroma.handles;
         inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.planes[1]);
         inputs.two_plane_handles = chroma.plane_handles;
+        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb[1]);
+        inputs.xr_srgb_handles = chroma.srgb_handles;
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
@@ -3807,8 +3818,9 @@ impl RenderPipelineState {
     /// at its own address, as plain Metal draws (Metal's API validation stops the bind), and with
     /// each of those texture slots declared as its texture's storage alias and converted there
     /// (`LoweringInputs::storage_images`), as Metal stores and reads the texture's format; and with its reads of the 4:2:2 textures `chroma` reaches decoded
-    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and of those held in two
-    /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`). A content
+    /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), of those held in two
+    /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), and of those
+    /// of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`). A content
     /// of its own, which this state keeps among the last two it took (`taken`), taking it again
     /// with no key of the descriptor and no lookup; else the device's map of contents holds it as
     /// any content, and the calling thread makes it where the device holds none. Its samplers are

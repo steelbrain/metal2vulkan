@@ -1953,7 +1953,8 @@ impl RenderCommandEncoder {
         let lowers = base.word_slots();
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
-        // The texture slots bound to a 4:2:2 texture or to one held in two planes, and whether a
+        // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
+        // `BGR10_XR_sRGB`, and whether a
         // function may reach one through a handle while one lives on the device: only a content
         // lowered for them reads its texels as Metal's, which a function the consumer compiled, or
         // a mesh state's, has none of.
@@ -1984,15 +1985,25 @@ impl RenderCommandEncoder {
                     _ => return Err(unplaned()),
                 }
             }
+            if t.xr_srgb() {
+                match (lowered[table], chroma.srgb.get_mut(table)) {
+                    (true, Some(srgb)) => *srgb |= 1 << slot,
+                    _ => return Err(crate::texture::undecoded_xr_srgb()),
+                }
+            }
         }
         let live = |gauge| draws.handle_float_images && self.core.counters.live(gauge) > 0;
         chroma.handles = live(Gauge::ChromaTextures);
         chroma.plane_handles = live(Gauge::TwoPlaneTextures);
+        chroma.srgb_handles = live(Gauge::XrSrgbTextures);
         if chroma.handles && !base.lowers_every_stage() {
             return Err(compiled_function());
         }
         if chroma.plane_handles && !base.lowers_every_stage() {
             return Err(unplaned());
+        }
+        if chroma.srgb_handles && !base.lowers_every_stage() {
+            return Err(crate::texture::undecoded_xr_srgb());
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
         // bound to a texture written through its storage alias, which the content declares as
@@ -4511,8 +4522,8 @@ impl RenderCommandEncoder {
             }
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
-        // one while one lives on the device, and so for a texture held in two planes: a change of
-        // either binds its content again.
+        // one while one lives on the device, and so for a texture held in two planes and one of
+        // `BGR10_XR_sRGB`: a change of any binds its content again.
         if let Some(base) = &self.base {
             let floats = base.inner.compiled.draws.handle_float_images;
             if floats {
@@ -4523,8 +4534,13 @@ impl RenderCommandEncoder {
                     .check_float_handles(building.kept_blocks())?;
             }
             let live = |gauge| floats && self.core.counters.live(gauge) > 0;
-            let handles = (live(Gauge::ChromaTextures), live(Gauge::TwoPlaneTextures));
-            if handles != (self.chroma.handles, self.chroma.plane_handles) {
+            let handles = (
+                live(Gauge::ChromaTextures),
+                live(Gauge::TwoPlaneTextures),
+                live(Gauge::XrSrgbTextures),
+            );
+            let held = &self.chroma;
+            if handles != (held.handles, held.plane_handles, held.srgb_handles) {
                 self.facts.held = false;
             }
         }
@@ -4533,12 +4549,18 @@ impl RenderCommandEncoder {
         if !self.facts.held {
             self.bind_content(executes)?;
         }
-        // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
-        if self.chroma.four_two_two() {
-            self.building().count(Metric::ChromaLaunches);
-        }
-        if self.chroma.two_plane() {
-            self.building().count(Metric::TwoPlaneLaunches);
+        // A draw of a content lowered for a 4:2:2 texture, for one held in two planes, or for one
+        // of `BGR10_XR_sRGB`.
+        if self.chroma.any() {
+            if self.chroma.four_two_two() {
+                self.building().count(Metric::ChromaLaunches);
+            }
+            if self.chroma.two_plane() {
+                self.building().count(Metric::TwoPlaneLaunches);
+            }
+            if self.chroma.xr_srgb() {
+                self.building().count(Metric::XrSrgbLaunches);
+            }
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));

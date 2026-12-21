@@ -1864,6 +1864,9 @@ impl Drop for TextureInner {
         if self.two_plane {
             core.counters.fall(Gauge::TwoPlaneTextures);
         }
+        if self.xr_srgb() {
+            core.counters.fall(Gauge::XrSrgbTextures);
+        }
         // A view's id and image are its parent's, which it keeps.
         if self.view.is_none() {
             if let Some(named) =
@@ -2674,6 +2677,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
         };
+        inner.count_xr_srgb();
         Ok(Texture {
             inner: Arc::new(inner),
             device: self.clone(),
@@ -3253,6 +3257,7 @@ impl Device {
                 None => None,
             },
         };
+        inner.count_xr_srgb();
         if let Some(count) = inner.heap_plane_count() {
             count.fetch_add(1, Ordering::Relaxed);
         }
@@ -7587,7 +7592,34 @@ impl DeclaredHeaps {
     }
 }
 
+/// The refusal of a function that would read a texture of `BGR10_XR_sRGB` and was not lowered for
+/// one: its reads would hand back the image's raw UNORM fields.
+pub(crate) fn undecoded_xr_srgb() -> Error {
+    Error::Unsupported(Gap::TextureFormat {
+        pixel_format: PixelFormat::BGR10XRSRGB,
+        cause: TextureFormatCause::Conversion,
+    })
+}
+
 impl TextureInner {
+    /// Whether it is an image of `BGR10_XR_sRGB` that shaders may read through its index, at a slot
+    /// or a handle, which only a function lowered for one decodes
+    /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`).
+    fn xr_srgb(&self) -> bool {
+        self.descriptor.pixel_format == PixelFormat::BGR10XRSRGB
+            && self.index.is_some()
+            && self.image_of().is_some()
+            && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+    }
+
+    /// Counts it live while it lives where shaders may read it as `BGR10_XR_sRGB`
+    /// ([`Gauge::XrSrgbTextures`]), once at its making; its drop ends the count.
+    fn count_xr_srgb(&self) {
+        if self.xr_srgb() {
+            self.core.counters.rise(Gauge::XrSrgbTextures);
+        }
+    }
+
     fn heap_plane_count(&self) -> Option<&AtomicUsize> {
         if self.index.is_none() || self.emulation != FormatEmulation::ExtendedRange {
             return None;
@@ -8367,6 +8399,7 @@ impl Texture {
             rows: None,
             transient_fetch: None,
         };
+        view.count_xr_srgb();
         if let Some(count) = view.heap_plane_count() {
             count.fetch_add(1, Ordering::Relaxed);
         }
@@ -9921,6 +9954,12 @@ pub(crate) trait TextureObject {
     /// function lowered for it reads as Metal's texels (`LoweringInputs::chroma_pairs`).
     fn chroma_pairs(&self) -> bool {
         self.object().emulation == FormatEmulation::ChromaPairs
+    }
+
+    /// Whether it is a texture of `BGR10_XR_sRGB` that shaders may read, whose colours only a
+    /// function lowered for it decodes (`LoweringInputs::xr_srgb_slots`).
+    fn xr_srgb(&self) -> bool {
+        self.object().xr_srgb()
     }
 
     /// Whether it is a texture of a format Metal holds in two planes whose second plane is its
@@ -11987,6 +12026,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
         };
+        inner.count_xr_srgb();
         let texture = Texture {
             inner: Arc::new(inner),
             device: self.clone(),

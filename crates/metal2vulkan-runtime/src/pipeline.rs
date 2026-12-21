@@ -859,7 +859,8 @@ pub(crate) struct Interface {
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
     /// a texture with a second plane lives, its content lowered under
-    /// `LoweringInputs::two_plane_handles`.
+    /// `LoweringInputs::two_plane_handles`, and while one of `BGR10_XR_sRGB` lives, its content
+    /// lowered under `LoweringInputs::xr_srgb_handles`.
     pub(crate) handle_float_images: bool,
     /// Whether the kernel reads set 2, the second-plane array ([`reads_second_planes`]): its
     /// pipelines are made with the device's second layout, and a dispatch of it binds set 2 first
@@ -1310,8 +1311,8 @@ impl crate::Device {
 }
 
 /// The texture slots of `stage` that `mask` names, bit `i` slot `i`: those a content lowers for
-/// a 4:2:2 texture (`LoweringInputs::chroma_pairs`) or one held in two planes
-/// (`LoweringInputs::two_plane_slots`).
+/// a 4:2:2 texture (`LoweringInputs::chroma_pairs`), one held in two planes
+/// (`LoweringInputs::two_plane_slots`) or one of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`).
 pub(crate) fn chroma_slots(stage: Stage, mask: u128) -> BTreeSet<SlotRef> {
     (0..TEXTURE_SLOTS)
         .filter(|&index| mask >> index & 1 == 1)
@@ -1329,9 +1330,10 @@ impl Compiled {
     /// bound to a texture written through its storage alias (`LoweringInputs::storage_images`,
     /// `LoweringInputs::extended_range`), its buffer slots of `words` bound at a multiple of 4 below their argument's alignment
     /// (`LoweringInputs::word_bound_buffers`), and the 4:2:2 textures `chroma` reaches
-    /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`) and
+    /// (`LoweringInputs::chroma_pairs` of its first slots, `LoweringInputs::chroma_handles`),
     /// those held in two planes (`LoweringInputs::two_plane_slots`,
-    /// `LoweringInputs::two_plane_handles`), and where `rows`, its slots that may take the rows of
+    /// `LoweringInputs::two_plane_handles`) and those of `BGR10_XR_sRGB`
+    /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), and where `rows`, its slots that may take the rows of
     /// the texture bound there as those rows (`LoweringInputs::texture_rows`).
     fn of(
         core: &Arc<Core>,
@@ -1371,6 +1373,8 @@ impl Compiled {
                 inputs.chroma_handles = chroma.handles;
                 inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
                 inputs.two_plane_handles = chroma.plane_handles;
+                inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb[0]);
+                inputs.xr_srgb_handles = chroma.srgb_handles;
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
@@ -2894,8 +2898,8 @@ impl PipelineInner {
     /// texture written through its storage alias, each declared as the alias and converted there
     /// (`LoweringInputs::storage_images`, `LoweringInputs::extended_range`), and its buffer slots of `words` bound at a multiple of 4
     /// below their argument's alignment, each held to what its accesses need
-    /// (`LoweringInputs::word_bound_buffers`), its reads of the 4:2:2 textures `chroma`
-    /// reaches decoded (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), and,
+    /// (`LoweringInputs::word_bound_buffers`), its reads of the textures `chroma` reaches lowered
+    /// for them ([`Chroma`]), and,
     /// where `rows`, its slots that may take a texture's rows lowered for them
     /// (`LoweringInputs::texture_rows`): the
     /// one the state took for them among its last two (`taken`), else the one the device's map of
@@ -2907,7 +2911,8 @@ impl PipelineInner {
     /// it, counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for `rows` in
+    /// in [`Metrics::two_plane_contents`](crate::Metrics), for its textures of `BGR10_XR_sRGB` in
+    /// [`Metrics::xr_srgb_contents`](crate::Metrics), and for `rows` in
     /// [`Metrics::rows_contents`](crate::Metrics) with its time, and, where its module reads the
     /// rows table, in [`Metrics::rows_contents_unrun`](crate::Metrics).
     ///
@@ -2947,6 +2952,9 @@ impl PipelineInner {
         }
         if chroma.two_plane() {
             core.counters.count(Metric::TwoPlaneContents);
+        }
+        if chroma.xr_srgb() {
+            core.counters.count(Metric::XrSrgbContents);
         }
         let made = Compiled::of(core, descriptor, (&key.aliases, words, chroma, rows)).and_then(
             |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
