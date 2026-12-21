@@ -74,9 +74,18 @@ pub(crate) const KEPT: usize = 256;
 thread_local! {
     /// The framebuffers this thread's passes made (`vkCreateFramebuffer`), which a test reads.
     pub(crate) static FRAMEBUFFERS_MADE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    /// The object this thread last passed to vkCmdBeginRenderPass2.
+    /// The objects this thread passed to `vkCmdBeginRenderPass2` since [`log_begins`], each with
+    /// its subpass contents; `None`, and nothing logged, for a test that reads none.
     #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-    static LAST_BEGIN: std::cell::Cell<Option<vk::RenderPass>> = const { std::cell::Cell::new(None) };
+    static BEGINS: std::cell::RefCell<Option<Vec<(vk::RenderPass, vk::SubpassContents)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// For the device tests: logs this thread's render pass begins from now, for
+/// [`RenderPasses::begins`].
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn log_begins() {
+    BEGINS.set(Some(Vec::new()));
 }
 
 /// The attachments' formats and samples of a pass, which a render pipeline knows: what a render
@@ -560,18 +569,38 @@ impl RenderPasses {
         }
     }
 
-    /// Store operations of this thread's last begin, while the device still keeps its object.
+    /// For the device tests: this thread's begins since [`log_begins`], whose log ends here, while
+    /// the device still keeps their objects. Each reads as its contents, `inline` or `secondary`,
+    /// then each attachment's load and store, in the object's order: the colours by index with the
+    /// holes skipped, then the resolves.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn last_stores(&self) -> Vec<vk::AttachmentStoreOp> {
-        let pass = LAST_BEGIN.take().expect("a render pass began");
+    pub(crate) fn begins(&self) -> Vec<String> {
         let kept = lock(&self.kept);
-        let (shape, _, _) = kept
-            .passes
-            .entries
-            .iter()
-            .find(|(_, object, _)| object.pass == pass)
-            .expect("the render pass is still cached");
-        shape.attachments.iter().map(|a| a.store).collect()
+        let begun = BEGINS.take().expect("the begins are logged");
+        (begun.into_iter())
+            .map(|(pass, contents)| {
+                let (shape, _, _) = (kept.passes.entries.iter())
+                    .find(|(_, object, _)| object.pass == pass)
+                    .expect("the device keeps the render pass object");
+                let mut text = String::from(match contents {
+                    vk::SubpassContents::SECONDARY_COMMAND_BUFFERS => "secondary",
+                    _ => "inline",
+                });
+                for a in &shape.attachments {
+                    text.push_str(match a.load {
+                        vk::AttachmentLoadOp::LOAD => " load",
+                        vk::AttachmentLoadOp::CLEAR => " clear",
+                        _ => " any",
+                    });
+                    text.push_str(match a.store {
+                        vk::AttachmentStoreOp::STORE => "/store",
+                        vk::AttachmentStoreOp::DONT_CARE => "/discard",
+                        _ => "/none",
+                    });
+                }
+                text
+            })
+            .collect()
     }
 
     /// The render pass object a render pipeline of `form` is made against, of the own inputs
@@ -849,7 +878,11 @@ impl Begun {
         // its twin is compatible with, of the pass's views; the render area is the framebuffer's.
         unsafe { device.cmd_begin_render_pass2(command, &info, &contents) };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        LAST_BEGIN.set(Some(info.render_pass));
+        BEGINS.with_borrow_mut(|begins| {
+            if let Some(begins) = begins {
+                begins.push((object.pass, contents.contents));
+            }
+        });
     }
 }
 
