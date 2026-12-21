@@ -6772,8 +6772,13 @@ cache is answered compile-required on both.
   creation there also ended the process in the runtime's own tests. So the whole form's stall stays
   on AMDVLK: a state's first draw in a second topology class, lines or points, makes that class's
   `VkPipeline` whole and waits for it (the item above). AMD has ended the driver's releases, the
-  last being 2025.Q2.1, so the row stays open. AMD's Windows driver
-  (`VK_DRIVER_ID_AMD_PROPRIETARY`) is untested, and the row does not apply to it.
+  last being 2025.Q2.1, so the row stays open. A second row applies the same
+  `DriverBug::PipelineLibraries` workaround to AMD's proprietary driver
+  (`VK_DRIVER_ID_AMD_PROPRIETARY`, Windows Vulkan and AMDGPU-PRO, which share the XGL/LLPC
+  backend): on a Radeon RX 6750 XT (1002:73df) at driver 26.11.2 (`feedback_loop: false`),
+  fast-linked graphics pipeline libraries hang the GPU queue on multi-pass render-pass-object
+  UI blur/fetch workloads (filling the 64-CB in-flight queue), whereas whole pipelines complete
+  without hangs. No fixed version is known, so that row also stays open.
 - A content made as graphics pipeline libraries gives up what a whole compile learns across the
   vertex and fragment stages. A whole compile can drop a vertex output the fragment function never
   reads and compile each stage for the other; libraries compiled apart and linked without
@@ -9003,10 +9008,12 @@ and a fragment function's inputs carry their decorations apart, as the translato
 is not part of the floor: a device without it keeps the whole form. The translator is told of
 neither extension nor the feature.
 
-One row of the driver-bug table (`src/driver_bugs.rs`, the runtime's one key on a driver's
-identity) keeps the whole form on a driver that answers yes: AMD's open-source driver (AMDVLK,
+Two rows of the driver-bug table (`src/driver_bugs.rs`, the runtime's one key on a driver's
+identity) keep the whole form on drivers that answer yes: AMD's open-source driver (AMDVLK,
 `VK_DRIVER_ID_AMD_OPEN_SOURCE`), at every version, where linked libraries draw fragments their
-fragment shader demoted (Known gaps of render pipeline states). There
+fragment shader demoted, and AMD's proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), at every
+version, where fast-linked libraries hang the GPU queue on multi-pass render-pass-object
+workloads (Known gaps of render pipeline states). There
 `floor::Capabilities::pipeline_libraries` is false, device creation enables neither extension nor
 the feature, and `floor::Capabilities::driver_bugs` names the row
 (`floor::DriverBug::PipelineLibraries`). Its minimal repro is
