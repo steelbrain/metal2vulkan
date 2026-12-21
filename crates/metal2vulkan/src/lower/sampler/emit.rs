@@ -1256,6 +1256,9 @@ pub(super) enum Centre {
     None,
     /// Its texel's centre, `floor(x) + 0.5`.
     Texel,
+    /// The centre of the texel a dynamic offset (as floats, one a plane lane) moves its texel to
+    /// ([`Offset::Centred`]), `floor(x) + offset + 0.5`.
+    Moved(SValue),
     /// Its texel's centre where `bool` `c` holds, else the coordinate as given.
     TexelWhere(SValue),
 }
@@ -1271,7 +1274,18 @@ pub(super) fn centre(
 ) -> BResult<Centre> {
     Ok(match s.position {
         PixelPosition::Scaled => Centre::None,
-        PixelPosition::Texel => Centre::Texel,
+        PixelPosition::Texel => match &s.op {
+            SampleOp::Sample {
+                offset: Some(Offset::Centred(v)),
+                ..
+            } => {
+                let o = metal_offset(cx, fb, *v, s.lanes)?;
+                let f = f32_ty(fb)?;
+                let ty = vec(fb, f, s.lanes)?;
+                Centre::Moved(fb.convert(ConvOp::ConvertSToF, o, ty)?)
+            }
+            _ => Centre::Texel,
+        },
         PixelPosition::TexelBySpec => {
             let Pixel::Spec(_) = s.pixel else {
                 return Err(cx.fail("a specialized texel centre without a runtime sampler slot"));
@@ -1314,7 +1328,7 @@ fn f32_splat(fb: &mut FunctionBuilder<'_>, bits: u32, lanes: u8) -> BResult<SVal
 }
 
 /// The plane coordinate `x` (`lanes` floats) placed at `centre`: `floor(x) + 0.5` is exact wherever
-/// a texel can be, below `2^23`.
+/// a texel can be, below `2^23`, and so is a moved one below `2^22`.
 fn placed(fb: &mut FunctionBuilder<'_>, x: SValue, lanes: u8, centre: Centre) -> BResult<SValue> {
     let half = |fb: &mut FunctionBuilder<'_>| f32_splat(fb, 0.5f32.to_bits(), lanes);
     match centre {
@@ -1323,6 +1337,12 @@ fn placed(fb: &mut FunctionBuilder<'_>, x: SValue, lanes: u8, centre: Centre) ->
             let floor = fb.glsl(GlslOp::Floor, &[x])?;
             let h = half(fb)?;
             fb.binary(BinOp::FAdd, floor, h)
+        }
+        Centre::Moved(offset) => {
+            let floor = fb.glsl(GlslOp::Floor, &[x])?;
+            let texel = fb.binary(BinOp::FAdd, floor, offset)?;
+            let h = half(fb)?;
+            fb.binary(BinOp::FAdd, texel, h)
         }
         Centre::TexelWhere(c) => {
             let at = placed(fb, x, lanes, Centre::Texel)?;
@@ -1381,7 +1401,8 @@ pub(super) fn layered(
 /// The texel offset operand of `o` on a `lanes`-component plane: a constant's `ConstOffset`, a
 /// dynamic one's `Offset` as Metal reads it, which an armed offset arms
 /// (`FunctionBuilder::arm_offset`, [`arm_selector`]): every access it is the operand of becomes
-/// the switch over its values.
+/// the switch over its values. An offset that moves the texel's centre is in the coordinate
+/// already ([`Centre::Moved`]) and has none.
 pub(super) fn offset_operands(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1405,7 +1426,7 @@ pub(super) fn offset_operands(
             }
             ops.offset = Some(value);
         }
-        None => {}
+        Some(Offset::Centred(_)) | None => {}
     }
     Ok(())
 }
@@ -1859,7 +1880,7 @@ fn pixel_fetch(
             let k = const_offset(fb, k)?;
             texel = fb.binary(BinOp::IAdd, texel, k)?;
         }
-        Some(Offset::Dynamic(v, _)) => {
+        Some(Offset::Dynamic(v, _) | Offset::Centred(v)) => {
             let v = metal_offset(cx, fb, *v, lanes)?;
             texel = fb.binary(BinOp::IAdd, texel, v)?;
         }

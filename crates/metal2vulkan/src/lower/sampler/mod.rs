@@ -89,14 +89,18 @@
 //!
 //! A constexpr pixel sampler with nearest filtering and clamp-to-edge addressing instead fetches
 //! its texel, `OpImageFetch(clamp(floor(coord) + offset))` ([`SampleOp::PixelFetch`]), which also
-//! takes a dynamic offset on any profile.
+//! takes a dynamic offset on any profile. A constexpr pixel sampler's sample handed its texel's
+//! centre ([`PixelPosition::Texel`]: nearest filtering under any other addressing, clamp to zero
+//! among them) takes a dynamic offset on any profile too: the offset moves the centre
+//! ([`Offset::Centred`]), `(floor(x) + offset + 0.5) / N`.
 //!
 //! **Texel offsets**. Metal reads each component of an offset as the two's-complement value of its
 //! low four bits ([`metal_offset`]), which is the identity on its documented range
 //! [`METAL_TEXEL_OFFSET`]. A constant offset is that value as `ConstOffset` within the device's
 //! range. A dynamic offset is the `Offset` operand of that value (`OpBitFieldSExtract(v, 0, 4)`):
 //! on a gather it needs `shaderImageGatherExtended`, on a sample also `maintenance8`
-//! (`VK_KHR_maintenance8`); a nearest pixel fetch adds it to the texel coordinate on any profile.
+//! (`VK_KHR_maintenance8`); a nearest pixel fetch adds it to the texel coordinate, and a constexpr
+//! pixel sampler's sample at its texel's centre to that centre, on any profile.
 //! Without those features the access takes the offset's arms ([`OffsetArms`]): a switch over the
 //! values Metal reads on its dynamic lanes, each arm the access with its value as `ConstOffset`,
 //! which reads what the `Offset` operand of that value reads; a fragment's implicit-level sample
@@ -459,6 +463,15 @@ pub enum Offset {
     /// operand's features its [`OffsetArms`]; a pixel fetch adds the value to the texel
     /// coordinate.
     Dynamic(ValueId, Option<OffsetArms>),
+    /// A dynamic offset of a sample handed its texel's centre through a constexpr pixel sampler
+    /// ([`PixelPosition::Texel`]), read as [`metal_offset`] reads it and added to that centre, with
+    /// no image operand and so on any profile. It reads the texel the `Offset` operand reads:
+    /// Vulkan adds the operand to the texel the coordinate selects and applies the address mode to
+    /// the sum, and the moved centre, half a texel from every edge, selects that sum itself, inside
+    /// the texture or outside it, under the same address mode and border. The sum is exact in `f32`
+    /// wherever a texel can be, below `2^22`. Such a sampler has no mip filter and one filter for
+    /// minification and magnification, so derivatives of the moved coordinate select nothing.
+    Centred(ValueId),
 }
 
 /// A dynamic texel offset on a profile without the `Offset` operand's features: the access is a
@@ -794,6 +807,8 @@ impl Sampling {
         // selector and arms (each swizzled gather's own, `words`).
         let wrap = match offset {
             Some(Offset::Dynamic(_, None)) => 24,
+            // Also the conversion and the addition.
+            Some(Offset::Centred(_)) => 24 + 12,
             Some(Offset::Dynamic(_, Some(a))) => 24 + 16 + a.arms() * OFFSET_ARM_WORDS,
             _ => 0,
         };

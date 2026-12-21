@@ -6087,7 +6087,9 @@ cache is answered compile-required on both.
   compile time: on NVIDIA's driver one fragment function's 255 branches took 193 s to create on an
   RTX 3090, against 80 ms with the operand. Intel's Windows driver for the UHD 630 (101.2145)
   does not list `VK_KHR_maintenance8`, so it takes the branch; its compile time there is not
-  measured. Test: `tests::filter_nest`.
+  measured. For a nearest sample through a constexpr pixel sampler with no mip filtering or
+  anisotropy, the shader moves the texel by the offset on every device. It uses the clamped
+  texel in a fetch or samples at the moved texel's centre. Test: `tests::filter_nest`.
 - A narrow integer's high bits (an 8- or 16-bit value held in a 32-bit word) are cleared by
   `OpBitwiseAnd` by the width's mask on every device. NVIDIA's driver 615.71.09 on Ampere GA10x
   dropped that mask after a signed clamp to exactly the narrow range, so such a kernel answered the
