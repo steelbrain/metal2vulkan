@@ -597,9 +597,10 @@ pub fn stage_inputs(
             fd,
             depth,
             open_cl,
+            ordered: false,
         };
         let inputs = lower_inputs_with(spec, inputs, p, Some(cache), m)?;
-        let uniform = entries.uniform_varyings(fd, depth, open_cl, spec, &inputs, m)?;
+        let uniform = entries.uniform_varyings(fd, depth, open_cl, false, spec, &inputs, m)?;
         let writes = raw_indices_written(spec, &inputs);
         Ok(StageInputs {
             inputs,
@@ -954,8 +955,9 @@ pub(crate) const KEPT_DECODES: usize = 16;
 pub(crate) const KEPT_DECODE_BYTES: u64 = 32 << 20;
 
 /// The most vertex push-end results one [`StageEntries`] keeps: each entry is only a key digest,
-/// `u32` push base, and `Spent` (~64 bytes), so keeping more than [`KEPT_ENTRIES`] preserves
-/// floor push-base reuse across larger pipeline sweeps even after specialized AIR entries rotate.
+/// its pre-elision stepped attribute indices, `u32` push base, and `Spent`, so keeping more than
+/// [`KEPT_ENTRIES`] preserves floor push-base reuse across larger pipeline sweeps even after
+/// specialized AIR entries rotate.
 pub(crate) const KEPT_PUSH_ENDS: usize = 128;
 
 /// The most uniform-varying sets one [`StageEntries`] keeps: each entry is only the specialized
@@ -974,9 +976,11 @@ struct Kept {
     answers: Vec<StageAnswer>,
     /// The module decodes every ask over the same bitcode copies instead of reading again.
     decodes: Vec<KeptDecode>,
-    /// Cached `vertex_push_end` results keyed by vertex [`FunctionCompileKey`].
+    /// Cached `vertex_push_end` results keyed by vertex [`FunctionCompileKey`] and pre-elision
+    /// stepped attributes.
     push_ends: Vec<KeptPushEnd>,
-    /// Cached `uniform_varyings` results keyed by `(air_hash, fd, depth, open_cl_mode, stepped)`.
+    /// Cached `uniform_varyings` results keyed by `(air_hash, fd, depth, open_cl_mode, ordered,
+    /// stepped)`.
     uniform_varyings: Vec<KeptUniformVaryings>,
     bytes: u64,
     made: u64,
@@ -1002,21 +1006,24 @@ struct Kept {
 }
 
 /// One cached vertex push-end placement of [`StageEntries`], keyed by the vertex stage's
-/// [`FunctionCompileKey`], with what computing it charged.
+/// [`FunctionCompileKey`] and pre-elision `PerInstance`/`Constant` stepped attributes, with what
+/// computing it charged.
 struct KeptPushEnd {
     vertex_key: FunctionCompileKey,
+    stepped: Vec<u32>,
     push_end: u32,
     spent: Spent,
 }
 
 /// One cached `uniform_varyings` result of [`StageEntries`], keyed by the specialized vertex stage
-/// descriptor and `PerInstance`/`Constant`-stepped attribute parameters, with what computing it
-/// charged.
+/// descriptor, whether the entry was ordered (`analyze_one` vs `stage_inputs`), and
+/// `PerInstance`/`Constant`-stepped attribute parameters, with what computing it charged.
 struct KeptUniformVaryings {
     air_hash: Hash256,
     function: FunctionDescriptor,
     depth: u32,
     open_cl_mode: bool,
+    ordered: bool,
     stepped: Vec<u32>,
     uniform: BTreeSet<VaryingKey>,
     spent: Spent,
@@ -1029,6 +1036,7 @@ struct UniformCache<'a> {
     fd: &'a FunctionDescriptor,
     depth: u32,
     open_cl: bool,
+    ordered: bool,
 }
 
 /// One module decode of [`StageEntries`], with what tells it apart: the bitcode's own AIR hash,
@@ -1312,23 +1320,24 @@ impl StageEntries {
             .map_or((0, 0), |k| (k.orders_made, k.orders_found))
     }
 
-    /// The vertex stage's fragment push base under `vertex_key`: the one computed before, charged
-    /// to `m` what computing it charged, else computed now under `m` and kept. A refusal is not
-    /// kept: the next ask computes it again.
+    /// The vertex stage's fragment push base under `(vertex_key, stepped)`: the one computed
+    /// before, charged to `m` what computing it charged, else computed now under `m` and kept. A
+    /// refusal is not kept: the next ask computes it again.
     pub(crate) fn push_end(
         &self,
         vertex_key: FunctionCompileKey,
+        stepped: &[u32],
         m: &mut Meter,
         compute: impl FnOnce(&mut Meter) -> Result<u32, Error>,
     ) -> Result<u32, Error> {
         let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((end, spent)) = lock().take_push_end(&vertex_key) {
+        if let Some((end, spent)) = lock().take_push_end(&vertex_key, stepped) {
             m.spend(spent)?;
             return Ok(end);
         }
         let (end, spent) = m.measured(compute)?;
         let mut kept = lock();
-        if let Some((theirs, _)) = kept.take_push_end(&vertex_key) {
+        if let Some((theirs, _)) = kept.take_push_end(&vertex_key, stepped) {
             return Ok(theirs);
         }
         #[cfg(test)]
@@ -1337,6 +1346,7 @@ impl StageEntries {
         }
         kept.push_ends.push(KeptPushEnd {
             vertex_key,
+            stepped: stepped.to_vec(),
             push_end: end,
             spent,
         });
@@ -1353,13 +1363,15 @@ impl StageEntries {
     }
 
     /// The uniform user varyings written by `spec` under `inputs`, cached by `(fd, depth,
-    /// open_cl_mode, stepped)` with exact [`Meter`] charge replay. Skips locking when `spec` has
-    /// no uniform-varying candidates (e.g. non-vertex stages or void/bodyless functions).
+    /// open_cl_mode, ordered, stepped)` with exact [`Meter`] charge replay. Skips locking when
+    /// `spec` has no uniform-varying candidates (e.g. non-vertex stages or void/bodyless functions).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn uniform_varyings(
         &self,
         fd: &FunctionDescriptor,
         depth: u32,
         open_cl_mode: bool,
+        ordered: bool,
         spec: &air::Entry,
         inputs: &LowerInputs,
         m: &mut Meter,
@@ -1371,7 +1383,7 @@ impl StageEntries {
         let stepped = crate::lower::stage_io::uniform_varyings_stepped(spec, inputs);
         let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((cached, spent)) =
-            lock().take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
+            lock().take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, ordered, &stepped)
         {
             m.spend(spent)?;
             return Ok(cached);
@@ -1380,7 +1392,7 @@ impl StageEntries {
             m.measured(|m| crate::lower::stage_io::uniform_varyings(spec, inputs, m))?;
         let mut kept = lock();
         if let Some((theirs, _)) =
-            kept.take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
+            kept.take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, ordered, &stepped)
         {
             return Ok(theirs);
         }
@@ -1393,6 +1405,7 @@ impl StageEntries {
             function: fd.clone(),
             depth,
             open_cl_mode,
+            ordered,
             stepped,
             uniform: value.clone(),
             spent,
@@ -1412,13 +1425,17 @@ impl StageEntries {
 }
 
 impl Kept {
-    /// The vertex push-end placement for `vertex_key`, made the most recently used, with what
-    /// computing it charged: `None` where none is held.
-    fn take_push_end(&mut self, vertex_key: &FunctionCompileKey) -> Option<(u32, Spent)> {
+    /// The vertex push-end placement for `(vertex_key, stepped)`, made the most recently used,
+    /// with what computing it charged: `None` where none is held.
+    fn take_push_end(
+        &mut self,
+        vertex_key: &FunctionCompileKey,
+        stepped: &[u32],
+    ) -> Option<(u32, Spent)> {
         let at = self
             .push_ends
             .iter()
-            .position(|entry| entry.vertex_key == *vertex_key)?;
+            .position(|entry| entry.vertex_key == *vertex_key && entry.stepped == stepped)?;
         let entry = self.push_ends.remove(at);
         let found = (entry.push_end, entry.spent);
         self.push_ends.push(entry);
@@ -1429,19 +1446,21 @@ impl Kept {
         Some(found)
     }
 
-    /// The cached uniform-varying set for `(air_hash, fd, depth, open_cl_mode, stepped)`.
+    /// The cached uniform-varying set for `(air_hash, fd, depth, open_cl_mode, ordered, stepped)`.
     fn take_uniform_varyings(
         &mut self,
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
         open_cl_mode: bool,
+        ordered: bool,
         stepped: &[u32],
     ) -> Option<(BTreeSet<VaryingKey>, Spent)> {
         let at = self.uniform_varyings.iter().position(|entry| {
             entry.air_hash == *air_hash
                 && entry.depth == depth
                 && entry.open_cl_mode == open_cl_mode
+                && entry.ordered == ordered
                 && entry.stepped == stepped
                 && entry.function == *fd
         })?;
@@ -2785,7 +2804,7 @@ fn instanced_attributes(
         return Ok(stepped);
     }
     let query = |li: &LowerInputs, m: &mut Meter| match cache {
-        Some(c) => (c.entries).uniform_varyings(c.fd, c.depth, c.open_cl, spec, li, m),
+        Some(c) => (c.entries).uniform_varyings(c.fd, c.depth, c.open_cl, c.ordered, spec, li, m),
         None => crate::lower::stage_io::uniform_varyings(spec, li, m),
     };
     let without = query(inputs, m)?;
@@ -3158,6 +3177,7 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
             fd,
             depth: r.inputs.call_stack_depth(),
             open_cl: r.inputs.open_cl_mode(),
+            ordered: true,
         }),
         _ => None,
     };
@@ -3676,7 +3696,7 @@ mod push_end_tests {
         let budget = Budget::standard();
         let mut m1 = Meter::new(&budget);
         let got = entries
-            .push_end(key(1), &mut m1, |m| {
+            .push_end(key(1), &[], &mut m1, |m| {
                 m.tick(10)?;
                 m.charge(2048)?;
                 m.release(1024);
@@ -3689,7 +3709,7 @@ mod push_end_tests {
         // Cache hit must not rerun the closure and must charge identical work and ledger peak.
         let mut m2 = Meter::new(&budget);
         let hit = entries
-            .push_end(key(1), &mut m2, |_| {
+            .push_end(key(1), &[], &mut m2, |_| {
                 unreachable!("cached push_end recomputed")
             })
             .expect("cached hit");
@@ -3699,40 +3719,62 @@ mod push_end_tests {
         assert_eq!(m2.ledger_peak(), m1.ledger_peak());
         assert_eq!(m2.ledger(), m1.ledger());
 
+        // Same post-elision vertex key with different pre-elision stepped attributes must stay
+        // distinct so each descriptor's own budget charge is replayed.
+        let mut m_stepped = Meter::new(&budget);
+        let stepped_got = entries
+            .push_end(key(1), &[0], &mut m_stepped, |m| {
+                m.tick(25)?;
+                m.charge(4096)?;
+                m.release(2048);
+                Ok(32)
+            })
+            .expect("stepped compute");
+        assert_eq!(stepped_got, 32);
+        assert_eq!(entries.push_ends(), (2, 1));
+        let mut m_stepped_hit = Meter::new(&budget);
+        let _ = entries
+            .push_end(key(1), &[0], &mut m_stepped_hit, |_| {
+                unreachable!("cached stepped push_end recomputed")
+            })
+            .expect("stepped hit");
+        assert_eq!(m_stepped_hit.work(), m_stepped.work());
+        assert_ne!(m_stepped_hit.work(), m1.work());
+
         // Tighter work or ledger bounds must fail identically on cached replay.
         let mut low_work = Meter::with_caps(&budget, 5, 4096);
         assert!(matches!(
-            entries.push_end(key(1), &mut low_work, |_| unreachable!()),
+            entries.push_end(key(1), &[], &mut low_work, |_| unreachable!()),
             Err(Error::LimitExceeded(Limit::WorkUnits))
         ));
         let mut low_bytes = Meter::with_caps(&budget, 100, 1024);
         assert!(matches!(
-            entries.push_end(key(1), &mut low_bytes, |_| unreachable!()),
+            entries.push_end(key(1), &[], &mut low_bytes, |_| unreachable!()),
             Err(Error::LimitExceeded(Limit::LedgerBytes))
         ));
 
         // Refusals are not cached.
         let mut m_err = Meter::new(&budget);
         assert!(entries
-            .push_end(key(2), &mut m_err, |_| {
+            .push_end(key(2), &[], &mut m_err, |_| {
                 Err(Error::LimitExceeded(Limit::WorkUnits))
             })
             .is_err());
         let retry = entries
-            .push_end(key(2), &mut Meter::new(&budget), |_| Ok(48))
+            .push_end(key(2), &[], &mut Meter::new(&budget), |_| Ok(48))
             .expect("retry after refusal");
         assert_eq!(retry, 48);
 
-        // Touch key(1) so order is [key(2), key(1)]. Inserting KEPT_PUSH_ENDS - 1 new keys
-        // fills capacity to KEPT_PUSH_ENDS + 1, evicting key(2) (LRU) while retaining key(1)
-        // (FIFO would have evicted key(1) instead).
-        let _ = entries.push_end(key(1), &mut Meter::new(&budget), |_| unreachable!());
+        // Touch key(1) (`&[]`) so order is [(key(1), &[0]), (key(2), &[]), (key(1), &[])].
+        // Inserting KEPT_PUSH_ENDS - 1 new keys fills capacity past KEPT_PUSH_ENDS, evicting
+        // (key(1), &[0]) and (key(2), &[]) (LRU) while retaining (key(1), &[]).
+        let _ = entries.push_end(key(1), &[], &mut Meter::new(&budget), |_| unreachable!());
         for i in 0..KEPT_PUSH_ENDS - 1 {
             let k = key(10 + i);
             let val = u32::try_from(i).expect("small test bound") * 4;
             assert_eq!(
                 entries
-                    .push_end(k, &mut Meter::new(&budget), |_| Ok(val))
+                    .push_end(k, &[], &mut Meter::new(&budget), |_| Ok(val))
                     .expect("fill"),
                 val
             );
@@ -3740,7 +3782,7 @@ mod push_end_tests {
         // key(1) must still be cached (proves LRU rather than FIFO).
         assert_eq!(
             entries
-                .push_end(key(1), &mut Meter::new(&budget), |_| {
+                .push_end(key(1), &[], &mut Meter::new(&budget), |_| {
                     panic!("LRU entry key(1) must remain cached after touch")
                 })
                 .expect("key(1) hit"),
@@ -3749,7 +3791,7 @@ mod push_end_tests {
         // key(2) was the least-recently-used entry and must have been evicted.
         let mut recomputed = false;
         let after_evict = entries
-            .push_end(key(2), &mut Meter::new(&budget), |_| {
+            .push_end(key(2), &[], &mut Meter::new(&budget), |_| {
                 recomputed = true;
                 Ok(64)
             })
@@ -3921,6 +3963,7 @@ mod uniform_varyings_tests {
                 &fd1,
                 0,
                 false,
+                false,
                 &frag_spec,
                 &inputs_plain,
                 &mut Meter::new(&budget),
@@ -3932,20 +3975,40 @@ mod uniform_varyings_tests {
         // Vertex miss -> hit must return equal VaryingKey set and replay exact Meter charges.
         let mut m1 = Meter::new(&budget);
         let u1 = entries
-            .uniform_varyings(&fd1, 0, false, &spec, &inputs_plain, &mut m1)
+            .uniform_varyings(&fd1, 0, false, false, &spec, &inputs_plain, &mut m1)
             .expect("first miss");
         assert!(u1.contains(&VaryingKey::user(b"color")));
         assert_eq!(entries.uniform_varyings_counts(), (1, 0));
 
         let mut m2 = Meter::new(&budget);
         let u2 = entries
-            .uniform_varyings(&fd1, 0, false, &spec, &inputs_plain, &mut m2)
+            .uniform_varyings(&fd1, 0, false, false, &spec, &inputs_plain, &mut m2)
             .expect("cached hit");
         assert_eq!(u1, u2);
         assert_eq!(entries.uniform_varyings_counts(), (1, 1));
         assert_eq!(m2.work(), m1.work());
         assert_eq!(m2.ledger_peak(), m1.ledger_peak());
         assert_eq!(m2.ledger(), m1.ledger());
+
+        // Specialized (`ordered = false`, `stage_inputs`) and ordered (`ordered = true`,
+        // `analyze_one`) contexts run under different meter weights and must stay distinct.
+        let mut m_ord = Meter::new(&budget);
+        let u_ord = m_ord
+            .weighted(weights::REST, |m| {
+                entries.uniform_varyings(&fd1, 0, false, true, &spec, &inputs_plain, m)
+            })
+            .expect("ordered miss");
+        assert_eq!(u_ord, u1);
+        assert_eq!(entries.uniform_varyings_counts(), (2, 1));
+        let mut m_ord_hit = Meter::new(&budget);
+        let _ = m_ord_hit
+            .weighted(weights::REST, |m| {
+                entries.uniform_varyings(&fd1, 0, false, true, &spec, &inputs_plain, m)
+            })
+            .expect("ordered hit");
+        assert_eq!(entries.uniform_varyings_counts(), (2, 2));
+        assert_eq!(m_ord_hit.work(), m_ord.work());
+        assert_ne!(m_ord_hit.work(), m1.work());
 
         // Different `stepped` attributes (instanced vs per-vertex) must not collide.
         let mut inputs_inst = LowerInputs::new();
@@ -3955,13 +4018,14 @@ mod uniform_varyings_tests {
                 &fd1,
                 0,
                 false,
+                false,
                 &spec,
                 &inputs_inst,
                 &mut Meter::new(&budget),
             )
             .expect("instanced miss");
         assert_eq!(u_inst, u1);
-        assert_eq!(entries.uniform_varyings_counts(), (2, 1));
+        assert_eq!(entries.uniform_varyings_counts(), (3, 2));
 
         // Filling past KEPT_UNIFORM_VARYINGS evicts the LRU entry (`fd1` plain after `fd1` inst
         // was added; touch `fd1` inst so `fd1` plain is oldest).
@@ -3969,6 +4033,7 @@ mod uniform_varyings_tests {
             .uniform_varyings(
                 &fd1,
                 0,
+                false,
                 false,
                 &spec,
                 &inputs_inst,
@@ -3982,6 +4047,7 @@ mod uniform_varyings_tests {
                     &fdi,
                     0,
                     false,
+                    false,
                     &spec,
                     &inputs_plain,
                     &mut Meter::new(&budget),
@@ -3993,6 +4059,7 @@ mod uniform_varyings_tests {
             .uniform_varyings(
                 &fd1,
                 0,
+                false,
                 false,
                 &spec,
                 &inputs_plain,
