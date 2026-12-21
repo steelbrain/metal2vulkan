@@ -172,8 +172,8 @@ pub(crate) fn held(
             let zero = ku(fb, 0)?;
             let access = &cx.plan.families.access;
             let (mask, marks) = reader(access.heap_two_plane, access.heap_xr_srgb);
-            let mask = ku(fb, mask)?;
-            let kind = fb.binary(BinOp::BitwiseAnd, h, mask)?;
+            let kind = ku(fb, mask)?;
+            let kind = fb.binary(BinOp::BitwiseAnd, h, kind)?;
             // One mark, set or not.
             let named = match mask == marks {
                 true => fb.binary(BinOp::INotEqual, kind, zero)?,

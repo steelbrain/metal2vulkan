@@ -94,12 +94,12 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
                 ran += 1;
             }
             let what = format!("fpv_swz_read on {stem}, combination {bits}");
-            let words = |inputs: &LowerInputs| {
-                let a = compile_with(&slots, "fpv_swz_read", &p, inputs)
-                    .unwrap_or_else(|e| panic!("{what}: {e}"));
-                a.module.words
+            let compiled = |inputs: &LowerInputs| {
+                compile_with(&slots, "fpv_swz_read", &p, inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
             };
-            assert_eq!(words(&without), words(&with), "{what}");
+            let (plain, under) = (compiled(&without), compiled(&with));
+            assert_eq!(plain.module.words, under.module.words, "{what}");
         }
     }
     assert!(ran > 0);
