@@ -6284,6 +6284,7 @@ method	metal2vulkan-runtime::ColorAttachmentDescriptor::specialized	#[must_use] 
 method	metal2vulkan-runtime::CommandBuffer::acquire_drawable	pub unsafe fn acquire_drawable(&self, drawable: &Texture, wait: vk::Semaphore) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::add_completed_handler	pub fn add_completed_handler(&self, handler: impl FnOnce(&CommandBuffer) + Send + 'static) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::add_scheduled_handler	pub fn add_scheduled_handler(&self, handler: impl FnOnce(&CommandBuffer) + Send + 'static) -> Result<(), Error>
+method	metal2vulkan-runtime::CommandBuffer::add_submitted_handler	pub fn add_submitted_handler(&self, handler: impl FnOnce(&CommandBuffer) + Send + 'static) -> Result<(), Error>
 method	metal2vulkan-runtime::CommandBuffer::binary_wait_submitted	pub fn binary_wait_submitted(&self, wait: vk::Semaphore) -> bool
 method	metal2vulkan-runtime::CommandBuffer::blit_command_encoder	pub fn blit_command_encoder(&self) -> Result<BlitCommandEncoder, Error>
 method	metal2vulkan-runtime::CommandBuffer::commit	pub fn commit(&self) -> Result<(), Error>

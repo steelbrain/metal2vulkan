@@ -144,6 +144,7 @@ cargo run -p metal2vulkan --example api_preview   # needs llvm-as on PATH
 ```
 
 For the runtime, start at [its README](crates/metal2vulkan-runtime/README.md).
+For ordering work across queues, see [submission handlers](docs/HOWTO.md#submission-handlers).
 
 ## Documentation
 

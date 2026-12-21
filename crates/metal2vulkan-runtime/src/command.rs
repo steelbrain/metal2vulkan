@@ -600,6 +600,8 @@ pub(crate) struct Segment {
 
 pub(crate) struct Handlers {
     pub(crate) scheduled: Vec<Handler>,
+    /// Run only once the last segment reaches the device queue.
+    pub(crate) submitted: Vec<Handler>,
     pub(crate) completed: Vec<Handler>,
 }
 
@@ -695,6 +697,7 @@ impl CommandBuffer {
                         },
                         handlers: Handlers {
                             scheduled: Vec::new(),
+                            submitted: Vec::new(),
                             completed: Vec::new(),
                         },
                         started: false,
@@ -996,8 +999,35 @@ impl CommandBuffer {
         })
     }
 
+    /// Runs on the submit thread after the last segment has passed `vkQueueSubmit2`.
+    /// A consumer can then commit a read on another queue from its own thread. All queues
+    /// submit to the device's one Vulkan queue and each segment ends with a global barrier.
+    /// A scheduled buffer can still be held for room. This hook has no Metal counterpart.
+    ///
+    /// Handlers run in registration order, after the scheduled handlers and before completion
+    /// handlers, with no runtime lock held. A buffer with no GPU work runs them at scheduling.
+    /// A buffer that ends before submission, including one abandoned partway through, drops
+    /// them uncalled before the completed handlers run. Submission does not imply completion
+    /// or success.
+    ///
+    /// The restrictions on calls from [`add_scheduled_handler`](Self::add_scheduled_handler)
+    /// apply here too ([`Refusal::InScheduledHandler`]). Later submissions on every queue wait
+    /// for the handler.
+    ///
+    /// Err: [`Refusal::Committed`].
+    pub fn add_submitted_handler(
+        &self,
+        handler: impl FnOnce(&CommandBuffer) + Send + 'static,
+    ) -> Result<(), Error> {
+        self.building(|building| {
+            building.handlers.submitted.push(Box::new(handler));
+            Ok(())
+        })
+    }
+
     /// `addCompletedHandler:`: runs on the completion thread once the command buffer has
-    /// completed or ended, after its scheduled handlers. The device has one completion thread,
+    /// completed or ended, after its scheduled and any submitted handlers. The device has one
+    /// completion thread,
     /// which runs the completed handlers and listeners of all its queues in turn, so a wait in one
     /// for what that thread has not yet done is [`Refusal::WaitOnOwnThread`], and one already met
     /// answers at once.
@@ -2945,11 +2975,11 @@ impl CbInner {
 }
 
 thread_local! {
-    /// Whether this thread runs a scheduled handler ([`run_scheduled`]).
+    /// Whether this thread runs scheduled or submitted handlers ([`run_submit_handlers`]).
     static IN_SCHEDULED_HANDLER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// [`Refusal::InScheduledHandler`] where this thread runs a scheduled handler: the calls that may
+/// [`Refusal::InScheduledHandler`] in a scheduled or submitted handler. The calls that may
 /// wait for the submit thread, which runs it, refuse there on every device.
 pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
     match IN_SCHEDULED_HANDLER.get() {
@@ -2962,23 +2992,35 @@ pub(crate) fn not_in_scheduled_handler() -> Result<(), Error> {
 /// command buffer scheduled, before its submission goes to the driver (after, for one that
 /// presents a drawable) and before it is handed on to the completion thread.
 pub(crate) fn run_scheduled(inner: Arc<CbInner>, handlers: Vec<Handler>) {
-    /// As the handlers end, a panic among them too: clears the mark, and has a wait for the
-    /// command buffer's scheduling return.
-    struct Running(Arc<CbInner>);
-    impl Drop for Running {
+    /// A wait for scheduling returns after the scheduled handlers, even on a panic.
+    struct Scheduled(Arc<CbInner>);
+    impl Drop for Scheduled {
         fn drop(&mut self) {
-            IN_SCHEDULED_HANDLER.set(false);
             lock(&self.0.state).scheduled_ran = true;
             self.0.changed.notify_all();
         }
     }
-    let running = Running(Arc::clone(&inner));
+    let _scheduled = Scheduled(Arc::clone(&inner));
+    run_submit_handlers(inner, handlers);
+}
+
+/// Runs handlers on the submit thread, outside all runtime locks. Scheduled and submitted
+/// handlers must both refuse calls that could wait for this thread.
+pub(crate) fn run_submit_handlers(
+    inner: Arc<CbInner>,
+    handlers: impl IntoIterator<Item = Handler>,
+) {
+    struct Running(bool);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            IN_SCHEDULED_HANDLER.set(self.0);
+        }
+    }
+    let _running = Running(IN_SCHEDULED_HANDLER.replace(true));
     let handle = CommandBuffer { inner };
-    IN_SCHEDULED_HANDLER.set(true);
     for handler in handlers {
         handler(&handle);
     }
-    drop(running);
 }
 
 /// On the completion thread: retires a command buffer that completed (`error` None), with its GPU
@@ -3113,6 +3155,9 @@ pub(crate) fn retire(
         counters.stage(Stage::GpuEndToHandler, span);
         counters.handler_steps(span, round.steps(end, retiring, handled));
     }
+    // On an early end, release the consumer's uncalled handlers before announcing the end
+    // to its completed handlers. They may use a channel the submitted handler held open.
+    drop(handlers.submitted);
     let handle = CommandBuffer { inner };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let (scheduled, completed, mut at) = (handlers.scheduled.len(), handlers.completed.len(), 0);

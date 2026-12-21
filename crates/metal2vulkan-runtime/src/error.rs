@@ -285,8 +285,9 @@ pub enum Refusal {
     /// buffer", "Completed handler provided after commit call" and "Scheduled handler provided
     /// after commit call").
     Committed,
-    /// A call a scheduled handler may not make
-    /// ([`CommandBuffer::add_scheduled_handler`](crate::CommandBuffer::add_scheduled_handler)):
+    /// A call a scheduled or submitted handler may not make
+    /// ([`CommandBuffer::add_scheduled_handler`](crate::CommandBuffer::add_scheduled_handler),
+    /// [`CommandBuffer::add_submitted_handler`](crate::CommandBuffer::add_submitted_handler)):
     /// [`CommandBuffer::commit`](crate::CommandBuffer::commit), the waits
     /// ([`CommandBuffer::wait_until_scheduled`](crate::CommandBuffer::wait_until_scheduled),
     /// [`CommandBuffer::wait_until_completed`](crate::CommandBuffer::wait_until_completed),
@@ -300,15 +301,14 @@ pub enum Refusal {
     /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
     /// twins of a texture in place over host memory's import, whose make waits for the submission
     /// that carries its restore).
-    /// Refused on every device and whatever the runtime holds: a scheduled handler runs on the
-    /// submit thread, before its command buffer's submission, and each of these calls may wait
+    /// Refused on every device. Both kinds of handler run on the submit thread and each call may wait
     /// for that thread to submit. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
     /// `cross_queue_handler_waits`, 10 runs a case), a scheduled handler that waits for another
     /// queue's completed handler holds neither queue back, and one queue's handlers run one at a
     /// time, on one thread.
     ///
-    /// Basis: ours (the consumer's scheduled handlers run on the submit thread, and the one
-    /// consumer's make none of these calls; a guest's scheduled handler runs in the guest).
+    /// Basis: ours (the consumer's scheduled and submitted handlers run on the submit thread.
+    /// A guest's scheduled handler runs in the guest).
     InScheduledHandler,
     /// A wait, in a handler or a listener, for what the runtime thread that runs it would have to
     /// do first, so it would never end: on the completion thread (a completed handler or a
@@ -3421,7 +3421,7 @@ impl fmt::Display for Refusal {
             ),
             Refusal::Committed => f.write_str("the command buffer is already committed"),
             Refusal::InScheduledHandler => f.write_str(
-                "a scheduled handler runs on the submit thread, and this call may wait for it",
+                "this handler runs on the submit thread, and this call may wait for it",
             ),
             Refusal::WaitOnOwnThread => f.write_str(
                 "this wait, in a handler or a listener, waits for what its own thread does next",

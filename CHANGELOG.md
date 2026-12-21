@@ -17,6 +17,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   earlier primitives of the same draw at the fragment's pixel. With that ordering, an
   `R32Float` target that lacks native blending accepts a single-sample float addition through
   its own input attachment.
+  A consumer can use `CommandBuffer::add_submitted_handler` to order a read on another
+  queue after the last segment of a writer reaches Vulkan.
 - **AIR front end** (`metal2vulkan-air`): the metallib container, the bitcode reader, a typed IR,
   AIR's metadata ABI and canonicalization, as a crate of its own.
 - **Typed refusals and static precision notes**: input a device cannot run fails with an error that

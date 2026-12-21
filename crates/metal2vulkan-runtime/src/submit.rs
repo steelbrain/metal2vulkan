@@ -1010,8 +1010,12 @@ pub(crate) type Finished = (Arc<CbInner>, Pending, Option<CommandBufferError>);
 /// error where it had nothing to submit.
 pub(crate) type Ended = Finished;
 
-/// A command buffer that joined a group, with its scheduled handlers.
-pub(crate) type Joined = (Arc<CbInner>, Vec<Handler>);
+/// Handlers to run outside the work lock, in scheduling order.
+enum Joined {
+    Scheduled(Arc<CbInner>, Vec<Handler>),
+    /// A command buffer with no GPU work takes no submission of its own.
+    Empty(Arc<CbInner>, Vec<Handler>),
+}
 
 /// What staging the next ready segment did.
 enum Step {
@@ -2533,7 +2537,7 @@ impl WorkState {
         let scheduled = std::mem::take(&mut pending.handlers.scheduled);
         entry.cb.scheduled(now, !scheduled.is_empty());
         if !scheduled.is_empty() {
-            joined.push((Arc::clone(&entry.cb), scheduled));
+            joined.push(Joined::Scheduled(Arc::clone(&entry.cb), scheduled));
         }
         self.holds += 1;
         entry.held = Some(self.holds);
@@ -2642,7 +2646,11 @@ impl WorkState {
                 let scheduled = std::mem::take(&mut pending.handlers.scheduled);
                 cb.scheduled(now, !scheduled.is_empty());
                 if !scheduled.is_empty() {
-                    joined.push((Arc::clone(&cb), scheduled));
+                    joined.push(Joined::Scheduled(Arc::clone(&cb), scheduled));
+                }
+                if !pending.handlers.submitted.is_empty() {
+                    let submitted = std::mem::take(&mut pending.handlers.submitted);
+                    joined.push(Joined::Empty(Arc::clone(&cb), submitted));
                 }
                 fifo.behind_held(cb, pending, None, ended);
             }
@@ -2825,7 +2833,7 @@ impl WorkState {
             let scheduled = std::mem::take(&mut pending.handlers.scheduled);
             cb.scheduled(now, !scheduled.is_empty());
             if !scheduled.is_empty() {
-                joined.push((Arc::clone(&cb), scheduled));
+                joined.push(Joined::Scheduled(Arc::clone(&cb), scheduled));
             }
         }
         group.finished.push((cb, pending, None));
@@ -3610,11 +3618,15 @@ fn order_fills(core: &Core, uploads: &[Upload]) {
     }
 }
 
-/// Runs the scheduled handlers of the command buffers `joined` scheduled, in order, with no lock
-/// held: before the submission they are in goes, and before any of them is handed on as ended.
+/// Runs the scheduled handlers in order with no lock held, before the submission goes and
+/// before any of them is handed on as ended. For an empty command buffer its submitted
+/// handlers follow immediately.
 fn scheduled(joined: &mut Vec<Joined>) {
-    for (cb, handlers) in joined.drain(..) {
-        command::run_scheduled(cb, handlers);
+    for item in joined.drain(..) {
+        match item {
+            Joined::Scheduled(cb, handlers) => command::run_scheduled(cb, handlers),
+            Joined::Empty(cb, handlers) => command::run_submit_handlers(cb, handlers),
+        }
     }
 }
 
@@ -4126,6 +4138,14 @@ fn submit(
                     if !scheduled.is_empty() {
                         command::run_scheduled(Arc::clone(cb), scheduled);
                     }
+                }
+                // Only a submission containing the final segment carries its handlers.
+                // A withdrawal or a command buffer that ended earlier submitted no such work.
+                if error.is_none() && !pending.handlers.submitted.is_empty() {
+                    command::run_submit_handlers(
+                        Arc::clone(cb),
+                        pending.handlers.submitted.drain(..),
+                    );
                 }
             }
         }
