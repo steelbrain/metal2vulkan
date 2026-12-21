@@ -7470,7 +7470,7 @@ cache is answered compile-required on both.
   compatibility compares the subpass's attachment references by format and samples and ignores
   their layouts, the load and store operations and, of one subpass, the resolves. A depth or
   stencil format's aspect the pass does not attach is loaded, and stored with
-  `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 64 render pass
+  `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 256 render pass
   objects its passes began, each command buffer those its passes began until it retires, and the render pass objects its live render pipeline contents were made against
   (`Gauges::render_passes`). Each pass makes a framebuffer of its views as it begins, which its
   command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
@@ -7602,7 +7602,7 @@ cache is answered compile-required on both.
 - On a device without the attachment feedback loop, every pass renders through a render pass
   object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop
-  wrote before holds none of them. The device keeps the last 64 framebuffers its passes began
+  wrote before holds none of them. The device keeps the last 256 framebuffers its passes began
   through, each for its views and render pass object while they live; a pass over views it keeps
   none for makes one, as does every pass with a plane's stand-in or a resolve image's view, CPU
   work a dynamic rendering does not do. Encoding through render pass objects costs more on the
