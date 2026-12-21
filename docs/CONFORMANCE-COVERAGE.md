@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1572 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9559 |
+| ledger rows (a case whose gap is recorded) | 9571 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2794,6 +2794,28 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), ours and not the device's: a function lowered for `BGR10_XR_sRGB` takes the sRGB transfer after… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), ours and not the device's: a function lowered for `BGR10_XR_sRGB` takes the sRGB transfer after… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), ours and not the device's: a function lowered for `BGR10_XR_sRGB` takes the sRGB transfer after… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), ours and not the device's: a function lowered for `BGR10_XR_sRGB` takes the sRGB transfer after… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), ours and not the device's: a function lowered for `BGR10_XR_sRGB` takes the sRGB transfer after… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
@@ -5800,6 +5822,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-srgb-add` | The shader's own blend in linear light (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), an addition of one and one, whose sum the shader encodes as a `float`… |
+| `xr-blend-bgr10xr-srgb-premul` | The shader's own blend in linear light (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), premultiplied source-over, whose sum the shader encodes as a `float`:… |
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): an addition of one and one, wh… |
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5955,9 +5979,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
-| `xr-masked-bgr10xr-srgb-blue-green` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-masked-bgr10xr-srgb-red` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
+| `xr-masked-bgr10xr-srgb-red-over` | The shader's own blend in linear light (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), premultiplied source-over under a write mask of red, after a fill of … |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -6141,10 +6163,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `buffer-bind-off-alignment` | refused: the consumer's own (dispatchType) |
 | `buffer-bind-off-alignment` | Metal itself refuses the bind: its API validation stops the pass ("Compute Function(vwp_words): the offset into the buffer src that is bound at Buffer index 0 m… |
-| `xr-clear-routes-bgr10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
 | `xr-clear-routes-bgra10xr-srgb` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
-| `xr-draw-bgr10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
-| `xr-draw-bgr10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). rt makes no texture o… |
 | `xr-draw-bgra10xr-srgb-float` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-bgra10xr-srgb-half` | refused: no stream uses it yet (every-stream census 11-19, m3-max-51200..51246: 17 streams, no extended-range texture, drawable or layer). The translator holds … |
 | `xr-draw-planes-float` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
@@ -8528,7 +8547,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
-| `extended-swizzles-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `extended-swizzles-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `extended-swizzles-r10unormx6` | The runtime only makes an unswizzled padded plane. Metal applies the swizzle after decoding the texel, which needs the shader to select decoded channels and the… |
 | `extended-swizzles-r10unormx6` | Our decode, not the device's answer: the translator reads a padded 10-bit code as the code times the `f32` nearest `1 / 1023` (crates/metal2vulkan/src/lower/ari… |
@@ -8571,7 +8589,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `fresh-pattern-555` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
 | `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
 | `heap-sizes-formats-without-textures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatAnyDepth). r… |
@@ -9704,7 +9721,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `texture-round-trip-555` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `texture-round-trip-577` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
 | `texture-round-trip-579` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
 | `texture-round-trip-586` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
@@ -10194,9 +10210,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `visible-tables-stage-tile` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
 | `visible-tables-stage-vertex` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
 | `visible-tables-stage-vertex-and-fragment` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
-| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -10298,7 +10311,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
 | `xr-multiply-planes-masked` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the row of `xr-multiply-pla… |
-| `xr-clears-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-clears-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-clears-planes` | The device's own answer (rule 1): the alpha plane's `R8_UNORM` byte read as `float`: the device converts an 8-bit code by the reciprocal product, so a code's va… |
 | `xr-clears-planes-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
@@ -10393,6 +10405,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
+| `xr-planes-bgr10xr-srgb-bgra10xr` | The device's rounding of a `half` (rule 1), within `device-pack-conversion`: the join kernel reads the `BGR10_XR_sRGB` texture as `half` and writes a `BGRA10_XR… |
+| `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
 | `xr-planes-bgr10xr-bgra10xr` | The device's own answers (rule 1), within `native-half-conversion` and `device-color-conversion`: the split kernel reads the joined `BGRA10_XR` texture's alpha … |
@@ -10400,8 +10414,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
 | `storage-alias-writes` | The device-pack-conversion note (`PrecisionNote::DevicePackConversion`), every venue's, as the shader converts on every device: at a value a half code past a co… |
-| `xr-planes-bgr10xr-srgb-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-two-plane-samples-p2-lr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2-lr-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `xr-two-plane-samples-p2-nr-h` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
