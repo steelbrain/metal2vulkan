@@ -1098,6 +1098,7 @@ labels! {
     TwoPlaneSurface = "two_plane_surface",
     TwoPlaneSurfaceFetch = "two_plane_surface_fetch",
     TwoPlaneSurfaceUnread = "two_plane_surface_unread",
+    TwoPlaneSurfaceView = "two_plane_surface_view",
     TwoPlaneTargets = "two_plane_targets",
     TwoPlaneTexelPitch = "two_plane_texel_pitch",
     UnaliasedOvers = "unaliased_overs",

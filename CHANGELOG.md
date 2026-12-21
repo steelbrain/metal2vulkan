@@ -26,6 +26,7 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   own input attachments.
   Without the attachment feedback loop, a fragment function can read an `RGB10A8_2P_XR10`
   colour and its alpha where the subpass takes both planes as inputs below index 4.
+  Views of an `RGB10A8_2P_XR10` surface in its own format read and render both planes.
   A consumer can use `CommandBuffer::add_submitted_handler` to order a read on another
   queue after the last segment of a writer reaches Vulkan.
   Direct texture slots support single-level 2D `R10Unorm_X6` and `RG10Unorm_X12` planes
