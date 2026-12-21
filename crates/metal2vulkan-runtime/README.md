@@ -8111,14 +8111,18 @@ cache is answered compile-required on both.
   a pass may become several renderings: it ends its rendering before the encoder ends and begins
   it again, loading what it stored, for commands the encoder meets after the pass begins (a
   memory barrier after a draw that wrote memory, or a copy a draw needs first). So on a
-  tile-based GPU the runtime writes back attachments Metal lets a program discard. Two replay
-  streams of guest programs
-  begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of 80,906 passes over 1,115
-  frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of those passes stores one
-  colour attachment and does not care about a second one or its stencil attachment. The
-  secondary command buffer above is confined to transient colour resolves. Its measurements
-  do not establish a gain for those mixed passes. A late change of whether to resolve still
-  gets `RenderPassKind::LateStore`.
+  tile-based GPU the runtime writes back attachments Metal lets a program discard. We have not
+  measured what that costs on a tile-based phone GPU; no such device is in the lab. Two replay
+  streams of guest programs begin 5.74 and 4.72 passes a frame with a `DontCare` store (6,401 of
+  80,906 passes over 1,115 frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of
+  those passes stores one colour attachment and does not care about a second one or its stencil
+  attachment. The secondary command buffer above (Render encoders) is confined to transient colour
+  resolves. Its contributor measured it on an Adreno 840; those figures are theirs, and we have not
+  repeated them. A pass that resolves one `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x
+  2532 took 1.687 ms of GPU time against 2.986 ms with the samples stored for one draw, and 1.838
+  ms against 3.127 ms for 100. At 128 x 192 one draw took 0.299 ms against 0.317 ms, and its
+  encoding 47.2 us against 41.6 us. They measured no guest program, and none of those mixed passes
+  takes the secondary. A late change of whether to resolve still gets `RenderPassKind::LateStore`.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
   Floor: Image layouts), an attachment whose home layout is shader-read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that
