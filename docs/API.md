@@ -214,15 +214,16 @@ the runtime's, the command line's, the compile worker's and every validation too
   UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`): `BGR10_XR` in
   `A2B10G10R10_UNORM_PACK32` with alpha read as one, `BGRA10_XR` in `R16G16B16A16_UNORM`, each
   viewed with red and blue exchanged to keep Metal blue in the low field. The format table holds
-  `BGR10_XR_sRGB` in `BGR10_XR`'s image, but the runtime makes no texture or view of it, so no
-  word names it and no sample, gather or read decodes it. Every
+  `BGR10_XR_sRGB` in the same image. Its word names the format so sample, gather and texel reads
+  apply the signed sRGB transfer before returning Metal values. Every
   `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
   argument buffer, keeps the device's value, maps every lane, and selects the mapped lane where
   the texture's word (a slot's pushed ID's; a member's carried in its handle, bit 30 and the
   word's low bits) names one of those formats and the lane holds a channel's code (by the word's
-  border texels), with no branch: each lane is mapped from the field's normalized value `u` to
-  Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a 16-bit field), a read's and
-  a gather's code first taken whole, alpha's clamped to `[384, 894]`, and the quotient formed as two
+  border texels), with no branch. For linear XR formats each lane is mapped from the field's
+  normalized value `u` to Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64` for a
+  16-bit field). `BGR10_XR_sRGB` applies the signed sRGB transfer to that XR value. A read's and
+  a gather's code is first taken whole, alpha is clamped to `[384, 894]`, and the quotient is formed as two
   products whose sum rounds once, the sum decorated `NoContraction` so no device factors it into one
   product: Metal's correctly rounded value at every code. A slot's word test, lane flags and
   constants are made once per binding in the function's first block. A read the device's

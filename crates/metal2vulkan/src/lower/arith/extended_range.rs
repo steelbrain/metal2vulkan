@@ -460,11 +460,91 @@ pub(crate) fn bfloat_stored(
     fb.vector_shuffle(code, zero, bfloat_lanes(form))
 }
 
+/// Metal encodes BGR10_XR_sRGB through its measured 1/8192 table. The analytic
+/// transfer lands one code away at 32 of the 16,385 table inputs, so correct those
+/// inputs after the same quantization Metal applies.
+const BGR10_SRGB_ENCODE_OVERRIDES: [(u32, u32); 32] = [
+    (123, 66),
+    (136, 70),
+    (254, 99),
+    (338, 115),
+    (477, 137),
+    (484, 138),
+    (596, 153),
+    (713, 167),
+    (953, 192),
+    (1321, 224),
+    (1372, 228),
+    (1746, 255),
+    (1867, 263),
+    (2276, 288),
+    (2453, 298),
+    (3072, 330),
+    (4083, 375),
+    (4535, 393),
+    (4613, 396),
+    (5640, 433),
+    (5878, 441),
+    (6659, 466),
+    (6921, 474),
+    (8694, 523),
+    (10707, 573),
+    (11359, 588),
+    (11671, 595),
+    (11716, 596),
+    (12496, 613),
+    (12731, 618),
+    (13257, 629),
+    (13354, 631),
+];
+
+fn bgr10_srgb_codes(fb: &mut FunctionBuilder<'_>, value: Value) -> BResult<Value> {
+    let f = floats();
+    let value = clean(fb, value)?;
+    let magnitude = fb.glsl(GlslOp::FAbs, &[value])?;
+    let zero = fsplat(fb, f, 0.0)?;
+    let two = fsplat(fb, f, 2.0)?;
+    let magnitude = fb.glsl(GlslOp::FClamp, &[magnitude, zero, two])?;
+    let scale = fsplat(fb, f, 8192.0)?;
+    let index = fb.binary(BinOp::FMul, magnitude, scale)?;
+    let index = fb.glsl(GlslOp::RoundEven, &[index])?;
+    let u = crate::lower::arith::ops::ty(fb, words())?;
+    let index = fb.convert(ConvOp::ConvertFToU, index, u)?;
+    let fty = crate::lower::arith::ops::ty(fb, f)?;
+    let f_index = fb.convert(ConvOp::ConvertUToF, index, fty)?;
+    let inverse = fsplat(fb, f, 1.0 / 8192.0)?;
+    let quantized = fb.binary(BinOp::FMul, f_index, inverse)?;
+    let encoded = srgb_encode(fb, f, quantized)?;
+    let codes_per_value = fsplat(fb, f, 510.0)?;
+    let offset = fb.binary(BinOp::FMul, encoded, codes_per_value)?;
+    let offset = fb.glsl(GlslOp::RoundEven, &[offset])?;
+    let mut offset = fb.convert(ConvOp::ConvertFToU, offset, u)?;
+    for (step, exact) in BGR10_SRGB_ENCODE_OVERRIDES {
+        let step = per_lane(fb, [step; 4])?;
+        let is_step = fb.binary(BinOp::IEqual, index, step)?;
+        let exact = per_lane(fb, [exact; 4])?;
+        offset = fb.select(is_step, exact, offset)?;
+    }
+    let limit = per_lane(fb, [639; 4])?;
+    let offset = fb.glsl(GlslOp::UMin, &[offset, limit])?;
+    let negative_limit = per_lane(fb, [384; 4])?;
+    let negative_offset = fb.glsl(GlslOp::UMin, &[offset, negative_limit])?;
+    let centre = per_lane(fb, [384; 4])?;
+    let positive = fb.binary(BinOp::IAdd, centre, offset)?;
+    let negative = fb.binary(BinOp::ISub, centre, negative_offset)?;
+    let zero = fsplat(fb, f, 0.0)?;
+    let is_negative = fb.binary(BinOp::FOrdLessThan, value, zero)?;
+    fb.select(is_negative, negative, positive)
+}
+
 /// The codes a write of `v` (a `vec4` of `f32`, red first) to a slot of a linear or `_sRGB` form
 /// stores ([`encode`]): the value, a NaN 0, an `_sRGB` color channel's magnitude through the
 /// transfer, signed, clamped to the linear values of codes 0 and 1023 (alpha to `[0, 1]`), times
 /// 510, `RoundEven`, plus 384; a two-plane form's alpha byte `RoundEven(255 a)`.
 fn linear_codes(fb: &mut FunctionBuilder<'_>, form: ExtendedRange, v: Value) -> BResult<Value> {
+    if matches!(form, ExtendedRange::Bgr10 { srgb: true }) {
+        return bgr10_srgb_codes(fb, v);
+    }
     let f = floats();
     let v = clean(fb, v)?;
     let colour = srgb_lanes(form);

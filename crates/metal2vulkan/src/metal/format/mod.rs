@@ -146,8 +146,7 @@ pub enum FormatEmulation {
     /// of a sampled image maps that to Metal's value where the texture's word names `BGR10_XR`,
     /// `BGRA10_XR` or `RGB10A8_2P_XR10` (`lower::texture::extended_unorm`), a sample being the
     /// device's filter of the codes, which the map keeps (it is increasing and affine). No word
-    /// names `BGR10_XR_sRGB`, which the runtime makes no texture or view of, so no sample site
-    /// decodes its sRGB codes.
+    /// names `BGR10_XR_sRGB`, whose sampled texture paths decode its sRGB codes.
     /// Copies and blits move the bytes unchanged. A fragment function writes an attachment as the
     /// codes Metal stores over their maximum, red and blue exchanged for single-plane XR
     /// (`LoweringInputs::extended_unorm_colors`). A pass clears as codes and can resolve
