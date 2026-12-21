@@ -682,6 +682,12 @@ struct UnswizzledFetch {
 }
 
 impl UnswizzledFetch {
+    /// The fetch tail's element holding this texture's view in its natural components, made and
+    /// placed at the first ask: of the image itself where it is read in place (the feedback loop,
+    /// or a texture with no attachment reads), else of its shadow. `None` where the device has no
+    /// fetch tail, the image or shadow has no sampled usage, or the tail is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the shadow or the view cannot be made; [`Error::Quiesced`].
     fn ensure(&self, at: &ShadowView, inner: &TextureInner) -> Result<Option<u32>, Error> {
         use std::sync::atomic::Ordering::{Acquire, Release};
         let el = self.element.load(Acquire);
@@ -718,7 +724,10 @@ impl UnswizzledFetch {
             let (ty, fmt, nat, rng) = (at.view_type, inner.format, self.natural, at.range);
             image_view(core, vk_img, ty, fmt, nat, rng, vu)
         }?;
+        // SAFETY: `view` was made just above on `core.device` and is live; `layout` is the layout
+        // the image (or its shadow) is in whenever a draw reads the element.
         let Some(el) = (unsafe { core.arrays.place_fetched(&core.device, (view, layout)) }) else {
+            // SAFETY: the tail is full, so no slot holds `view` and no work can read it.
             unsafe { core.device.destroy_image_view(view, None) };
             return Ok(None);
         };
@@ -5431,6 +5440,8 @@ fn storage_view_type(view_type: vk::ImageViewType) -> vk::ImageViewType {
     }
 }
 
+/// Whether two component mappings read the same channels, an identity component counting as its
+/// own channel.
 fn same_components(a: vk::ComponentMapping, b: vk::ComponentMapping) -> bool {
     use vk::ComponentSwizzle as C;
     let n = |c, own| if c == C::IDENTITY { own } else { c };
@@ -9078,6 +9089,8 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// The element a draw's `[[color(n)]]` fetch of this attachment reads: its unswizzled view's in
+    /// the fetch tail where it is swizzled (0 while none is placed), else its second element.
     fn fetched_element(&self) -> u32 {
         match self.object().shadow.as_ref().and_then(|s| s.fetch.as_ref()) {
             Some(f) => f.element.load(std::sync::atomic::Ordering::Acquire),
@@ -9085,6 +9098,10 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// [`Self::fetched_element`], placing the unswizzled view first where the texture is swizzled
+    /// and has none yet; `None` where no element can serve the fetch.
+    ///
+    /// Err: as [`UnswizzledFetch::ensure`].
     fn ensure_fetched_element(&self) -> Result<Option<u32>, Error> {
         let obj = self.object();
         if let Some((at, Some(f))) = obj.shadow.as_ref().map(|s| (s, &s.fetch)) {
