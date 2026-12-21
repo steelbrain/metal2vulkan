@@ -4122,9 +4122,14 @@ pub(crate) mod on_device {
                     "{name}"
                 );
             }
+            // No scheduling on this queue: retirement must end both waits.
+            let (scheduled, completed) = both_waits(name, &enqueued);
             enqueued.commit().expect("a commit");
-            finished(name, &enqueued);
+            within(name, || scheduled.is_finished() && completed.is_finished());
+            scheduled.join().expect("the scheduled wait");
+            completed.join().expect("the completion wait");
             assert_eq!(enqueued.error(), Some(CommandBufferError::NotRun), "{name}");
+            assert_eq!(enqueued.wait_counts(), (0, 2), "{name}: both waits ended");
             let mut lines = log.lines();
             lines.sort();
             assert_eq!(
@@ -6218,9 +6223,20 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A thread that waits for a command buffer not yet enqueued or committed wakes as its status
-    /// changes: its enqueue and commit find the waiter and wake it, and the wait returns once the
-    /// command buffer completed, its write done.
+    /// Start both waits before the commit. Wait for each thread with a deadline before joining.
+    fn both_waits(
+        name: &str,
+        cb: &CommandBuffer,
+    ) -> (thread::JoinHandle<()>, thread::JoinHandle<()>) {
+        let (s, c) = (cb.clone(), cb.clone());
+        let scheduled = thread::spawn(move || s.wait_until_scheduled().expect("scheduled"));
+        let completed = thread::spawn(move || c.wait_until_completed().expect("completed"));
+        within(name, || cb.wait_counts().0 == 2);
+        (scheduled, completed)
+    }
+
+    /// Neither wait needs a notification at enqueue or commit. Each needs one once its own
+    /// handlers have returned. Hold each handler until its sender drops, even on a panic.
     #[test]
     fn every_device_wakes_a_wait_begun_before_the_commit() {
         each_device(Label::CommandWaitBeforeCommit, |name, _, device| {
@@ -6229,18 +6245,41 @@ pub(crate) mod on_device {
             let queue = queue(&device);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             fill(&command_buffer, &written, 7);
-            thread::scope(|scope| {
-                let waiter = scope.spawn(|| command_buffer.wait_until_completed());
-                within(name, || command_buffer.waiters() == 1);
-                command_buffer.commit().expect("a commit");
-                (waiter.join().expect("the waiter")).expect("the wait");
+            let (schedule, first) = mpsc::channel::<()>();
+            let (finish, last) = mpsc::channel::<()>();
+            command_buffer
+                .add_scheduled_handler(move |_| {
+                    let _ = first.recv();
+                })
+                .expect("a scheduled handler");
+            command_buffer
+                .add_completed_handler(move |_| {
+                    let _ = last.recv();
+                })
+                .expect("a completed handler");
+
+            let (scheduled, completed) = both_waits(name, &command_buffer);
+            command_buffer.enqueue().expect("an enqueue");
+            command_buffer.commit().expect("a commit");
+            within(name, || {
+                command_buffer.status() == CommandBufferStatus::Scheduled
             });
+            let scheduling = command_buffer.wait_counts();
+            drop(schedule);
+            within(name, || {
+                scheduled.is_finished() && command_buffer.status() == CommandBufferStatus::Completed
+            });
+            scheduled.join().expect("the scheduled wait");
+            let completing = command_buffer.wait_counts();
+            drop(finish);
+            within(name, || completed.is_finished());
+            completed.join().expect("the completion wait");
+            let done = command_buffer.wait_counts();
             assert_eq!(
-                command_buffer.status(),
-                CommandBufferStatus::Completed,
-                "{name}"
+                (scheduling, completing, done),
+                ((2, 0), (1, 1), (0, 2)),
+                "{name}: (threads waiting, notifications) at each handler and after both"
             );
-            assert_eq!(command_buffer.waiters(), 0, "{name}: the wait left");
             assert_eq!(word(&written), 7, "{name}: the write done");
             drop((command_buffer, queue));
             drop((written, arena, device));
