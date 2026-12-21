@@ -406,32 +406,40 @@ mod on_device {
         });
     }
 
-    /// RGB10A8_2P_XR10_sRGB (551) remains raw and has no texture or view.
+    /// No texture or view of `RGB10A8_2P_XR10_sRGB` (551) or `BGRA10_XR_sRGB` (553) is made, so
+    /// no texture's word names either: each is held raw, which the runtime makes no texture of,
+    /// and the translator's extended-range test reads the formats from 550 to 555 as one range
+    /// (`lower::texture::extended_unorm`), which those two lie inside. Nor is a view of either
+    /// made of the format it is the `_sRGB` twin of.
     #[test]
-    fn every_device_makes_no_texture_or_view_of_rgb10a8_xr10_srgb() {
+    fn every_device_makes_no_texture_or_view_of_the_extended_range_srgb_formats_inside_the_range() {
         use crate::Gap;
-        let own = TWO;
-        let srgb = PixelFormat::RGB10A82PXR10SRGB;
+        let twins = [
+            (TWO, PixelFormat::RGB10A82PXR10SRGB),
+            (PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB),
+        ];
         each_device(Label::ExtendedRangeSrgbTwins, |name, _, device| {
-            let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
-            d.usage = TextureUsage::SHADER_READ;
-            let made = device.new_texture_for_views(&d).map(|_| ());
-            let gap = matches!(
-                &made,
-                Err(crate::Error::Unsupported(Gap::TextureFormat { pixel_format, .. }))
-                    if *pixel_format == srgb
-            );
-            assert!(gap, "{name}: {srgb:?}: made {made:?}");
-            d.pixel_format = own;
-            let texture = (device.new_texture_for_views(&d))
-                .unwrap_or_else(|e| panic!("{name}: {own:?}: {e}"));
-            let view =
-                (texture.new_texture_view(srgb, TextureType::Type2D, 0..1, 0..1, None)).map(|_| ());
-            assert!(
-                view.is_err(),
-                "{name}: an {srgb:?} view of {own:?}: made {view:?}"
-            );
-            println!("{name}: no texture or view of RGB10A8_2P_XR10_sRGB");
+            for (own, srgb) in twins {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
+                d.usage = TextureUsage::SHADER_READ;
+                let made = device.new_texture_for_views(&d).map(|_| ());
+                let gap = matches!(
+                    &made,
+                    Err(crate::Error::Unsupported(Gap::TextureFormat { pixel_format, .. }))
+                        if *pixel_format == srgb
+                );
+                assert!(gap, "{name}: {srgb:?}: made {made:?}");
+                d.pixel_format = own;
+                let texture = (device.new_texture_for_views(&d))
+                    .unwrap_or_else(|e| panic!("{name}: {own:?}: {e}"));
+                let view = (texture.new_texture_view(srgb, TextureType::Type2D, 0..1, 0..1, None))
+                    .map(|_| ());
+                assert!(
+                    view.is_err(),
+                    "{name}: a {srgb:?} view of {own:?}: made {view:?}"
+                );
+            }
+            println!("{name}: no texture or view of RGB10A8_2P_XR10_sRGB or BGRA10_XR_sRGB");
         });
     }
 

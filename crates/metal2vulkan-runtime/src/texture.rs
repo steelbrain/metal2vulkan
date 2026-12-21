@@ -5016,7 +5016,7 @@ fn listed(
 /// lowered for the texture makes: a 4:2:2 format held as its bytes (`ChromaPairs`), whose reads,
 /// samples and gathers a function lowered under `LoweringInputs::chroma_pairs` or
 /// `chroma_handles` decodes ([`chroma_pairs_use`] refuses its other uses).
-fn viewed(pf: PixelFormat, emulation: FormatEmulation) -> bool {
+fn viewed(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
         FormatEmulation::Direct
@@ -5028,7 +5028,7 @@ fn viewed(pf: PixelFormat, emulation: FormatEmulation) -> bool {
             | FormatEmulation::XChannel
             | FormatEmulation::DepthInCombined
             | FormatEmulation::StencilInCombined
-    ) || (pf == PixelFormat::BGRA10XRSRGB && emulation == FormatEmulation::ExtendedRange)
+    )
 }
 
 /// The formats an image of `plan`, of a texture of `pf` and `usage`, lists for its views, its own
@@ -5057,7 +5057,7 @@ fn view_formats(
         };
         let class = mapping.format.block().map(|block| block.class);
         let format: vk::Format = mapping.format.into();
-        if viewed(view, mapping.emulation) && class == Some(plan.class) && !list.contains(&format) {
+        if viewed(mapping.emulation) && class == Some(plan.class) && !list.contains(&format) {
             list.push(format);
             stored |= stores(profile, &mapping);
         }
@@ -5216,8 +5216,6 @@ fn form(
     if matches!(pf, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
         chroma_pairs_use(d, usage)?;
     }
-    // Extended-range XR formats are represented by raw integer or UNORM images and converted
-    // by the lowered shader paths that read and write them.
     let word = (TextureWord::of(pf, d.swizzle))
         .ok_or_else(|| gap(TextureFormatCause::Word))?
         .0;
@@ -5242,7 +5240,7 @@ fn form(
         if d.swizzle != TextureSwizzleChannels::DEFAULT {
             return Err(gap(TextureFormatCause::Swizzle));
         }
-    } else if !viewed(pf, mapping.emulation) {
+    } else if !viewed(mapping.emulation) {
         return Err(gap(TextureFormatCause::Conversion));
     }
     let direct = mapping.emulation == FormatEmulation::Direct
