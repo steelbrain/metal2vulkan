@@ -48,7 +48,10 @@
 //! image, or a rendering whose loads write its whole first level, to make good: each aspect of the
 //! attachment's view cleared or not cared for, and none loaded, over a render area at the origin
 //! of the level's width and height, in every layer of the view, in a rendering that does not
-//! resume another (`vkCmdBeginRendering` alone; a render pass's begin is a use). Any other second move of an image that moved home is a
+//! resume another and views no other layers: a `vkCmdBeginRendering`, or a `vkCmdBeginRenderPass2`
+//! of a render pass object of one subpass with no view mask, whose attachments' loads and stencil
+//! loads are those, over its framebuffer's layers, with no device group's render areas. A
+//! resolve attachment is a use. Any other second move of an image that moved home is a
 //! step that drops its bytes, as is a discard that any other step follows, and any other command
 //! that names it before its move home (a copy into it among them) reads or writes it in a layout
 //! it is not in; each is noted against the device.
@@ -129,6 +132,10 @@ enum Step {
 
 /// A copy from a buffer: [`Moves::copies_in`] counts its steps.
 const COPY_IN: &str = "a copy from a buffer";
+
+/// A render pass object's resolve attachment: a use at its pass's begin, as a dynamic rendering's
+/// resolve is.
+const RESOLVE: &str = "a resolve attachment";
 
 /// A command of a command buffer, as [`submitted`] keeps it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,11 +277,10 @@ struct Record {
     /// Every colour attachment of a rendering recorded whose view and image were made while
     /// recording, in the order recorded.
     rendered: Vec<Rendered>,
-    /// Each render pass object made while recording: each attachment's layout as a pass begins
-    /// it, where its begin names it, and whether its subpass renders it as a colour attachment.
+    /// Each render pass object made while recording, as a pass begins it ([`Begins`]).
     render_passes: HashMap<(vk::Device, vk::RenderPass), Begins>,
-    /// Each framebuffer made while recording, of views: its views, by attachment.
-    framebuffers: HashMap<(vk::Device, vk::Framebuffer), Vec<vk::ImageView>>,
+    /// Each framebuffer made while recording, of views: its views, by attachment, and its layers.
+    framebuffers: HashMap<(vk::Device, vk::Framebuffer), (Vec<vk::ImageView>, u32)>,
 }
 
 /// A queue create info of the create info a device was made with (`VkDeviceQueueCreateInfo`), as
@@ -300,9 +306,23 @@ pub(crate) struct QueueGotten {
     pub(crate) queue: vk::Queue,
 }
 
-/// A render pass object's attachments as a pass begins them: each one's layout, where the begin
-/// names it, and whether its subpass renders it as a colour attachment.
-type Begins = Vec<(vk::ImageLayout, &'static str, bool)>;
+/// A render pass object as a pass begins it: its attachments, and whether it is of one subpass
+/// with no view mask, which views no other layers.
+#[derive(Clone, Default)]
+struct Begins {
+    attachments: Vec<Begun>,
+    plain: bool,
+}
+
+/// An attachment of a render pass object as a pass begins it: its layout, where the begin names
+/// it, whether its subpass renders it as a colour attachment, and its load and its stencil load.
+#[derive(Clone, Copy)]
+struct Begun {
+    layout: vk::ImageLayout,
+    what: &'static str,
+    color: bool,
+    loads: [vk::AttachmentLoadOp; 2],
+}
 
 /// A colour attachment a `vkCmdBeginRendering` or `vkCmdBeginRenderPass2` of `device` named: its view's type and range, and
 /// its image's type and create flags.
@@ -1454,11 +1474,14 @@ unsafe extern "system" fn cmd_begin_rendering(
             info.p_stencil_attachment.as_ref(),
         )
     };
-    let slots: Vec<_> = (colors.iter().map(|a| (a, vk::ImageAspectFlags::COLOR)))
+    let slots: Vec<Slot> = (colors.iter().map(|a| (a, vk::ImageAspectFlags::COLOR)))
         .chain(depth.map(|a| (a, vk::ImageAspectFlags::DEPTH)))
         .chain(stencil.map(|a| (a, vk::ImageAspectFlags::STENCIL)))
+        .map(|(a, aspect)| (a.image_view, aspect, a.load_op))
         .collect();
-    let wholes = written_whole(device, given, &slots);
+    let anew = !given.flags.contains(vk::RenderingFlags::RESUMING) && given.view_mask == 0;
+    let (area, layers) = (given.render_area, given.layer_count);
+    let wholes = written_whole(&record(), device, (area, layers, anew), &slots);
     for attachment in colors.iter().chain(depth).chain(stencil) {
         if let Some(image) = image_of(device, attachment.image_view) {
             named.push(("an attachment", image, attachment.image_layout));
@@ -1483,24 +1506,27 @@ unsafe extern "system" fn cmd_begin_rendering(
     unsafe { (driver.cmd_begin_rendering)(command_buffer, info) }
 }
 
-/// The images whose first level a `vkCmdBeginRendering` of `device` with `info` writes whole as
-/// its loads begin, of the attachments of `slots`, each with the aspect its slot writes: each
-/// aspect of the attachment's view named by a slot that clears it or does not care for it and by
-/// none that loads it, over a render area at the origin of the level's width and height, in every
-/// layer of the view, in a rendering that resumes none and views no other layers.
+/// An attachment of a rendering's begin as [`written_whole`] reads it: its view, an aspect it
+/// writes, and that aspect's load.
+type Slot = (vk::ImageView, vk::ImageAspectFlags, vk::AttachmentLoadOp);
+
+/// The images whose first level a rendering's begin of `device`, as `record` knows its views and
+/// images, writes whole as its loads begin, of the attachments of `slots`: each aspect of the
+/// attachment's view named by a slot that clears it or does not care for it and by none that
+/// loads it, over the render area `area` at the origin of the level's width and height, in every
+/// layer of the view (its `layers` at least the view's), in a rendering that is `anew`: one that
+/// resumes none and views no other layers.
 fn written_whole(
+    record: &Record,
     device: vk::Device,
-    info: &vk::RenderingInfo<'_>,
-    slots: &[(&vk::RenderingAttachmentInfo<'_>, vk::ImageAspectFlags)],
+    (area, layers, anew): (vk::Rect2D, u32, bool),
+    slots: &[Slot],
 ) -> HashSet<vk::Image> {
-    let anew = !info.flags.contains(vk::RenderingFlags::RESUMING) && info.view_mask == 0;
-    let area = info.render_area;
-    let record = record();
     // Each image's aspects its views name, and those its slots write whole.
     let mut written: HashMap<vk::Image, [vk::ImageAspectFlags; 2]> = HashMap::new();
     let mut kept = HashSet::new();
-    for &(slot, aspect) in slots {
-        let Some(&(image, _, range)) = record.views.get(&(device, slot.image_view)) else {
+    for &(view, aspect, load) in slots {
+        let Some(&(image, _, range)) = record.views.get(&(device, view)) else {
             continue;
         };
         let level = record.extents.get(&(device, image)).is_some_and(|extent| {
@@ -1510,9 +1536,9 @@ fn written_whole(
         let whole = anew
             && level
             && range.base_mip_level == 0
-            && info.layer_count >= range.layer_count
+            && layers >= range.layer_count
             && matches!(
-                slot.load_op,
+                load,
                 vk::AttachmentLoadOp::CLEAR | vk::AttachmentLoadOp::DONT_CARE
             );
         let [viewed, wrote] = written.entry(image).or_default();
@@ -1582,6 +1608,7 @@ unsafe extern "system" fn create_render_pass2(
             slice(info.p_subpasses, info.subpass_count),
         )
     };
+    let plain = subpasses.len() == 1 && subpasses.iter().all(|s| s.view_mask == 0);
     let mut roles = vec![("an attachment", false); attachments.len()];
     let mut role = |at: u32, what, color| {
         if let Some(r) = roles.get_mut(at as usize) {
@@ -1601,7 +1628,7 @@ unsafe extern "system" fn create_render_pass2(
             role(r.attachment, "an attachment", true);
         }
         for r in resolves {
-            role(r.attachment, "a resolve attachment", false);
+            role(r.attachment, RESOLVE, false);
         }
         let mut next = subpass.p_next.cast::<vk::BaseInStructure<'_>>();
         // SAFETY: each link of the subpass's chain, as the caller's info holds it.
@@ -1612,20 +1639,26 @@ unsafe extern "system" fn create_render_pass2(
                     unsafe { &*next.cast::<vk::SubpassDescriptionDepthStencilResolve<'_>>() };
                 // SAFETY: its attachment, where it names one.
                 if let Some(r) = unsafe { resolve.p_depth_stencil_resolve_attachment.as_ref() } {
-                    role(r.attachment, "a resolve attachment", false);
+                    role(r.attachment, RESOLVE, false);
                 }
             }
             next = link.p_next;
         }
     }
-    let laid = (attachments.iter().zip(roles))
-        .map(|(a, (what, color))| (a.initial_layout, what, color))
+    let attachments = (attachments.iter().zip(roles))
+        .map(|(a, (what, color))| Begun {
+            layout: a.initial_layout,
+            what,
+            color,
+            loads: [a.load_op, a.stencil_load_op],
+        })
         .collect();
-    record().render_passes.insert((device, pass), laid);
+    let begins = Begins { attachments, plain };
+    record().render_passes.insert((device, pass), begins);
     result
 }
 
-/// `vkCreateFramebuffer`, its views recorded.
+/// `vkCreateFramebuffer`, its views and layers recorded.
 unsafe extern "system" fn create_framebuffer(
     device: vk::Device,
     info: *const vk::FramebufferCreateInfo<'_>,
@@ -1637,55 +1670,106 @@ unsafe extern "system" fn create_framebuffer(
     let result = unsafe { (driver.create_framebuffer)(device, info, allocator, framebuffer) };
     if result == vk::Result::SUCCESS {
         // SAFETY: the call wrote the framebuffer, of the caller's info and its views.
-        let (framebuffer, views) = unsafe {
+        let (framebuffer, views, layers) = unsafe {
             let info = &*info;
             (
                 *framebuffer,
                 slice(info.p_attachments, info.attachment_count),
+                info.layers,
             )
         };
-        (record().framebuffers).insert((device, framebuffer), views.to_vec());
+        (record().framebuffers).insert((device, framebuffer), (views.to_vec(), layers));
     }
     result
 }
 
 /// `vkCmdBeginRenderPass2`: each attachment's view's image in the layout its render pass object
-/// begins it in, used, and each colour attachment rendered.
+/// begins it in, a rendering of its whole first level where the begin writes it whole, else used
+/// ([`pass_begun`]), and each colour attachment rendered.
 unsafe extern "system" fn cmd_begin_render_pass2(
     command_buffer: vk::CommandBuffer,
     begin: *const vk::RenderPassBeginInfo<'_>,
     contents: *const vk::SubpassBeginInfo<'_>,
 ) {
     let (device, driver) = driver_of(command_buffer);
-    // SAFETY: the caller's begin info.
-    let info = unsafe { &*begin };
-    let (laid, views) = {
-        let record = record();
-        (
-            (record.render_passes.get(&(device, info.render_pass)))
-                .cloned()
-                .unwrap_or_default(),
-            (record.framebuffers.get(&(device, info.framebuffer)))
-                .cloned()
-                .unwrap_or_default(),
-        )
+    // SAFETY: the caller's begin info, whose chain is of Vulkan structures.
+    let (info, grouped) = unsafe {
+        let info = &*begin;
+        let group = [vk::StructureType::DEVICE_GROUP_RENDER_PASS_BEGIN_INFO];
+        (info, chain_holds(info.p_next, &group))
     };
-    let mut named = Vec::new();
-    let mut colors = Vec::new();
-    for (&view, (layout, what, color)) in views.iter().zip(laid) {
-        if let Some(image) = image_of(device, view) {
-            named.push((what, image, layout));
-        }
-        if color {
-            colors.push(view);
-        }
-    }
-    let steps = (named.iter())
-        .map(|&(what, image, _)| (image, Step::Use(what)))
-        .collect();
+    let (named, steps, colors) = pass_begun(&record(), device, info, grouped);
     began(command_buffer, device, named, steps, &colors);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_begin_render_pass2)(command_buffer, begin, contents) }
+}
+
+/// What a rendering's begin names: each image in the layout it names it in, where, each image's
+/// step, and the colour attachments' views.
+type Opened = (
+    Vec<(&'static str, vk::Image, vk::ImageLayout)>,
+    Vec<(vk::Image, Step)>,
+    Vec<vk::ImageView>,
+);
+
+/// What a `vkCmdBeginRenderPass2` of `device` with `info` names, as `record` knows its render pass
+/// object, its framebuffer and their views: each attachment's view's image in the layout the
+/// object begins it in, where the begin names it; each one's step, a rendering of its whole first
+/// level where the begin's loads write it whole ([`written_whole`]: of an object of one subpass
+/// with no view mask, over the framebuffer's layers, `grouped` saying whether a device group's
+/// render areas replace the begin's), else a use, a resolve attachment's always a use; and the
+/// colour attachments' views.
+fn pass_begun(
+    record: &Record,
+    device: vk::Device,
+    info: &vk::RenderPassBeginInfo<'_>,
+    grouped: bool,
+) -> Opened {
+    let begins = (record.render_passes.get(&(device, info.render_pass)))
+        .cloned()
+        .unwrap_or_default();
+    let (views, layers) = (record.framebuffers.get(&(device, info.framebuffer)))
+        .cloned()
+        .unwrap_or_default();
+    let laid: Vec<(vk::ImageView, Begun)> = views.into_iter().zip(begins.attachments).collect();
+    // A resolve attachment's view is a use, as a dynamic rendering's resolve is.
+    let mut slots: Vec<Slot> = Vec::new();
+    for &(view, a) in laid.iter().filter(|(_, a)| a.what != RESOLVE) {
+        let Some(&(_, _, range)) = record.views.get(&(device, view)) else {
+            continue;
+        };
+        for aspect in [
+            vk::ImageAspectFlags::COLOR,
+            vk::ImageAspectFlags::DEPTH,
+            vk::ImageAspectFlags::STENCIL,
+        ] {
+            if range.aspect_mask.contains(aspect) {
+                let load = match aspect {
+                    vk::ImageAspectFlags::STENCIL => a.loads[1],
+                    _ => a.loads[0],
+                };
+                slots.push((view, aspect, load));
+            }
+        }
+    }
+    let anew = begins.plain && !grouped;
+    let wholes = written_whole(record, device, (info.render_area, layers, anew), &slots);
+    let (mut named, mut steps, mut colors) = (Vec::new(), Vec::new(), Vec::new());
+    for (view, a) in laid {
+        if let Some(&(image, _, _)) = record.views.get(&(device, view)) {
+            named.push((a.what, image, a.layout));
+            let whole = a.what != RESOLVE && wholes.contains(&image);
+            let step = match whole {
+                true => Step::WholeRendering,
+                false => Step::Use(a.what),
+            };
+            steps.push((image, step));
+        }
+        if a.color {
+            colors.push(view);
+        }
+    }
+    (named, steps, colors)
 }
 
 /// A first move from the general layout is an image's move home only as an acquire of its first
@@ -1792,6 +1876,112 @@ fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
         short.as_raw()
     );
     assert!(moves.broken[0].starts_with(&shown), "{:?}", moves.broken);
+}
+
+/// A render pass object's begin makes a discard good where it writes the image's first level
+/// whole, as a dynamic rendering's does: its attachment cleared or not cared for, over a render
+/// area at the origin of the level's size, in every layer of the view, of an object of one subpass
+/// with no view mask, with no device group's render areas. A begin over part of the level, one
+/// that loads it, one in fewer layers than the view, one of a multiview subpass and one with a
+/// device group's render areas follow the discard as uses that drop its bytes.
+#[test]
+fn a_render_pass_object_s_whole_begin_makes_a_discard_good_and_any_other_does_not() {
+    use ash::vk::Handle;
+    let device = vk::Device::from_raw(1);
+    let command_buffer = vk::CommandBuffer::from_raw(2);
+    let extent = vk::Extent3D {
+        width: 64,
+        height: 32,
+        depth: 1,
+    };
+    let (clear, load) = (vk::AttachmentLoadOp::CLEAR, vk::AttachmentLoadOp::LOAD);
+    let begins = |op, plain| Begins {
+        attachments: vec![Begun {
+            layout: vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+            what: "an attachment",
+            color: true,
+            loads: [op, vk::AttachmentLoadOp::DONT_CARE],
+        }],
+        plain,
+    };
+    let mut record = Record::default();
+    let [cleared, loaded, multiview] = [10, 11, 12].map(vk::RenderPass::from_raw);
+    record
+        .render_passes
+        .insert((device, cleared), begins(clear, true));
+    record
+        .render_passes
+        .insert((device, loaded), begins(load, true));
+    record
+        .render_passes
+        .insert((device, multiview), begins(clear, false));
+    // Each case: its object, its render area's size, its view's and its framebuffer's layers,
+    // whether a device group's render areas replace the begin's, and whether it writes the level
+    // whole.
+    let cases = [
+        (cleared, [64, 32], [1, 1], false, true),
+        (cleared, [64, 16], [1, 1], false, false),
+        (loaded, [64, 32], [1, 1], false, false),
+        (cleared, [64, 32], [2, 1], false, false),
+        (multiview, [64, 32], [1, 1], false, false),
+        (cleared, [64, 32], [1, 1], true, false),
+    ];
+    let mut images = Vec::new();
+    let mut begun = Vec::new();
+    for (at, &(pass, [width, height], [viewed, layers], grouped, _)) in (20..).zip(&cases) {
+        let image = vk::Image::from_raw(at);
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: viewed,
+        };
+        let view = vk::ImageView::from_raw(at + 100);
+        let framebuffer = vk::Framebuffer::from_raw(at + 200);
+        record.extents.insert((device, image), extent);
+        record.homed.insert((device, image), false);
+        (record.views).insert(
+            (device, view),
+            (image, vk::ImageViewType::TYPE_2D_ARRAY, range),
+        );
+        (record.framebuffers).insert((device, framebuffer), (vec![view], layers));
+        let info = vk::RenderPassBeginInfo::default()
+            .render_pass(pass)
+            .framebuffer(framebuffer)
+            .render_area(vk::Rect2D {
+                offset: vk::Offset2D::default(),
+                extent: vk::Extent2D { width, height },
+            });
+        let (named, steps, colors) = pass_begun(&record, device, &info, grouped);
+        assert_eq!(named.len(), 1, "one attachment named");
+        assert_eq!(colors, [view], "its colour rendered");
+        images.push(image);
+        begun.extend(steps);
+    }
+    let undefined = Step::Home(vk::ImageLayout::UNDEFINED);
+    let mut steps: Vec<(vk::Image, Step)> = (images.iter())
+        .flat_map(|&image| [(image, undefined), (image, undefined)])
+        .collect();
+    steps.extend(begun);
+    record.steps.insert(command_buffer, steps);
+    take(&mut record, device, command_buffer);
+    let moves = &record.moves[&device];
+    let n = cases.len() as u64;
+    assert_eq!(
+        (moves.homes, moves.uses, moves.discards),
+        (n, n, 1),
+        "homes, uses, discards"
+    );
+    for (image, &(.., whole)) in images.iter().zip(&cases) {
+        let shown = format!(
+            "image {:#x}: a move from the undefined layout",
+            image.as_raw()
+        );
+        let broken = moves.broken.iter().any(|b| b.starts_with(&shown));
+        assert_eq!(broken, !whole, "{shown}: {:?}", moves.broken);
+    }
+    assert_eq!(moves.broken.len(), cases.len() - 1, "{:?}", moves.broken);
 }
 
 mod on_device {
