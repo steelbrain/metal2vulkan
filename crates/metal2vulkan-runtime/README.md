@@ -3971,7 +3971,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   that its optimal tiling has (the storage image, and its reads and writes without a format),
   a texture made with explicit `RenderTarget` usage takes the counted copy for that plane
   (`Metrics::over_copies`). Its store writes the optimal image and the submission copies the
-  result back to the buffer. A plane that can be written in place stays in place. For unknown
+  result back to the buffer. A plane that can be written in place stays in place. That copy is
+  a known gap: a store drawn into the plane's linear image as a colour attachment, as the
+  two-plane RGB formats' passes store, would need none, and is not built. It is reopened when a
+  guest's device is seen to take the copy; on the RTX 3090, Iris Xe and Radeon 780M no plane's
+  linear tiling lacks the storage. For unknown
   usage both planes omit storage so a sampled texture avoids a copy for a store it may never
   need. The device counts these textures (`Metrics::ycbcr_unstored_textures`) and refuses a
   pass into one with `Gap::YCbCrPlanes` of `LinearStorage` at the pass's start. The validation
