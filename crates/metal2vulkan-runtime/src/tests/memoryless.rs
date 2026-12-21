@@ -889,12 +889,23 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             }
 
             if scratch_is_tr {
+                use crate::tests::allocation_retries::{holds, idle, settle};
                 // Fail one private allocation so transient creation retries on the pooled path.
-                crate::tests::allocation_retries::settle(&device);
+                settle(&device);
                 let _ahead = core.pool.hold_ahead();
+                // An idle Private allocation present, with the idle clock held so it stays idle
+                // until the take: the failed first call frees it inline, so a retry always comes,
+                // as when a free lands between the first call and its retry.
+                let _clock = core.pool.hold_idle_clock();
+                let unit = MemoryClass::Private.block_len();
+                let allocation = idle(name, &device, MemoryClass::Private, 2 * unit);
                 core.fail_private.store(1, Ordering::Relaxed);
                 let pooled = device.new_texture(&td, Some(4101)).unwrap();
                 assert_eq!(core.fail_private.swap(0, Ordering::Relaxed), 0, "{name}");
+                assert!(
+                    !holds(&device, MemoryClass::Private, allocation),
+                    "{name}: the idle allocation freed"
+                );
                 assert!(!is_tr(&pooled), "{name}: transient OOM retries pooled");
                 run_fetch(&output, 1, pooled);
                 assert_eq!(
