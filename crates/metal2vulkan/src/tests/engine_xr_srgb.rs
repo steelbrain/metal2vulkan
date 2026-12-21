@@ -77,7 +77,7 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
     };
     let mut ran = [0; 4];
     for (stem, p) in committed_profiles().expect("profiles") {
-        for bits in 0..4usize {
+        for (bits, ran) in ran.iter_mut().enumerate() {
             let mut without = LowerInputs::new();
             without.chroma_handles = bits & 1 != 0;
             without.two_plane_handles = bits & 2 != 0;
@@ -93,7 +93,7 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
                 assert!(calls > 0 && pows == 1, "{what}: ({calls}, {pows})");
                 if !with.two_plane_handles || p.second_planes() {
                     link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-                    ran[bits] += 1;
+                    *ran += 1;
                 }
             }
             let what = format!("fpv_swz_read on {stem}, combination {bits}");
