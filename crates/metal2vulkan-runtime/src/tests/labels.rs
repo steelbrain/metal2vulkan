@@ -135,6 +135,7 @@ labels! {
     ArgumentTierWritable = "argument_tier_writable",
     AttachmentClear = "attachment_clear",
     AttachmentLevels = "attachment_levels",
+    AttachmentPyramid = "attachment_pyramid",
     AttachmentReads = "attachment_reads",
     AttachmentViewsArray = "attachment_views_array",
     AttachmentViewsCube = "attachment_views_cube",

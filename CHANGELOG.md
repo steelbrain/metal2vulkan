@@ -12,7 +12,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   whose offsets or static strides do not fit the device's vertex input are read in the shader.
 - **Runtime** (`metal2vulkan-runtime`): the Metal API on Vulkan. Devices, command queues and
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
-  buffers run on a Vulkan device through `ash`. A render pass into an `RGB8_444_2P` or
+  buffers run on a Vulkan device through `ash`. Consecutive render passes reading a mipmapped
+  attachment through a shadow can keep the levels neither pass renders.
+  A render pass into an `RGB8_444_2P` or
   `RGB8_420_2P` texture over a surface's two planes renders through an image of 16-bit floats.
   Where `floor::Capabilities::raster_order` holds, a colour input attachment sees writes by
   earlier primitives of the same draw at the fragment's pixel. With that ordering, an

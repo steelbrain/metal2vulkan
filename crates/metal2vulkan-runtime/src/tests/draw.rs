@@ -4712,6 +4712,164 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
+    /// Successive passes render a different level of a pyramid, each sampling level zero
+    /// through the full texture. The shadow can keep every other level between the passes,
+    /// including on a chain longer than the areas one pass remembers.
+    #[test]
+    fn every_device_reads_a_pyramid_across_passes_and_after_a_write() {
+        let Some(library) = examples() else {
+            return;
+        };
+        const LEVELS: u32 = 10;
+        const WIDTH: u32 = 1 << (LEVELS - 1);
+        let format = PixelFormat::RGBA8Unorm;
+        let d = descriptor(&library, "first_level_fragment", format);
+        each_device(Label::AttachmentPyramid, |name, _, device| {
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                device.grant_indices(class, first, 4).expect("a grant");
+            }
+            let state = device
+                .new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR]))
+                .expect("a pipeline");
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            td.storage_mode = StorageMode::Shared;
+            td.mipmap_level_count = LEVELS;
+            let chain = device.new_texture(&td, Some(4096)).expect("a pyramid");
+            let other = device
+                .new_texture(&td, Some(4097))
+                .expect("a second pyramid");
+            let partial = chain
+                .new_texture_view(format, TextureType::Type2D, 0..2, 0..1, Some(4098))
+                .expect("a view of two levels");
+            td.mipmap_level_count = 1;
+            let green = device.new_texture(&td, Some(4099)).expect("a blit source");
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            for (t, color) in [(&chain, BLUE), (&green, GREEN), (&other, WHITE)] {
+                let mut clear = pass(t, None);
+                let [r, g, b, a] = color.map(f64::from);
+                clear.color_attachments[0].clear_color = crate::ClearColor::new(r, g, b, a);
+                cb.render_command_encoder(&clear)
+                    .expect("a clear")
+                    .end_encoding();
+            }
+            let counters = device.counters();
+            let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
+            let sample = |texture: &Texture, level, previous: Option<u32>| {
+                let levels = texture.descriptor().mipmap_level_count;
+                let total: u64 = (0..levels).map(bytes).sum();
+                let before = counters.metrics();
+                let mut dst = pass(texture, None);
+                dst.color_attachments[0].level = level;
+                // On the way back, load the level the earlier pass rendered.
+                let load = previous.is_some_and(|l| l > level);
+                if load {
+                    dst.color_attachments[0].load_action = crate::LoadAction::Load;
+                }
+                let mut e = cb.render_command_encoder(&dst).expect("a pass");
+                e.set_render_pipeline_state(&state).expect("pipeline");
+                e.set_vertex_buffer(Some(&positions), 0, 0)
+                    .expect("positions");
+                e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                e.set_fragment_texture(Some(texture), 0)
+                    .expect("the sampled levels");
+                e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                    .expect("a draw");
+                e.end_encoding();
+                let after = counters.metrics();
+                // A load also copies the current level. The feedback loop copies nothing.
+                let (copies, size) = match (device.core().feedback_loop, previous) {
+                    (true, _) => (0, 0),
+                    (false, None) => (u64::from(levels - 1), total - bytes(level)),
+                    (false, Some(l)) if l == level => (0, 0),
+                    (false, Some(l)) if load => (2, bytes(l) + bytes(level)),
+                    (false, Some(l)) => (1, bytes(l)),
+                };
+                let actual = (
+                    after.attachment_read_copies - before.attachment_read_copies,
+                    after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                    after.attachment_read_copy_bytes_first_in_pass
+                        - before.attachment_read_copy_bytes_first_in_pass,
+                );
+                println!("{name}: pyramid level {level}, previous {previous:?}, copies and bytes {actual:?}");
+                assert_eq!(
+                    actual,
+                    (copies, size, size),
+                    "{name}: level {level} after {previous:?}"
+                );
+            };
+            for level in 1..LEVELS {
+                sample(&chain, level, (level > 1).then_some(level - 1));
+            }
+            sample(&chain, LEVELS - 1, Some(LEVELS - 1));
+            sample(&chain, LEVELS - 2, Some(LEVELS - 1));
+            // A partial view cannot vouch for the rest of the image. Nor can the
+            // full shadow of a different image with the same shape.
+            sample(&partial, 1, None);
+            sample(&chain, 2, None);
+            sample(&other, 1, None);
+            sample(&chain, 3, None);
+            let mut blit = cb.blit_command_encoder().expect("a blit");
+            blit.copy_from_texture(
+                &green,
+                crate::TexturePlace::default(),
+                [WIDTH, WIDTH, 1],
+                &chain,
+                crate::TexturePlace::default(),
+            )
+            .expect("replace level zero");
+            blit.end_encoding();
+            sample(&chain, 1, None);
+            sample(&chain, 2, Some(1));
+            let event = device.new_event().expect("an event");
+            cb.encode_signal_event(&event, 1).expect("a signal");
+            cb.encode_wait_for_event(&event, 1).expect("a wait");
+            sample(&chain, 3, None);
+            cb.compute_command_encoder(crate::DispatchType::Serial)
+                .expect("a compute pass")
+                .end_encoding();
+            sample(&chain, 4, None);
+            // A pass with no draw can still change level zero.
+            let mut clear = pass(&chain, None);
+            clear.color_attachments[0].clear_color = crate::ClearColor::new(1.0, 1.0, 1.0, 1.0);
+            cb.render_command_encoder(&clear)
+                .expect("clear level zero")
+                .end_encoding();
+            sample(&chain, 5, None);
+            run(name, &cb);
+            for level in 1..LEVELS {
+                let side = WIDTH >> level;
+                let mut got = vec![0; (side * side * 4) as usize];
+                let region = Region {
+                    origin: [0; 3],
+                    size: [side, side, 1],
+                };
+                chain
+                    .get_bytes(
+                        &mut got,
+                        u64::from(side * 4),
+                        u64::from(side * side * 4),
+                        region,
+                        level,
+                        0,
+                    )
+                    .expect("read a level");
+                let want = rgba8(match level {
+                    1..=4 => GREEN,
+                    5 => WHITE,
+                    _ => BLUE,
+                });
+                assert!(
+                    got.as_chunks::<4>().0.iter().all(|pixel| *pixel == want),
+                    "{name}: level {level}, expected {want:?}"
+                );
+            }
+        });
+    }
+
     /// What Metal refuses is refused, and what a draw does not build is a gap.
     #[test]
     fn every_device_refuses_the_draws_it_does_not_build() {
