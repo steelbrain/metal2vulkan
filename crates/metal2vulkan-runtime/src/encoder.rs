@@ -1438,12 +1438,12 @@ impl ComputeCommandEncoder {
             }
             // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
             // `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels.
-            let (mut slots, mut planes, mut srgb) = (0u128, 0u128, 0u128);
+            let (mut slots, mut planes) = (0u128, 0u128);
             for &(slot, _) in &interface.textures {
                 if let Some(Some(t)) = self.textures.get(slot as usize) {
-                    slots |= u128::from(t.chroma_pairs()) << slot;
-                    planes |= u128::from(t.two_plane()) << slot;
-                    srgb |= u128::from(t.xr_srgb()) << slot;
+                    let srgb = t.xr_srgb();
+                    slots |= u128::from(srgb || t.chroma_pairs()) << slot;
+                    planes |= u128::from(srgb || t.two_plane()) << slot;
                 }
             }
             let chroma = Chroma {
@@ -1451,7 +1451,6 @@ impl ComputeCommandEncoder {
                 handles,
                 planes: [planes, 0],
                 plane_handles,
-                srgb: [srgb, 0],
                 srgb_handles,
             };
             self.facts.chroma = chroma;
@@ -1591,16 +1590,12 @@ impl ComputeCommandEncoder {
             recording(&mut self.building).count(Metric::DispatchesWithoutEffects);
             return Ok(());
         }
-        // A dispatch of a content lowered for a 4:2:2 texture, for one held in two planes, or for
-        // one of `BGR10_XR_sRGB`.
+        // A dispatch of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if variant.is_some() && self.facts.chroma.four_two_two() {
             recording(&mut self.building).count(Metric::ChromaLaunches);
         }
         if variant.is_some() && self.facts.chroma.two_plane() {
             recording(&mut self.building).count(Metric::TwoPlaneLaunches);
-        }
-        if variant.is_some() && self.facts.chroma.xr_srgb() {
-            recording(&mut self.building).count(Metric::XrSrgbLaunches);
         }
         // What a kernel reads of a stage-in region the encoder never set is not established.
         if inner.whole.interface.stage_in_region && self.stage_in_region.is_none() {

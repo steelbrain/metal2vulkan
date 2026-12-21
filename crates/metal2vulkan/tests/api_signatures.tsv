@@ -1522,7 +1522,6 @@ field	metal2vulkan-runtime::Gauges.unfreed_bytes	pub unfreed_bytes: u64
 field	metal2vulkan-runtime::Gauges.unsubmitted_command_buffers	pub unsubmitted_command_buffers: u64
 field	metal2vulkan-runtime::Gauges.word_pipelines	pub word_pipelines: u64
 field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers: u64
-field	metal2vulkan-runtime::Gauges.xr_srgb_textures	pub xr_srgb_textures: u64
 field	metal2vulkan-runtime::Gauges.ycbcr_float_image_bytes	pub ycbcr_float_image_bytes: u64
 field	metal2vulkan-runtime::Gauges.ycbcr_float_images	pub ycbcr_float_images: u64
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
@@ -1944,8 +1943,6 @@ field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counte
 field	metal2vulkan-runtime::Metrics.word_contents	pub word_contents: u64
 field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
 field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_created: u64
-field	metal2vulkan-runtime::Metrics.xr_srgb_contents	pub xr_srgb_contents: u64
-field	metal2vulkan-runtime::Metrics.xr_srgb_launches	pub xr_srgb_launches: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_load_draws	pub ycbcr_load_draws: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_store_dispatches	pub ycbcr_store_dispatches: u64
 field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64

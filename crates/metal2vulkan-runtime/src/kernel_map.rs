@@ -151,43 +151,63 @@ fn texture_slot(stage: Stage, index: u32) -> SlotRef {
 /// planes, whose second plane is its element of set 2: `planes`' texture slots bound to one, by
 /// the same bits (`LoweringInputs::two_plane_slots`), and, in `plane_handles`, whether one may be
 /// reached through a handle while one lives (`LoweringInputs::two_plane_handles`). Of
-/// `BGR10_XR_sRGB`, whose colours such a function takes through the sRGB transfer: `srgb`'s
-/// texture slots bound to one, by the same bits (`LoweringInputs::xr_srgb_slots`), and, in
-/// `srgb_handles`, whether one may be reached through a handle while one lives
-/// (`LoweringInputs::xr_srgb_handles`). A content made
+/// `BGR10_XR_sRGB`, whose colours such a function takes through the sRGB transfer: the texture
+/// slots bound to one are in both `slots` and `planes`, since a slot holds one texture and none is
+/// of two of the kinds (`LoweringInputs::xr_srgb_slots`), and, in `srgb_handles`, whether one may
+/// be reached through a handle while one lives (`LoweringInputs::xr_srgb_handles`).
+/// [`pairs`](Self::pairs), [`second_planes`](Self::second_planes) and [`srgb`](Self::srgb) take a
+/// function's slots of each kind apart. A content made
 /// for a 4:2:2 texture is counted ([`Metric::ChromaContents`]) and each draw or dispatch of one
 /// too ([`Metric::ChromaLaunches`]); one made for a texture held in two planes likewise
-/// ([`Metric::TwoPlaneContents`], [`Metric::TwoPlaneLaunches`]), and one for a `BGR10_XR_sRGB`
-/// texture ([`Metric::XrSrgbContents`], [`Metric::XrSrgbLaunches`]).
+/// ([`Metric::TwoPlaneContents`], [`Metric::TwoPlaneLaunches`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Chroma {
     pub(crate) slots: [u128; 2],
     pub(crate) handles: bool,
     pub(crate) planes: [u128; 2],
     pub(crate) plane_handles: bool,
-    pub(crate) srgb: [u128; 2],
     pub(crate) srgb_handles: bool,
 }
 
 impl Chroma {
     /// Whether a content is made for it: some slot, or a handle.
     pub(crate) fn any(self) -> bool {
-        self.four_two_two() || self.two_plane() || self.xr_srgb()
+        self.slots != [0; 2]
+            || self.planes != [0; 2]
+            || self.handles
+            || self.plane_handles
+            || self.srgb_handles
     }
 
     /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.
     pub(crate) fn four_two_two(self) -> bool {
-        self.slots != [0; 2] || self.handles
+        self.handles || (0..2).any(|of| self.pairs(of) != 0)
     }
 
     /// Whether a content is made for a texture held in two planes: some slot, or a handle.
     pub(crate) fn two_plane(self) -> bool {
-        self.planes != [0; 2] || self.plane_handles
+        self.plane_handles || (0..2).any(|of| self.second_planes(of) != 0)
     }
 
     /// Whether a content is made for a texture of `BGR10_XR_sRGB`: some slot, or a handle.
     pub(crate) fn xr_srgb(self) -> bool {
-        self.srgb != [0; 2] || self.srgb_handles
+        self.srgb_handles || (0..2).any(|of| self.srgb(of) != 0)
+    }
+
+    /// The texture slots of its function `of` (0 a kernel's or a vertex function's, 1 a fragment
+    /// function's) bound to a 4:2:2 texture.
+    pub(crate) fn pairs(self, of: usize) -> u128 {
+        self.slots[of] & !self.planes[of]
+    }
+
+    /// Those bound to a texture held in two planes.
+    pub(crate) fn second_planes(self, of: usize) -> u128 {
+        self.planes[of] & !self.slots[of]
+    }
+
+    /// Those bound to a texture of `BGR10_XR_sRGB`.
+    pub(crate) fn srgb(self, of: usize) -> u128 {
+        self.slots[of] & self.planes[of]
     }
 }
 

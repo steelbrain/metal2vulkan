@@ -1369,11 +1369,11 @@ impl Compiled {
                         index,
                     })
                     .collect();
-                inputs.chroma_pairs = chroma_slots(Stage::Kernel, chroma.slots[0]);
+                inputs.chroma_pairs = chroma_slots(Stage::Kernel, chroma.pairs(0));
                 inputs.chroma_handles = chroma.handles;
-                inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.planes[0]);
+                inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.second_planes(0));
                 inputs.two_plane_handles = chroma.plane_handles;
-                inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb[0]);
+                inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb(0));
                 inputs.xr_srgb_handles = chroma.srgb_handles;
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
@@ -2911,8 +2911,7 @@ impl PipelineInner {
     /// it, counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics), for its textures of `BGR10_XR_sRGB` in
-    /// [`Metrics::xr_srgb_contents`](crate::Metrics), and for `rows` in
+    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for `rows` in
     /// [`Metrics::rows_contents`](crate::Metrics) with its time, and, where its module reads the
     /// rows table, in [`Metrics::rows_contents_unrun`](crate::Metrics).
     ///
@@ -2952,9 +2951,6 @@ impl PipelineInner {
         }
         if chroma.two_plane() {
             core.counters.count(Metric::TwoPlaneContents);
-        }
-        if chroma.xr_srgb() {
-            core.counters.count(Metric::XrSrgbContents);
         }
         let made = Compiled::of(core, descriptor, (&key.aliases, words, chroma, rows)).and_then(
             |compiled| match covers(&self.compiled.whole.interface, &compiled.whole.interface) {

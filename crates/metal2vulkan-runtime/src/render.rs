@@ -1440,8 +1440,7 @@ impl crate::Device {
     /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
     /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics), and for those of `BGR10_XR_sRGB` in
-    /// [`Metrics::xr_srgb_contents`](crate::Metrics).
+    /// in [`Metrics::two_plane_contents`](crate::Metrics).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
@@ -1472,9 +1471,6 @@ impl crate::Device {
                 }
                 if chroma.two_plane() {
                     core.counters.count(Metric::TwoPlaneContents);
-                }
-                if chroma.xr_srgb() {
-                    core.counters.count(Metric::XrSrgbContents);
                 }
                 let made = (|| -> Result<Arc<RenderCompiled>, Error> {
                     let budget = Budget::standard();
@@ -2312,11 +2308,12 @@ fn lowered_content(
         inputs
             .extended_range
             .extend(aliases.codes(0, Stage::Vertex));
-        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.slots[0]);
+        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.pairs(0));
         inputs.chroma_handles = chroma.handles;
-        inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.planes[0]);
+        inputs.two_plane_slots =
+            crate::pipeline::chroma_slots(Stage::Vertex, chroma.second_planes(0));
         inputs.two_plane_handles = chroma.plane_handles;
-        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb[0]);
+        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb(0));
         inputs.xr_srgb_handles = chroma.srgb_handles;
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
@@ -2328,11 +2325,12 @@ fn lowered_content(
         inputs
             .extended_range
             .extend(aliases.codes(1, Stage::Fragment));
-        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.slots[1]);
+        inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.pairs(1));
         inputs.chroma_handles = chroma.handles;
-        inputs.two_plane_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.planes[1]);
+        inputs.two_plane_slots =
+            crate::pipeline::chroma_slots(Stage::Fragment, chroma.second_planes(1));
         inputs.two_plane_handles = chroma.plane_handles;
-        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb[1]);
+        inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb(1));
         inputs.xr_srgb_handles = chroma.srgb_handles;
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
@@ -4232,15 +4230,14 @@ impl crate::kept::Handle for RenderPipelineState {
 pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chroma) -> bool {
     // Each field by name, so that one added is one decided here.
     let Chroma {
-        slots: [pairs, _],
+        slots: [slots, _],
         handles,
         planes: [planes, _],
         plane_handles,
-        srgb: [srgb, _],
         srgb_handles,
     } = chroma;
     (words as u32) == 0
         && aliases.slots[0].is_empty()
-        && (pairs, planes, srgb) == (0, 0, 0)
+        && (slots, planes) == (0, 0)
         && !(handles || plane_handles || srgb_handles)
 }

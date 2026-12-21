@@ -43,6 +43,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::Gauge;
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::labels::Label;
     use crate::{
@@ -397,13 +398,12 @@ mod on_device {
     }
 
     /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
-    /// content lowered for `BGR10_XR_sRGB` (`Metrics::xr_srgb_contents`) once, at the first dispatch
-    /// or draw that reaches such a texture, and run it at each (`Metrics::xr_srgb_launches`), which
-    /// reads Metal's decoded colours. Over an `RGBA8Unorm` and a `BGR10_XR` texture none makes or
-    /// runs one, while no texture of the format lives and while a render target of it no shader
-    /// reads does; while one shaders may read lives, those at a slot still run none, and those that
-    /// reach a texture through a handle run the content they made, the other texture's values as
-    /// they were.
+    /// content lowered for `BGR10_XR_sRGB` once (`Metrics::translations_at_encode`), at the first
+    /// dispatch or draw that may reach such a texture, and read Metal's decoded colours. Over an
+    /// `RGBA8Unorm` and a `BGR10_XR` texture none makes one while no texture of the format lives,
+    /// or only a render target of it no shader reads. While one shaders may read lives, those at a
+    /// slot still make none for the other two, and those that reach a texture through a handle make
+    /// theirs, which reads the other two as the plain content does.
     #[test]
     fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
         use crate::tests::draw::on_device::{
@@ -466,57 +466,49 @@ mod on_device {
             // Codes on the linear part, below zero, and past one, each a different lane.
             const CODE: [u32; 4] = [1000, 300, 390, 0];
             let word = (CODE[2] | CODE[1] << 10 | CODE[0] << 20 | 3 << 30).to_le_bytes();
-            let counted = || {
-                let counters = device.counters();
-                let m = counters.metrics();
-                (
-                    m.xr_srgb_contents,
-                    m.xr_srgb_launches,
-                    counters.gauges().xr_srgb_textures,
-                )
-            };
-            // The contents made and launched by one read of `texture` by each reader, whose values
-            // are `want`'s, within `step`.
+            let made_at_encode = || device.counters().metrics().translations_at_encode;
+            let live = || device.core().counters.live(Gauge::XrSrgbTextures);
+            // The contents one read of `texture` by each reader made, whose values are `want`'s,
+            // within `step`.
             let round = |texture: &Texture, want: [f32; 4], step: f32, what: &str| {
-                let before = counted();
+                let before = made_at_encode();
                 for (i, got) in readers.read(name, &device, texture).iter().enumerate() {
                     assert!(
                         (0..4).all(|c| (got[c] - want[c]).abs() <= step),
                         "{name}: {what}: reader {i}: {got:?} for {want:?}"
                     );
                 }
-                let after = counted();
-                (after.0 - before.0, after.1 - before.1, after.2)
+                made_at_encode() - before
             };
             let plain = made(PixelFormat::RGBA8Unorm, 1, [255, 0, 255, 0]);
             let linear = made(PixelFormat::BGR10XR, 2, word);
-            let plain_texel = [1.0, 0.0, 1.0, 0.0];
             let linear_texel = texel(PixelFormat::BGR10XR, CODE);
-            let others = |live: u64, launches: u64, what: &str| {
-                let got = round(&plain, plain_texel, 0.0, what);
-                assert_eq!(got, (0, launches, live), "{name}: RGBA8Unorm, {what}");
+            let others = |what: &str| {
+                let plain = round(&plain, [1.0, 0.0, 1.0, 0.0], 0.0, what);
                 // A driver's own conversion of the field (`lavapipe_sample`) is within this.
-                let got = round(&linear, linear_texel, 1.0 / 1024.0, what);
-                assert_eq!(got, (0, launches, live), "{name}: BGR10_XR, {what}");
+                [plain, round(&linear, linear_texel, 1.0 / 1024.0, what)]
             };
-            others(0, 0, "no texture of the format");
+            assert_eq!(others("no texture of the format"), [0, 0], "{name}");
             let rendered = target(&device, SRGB, TextureUsage::RENDER_TARGET);
-            others(0, 0, "a render target alone of the format");
+            assert_eq!(live(), 0, "{name}: a render target alone of the format");
+            assert_eq!(others("a render target of the format"), [0, 0], "{name}");
 
             let srgb = made(SRGB, 3, word);
+            assert_eq!(live(), 1, "{name}: a texture shaders read");
+            let alive = others("a texture of the format alive");
+            assert_eq!(alive, [2, 0], "{name}: the two that reach one by handle");
             let decoded = texel(SRGB, CODE);
             assert!((0..3).all(|c| (decoded[c] - linear_texel[c]).abs() > 1.0 / 256.0));
             let first = round(&srgb, decoded, 1.0 / 8192.0, "the first reads");
-            assert_eq!(first, (4, 4, 1), "{name}: one content a pipeline");
+            assert_eq!(first, 2, "{name}: the two at a slot");
             let again = round(&srgb, decoded, 1.0 / 8192.0, "the second reads");
-            assert_eq!(again, (0, 4, 1), "{name}: no content again");
-            // A pipeline that may reach the live texture through a handle runs its content.
-            others(1, 2, "a texture of the format alive");
+            assert_eq!(again, 0, "{name}: each made once");
             drop((srgb, rendered));
-            others(0, 0, "none alive again");
+            assert_eq!(live(), 0, "{name}: none alive again");
+            assert_eq!(others("none alive again"), [0, 0], "{name}");
             println!(
-                "{name}: contents for BGR10_XR_sRGB: 4 made, one a pipeline, run only where one \
-                 is reached"
+                "{name}: contents for BGR10_XR_sRGB: 4 made, one a pipeline, only where one may \
+                 be reached"
             );
         });
     }

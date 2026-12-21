@@ -394,10 +394,6 @@ pub(crate) enum Metric {
     TwoPlaneContents,
     /// [`Metrics::two_plane_launches`].
     TwoPlaneLaunches,
-    /// [`Metrics::xr_srgb_contents`].
-    XrSrgbContents,
-    /// [`Metrics::xr_srgb_launches`].
-    XrSrgbLaunches,
     /// [`Metrics::rows_contents`].
     RowsContents,
     /// [`Metrics::rows_contents_unrun`].
@@ -581,8 +577,6 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::ChromaLaunches,
     Metric::TwoPlaneContents,
     Metric::TwoPlaneLaunches,
-    Metric::XrSrgbContents,
-    Metric::XrSrgbLaunches,
     Metric::RowsContents,
     Metric::RowsContentsUnrun,
     Metric::RowsDispatches,
@@ -732,7 +726,10 @@ pub(crate) enum Gauge {
     ChromaTextures,
     /// [`Gauges::two_plane_textures`].
     TwoPlaneTextures,
-    /// [`Gauges::xr_srgb_textures`].
+    /// The textures and views of `BGR10_XR_sRGB` that shaders may read through an index of their
+    /// own, read inside the crate alone: while any lives, a draw or dispatch of a stage that reaches
+    /// a `float` colour texture through a handle (`PipelineInterface::handle_float_images`) runs the
+    /// content lowered under `LoweringInputs::xr_srgb_handles`.
     XrSrgbTextures,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
@@ -1308,8 +1305,6 @@ struct Atomics {
     chroma_launches: AtomicU64,
     two_plane_contents: AtomicU64,
     two_plane_launches: AtomicU64,
-    xr_srgb_contents: AtomicU64,
-    xr_srgb_launches: AtomicU64,
     rows_contents: AtomicU64,
     rows_contents_unrun: AtomicU64,
     rows_dispatches: AtomicU64,
@@ -1623,8 +1618,6 @@ impl Counters {
             Metric::ChromaLaunches => &a.chroma_launches,
             Metric::TwoPlaneContents => &a.two_plane_contents,
             Metric::TwoPlaneLaunches => &a.two_plane_launches,
-            Metric::XrSrgbContents => &a.xr_srgb_contents,
-            Metric::XrSrgbLaunches => &a.xr_srgb_launches,
             Metric::RowsContents => &a.rows_contents,
             Metric::RowsContentsUnrun => &a.rows_contents_unrun,
             Metric::RowsDispatches => &a.rows_dispatches,
@@ -3170,8 +3163,6 @@ impl Counters {
             chroma_launches: a.chroma_launches.load(Relaxed),
             two_plane_contents: a.two_plane_contents.load(Relaxed),
             two_plane_launches: a.two_plane_launches.load(Relaxed),
-            xr_srgb_contents: a.xr_srgb_contents.load(Relaxed),
-            xr_srgb_launches: a.xr_srgb_launches.load(Relaxed),
             rows_contents: a.rows_contents.load(Relaxed),
             rows_contents_unrun: a.rows_contents_unrun.load(Relaxed),
             rows_dispatches: a.rows_dispatches.load(Relaxed),
@@ -3304,7 +3295,6 @@ impl Counters {
             rows_views: a.rows_views.load(Relaxed),
             chroma_textures: a.chroma_textures.load(Relaxed),
             two_plane_textures: a.two_plane_textures.load(Relaxed),
-            xr_srgb_textures: a.xr_srgb_textures.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
             texture_facts: a.texture_facts.load(Relaxed),
             render_contents: a.render_contents.load(Relaxed),
@@ -4056,8 +4046,8 @@ pub struct Metrics {
     /// does not render into as made (a colour attachment the pass lacks, or a fetched colour in a
     /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
     /// reaches ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
-    /// ([`two_plane_contents`](Self::two_plane_contents)) or for those of `BGR10_XR_sRGB`
-    /// ([`xr_srgb_contents`](Self::xr_srgb_contents)); and a render content's depth range
+    /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB`; and a
+    /// render content's depth range
     /// twin, for a draw under a viewport depth range past `[0, 1]` that reads the depth
     /// ([`depth_range_twins`](Self::depth_range_twins)). Each is made once and kept in the
     /// device's map of contents, or with its content, so a reuse counts nothing; a content the map
@@ -4909,17 +4899,6 @@ pub struct Metrics {
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
     pub two_plane_launches: u64,
-    /// Contents lowered for a texture of `BGR10_XR_sRGB`, whose sampled colours they take through
-    /// the signed sRGB transfer: a compute or render state's content made at the first dispatch or
-    /// draw that binds one at a slot its functions read, or that may reach one through a handle
-    /// while one lives on the device ([`Gauges::xr_srgb_textures`]) (`LoweringInputs::xr_srgb_slots`,
-    /// `LoweringInputs::xr_srgb_handles`), each a translation and its pipelines' compiles at encode,
-    /// counted also in [`translations_at_encode`](Self::translations_at_encode). No Metal
-    /// counterpart: Metal's functions read the format's texels directly.
-    pub xr_srgb_contents: u64,
-    /// Dispatches and draws that ran a content lowered for a texture of `BGR10_XR_sRGB`
-    /// ([`xr_srgb_contents`](Self::xr_srgb_contents)). No Metal counterpart.
-    pub xr_srgb_launches: u64,
     /// Contents lowered for textures held as rows of their buffers: a compute state's content
     /// made at the first dispatch that binds such a texture at a slot that may take its rows
     /// (`LoweringInputs::texture_rows`), each a translation and its pipelines' compiles at encode,
@@ -5573,11 +5552,6 @@ pub struct Gauges {
     /// through a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
     /// `LoweringInputs::two_plane_handles`.
     pub two_plane_textures: u64,
-    /// Textures and views of `BGR10_XR_sRGB` that shaders may read through an index of their own:
-    /// while any lives, a draw or dispatch of a stage that reaches a `float` colour texture through
-    /// a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
-    /// `LoweringInputs::xr_srgb_handles`.
-    pub xr_srgb_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.
     pub kernel_entries: u64,

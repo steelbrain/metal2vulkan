@@ -1986,8 +1986,12 @@ impl RenderCommandEncoder {
                 }
             }
             if t.xr_srgb() {
-                match (lowered[table], chroma.srgb.get_mut(table)) {
-                    (true, Some(srgb)) => *srgb |= 1 << slot,
+                let slots = (chroma.slots.get_mut(table)).zip(chroma.planes.get_mut(table));
+                match (lowered[table], slots) {
+                    (true, Some((slots, planes))) => {
+                        *slots |= 1 << slot;
+                        *planes |= 1 << slot;
+                    }
                     _ => return Err(crate::texture::undecoded_xr_srgb()),
                 }
             }
@@ -4549,17 +4553,13 @@ impl RenderCommandEncoder {
         if !self.facts.held {
             self.bind_content(executes)?;
         }
-        // A draw of a content lowered for a 4:2:2 texture, for one held in two planes, or for one
-        // of `BGR10_XR_sRGB`.
+        // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if self.chroma.any() {
             if self.chroma.four_two_two() {
                 self.building().count(Metric::ChromaLaunches);
             }
             if self.chroma.two_plane() {
                 self.building().count(Metric::TwoPlaneLaunches);
-            }
-            if self.chroma.xr_srgb() {
-                self.building().count(Metric::XrSrgbLaunches);
             }
         }
         let Some(state) = &self.pipeline else {
