@@ -28,6 +28,9 @@ use std::time::Instant;
 pub(crate) struct Reaper {
     state: Mutex<State>,
     changed: Condvar,
+    /// For the device tests: the wakes [`Reaper::give`] made.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) wakes: std::sync::atomic::AtomicU64,
     /// The device's counters: a free or a released image queued counts in
     /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until the reaper has done
     /// it.
@@ -41,6 +44,12 @@ struct State {
     /// The deadline the stop gives the reaper's last write of the pipeline cache's blob
     /// ([`Caches::last_write`](crate::cache::Caches::last_write)): a quiesce's; None for none.
     until: Option<Instant>,
+    /// The reaper waits on [`Reaper::changed`] and no job given since has woken it. A job given
+    /// while the reaper is awake needs no wake: it takes the whole queue before it waits again.
+    /// Without this, every free woke the reaper with a futex call of its own, and the reaper,
+    /// taking one job a wake, slept and was woken again for the next: in a frame that drops a few
+    /// dozen textures and framebuffers, that was a few dozen wakes of a thread on each side.
+    asleep: bool,
 }
 
 pub(crate) enum Job {
@@ -145,8 +154,11 @@ impl Reaper {
                 jobs: VecDeque::new(),
                 stop: false,
                 until: None,
+                asleep: false,
             }),
             changed: Condvar::new(),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            wakes: std::sync::atomic::AtomicU64::new(0),
             counters,
         }
     }
@@ -157,8 +169,17 @@ impl Reaper {
         if !matches!(job, Job::Teardown(_)) {
             self.counters.rise(Gauge::ReleasesWaiting);
         }
-        lock(&self.state).jobs.push_back(job);
-        self.changed.notify_one();
+        let wake = {
+            let mut state = lock(&self.state);
+            state.jobs.push_back(job);
+            std::mem::take(&mut state.asleep)
+        };
+        if wake {
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            self.wakes
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.changed.notify_one();
+        }
     }
 
     /// A free or a released image [`Reaper::give`] queued is done: its objects' gauges fell
@@ -418,7 +439,8 @@ pub(crate) fn free(core: &Core, object: Free) {
 
 /// What the reaper does next.
 enum Next {
-    Job(Job),
+    /// Every job queued, in the order given.
+    Jobs(VecDeque<Job>),
     /// Look at the pipeline cache, creation being quiet.
     Look,
     /// Write a lowering, refusal or record to the store.
@@ -426,6 +448,26 @@ enum Next {
     /// End: the reaper was told to, and its queue is empty; the pipeline cache's blob is written
     /// last, by the stop's deadline.
     End(Option<Instant>),
+}
+
+/// Does one job the reaper was given.
+fn do_job(core: &Arc<Core>, job: Job) {
+    let reaper = &core.reaper;
+    match job {
+        Job::Free(object) => {
+            free(core, object);
+            reaper.done();
+        }
+        Job::Released(image, bytes) => {
+            if let Some(image) = image.upgrade() {
+                // Where this is the image's last holder, it goes here, after the work lock.
+                let held = Held::Texture(image);
+                core.work.release(core, &held, bytes);
+            }
+            reaper.done();
+        }
+        Job::Teardown(teardown) => teardown(core),
+    }
 }
 
 /// The reaper thread, until it is stopped and its queue is empty: the pipeline cache first.
@@ -437,8 +479,8 @@ pub(crate) fn run(core: Arc<Core>) {
         let next = {
             let mut state = lock(&reaper.state);
             loop {
-                if let Some(job) = state.jobs.pop_front() {
-                    break Next::Job(job);
+                if !state.jobs.is_empty() {
+                    break Next::Jobs(std::mem::take(&mut state.jobs));
                 }
                 // Before the end, so a teardown writes every lowering handed over.
                 if let Some((file, bytes)) = core.caches.next_write() {
@@ -448,31 +490,29 @@ pub(crate) fn run(core: Arc<Core>) {
                     break Next::End(state.until);
                 }
                 // A creation that ends after this read sets its mark and then pokes under the
-                // lock, which this thread holds until it waits.
-                state = match core.caches.look_in(host_time()) {
-                    Some(due) if due.is_zero() => break Next::Look,
+                // lock, which this thread holds until it waits. A job given meanwhile sees the
+                // reaper asleep, under the same lock, and wakes it.
+                let due = core.caches.look_in(host_time());
+                if due.is_some_and(|due| due.is_zero()) {
+                    break Next::Look;
+                }
+                state.asleep = true;
+                state = match due {
                     Some(due) => match reaper.changed.wait_timeout(state, due) {
                         Ok((state, _)) => state,
                         Err(poisoned) => poisoned.into_inner().0,
                     },
                     None => (reaper.changed.wait(state)).unwrap_or_else(PoisonError::into_inner),
                 };
+                state.asleep = false;
             }
         };
         match next {
-            Next::Job(Job::Free(object)) => {
-                free(&core, object);
-                reaper.done();
-            }
-            Next::Job(Job::Released(image, bytes)) => {
-                if let Some(image) = image.upgrade() {
-                    // Where this is the image's last holder, it goes here, after the work lock.
-                    let held = Held::Texture(image);
-                    core.work.release(&core, &held, bytes);
+            Next::Jobs(jobs) => {
+                for job in jobs {
+                    do_job(&core, job);
                 }
-                reaper.done();
             }
-            Next::Job(Job::Teardown(teardown)) => teardown(&core),
             // SAFETY: the caches are the core's device's.
             Next::Look => unsafe { core.caches.look(&core.device, &core.counters) },
             Next::Write(file, bytes) => core.caches.write_kept(&file, &bytes, &core.counters),

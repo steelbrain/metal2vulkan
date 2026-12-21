@@ -866,6 +866,7 @@ labels! {
     ReadWriteBeyond = "read_write_beyond",
     ReadWriteTier = "read_write_tier",
     ReadbackUnwrittenPair = "readback_unwritten_pair",
+    ReaperWakes = "reaper_wakes",
     RealSizeAttachmentLoops = "real_size_attachment_loops",
     RealSizeBlockRenders = "real_size_block_renders",
     RealSizeD3d11 = "real_size_d3d11",

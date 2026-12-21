@@ -159,8 +159,9 @@ them over this crate's items:
 The runtime runs four threads per device: the block-maker, which makes the pool's allocations
 ahead of need and the runtime's fixed-size internals off every caller's thread (Memory blocks and
 buffers) and frees device memory, the submit thread, the completion thread, and the reaper, which
-frees the semaphores and command pools the others give up, one at a time, so no driver free runs
-on the completion thread. The device memory of a texture's allocation of its own and a surface
+frees the semaphores and command pools the others give up, one at a time in the order given, so no
+driver free runs on the completion thread. A job given wakes the reaper only while it waits, and
+woken it takes every job queued. The device memory of a texture's allocation of its own and a surface
 plane's import goes from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
 waits behind at most one. The reaper

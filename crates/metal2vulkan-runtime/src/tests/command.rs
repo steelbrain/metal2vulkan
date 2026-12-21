@@ -4246,6 +4246,46 @@ pub(crate) mod on_device {
         }
     }
 
+    /// Jobs given while the reaper is awake wake it no more: it takes its whole queue before it
+    /// waits again. The reaper is held at a job, awake, and given 64 releases of images already
+    /// gone; none of the gives wakes it, and once it goes on it does all 64 without being woken.
+    #[test]
+    fn every_device_wakes_the_reaper_only_while_it_sleeps() {
+        each_device(Label::ReaperWakes, |name, _, device| {
+            let counters = device.counters();
+            let reaper = &device.core().reaper;
+            // The reaper holds at this job until `resume` drops, at the end or in a panic.
+            let (resume, parked) = mpsc::channel::<()>();
+            let (entered, holding) = mpsc::channel::<()>();
+            reaper.give(crate::reaper::Job::Teardown(Box::new(
+                move |_: &Arc<crate::device::Core>| {
+                    let _ = entered.send(());
+                    let _ = parked.recv();
+                },
+            )));
+            holding
+                .recv_timeout(PATIENCE)
+                .unwrap_or_else(|_| panic!("{name}: the reaper at the held job"));
+            let woken = reaper.wakes.load(Ordering::Relaxed);
+            for _ in 0..64 {
+                reaper.give(crate::reaper::Job::Released(std::sync::Weak::new(), 0));
+            }
+            let given = reaper.wakes.load(Ordering::Relaxed) - woken;
+            assert!(
+                counters.gauges().releases_waiting >= 64,
+                "{name}: the releases wait for the held reaper"
+            );
+            drop(resume);
+            within("the reaper's releases", || {
+                counters.gauges().releases_waiting == 0
+            });
+            let after = reaper.wakes.load(Ordering::Relaxed) - woken;
+            println!("{name}: 64 releases given to the awake reaper woke it {given} times, {after} in all");
+            assert_eq!(given, 0, "{name}: wakes of the awake reaper");
+            assert_eq!(after, 0, "{name}: wakes once it went on");
+        });
+    }
+
     /// The last handle dropped in a scheduled handler, on the submit thread: the reaper runs the
     /// teardown once the handler returns, the command buffer still completes, and the instance's
     /// wait for its devices answers true once the device is destroyed, every gauge reading zero as
