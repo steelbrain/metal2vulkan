@@ -380,3 +380,17 @@ fn a_pass_uses_an_exported_surface_only_while_an_attachment_holds_one() {
         "object 0 clears the resolve texture"
     );
 }
+
+/// A read of the gauges takes them one at a time, so the read during which the last release goes
+/// may hold its texture and no release waiting. A play's gauges have settled only where the read
+/// before found none waiting already.
+#[test]
+fn a_read_during_which_the_last_release_goes_has_not_settled() {
+    let read = |textures: u64, waiting: u64| {
+        crate::replay::Gauges::from([("textures", textures), ("releases_waiting", waiting)])
+    };
+    assert!(!super::settled(&read(12, 1), &read(12, 0)));
+    assert!(!super::settled(&read(12, 0), &read(11, 0)));
+    assert!(!super::settled(&read(12, 0), &read(12, 1)));
+    assert!(super::settled(&read(11, 0), &read(11, 0)));
+}

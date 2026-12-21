@@ -1027,6 +1027,14 @@ const SETTLE_STEP: std::time::Duration = std::time::Duration::from_millis(10);
 /// How long a settled read of the gauges waits for them to hold still at most.
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// Whether `next`, read after `before`, counts every release made before `before` as done: each
+/// gauge the matrix's records carry ([`HELD`]) reads as it did, and no release waits.
+fn settled(before: &Gauges, next: &Gauges) -> bool {
+    let still = (HELD.iter()).all(|&(gauge, _)| before.get(gauge) == next.get(gauge));
+    let waiting = |live: &Gauges| live.get("releases_waiting").copied().unwrap_or(0);
+    still && waiting(next) == 0
+}
+
 /// What the play's device left once [`NewRuntime::end`] tore it down: the runtime's gauges, read
 /// after the device dropped, and whether it quiesced in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3951,10 +3959,9 @@ impl Backend for NewRuntime {
         while std::time::Instant::now() < deadline {
             std::thread::sleep(SETTLE_STEP);
             let next = self.live();
-            let still = (HELD.iter()).all(|&(gauge, _)| live.get(gauge) == next.get(gauge));
-            let waiting = next.get("releases_waiting").copied().unwrap_or(0);
+            let settled = settled(&live, &next);
             live = next;
-            if still && waiting == 0 {
+            if settled {
                 break;
             }
         }

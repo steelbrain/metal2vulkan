@@ -203,6 +203,13 @@ impl Reaper {
         lock(&self.state).stop
     }
 
+    /// For the device tests: whether the reaper has done every job given so far and waits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle(&self) -> bool {
+        let state = lock(&self.state);
+        state.asleep && state.jobs.is_empty()
+    }
+
     /// Tells the reaper to end once its queue is empty, its last write of the pipeline cache's
     /// blob waiting for a creation until `until` at the latest.
     pub(crate) fn stop(&self, until: Option<Instant>) {
