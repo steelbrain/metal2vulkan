@@ -91,7 +91,7 @@ pub(super) fn plan(
     if let Some(b) = e.blend {
         if let Some(blend) = shader_blend(e.pixel_format, &b) {
             if blend == ShaderBlend::Fetch {
-                crate::lower::fragment::plan_fetch(cx, color, f, false)?;
+                crate::lower::fragment::plan_fetch(cx, color, f, None)?;
                 cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
             }
             cx.precision.insert(PrecisionNote::ExtendedRangeBlend);

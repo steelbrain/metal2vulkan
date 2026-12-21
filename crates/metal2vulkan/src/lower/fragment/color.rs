@@ -120,7 +120,7 @@ pub struct ColorInput {
 
 /// The source of a fetched two-plane colour's alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum AlphaPlane {
+pub(crate) enum AlphaPlane {
     /// The element of set 2 held in the feedback layout.
     Element,
     /// The alpha plane's input attachment in the colour's subpass.
@@ -232,12 +232,13 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
 }
 
 /// Plan the attachment read shared by a color input and a shader blend. Either can
-/// be the first use of the attachment. Both take the same word and sample.
+/// be the first use of the attachment. Both take the same word and sample. `plane` is where a
+/// two-plane colour's alpha comes from, `None` for a one-plane colour.
 pub(crate) fn plan_fetch(
     cx: &mut SelectCx<'_>,
     color: u32,
     form: Form,
-    plane: bool,
+    plane: Option<AlphaPlane>,
 ) -> Result<(), Error> {
     if !cx.families.fragment.texture_fetches.contains_key(&color) {
         let class = texture_class(cx, color, form);
