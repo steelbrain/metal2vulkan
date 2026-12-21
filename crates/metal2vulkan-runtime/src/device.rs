@@ -762,6 +762,9 @@ pub struct DeviceOptions {
     /// device is the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) queue_families: Option<fn(&mut [vk::QueueFamilyProperties])>,
+    /// For the device tests: caps set 1's optional fetch tail (e.g. `Some(0)` or `Some(1)`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fetch_elements_cap: Option<u32>,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -1011,15 +1014,20 @@ impl Device {
         let mut vulkan11 = vk::PhysicalDeviceVulkan11Properties::default();
         let mut vulkan12 = vk::PhysicalDeviceVulkan12Properties::default();
         let mut vulkan13 = vk::PhysicalDeviceVulkan13Properties::default();
-        let mut properties = vk::PhysicalDeviceProperties2::default()
-            .push_next(&mut vulkan11)
-            .push_next(&mut vulkan12)
-            .push_next(&mut vulkan13);
-        // SAFETY: as for the floor check; the device is Vulkan 1.3, which defines the three
-        // structures.
-        unsafe { vk_instance.get_physical_device_properties2(raw, &mut properties) };
+        let mut properties = vk::PhysicalDeviceProperties2::default();
+        {
+            let mut queried = vk::PhysicalDeviceProperties2::default()
+                .push_next(&mut vulkan11)
+                .push_next(&mut vulkan12)
+                .push_next(&mut vulkan13);
+            // SAFETY: as for the floor check; the device is Vulkan 1.3, which defines the three
+            // structures.
+            unsafe { vk_instance.get_physical_device_properties2(raw, &mut queried) };
+            properties.properties = queried.properties;
+        }
         answer(&mut properties.properties.limits);
         let max_allocations = properties.properties.limits.max_memory_allocation_count;
+        let max_color_attachments = properties.properties.limits.max_color_attachments;
         let granularity = properties.properties.limits.buffer_image_granularity;
         let atom = properties.properties.limits.non_coherent_atom_size;
         let render_passes = crate::render_pass::RenderPasses::new();
@@ -1048,6 +1056,13 @@ impl Device {
         // A device without the attachment feedback loop reads a colour attachment at the
         // fragment's own pixel through its input attachment, set 3 (`crate::render_pass`).
         let inputs = !capabilities.feedback_loop;
+        let fetch_elements =
+            floor::fetch_elements(&vulkan12, max_color_attachments, planes, buffers, inputs);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let fetch_elements = match options.fetch_elements_cap {
+            Some(cap) => fetch_elements.min(cap),
+            None => fetch_elements,
+        };
         // SAFETY: the device was made from `raw` with `capabilities.features`, the family is its
         // queue's family, its push limit holds the window, and its limits the second-plane array
         // where `planes`.
@@ -1056,7 +1071,7 @@ impl Device {
                 &device,
                 &capabilities,
                 &counters,
-                (window, buffers, planes, inputs),
+                (window, buffers, planes, inputs, fetch_elements),
             )
         };
         let (memory_types, done, arrays, (layout, planes_layout, inputs_layout)) = match made {
@@ -2132,7 +2147,7 @@ unsafe fn objects(
     device: &ash::Device,
     capabilities: &floor::Capabilities,
     counters: &Counters,
-    (window, buffers, planes, inputs): (u32, u32, bool, bool),
+    (window, buffers, planes, inputs, fetch_elements): (u32, u32, bool, bool, u32),
 ) -> Result<(floor::MemoryTypes, Done, Arrays, Layouts), Error> {
     // SAFETY: the caller's contract.
     let memory_types =
@@ -2140,7 +2155,8 @@ unsafe fn objects(
     // SAFETY: the device is live.
     let made = unsafe { Done::new(device) }.and_then(|mut done| {
         // SAFETY: the device is live, with the floor's features.
-        let arrays = match unsafe { Arrays::new(device, counters, (buffers, planes, inputs)) } {
+        let args = (buffers, planes, inputs, fetch_elements);
+        let arrays = match unsafe { Arrays::new(device, counters, args) } {
             Ok(arrays) => arrays,
             Err(error) => {
                 // SAFETY: the completion objects are unused.

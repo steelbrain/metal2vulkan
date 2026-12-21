@@ -368,7 +368,7 @@ mod on_device {
     /// A texture of the format is 2D, and one that shaders read is unswizzled, at its make and in
     /// the heap's answer: a function's read takes its alpha from the plane at a 2D image's sites
     /// into the alpha lane. A 2D array is the format's gap; a swizzled one that shaders read is
-    /// `TwoPlaneGap::Swizzle`; a swizzled render target is Metal's own refusal, before the plane's.
+    /// `TwoPlaneGap::Swizzle` (with render-target usage too); shader-write with swizzle is Metal's refusal.
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
         use crate::{Gap, Refusal, TwoPlaneGap};
@@ -399,10 +399,12 @@ mod on_device {
             let cause = TwoPlaneGap::Swizzle;
             refused(&d, Gap::TwoPlaneUse { cause });
             d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            refused(&d, Gap::TwoPlaneUse { cause });
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
             let made = device.new_texture_for_views(&d).map(|_| ());
             let metal = Refusal::TextureSwizzleWithWrites;
             let ours = matches!(&made, Err(crate::Error::Refused(r)) if *r == metal);
-            assert!(ours, "{name}: a swizzled render target: made {made:?}");
+            assert!(ours, "{name}: swizzled shader-write: {made:?}");
             println!("{name}: a read two-plane texture of another type or swizzle is refused");
         });
     }

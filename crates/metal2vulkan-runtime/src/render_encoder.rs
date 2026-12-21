@@ -5614,6 +5614,9 @@ impl RenderCommandEncoder {
                     return fetched();
                 }
             }
+            if texture.ensure_fetched_element()?.is_none() {
+                return fetched();
+            }
             if !texture.looped() {
                 found.shadow_reads.push(ShadowRead {
                     texture: TextureObject::object(texture).clone(),
@@ -6515,7 +6518,10 @@ impl RenderCommandEncoder {
                 }
                 FieldValue::FetchedColor(color) => (self.pass.colors.get(color as usize))
                     .and_then(Option::as_ref)
-                    .is_some_and(|target| second(&target.texture, word)),
+                    .is_some_and(|target| {
+                        let fetched = target.texture.fetched_element();
+                        target.texture.looped() && fetched != 0 && word == fetched
+                    }),
                 _ => false,
             }
         })
@@ -6788,7 +6794,7 @@ fn fill_push(
                     true => IN_PLACE,
                     false => (pass.colors.get(color as usize))
                         .and_then(Option::as_ref)
-                        .map_or(0, |target| target.texture.second_resource_id().index),
+                        .map_or(0, |target| target.texture.fetched_element()),
                 };
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }

@@ -9,6 +9,7 @@
 
 use ash::vk;
 use metal2vulkan::device::{EnableSet, VkExtension, VkFeature, KERNEL_BUFFER_BINDINGS};
+use metal2vulkan::pipeline::IN_PLACE_COLORS;
 use std::ffi::{CStr, CString};
 use std::fmt;
 
@@ -417,6 +418,9 @@ pub(crate) const LEVEL_ELEMENTS: u32 = 65_536;
 /// The elements of one run of [`LEVEL_ELEMENTS`]: a texture's levels, at most 16 of a texture of
 /// 32,768 texels a side, past any texture Metal makes (16,384, 15 levels); so 4,096 runs.
 pub(crate) const LEVEL_RUN: u32 = 16;
+
+/// Optional tail elements past `2 * TEXTURES` in set 1 for unswizzled `[[color(n)]]` fetches.
+pub(crate) const FETCH_ELEMENTS: u32 = 4096;
 
 /// The indices of each sampler array a resource ID reaches: 0, nil, and the consumer's grants, 1
 /// to 3,999. 4000 is Vulkan's minimum `maxSamplerAllocationCount`, so every device can hold a
@@ -2262,6 +2266,28 @@ pub(crate) fn flag_names(flags: vk::MemoryPropertyFlags) -> String {
 fn kernel_buffers_fit(device: &Queried, bindings: u32) -> bool {
     let storage = 2 * TEXTURES + LEVEL_ELEMENTS;
     device.vulkan12.max_per_stage_update_after_bind_resources >= SAMPLED_IMAGES + storage + bindings
+}
+
+/// Optional [`FETCH_ELEMENTS`] tail past `2 * TEXTURES` in set 1 when all four update-after-bind
+/// descriptor limits fit it beside set 1's base arrays, set 2 (`second_planes`), and either the
+/// fragment stage's colour attachments plus set 3 input attachments (`inputs`) or set 0 kernel
+/// buffers (`buffers`).
+pub(crate) fn fetch_elements(
+    vulkan12: &vk::PhysicalDeviceVulkan12Properties,
+    max_color_attachments: u32,
+    second_planes: bool,
+    buffers: u32,
+    inputs: bool,
+) -> u32 {
+    let sampled = SAMPLED_IMAGES + u32::from(second_planes) * TEXTURES + FETCH_ELEMENTS;
+    let arrays = sampled + 2 * TEXTURES + LEVEL_ELEMENTS;
+    let fragment = max_color_attachments.saturating_add(u32::from(inputs) * IN_PLACE_COLORS);
+    let extra = fragment.max(buffers);
+    let fits = vulkan12.max_per_stage_descriptor_update_after_bind_sampled_images >= sampled
+        && vulkan12.max_descriptor_set_update_after_bind_sampled_images >= sampled
+        && vulkan12.max_per_stage_update_after_bind_resources >= arrays.saturating_add(extra)
+        && vulkan12.max_update_after_bind_descriptors_in_all_pools >= arrays + SAMPLER_DESCRIPTORS;
+    u32::from(fits) * FETCH_ELEMENTS
 }
 
 /// Each limit the floor sets: its Vulkan name, the device's value, and the least value the runtime

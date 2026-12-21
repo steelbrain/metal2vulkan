@@ -165,18 +165,19 @@ fn check(
         true => A::DEPTH,
         false => A::STENCIL,
     };
-    let element = match into_image {
+    match into_image {
         true if !texture.depth_stencil_target() => {
             return Err(refused(TextureBytesCause::MultisampleUnrendered))
         }
-        true => None,
+        true => {}
         false if read != vk_aspect => {
             return Err(refused(TextureBytesCause::MultisampleStencilBesideDepth))
         }
-        false => {
-            Some((texture.sampled_element()).ok_or(refused(TextureBytesCause::MultisampleUnread))?)
+        false if !texture.has_sampled_element() => {
+            return Err(refused(TextureBytesCause::MultisampleUnread))
         }
-    };
+        false => {}
+    }
     let mut size = size;
     if size[2] == 0 && d.texture_type != TextureType::Type3D {
         size[2] = 1;
@@ -230,6 +231,13 @@ fn check(
     if side.bound.is_some_and(|bound| bound.meets(bytes)) {
         return Err(Error::Refused(Refusal::AliasingCopy { pixel_format }));
     }
+    // Allocate any lazy unswizzled fetch-tail slot only after region, layout and alias checks pass.
+    let element = match into_image {
+        true => None,
+        false => Some(
+            (texture.sampled_element()?).ok_or(refused(TextureBytesCause::MultisampleUnread))?,
+        ),
+    };
     let samples = Samples {
         aspect,
         placed,
