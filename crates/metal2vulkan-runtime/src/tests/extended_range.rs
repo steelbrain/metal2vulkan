@@ -346,10 +346,8 @@ mod on_device {
             };
             // As the consumer compiles `entry`, its push fields from `push_base`.
             let compile = |library: &Library, entry: &str, push_base: u32| {
-                let inputs = metal2vulkan::pipeline::LoweringInputs {
-                    push_base,
-                    ..Default::default()
-                };
+                let mut inputs = metal2vulkan::pipeline::LoweringInputs::new();
+                inputs.push_base = push_base;
                 let budget = metal2vulkan::Budget::standard();
                 (device.translator())
                     .compile_function(&function(library, entry), &inputs, &budget)
