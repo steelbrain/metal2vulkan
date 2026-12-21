@@ -1213,6 +1213,11 @@ fn one_entry_set_specializes_a_sweeps_stages_once() {
         "the vertex and the fragment stage, once each over the eight states"
     );
     assert!(shared >= 14, "every later ask read an entry: {shared}");
+    assert_eq!(
+        entries.push_ends(),
+        (1, 7),
+        "the vertex stage's floor push base computed once and reused across the seven sibling states"
+    );
     // A set of its own for every state specializes both stages for every state, which is the
     // work the shared set spares.
     let apart = (0..8)

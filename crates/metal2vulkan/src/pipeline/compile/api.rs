@@ -381,7 +381,9 @@ impl Device {
                     let key = self.function_compile_key(f, &s.inputs);
                     // The fragment function's push fields follow the vertex function's on the
                     // floor, as `render_pipeline` compiles them.
-                    let end = vertex_push_end(f, p, from(), entries, &mut Meter::new(b))?;
+                    let end = entries.push_end(key, &mut Meter::new(b), |m| {
+                        vertex_push_end(f, p, from(), entries, m)
+                    })?;
                     (key, Some(s.inputs), s.writes, s.varyings, s.uniform, end)
                 }
                 StageSource::Compiled(c) => (
