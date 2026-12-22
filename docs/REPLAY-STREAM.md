@@ -661,7 +661,12 @@ contract (below) where the surface is made, and each check matches where the sta
   binding, a residency declaration, a blit, an index, indirect or visibility result buffer, a pass's
   attachment, a texture over the buffer or a view of one), with the bytes written there by then, as
   Metal on a discrete Mac GPU takes it; a commit that does not name the buffer takes nothing of it,
-  and a buffer no encoder names keeps the GPU copy's last bytes. The report's `managed` line says
+  and a buffer no encoder names keeps the GPU copy's last bytes. Where the device keeps a GPU copy,
+  the runtime may take the whole buffer with the range (its README, Memory blocks and buffers), with
+  the bytes the stream last wrote outside it, which may be older than the program's, as the announce
+  invariant covers the range's chunks alone; beside the CPU copy the player keeps itself, the
+  range's bytes alone reach the GPU copy, so a program that leaves changed bytes unnamed may draw
+  differently on the two. The report's `managed` line says
   which form played and from what, counts the Managed buffers and the no-copy ones whose contents
   came from first use, not from create, and says where a two-copy recording played as one copy.
 - **Which copy a read takes.** A check or dump of a buffer the play keeps two copies of (a two-copy
@@ -794,8 +799,9 @@ contract (below) where the surface is made, and each check matches where the sta
   covered: a `didModifyRange:` announces a range, and the first commit of a command buffer whose
   encoders name the object takes it with the bytes written there by then (an indirect command
   buffer's command takes it where it is encoded), as the play's two copies take it (the Managed
-  buffers item above); what the GPU reads there Metal leaves undefined, and the play takes one rule,
-  the GPU copy's bytes as the making and the announcements left them. Where the stream has no
+  buffers item above); what the GPU reads there Metal leaves undefined, and the count takes one
+  rule, the GPU copy's bytes as the making and the ranges announced left them, though the runtime may
+  have taken the whole buffer with a range (section 5). Where the stream has no
   identity record, a no-copy buffer's writes before its first use reach its GPU copy (section 5) and
   are not counted; the line ends `; writes before first use served (no identity record)`. Where the
   guest device's identity record keeps one copy, the line is `managed reads on two copies: none

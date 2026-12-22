@@ -337,7 +337,7 @@ impl BlitCommandEncoder {
         if destination.host_reads() {
             building.wrote_host();
         }
-        building.wrote_shared_texture(destination);
+        building.wrote_texture(destination);
         building.overs_after(overs, false);
         let (read, write) = copy.layouts();
         let earlier = [memory_barrier(Reach::Commands)];
@@ -711,7 +711,7 @@ impl BlitCommandEncoder {
         if destination.is_shared() {
             building.wrote_host();
         }
-        building.wrote_shared_buffer(destination);
+        building.wrote_buffer(destination);
         let earlier = [memory_barrier(Reach::Commands)];
         let between = [between()];
         let written = [written()];
@@ -907,8 +907,8 @@ impl BlitCommandEncoder {
             building.wrote_host();
         }
         match into_image {
-            true => building.wrote_shared_texture(texture),
-            false => building.wrote_shared_buffer(buffer),
+            true => building.wrote_texture(texture),
+            false => building.wrote_buffer(buffer),
         }
         let (layout, access) = match into_image {
             true => (
@@ -1067,7 +1067,7 @@ impl BlitCommandEncoder {
         if buffer.is_shared() {
             building.wrote_host();
         }
-        building.wrote_shared_buffer(buffer);
+        building.wrote_buffer(buffer);
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass.
@@ -1235,7 +1235,7 @@ impl BlitCommandEncoder {
         if texture.host_reads() {
             building.wrote_host();
         }
-        building.wrote_shared_texture(texture);
+        building.wrote_texture(texture);
         building.overs_after(overs, false);
         use vk::AccessFlags2 as A;
         use vk::PipelineStageFlags2 as S;

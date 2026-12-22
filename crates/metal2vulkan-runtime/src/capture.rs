@@ -30,6 +30,16 @@
 //! write of another queue not yet submitted runs after the copy-in, which copies nothing back for
 //! it: its copy in follows the copy-in, and its copy back is owed to the readers after it.
 //!
+//! While no command recorded may have written the device copy, a take copies the whole of a buffer
+//! of at most `crate::WHOLE_COPY_IN` bytes in place of the ranges named
+//! ([`Buffer::did_modify_range`](crate::Buffer::did_modify_range) says why and what counts as a
+//! write), as Metal does on a discrete Mac GPU. Nothing in flight reads what that takes early: the
+//! copy runs after every command submitted before it, and bytes the consumer changed and did not
+//! name are undefined for the GPU in the header's words, to the command buffers held as to the
+//! one that takes them; a range named after the take is taken again. A write is noted as its
+//! command is recorded, or, through an address, at its commit ahead of its capture, so a command
+//! buffer committed before a take has noted its own.
+//!
 //! So every command buffer that names the buffer, committed after a range is named, reads the
 //! bytes the consumer wrote there before its commit, on any queue and wherever the capturing
 //! command buffer waits, which is what Metal owes (`MTLBuffer.h`, `didModifyRange:`): a write makes
@@ -81,8 +91,11 @@ pub(crate) struct Modified {
     pub(crate) offset: u64,
     /// Its textures over the device copy in images of their own.
     pub(crate) overs: Arc<ManagedOvers>,
-    /// `start..end` in the buffer, by start, no two overlapping or touching.
+    /// What the copy-in copies: `start..end` in the buffer, by start, no two overlapping or
+    /// touching.
     pub(crate) ranges: Vec<(u64, u64)>,
+    /// Where `ranges` is the whole buffer in place of the ranges named, those.
+    pub(crate) named: Option<Vec<(u64, u64)>>,
 }
 
 /// A Managed buffer's ranges named and not yet captured, `start..end` in the buffer, by start, no
@@ -90,6 +103,9 @@ pub(crate) struct Modified {
 struct Named {
     buffer: Weak<BufferInner>,
     ranges: Vec<(u64, u64)>,
+    /// A call that named one of them answered the whole buffer as what the copy-in may read
+    /// (`crate::ModifiedRange::range`).
+    whole: bool,
 }
 
 /// What a committing command buffer's encoders named, whose ranges its commit takes
@@ -167,11 +183,14 @@ impl Changes {
         [self.named.len(), self.at.len(), self.made.len()]
     }
 
-    /// Names `start..end` of `buffer`, a Managed buffer with a device copy.
-    pub(crate) fn add(&mut self, buffer: &Arc<BufferInner>, start: u64, end: u64) {
+    /// Names `start..end` of `buffer`, a Managed buffer with a device copy, `whole` where the
+    /// copy-in may take all of the buffer in its place.
+    pub(crate) fn add(&mut self, buffer: &Arc<BufferInner>, start: u64, end: u64, whole: bool) {
         let key = Arc::as_ptr(buffer) as usize;
         if let Some(&index) = self.at.get(&key) {
-            merge(&mut self.named[index].ranges, start, end);
+            let named = &mut self.named[index];
+            merge(&mut named.ranges, start, end);
+            named.whole |= whole;
             return;
         }
         if self.named.len() >= self.sweep_at {
@@ -181,6 +200,7 @@ impl Changes {
         self.named.push(Named {
             buffer: Arc::downgrade(buffer),
             ranges: vec![(start, end)],
+            whole,
         });
     }
 
@@ -195,6 +215,7 @@ impl Changes {
         self.made.push(Named {
             buffer: Arc::downgrade(buffer),
             ranges: vec![(0, end)],
+            whole: false,
         });
     }
 
@@ -235,7 +256,7 @@ impl Changes {
                 }
                 None => {
                     if let Some(buffer) = made.buffer.upgrade() {
-                        modified.extend(buffer.modified(made.ranges));
+                        modified.extend(buffer.modified(made.ranges, made.whole));
                     }
                 }
             }
@@ -248,7 +269,7 @@ impl Changes {
                 self.at.insert(Weak::as_ptr(&moved.buffer) as usize, index);
             }
             if let Some(buffer) = named.buffer.upgrade() {
-                modified.extend(buffer.modified(named.ranges));
+                modified.extend(buffer.modified(named.ranges, named.whole));
             }
         }
         modified
@@ -261,8 +282,9 @@ impl Changes {
             let Some(buffer) = modified.buffer.upgrade() else {
                 continue;
             };
-            for &(start, end) in &modified.ranges {
-                self.add(&buffer, start, end);
+            let whole = modified.named.is_some();
+            for &(start, end) in modified.named.as_ref().unwrap_or(&modified.ranges) {
+                self.add(&buffer, start, end, whole);
             }
         }
     }
@@ -349,7 +371,7 @@ pub(crate) fn taker(captured: u64, leads: &[u64]) -> Option<usize> {
 }
 
 impl Modified {
-    /// Its bytes named, in all.
+    /// The bytes the copy-in copies, in all.
     pub(crate) fn bytes(&self) -> u64 {
         self.ranges.iter().map(|&(start, end)| end - start).sum()
     }

@@ -109,6 +109,17 @@ pub(crate) mod on_device {
     /// [`add`] with `max` as its `maxTotalThreadsPerThreadgroup` on this device, Metal's for the
     /// kernel staying 1024.
     fn add_capped(device: &Device, max: u32) -> ComputePipelineState {
+        add_with(device, |interface| interface.max_total_threads = max)
+    }
+
+    /// [`add`]'s words under an interface that may write through something other than its bound
+    /// slots (`Interface::writes_unbound`).
+    pub(crate) fn add_unbound(device: &Device) -> ComputePipelineState {
+        add_with(device, |interface| interface.writes_unbound = true)
+    }
+
+    /// [`add`] with its interface as `change` leaves it.
+    fn add_with(device: &Device, change: impl FnOnce(&mut Interface)) -> ComputePipelineState {
         let fields = vec![
             region(),
             address(0, Place::Push(32)),
@@ -117,7 +128,7 @@ pub(crate) mod on_device {
         ];
         let buffers = vec![(0, Access::Read), (1, Access::Read), (2, Access::Write)];
         let mut interface = interface(buffers, fields, 56);
-        interface.max_total_threads = max;
+        change(&mut interface);
         ComputePipelineState::for_test(device, &kernels::ADD, interface).expect("the add kernel")
     }
 

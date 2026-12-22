@@ -1104,8 +1104,8 @@ impl ComputeCommandEncoder {
         // the Shared type is not host-coherent (`crate::coherence`).
         if access.writes() {
             match resource {
-                Resource::Buffer(buffer) => self.building().wrote_shared_buffer(buffer),
-                Resource::Texture(texture) => self.building().wrote_shared_texture(texture),
+                Resource::Buffer(buffer) => self.building().wrote_buffer(buffer),
+                Resource::Texture(texture) => self.building().wrote_texture(texture),
                 Resource::IndirectCommandBuffer(_) => {}
             }
         }
@@ -1717,20 +1717,21 @@ impl ComputeCommandEncoder {
             if interface.writes_unbound {
                 building.note_writes_unbound();
             }
-            // The Shared memory its bound slots write, once for the facts: the bindings are the
-            // same until they change, which finds the facts again (`crate::coherence`).
-            if self.facts.host {
+            // The Shared memory and the device copies its bound slots write, once for the facts: the
+            // bindings are the same until they change, which finds the facts again
+            // (`crate::coherence`, `crate::capture`).
+            if self.facts.host || self.facts.managed {
                 for &(slot, access) in &interface.buffers {
                     if access.writes() {
                         if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
-                            building.wrote_shared_buffer(&**buffer);
+                            building.wrote_buffer(&**buffer);
                         }
                     }
                 }
                 for &(slot, access) in &interface.textures {
                     if access.writes() {
                         if let Some(Some(texture)) = self.textures.get(slot as usize) {
-                            building.wrote_shared_texture(&**texture);
+                            building.wrote_texture(&**texture);
                         }
                     }
                 }
@@ -1985,8 +1986,8 @@ impl ComputeCommandEncoder {
 
     /// Whether a dispatch of a kernel of `interface` reaches a bound buffer that has a device
     /// copy, writes a bound texture over one, or reaches one's rows (`DispatchFacts::rows`): the
-    /// only dispatches that may owe a Managed buffer's textures over its device copy their
-    /// copies.
+    /// only dispatches that may write a device copy through a slot, or owe a Managed buffer's
+    /// textures over its device copy their copies.
     fn reaches_managed(&self, interface: &Interface) -> bool {
         (interface.buffers.iter()).any(|&(slot, _)| {
             matches!(
@@ -1997,7 +1998,8 @@ impl ComputeCommandEncoder {
             (access.writes() || self.facts.rows >> slot & 1 == 1)
                 && matches!(
                     self.textures.get(slot as usize),
-                    Some(Some(texture)) if texture.managed_over().is_some()
+                    Some(Some(texture))
+                        if texture.over_buffer().is_some_and(|b| b.held().1.is_some())
                 )
         })
     }

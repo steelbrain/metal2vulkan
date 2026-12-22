@@ -13,7 +13,7 @@ use crate::submit::Held;
 use crate::texture::{HeapRange, SizeAndAlign};
 use ash::vk;
 use std::ptr::NonNull;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The longest buffer [`Device::new_buffer`] makes: 2 GiB. A shader reaches a buffer argument's
@@ -21,6 +21,10 @@ use std::sync::Arc;
 /// either side of it; a byte of a longer buffer could lie where no access reaches it. Metal
 /// answers nil past a device's `maxBufferLength`; the consumer states one no larger than this.
 pub const MAX_BUFFER_LENGTH: u64 = 1 << 31;
+
+/// The longest Managed buffer whose copy-in may take it whole in place of the ranges named
+/// ([`Buffer::did_modify_range`]): 1 MiB.
+pub const WHOLE_COPY_IN: u64 = 1 << 20;
 
 /// What a buffer's offset in a heap is a multiple of ([`Device::heap_buffer_size_and_align`]):
 /// 256 bytes on every device, Metal's answer (an Apple M3 Max, macOS 27.0.1, the conformance
@@ -97,9 +101,25 @@ pub(crate) struct DeviceCopy {
     block: Arc<Block>,
     offset: u64,
     len: u64,
+    /// Whether a command recorded so far may write it ([`written`](Self::written)): it may then
+    /// hold bytes the consumer's block does not. Set once, for the buffer's life.
+    written: AtomicBool,
 }
 
 impl DeviceCopy {
+    /// A command recorded may write the copy, or one about to commit may through an address: from
+    /// here on a copy-in takes the ranges named alone ([`BufferInner::whole`]). Relaxed: the
+    /// commit that lets the command run takes the work lock after it, and so does each later
+    /// commit's capture, which reads it.
+    pub(crate) fn note_written(&self) {
+        self.written.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether [`note_written`](Self::note_written) was called.
+    fn written(&self) -> bool {
+        self.written.load(Ordering::Relaxed)
+    }
+
     /// The `VkBuffer` commands reach the copy's byte `offset` through, and that byte's offset in
     /// it ([`Memory::range`]).
     pub(crate) fn range(&self, offset: u64) -> (vk::Buffer, u64) {
@@ -126,6 +146,25 @@ impl Drop for DeviceCopy {
 }
 
 impl BufferInner {
+    /// Whether a copy-in may take the whole buffer in place of the ranges named of it
+    /// ([`Buffer::did_modify_range`]): it has a device copy no command recorded may write, which
+    /// no texture over it in an image of its own follows, and is at most [`WHOLE_COPY_IN`] bytes.
+    fn whole(&self) -> bool {
+        self.length <= WHOLE_COPY_IN
+            && !self.overs.any()
+            && (self.copy.as_ref()).is_some_and(|copy| !copy.written())
+    }
+
+    /// Names `start..end` to the device copy, those bytes alone.
+    pub(crate) fn modify_only(self: &Arc<Self>, start: u64, end: u64) -> Result<(), Error> {
+        let range = ModifiedRange {
+            buffer: self,
+            named: (start, end),
+            whole: false,
+        };
+        range.did_modify()
+    }
+
     /// The heap it was placed in ([`Device::new_heap_buffer`]), whose id its uses take in the
     /// hazard sets.
     pub(crate) fn heap(&self) -> Option<&Arc<HeapId>> {
@@ -138,9 +177,19 @@ impl BufferInner {
     }
 
     /// A capture's take of `ranges` of the buffer ([`crate::capture::Changes::take`]), holding its
-    /// blocks from here; none where it has no device copy.
-    pub(crate) fn modified(self: &Arc<Self>, ranges: Vec<(u64, u64)>) -> Option<Modified> {
+    /// blocks from here: the whole buffer in their place where `whole`, which a call that named
+    /// one of them answered, and the buffer still takes it ([`BufferInner::whole`]). None where it
+    /// has no device copy.
+    pub(crate) fn modified(
+        self: &Arc<Self>,
+        ranges: Vec<(u64, u64)>,
+        whole: bool,
+    ) -> Option<Modified> {
         let copy = self.copy.as_ref()?;
+        let (ranges, named) = match whole && self.whole() {
+            true => (vec![(0, self.length)], Some(ranges)),
+            false => (ranges, None),
+        };
         Some(Modified {
             buffer: Arc::downgrade(self),
             copy: Arc::clone(copy),
@@ -148,6 +197,7 @@ impl BufferInner {
             offset: self.offset,
             overs: Arc::clone(&self.overs),
             ranges,
+            named,
         })
     }
 }
@@ -401,6 +451,7 @@ impl Device {
             block: copy_block,
             offset: copy_offset,
             len: length,
+            written: AtomicBool::new(false),
         });
         let copied = copied.min(length);
         if copied < length {
@@ -581,16 +632,62 @@ impl Buffer {
     /// it in a blit's copy, with its bytes as of that commit; an unrelated commit takes nothing;
     /// and a buffer no encoder names, reached through its address, keeps its last synced bytes
     /// (jobs 81602 and 81644). The other ways of naming it hold to the same rule unaudited on
-    /// Metal, as does a named range narrower than a later write, which takes the range's bytes
-    /// alone. The copy reads the consumer's bytes as it runs, so a write made after the commit may
+    /// Metal. The copy reads the consumer's bytes as it runs, so a write made after the commit may
     /// reach it, where Metal leaves the range undefined for the GPU. Of any other buffer it does
     /// nothing, as the GPU reads the consumer's bytes, as it does on an Intel UHD Graphics 630,
     /// whose Managed buffers are one copy (jobs 81603 and 81645). It allocates nothing.
     ///
+    /// The copy-in takes the whole buffer in place of the ranges named, up to
+    /// [`WHOLE_COPY_IN`] bytes of buffer, while no command recorded so far may have written the
+    /// device copy: then every byte of it is one the consumer's block held, and a byte the
+    /// consumer changed and never named is there too. Metal's contract leaves such a byte
+    /// undefined for the GPU. The 5300M uploads the whole of a buffer of 4 KiB and of 64 MiB for a
+    /// range of 256 bytes named, and the named bytes alone once the GPU wrote the buffer (jobs
+    /// 22553 and 44786), and a program Apple ships names its matrices so. What may write the device
+    /// copy: a slot a function writes, a declaration by `useResource:` for writing, a blit's
+    /// destination, a visibility result buffer, a texture over the buffer that a command writes or
+    /// renders, and every buffer named in a command buffer that may write through an address or
+    /// that executes an indirect command buffer. From the first of them on, the ranges are taken
+    /// alone for the buffer's life, and so while a texture over the buffer in an image of its own
+    /// lives ([`Buffer::new_texture`]). A consumer that keeps more of its bytes elsewhere asks
+    /// first ([`modified_range`](Self::modified_range)), and one that knows no other byte changed
+    /// says so ([`did_modify_range_only`](Self::did_modify_range_only)).
+    ///
     /// Err: [`Refusal::ModifiedRange`] for a range that leaves the buffer; for a copy,
     /// [`Error::Quiesced`].
     pub fn did_modify_range(&self, start: u64, length: u64) -> Result<(), Error> {
-        BufferObject::did_modify_range(self, start, length)
+        self.modified_range(start, length)?.did_modify()
+    }
+
+    /// No Metal counterpart: [`did_modify_range`](Self::did_modify_range) by a consumer that
+    /// changed nothing else of the buffer since it last named it: the copy-in takes the range
+    /// alone.
+    ///
+    /// Err: as [`did_modify_range`](Self::did_modify_range).
+    pub fn did_modify_range_only(&self, start: u64, length: u64) -> Result<(), Error> {
+        self.modified_range(start, length)?.only().did_modify()
+    }
+
+    /// No Metal counterpart: the first half of [`did_modify_range`](Self::did_modify_range), for a
+    /// consumer that brings the bytes to the block itself: which of the block's bytes the copy-in
+    /// may read for `length` bytes from `start` named ([`ModifiedRange::range`]). It names
+    /// nothing; [`ModifiedRange::did_modify`] does, once those bytes are there.
+    ///
+    /// Err: [`Refusal::ModifiedRange`] for a range that leaves the buffer.
+    pub fn modified_range(&self, start: u64, length: u64) -> Result<ModifiedRange<'_>, Error> {
+        let inner = &self.inner;
+        let end = (start.checked_add(length))
+            .filter(|&end| end <= inner.length)
+            .ok_or(Error::Refused(Refusal::ModifiedRange {
+                start,
+                length,
+                buffer_length: inner.length,
+            }))?;
+        Ok(ModifiedRange {
+            buffer: inner,
+            named: (start, end),
+            whole: start < end && inner.whole(),
+        })
     }
 
     /// `length`.
@@ -625,6 +722,53 @@ impl Buffer {
     }
 }
 
+/// A range of a buffer the consumer changed, before it is named to the device copy
+/// ([`Buffer::modified_range`]). Dropped, it names nothing.
+#[derive(Clone, Copy)]
+#[must_use = "a range is named by `did_modify`"]
+pub struct ModifiedRange<'a> {
+    buffer: &'a Arc<BufferInner>,
+    /// `start..end`, as named.
+    named: (u64, u64),
+    /// The copy-in may take the whole buffer in place of the ranges named.
+    whole: bool,
+}
+
+impl ModifiedRange<'_> {
+    /// The bytes the copy-in may read of the consumer's for this naming, a start and a length in
+    /// the buffer: the range named, or the whole buffer where the copy-in may take it whole
+    /// ([`Buffer::did_modify_range`]). The commit that takes it may read less, where a command that
+    /// may write the device copy was recorded meanwhile, and never more, whatever completed or was
+    /// synchronized since.
+    pub fn range(&self) -> (u64, u64) {
+        match self.whole {
+            true => (0, self.buffer.length),
+            false => (self.named.0, self.named.1 - self.named.0),
+        }
+    }
+
+    /// Names the range, as [`Buffer::did_modify_range`] does: every byte of
+    /// [`range`](Self::range) is in the consumer's block now.
+    ///
+    /// Err: for a buffer with a device copy, [`Error::Quiesced`].
+    pub fn did_modify(self) -> Result<(), Error> {
+        let (start, end) = self.named;
+        if self.buffer.copy.is_none() || start == end {
+            return Ok(());
+        }
+        let work = &self.buffer.core.work;
+        work.modify(self.buffer, start, end, self.whole)
+    }
+
+    /// The range named alone ([`Buffer::did_modify_range_only`]).
+    pub(crate) fn only(self) -> Self {
+        ModifiedRange {
+            whole: false,
+            ..self
+        }
+    }
+}
+
 /// What the runtime reads of a buffer, through the consumer's handle ([`Buffer`]) or through the
 /// buffer as a command buffer, a texture over it or the submit thread keeps it
 /// ([`BufferInner`]), which holds no handle of the device.
@@ -649,22 +793,6 @@ pub(crate) trait BufferObject {
         (inner.copy.as_ref())
             .map_or(&inner.block, |copy| &copy.block)
             .address_out();
-    }
-
-    /// [`Buffer::did_modify_range`].
-    fn did_modify_range(&self, start: u64, length: u64) -> Result<(), Error> {
-        let inner = self.object();
-        let end = (start.checked_add(length))
-            .filter(|&end| end <= inner.length)
-            .ok_or(Error::Refused(Refusal::ModifiedRange {
-                start,
-                length,
-                buffer_length: inner.length,
-            }))?;
-        if inner.copy.is_none() || length == 0 {
-            return Ok(());
-        }
-        inner.core.work.modify(inner, start, end)
     }
 
     /// [`Buffer::length`].

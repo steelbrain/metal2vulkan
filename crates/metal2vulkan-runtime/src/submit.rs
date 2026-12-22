@@ -1349,7 +1349,8 @@ impl Work {
     }
 
     /// `didModifyRange:` of a Managed buffer with a device copy: the consumer's bytes
-    /// `start..end` of `buffer` changed. The range is only named, merged with the buffer's others
+    /// `start..end` of `buffer` changed, `whole` where the copy-in may take all of it in their
+    /// place ([`crate::ModifiedRange`]). The range is only named, merged with the buffer's others
     /// where they overlap or touch, holding the buffer weakly; the first commit whose encoders name
     /// the buffer copies it in ([`capture`](Self::capture)) where the buffer still lives. It
     /// allocates nothing.
@@ -1360,12 +1361,13 @@ impl Work {
         buffer: &Arc<BufferInner>,
         start: u64,
         end: u64,
+        whole: bool,
     ) -> Result<(), Error> {
         let mut state = self.lock();
         if state.closed {
             return Err(Error::Quiesced);
         }
-        state.changes.add(buffer, start, end);
+        state.changes.add(buffer, start, end, whole);
         Ok(())
     }
 

@@ -415,6 +415,7 @@ const	metal2vulkan-runtime::HOST_DOMAIN	#[cfg(target_os = "macos")] pub const HO
 const	metal2vulkan-runtime::HOST_DOMAIN	#[cfg(windows)] pub const HOST_DOMAIN: vk::TimeDomainKHR
 const	metal2vulkan-runtime::MAX_BUFFER_LENGTH	pub const MAX_BUFFER_LENGTH: u64
 const	metal2vulkan-runtime::MAX_COLOR_ATTACHMENTS	pub const MAX_COLOR_ATTACHMENTS: usize
+const	metal2vulkan-runtime::WHOLE_COPY_IN	pub const WHOLE_COPY_IN: u64
 const	metal2vulkan-runtime::floor::ATTACHMENT_READ_EXTENSIONS	pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::BARYCENTRIC_EXTENSIONS	pub const BARYCENTRIC_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::BORDER_SWIZZLE_EXTENSIONS	pub const BORDER_SWIZZLE_EXTENSIONS: &[&CStr]
@@ -492,6 +493,7 @@ const-value	metal2vulkan-runtime::HOST_DOMAIN	vk::TimeDomainKHR::CLOCK_MONOTONIC
 const-value	metal2vulkan-runtime::HOST_DOMAIN	vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER
 const-value	metal2vulkan-runtime::MAX_BUFFER_LENGTH	1 <<31
 const-value	metal2vulkan-runtime::MAX_COLOR_ATTACHMENTS	8
+const-value	metal2vulkan-runtime::WHOLE_COPY_IN	1 <<20
 const-value	metal2vulkan-runtime::floor::ATTACHMENT_READ_EXTENSIONS	&[ash::ext::attachment_feedback_loop_layout::NAME, ash::ext::attachment_feedback_loop_dynamic_state::NAME, ash::khr::dynamic_rendering_local_read::NAME]
 const-value	metal2vulkan-runtime::floor::BARYCENTRIC_EXTENSIONS	&[ash::khr::fragment_shader_barycentric::NAME]
 const-value	metal2vulkan-runtime::floor::BORDER_SWIZZLE_EXTENSIONS	&[ash::ext::custom_border_color::NAME, ash::ext::border_color_swizzle::NAME]
@@ -6285,8 +6287,10 @@ method	metal2vulkan-runtime::BlockId::get	pub fn get(self) -> u64
 method	metal2vulkan-runtime::Buffer::block	pub fn block(&self) -> BlockId
 method	metal2vulkan-runtime::Buffer::contents	pub fn contents(&self) -> Option<NonNull<u8>>
 method	metal2vulkan-runtime::Buffer::did_modify_range	pub fn did_modify_range(&self, start: u64, length: u64) -> Result<(), Error>
+method	metal2vulkan-runtime::Buffer::did_modify_range_only	pub fn did_modify_range_only(&self, start: u64, length: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::Buffer::gpu_address	pub fn gpu_address(&self) -> u64
 method	metal2vulkan-runtime::Buffer::length	pub fn length(&self) -> u64
+method	metal2vulkan-runtime::Buffer::modified_range	pub fn modified_range(&self, start: u64, length: u64) -> Result<ModifiedRange<'_>, Error>
 method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_fenced	pub fn new_texture_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
@@ -6500,6 +6504,8 @@ method	metal2vulkan-runtime::MeshPipelineDescriptor::reflection	pub fn reflectio
 method	metal2vulkan-runtime::MeshPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
 method	metal2vulkan-runtime::MeshPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
 method	metal2vulkan-runtime::MeshPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
+method	metal2vulkan-runtime::ModifiedRange::did_modify	pub fn did_modify(self) -> Result<(), Error>
+method	metal2vulkan-runtime::ModifiedRange::range	pub fn range(&self) -> (u64, u64)
 method	metal2vulkan-runtime::PhysicalDevice::check	pub fn check(&self) -> Result<floor::Capabilities, floor::BelowFloor>
 method	metal2vulkan-runtime::PhysicalDevice::raw	pub fn raw(&self) -> vk::PhysicalDevice
 method	metal2vulkan-runtime::PixelFormatInfo::describes_a_format	pub fn describes_a_format(&self) -> bool
@@ -7329,6 +7335,7 @@ struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq
 struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LossTiming
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
+struct	metal2vulkan-runtime::ModifiedRange	#[derive(Clone, Copy)] #[must_use = "a range is named by `did_modify`"] pub struct ModifiedRange<'a>
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
 struct	metal2vulkan-runtime::PassNotes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct PassNotes
 struct	metal2vulkan-runtime::PassNotesIter	#[derive(Clone, Debug)] pub struct PassNotesIter

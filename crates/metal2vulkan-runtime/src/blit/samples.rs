@@ -344,8 +344,8 @@ impl BlitCommandEncoder {
             building.wrote_host();
         }
         match into_image {
-            true => building.wrote_shared_texture(texture),
-            false => building.wrote_shared_buffer(buffer),
+            true => building.wrote_texture(texture),
+            false => building.wrote_buffer(buffer),
         }
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;

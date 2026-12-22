@@ -725,7 +725,27 @@ in its memory.
   and those written after the naming and before its commit, as the 5300M answers where Metal leaves
   the range undefined for the GPU; a write made after the commit may reach it, and so may a command
   buffer committed before that runs after a later one, where Metal leaves the range undefined for
-  the GPU. `Metrics::managed_bytes_captured` counts the bytes the copies take. After them, the same
+  the GPU. While no command recorded so far may have written the device copy, the copies take the
+  whole buffer in place of the ranges named, for a buffer of at most `WHOLE_COPY_IN` bytes: a byte
+  the program changed and never named, which Metal's contract leaves undefined for the GPU, is then
+  the consumer's too. A Radeon Pro 5300M uploads the whole of a buffer of 4 KiB and of 64 MiB for
+  256 bytes named, and the named bytes alone once the GPU wrote the buffer, and a program Apple
+  ships leaves its node matrices unnamed between the ranges it names. A command may write the device
+  copy through a slot its function writes, a `use_resource` for writing, a blit's destination, the
+  visibility result buffer or a texture over the buffer that it writes or renders, and a command
+  buffer that writes through an address or executes an indirect command buffer may write every
+  buffer its encoders name. From the first such command recorded, committed or not, the copies take
+  the ranges named alone for the buffer's life, so the GPU's bytes beside them stay, and they do
+  while a texture over the buffer in an image of its own lives. Nothing in flight reads a byte the
+  whole copy takes early: it runs after every command submitted before it, and bytes the consumer
+  changed and has not named are undefined to every command buffer until it names them, when they are
+  taken again. A consumer's own bytes, whose every change it names, go by
+  `Buffer::did_modify_range_only`, which takes the range alone; `Texture::replace_region` and
+  `Texture::did_modify_data` take the texture's rows alone. A consumer that brings the bytes into
+  its block itself asks first: `Buffer::modified_range` answers which bytes the copies may read for
+  a range (`ModifiedRange::range`) and names nothing, and `ModifiedRange::did_modify` names the
+  range once they are there; the commit takes those bytes or fewer, never others.
+  `Metrics::managed_bytes_captured` counts the bytes the copies take. After them, the same
   copy-in copies each live texture over the buffer in an image of its own whose range meets those
   ranges in from the device copy, whether or not a command buffer of its submission uses the
   texture (Textures), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
@@ -2306,6 +2326,14 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   since the last commit, so a program that names ranges of several buffers and commits command
   buffers that each name some of them pays that command buffer and its barrier at each of those
   commits, where one copy-in for all the ranges would take the same bytes.
+- For a range of a Managed buffer named with `Buffer::did_modify_range`, a copy-in copies more than
+  the range: the whole buffer, up to `WHOLE_COPY_IN` bytes (1 MiB, the same on every device), while
+  no command may have written its device copy (Memory blocks and buffers). Metal's documentation
+  promises the range named alone, and a program that relies on more is one whose bytes Metal leaves
+  undefined; a Radeon Pro 5300M gives it the whole buffer, at 64 MiB too. So a longer buffer's
+  bytes that a program changed and never named stay old here and are new on that Mac, and so are
+  those of a buffer the GPU wrote once and the program then synchronized, which takes the ranges
+  named alone for the rest of its life.
 - A new buffer's zeros are the runtime's on every device: a Shared buffer's are written through
   the mapping inside `Device::new_buffer`, which pulls the first touch of every page into the
   call, where Metal pays it at the program's first write. On the Iris Xe a new Shared buffer of
@@ -2803,7 +2831,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `bytes_per_row`) and the buffer's end. For an explicit dma-buf plane the memory requirement
   includes its offset from the start of the import. Other usages write only texels,
   so the image may end past them inside the buffer's block. `replace_region` writes the buffer's bytes, and copies the
-  rows' span into a Managed buffer's device copy as `did_modify_range` does; `get_bytes` reads
+  rows' span into a Managed buffer's device copy as `did_modify_range_only` does; `get_bytes` reads
   the buffer's bytes, with no submission; a dispatch's use of the texture is a use of the buffer in the
   hazard sets, and a write to it reaches the host as a write to a Shared buffer does. The texture
   holds the buffer.

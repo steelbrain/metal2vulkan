@@ -536,7 +536,9 @@ impl Facts {
                 .any(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index).is_some_and(copied))
             || (draws.textures.iter()).any(|&(table, slot, access)| {
                 access.writes()
-                    && (tables[table].texture(slot)).is_some_and(|t| t.managed_over().is_some())
+                    && (tables[table].texture(slot))
+                        .and_then(|texture| texture.over_buffer())
+                        .is_some_and(copied)
             });
         self.host = draws.writes_unbound
             || declared.host_write
@@ -1615,7 +1617,7 @@ fn begin(
         .chain(ycbcr_chromas())
     {
         host_reads |= texture.host_reads();
-        building.wrote_shared_texture(texture);
+        building.wrote_texture(texture);
     }
     if host_reads {
         building.wrote_host();
@@ -3176,7 +3178,7 @@ impl RenderCommandEncoder {
         if buffer.is_shared() {
             building.wrote_host();
         }
-        building.wrote_shared_buffer(&**buffer);
+        building.wrote_buffer(&**buffer);
     }
 
     /// `setDepthClipMode:` for the encoder's later draws: `Clip`, Metal's default, or `Clamp`,
@@ -3907,8 +3909,8 @@ impl RenderCommandEncoder {
         // the Shared type is not host-coherent (`crate::coherence`).
         if access.writes() {
             match resource {
-                Resource::Buffer(buffer) => self.building().wrote_shared_buffer(buffer),
-                Resource::Texture(texture) => self.building().wrote_shared_texture(texture),
+                Resource::Buffer(buffer) => self.building().wrote_buffer(buffer),
+                Resource::Texture(texture) => self.building().wrote_texture(texture),
                 Resource::IndirectCommandBuffer(_) => {}
             }
         }
@@ -4693,20 +4695,21 @@ impl RenderCommandEncoder {
             if draws.writes_unbound {
                 building.note_writes_unbound();
             }
-            // The Shared memory its bound slots write, once for the facts: the bindings are the
-            // same until they change, which finds the facts again (`crate::coherence`).
-            if self.facts.host {
+            // The Shared memory and the device copies its bound slots write, once for the facts: the
+            // bindings are the same until they change, which finds the facts again
+            // (`crate::coherence`, `crate::capture`).
+            if self.facts.host || self.facts.managed {
                 for &(table, slot, access) in &draws.buffers {
                     if access.writes() {
                         if let Some(buffer) = self.tables[table].buffer(slot) {
-                            building.wrote_shared_buffer(buffer);
+                            building.wrote_buffer(buffer);
                         }
                     }
                 }
                 for &(table, slot, access) in &draws.textures {
                     if access.writes() {
                         if let Some(texture) = self.tables[table].texture(slot) {
-                            building.wrote_shared_texture(texture);
+                            building.wrote_texture(texture);
                         }
                     }
                 }

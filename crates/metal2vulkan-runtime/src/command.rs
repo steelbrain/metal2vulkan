@@ -1231,6 +1231,7 @@ impl CommandBuffer {
         let mut work = match work.lost() {
             true => work,
             false => {
+                building.wrote_named();
                 let names = capture::Names::of(&building.gpu.kept);
                 match core.work.capture(&core, work, &names) {
                     Ok(work) => work,
@@ -1559,7 +1560,7 @@ impl CommandBuffer {
             f(&building.device.core().device, command);
             for buffer in buffers {
                 building.keep(buffer);
-                building.wrote_shared_buffer(*buffer);
+                building.wrote_buffer(*buffer);
             }
             Ok(())
         })
@@ -1647,6 +1648,23 @@ impl Building {
         let segments = &mut self.gpu.segments;
         let last = segments.len() - 1;
         &mut segments[last]
+    }
+
+    /// At commit, ahead of its capture: where a command may write through something other than its
+    /// bound slots, it may write each Managed buffer the encoders named, whose device copy notes it
+    /// ([`wrote_buffer`](Self::wrote_buffer)). Metal's contract has a resource written through an
+    /// address declared by `useResource:`, which names it.
+    fn wrote_named(&self) {
+        let kept = &self.gpu.kept;
+        if !self.writes_unbound || kept.managed.is_empty() {
+            return;
+        }
+        let over = kept.textures.iter().filter_map(TextureObject::over_buffer);
+        for buffer in kept.buffers.iter().chain(over) {
+            if let Some(copy) = buffer.held().1 {
+                copy.note_written();
+            }
+        }
     }
 
     /// At commit, before its commands end: what it reaches of Shared memory, where the Shared type
@@ -2663,11 +2681,15 @@ impl Building {
         }
     }
 
-    /// A command recorded may write `buffer`: where it is Shared, its block
-    /// ([`CommandBuffer::wrote_block`]), and its range where the device's Shared type is not
-    /// host-coherent (`crate::coherence`). A buffer with no Shared block takes nothing: it has no
+    /// A command recorded may write `buffer`: a Managed buffer's device copy notes it
+    /// ([`DeviceCopy::note_written`](crate::buffer::DeviceCopy::note_written)); where it is Shared,
+    /// its block ([`CommandBuffer::wrote_block`]) does, and its range where the device's Shared type
+    /// is not host-coherent (`crate::coherence`). A buffer with neither takes nothing: it has no
     /// such range either.
-    pub(crate) fn wrote_shared_buffer(&mut self, buffer: &impl BufferObject) {
+    pub(crate) fn wrote_buffer(&mut self, buffer: &impl BufferObject) {
+        if let Some(copy) = buffer.held().1 {
+            copy.note_written();
+        }
         let Some(id) = buffer.shared_block() else {
             return;
         };
@@ -2677,11 +2699,15 @@ impl Building {
         }
     }
 
-    /// A command recorded may write `texture`: where it lies over a Shared buffer or in a Shared
-    /// heap's block, that block ([`CommandBuffer::wrote_block`]), and its range where the device's
+    /// A command recorded may write `texture`: where it lies over a Managed buffer, the buffer's
+    /// device copy notes it, as in [`wrote_buffer`](Self::wrote_buffer); where it lies over a
+    /// Shared buffer or in a Shared heap's block, that block ([`CommandBuffer::wrote_block`]), and its range where the device's
     /// Shared type is not host-coherent (`TextureObject::shared_range`, `crate::coherence`). A
     /// texture with no Shared block takes nothing: it has no such range either.
-    pub(crate) fn wrote_shared_texture(&mut self, texture: &impl TextureObject) {
+    pub(crate) fn wrote_texture(&mut self, texture: &impl TextureObject) {
+        if let Some(copy) = texture.over_buffer().and_then(|over| over.held().1) {
+            copy.note_written();
+        }
         let Some(id) = texture.shared_block() else {
             return;
         };

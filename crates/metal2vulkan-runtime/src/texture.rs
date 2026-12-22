@@ -8758,13 +8758,13 @@ impl Texture {
                 return Ok(());
             }
             // The image lies in the bytes shaders reach: a Managed buffer's device copy takes the
-            // rows' span, as `did_modify_range` copies it; any other buffer is the bytes.
+            // rows' span, as `did_modify_range_only` copies it; any other buffer is the bytes.
             let [x, y, _] = region.origin.map(u64::from);
             let [width, height, _] = region.size.map(u64::from);
             let texel = u64::from(copy.unit.bytes);
             let start = place.offset + y * place.bytes_per_row + x * texel;
             let span = (height - 1) * place.bytes_per_row + width * texel;
-            return named.buffer.did_modify_range(start, span);
+            return named.buffer.modify_only(start, start + span);
         }
         let core = &inner.core;
         for (index, (start, band)) in copy.bands().enumerate() {
@@ -8824,11 +8824,11 @@ impl Texture {
     /// answers are the ones the conformance crate's probe `linear_texture_pitches.m` records on an
     /// Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1). Of a
     /// texture over a Managed buffer ([`Buffer::new_texture`]) the call is
-    /// [`Buffer::did_modify_range`] of its rows' span, as Metal's call brings the CPU's writes to
+    /// [`Buffer::did_modify_range_only`] of its rows' span, as Metal's call brings the CPU's writes to
     /// such a texture (the same probe, on the 5300M); of any other texture it does nothing.
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; over a Managed buffer, what
-    /// [`Buffer::did_modify_range`] returns.
+    /// [`Buffer::did_modify_range_only`] returns.
     pub fn did_modify_data(&self) -> Result<(), Error> {
         crate::command::not_in_scheduled_handler()?;
         let inner = &self.inner;
@@ -8847,7 +8847,7 @@ impl Texture {
         let place = named.place;
         let span = u64::from(d.height - 1) * place.bytes_per_row
             + u64::from(d.width) * u64::from(unit.bytes);
-        named.buffer.did_modify_range(place.offset, span)
+        (named.buffer).modify_only(place.offset, place.offset + span)
     }
 
     /// `getBytes:bytesPerRow:bytesPerImage:fromRegion:mipmapLevel:slice:`: the image's bytes of

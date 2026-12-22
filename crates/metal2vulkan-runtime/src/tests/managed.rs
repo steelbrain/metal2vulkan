@@ -179,7 +179,7 @@ pub(crate) mod on_device {
         behind_busy, each_device, each_device_in_both_forms, fill, finished, two_queues, within,
         Arena,
     };
-    use crate::tests::compute::on_device::{add, quiet_step, step, WORDS};
+    use crate::tests::compute::on_device::{add, add_unbound, quiet_step, step, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, state as render_state, target, vertices, Buffers,
     };
@@ -189,7 +189,7 @@ pub(crate) mod on_device {
         Block, BlockId, Buffer, BufferLayout, CommandBuffer, CommandBufferStatus,
         ComputePipelineState, Device, DispatchType, Error, ExportHandle, IndexBuffer, IndexClass,
         IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal, Resource, ResourceUsage,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, WHOLE_COPY_IN,
     };
     use ash::vk;
     use std::time::Instant;
@@ -572,15 +572,21 @@ pub(crate) mod on_device {
 
     /// The add kernel over `managed`, a zeroed buffer and `out`, encoded into `command_buffer`:
     /// `out` takes the bytes the kernel reads of `managed`.
-    fn kernel(
+    fn kernel(command_buffer: &CommandBuffer, state: &ComputePipelineState, buffers: [&Buffer; 3]) {
+        kernel_at(command_buffer, state, buffers, 0);
+    }
+
+    /// [`kernel`], reading `managed` from byte `at` on.
+    fn kernel_at(
         command_buffer: &CommandBuffer,
         state: &ComputePipelineState,
         [managed, zero, out]: [&Buffer; 3],
+        at: u64,
     ) {
         let mut encoder =
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
         encoder.set_compute_pipeline_state(state).expect("a state");
-        encoder.set_buffer(Some(managed), 0, 0).expect("a buffer");
+        (encoder.set_buffer(Some(managed), at, 0)).expect("a buffer");
         encoder.set_buffer(Some(zero), 0, 1).expect("a buffer");
         encoder.set_buffer(Some(out), 0, 2).expect("a buffer");
         (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
@@ -936,7 +942,7 @@ pub(crate) mod on_device {
     /// A commit that names a Managed buffer records a copy-in only for a range named since the
     /// buffer's last one, in either form: after the first range is taken, three commits of a
     /// kernel that reads the buffer, with no range named, record no runtime command buffer and
-    /// capture no byte; with one range of 16 bytes named, the next records exactly one runtime
+    /// capture no byte; with one range of 16 bytes named alone, the next records exactly one runtime
     /// command buffer, the copy-in, of those 16 bytes where the device keeps a copy, and none
     /// where it does not.
     #[test]
@@ -978,7 +984,8 @@ pub(crate) mod on_device {
                 );
             }
             write(&managed, 16, &[0x5A; 16]);
-            (managed.did_modify_range(16, 16)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            (managed.did_modify_range_only(16, 16))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(
                 commit(),
                 (copied, 16 * copied),
@@ -1366,9 +1373,304 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Bytes the consumer changed and never named reach the GPU with a range named beside them,
+    /// as an AMD Radeon Pro 5300M uploads them (`Buffer::did_modify_range`): a buffer of 256 bytes
+    /// taken whole at its making; every byte written again and `0..64` and `192..256` named, the
+    /// 128 between them not; a kernel that reads the buffer reads every new byte, in either form.
+    #[test]
+    fn every_device_takes_the_bytes_left_out_between_two_named_ranges() {
+        each_device_in_both_forms(Label::ManagedBesideAName, |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, out) = (arena.buffer(), arena.buffer());
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let run = |bytes: &[u8], captured: u64| {
+                let before = counters.metrics().managed_bytes_captured;
+                let reader = queue.command_buffer().expect("a command buffer");
+                kernel(&reader, &state, [&managed, &zero, &out]);
+                reader.commit().expect("a commit");
+                finished("the reader", &reader);
+                assert_eq!(reader.error(), None, "{name}");
+                assert!(
+                    read(&out, 256) == bytes,
+                    "{name}: the reader reads every byte written (device copy: {copied})"
+                );
+                assert_eq!(
+                    counters.metrics().managed_bytes_captured - before,
+                    captured * u64::from(copied),
+                    "{name}: captured (device copy: {copied})"
+                );
+            };
+            let bytes = |seed: u32| -> Vec<u8> { (0..256).map(|i| (i * 7 + seed) as u8).collect() };
+            let mut last = bytes(3);
+            write(&managed, 0, &last);
+            run(&last, 256);
+            for seed in [5, 9] {
+                last = bytes(seed);
+                write(&managed, 0, &last);
+                for start in [0, 192] {
+                    (managed.did_modify_range(start, 64))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                }
+                run(&last, 256);
+            }
+            run(&last, 0);
+            println!("managed beside a name: {name}: device copy {copied}");
+            drop((queue, state, managed, zero, out, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A copy-in takes a buffer of [`WHOLE_COPY_IN`] bytes whole for 64 of them named, and a
+    /// longer one's 64 bytes alone, where the device keeps a copy; `did_modify_range_only` takes
+    /// its range alone of either; and [`Buffer::modified_range`] answers what the copy-in reads.
+    /// The buffer's last 256 bytes, written and not named, are what a kernel then reads.
+    #[test]
+    fn every_device_takes_a_managed_buffer_whole_up_to_the_bound() {
+        each_device_in_both_forms(Label::ManagedWholeUpToTheBound, |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, out) = (arena.buffer(), arena.buffer());
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (length, bound) in [(WHOLE_COPY_IN, true), (WHOLE_COPY_IN + 256, false)] {
+                let cpu = (device.take_block(MemoryClass::Shared, length))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let managed = (new_managed(&device, cpu.id, 0, length, length))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let ok = |named: Result<(), Error>| {
+                    named.unwrap_or_else(|error| panic!("{name}: {length}: {error}"));
+                };
+                let reads = |end: u8, captured: u64| {
+                    let before = counters.metrics().managed_bytes_captured;
+                    let reader = queue.command_buffer().expect("a command buffer");
+                    kernel_at(&reader, &state, [&managed, &zero, &out], length - 256);
+                    reader.commit().expect("a commit");
+                    finished("the reader", &reader);
+                    assert_eq!(reader.error(), None, "{name}: {length}");
+                    assert_eq!(
+                        read(&out, 256),
+                        [end; 256],
+                        "{name}: {length}: the last bytes"
+                    );
+                    assert_eq!(
+                        counters.metrics().managed_bytes_captured - before,
+                        captured * u64::from(copied),
+                        "{name}: {length}: captured (device copy: {copied})"
+                    );
+                };
+                let all = |value: u8| write(&managed, 0, &vec![value; length as usize]);
+                all(1);
+                reads(1, length);
+                // Named alone: nothing past it.
+                all(2);
+                ok(managed.did_modify_range_only(0, 64));
+                reads(if copied { 1 } else { 2 }, 64);
+                // Named by the two halves of `did_modify_range`.
+                all(3);
+                let whole = bound && copied;
+                let range = (managed.modified_range(0, 64))
+                    .unwrap_or_else(|error| panic!("{name}: {length}: {error}"));
+                assert_eq!(
+                    range.range(),
+                    (0, if whole { length } else { 64 }),
+                    "{name}: {length}: what the copy-in may read"
+                );
+                ok(range.did_modify());
+                let end = if bound || !copied { 3 } else { 1 };
+                reads(end, if whole { length } else { 64 });
+                // A range of no bytes names nothing.
+                all(4);
+                ok(managed.did_modify_range(64, 0));
+                reads(if copied { end } else { 4 }, 0);
+                let past = managed.modified_range(length, 1).err();
+                assert!(
+                    matches!(past, Some(Error::Refused(Refusal::ModifiedRange { .. }))),
+                    "{name}: {length}: a range past the buffer: {past:?}"
+                );
+                drop(managed);
+                (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            println!("managed whole up to the bound: {name}: device copy {copied}");
+            drop((queue, state, zero, out, arena));
+        });
+    }
+
+    /// The ways a command buffer writes a Managed buffer, or may, that the test below takes.
+    #[derive(Clone, Copy, Debug)]
+    enum GpuWrite {
+        /// A slot a kernel writes.
+        Slot,
+        /// `use_resource` for writing alone, with a kernel that writes nothing of it.
+        Declared,
+        /// A blit's fill of its bytes `128..192`.
+        Fill,
+        /// A blit's copy into a texture over it.
+        Texture,
+        /// A kernel that may write through an address, the buffer declared for reading alone.
+        Unbound,
+    }
+
+    /// Once a command that may write a Managed buffer's device copy is recorded, a copy-in takes
+    /// the ranges named alone, as an AMD Radeon Pro 5300M does with a GPU's write pending
+    /// (`Buffer::did_modify_range`), so the GPU's bytes stay outside them: for each [`GpuWrite`], a
+    /// buffer taken whole at its making and written by the GPU; every byte of the consumer's
+    /// written again and `0..64` named; a kernel reads the new bytes there and what the device
+    /// copy held elsewhere. A range asked for before the write ([`Buffer::modified_range`]), which
+    /// answered the whole buffer, and named after it takes its own bytes alone too. With one copy
+    /// the kernel reads the consumer's bytes.
+    #[test]
+    fn every_device_keeps_the_gpu_s_bytes_beside_a_named_range() {
+        each_device_in_both_forms(Label::ManagedWrittenByTheGpu, |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, other, out, into) = (
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+            );
+            let (reads, steps, unbound) = (add(&device), step(&device), add_unbound(&device));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = 128u64.next_multiple_of(align);
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            for way in [
+                GpuWrite::Slot,
+                GpuWrite::Declared,
+                GpuWrite::Fill,
+                GpuWrite::Texture,
+                GpuWrite::Unbound,
+            ] {
+                let ok = |result: Result<(), Error>| {
+                    result.unwrap_or_else(|error| panic!("{name}: {way:?}: {error}"));
+                };
+                let length = pitch.max(256);
+                let cpu = (device.take_block(MemoryClass::Shared, length))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let managed = (new_managed(&device, cpu.id, 0, length, length))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                write(&managed, 0, &vec![0x11; length as usize]);
+                let asked = (managed.modified_range(0, 64))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let whole = if copied { length } else { 64 };
+                assert_eq!(
+                    asked.range(),
+                    (0, whole),
+                    "{name}: {way:?}: before the write"
+                );
+                let writer = queue.command_buffer().expect("a command buffer");
+                match way {
+                    GpuWrite::Slot | GpuWrite::Declared | GpuWrite::Unbound => {
+                        let mut encoder = (writer.compute_command_encoder(DispatchType::Serial))
+                            .expect("an encoder");
+                        let usage = match way {
+                            GpuWrite::Declared => ResourceUsage::WRITE,
+                            _ => ResourceUsage::READ,
+                        };
+                        let (state, buffers): (_, &[&Buffer]) = match way {
+                            GpuWrite::Slot => (&steps, &[&managed]),
+                            GpuWrite::Unbound => (&unbound, &[&zero, &zero, &other]),
+                            _ => (&reads, &[&zero, &zero, &other]),
+                        };
+                        ok(encoder.set_compute_pipeline_state(state));
+                        for (slot, buffer) in buffers.iter().enumerate() {
+                            ok(encoder.set_buffer(Some(buffer), 0, slot as u32));
+                        }
+                        if !matches!(way, GpuWrite::Slot) {
+                            ok(encoder.use_resource(Resource::Buffer(&managed), usage));
+                        }
+                        ok(encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]));
+                        encoder.end_encoding();
+                    }
+                    GpuWrite::Fill => {
+                        let mut blit = writer.blit_command_encoder().expect("an encoder");
+                        ok(blit.fill_buffer(&managed, 128..192, 0x77));
+                        blit.end_encoding();
+                    }
+                    GpuWrite::Texture => {
+                        let mut d = TextureDescriptor::new(
+                            TextureType::Type2D,
+                            PixelFormat::RGBA8Unorm,
+                            32,
+                            1,
+                        );
+                        d.usage = TextureUsage::SHADER_READ;
+                        let texture = (managed.new_texture(&d, Some(first), 0, pitch))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        let mut blit = writer.blit_command_encoder().expect("an encoder");
+                        let at = TexturePlace {
+                            slice: 0,
+                            level: 0,
+                            origin: [0; 3],
+                        };
+                        let layout = BufferLayout {
+                            offset: 0,
+                            bytes_per_row: 128,
+                            bytes_per_image: 0,
+                        };
+                        ok(blit.copy_from_buffer(&zero, layout, [32, 1, 1], &texture, at));
+                        blit.end_encoding();
+                    }
+                }
+                ok(writer.commit());
+                finished("the writer", &writer);
+                assert_eq!(writer.error(), None, "{name}: {way:?}");
+                // A copy that names the buffer, so a texture's own image is back in its bytes.
+                let mut held = device_bytes(&device, &managed, &into, 256);
+                for (value, range) in [(0x22, Some(asked)), (0x33, None)] {
+                    write(&managed, 0, &vec![value; length as usize]);
+                    let range = match range {
+                        Some(asked) => asked,
+                        None => {
+                            let now = (managed.modified_range(0, 64))
+                                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            assert_eq!(now.range(), (0, 64), "{name}: {way:?}: after the write");
+                            now
+                        }
+                    };
+                    ok(range.did_modify());
+                    let before = counters.metrics().managed_bytes_captured;
+                    let reader = queue.command_buffer().expect("a command buffer");
+                    kernel(&reader, &reads, [&managed, &zero, &out]);
+                    ok(reader.commit());
+                    finished("the reader", &reader);
+                    assert_eq!(reader.error(), None, "{name}: {way:?}");
+                    let new = if copied { 64 } else { 256 };
+                    held[..new].fill(value);
+                    assert!(
+                        read(&out, 256) == held,
+                        "{name}: {way:?}: the named bytes new, the device copy's beside them \
+                         (device copy: {copied})"
+                    );
+                    assert_eq!(
+                        counters.metrics().managed_bytes_captured - before,
+                        64 * u64::from(copied),
+                        "{name}: {way:?}: the named range alone"
+                    );
+                }
+                drop((writer, managed));
+                (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            println!("managed written by the gpu: {name}: device copy {copied}");
+            drop((queue, reads, steps, unbound, zero, other, out, into, arena));
+        });
+    }
+
     /// A range named narrower than a later write is taken with its own bytes as they are at the
-    /// first commit that names the buffer, and nothing past it (`Buffer::did_modify_range`; no
-    /// Metal run measures this case): zeros taken, `64..128` named, all 256 bytes then written
+    /// first commit that names the buffer, and nothing past it, once a command may have written
+    /// the device copy, as the test's own copies out of it are recorded to (`Buffer::did_modify_range`;
+    /// no Metal run measures the write after the name): zeros taken, `64..128` named, all 256 bytes then written
     /// with no name, and a kernel that reads the buffer reads the new bytes in `64..128` and
     /// zeros elsewhere where the device keeps a copy, the new bytes throughout where it does not.
     #[test]
