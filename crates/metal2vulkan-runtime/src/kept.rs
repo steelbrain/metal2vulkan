@@ -16,6 +16,7 @@
 
 use crate::buffer::Buffer;
 use crate::handed::Noted;
+use crate::pass::Pass;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
 use crate::render_encoder::ArgumentTables;
@@ -147,8 +148,8 @@ impl<T> Deref for Uncounted<T> {
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB),
 /// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
 /// 29 KiB; and, however many render encoders it had, one's argument tables
-/// ([`ByKind::render_tables`], at most 12 KiB): 41 KiB, so 2.6 MiB for a queue of 64 command
-/// buffers.
+/// ([`ByKind::render_tables`], at most 12 KiB) and one checked pass with its lists' room
+/// ([`ByKind::pass`], at most 8 KiB): 49 KiB, so 3.1 MiB for a queue of 64 command buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// A set of numbers other than 0, addresses of objects or numbers of blocks, asked at every binding
@@ -340,7 +341,7 @@ impl DerefMut for Objects {
 }
 
 /// An allocation an encoder holds from its making to its end, where it goes back to the lists its
-/// command buffer keeps for the next encoder ([`ByKind::render_tables`]).
+/// command buffer keeps for the next encoder ([`ByKind::render_tables`], [`ByKind::pass`]).
 pub(crate) struct Loan<T>(ManuallyDrop<Box<T>>);
 
 impl<T> Loan<T> {
@@ -410,6 +411,9 @@ pub(crate) struct ByKind {
     /// The argument tables the recording's render encoders took in turn, binding nothing while
     /// they lie here; `None` before the first and while one holds them.
     pub(crate) render_tables: Option<ArgumentTables>,
+    /// The checked pass of the recording's render encoders in turn, likewise: it holds nothing
+    /// while it lies here.
+    pub(crate) pass: Option<Box<Pass>>,
 }
 
 impl ByKind {

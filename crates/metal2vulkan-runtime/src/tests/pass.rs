@@ -322,7 +322,8 @@ mod on_device {
                     attachment.texture = Some(texture.clone());
                     attachment.load_action = LoadAction::Clear;
                 }
-                let mut pass = (Pass::check(device.core(), &d))
+                let mut pass = Pass::default();
+                (pass.check(device.core(), &d))
                     .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));
                 (pass.floats(&device))
                     .unwrap_or_else(|error| panic!("{name}: {count} attachments: {error}"));

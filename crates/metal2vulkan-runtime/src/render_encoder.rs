@@ -1183,7 +1183,7 @@ pub struct RenderCommandEncoder {
     /// What the command buffer records, held while the encoder is open.
     building: Option<Box<Building>>,
     /// The checked pass, for its second barrier and to begin its rendering again.
-    pass: Pass,
+    pass: Loan<Pass>,
     /// The command buffer the pass records into, a secondary while a resolve's stores can wait.
     command: vk::CommandBuffer,
     /// The transient multisample sources may be discarded if the pass ends uninterrupted.
@@ -1395,9 +1395,9 @@ impl CommandBuffer {
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
-        match begin(&mut building, &core, descriptor) {
+        let mut pass = building.gpu_kept().pass.take().unwrap_or_default();
+        match begin(&mut building, &core, descriptor, &mut pass) {
             Ok(Opened {
-                pass,
                 command,
                 visibility,
                 away_deferred,
@@ -1493,10 +1493,12 @@ impl CommandBuffer {
                     blocks: Default::default(),
                     push_filled: false,
                     dirty_offsets: [0; TABLES],
-                    pass,
+                    pass: Loan::new(pass),
                 })
             }
             Err(error) => {
+                pass.clear();
+                building.gpu_kept().pass = Some(pass);
                 self.close_encoder(building);
                 Err(error)
             }
@@ -1518,10 +1520,11 @@ fn reached(t: &Target, reach: [u32; 2]) -> Reached<'_> {
 
 pub(crate) const INLINE_BARRIERS: usize = 12;
 
-/// Small stack-first buffer for per-pass image memory barriers, avoiding heap allocation on the
-/// common case of <= [`INLINE_BARRIERS`] moving attachments/resolves/stand-ins.
+/// The image barriers a pass records in one command: up to [`INLINE_BARRIERS`] in place, more in an
+/// allocation. Making one writes nothing but its count.
 pub(crate) struct InlineBarriers {
-    stack: [vk::ImageMemoryBarrier2<'static>; INLINE_BARRIERS],
+    /// The first `len` are made.
+    stack: [std::mem::MaybeUninit<vk::ImageMemoryBarrier2<'static>>; INLINE_BARRIERS],
     len: usize,
     pub(crate) spilled: Option<Vec<vk::ImageMemoryBarrier2<'static>>>,
 }
@@ -1529,7 +1532,7 @@ pub(crate) struct InlineBarriers {
 impl InlineBarriers {
     pub(crate) fn new() -> Self {
         Self {
-            stack: [vk::ImageMemoryBarrier2::default(); INLINE_BARRIERS],
+            stack: [const { std::mem::MaybeUninit::uninit() }; INLINE_BARRIERS],
             len: 0,
             spilled: None,
         }
@@ -1541,12 +1544,12 @@ impl InlineBarriers {
             return;
         }
         if self.len < INLINE_BARRIERS {
-            self.stack[self.len] = item;
+            self.stack[self.len].write(item);
             self.len += 1;
             return;
         }
         let mut vec = Vec::with_capacity(INLINE_BARRIERS * 2);
-        vec.extend_from_slice(&self.stack[..self.len]);
+        vec.extend_from_slice(self.inline());
         vec.push(item);
         self.spilled = Some(vec);
     }
@@ -1561,33 +1564,39 @@ impl InlineBarriers {
         self.spilled.as_ref().map_or(self.len == 0, Vec::is_empty)
     }
 
+    /// Those in place.
+    fn inline(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
+        // SAFETY: `push` made the first `len`, in order.
+        unsafe { self.stack[..self.len].assume_init_ref() }
+    }
+
     pub(crate) fn as_slice(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
-        self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
+        self.spilled.as_deref().unwrap_or(self.inline())
     }
 }
 
-/// What an encoder's making begins ([`begin`]): its checked pass, its command buffer, the
+/// What an encoder's making begins ([`begin`]) beside its checked pass: its command buffer, the
 /// visibility result buffer borrowed, and the state of the pass's first barrier, the encoder's
 /// fields of the same names.
 struct Opened {
-    pass: Pass,
     command: vk::CommandBuffer,
     visibility: Option<Lent<Buffer>>,
     away_deferred: bool,
     opens_pass: bool,
 }
 
-/// Checks `descriptor` and marks what its pass writes; the visibility result buffer borrowed. The
-/// rendering begins later, at the encoder's first command that needs it
-/// ([`RenderCommandEncoder::rendering`]), and the pass's first barrier with it
+/// Checks `descriptor` into `pass`, which holds nothing, and marks what its pass writes; the
+/// visibility result buffer borrowed. The rendering begins later, at the encoder's first command
+/// that needs it ([`RenderCommandEncoder::rendering`]), and the pass's first barrier with it
 /// ([`RenderCommandEncoder::flush_away`]), but in a pass with stand-ins, a two-plane load or a
 /// wider clear, whose own copies and draws are recorded here after it.
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
+    pass: &mut Pass,
 ) -> Result<Opened, Error> {
-    let mut pass = Pass::check(core, descriptor)?;
+    pass.check(core, descriptor)?;
     // Make the image of floats, pipelines and parameter blocks before recording commands.
     // A pass may mix 4:4:4 and 4:2:0. Each load reads the planes through their index and
     // each store reads the image through the second element (`crate::pass::YCbCrTarget`).
@@ -1646,7 +1655,7 @@ fn begin(
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
     if !core.feedback_loop {
-        pass.objects = Some(crate::render_pass::begun(core, &pass)?);
+        pass.objects = Some(crate::render_pass::begun(core, pass)?);
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -1655,12 +1664,6 @@ fn begin(
             .then(|| pass.resolves())
             .into_iter()
             .flatten()
-    };
-    let ycbcr_chromas = || {
-        pass.colors
-            .iter()
-            .flatten()
-            .filter_map(|t| t.ycbcr.as_deref().map(|y| &y.chroma))
     };
     // A two-plane RGB attachment's texture reaches its chroma plane too, whole where the pass
     // writes its image of floats whole (`Overs::before`): the store then writes both planes whole.
@@ -1748,34 +1751,33 @@ fn begin(
     }
     // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
     // may have split the recording at a signal: the marks are the pass's own segment's
-    // (`crate::over::ManagedOvers`). YCbCr planes are marked in `end()` after the store draws.
-    for texture in (pass
-        .targets()
-        .filter(|t| t.ycbcr.is_none())
-        .map(|t| &t.texture))
-    .chain(resolves().map(|r| &r.texture))
-    {
-        building.wrote_texture_managed(texture);
-    }
-    // Marked after `ordered_command`, as a blit's copy marks them, in one walk of the attachments,
-    // resolve textures and chroma planes: each in Shared memory is the pass's to write
+    // (`crate::over::ManagedOvers`, but for YCbCr planes, marked in `end()` after the store
+    // draws). Each in Shared memory, a chroma plane too, is the pass's to write
     // (`crate::coherence`), and the host reads one in place over a Shared buffer in the buffer.
     // One in no Shared memory takes nothing.
     let mut host_reads = false;
-    for texture in (pass.targets().map(|t| &t.texture))
-        .chain(resolves().map(|r| &r.texture))
-        .chain(ycbcr_chromas())
-    {
+    let mut written = |texture: &Texture, managed: bool| {
+        if managed {
+            building.wrote_texture_managed(texture);
+        }
         host_reads |= texture.host_reads();
         building.wrote_texture(texture);
+    };
+    for t in pass.targets() {
+        written(&t.texture, t.ycbcr.is_none());
+        if let Some(y) = &t.ycbcr {
+            written(&y.chroma, false);
+        }
+    }
+    for r in resolves() {
+        written(&r.texture, true);
     }
     if host_reads {
         building.wrote_host();
     }
     building.overs_after(overs_after(), false);
     building.count(Metric::Passes);
-    let has_stand_ins = pass.stand_ins().next().is_some();
-    if !planes_in && !wider_clear && !has_stand_ins {
+    if !planes_in && !wider_clear && !pass.stands_in {
         let mut any_moves = false;
         for t in pass.each_target_mut() {
             if t.moves() {
@@ -1792,7 +1794,6 @@ fn begin(
             }
         }
         return Ok(Opened {
-            pass,
             command,
             visibility,
             away_deferred: any_moves || !opens,
@@ -1802,7 +1803,7 @@ fn begin(
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away = InlineBarriers::new();
     away.extend((pass.targets()).filter(|t| t.moves()).map(|t| {
-        let old = match away_discards_old(t, &pass) {
+        let old = match away_discards_old(t, pass) {
             true => vk::ImageLayout::UNDEFINED,
             false => t.attachment.home,
         };
@@ -1925,7 +1926,6 @@ fn begin(
         }
     }
     Ok(Opened {
-        pass,
         command,
         visibility,
         away_deferred: false,
@@ -3988,7 +3988,8 @@ impl RenderCommandEncoder {
             // The pass's first barrier, where it is still to come, moves the image to the layout
             // the pass names then.
             changed(&mut self.pass);
-            for t in (self.pass.depth.iter_mut()).chain(&mut self.pass.stencil) {
+            let pass = &mut *self.pass;
+            for t in (pass.depth.iter_mut()).chain(&mut pass.stencil) {
                 t.at_home &= t.moves();
             }
             return Ok(());
@@ -7611,15 +7612,21 @@ impl RenderCommandEncoder {
                 building.owe_pass();
             }
         }
-        self.tables.iter_mut().for_each(Tables::clear);
-        // SAFETY: an encoder ends once, `building` taken above, and uses no table after it.
-        building.gpu_kept().render_tables = Some(unsafe { self.tables.give_back() });
+        // Read off the pass, which goes back below.
         building.shadow_levels = match self.shadowed.as_slice() {
             [s] if s.held.pyramid && !(s.placement.is_some() && self.wrote_over(s.hazard)) => {
                 Some((s.shadow, s.rendered.0, s.placement))
             }
             _ => None,
         };
+        self.tables.iter_mut().for_each(Tables::clear);
+        self.pass.clear();
+        let kept = building.gpu_kept();
+        // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
+        unsafe {
+            kept.render_tables = Some(self.tables.give_back());
+            kept.pass = Some(self.pass.give_back());
+        }
         self.command_buffer.close_encoder(building);
     }
 }

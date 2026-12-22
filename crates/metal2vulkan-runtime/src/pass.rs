@@ -1071,6 +1071,37 @@ pub(crate) struct Pass {
     /// the pass; `None` on a device with the loop, where the pass is a dynamic
     /// rendering.
     pub(crate) objects: Option<crate::render_pass::Begun>,
+    /// Whether an attachment or a resolve of the pass renders through a stand-in
+    /// ([`mixes_linear`]): a pass with none walks none ([`Pass::stand_ins`]).
+    pub(crate) stands_in: bool,
+}
+
+/// What [`crate::kept::KEPT_BOUND`] counts of a pass and its lists' room, of every attachment and
+/// every second plane.
+const _: () =
+    assert!(size_of::<Pass>() + 2 * MAX_COLOR_ATTACHMENTS * size_of::<Option<Target>>() <= 8 << 10);
+
+impl Default for Pass {
+    /// A pass of nothing, for [`check`](Pass::check) to fill.
+    fn default() -> Pass {
+        Pass {
+            colors: Vec::new(),
+            planes: Vec::new(),
+            formats: Formats::none(),
+            depth: None,
+            stencil: None,
+            area: [0; 2],
+            reach: [0; 2],
+            samples: vk::SampleCountFlags::empty(),
+            layers: 1,
+            resolving: false,
+            boxes_draws: false,
+            positions: None,
+            still: 0,
+            objects: None,
+            stands_in: false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1082,6 +1113,18 @@ thread_local! {
 }
 
 impl Pass {
+    /// Releases what it holds, keeping its colour list's room for the next pass checked into it.
+    pub(crate) fn clear(&mut self) {
+        self.colors.clear();
+        self.planes.clear();
+        self.formats = Formats::none();
+        self.depth = None;
+        self.stencil = None;
+        self.positions = None;
+        self.still = 0;
+        self.objects = None;
+    }
+
     /// Colour attachments in Vulkan order, retaining holes in the Metal attachments and
     /// placing each second plane past the last of them.
     pub(crate) fn input_colors(&self) -> impl Iterator<Item = Option<&Target>> {
@@ -1225,7 +1268,9 @@ impl Pass {
     /// Every stand-in of the pass ([`mixes_linear`]): its colour attachments', then their
     /// resolves'. A pass that marks nothing has none.
     pub(crate) fn stand_ins(&self) -> impl Iterator<Item = &StandIn> {
-        let colors = self.colors.iter().flatten();
+        let colors = self.colors[..if self.stands_in { self.colors.len() } else { 0 }]
+            .iter()
+            .flatten();
         let resolves = colors.clone().filter_map(|t| t.resolve.as_deref());
         (colors.filter_map(|t| t.stand_in.as_ref()))
             .chain(resolves.filter_map(|r| r.stand_in.as_ref()))
@@ -1340,6 +1385,10 @@ impl Pass {
     /// Err: what [`Texture::ycbcr_floats`] answers; [`Error::Vulkan`] where the image's view
     /// cannot be made.
     pub(crate) fn floats(&mut self, device: &crate::Device) -> Result<(), Error> {
+        let swaps = |t: &Target| t.ycbcr.is_some() || t.texture.needs_transient_fetch();
+        if !self.colors.iter().flatten().any(swaps) {
+            return Ok(());
+        }
         for t in self.colors.iter_mut().flatten() {
             let Some(y) = t.ycbcr.as_deref_mut() else {
                 continue;
@@ -1397,7 +1446,9 @@ impl Pass {
         Ok(())
     }
 
-    /// Checks `d` on the device of `core`. A two-plane RGB colour attachment's target holds its
+    /// Checks `d` on the device of `core` into this pass, which holds nothing
+    /// ([`clear`](Self::clear)); a refused descriptor leaves in it what the check had come to, for
+    /// the caller to clear. A two-plane RGB colour attachment's target holds its
     /// luma plane's view until the pass's begin puts its image of floats' there
     /// ([`floats`](Self::floats)).
     ///
@@ -1410,7 +1461,11 @@ impl Pass {
     /// index a later texture took ([`YCbCrPlanesGap::Displaced`]). Also the errors of
     /// `TextureObject::stand_in` and [`Error::Vulkan`] where an attachment's view or a stand-in
     /// cannot be made.
-    pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
+    pub(crate) fn check(
+        &mut self,
+        core: &Arc<Core>,
+        d: &RenderPassDescriptor,
+    ) -> Result<(), Error> {
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
         // Metal's 0 and 1 both render the attachment's slice alone.
         let layers = d.render_target_array_length.max(1);
@@ -1426,14 +1481,15 @@ impl Pass {
                 return Err(Error::Refused(Refusal::OtherDevice));
             }
         }
-        let mut colors = Vec::new();
         let mut any_resolve = false;
+        let mut two_planes = false;
         for (index, c) in d.color_attachments.iter().enumerate() {
             let Some(texture) = &c.texture else {
                 continue;
             };
             mine(texture)?;
             let pf = texture.descriptor().pixel_format;
+            two_planes |= formats::second_plane(pf).is_some();
             if formats::is_depth_stencil(pf) || formats::block_extent(pf).is_some() {
                 return Err(Error::Refused(Refusal::AttachmentFormat {
                     pixel_format: pf,
@@ -1588,7 +1644,7 @@ impl Pass {
                 LoadAction::Load | LoadAction::DontCare => vk::ClearValue::default(),
             };
             any_resolve |= resolve.is_some();
-            colors.resize_with(index + 1, || None);
+            self.colors.resize_with(index, || None);
             let mut t = target(
                 texture,
                 attachment,
@@ -1598,10 +1654,10 @@ impl Pass {
                 resolve,
             )?;
             t.ycbcr = ycbcr;
-            colors[index] = Some(t);
+            self.colors.push(Some(t));
         }
         let z = &d.depth_attachment;
-        let depth = match &z.texture {
+        self.depth = match &z.texture {
             Some(texture) => {
                 mine(texture)?;
                 let pf = texture.descriptor().pixel_format;
@@ -1662,7 +1718,7 @@ impl Pass {
             None => None,
         };
         let s = &d.stencil_attachment;
-        let stencil = match &s.texture {
+        self.stencil = match &s.texture {
             Some(texture) => {
                 mine(texture)?;
                 let pf = texture.descriptor().pixel_format;
@@ -1716,7 +1772,7 @@ impl Pass {
             }
             None => None,
         };
-        if let (Some(depth), Some(stencil)) = (&depth, &stencil) {
+        if let (Some(depth), Some(stencil)) = (&self.depth, &self.stencil) {
             if depth.attachment.view != stencil.attachment.view {
                 return Err(gap(RenderPassKind::DepthStencilViews));
             }
@@ -1737,39 +1793,28 @@ impl Pass {
                 _ => {}
             }
         }
-        let planes = planes(&colors, d)?;
-        let formats = Formats::of(&colors, &planes);
-        let boxes_draws = (colors.iter().flatten())
+        if two_planes {
+            self.planes = planes(&self.colors, d)?;
+        }
+        self.formats = Formats::of(&self.colors, &self.planes);
+        self.boxes_draws = (self.colors.iter().flatten())
             .filter_map(|t| t.ycbcr.as_deref())
             .any(|y| y.converted.is_some() && y.load);
-        let mut pass = Pass {
-            colors,
-            planes,
-            formats,
-            depth,
-            stencil,
-            area: [u32::MAX; 2],
-            reach: [u32::MAX; 2],
-            samples: vk::SampleCountFlags::empty(),
-            layers,
-            resolving: any_resolve,
-            boxes_draws,
-            positions: None,
-            still: 0,
-            objects: None,
-        };
-        let colors = pass.colors.iter().flatten();
+        self.layers = layers;
+        self.resolving = any_resolve;
+        let colors = self.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
             .filter_map(|t| t.resolve.as_ref().map(|r| r.attachment.linear));
         // A two-plane RGB target renders its image of floats, an optimal image.
         let mixed = mixes_linear(
             colors.map(|t| t.ycbcr.is_none() && t.attachment.linear),
             resolves,
-            pass.depth.is_some() || pass.stencil.is_some(),
+            self.depth.is_some() || self.stencil.is_some(),
         );
+        self.stands_in = mixed;
         if mixed {
             let colors = d.color_attachments.iter();
-            for (t, c) in pass.colors.iter_mut().zip(colors) {
+            for (t, c) in self.colors.iter_mut().zip(colors) {
                 let Some(t) = t else {
                     continue;
                 };
@@ -1787,15 +1832,15 @@ impl Pass {
         // Vulkan renders one sample count into every attachment of a pass
         // (VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857).
         let mut samples = vk::SampleCountFlags::empty();
-        for target in pass.targets() {
+        for target in self.targets() {
             let own = target.attachment.samples;
             if !samples.is_empty() && samples != own {
                 return Err(gap(RenderPassKind::SampleCounts));
             }
             samples = own;
         }
-        pass.samples = samples;
-        let mut level = pass.targets().fold([u32::MAX; 2], |level, t| {
+        self.samples = samples;
+        let mut level = self.targets().fold([u32::MAX; 2], |level, t| {
             let extent = t.attachment.extent;
             [level[0].min(extent[0]), level[1].min(extent[1])]
         });
@@ -1816,7 +1861,7 @@ impl Pass {
             if (size.iter().zip(core.limits.max_framebuffer)).any(|(&side, max)| side > max) {
                 return Err(gap(RenderPassKind::NoAttachment));
             }
-            pass.samples = vk::SampleCountFlags::from_raw(count);
+            self.samples = vk::SampleCountFlags::from_raw(count);
             level = size;
         }
         for (axis, set) in [d.render_target_width, d.render_target_height]
@@ -1827,17 +1872,17 @@ impl Pass {
                 0 => level[axis],
                 set => level[axis].min(set),
             };
-            pass.area[axis] = area;
-            pass.reach[axis] = area.next_multiple_of(REACH).min(level[axis]);
+            self.area[axis] = area;
+            self.reach[axis] = area.next_multiple_of(REACH).min(level[axis]);
         }
-        pass.positions = crate::positions::check(
+        self.positions = crate::positions::check(
             core.sample_locations.as_ref(),
             &d.sample_positions,
-            pass.samples,
-            pass.depth.is_some(),
+            self.samples,
+            self.depth.is_some(),
         )?;
-        pass.input_layouts(core.feedback_loop);
-        Ok(pass)
+        self.input_layouts(core.feedback_loop);
+        Ok(())
     }
 
     /// Without the loop (`feedback_loop` false), each colour attachment below the bound whose view
@@ -2011,6 +2056,14 @@ pub(crate) enum Formats {
 }
 
 impl Formats {
+    /// No format.
+    const fn none() -> Formats {
+        Formats::Inline {
+            len: 0,
+            formats: [vk::Format::UNDEFINED; MAX_COLOR_ATTACHMENTS],
+        }
+    }
+
     /// The formats of a pass of `colors` and `planes`.
     fn of(colors: &[Option<Target>], planes: &[Target]) -> Formats {
         let format = |t: &Target| t.attachment.format;
