@@ -950,6 +950,7 @@ labels! {
     PrivateArenaOrder = "private_arena_order",
     PrivateArenaRace = "private_arena_race",
     PrivateOvers = "private_overs",
+    PrivateOversSettled = "private_overs_settled",
     PrivateOversSharedRules = "private_overs_shared_rules",
     PrivateSampleMask = "private_sample_mask",
     PrivateSinks2100 = "private_sinks_2100",

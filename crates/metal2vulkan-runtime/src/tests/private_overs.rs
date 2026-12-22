@@ -10,6 +10,11 @@
 //! blit's write of the second goes back to the buffer at its command buffer's end; the first's
 //! next read copies it in once and finds the second's texels, and the second's reads copy nothing.
 //!
+//! A pass that clears a texture whole reads nothing of its bytes, and its copy back settles what
+//! an earlier event (the making, a fill) owed: a new texture and one whose buffer was filled, each
+//! cleared by one command buffer and read by three more, are copied back once and never in. A zero
+//! fill asked for after the clear's commit and before the clear goes still owes the copy.
+//!
 //! The Shared rules stay where the runtime cannot see every write: a texture over a Shared buffer
 //! is copied in by every command buffer that reads it, and a texture over a Private buffer is too
 //! once a heap texture's image, or (on a device that keeps one, the two-copy view's run on a
@@ -23,10 +28,10 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, Device, DispatchType,
-        FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass, PixelFormat, Region,
-        StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        Buffer, BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, Device,
+        DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
+        PixelFormat, Region, RenderPassDescriptor, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -303,6 +308,83 @@ mod on_device {
                 [0, 0],
                 "{name}: the second after its own write"
             );
+        });
+    }
+
+    /// A command buffer that clears `texture` whole to `color`, encoded and not committed.
+    fn clear(name: &str, at: &At<'_>, texture: &Texture, color: [f64; 4]) -> crate::CommandBuffer {
+        let command_buffer = at.queue.command_buffer().expect("a command buffer");
+        let mut pass = RenderPassDescriptor::default();
+        let target = &mut pass.color_attachments[0];
+        target.texture = Some(texture.clone());
+        (target.load_action, target.store_action) = (LoadAction::Clear, StoreAction::Store);
+        let [red, green, blue, alpha] = color;
+        target.clear_color = ClearColor::new(red, green, blue, alpha);
+        (command_buffer.render_command_encoder(&pass))
+            .unwrap_or_else(|error| panic!("{name}: the clear: {error}"))
+            .end_encoding();
+        command_buffer
+    }
+
+    #[test]
+    fn a_whole_clears_copy_back_settles_the_copy_in_owed_before_it() {
+        each_device(Label::PrivateOversSettled, |name, _, device| {
+            let pitch = pitch(&device);
+            let block = (device.take_block(MemoryClass::Private, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, LEN, Some(0)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let texture = over(name, &buffer, first, pitch);
+            let out = out(name, &device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let at = At {
+                device: &device,
+                queue: &queue,
+                out: &out,
+            };
+            let cleared = |color, bytes: [u8; 4]| {
+                let before = copies(&device);
+                let command_buffer = clear(name, &at, &texture, color);
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: the clear");
+                let clear = copies(&device) - before;
+                let texels = bytes.repeat(TEXELS / 4);
+                (clear, at.reads(name, &texture, 3, &texels))
+            };
+            // Owed by its making, then by a fill of its bytes.
+            let made = cleared([1.0, 0.0, 0.0, 1.0], [0xff, 0, 0, 0xff]);
+            at.fill(name, &buffer, 0x5a);
+            let filled = cleared([0.0, 1.0, 0.0, 1.0], [0, 0xff, 0, 0xff]);
+            println!(
+                "private overs: {name}: copies of a clear and of three reads after it, of a new \
+                 texture {made:?}, after a fill {filled:?}"
+            );
+            assert_eq!(made, (1, vec![0; 3]), "{name}: a new texture");
+            assert_eq!(filled, (1, vec![0; 3]), "{name}: after a fill");
+
+            // The fill is asked for after the clear's commit and before the clear goes, in a
+            // submission of its own: it goes ahead of the read's and behind the clear's.
+            let work = &device.core().work;
+            work.pause();
+            let earlier = clear(name, &at, &texture, [0.0, 0.0, 1.0, 1.0]);
+            earlier.commit().expect("a commit");
+            (device.zero_block_range(block.id, 0, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            work.resume();
+            finished(name, &earlier);
+            assert_eq!(
+                earlier.error(),
+                None,
+                "{name}: the clear before the zero fill"
+            );
+            let zeroed = at.reads(name, &texture, 1, &[0; TEXELS]);
+            println!(
+                "private overs: {name}: copies of a read after a clear and a zero fill: {zeroed:?}"
+            );
+            assert_eq!(zeroed, [1], "{name}: after a clear and a zero fill");
         });
     }
 

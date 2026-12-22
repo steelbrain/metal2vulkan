@@ -2998,7 +2998,8 @@ impl WorkState {
         let through = batch.leads.last().copied().unwrap_or(0);
         let private = &mut self.private_overs;
         (batch.overs).retain(|copy| !copy.on_events || private.takes(copy, through));
-        self.private_overs.wrote(&batch.leans);
+        let first = batch.leads.first().copied().unwrap_or(0);
+        self.private_overs.wrote(&batch.leans, first);
         // The copy-ins captured at or before the number of a command buffer that goes first in
         // it, each ahead of the first such one, and the copies back owed to the textures over
         // their ranges by writes submitted before, which its upload makes first

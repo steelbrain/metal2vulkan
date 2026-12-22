@@ -907,12 +907,17 @@ impl PrivateOvers {
         true
     }
 
-    /// A submission went whose segments wrote `leans`: each texture whose bytes they changed owes
-    /// its copy in to every later submission. A write through an address reaches an exported
+    /// A submission went whose segments wrote `leans`, its first command buffer that leads numbered
+    /// `first`: each texture whose bytes they changed owes its copy in to every later submission.
+    /// A texture whose own image alone went back over its bytes owes none: the bytes are the
+    /// image's, so what an event ahead of the whole submission owed is settled (a pass that
+    /// cleared it whole leaned on no copy in, which [`takes`](Self::takes) would have settled).
+    /// An event behind a command buffer of the submission keeps what it owes, as the copy back
+    /// may have come before it. A write through an address reaches an exported
     /// block's bytes only where an address of it went out before this submission; the flag read
     /// here covers every call made before the commits it holds, and Metal leaves undefined an
     /// address taken after a commit and written for that command buffer to read.
-    pub(crate) fn wrote(&mut self, leans: &Leans) {
+    pub(crate) fn wrote(&mut self, leans: &Leans, first: u64) {
         self.kept.retain(|_, kept| kept.texture.strong_count() > 0);
         for kept in self.kept.values_mut() {
             let memory = kept.memory;
@@ -923,6 +928,8 @@ impl PrivateOvers {
                 || (leans.backed.iter()).any(|&(span, by)| span.meets(memory) && by != kept.id);
             if changed {
                 kept.owed = Some(kept.owed.unwrap_or(0));
+            } else if leans.backed.contains(&(memory, kept.id)) {
+                kept.owed = kept.owed.filter(|&owed| owed > first);
             }
         }
     }

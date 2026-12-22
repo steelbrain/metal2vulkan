@@ -3165,8 +3165,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     `Metrics::exported_blocks_addressed`. A command recorded while no texture over a buffer in an
     image of its own lived is untracked, and changes every such texture's bytes. The upload that
     leads the next submission that uses the texture makes the copy; a submission that only reads
-    the texture copies nothing. No host write reaches either block: the runtime maps no Private
-    allocation and hands out no handle of its memory (`BlockInfo::contents`,
+    the texture copies nothing. A submission whose only write of the bytes is the texture's own copy
+    back settles what an event ahead of it owed: a pass that clears the texture whole leans on no
+    copy in, and its image then holds what the bytes do. No host write reaches either block: the
+    runtime maps no Private allocation and hands out no handle of its memory (`BlockInfo::contents`,
     `AllocationInfo::contents` and `Buffer::contents` are `None` there), and the other API's writes
     are the consumer's to announce by the acquire. Once a heap texture's image
     (`Device::new_heap_texture`) or a Managed buffer's device copy is placed in a Private block the
