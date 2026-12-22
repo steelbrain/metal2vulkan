@@ -177,8 +177,7 @@ pub struct Atomic {
     pub op: AtomicOp,
     /// The sign token, when the name spells one (required for integer `min`/`max`).
     pub sign: Option<Sign>,
-    /// The value type: `i32`, `i64`, or `f32` (`f32` only for `add`/`sub`/`min`/`max`/`xchg`/
-    /// `load`/`store`).
+    /// The value type: `i32`, `i64`, or `f32` (`f32` for every operation but `and`/`or`/`xor`).
     pub ty: NumTy,
     /// The memory order immediate (a compare-exchange's success order).
     pub order: MemoryOrder,
@@ -230,9 +229,10 @@ impl Atomic {
                         | AtomicOp::Sub
                         | AtomicOp::Xchg
                         | AtomicOp::Load
-                        | AtomicOp::Store => true,
+                        | AtomicOp::Store
+                        | AtomicOp::CmpXchgWeak => true,
                         AtomicOp::Min | AtomicOp::Max => !private,
-                        _ => false,
+                        AtomicOp::And | AtomicOp::Or | AtomicOp::Xor => false,
                     }
             }
             _ => false,

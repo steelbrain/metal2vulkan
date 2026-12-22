@@ -1195,8 +1195,10 @@ pub fn emit(
         None => None,
     };
     let comparator = match &a.compare {
+        // A `float`'s comparator is its bits, as Metal decides the exchange: `-0` is not `+0`, and
+        // a NaN is itself.
         Some(Compare::Expected(e)) => match local::emit_access(cx, fb, e, None)? {
-            Some(x) => Some(x),
+            Some(x) => Some(bits(fb, x)?),
             None => return Err(cx.fail("a compare-exchange without its comparator")),
         },
         Some(Compare::Value(v)) => Some(cx.operand(fb, *v)?),
@@ -1419,9 +1421,16 @@ pub fn emit(
     let Some(old) = result else {
         return Ok(());
     };
+    // The old value as the instruction's type.
+    let value = if a.float {
+        let f = f32_ty(fb)?;
+        fb.convert(ConvOp::Bitcast, old, f)?
+    } else {
+        old
+    };
     match (&a.compare, comparator) {
         (Some(Compare::Expected(e)), _) => {
-            local::emit_access(cx, fb, e, Some(old))?;
+            local::emit_access(cx, fb, e, Some(value))?;
         }
         (Some(Compare::Value(_)), Some(c)) => {
             // LLVM `cmpxchg` yields `{old, old == comparator}` (the arith family's aggregate).
@@ -1437,12 +1446,6 @@ pub fn emit(
         }
         _ => {}
     }
-    let r = if a.float {
-        let f = f32_ty(fb)?;
-        fb.convert(ConvOp::Bitcast, old, f)?
-    } else {
-        old
-    };
-    cx.define(vid, r);
+    cx.define(vid, value);
     Ok(())
 }
