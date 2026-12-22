@@ -10,6 +10,8 @@
 //!   and what no draw covers reads the clear.
 //! - Two colours at indices 0 and 2: each one's samples are discarded, both resolves stored. A
 //!   store action set late on one, or a store left `Unknown` on one, keeps both.
+//! - One colour resolved over a buffer: only the single-sample image is needed after the last
+//!   resolve, even where the pass ends with a copy into the rows.
 //! - A secondary whose begin fails out of memory leaves the pass inline with the stores it named.
 //!   One whose end fails, at the encoder's end or at an interruption, fails the commit, and a
 //!   second one, as `vkEndCommandBuffer`; later work of the queue draws.
@@ -45,7 +47,7 @@ const INLINE: &str = "inline clear/store any/store";
 const RESUMED: &str = "inline load/store any/store";
 
 /// `body` on each device, which takes the deferred begin whatever its memory types.
-fn each(label: Label, mut body: impl FnMut(&str, Device)) {
+pub(super) fn each(label: Label, mut body: impl FnMut(&str, Device)) {
     each_device_with(label, transient_options, |name, _, device| {
         let simulated = &device.core().simulate_lazily_allocated;
         simulated.store(true, Ordering::Relaxed);
@@ -239,6 +241,145 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
             let want = texels(|x, y| if covered(x, y) { GREEN } else { BLUE });
             assert_eq!(read(&into, 4), want, "{name}: the resolve");
         }
+    });
+}
+
+/// A shader-read texture over a Private buffer that ends at the last texel. Where the linear
+/// tiling has no colour attachments, the pass copies its resolve image out to the buffer at
+/// the end. Only that image is read, even after a rendering that had to keep its samples.
+#[test]
+fn a_transient_resolve_over_a_buffer_stores_the_resolve_and_keeps_the_row_padding() {
+    use crate::{IndexClass, MemoryClass};
+
+    let Some(lib) = examples() else { return };
+    let format = PixelFormat::RGBA8Unorm;
+    let Some(store) = storing(format) else { return };
+    each(Label::TransientResolveOver, |name, device| {
+        let source = samples(&device, format, StorageMode::Memoryless);
+        let row = u64::from(SIDE) * 4;
+        let align = device.minimum_linear_texture_alignment(format).unwrap();
+        let pitch = row.next_multiple_of(align);
+        let len = (u64::from(SIDE) - 1) * pitch + row;
+        let size = (len + 256).max(65536);
+        let private = device.take_block(MemoryClass::Private, size).unwrap();
+        let buffer = device.new_buffer(private.id, 0, len, None).unwrap();
+        let tail = device.new_buffer(private.id, len, 256, None).unwrap();
+        let mut rows = Buffers::sized(&device, size);
+        let readback = rows.of(&device, &vec![0; len as usize + 256]);
+        let index = IndexClass::Texture.range().start;
+        device.grant_indices(IndexClass::Texture, index, 1).unwrap();
+        let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+        td.usage = TextureUsage::SHADER_READ;
+        // Exercise the copy even where the linear image could have been a colour attachment.
+        let dropped = &device.core().linear_attachments_dropped;
+        dropped.store(true, Ordering::Relaxed);
+        let into = buffer.new_texture(&td, Some(index), 0, pitch).unwrap();
+        dropped.store(false, Ordering::Relaxed);
+        let through = into.copied_over().is_none();
+        let renders = into
+            .object()
+            .image_usage()
+            .contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        assert_eq!(
+            renders, !through,
+            "{name}: only a copied texture renders directly"
+        );
+        let mut d = RenderPassDescriptor::default();
+        resolving(&mut d, 0, (&source, &into), black());
+        let [plain, writing] = [&colored(&lib), &store].map(|p| state(name, &device, p));
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let out = buffers.of(&device, &STORED);
+        let queue = device.new_command_queue(4).unwrap();
+        for interrupted in [false, true] {
+            let before = device.counters().metrics();
+            let cmd = queue.command_buffer().unwrap();
+            let mut blit = cmd.blit_command_encoder().unwrap();
+            blit.fill_buffer(&buffer, 0..len, 0xee).unwrap();
+            blit.fill_buffer(&tail, 0..256, 0xa5).unwrap();
+            blit.end_encoding();
+            log_begins();
+            let mut encoder = cmd.render_command_encoder(&d).unwrap();
+            let draw = |encoder: &mut RenderCommandEncoder, first| {
+                encoder.set_render_pipeline_state(&plain).unwrap();
+                encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                triangles(encoder, first, 3);
+            };
+            draw(&mut encoder, 0);
+            if interrupted {
+                encoder.set_render_pipeline_state(&writing).unwrap();
+                encoder.set_vertex_buffer(Some(&out), 0, 0).unwrap();
+                triangles(&mut encoder, 0, 3);
+                encoder.memory_barrier().unwrap();
+                encoder.set_scissor_rect(ScissorRect {
+                    x: 0,
+                    y: 0,
+                    width: u64::from(SIDE / 2),
+                    height: u64::from(SIDE),
+                });
+                draw(&mut encoder, 3);
+            }
+            encoder.end_encoding();
+            let begins = device.core().render_passes.begins();
+            let mut blit = cmd.blit_command_encoder().unwrap();
+            blit.copy_from_buffer_to_buffer(&buffer, 0, &readback, 0, len)
+                .unwrap();
+            blit.copy_from_buffer_to_buffer(&tail, 0, &readback, len, 256)
+                .unwrap();
+            blit.end_encoding();
+            run(name, &cmd);
+            let after = device.counters().metrics();
+            let copies = after.resolve_copies - before.resolve_copies;
+            let bytes = after.resolve_copy_bytes - before.resolve_copy_bytes;
+            assert_eq!(
+                copies,
+                u64::from(through),
+                "{name}: through the resolve image"
+            );
+            assert_eq!(
+                bytes,
+                copies * row * u64::from(SIDE),
+                "{name}: the copy's bytes"
+            );
+            println!(
+                "transient resolve: {name}, pitch {pitch}, interrupted {interrupted}, \
+                 resolve copies {copies}, bytes {bytes}, begins {begins:?}"
+            );
+            let want = texels(|x, y| {
+                if interrupted && x < SIDE / 2 {
+                    BLUE
+                } else if y < SIDE / 2 {
+                    GREEN
+                } else {
+                    BLACK
+                }
+            });
+            let contents = readback.contents().expect("Shared");
+            // SAFETY: the Shared buffer holds len + 256 bytes and its copy has completed.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize + 256) };
+            let (got, guard) = bytes.split_at(len as usize);
+            assert!(
+                guard.iter().all(|&b| b == 0xa5),
+                "{name}: past the last row"
+            );
+            for (line, expected) in got.chunks(pitch as usize).zip(want.chunks(row as usize)) {
+                let (texels, padding) = line.split_at(row as usize);
+                assert_eq!(texels, expected, "{name}: interrupted {interrupted}");
+                assert!(padding.iter().all(|&b| b == 0xee), "{name}: row padding");
+            }
+            let want: &[_] = if interrupted {
+                &[KEPT, RESUMED]
+            } else {
+                &[DISCARDED]
+            };
+            assert_eq!(
+                begins, want,
+                "{name}: pitch {pitch}, resolve copies {copies}"
+            );
+        }
+        device.release_block(private).unwrap();
     });
 }
 

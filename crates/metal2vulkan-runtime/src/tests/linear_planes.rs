@@ -381,6 +381,73 @@ mod on_device {
         pass
     }
 
+    /// Where the resolve needs a stand-in, the pass copies the single-sample image alone.
+    #[test]
+    fn a_transient_resolve_into_a_plane_stores_the_resolve_and_discards_the_samples() {
+        use crate::render_pass::log_begins;
+        use crate::tests::transient_resolve::each;
+
+        let Some(library) = examples() else { return };
+        let format = PixelFormat::RGBA8Unorm;
+        let mut pipeline = descriptor(&library, "colored_fragment", format);
+        pipeline.raster_sample_count = 4;
+        each(Label::LinearPlaneResolve, |name, device| {
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
+                return;
+            };
+            let plane = &surface.planes()[0];
+            let queue = device.new_command_queue(4).unwrap();
+            let mut td = TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
+            td.sample_count = 4;
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Memoryless;
+            let samples = device.new_texture_for_views(&td).unwrap();
+            let mut pass = plane_pass(&samples, RED);
+            let c = &mut pass.color_attachments[0];
+            c.store_action = StoreAction::MultisampleResolve;
+            c.resolve_texture = Some(plane.clone());
+
+            let state = state(name, &device, &pipeline);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let before = plane_copies(&device);
+            let cmd = queue.command_buffer().unwrap();
+            log_begins();
+            let mut encoder = cmd.render_command_encoder(&pass).unwrap();
+            encoder.set_render_pipeline_state(&state).unwrap();
+            encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+            encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+            encoder
+                .draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                .unwrap();
+            encoder.end_encoding();
+            let begins = device.core().render_passes.begins();
+            run(name, &cmd);
+            let what = "a transient colour resolved into a plane";
+            copied(
+                name,
+                what,
+                &device,
+                before,
+                marked,
+                [0, 1],
+                u64::from(SIDE * SIDE * 4),
+            );
+            texels_are(name, what, &read(name, &device, &queue, plane), |_, y| {
+                if y < SIDE / 2 {
+                    GREEN
+                } else {
+                    RED
+                }
+            });
+            assert_eq!(
+                begins,
+                ["secondary clear/discard any/store"],
+                "{name}: marked {marked}"
+            );
+        });
+    }
+
     /// Every pass shape over a plane of the two-plane `RGBA8Unorm` surface renders, each texel
     /// read back through a blit and compared: a draw into one plane alone, cut by a scissor; a
     /// clear of both planes as two colour attachments of one pass; a clear of a plane beside

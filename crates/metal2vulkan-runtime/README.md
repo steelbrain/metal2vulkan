@@ -7518,10 +7518,11 @@ cache is answered compile-required on both.
   image. Refused as Metal refuses it: a resolving action with no resolve texture (`Refusal::ResolveTexture`, also
   where an encoder sets it later) and an integer format's resolve (`Refusal::ResolveFormat`).
   `Metrics::resolves` counts the attachments passes resolved.
-- On a device without the attachment feedback loop, a pass can resolve directly into persistent
-  textures and discard the samples (`VK_ATTACHMENT_STORE_OP_DONT_CARE`). The pass has one layer
-  and only transient `Memoryless` colours, each with a `Clear` or `DontCare` load of the whole
-  level and `MultisampleResolve`. It has no visibility results, stand-ins or copy-out resolves.
+- On a device without the attachment feedback loop, a pass can resolve into persistent textures
+  and discard the samples (`VK_ATTACHMENT_STORE_OP_DONT_CARE`). The pass has one layer and only
+  transient `Memoryless` colours, each with a `Clear` or `DontCare` load of the whole level and
+  `MultisampleResolve`. It has no visibility results. Where a resolve uses a resolve image or a
+  plane's stand-in, the copy at the end reads only the stored single-sample image.
   The first draw starts a secondary command buffer. When the encoder ends, the primary begins
   a compatible render pass that stores only the resolve targets, then executes the secondary.
   A late store action or an interruption keeps every sample. The resumed rendering records

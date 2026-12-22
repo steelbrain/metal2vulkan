@@ -705,8 +705,9 @@ pub(crate) fn own_inputs(pass: &Pass) -> bool {
     pass.input_colors().flatten().all(own_input)
 }
 
-/// The only attachments are transient multisample colours, each resolved directly into a
-/// persistent texture. A rendering which might be resumed still has to keep every sample.
+/// Transient multisample colours, each resolved into a persistent texture. A copy out of a
+/// resolve image or a stand-in reads only that single-sample image, which [`resolved`] always
+/// stores. A rendering which might be resumed still has to keep every sample.
 pub(crate) fn transient_resolve(pass: &Pass, descriptor: &RenderPassDescriptor) -> bool {
     pass.resolving
         && pass.objects.is_some()
@@ -729,9 +730,7 @@ pub(crate) fn transient_resolve(pass: &Pass, descriptor: &RenderPassDescriptor) 
                     && t.stand_in.is_none()
                     && t.ycbcr.is_none()
                     && t.resolve.as_ref().is_some_and(|r| {
-                        r.stand_in.is_none()
-                            && r.copy.is_none()
-                            && r.texture.descriptor().storage_mode != crate::StorageMode::Memoryless
+                        r.texture.descriptor().storage_mode != crate::StorageMode::Memoryless
                     })
             })
 }
