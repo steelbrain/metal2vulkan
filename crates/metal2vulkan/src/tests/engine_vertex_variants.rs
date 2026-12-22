@@ -470,16 +470,16 @@ const NATIVE: [&str; 4] = [
 /// function records `PrecisionNote::DeviceVertexConversion` wherever that misses Metal's fetch at
 /// some code, on `moltenvk-m3` too, whose fixed-function conversion is measured to be Metal's: read
 /// as a
-/// `float4`, 18 of the 19 normalized formats (all but `Int1010102Normalized`, whose 10-bit fields
-/// Metal computes as the product), and read as a `half4`, the eight 16-bit ones. No other format
-/// records it.
+/// `float4`, 17 of the 19 normalized formats (all but `Int1010102Normalized`, whose 10-bit fields
+/// Metal computes as the product, and `UInt1010102Normalized`, whose decode is Metal's quotient),
+/// and read as a `half4`, the eight 16-bit ones. No other format records it.
 #[test]
 fn a_pulled_normalized_decode_notes_the_device_s_product() {
     let Some(bc) = fixture() else { return };
     let p = prof();
     let formats = float_readable();
     let stride = SLOT * formats.len() as u32;
-    for (entry, want) in [(TO_FLOAT4, 18), (TO_HALF4, 8)] {
+    for (entry, want) in [(TO_FLOAT4, 17), (TO_HALF4, 8)] {
         let mut noted = Vec::new();
         for (at, &format) in formats.iter().enumerate() {
             // `FloatRGB9E5`, which fixed function does not fetch, is refused here too.
@@ -511,10 +511,12 @@ fn a_pulled_normalized_decode_notes_the_device_s_product() {
             crate::lower::stage_io::fetch::encoding(*f).is_ok_and(|e| e.is_normalized())
         };
         assert!(noted.iter().all(normalized), "{entry}: {noted:?}");
-        assert!(
-            !noted.contains(&VertexFormat::Int1010102Normalized),
-            "{entry}"
-        );
+        for exact in [
+            VertexFormat::Int1010102Normalized,
+            VertexFormat::UInt1010102Normalized,
+        ] {
+            assert!(!noted.contains(&exact), "{entry}: {exact:?}");
+        }
     }
 }
 

@@ -540,18 +540,22 @@ fn encodings_agree_with_the_vulkan_vertex_formats() {
     }
 }
 
-/// The opcode of every instruction in a module's words.
-fn opcodes(m: TypedModule) -> Vec<u32> {
+/// The opcode of every instruction in a module's words, and how many are a `Fma`.
+fn opcodes(m: TypedModule) -> (Vec<u32>, usize) {
     let words = crate::spirv::serialize::serialize(m)
         .expect("serialize")
         .words;
     let mut at = 5;
-    let mut ops = Vec::new();
+    let (mut ops, mut fmas) = (Vec::new(), 0);
     while let Some(w) = words.get(at) {
         ops.push(w & 0xFFFF);
+        fmas += usize::from(
+            w & 0xFFFF == crate::spv::Op::ExtInst as u32
+                && words.get(at + 4) == Some(&(crate::spv::GlslStd450Op::Fma as u32)),
+        );
         at += (w >> 16).max(1) as usize;
     }
-    ops
+    (ops, fmas)
 }
 
 /// The normalized encodings: integer fields over `2^b - 1` (or `2^(b-1) - 1`).
@@ -572,16 +576,20 @@ fn normalized_encodings() -> Vec<(VertexFormat, Encoding)> {
         .collect()
 }
 
-/// A normalized decode is the device's product of the code and its maximum's reciprocal: an
-/// `OpFMul`, with neither an integer division sequence (`OpUDiv`) nor an `OpFDiv`.
+/// A normalized decode is the device's product of the code and its maximum's reciprocal, or an
+/// unsigned 10-bit field's product and multiply-add: `OpFMul`s, with neither an integer division
+/// sequence (`OpUDiv`) nor an `OpFDiv`, and a `Fma` a 10-bit field for `UInt1010102Normalized`
+/// alone.
 #[test]
 fn a_normalized_decode_is_a_product_by_the_reciprocal() {
     let formats = normalized_encodings();
     assert_eq!(formats.len(), 19, "{formats:?}");
     for (format, e) in formats {
         let m = module(e, float(4), Elem::Direct, 0);
-        let ops = opcodes(m);
+        let (ops, fmas) = opcodes(m);
         assert!(ops.contains(&(crate::spv::Op::FMul as u32)), "{format:?}");
+        let want = 3 * usize::from(format == VertexFormat::UInt1010102Normalized);
+        assert_eq!(fmas, want, "{format:?}");
         for op in [crate::spv::Op::UDiv, crate::spv::Op::FDiv] {
             assert!(
                 !ops.contains(&(op as u32)),
@@ -601,6 +609,21 @@ fn exact_quotient(c: i64, d: u32) -> f64 {
 /// `-1`.
 fn product(c: i64, d: u32) -> f64 {
     f64::from(((c as f32) * (1.0 / d as f32)).max(-1.0))
+}
+
+/// The parts of `1 / 1023` give every 10-bit code its correctly rounded quotient, whether the
+/// device answers the decode's `Fma` by one rounding (`mul_add`) or by a product and a sum (Rust's
+/// `f32` operations, which it never contracts), the first product exact.
+#[test]
+fn the_parts_of_1023_give_every_code_its_quotient() {
+    let (hi, lo) = parts_of_1023();
+    for c in 0..=1023i64 {
+        let n = c as f32;
+        assert_eq!(f64::from(n * hi), f64::from(n) * f64::from(hi), "{c}");
+        let want = exact_quotient(c, 1023);
+        assert_eq!(f64::from(n * hi + n * lo), want, "{c}");
+        assert_eq!(f64::from(n.mul_add(hi, n * lo)), want, "{c}");
+    }
 }
 
 /// Every byte decodes as UNORM8 / SNORM8 (and BGRA8's reordered UNORM8) to the reciprocal
@@ -639,12 +662,13 @@ fn every_normalized_byte_is_the_reciprocal_product() {
     assert_eq!((off(0..=255, 255), off(-128..=127, 127)), (126, 16));
 }
 
-/// Every 10-bit and 2-bit code of the packed 10:10:10:2 formats decodes to the reciprocal
-/// product: Metal's own answer for a signed 10-bit field, which Metal computes so (an ULP toward
-/// zero of the quotient at 96 of the 1,024 codes), and Metal's correctly rounded quotient but at
-/// 24 unsigned 10-bit codes (one ulp low); every 2-bit code is exact.
+/// Every 10-bit and 2-bit code of the packed 10:10:10:2 formats decodes to Metal's value: a signed
+/// 10-bit field to the reciprocal product, which Metal computes so (an ULP toward zero of the
+/// quotient at 96 of the 1,024 codes), an unsigned one to the correctly rounded quotient, which the
+/// reciprocal product misses at 24 codes (one ulp low), and a 2-bit field to its product, exact at
+/// every code.
 #[test]
-fn every_ten_and_two_bit_code_is_the_reciprocal_product() {
+fn every_ten_and_two_bit_code_decodes_as_metal_s() {
     let n = 1024u32.div_ceil(3);
     let words: Vec<u32> = (0..n)
         .map(|i| {
@@ -667,7 +691,7 @@ fn every_ten_and_two_bit_code_is_the_reciprocal_product() {
                     let s = 32 - bits;
                     product(i64::from(((c << s) as i32) >> s), (1 << (bits - 1)) - 1)
                 } else {
-                    product(i64::from(c), (1 << bits) - 1)
+                    exact_quotient(i64::from(c), (1 << bits) - 1)
                 }
             });
             assert_eq!(want, reference(e, &data[4 * i..]), "{format:?}");
@@ -693,7 +717,7 @@ fn every_ten_and_two_bit_code_is_the_reciprocal_product() {
 /// `decode_notes` records `DeviceVertexConversion` for exactly the reads whose product misses
 /// Metal's fetch at some code, over every code of every normalized format's fields: into a
 /// `float`, every format but `Int1010102Normalized` (whose 10-bit fields Metal computes as the
-/// product); into a `half`, the 16-bit formats alone, at codes 65455 and 65519 unsigned and
+/// product) and `UInt1010102Normalized` (whose 10-bit fields decode to the quotient); into a `half`, the 16-bit formats alone, at codes 65455 and 65519 unsigned and
 /// -32759 and 32759 signed (Metal rounds the quotient once to `half`).
 #[test]
 fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
@@ -715,7 +739,11 @@ fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
                 false => (0, (1u32 << bits) - 1),
             };
             for c in lo..=i64::from(d) {
-                let ours = product(c, d);
+                // An unsigned 10-bit field's decode is no product.
+                let ours = match (bits, signed) {
+                    (10, false) => exact_quotient(c, d),
+                    _ => product(c, d),
+                };
                 // Metal's `float`: the quotient, but a signed 10-bit field's product.
                 let metal = match e == (Encoding::Rgb10A2 { signed: true }) && bits == 10 {
                     true => product(c, d),
@@ -746,7 +774,7 @@ fn the_conversion_note_marks_the_reads_whose_product_misses_metal_s() {
             assert_eq!(misses[1], codes, "{format:?}");
         }
     }
-    assert_eq!(noted, [18, 8]);
+    assert_eq!(noted, [17, 8]);
 }
 
 /// A `half` field's widening to a `float` or `half` parameter, and a `FloatRG11B10` field's (a

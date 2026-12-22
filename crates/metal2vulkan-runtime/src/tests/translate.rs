@@ -4690,6 +4690,73 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         });
     }
 
+    /// `engine/kernel_stage_in`'s `stage_in_fetch` with its `float4` a `UInt1010102Normalized`
+    /// attribute the module fetches itself: thread `c` of 1,024 reads code `c` in red, `1023 - c`
+    /// in green, `c + 341` in blue and `c`'s low two bits in alpha, each as Metal's value, the code
+    /// over its field's largest, correctly rounded, bit for bit.
+    #[test]
+    fn every_device_fetches_every_ten_bit_code_as_its_rounded_quotient() {
+        let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
+            return;
+        };
+        const CODES: u32 = 1024;
+        let step = StepFunction::ThreadPositionInGridX;
+        let mut descriptor = stage_in_fetch(&plain, Some(40), step, 1);
+        let input = descriptor.stage_input.as_mut().expect("a stage input");
+        let packed =
+            StageInputAttributeDescriptor::new(AttributeFormat::UInt1010102Normalized, 0, 1);
+        input.attributes.insert(0, packed);
+        let codes = |c: u32| [c, 1023 - c, (c + 341) % CODES, c % 4];
+        // A double quotient rounded to `f32`: no code's lies within `2^-35` of a midpoint.
+        let value = |c: u32, most: u32| ((f64::from(c) / f64::from(most)) as f32).to_bits();
+        // The product by the `f32` nearest `1 / 1023` is not that value at 24 codes.
+        let low =
+            (0..CODES).filter(|&c| (c as f32 * (1.0 / 1023.0f32)).to_bits() != value(c, 1023));
+        assert_eq!(low.count(), 24);
+        each_device(Label::ComputeStageInTenBitCodes, |name, _, device| {
+            let mut buffers = Buffers::new(&device, 1 << 17);
+            let source = buffers.buffer(40 * u64::from(CODES));
+            let bytes: Vec<u8> = (0..CODES)
+                .flat_map(|c| {
+                    let [r, g, b, a] = codes(c);
+                    let mut element = stage_in_element(c);
+                    element[0] = r | g << 10 | b << 20 | a << 30;
+                    element
+                })
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            write(&source, 0, &bytes);
+            let state = state(name, &device, &descriptor);
+            let out = buffers.buffer(48 * u64::from(CODES));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
+            encoder.set_buffer(Some(&source), 0, 1).expect("a buffer");
+            encoder.set_stage_in_region(Region {
+                origin: [0; 3],
+                size: [CODES, 1, 1],
+            });
+            encoder
+                .dispatch_threads([CODES, 1, 1], [64, 1, 1])
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let got = words(&out, 0, 12 * CODES as usize);
+            for (c, got) in (0..CODES).zip(got.chunks(12)) {
+                let [r, g, b, a] = codes(c);
+                let want = [value(r, 1023), value(g, 1023), value(b, 1023), value(a, 3)];
+                assert_eq!(got[..4], want, "{name}: thread {c}'s fields");
+            }
+            println!("{name}: each thread fetched its codes' rounded quotients");
+        });
+    }
+
     /// `engine/kernel_stage_in`'s `stage_in_fetch` under [`stage_in_fetch`]'s descriptor of a
     /// layout of `MTLBufferLayoutStrideDynamic` stepping by thread position at rate 1, under a
     /// stage-in region at origin 0 and 8 elements long, its buffer at index 1 bound by each setter

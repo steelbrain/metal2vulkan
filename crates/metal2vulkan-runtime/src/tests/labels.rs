@@ -317,6 +317,7 @@ labels! {
     ComputeStageInPartialThreadgroup = "compute_stage_in_partial_threadgroup",
     ComputeStageInRegion = "compute_stage_in_region",
     ComputeStageInSteps = "compute_stage_in_steps",
+    ComputeStageInTenBitCodes = "compute_stage_in_ten_bit_codes",
     ComputeStageInUnbuilt = "compute_stage_in_unbuilt",
     ComputeThreadgroupStart = "compute_threadgroup_start",
     ComputeTo2Gib = "compute_to_2_gib",

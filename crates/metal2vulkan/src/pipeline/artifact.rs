@@ -1363,9 +1363,11 @@ pub enum PrecisionNote {
     /// its buffer, a kernel's `[[stage_in]]` attribute and a post-tessellation function's
     /// included) is the module's own product of the code and its maximum's reciprocal,
     /// `float(c) · float(1 / (2^b - 1))` (signed `max(float(c) · float(1 / (2^(b-1) - 1)), -1)`),
-    /// rounded once; the function records the note on every profile where that misses Metal's
-    /// fetch at some code: read as `float`, every normalized format but `Int1010102Normalized`
-    /// (whose 10-bit fields Metal computes as this product); read as `half`, a 16-bit format.
+    /// rounded once, but a `UInt1010102Normalized` 10-bit field's, which is Metal's correctly
+    /// rounded quotient; the function records the note on every profile where its decode misses
+    /// Metal's fetch at some code: read as `float`, every normalized format but
+    /// `UInt1010102Normalized` and `Int1010102Normalized` (whose 10-bit fields Metal computes as
+    /// this product); read as `half`, a 16-bit format.
     /// **Recorded bound:** within one `f32` ulp of Metal's `float` where measured, but a signed
     /// code past -1 on lavapipe per instance. llvmpipe multiplies by the reciprocal: read at every
     /// code (Mesa 26.0.8 on LLVM 21.1.8, arm64), every normalized format is within one ulp of
@@ -1379,9 +1381,9 @@ pub enum PrecisionNote {
     /// at codes 65455 and 65519 unsigned, 32759 and -32759 signed. A pulled attribute's product,
     /// computed exhaustively: one `f32` ulp from Metal's quotient at 126 of the 256 8-bit
     /// unsigned codes (high, 127 as `0x3EFEFF00` where Metal reads `0x3EFEFEFF`), and toward zero
-    /// at 16 signed 8-bit codes, 24 unsigned 10-bit codes, and 512 unsigned and 1,536 signed
-    /// 16-bit codes; exact at 0, at the maximum and at -1; read as `half`, one `half` ulp at the
-    /// same four 16-bit codes. Validation derives no tolerance from it.
+    /// at 16 signed 8-bit codes, and 512 unsigned and 1,536 signed 16-bit codes; exact at 0, at
+    /// the maximum and at -1; read as `half`, one `half` ulp at the same four 16-bit codes.
+    /// Validation derives no tolerance from it.
     DeviceVertexConversion,
     /// Native half rounding (a conversion): the module rounds a `half` result it computes in
     /// `float` (a `half` operation's, a function's, a conversion from `float`'s, a texel's) by

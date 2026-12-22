@@ -3049,10 +3049,11 @@ category, and says what makes an operation carry the note and what may differ. E
   buffer instead (an offset, stride or step fixed-function input cannot fetch, a kernel's
   `[[stage_in]]` attribute) is the module's product of the code and its maximum's reciprocal,
   rounded once, the signed one clamped to -1: within one `f32` ulp of Metal's quotient (some 8-bit
-  unsigned codes one ulp high, some signed, 10-bit and 16-bit codes one ulp toward zero; 0, the
-  maximum and -1 exact). The function records it on every device, read as `float` for every
-  normalized format but `Int1010102Normalized` (Metal's own product), and read as `half` for a
-  16-bit format (one `half` ulp at four codes).
+  unsigned codes one ulp high, some signed and 16-bit codes one ulp toward zero; 0, the maximum and
+  -1 exact). A `UInt1010102Normalized` 10-bit field is Metal's correctly rounded quotient instead.
+  The function records the note on every device, read as `float` for every normalized format but
+  `UInt1010102Normalized` and `Int1010102Normalized` (Metal's own product), and read as `half` for
+  a 16-bit format (one `half` ulp at four codes).
 - `metal2vulkan-degrade-native-half-conversion` (precision). `PrecisionNote::NativeHalfConversion`:
   Native half rounding (a conversion): the module rounds a `half` result it computes in `float` (a
   `half` operation's, a function's, a conversion from `float`'s, a texel's) by the device's
