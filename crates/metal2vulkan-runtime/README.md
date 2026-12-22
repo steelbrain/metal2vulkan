@@ -3984,11 +3984,15 @@ same colour with the larger mantissas.
   reads and writes are not Metal's.
 - An encoder that declared a heap pays the words twin in each draw or dispatch whose function
   reaches a texture buffer through an argument buffer, also where every texture buffer it reaches
-  is the format's own view. A kernel that only reads an `R8Unorm` texture buffer of 2^24 texels so,
-  16 texels a thread, took 2.15% more GPU time than its plain pipeline on a Radeon 780M (299.8 us,
-  299.6 to 299.9 over four processes, against 293.5 us, 293.4 to 293.6; harness row
-  `texel_buffer_heap_r8_read`); with `use_resource` in place of `use_heap` it runs the plain
-  pipeline (`texel_buffer_handle_r8_read`). No other card was measured. Metal reads a texture
+  is the format's own view: each access of one tests whether it is held as words. What it costs is
+  the card's. A kernel that does nothing but read an `R8Unorm` texture buffer of 2^24 texels so,
+  16 texels a thread, over four processes a side (harness row `texel_buffer_heap_r8_read`), took
+  132% more GPU time than its plain pipeline on an RTX 2080 (183.7 us, 182.2 to 190.2, against
+  79.0 us, 78.8 to 92.5) and 2.15% more on a Radeon 780M (299.8 us, 299.6 to 299.9, against
+  293.5 us, 293.4 to 293.6). No other card was measured. A draw or dispatch of any other function
+  pays nothing, nor does one whose encoder declares its resources with `use_resource`, which runs
+  the plain pipeline (`texel_buffer_handle_r8_read`: 0.06% less on the RTX 2080, 0.05% less on the
+  Radeon 780M). Metal reads a texture
   buffer made in the heap after the draw or dispatch is encoded, and its shader validation takes
   the texture as resident where it was made before the commit; one made after the commit, behind a
   shared event, Metal reads too, and its validation reports as not resident (probe
