@@ -2678,10 +2678,10 @@ pub(crate) mod on_device {
     /// the `VkDevice` is made without the feature) refuses every state that needs a fragment's
     /// second output, naming the feature, and makes and draws the others: refused are a function
     /// with a second output for colour attachment 0, blended by it or not blended; a `Source1`
-    /// blend of a function without one; and straight alpha into `ARGB8Unorm` and into `BGRA10_XR`,
-    /// whose factors the runtime's images give from a second output it adds. Straight alpha into
-    /// `RGBA8Unorm` and additive blending into `ARGB8Unorm` are made, and a triangle drawn by the
-    /// first covers its target.
+    /// blend of a function without one; straight and premultiplied alpha into `ARGB8Unorm`, and
+    /// straight alpha into `BGRA10_XR`, whose factors the runtime's images give from a second
+    /// output it adds. Straight alpha into `RGBA8Unorm` and additive blending into `ARGB8Unorm`
+    /// are made, and a triangle drawn by the first covers its target.
     #[test]
     fn a_device_without_dual_source_blending_refuses_what_needs_it_alone() {
         use metal2vulkan::metal::BlendFactor as F;
@@ -2723,6 +2723,13 @@ pub(crate) mod on_device {
             (
                 "straight alpha into ARGB8Unorm",
                 blended(PixelFormat::ARGB8Unorm, straight),
+            ),
+            (
+                "premultiplied alpha into ARGB8Unorm",
+                blended(
+                    PixelFormat::ARGB8Unorm,
+                    Some((F::One, F::OneMinusSourceAlpha)),
+                ),
             ),
             (
                 "straight alpha into BGRA10_XR",
