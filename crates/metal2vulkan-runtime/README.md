@@ -1099,21 +1099,24 @@ On a device that replays an import's address (Replaying a block's address), one 
 a multiple of the granule is bound into a sparse buffer too, by one bind the call does not wait for,
 as several's are. All else of it is as with a plain buffer: its memory is the one import, a texture
 over it lies in place where it did, and its copies are the same (`import_overs`). It costs
-the call and the drop more. A probe that makes the runtime's own Vulkan calls timed both forms, the
-medians of the calls that make the buffer, import the memory and bind it, then of those that free
-it, in microseconds, plain and then sparse:
+the call and the drop more, once each an import. Timed in the runtime itself, the build before the
+sparse form against the one with it, in arms that took turns in one job a card with nothing beside
+it, the medians of 300 imports a round over 6 or 8 rounds, in microseconds, plain and then sparse;
+a drop is timed until the consumer's `release` runs:
 
-| Dma-buf | RX 7900 XTX | RX 550 | 780M (Hawk Point) | 780M (Phoenix) |
-|---|---|---|---|---|
-| 64 KiB, made | 14.5, 21.7 | 15.1, 23.9 | 15.4, 23.0 | 18.3, 28.0 |
-| 64 KiB, freed | 4.2, 6.5 | 4.4, 6.8 | 4.4, 6.9 | 5.9, 8.7 |
-| 1 MiB, made | 14.5, 23.5 | 15.1, 24.4 | 16.1, 26.0 | 16.9, 27.5 |
-| 16 MiB, made | 19.3, 28.4 | 19.1, 28.2 | 20.4, 29.8 | 20.8, 31.3 |
-| 256 MiB, made | 25.4, 36.3 | 34.9, 70.1 | 27.1, 38.4 | 29.6, 41.5 |
+| Dma-buf | RX 7900 XTX (job 108020) | RX 550 (job 108033) | 780M, Phoenix (job 108120) |
+|---|---|---|---|
+| 64 KiB, imported | 17.0, 25.2 | 17.1, 30.9 | 19.0, 29.9 |
+| 64 KiB, dropped | 7.6, 11.2 | 7.6, 11.2 | 7.8, 11.2 |
+| 1 MiB, imported | 16.6, 30.0 | 17.1, 32.0 | 18.0, 28.3 |
+| 1 MiB, dropped | 7.4, 14.4 | 7.4, 11.8 | 7.5, 11.5 |
+| 16 MiB, imported | 20.5, 30.2 | 20.8, 45.5 | 21.6, 31.2 |
+| 16 MiB, dropped | 15.7, 22.1 | 15.7, 22.9 | 15.6, 22.2 |
 
-The bind itself ends within 2.1 us of its call. The GPU's use of the memory did not change: a copy
-of 64 MiB out of it and into it, a fill of it and scattered shader reads of it took the same time
-within 1% on each card.
+Nothing else moved past the rounds' spread on any of the three: an empty command buffer's and a
+small fill's commit, their time to completion and bursts of them, beside 0, 1 and 40 live imports;
+and the GPU's copies of 16 and 64 MiB out of an import and its scattered and in-order shader reads
+of one, within 1%.
 
 On Linux 6.11 to 7.1 a udmabuf made over the pages of a large folio is malformed: one of its entries
 is a 4 KiB page at an offset past that page's size, and the AMD kernel driver's import of it then
