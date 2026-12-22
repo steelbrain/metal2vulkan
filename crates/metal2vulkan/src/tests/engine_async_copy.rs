@@ -27,7 +27,7 @@ use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_with, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
-use crate::spirv::ir::TypedModule;
+use crate::spirv::ir::{AtomicOp, Inst, TypedModule};
 
 /// Profiles and the subgroup widths their devices run: 32-lane subgroups, the simdgroup itself
 /// (MoltenVK on Apple silicon; RADV pinned to 32 lanes), and lavapipe's 8, where a kernel with
@@ -71,6 +71,37 @@ fn sized_copies_are_metals_on_radv() {
 #[test]
 fn sized_copies_are_metals_on_lavapipe() {
     copies_are_metals(&SIZED, LAVAPIPE);
+}
+
+/// A copy that states no alignment, of words through word pointers: every address is a multiple of
+/// 4, so each element is one word, and no store joins it into a word with a pair of atomics, as
+/// the copy through byte pointers does.
+#[test]
+fn a_sized_copy_through_word_pointers_moves_whole_words() {
+    let Some(bc) = bitcode(SIZED.name) else {
+        return;
+    };
+    // The first of a sub-word store's two atomics.
+    let pair = |i: &Inst| {
+        matches!(
+            i,
+            Inst::Atomic {
+                op: AtomicOp::And,
+                ..
+            }
+        )
+    };
+    for (stem, _) in [MOLTENVK, RADV, LAVAPIPE] {
+        for emulated in [false, true] {
+            let pairs = |entry| {
+                let k = kernel(&bc, entry, stem, emulated);
+                let insts = k.module.blocks().iter().flat_map(|b| &b.insts);
+                insts.filter(|n| pair(&n.inst)).count()
+            };
+            assert_ne!(pairs("rfs_async_copy_sized_4"), 0, "{stem} {emulated}");
+            assert_eq!(pairs("rfs_async_copy_sized_words"), 0, "{stem} {emulated}");
+        }
+    }
 }
 
 /// A fixture of copy kernels.

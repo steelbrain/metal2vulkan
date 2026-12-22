@@ -17,8 +17,8 @@
 //! and the register value goes chunk by chunk.
 //!
 //! No narrow storage type is used: a leaf is composed from the 32-bit words covering it. The
-//! **path** depends only on the access's alignment `a` and, for an 8- or 16-byte leaf, the alignment
-//! its offset is proven to have ([`Path`]):
+//! **path** depends only on the access's alignment `a` and the alignment its offset is proven to
+//! have ([`Path`]):
 //!
 //! - [`Path::Vec4`] (`n == 16`, `a >= 16`, and the offset proven a multiple of 16): the leaf is
 //!   `uvec4` unit `off/16` where the memory has one ([`Units::vec4`]), else [`Path::Aligned`]'s
@@ -26,8 +26,8 @@
 //! - [`Path::Vec2`] (`n == 8`, `a >= 8`, and the offset proven a multiple of 8): the leaf is
 //!   `uvec2` unit `off/8` where the memory has one ([`Units::vec2`]), else [`Path::Aligned`]'s two
 //!   words.
-//! - [`Path::Aligned`] (`a >= 4`): the offset is a multiple of 4, so the leaf is words
-//!   `off/4 .. off/4 + ceil(n/4)`.
+//! - [`Path::Aligned`] (`a >= 4`, or the offset proven a multiple of 4 and the leaf not
+//!   [`Path::OneWord`]): the leaf is words `off/4 .. off/4 + ceil(n/4)`.
 //! - [`Path::OneWord`] (`n <= 2` and `a >= n`): the leaf lies inside one word at a dynamic byte
 //!   shift.
 //! - [`Path::Bytes`] (anything less aligned): the `ceil(n/4)` words at the offset's word and bit
@@ -124,6 +124,8 @@
 //! access's `align` does not say (the `half4` row), so each is taken only where the offset is
 //! proven one (`MemoryPlan::proven_align`: the structure of the pointer's offset and its roots'
 //! bases, a buffer's from its argument's alignment); elsewhere the leaf is its words at `off/4`.
+//! Where the offset is proven a multiple of 4, those words are the leaf's own bytes whatever
+//! alignment the access states.
 
 use crate::air::ir::{Type, TypeId as AirTypeId, TypeLayouts};
 use crate::air::Entry;
@@ -403,6 +405,8 @@ pub fn leaf_of(
         Path::Aligned
     } else if bytes <= 2 && u64::from(bytes) <= align {
         Path::OneWord
+    } else if proven >= 4 {
+        Path::Aligned
     } else {
         Path::Bytes
     };
