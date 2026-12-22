@@ -1,0 +1,150 @@
+//! Functions of Metal's library on the CPU SPIR-V interpreter, each owned fixture's entry against
+//! the answers the M3 Max gives, computed here: `nextafter` of `half` and `float`
+//! (`nextafter_steps`). `llvm-as` assembles each fixture; without it the tests skip visibly.
+
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::testing::{
+    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
+};
+use crate::spirv::interp::{run, Buffer, Config, Resources};
+
+/// A kernel's dispatch: one threadgroup of `threads` threads.
+struct Dispatch<'a> {
+    fixture: &'a str,
+    entry: &'a str,
+    threads: u32,
+    /// The words of `[[buffer(i)]]`, in order from 0.
+    buffers: &'a [Vec<u32>],
+    /// The bytes of `[[threadgroup(0)]]`, where the entry has it.
+    threadgroup: Option<u64>,
+}
+
+impl Dispatch<'_> {
+    /// Checks buffer `output`'s words against `want` on each profile, `row` words a thread.
+    fn check(&self, output: usize, row: usize, want: &[u32]) {
+        let bc = match llvm_assemble(&engine_dir().join(format!("{}.ll", self.fixture))) {
+            Ok(b) => b,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("{}: {why}", self.fixture),
+        };
+        for stem in ["moltenvk-m3", "runtime-floor", "amd-780m-radv"] {
+            let what = format!("{} on {stem}", self.entry);
+            let p = profile(stem).expect("profile");
+            let artifact = compile(&bc, self.entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&artifact, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let (plan, m) =
+                typed_module(&bc, self.entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let buffers = (0..).zip(self.buffers).map(|(index, words)| Buffer {
+                slot: Some(ResourceSlot {
+                    stage: Stage::Kernel,
+                    kind: ResourceKind::Buffer,
+                    index,
+                }),
+                address: None,
+                bytes: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            });
+            let threads = crate::pipeline::threadgroup_constants([self.threads, 1, 1]);
+            let memory = self.threadgroup.map(|n| (SpecKey::TgLength(0), n));
+            let resources = Resources {
+                buffers: buffers.collect(),
+                push: vec![0; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
+                spec: threads.into_iter().chain(memory).collect(),
+            };
+            let resources = super::identity_harness::bind(&m, resources, &Default::default());
+            let out =
+                run(&m, &Config::default(), resources).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let got = out.buffers[output].as_chunks::<4>().0.iter();
+            let got: Vec<u32> = got.map(|c| u32::from_le_bytes(*c)).collect();
+            assert_eq!(got.len(), want.len(), "{what}");
+            let rows = got.chunks(row).zip(want.chunks(row));
+            for (thread, (got, want)) in rows.enumerate() {
+                assert_eq!(
+                    got, want,
+                    "{what}: thread {thread} got {got:x?}, not {want:x?}"
+                );
+            }
+        }
+    }
+}
+
+/// `nextafter(x, y)`'s bits, a format's sign bit being `sign`, its infinity `inf` and its answer to
+/// a NaN `quiet`.
+fn next_after(x: u32, y: u32, sign: u32, inf: u32, quiet: u32) -> u32 {
+    let (ax, ay) = (x & (sign - 1), y & (sign - 1));
+    let place = |v: u32, magnitude: u32| match v & sign {
+        0 => i64::from(magnitude),
+        _ => -i64::from(magnitude),
+    };
+    let (from, to) = (place(x, ax), place(y, ay));
+    if ax > inf || ay > inf {
+        return quiet;
+    }
+    if from == to {
+        return y;
+    }
+    match from + (to - from).signum() {
+        0 => x & sign,
+        n if n < 0 => sign | n.unsigned_abs() as u32,
+        n => n as u32,
+    }
+}
+
+/// `nextafter` between every ordered pair of sixteen edges of `float` and of `half`: a scalar's,
+/// and two lanes of a vector's, the pair in either order.
+#[test]
+fn nextafter_steps_the_bits_toward_the_other_value() {
+    let edges = |sign: u32, one_exponent: u32, inf: u32, pi: u32| {
+        let normal = inf & inf.wrapping_neg();
+        let quiet = inf | normal >> 1;
+        let one = one_exponent * normal;
+        [
+            0,
+            sign,
+            1,
+            sign | 1,
+            normal - 1,
+            normal,
+            sign | normal,
+            one,
+            one - 1,
+            sign | one,
+            inf - 1,
+            sign | (inf - 1),
+            inf,
+            sign | inf,
+            quiet,
+            pi,
+        ]
+    };
+    for (entry, sign, one_exponent, inf, pi) in [
+        (
+            "nextafter_float",
+            0x8000_0000,
+            127,
+            0x7f80_0000,
+            0x4049_0fdb,
+        ),
+        ("nextafter_half", 0x8000, 15, 0x7c00, 0x4248),
+    ] {
+        let edges = edges(sign, one_exponent, inf, pi);
+        let quiet = edges[14];
+        let pairs = edges.iter().flat_map(|&x| edges.map(|y| [x, y]));
+        let pairs: Vec<[u32; 2]> = pairs.collect();
+        let answer = |&[x, y]: &[u32; 2]| {
+            let forth = next_after(x, y, sign, inf, quiet);
+            [forth, forth, next_after(y, x, sign, inf, quiet), 0]
+        };
+        let want: Vec<u32> = pairs.iter().flat_map(answer).collect();
+        Dispatch {
+            fixture: "nextafter_steps",
+            entry,
+            threads: pairs.len() as u32,
+            buffers: &[pairs.concat(), vec![0; want.len()]],
+            threadgroup: None,
+        }
+        .check(1, 4, &want);
+    }
+}
