@@ -2337,6 +2337,22 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   bytes that a program changed and never named stay old here and are new on that Mac, and so are
   those of a buffer the GPU wrote once and the program then synchronized, which takes the ranges
   named alone for the rest of its life.
+  The whole buffer adds no copy, only bytes to one. A copy-in of so many bytes and the one small
+  dispatch after it take, in GPU time, medians of 200:
+
+  | Card | 256 bytes | 64 KiB | 256 KiB | 1 MiB | 4 MiB |
+  |---|---|---|---|---|---|
+  | RTX 5080 Laptop | 4.2 us | 6.8 us | 17 us | 45 us | 162 us |
+  | RX 7900 XTX | 3.8 us | 13 us | 40 us | 150 us | 591 us |
+  | RTX 2080 | 9.5 us | 35 us | 110 us | 409 us | 1.6 ms |
+
+  The time follows the bytes on each card, with no size where it turns, so 1 MiB is a choice, not a
+  crossover: it holds the constant and matrix buffers programs name in part, and past it a commit
+  would pay more than the 2080's 0.4 ms for bytes a program may never have changed. What the bound
+  costs a program's frame against a smaller one is not measured. Nor is it known that a program
+  needs it past 64 KiB: a comparison of both copies' bytes at every commit of two recorded programs
+  found none that reads an unnamed byte of a longer buffer. It follows the CPU's writes, the ranges
+  named and the blits, not what a shader writes.
 - A new buffer's zeros are the runtime's on every device: a Shared buffer's are written through
   the mapping inside `Device::new_buffer`, which pulls the first touch of every page into the
   call, where Metal pays it at the program's first write. On the Iris Xe a new Shared buffer of
