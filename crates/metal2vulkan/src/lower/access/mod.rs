@@ -195,6 +195,8 @@ pub enum AccessStrategy {
     /// An indirect-command operation's writes into its command's records under the identity
     /// domains.
     Commands(icb::Command),
+    /// The commands an indirect command buffer holds.
+    CommandCount(icb::Count),
     /// A word of a visible-function table read by its resource id.
     FunctionTable(function_table::TableWord),
     /// A read of an argument the function constants removed.
@@ -547,6 +549,7 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Imageblock(i) => i.name().into(),
             AccessStrategy::Object(o) => o.name(slots),
             AccessStrategy::Commands(c) => c.name(),
+            AccessStrategy::CommandCount(_) => icb::Count::NAME.into(),
             AccessStrategy::FunctionTable(t) => t.name(),
             AccessStrategy::AbsentRead(a) => a.name().into(),
         }
@@ -575,6 +578,7 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Imageblock(i) => i.words(),
             AccessStrategy::Object(o) => o.words(),
             AccessStrategy::Commands(c) => c.words(),
+            AccessStrategy::CommandCount(_) => icb::Count::WORDS,
             AccessStrategy::FunctionTable(t) => t.words(),
             AccessStrategy::AbsentRead(a) => a.words(),
         }
@@ -2099,6 +2103,9 @@ pub fn select(
     }
     // Under the identity domains an indirect-command operation is `icb`'s; its object word's
     // handle load stays `object`'s.
+    if let Some(c) = icb::select_count(cx, inst)? {
+        return Ok(AccessStrategy::CommandCount(c));
+    }
     if let Some(c) = icb::select(cx, inst, m)? {
         return Ok(AccessStrategy::Commands(c));
     }

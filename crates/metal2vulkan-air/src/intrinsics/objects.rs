@@ -470,6 +470,9 @@ pub enum IndirectCommand {
     /// `air.set_object_threadgroup_memory_length_render_command`: `void (cmd, i32, i32, i32)`:
     /// the index, the length, then its binding.
     SetObjectThreadgroupMemoryLength,
+    /// `air.get_size_command_buffer`: `i32 (cmd)`: the commands the command buffer holds
+    /// (`command_buffer::size`, Metal 2.2 and later). It names no command and writes nothing.
+    Size,
 }
 
 impl IndirectCommand {
@@ -523,6 +526,7 @@ impl IndirectCommand {
             "set_pipeline_state_render_command" => return Some(IndirectCommand::SetRenderPipeline),
             "reset_render_command" => return Some(IndirectCommand::ResetRenderCommand),
             "copy_render_command" => return Some(IndirectCommand::CopyRenderCommand),
+            "get_size_command_buffer" => return Some(IndirectCommand::Size),
             "set_barrier_render_command" => {
                 return Some(IndirectCommand::RenderBarrier { enabled: true })
             }
@@ -714,6 +718,7 @@ impl IndirectCommand {
             IndirectCommand::CopyComputeCommand | IndirectCommand::CopyRenderCommand => {
                 Signature::new(void, &[cmd, i32s, cmd, i32s])
             }
+            IndirectCommand::Size => Signature::new(i32s, &[cmd]),
             IndirectCommand::SetImageblockSize => {
                 Signature::new(void, &[cmd, i32s, num(Elem::I16, 2)])
             }

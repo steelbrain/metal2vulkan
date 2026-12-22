@@ -56,6 +56,9 @@
 //!   buffers' commands hold different numbers of vertex or fragment slots, between which Metal
 //!   leaves a copy undefined.
 //!
+//! `command_buffer::size` reads the header's capacity, the commands the buffer was made to hold, 0
+//! for a nil command buffer. It writes nothing, so it needs no stage's store feature.
+//!
 //! Every other indirect-command operation (compute commands, mesh draws,
 //! pipeline and render state setters, barriers, compute commands' copies) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
@@ -148,6 +151,21 @@ pub enum Address {
     Static { ptr: ValueId, targets: Vec<Target> },
     /// A wide pointer: the address it carries (`dynamic::guest_address`).
     Wide(ValueId),
+}
+
+/// The commands a command buffer holds (`command_buffer::size`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Count {
+    /// The command buffer's word: its records' device address.
+    pub records: ValueId,
+}
+
+impl Count {
+    /// The census name.
+    pub const NAME: &'static str = "access.commands.size";
+
+    /// An upper estimate of the SPIR-V words one use emits: one guarded load.
+    pub const WORDS: u32 = 60;
 }
 
 /// SPIR-V words of an operation: the header's guarded loads, the checks, its stores and the
@@ -256,6 +274,34 @@ fn needs(cx: &SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Command buffer `records`'s word, which must be an object word: any other command handle is its
+/// family's refusal.
+fn word(cx: &SelectCx<'_>, records: Value) -> Result<ValueId, Error> {
+    if !matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
+        return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
+    }
+    operand(cx, records)
+}
+
+/// Select the read of a command buffer's size; `None` for any other instruction.
+pub fn select_count(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Count>, Error> {
+    let InstKind::Call(call) = &inst.kind else {
+        return Ok(None);
+    };
+    let Callee::Air {
+        op: AirIntrinsic::IndirectCommand(IndirectCommand::Size),
+        ..
+    } = call.callee
+    else {
+        return Ok(None);
+    };
+    let records = (call.args.first().copied())
+        .ok_or_else(|| cx.invariant("a command buffer's size without the buffer"))?;
+    Ok(Some(Count {
+        records: word(cx, records)?,
+    }))
+}
+
 /// Select the strategy of `inst`: an indirect-command operation's writes, or its refusal; `None`
 /// for any other instruction.
 pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Option<Command>, Error> {
@@ -277,13 +323,6 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 "an encoder operation without its operands",
             ))
         })
-    };
-    // The command must be an object word: any other command handle is its family's refusal.
-    let word = |cx: &SelectCx<'_>, records: Value| -> Result<ValueId, Error> {
-        if !matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
-            return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
-        }
-        operand(cx, records)
     };
     let records = word(cx, arg(0)?)?;
     let unbuilt =
@@ -477,6 +516,30 @@ fn headers(
         Ok(ArmEnd::FallThrough(words))
     });
     Ok(fb.if_(&mut (), present, read, Some(none))?.0)
+}
+
+/// Emit the commands command buffer `c` holds, defining value `vid`: its header's capacity, read
+/// only where its word is not 0, else 0.
+pub fn emit_count(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    vid: ValueId,
+    c: &Count,
+) -> BResult<()> {
+    let records = cx.operand(fb, c.records)?;
+    let zero = k64(fb, 0)?;
+    let present = fb.binary(BinOp::INotEqual, records, zero)?;
+    let read: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let capacity = header(fb, records, Records::CAPACITY_AT)?;
+        Ok(ArmEnd::FallThrough(vec![capacity]))
+    });
+    let none: ArmFn<'_, ()> = Box::new(move |fb, _| Ok(ArmEnd::FallThrough(vec![k32(fb, 0)?])));
+    let values = fb.if_(&mut (), present, read, Some(none))?.0;
+    let &[capacity] = values.as_slice() else {
+        return Err(cx.fail("a command buffer's size without its value"));
+    };
+    cx.define(vid, capacity);
+    Ok(())
 }
 
 /// `address` (a `u64`), or `nil` where it is 0: a nil buffer's address of 0 is written as the nil

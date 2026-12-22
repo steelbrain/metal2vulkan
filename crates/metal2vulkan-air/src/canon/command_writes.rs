@@ -130,6 +130,7 @@ impl CommandWrites {
     fn of(op: IndirectCommand, call: &Call, parts: &ModuleParts) -> CommandWrites {
         use IndirectCommand as C;
         let operations = match op {
+            C::Size => return CommandWrites::NONE,
             C::DrawPrimitives => CommandWrites::DRAW,
             C::DrawIndexedPrimitives { .. } => CommandWrites::DRAW_INDEXED,
             C::DrawPatches { .. } | C::DrawIndexedPatches { .. } => CommandWrites::DRAW_PATCHES,
@@ -165,6 +166,7 @@ impl CommandWrites {
             _ => 0,
         };
         let kinds = match op {
+            C::Size => 0,
             C::Dispatch { .. }
             | C::SetComputePipeline
             | C::ComputeBarrier { .. }

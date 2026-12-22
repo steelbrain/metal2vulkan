@@ -43,7 +43,8 @@ use super::linked::{LinkedUseGap, Rules};
 use crate::air;
 use crate::air::abi::MeshFieldRole;
 use crate::air::intrinsics::{
-    AirIntrinsic, AsyncCopy, Fragment, FunctionTable, Imageblock, LlvmIntrinsic, Mesh, TexOp,
+    AirIntrinsic, AsyncCopy, Fragment, FunctionTable, Imageblock, IndirectCommand, LlvmIntrinsic,
+    Mesh, TexOp,
 };
 use crate::air::ir::{BlockId, CastOp, Const, InstKind, Type, TypeId, Value};
 use crate::budget::Meter;
@@ -648,12 +649,12 @@ impl<'a> Engine<'a> {
                 }
                 AirIntrinsic::Mesh(op) => self.mesh_write_kept(*op, call, roots),
                 AirIntrinsic::VectorData(v) => v.stores(),
+                AirIntrinsic::IndirectCommand(c) => *c != IndirectCommand::Size,
                 AirIntrinsic::Atomic(_)
                 | AirIntrinsic::Sync(_)
                 | AirIntrinsic::SimdMatrix(_)
                 | AirIntrinsic::Intersect(_)
-                | AirIntrinsic::Tensor(_)
-                | AirIntrinsic::IndirectCommand(_) => true,
+                | AirIntrinsic::Tensor(_) => true,
             },
             Callee::Llvm { op, .. } => match op {
                 LlvmIntrinsic::Float { .. }
