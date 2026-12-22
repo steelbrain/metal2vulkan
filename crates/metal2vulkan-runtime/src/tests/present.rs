@@ -428,7 +428,8 @@ mod on_device {
     /// moves the image to the present layout) where the pass renders at home, as it renders a
     /// shader-read drawable too under unified image layouts
     /// (`floor::Capabilities::unified_layouts`), and five where it moves the image to the
-    /// attachment layout and back.
+    /// attachment layout and back: the second frame, which loads and draws nothing, begins no
+    /// rendering and moves none.
     /// The second frame presents from the command buffer's scheduled handler. The image is
     /// destroyed once the frames' command buffers completed and the texture is dropped, before
     /// its views go.
@@ -455,9 +456,9 @@ mod on_device {
             let first_texels = [0u8, 153, 51, 255].repeat(32);
             let third_texels = [102u8, 0, 255, 255].repeat(32);
             let moves = if device.core().unified_layouts { 0 } else { 2 };
-            for (usage, index, barriers, kind) in [
-                (TextureUsage::RENDER_TARGET, 4097, 3, "render-target"),
-                (read_render, 4096, 3 + moves, "shader-read"),
+            for (usage, index, moves, kind) in [
+                (TextureUsage::RENDER_TARGET, 4097, 0, "render-target"),
+                (read_render, 4096, moves, "shader-read"),
             ] {
                 let index = Some(index);
                 let info = swapchain(USAGE);
@@ -493,6 +494,7 @@ mod on_device {
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     presenting.frame(command_buffer, clear, from);
                     let after = counters.metrics();
+                    let barriers = 3 + if clear.is_some() { moves } else { 0 };
                     assert_eq!(
                         (
                             after.submissions - before.submissions,
@@ -1878,6 +1880,9 @@ mod on_device {
                 unsafe { cb.acquire_drawable(&d.1, acq) }.unwrap();
                 p.frame(cb.clone(), clear, from);
                 let after = counters.metrics();
+                // The acquire's, the pass's first, which one that begins no rendering records
+                // none of, and the segment's end.
+                let barriers = 2 + u64::from(clear.is_some());
                 assert!(cb.binary_wait_submitted(acq) && !cb.binary_wait_submitted(extra));
                 assert_eq!(
                     (
@@ -1885,8 +1890,8 @@ mod on_device {
                         after.submissions - before.submissions,
                         after.barriers - before.barriers
                     ),
-                    (before.upload_barriers, 1, 3),
-                    "{name} {from:?}: zero upload barriers, one submission, three barriers"
+                    (before.upload_barriers, 1, barriers),
+                    "{name} {from:?}: upload barriers, submissions, barriers"
                 );
                 assert!(
                     waits().iter().any(|(c, w)| c.is_some() && has_acq(w)),
