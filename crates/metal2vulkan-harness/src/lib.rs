@@ -24,7 +24,10 @@
 //! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
 //! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
 //! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
-//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`). `long2_stream` and
+//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`);
+//! `texel_buffer_handle_r8_read` is `texel_buffer_r8_read` through an argument buffer
+//! (`plan::Binding::TextureHandle`), and `texel_buffer_heap_r8_read` that with the heap declared
+//! in place of the texture. `long2_stream` and
 //! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
 //! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
 //! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
@@ -629,6 +632,16 @@ pub trait ComputeCommandEncoder<D: ComputeDevice> {
 
     /// `setTexture:atIndex:`.
     fn set_texture(&mut self, texture: &D::Texture, index: u32) -> Result<()>;
+
+    /// `setBytes:length:atIndex:` of `texture`'s `gpuResourceID` alone, an argument buffer of one
+    /// texture, and `useHeap:` of the heap `heap` lies in where it is one, else
+    /// `useResource:usage:` of the texture, read.
+    fn set_texture_handle(
+        &mut self,
+        texture: &D::Texture,
+        heap: Option<&D::Buffer>,
+        index: u32,
+    ) -> Result<()>;
 
     /// `setSamplerState:atIndex:`.
     fn set_sampler_state(&mut self, sampler: &D::SamplerState, index: u32) -> Result<()>;

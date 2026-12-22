@@ -993,6 +993,14 @@ impl<D: ComputeDevice> Harness<D> {
                     Binding::Texture { index, texture } => {
                         encoder.set_texture(&made.textures[*texture], *index)?
                     }
+                    Binding::TextureHandle {
+                        index,
+                        texture,
+                        heap,
+                    } => {
+                        let heap = heap.map(|buffer| &made.buffers[buffer]);
+                        encoder.set_texture_handle(&made.textures[*texture], heap, *index)?
+                    }
                     Binding::Sampler { index, sampler } => {
                         // `make` made one for every descriptor a binding names.
                         let made = made.samplers.iter().find(|(made, _)| made == sampler);

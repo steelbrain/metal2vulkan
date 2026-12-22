@@ -917,6 +917,22 @@ impl crate::ComputeCommandEncoder<Device> for rt::ComputeCommandEncoder {
         rt::ComputeCommandEncoder::set_texture(self, Some(texture), index).map_err(error)
     }
 
+    /// The heap is the buffer's block, which the runtime takes for a heap.
+    fn set_texture_handle(
+        &mut self,
+        texture: &rt::Texture,
+        heap: Option<&Buffer>,
+        index: u32,
+    ) -> Result<()> {
+        let id = texture.gpu_resource_id().to_bits().to_le_bytes();
+        rt::ComputeCommandEncoder::set_bytes(self, &id, index).map_err(error)?;
+        match heap {
+            Some(buffer) => self.use_heap(buffer.buffer.block()),
+            None => self.use_resource(rt::Resource::Texture(texture), rt::ResourceUsage::READ),
+        }
+        .map_err(error)
+    }
+
     fn set_sampler_state(&mut self, sampler: &rt::SamplerState, index: u32) -> Result<()> {
         rt::ComputeCommandEncoder::set_sampler_state(self, Some(sampler), index).map_err(error)
     }

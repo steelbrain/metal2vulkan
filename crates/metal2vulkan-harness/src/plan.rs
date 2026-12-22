@@ -695,6 +695,18 @@ pub enum Binding {
         /// The plan's texture.
         texture: usize,
     },
+    /// An argument buffer that holds the resource ID of the plan's texture `texture` alone, bound
+    /// at `index`, and what makes the texture resident: `useHeap:` of the heap the plan's buffer
+    /// `heap` lies in, the texture's bytes, or `useResource:usage:` of the texture, read, where it
+    /// is none.
+    TextureHandle {
+        /// The buffer table index of the argument buffer.
+        index: u32,
+        /// The plan's texture.
+        texture: usize,
+        /// The plan's buffer whose heap is declared.
+        heap: Option<usize>,
+    },
     /// `setSamplerState:atIndex:` of a sampler state of `sampler`, made once per plan.
     Sampler {
         /// The sampler table index.
@@ -995,7 +1007,12 @@ impl Plan {
             for binding in &dispatch.bindings {
                 let (kind, at, count) = match binding {
                     Binding::Buffer { buffer, .. } => ("buffer", *buffer, self.buffers.len()),
-                    Binding::Texture { texture, .. } => ("texture", *texture, self.textures.len()),
+                    Binding::TextureHandle {
+                        heap: Some(buffer), ..
+                    } if *buffer >= self.buffers.len() => ("buffer", *buffer, self.buffers.len()),
+                    Binding::Texture { texture, .. } | Binding::TextureHandle { texture, .. } => {
+                        ("texture", *texture, self.textures.len())
+                    }
                     Binding::ThreadgroupMemory { length, .. } if length % 16 != 0 => {
                         return Err(format!(
                             "{name}: dispatch {i} sets a threadgroup memory length of {length}, \

@@ -586,3 +586,18 @@ kernel void long2_as_float4(device const ulong2 *source [[buffer(0)]],
                             uint index [[thread_position_in_grid]]) {
     destination[index] = as_type<float4>(source[index] + offset) * scale;
 }
+
+// texel_buffer_sum16's reads through an argument buffer's texture buffer.
+struct TexelBufferHandle {
+    texture_buffer<float, access::read> source;
+};
+
+kernel void texel_buffer_handle_sum16(constant TexelBufferHandle &handle [[buffer(1)]],
+                                      device float *sums [[buffer(0)]],
+                                      uint index [[thread_position_in_grid]]) {
+    float4 total = float4(0.0f);
+    for (uint i = 0; i < 16; ++i) {
+        total += handle.source.read(index * 16 + i);
+    }
+    sums[index] = total.x + total.y + total.z + total.w;
+}
