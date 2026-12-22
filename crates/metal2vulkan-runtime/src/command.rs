@@ -384,6 +384,11 @@ pub(crate) struct Building {
     /// dynamic strides undefined (Vulkan's dynamic state). Vulkan keeps a binding across
     /// renderings and pipeline binds of one command buffer.
     vertex: Vec<(u32, vk::Buffer, u64, Option<u64>)>,
+    /// How often `vertex` changed: while it stands, the bindings an encoder's last draw bound are
+    /// the ones held ([`LastDraw::vertex`]).
+    vertex_changes: u64,
+    /// What the open render encoder's last draw left.
+    pub(crate) last_draw: LastDraw,
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
@@ -446,6 +451,8 @@ pub(crate) struct Again {
 pub(crate) struct Pushed {
     bytes: Vec<u8>,
     last_len: usize,
+    /// How often the bytes held changed.
+    changes: u64,
 }
 
 impl Pushed {
@@ -466,15 +473,33 @@ impl Pushed {
             self.write_prefix(push);
             return Some(0..push.len());
         }
-        let mut words = self.bytes[..push.len()]
+        self.draw_range_in(push, 0..push.len())
+    }
+
+    /// [`draw_range`](Self::draw_range) of a `push` as long as the last one that differs from the
+    /// bytes held only within `moved`, whole words of it.
+    fn draw_range_in(&mut self, push: &[u8], moved: Range<usize>) -> Option<Range<usize>> {
+        if moved.is_empty() {
+            return None;
+        }
+        let from = moved.start;
+        let mut words = self.bytes[moved.clone()]
             .as_chunks::<4>()
             .0
             .iter()
-            .zip(push.as_chunks::<4>().0);
-        let first = words.clone().position(|(held, new)| held != new)? * 4;
-        let end = (words.rposition(|(held, new)| held != new).unwrap() + 1) * 4;
+            .zip(push[moved].as_chunks::<4>().0);
+        let first = from + words.clone().position(|(held, new)| held != new)? * 4;
+        let end = from + (words.rposition(|(held, new)| held != new).unwrap() + 1) * 4;
         self.bytes[first..end].copy_from_slice(&push[first..end]);
+        self.changes += 1;
         Some(first..end)
+    }
+
+    /// The bytes held are undefined from now: the next push records its own whole.
+    fn lost(&mut self) {
+        self.bytes.clear();
+        self.last_len = 0;
+        self.changes += 1;
     }
 
     fn write_prefix(&mut self, push: &[u8]) {
@@ -483,6 +508,32 @@ impl Pushed {
         }
         self.bytes[..push.len()].copy_from_slice(push);
         self.last_len = push.len();
+        self.changes += 1;
+    }
+}
+
+/// What a render encoder's last draw left, which its next draw need not work out again. The
+/// command buffer's recording holds it, in its box, rather than the encoder, which moves whole at its
+/// making; each encoder's open clears it.
+#[derive(Default)]
+pub(crate) struct LastDraw {
+    /// The count of changes of the bytes pushed ([`Pushed`]) its push left, none where the
+    /// encoder's push bytes were filled since.
+    pub(crate) push: Option<u64>,
+    /// The bytes of the encoder's push bytes patched since that push, where it left a count.
+    moved: Range<usize>,
+    /// The count of changes of the vertex bindings held ([`Building::vertex_held`]) it left, none
+    /// where the encoder's vertex buffers changed since.
+    pub(crate) vertex: Option<u64>,
+}
+
+impl LastDraw {
+    /// Bytes `at..at + len` of the encoder's push bytes changed, whole words.
+    pub(crate) fn pushes(&mut self, at: usize, len: usize) {
+        self.moved = match self.moved.end {
+            0 => at..at + len,
+            _ => self.moved.start.min(at)..self.moved.end.max(at + len),
+        };
     }
 }
 
@@ -754,6 +805,8 @@ impl CommandBuffer {
                         pushed: Pushed::default(),
                         host_written: false,
                         vertex: Vec::new(),
+                        vertex_changes: 0,
+                        last_draw: LastDraw::default(),
                         tally: Tally::default(),
                         acquires: Vec::new(),
                         presents: Vec::new(),
@@ -818,6 +871,7 @@ impl CommandBuffer {
         state.encoding = true;
         let mut building = (state.building.take()).expect("an open command buffer is recording");
         building.again = Again::default();
+        building.last_draw = LastDraw::default();
         Ok(building)
     }
 
@@ -1830,6 +1884,7 @@ impl Building {
         self.planes = [false; 2];
         self.pushes_lost();
         self.vertex.clear();
+        self.vertex_changes += 1;
     }
 
     /// Ends the last segment's commands, if it has any, `moves` in its end barrier and `end`, the
@@ -2477,12 +2532,37 @@ impl Building {
         for (.., stride) in &mut self.vertex {
             *stride = None;
         }
+        self.vertex_changes += 1;
     }
 
     /// Whether vertex buffer `binding` needs binding to `buffer` at `offset`, with `stride` as
     /// dynamic state where it is one, in the current command buffer: it holds another binding
     /// there, or none, or another stride or none where one is asked. It is bound so from now.
     pub(crate) fn vertex_needed(
+        &mut self,
+        binding: u32,
+        buffer: vk::Buffer,
+        offset: u64,
+        stride: Option<u64>,
+    ) -> bool {
+        let needed = self.vertex_moved(binding, buffer, offset, stride);
+        self.vertex_changes += u64::from(needed);
+        needed
+    }
+
+    /// Whether the command buffer holds every vertex binding the encoder's last draw bound, the
+    /// encoder's own unchanged since ([`LastDraw::vertex`]).
+    pub(crate) fn vertex_held(&self) -> bool {
+        self.last_draw.vertex == Some(self.vertex_changes)
+    }
+
+    /// The command buffer holds every vertex binding of the draw being recorded.
+    pub(crate) fn vertex_bound(&mut self) {
+        self.last_draw.vertex = Some(self.vertex_changes);
+    }
+
+    /// [`vertex_needed`](Self::vertex_needed), uncounted.
+    fn vertex_moved(
         &mut self,
         binding: u32,
         buffer: vk::Buffer,
@@ -2518,6 +2598,8 @@ impl Building {
     }
 
     /// Records the draw's changed push interval and keeps the bytes for this command buffer.
+    /// Where no push came since the encoder's last draw, whose bytes `push` holds but for those
+    /// moved since ([`LastDraw`]), it looks at no other byte.
     ///
     /// SAFETY: `command` is recording and `push` fits the layout's push range, in whole words.
     pub(crate) unsafe fn push_draw(
@@ -2529,7 +2611,12 @@ impl Building {
         if push.is_empty() {
             return;
         }
-        let range = self.pushed.draw_range(push);
+        let last = &mut self.last_draw;
+        let range = match last.push == Some(self.pushed.changes) {
+            true => self.pushed.draw_range_in(push, last.moved.clone()),
+            false => self.pushed.draw_range(push),
+        };
+        (last.push, last.moved) = (Some(self.pushed.changes), 0..0);
         self.tally.count(match range {
             Some(_) => Metric::Pushes,
             None => Metric::PushesHeld,
@@ -2680,7 +2767,7 @@ impl Building {
     /// A new recording or the execution of indirect commands or a secondary leaves the push
     /// bytes undefined. The next draw pushes its own again.
     pub(crate) fn pushes_lost(&mut self) {
-        self.pushed = Pushed::default();
+        self.pushed.lost();
     }
 
     /// Keeps `block` until the command buffer retires, handed over by the current segment's

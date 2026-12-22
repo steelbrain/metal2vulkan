@@ -144,7 +144,7 @@
 use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::command::{Building, CommandBuffer, Unbound};
+use crate::command::{Building, CommandBuffer, LastDraw, Unbound};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
@@ -819,6 +819,7 @@ fn update_offsets(
     tables: &[Tables; TABLES],
     vertex: &mut [(u32, vk::Buffer, u64, u64)],
     push: &mut [u8],
+    last: &mut LastDraw,
 ) -> bool {
     for (stage, mut slots) in dirty.into_iter().enumerate() {
         let table = &tables[stage];
@@ -835,16 +836,19 @@ fn update_offsets(
                             return false;
                         }
                         write_buffer_address(push, at, table, slot, 0);
+                        last.pushes(at, 8);
                     }
                     OffsetUse::Bounds(at) => {
                         // The second word is the buffer length, which did not change.
                         push[at..at + 4].copy_from_slice(&table.bounds(slot)[..4]);
+                        last.pushes(at, 4);
                     }
                     OffsetUse::Vertex(binding) => {
                         let Ok((buffer, at)) = vertex_range(slot, buffer, *offset) else {
                             return false;
                         };
                         (vertex[binding].1, vertex[binding].2) = (buffer, at);
+                        last.vertex = None;
                     }
                 }
             }
@@ -4739,6 +4743,9 @@ impl RenderCommandEncoder {
         // draw looks at again it looks at below. A slot the draw writes, and a draw that reads an
         // attachment, whose push bytes each draw fills, find theirs again.
         if self.dirty_offsets != [0; TABLES] {
+            let last = (self.building.as_deref_mut())
+                .map(|building| &mut building.last_draw)
+                .expect("an encoder holds its command buffer's recording until it ends");
             let updated = self.facts.held
                 && self.push_filled
                 && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
@@ -4751,6 +4758,7 @@ impl RenderCommandEncoder {
                             &self.tables,
                             &mut self.facts.vertex,
                             &mut self.push,
+                            last,
                         )
                 });
             self.dirty_offsets = [0; TABLES];
@@ -4805,6 +4813,9 @@ impl RenderCommandEncoder {
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
         if !self.facts.held {
+            if let Some(building) = self.building.as_deref_mut() {
+                building.last_draw.vertex = None;
+            }
             let max_stride = self.core.limits.max_vertex_stride;
             (self.facts).find(
                 draws,
@@ -5188,6 +5199,7 @@ impl RenderCommandEncoder {
         }
         // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
         if !self.push_filled || commands || mesh {
+            building.last_draw.push = None;
             if let Some(state) = &self.pipeline {
                 let factors = (self.factors.as_ref()).map_or(0, |(buffer, offset)| {
                     buffer.gpu_address().wrapping_add(*offset)
@@ -5392,7 +5404,9 @@ impl RenderCommandEncoder {
         unsafe {
             // A content whose strides are dynamic state binds each buffer with its stride
             // (`vkCmdBindVertexBuffers2`), its pipeline holding none.
-            for &(binding, buffer, offset, stride) in &self.facts.vertex {
+            // Those the last draw left bound are looked at again only where something changed.
+            let vertex = (!building.vertex_held()).then_some(&self.facts.vertex);
+            for &(binding, buffer, offset, stride) in vertex.into_iter().flatten() {
                 let stride = strides.then_some(stride);
                 if building.vertex_needed(binding, buffer, offset, stride) {
                     match stride {
@@ -5410,6 +5424,7 @@ impl RenderCommandEncoder {
                     }
                 }
             }
+            building.vertex_bound();
             building.push_draw(core, command, &self.push);
             // A draw by bits: each of its draws after its tests, its reference and, past the
             // first, whose bit is the one the push bytes hold, its bit.
@@ -5427,6 +5442,7 @@ impl RenderCommandEncoder {
                         let offset = *offset;
                         let bit = draw.bit.to_le_bytes();
                         self.push[offset..offset + 4].copy_from_slice(&bit);
+                        building.last_draw.pushes(offset, 4);
                         building.push_draw(core, command, &self.push);
                     }
                 }
@@ -5612,6 +5628,7 @@ impl RenderCommandEncoder {
         if let Some((offset, bit_draws)) = &bits {
             let every = EVERY_FRAGMENT.to_le_bytes();
             self.push[*offset..*offset + 4].copy_from_slice(&every);
+            building.last_draw.push = None;
             self.dirty |= DEPTH | STENCIL | REFERENCE;
             for _ in 1..bit_draws.draws().len() {
                 building.count(Metric::StencilBitDraws);
