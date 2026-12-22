@@ -78,6 +78,15 @@
 //! than being loosened, because `half-output-fast-math-blend`'s own definition says validation
 //! derives no tolerance from it, and `known-gaps-rt.tsv` carries a row for each, per venue.
 //!
+//! A device that renders a 32-bit float format and does not blend it has the fragment function's
+//! own blend instead (`ChannelWrite::FloatBlend`), each product and the sum rounded to `float`. No
+//! venue replayed takes it, so
+//! `tests::the_functions_32_bit_float_blend_is_beside_metals_recorded_codes` holds that arithmetic
+//! against Metal's recorded words at the seventeen blends it computes: equal in all three formats
+//! at seven of them (one product alone, a sum or difference of the two values, and the minimum and
+//! maximum), and at the rest within two units in the last place of a `float` at the largest
+//! operand's magnitude, the bound `half-output-fast-math-blend` states.
+//!
 //! Nothing here can fault a GPU: single-sampled 16 by 16 targets, one full-screen triangle a pass,
 //! no loop, and every fetch inside its buffer.
 
@@ -1087,5 +1096,111 @@ mod tests {
         // The eight sites' compared words, less the held-out alpha channel of the two `da-1mda`
         // sites: the count the rule was measured over, so a site losing its recording is loud.
         assert_eq!(checked, 5376, "every compared word of the eight sites");
+    }
+
+    /// The fragment function's own blend into a 32-bit float target
+    /// (`metal2vulkan::pipeline::lower_inputs::ChannelWrite::FloatBlend`, which a device takes that
+    /// renders the format and does not blend it) of this family's `half4`, held against Metal's
+    /// recorded words: each complement, each product and the sum one `f32` operation, as the
+    /// module's `NoContraction` instructions compute them, the minimum and the maximum of the two
+    /// values. The four sites of the blend colour are not its own.
+    ///
+    /// Metal's blend is the fused one of
+    /// [`metals_recorded_codes_hold_the_rounding_the_divergent_sites_measure`], so the two may part
+    /// where the destination's product rounds. Each word lies within two units in the last place of a `float` at
+    /// the largest magnitude among the source, the destination and the two products, which is what
+    /// `PrecisionNote::HalfOutputFastMathBlend` states for a 32-bit float attachment, and the words
+    /// that part are counted.
+    #[test]
+    fn the_functions_32_bit_float_blend_is_beside_metals_recorded_codes() {
+        let (mut compared, mut apart, mut farthest) = (0usize, 0usize, 0f64);
+        for case in all().into_iter().filter(|case| case.wide) {
+            let recording = crate::recording::read(case.name()).expect("the recording");
+            let answer = recording
+                .answer()
+                .unwrap_or_else(|why| panic!("{}: {why}", case.name));
+            let taken = answer
+                .deterministic()
+                .unwrap_or_else(|| panic!("{}: one outcome", case.name));
+            let blended = taken.root.child("blended").expect("the blended site");
+            let layout = case.layout();
+            let destination = case.destination_bytes();
+            let word = |bytes: &[u8], pixel: usize, channel: u32| {
+                let at = layout.at(0, pixel as u32, channel);
+                f32::from_bits(u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()))
+            };
+            for sweep in blends() {
+                let b = sweep.blend;
+                let constant = |f| {
+                    matches!(
+                        f,
+                        F::BlendColor
+                            | F::OneMinusBlendColor
+                            | F::BlendAlpha
+                            | F::OneMinusBlendAlpha
+                    )
+                };
+                if constant(b.source_rgb) || constant(b.destination_rgb) {
+                    continue;
+                }
+                let site = blended.child(sweep.name).expect(sweep.name);
+                let Value::Bytes(bytes) = &site.observed.value else {
+                    panic!("{}: {} holds no bytes", case.name, sweep.name);
+                };
+                for pixel in 0..PIXELS {
+                    let source_of = |c: u32| source((pixel + STRIDE * c as usize) % SOURCES);
+                    let source_alpha = source_of(3);
+                    let destination_alpha = match case.channels {
+                        4 => word(&destination, pixel, 3),
+                        _ => 1.0,
+                    };
+                    for channel in 0..case.channels {
+                        let (s, d) = (source_of(channel), word(&destination, pixel, channel));
+                        let factor = |f| match f {
+                            F::Zero => 0.0,
+                            F::One => 1.0,
+                            F::SourceColor => s,
+                            F::OneMinusSourceColor => 1.0 - s,
+                            F::SourceAlpha => source_alpha,
+                            F::OneMinusSourceAlpha => 1.0 - source_alpha,
+                            F::DestinationColor => d,
+                            F::OneMinusDestinationColor => 1.0 - d,
+                            F::DestinationAlpha => destination_alpha,
+                            F::OneMinusDestinationAlpha => 1.0 - destination_alpha,
+                            F::SourceAlphaSaturated if channel == 3 => 1.0,
+                            F::SourceAlphaSaturated => source_alpha.min(1.0 - destination_alpha),
+                            other => panic!("{other:?}"),
+                        };
+                        let (sp, dp) = (s * factor(b.source_rgb), d * factor(b.destination_rgb));
+                        let ours = match b.rgb {
+                            O::Add => sp + dp,
+                            O::Subtract => sp - dp,
+                            O::ReverseSubtract => dp - sp,
+                            O::Min => s.min(d),
+                            O::Max => s.max(d),
+                            other => panic!("{other:?}"),
+                        };
+                        let metal = word(bytes, pixel, channel);
+                        compared += 1;
+                        if ours == metal {
+                            continue;
+                        }
+                        apart += 1;
+                        let largest = [s, d, sp, dp].map(f32::abs).into_iter().fold(0.0, f32::max);
+                        let unit = f64::from(largest).log2().floor().exp2() * 2f64.powi(-23);
+                        let off = (f64::from(ours) - f64::from(metal)).abs() / unit;
+                        farthest = farthest.max(off);
+                        assert!(
+                            off <= 2.0,
+                            "{} {} pixel {pixel} channel {channel}: {ours} against Metal's {metal}",
+                            case.name,
+                            sweep.name
+                        );
+                    }
+                }
+            }
+        }
+        assert_eq!((compared, apart), (17 * PIXELS * (1 + 2 + 4), 998));
+        assert_eq!(farthest, 2.0, "units in the last place");
     }
 }
