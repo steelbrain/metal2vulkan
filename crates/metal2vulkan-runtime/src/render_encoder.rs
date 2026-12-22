@@ -3031,7 +3031,7 @@ impl RenderCommandEncoder {
         }
         let unit = 0.0..=1.0;
         let past = |v: &Viewport| !unit.contains(&v.znear) || !unit.contains(&v.zfar);
-        let set = &self.viewports[..count];
+        let set = &self.viewports[..usize::from(count)];
         let range = |v: &Viewport| (v.znear, v.zfar);
         self.depths = Depths {
             first: past(&set[0]),
