@@ -2,9 +2,11 @@
 //! driver's identity. Each row works around a driver bug, a wrong result, a crash, a hang or a lost
 //! device and never slowness, on the drivers that have it: it names the bug
 //! ([`DriverBug`]), the driver's ID, the range of driver versions with the bug, and the bug's
-//! minimal repro, and where the repro was filed upstream, its report. `tests::one_path` holds each
-//! row's form and allows the identity nowhere else; a row whose range is closed names the test
-//! that holds it dies at the fixed version.
+//! minimal repro, and where the repro was filed upstream, its report. A row may have a
+//! measured-clean exception ([`MEASURED_CLEAN`]): one card and driver version its repro ran exact
+//! at, data beside the rows. `tests::one_path` holds each row's form and allows the identity
+//! nowhere else; a row whose range is closed names the test that holds it dies at the fixed
+//! version.
 
 use ash::vk;
 
@@ -121,6 +123,10 @@ const ROWS: &[Row] = rows! {
     // not known. The range is the whole of the driver until such a card is measured on an older
     // one, and open at the end, as no fixed driver is known. There no memory is made with the flag
     // (`floor::Capabilities::buffer_device_address_capture_replay` false).
+    //
+    // A card and version measured clean is left out ([`MEASURED_CLEAN`]): the GTX 1050 Ti at
+    // 581.57 so far, one card of a family older than the measured bad ones. Another card or
+    // version keeps the row.
     DriverBug {
         bug: DriverBug::CaptureReplay,
         driver: vk::DriverId::NVIDIA_PROPRIETARY,
@@ -155,11 +161,60 @@ pub(crate) fn applying_to(driver: vk::DriverId, version: u32) -> Vec<DriverBug> 
         .collect()
 }
 
+/// One exception to [`ROWS`]: a bug a card and driver version were measured clean of, so the
+/// row does not apply there. The card is one device's Vulkan ID and the version its
+/// `driverVersion`; the row still applies to its driver at that version on every other card,
+/// and to this card at every other version. A measurement of one card, never of a family.
+pub(crate) struct MeasuredClean {
+    pub(crate) bug: DriverBug,
+    pub(crate) driver: vk::DriverId,
+    pub(crate) device: u32,
+    pub(crate) version: u32,
+}
+
+/// The measured-clean exceptions, each written with one field a line: `bug`; `driver`; `device`,
+/// the card's Vulkan device ID; `version`, the driver version the row's repro ran exact at.
+pub(crate) const MEASURED_CLEAN: &[MeasuredClean] = &[
+    // The GeForce GTX 1050 Ti (Pascal, 10de:1c82) at NVIDIA's 581.57 (10 bits major, 8 minor, 8
+    // patch, 6 more: 0x914e4000). The capture-replay row's aliasing sequence read every byte
+    // right there over 200,000 iterations, with both the memory's and the buffer's flag; at the
+    // RTX 3090's measured rate (5 in 44,000) that many iterations miss a fault with probability
+    // under 1.4e-10. The repro's aliasing mode is Linux-only, so the measurement used an
+    // equivalent standalone Vulkan harness on Windows.
+    MeasuredClean {
+        bug: DriverBug::CaptureReplay,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        device: 0x1c82,
+        version: (581 << 22) | (57 << 14),
+    },
+];
+
+/// Whether the row of `bug` was measured clean on the device whose properties are `properties`
+/// and `vulkan12` ([`MEASURED_CLEAN`]).
+fn measured_clean(bug: DriverBug, driver: vk::DriverId, device: u32, version: u32) -> bool {
+    (MEASURED_CLEAN.iter()).any(|clean| {
+        clean.bug == bug
+            && clean.driver == driver
+            && clean.device == device
+            && clean.version == version
+    })
+}
+
 /// The bugs of the rows that apply to the driver whose properties are `properties` and
-/// `vulkan12`, in the table's order.
+/// `vulkan12`, in the table's order, less those the card and version were measured clean of
+/// ([`MEASURED_CLEAN`]).
 pub(crate) fn applying(
     properties: &vk::PhysicalDeviceProperties,
     vulkan12: &vk::PhysicalDeviceVulkan12Properties<'_>,
 ) -> Vec<DriverBug> {
-    applying_to(vulkan12.driver_id, properties.driver_version)
+    let mut bugs = applying_to(vulkan12.driver_id, properties.driver_version);
+    bugs.retain(|bug| {
+        !measured_clean(
+            *bug,
+            vulkan12.driver_id,
+            properties.device_id,
+            properties.driver_version,
+        )
+    });
+    bugs
 }

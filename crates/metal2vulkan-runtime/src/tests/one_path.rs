@@ -117,8 +117,25 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     (
         "metal2vulkan-runtime/src/driver_bugs.rs",
-        "applying_to(vulkan12.driver_id, properties.driver_version)",
+        "let mut bugs = applying_to(vulkan12.driver_id, properties.driver_version);",
     ),
+    // The measured-clean exception table, whose entries read one card's driver, device and
+    // version (the GTX 1050 Ti at 581.57 so far).
+    (
+        "metal2vulkan-runtime/src/driver_bugs.rs",
+        "pub(crate) driver: vk::DriverId,",
+    ),
+    (
+        "metal2vulkan-runtime/src/driver_bugs.rs",
+        "driver: vk::DriverId::NVIDIA_PROPRIETARY,",
+    ),
+    (
+        "metal2vulkan-runtime/src/driver_bugs.rs",
+        "fn measured_clean(bug: DriverBug, driver: vk::DriverId, device: u32, version: u32) -> bool {",
+    ),
+    ("metal2vulkan-runtime/src/driver_bugs.rs", "vulkan12.driver_id,"),
+    ("metal2vulkan-runtime/src/driver_bugs.rs", "properties.device_id,"),
+    ("metal2vulkan-runtime/src/driver_bugs.rs", "properties.driver_version,"),
     // The translator's `DeviceDescription`, which carries the identity for reports; nothing that
     // derives reads it (`from_queries_derives_one_profile_whatever_the_identity`).
     (

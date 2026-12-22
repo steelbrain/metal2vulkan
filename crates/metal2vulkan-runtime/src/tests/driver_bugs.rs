@@ -5,7 +5,7 @@
 
 use ash::vk;
 
-use crate::driver_bugs::applying_to;
+use crate::driver_bugs::{applying, applying_to, MEASURED_CLEAN};
 use crate::floor::DriverBug;
 use crate::texture::{misread_pitch, SLICE_BYTES, SLICE_TEXELS};
 
@@ -84,6 +84,48 @@ fn each_row_applies_to_its_own_driver_alone() {
             let id = driver.as_raw();
             assert_eq!(bugs, rows_of(driver), "driver ID {id} at {version:#x}");
         }
+    }
+}
+
+/// Each measured-clean exception names a row that applies to its driver at its version, and
+/// spares exactly its card and version: the same card at another version, another card of the
+/// same driver at that version, and the same device ID under another driver keep the row.
+#[test]
+fn each_measured_clean_exception_spares_exactly_its_card_and_version() {
+    for clean in MEASURED_CLEAN {
+        assert!(
+            applying_to(clean.driver, clean.version).contains(&clean.bug),
+            "{:?}: no row applies to its driver at {:#x}",
+            clean.bug,
+            clean.version
+        );
+        let driver = vk::PhysicalDeviceVulkan12Properties::default().driver_id(clean.driver);
+        let card = |device_id: u32, version: u32| {
+            vk::PhysicalDeviceProperties::default()
+                .device_id(device_id)
+                .driver_version(version)
+        };
+        assert!(
+            !applying(&card(clean.device, clean.version), &driver).contains(&clean.bug),
+            "{:?} at {:#x} on {:#x}",
+            clean.bug,
+            clean.version,
+            clean.device
+        );
+        assert!(
+            applying(&card(clean.device, clean.version + 1), &driver).contains(&clean.bug),
+            "another version keeps the row"
+        );
+        assert!(
+            applying(&card(clean.device ^ 1, clean.version), &driver).contains(&clean.bug),
+            "another card keeps the row"
+        );
+        let intel = vk::PhysicalDeviceVulkan12Properties::default()
+            .driver_id(vk::DriverId::INTEL_PROPRIETARY_WINDOWS);
+        assert!(
+            applying(&card(clean.device, clean.version), &intel).contains(&clean.bug),
+            "another driver keeps its row"
+        );
     }
 }
 
@@ -170,20 +212,36 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
         // SAFETY: `physical` is one of `instance`'s, a device of Vulkan 1.3 or later, which defines
         // the driver's properties; `driver` lives through the call.
         unsafe { vk_instance.get_physical_device_properties2(physical.raw(), &mut properties) };
+        // Read off the borrow of `driver` before it is read again as a value.
         let version = properties.properties.driver_version;
+        let device_id = properties.properties.device_id;
         let capabilities = physical
             .check()
             .unwrap_or_else(|below| panic!("{name}: {below}"));
         println!("capabilities: {name}: {capabilities:?}");
+        let driver_id = driver.driver_id;
         let amd_xgl = matches!(
-            driver.driver_id,
+            driver_id,
             vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY
         );
+        // A row a card and version were measured clean of is left out (MEASURED_CLEAN).
+        let expected: Vec<DriverBug> = rows_of(driver_id)
+            .iter()
+            .copied()
+            .filter(|bug| {
+                !MEASURED_CLEAN.iter().any(|clean| {
+                    clean.bug == *bug
+                        && clean.driver == driver_id
+                        && clean.device == device_id
+                        && clean.version == version
+                })
+            })
+            .collect();
         assert_eq!(
             capabilities.driver_bugs,
-            rows_of(driver.driver_id),
+            expected,
             "{name}: driver ID {} at {version:#x}",
-            driver.driver_id.as_raw()
+            driver_id.as_raw()
         );
         assert!(
             !(amd_xgl && capabilities.pipeline_libraries),
