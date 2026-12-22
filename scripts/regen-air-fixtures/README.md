@@ -7,7 +7,8 @@ TOOLCHAIN of its own: `reflection/` holds the reflection fixtures, `stage_bound/
 stage-bound fixture, `unmatched_varyings/` the conformance case `unmatched-varyings`'s,
 `half_word_outputs/` the conformance cases `shared-exponent-draw-*`'s, `own_pixel_tail/` the
 own-pixel reads of fragment functions that push more than one field, `constant_views/` the
-constant-space reads that decide a kernel's uniform views, `rows/` the textures that may be rows
+constant-space reads that decide a kernel's uniform views, `repeated_frames/` the frames the
+runtime's device tests draw over and over, `rows/` the textures that may be rows
 of their buffers and the uses that keep a texture its image, and `debug_info/` one source compiled
 with and without full debug info, which the translator's fixture sweeps do not read.
 
