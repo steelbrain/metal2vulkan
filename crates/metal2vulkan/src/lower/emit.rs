@@ -211,6 +211,10 @@ pub struct EmitCx<'a> {
     /// profile, so emission records it as it emits the store (`memory::leaf::store`), and the
     /// artifact reports a read of each such slot ([`Emitted::merged`]).
     pub(crate) merged: BTreeSet<usize>,
+    /// The places of the adds to the device's fence word emitted so far, which the sequentially
+    /// consistent fences make (`sync::barrier::add_to_fence_word`): the product's, not the
+    /// function's ([`Emitted::fence_words`]).
+    pub(crate) fence_words: Vec<SValue>,
     fault: Option<Error>,
     /// The sampling routines the function's samples call, each defined at its first call
     /// (`sampler::routine`).
@@ -308,6 +312,7 @@ impl<'a> EmitCx<'a> {
             entry_live: None,
             entry_threads: None,
             merged: BTreeSet::new(),
+            fence_words: Vec::new(),
             fault: None,
             sampling: Default::default(),
             xr_transfers: self.xr_transfers.clone(),
@@ -317,13 +322,14 @@ impl<'a> EmitCx<'a> {
     }
 
     /// Take over what the emission of a routine in `routine`'s context recorded: its fault, which
-    /// aborts this function's walk as its own would, the buffer slots its stores merged, and the
-    /// extended-range routines it defined.
+    /// aborts this function's walk as its own would, the buffer slots its stores merged, its adds
+    /// to the device's fence word, and the extended-range routines it defined.
     pub(crate) fn adopt(&mut self, routine: EmitCx<'_>) {
         if self.fault.is_none() {
             self.fault = routine.fault;
         }
         self.merged.extend(routine.merged);
+        self.fence_words.extend(routine.fence_words);
         self.xr_transfers.extend(routine.xr_transfers);
         self.xr_filters.extend(routine.xr_filters);
     }
@@ -1022,6 +1028,7 @@ impl<'a> Emitter<'a> {
                 entry_live: None,
                 entry_threads: None,
                 merged: BTreeSet::new(),
+                fence_words: Vec::new(),
                 fault: None,
                 sampling: Default::default(),
                 xr_transfers: Default::default(),
@@ -1647,6 +1654,9 @@ pub struct Emitted {
     /// The buffer slots a store merged a partial word into through the sub-word store's atomics:
     /// the module reads each of them, whatever the function's own accesses are.
     pub merged: BTreeSet<SlotRef>,
+    /// The places of the module's adds to the device's fence word, which no Metal memory holds:
+    /// they are no writes of the function's (`spirv::requirements::writes_memory`).
+    pub fence_words: Vec<SValue>,
     /// The ledger bytes charged for the module as its builder grew: they go when serialization
     /// consumes it.
     pub held: usize,
@@ -1664,7 +1674,7 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
         crate::structurize::structurize(&view, m)
     })?;
     let mut mb = ModuleBuilder::new();
-    let emitted = (|| -> Result<(TypedModule, Vec<Offer>, BTreeSet<SlotRef>, usize), Error> {
+    let emitted = (|| -> Result<(Emitted, Vec<Offer>), Error> {
         let decl = declare(&mut mb, plan)?;
         // The builder is charged as it grows: the declarations here, the entry hooks' code
         // before the walk, the walk's growth by `structurize::emit` as it emits, and what the
@@ -1745,6 +1755,10 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
             .chain(&wrapper.merged)
             .filter_map(|&i| plan.slots.get(i).copied().flatten().map(|c| c.slot))
             .collect();
+        let fence_words = (em.cx.fence_words.iter())
+            .chain(&wrapper.fence_words)
+            .copied()
+            .collect();
         held.charge_to(mb.footprint(), m)?;
         // The entry-wrapper hook: a raster order group's body runs inside the interlock
         // critical section of a new entry function, and the body of a function looping over its
@@ -1770,26 +1784,29 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
         let offers = mb.offers().to_vec();
         let module = mb.finalize()?;
         m.charge(std::mem::size_of_val(offers.as_slice()))?;
-        Ok((module, offers, merged, held.charged()))
+        let emitted = Emitted {
+            module,
+            merged,
+            fence_words,
+            held: held.charged(),
+        };
+        Ok((emitted, offers))
     })();
     structured.release(m);
-    let (mut module, offers, merged, held) = emitted?;
-    promote_single_store(&mut module, m)?;
+    let (mut emitted, offers) = emitted?;
+    let module = &mut emitted.module;
+    promote_single_store(module, m)?;
     // What no instruction reads leaves the module, after P9 turned its loads into copies, and the
     // offers that make it smaller are taken.
-    let r = remove_dead_keeping(&mut module, &offers, m);
+    let r = remove_dead_keeping(module, &offers, m);
     m.release(std::mem::size_of_val(offers.as_slice()));
     r?;
     // Under the 16-bit float controls, a module that computes `half` in 16 bits holds its `half`
     // values there (`spirv::half_hold`).
     if plan.families.arith.controls {
-        crate::spirv::half_hold::hold(&mut module, m)?;
+        crate::spirv::half_hold::hold(module, m)?;
     }
-    Ok(Emitted {
-        module,
-        merged,
-        held,
-    })
+    Ok(emitted)
 }
 
 #[cfg(test)]

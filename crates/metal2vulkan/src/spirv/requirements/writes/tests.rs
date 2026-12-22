@@ -5,8 +5,8 @@ use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, Dim, ExecModel, ImageOperands, ImageType, ImageUsage,
-    MemAccess, StorageClass, TexelMemory, Type, TypedModule,
+    AtomicOp, BinOp, ConstBits, Constant, ConvOp, Dim, ExecModel, ImageOperands, ImageType,
+    ImageUsage, MemAccess, Scope, Semantics, StorageClass, TexelMemory, Type, TypedModule,
 };
 
 fn int(b: &mut ModuleBuilder, width: u8) -> TypeId {
@@ -96,8 +96,10 @@ fn image_write(kind: ResourceKind) -> TypedModule {
 #[test]
 fn a_tile_attachments_writes_are_not_the_functions() {
     let color = ResourceKind::TileAttachment(2);
-    assert!(!writes_memory(&image_write(color)).expect("color"));
-    assert!(writes_memory(&image_write(crate::spirv::testing::heap_image())).expect("a texture"));
+    assert!(!writes_memory(&image_write(color), &[]).expect("color"));
+    assert!(
+        writes_memory(&image_write(crate::spirv::testing::heap_image()), &[]).expect("a texture")
+    );
 }
 
 /// A module that stores a record at a slot the draw computes: a `vec4` at `address + slot * 32`
@@ -144,5 +146,40 @@ fn record_store(address: PushField) -> TypedModule {
 /// Stores through a pushed `u64` address plus an offset that is not a constant are the function's.
 #[test]
 fn stores_through_a_pushed_address_are_the_functions_writes() {
-    assert!(writes_memory(&record_store(PushField::ArgumentTableAddress)).expect("an address"));
+    assert!(
+        writes_memory(&record_store(PushField::ArgumentTableAddress), &[]).expect("an address")
+    );
+}
+
+/// The module of a fragment whose only access is an atomic add of 1 to a `u32` 256 bytes past the
+/// push block's one address, and the add's place.
+fn add_past() -> (TypedModule, Value) {
+    let mut b = ModuleBuilder::new();
+    let u32_ = int(&mut b, 32);
+    let u64_ = int(&mut b, 64);
+    let member = b
+        .push_member(PushField::ZeroAddress, u64_, 0)
+        .expect("address field");
+    let push = b.push_global().expect("push block");
+    let void = b.ty(Type::Void).expect("void");
+    let mut f = b.function(void).expect("main");
+    let base = field(&mut f, push, member.index);
+    let offset = k(&mut f, u64_, 256);
+    let at = f.binary(BinOp::IAdd, base, offset).expect("address");
+    let word = f.device_place(at, u32_).expect("place");
+    let one = k(&mut f, u32_, 1);
+    f.atomic(AtomicOp::IAdd, word, Scope::Device, Semantics::RELAXED, one)
+        .expect("add");
+    f.ret(None).expect("ret");
+    let main = f.finish().expect("finish");
+    (fragment(b, main), word)
+}
+
+/// An atomic add is the function's write, but at a place emission named as the device's fence
+/// word's.
+#[test]
+fn the_fence_words_add_is_not_the_functions_write() {
+    let (m, word) = add_past();
+    assert!(writes_memory(&m, &[]).expect("a function's add"));
+    assert!(!writes_memory(&m, &[word]).expect("the fence word"));
 }

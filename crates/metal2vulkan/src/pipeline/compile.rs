@@ -3291,6 +3291,7 @@ fn lower_bounded<K>(
         crate::lower::emit::Emitted {
             mut module,
             merged,
+            fence_words,
             held,
         },
         entry_weight,
@@ -3320,7 +3321,7 @@ fn lower_bounded<K>(
     // keeps its own).
     drop(ordered);
     // The function's own side effects.
-    let writes_memory = crate::spirv::requirements::writes_memory(&module)?;
+    let writes_memory = crate::spirv::requirements::writes_memory(&module, &fence_words)?;
     // A stencil output drawn by bits runs the function once more for each bit, so its memory
     // writes would be made again.
     if writes_memory && plan.facts.contains(&RuntimeFact::StencilBitDraws) {

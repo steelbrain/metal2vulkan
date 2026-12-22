@@ -457,6 +457,7 @@ pub fn add_to_fence_word(
     let address = fb.binary(BinOp::IAdd, zero, offset)?;
     let u32_ = fb.uint_ty(32)?;
     let word = fb.device_place(address, u32_)?;
+    cx.fence_words.push(word);
     let one = fb.u32_const(1)?;
     let one = fb.module().const_value(one)?;
     fb.atomic(AtomicOp::IAdd, word, Scope::Device, sem, one)?;

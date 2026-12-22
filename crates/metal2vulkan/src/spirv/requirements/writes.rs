@@ -9,6 +9,10 @@
 //! A tile function's color attachment (`TileAttachment`) is the product's: its writes carry
 //! Metal's color attachment write, a color output, which no other invocation or command reads but
 //! through the attachment. An image write counts unless its image is a load of that binding.
+//!
+//! A sequentially consistent fence's add to the device's fence word is the product's too
+//! (`lower::sync::barrier`'s total order): no Metal memory holds the word, and nothing reads what
+//! the add leaves there. The emission names the places of those adds.
 
 #[cfg(test)]
 mod tests;
@@ -20,9 +24,9 @@ use crate::spirv::ir::{GlobalKind, Inst, StorageClass, Type, TypedModule};
 
 /// Whether module `m` writes memory that another invocation or a later command can read: the
 /// stage's stores and atomics of [`super::derive`] without its atomic loads, which write nothing,
-/// and without a tile function's color attachment writes, which are the product's (see the module
-/// docs).
-pub fn writes_memory(m: &TypedModule) -> BResult<bool> {
+/// and without a tile function's color attachment writes and the adds at `fence_words`
+/// (`lower::emit::Emitted::fence_words`), which are the product's (see the module docs).
+pub fn writes_memory(m: &TypedModule, fence_words: &[Value]) -> BResult<bool> {
     let shadows = shadows(m);
     for b in m.blocks() {
         for n in &b.insts {
@@ -41,7 +45,7 @@ pub fn writes_memory(m: &TypedModule) -> BResult<bool> {
                     | StorageClass::PhysicalStorageBuffer
                     | StorageClass::Image
             );
-            if shared {
+            if shared && !fence_words.contains(&ptr) {
                 return Ok(true);
             }
         }
