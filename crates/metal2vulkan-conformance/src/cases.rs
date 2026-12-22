@@ -39,6 +39,7 @@ pub mod alpha_coverage_pairs;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
 pub mod astc_textures;
+pub mod attached_depth_reads;
 pub mod attribute_formats;
 pub mod attribute_strides;
 pub mod bicubic_texel_classes;
@@ -727,6 +728,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(resolve_read_only::ResolveReadOnly));
     cases.extend(resolve_then_load::all());
     cases.extend(pass_start_reads::all());
+    cases.extend(attached_depth_reads::all());
     cases.extend(vertex_attachment_reads::all());
     cases.extend(usage_flags::all());
     cases.extend(write_after_read::all());
