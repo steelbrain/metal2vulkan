@@ -100,7 +100,7 @@ fn next_after(x: u32, y: u32, sign: u32, inf: u32, quiet: u32) -> u32 {
 #[test]
 fn nextafter_steps_the_bits_toward_the_other_value() {
     let edges = |sign: u32, one_exponent: u32, inf: u32, pi: u32| {
-        let normal = inf & inf.wrapping_neg();
+        let normal = inf.isolate_lowest_one();
         let quiet = inf | normal >> 1;
         let one = one_exponent * normal;
         [

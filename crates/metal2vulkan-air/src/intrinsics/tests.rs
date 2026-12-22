@@ -673,7 +673,10 @@ fn metal_bit_field_routines_are_the_air_functions() {
         for width in [8, 16, 32] {
             for lanes in 1..=4 {
                 for (sign, prefix) in signs.into_iter().zip(["", "u"]) {
-                    let vector = (lanes > 1).then(|| format!("v{lanes}")).unwrap_or_default();
+                    let vector = match lanes {
+                        1 => String::new(),
+                        _ => format!("v{lanes}"),
+                    };
                     let ty = format!("_{vector}{prefix}int{width}");
                     let name = format!("___metal_{function}{}", ty.repeat(args));
                     let twin = air(&format!("air.{function}.{sign}{vector}i{width}"));
