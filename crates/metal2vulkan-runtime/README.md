@@ -9094,20 +9094,20 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 Nine features choose between two forms by the device's answer: 16-bit floats, storage-image reads
 without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, dual-source
-blending, clock calibration, and unified image layouts (every image at home in the general layout where the device
-has them, else in its use's layout, with the moves between; Image layouts, below). Beside them, a
-device without the attachment feedback loop reads an attachment of its own pass in place through an
-input attachment where the read is at the fragment's own pixel, and through a copy otherwise, which
-is a known gap (Known gaps of render encoders); its in-place colour reads see the colour writes of
-earlier primitives of their own draw where the device lists
-`VK_EXT_rasterization_order_attachment_access` and reports `rasterizationOrderColorAttachmentAccess`,
-and those of earlier draws alone elsewhere (Attachment reads, below). A kernel reaches its buffers through storage
-buffers of set 0 where the device answers that form's query and at their addresses elsewhere
-(Bound kernel buffers below), and a render content's `VkPipeline`s are fast links of a front and
-a back library where the device answers that form's query and whole elsewhere (Pipeline
-libraries below). `floor::Capabilities` holds each answer the floor
-reads, and the features and extensions to enable: the floor's, and each optional one the device
-has.
+blending, clock calibration, and unified image layouts (every image at home in the general layout
+where the device has them, else in its use's layout, with the moves between; Image layouts, below).
+Beside them, a device without the attachment feedback loop reads an attachment of its own pass in
+place through an input attachment where the read is at the fragment's own pixel, and through a copy
+otherwise, which is a known gap (Known gaps of render encoders); its in-place colour reads see the
+colour writes of earlier primitives of their own draw where the device lists
+`VK_EXT_rasterization_order_attachment_access` and reports
+`rasterizationOrderColorAttachmentAccess`, and those of earlier draws alone elsewhere (Attachment
+reads, below). A kernel reaches its buffers through storage buffers of set 0 where the device
+answers that form's query and at their addresses elsewhere (Bound kernel buffers below), and a
+render content's `VkPipeline`s are fast links of a front and a back library where the device answers
+that form's query and whole elsewhere (Pipeline libraries below). `floor::Capabilities` holds each
+answer the floor reads, and the features and extensions to enable: the floor's, and each optional
+one the device has.
 
 | Feature | Queries | Used for |
 |---|---|---|
