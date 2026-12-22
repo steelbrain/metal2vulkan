@@ -891,6 +891,7 @@ labels! {
     PaddedPhotoStorage = "padded_photo_storage",
     PaddedPhotoTime = "padded_photo_time",
     PaddedPhotoVariants = "padded_photo_variants",
+    PartialCopies = "partial_copies",
     PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsAlphaPlaneUnread = "pass_counts_alpha_plane_unread",
     PassCountsCopyFirst = "pass_counts_copy_first",

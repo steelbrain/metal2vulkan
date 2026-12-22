@@ -5720,11 +5720,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   copy into several, is known to read no byte it writes (`VUID-vkCmdCopyImage-pRegions-00124`). The
   form through an image of the runtime's, copied in and then out, counted, is built once a guest's
   run counts this gap.
-- Measured on R8Unorm at 1920 x 1080 on a Radeon 780M under RADV (Mesa 26.2.6): a copy from a
-  buffer into part of a one-sample colour texture (`copy_from_buffer`; `replace_region` of part
-  of a texture records the same copy, not measured) can leave one aligned 4 x 2 cell of the
-  texture's earlier contents, in about 4 of 1,000 copies whose region covers the texture's last
-  56 rows; refilling rows 864 to 1079, the cells lay in rows 1026 to 1058. A copy of a whole
+- Measured on R8Unorm at 1920 x 1080 on a Radeon 780M under RADV (Mesa 26.2.6 and 26.3.2): a copy
+  from a buffer into part of a one-sample colour texture (`copy_from_buffer`; `replace_region` of
+  part of a texture records the same copy, not measured) can leave one aligned 4 x 2 cell of the
+  texture's earlier contents, in 2 to 4 of 1,000 copies whose region covers the texture's last
+  56 rows; refilling rows 864 to 1079, the cells lay in rows 1026 to 1067. A copy of a whole
   level and slice does not, as it discards the earlier contents first: a blit encoder's, and the
   runtime's own copy of a texture over a buffer (`Buffer::new_texture`) into the image of its own
   that the texture takes where the device's linear image does not hold it. A driver fault: the same
