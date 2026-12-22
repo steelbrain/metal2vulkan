@@ -479,17 +479,34 @@ pub(crate) fn tail_never_pushed(
 /// `value`, a pushed field's value as its member was read, where the stage's tail does not hold
 /// the value the consumer never pushes there (`never`, [`tail_never_pushed`]), else the null of
 /// its type: the value the consumer's push gives, through a select whose condition is the tail's
-/// test, so the field's every use reads the tail too.
+/// test, so the field's every use reads the tail too. An array's elements are each selected, never
+/// the array: SPIRV-Cross writes a select of the null array and the push block's member as one MSL
+/// conditional over two array types, which Metal refuses.
 pub(crate) fn fold_never_pushed(
     fb: &mut crate::spirv::builder::FunctionBuilder<'_>,
     never: crate::spirv::ids::Value,
     value: crate::spirv::ids::Value,
 ) -> crate::spirv::error::BResult<crate::spirv::ids::Value> {
-    use crate::spirv::ir::Constant;
+    use crate::spirv::ir::{Constant, Type};
     let ty = fb.value_ty(value)?;
-    let null = fb.module().constant(Constant::Null { ty })?;
-    let null = fb.module().const_value(null)?;
-    fb.select(never, null, value)
+    let elements = match *fb.module().types().get(ty)? {
+        Type::Array { len, .. } => {
+            let module = fb.module();
+            (module.consts().array_len(len, module.types())?).unwrap_or(0)
+        }
+        _ => 0,
+    };
+    if elements == 0 {
+        let null = fb.module().constant(Constant::Null { ty })?;
+        let null = fb.module().const_value(null)?;
+        return fb.select(never, null, value);
+    }
+    let mut folded = Vec::with_capacity(elements as usize);
+    for k in 0..elements {
+        let element = fb.composite_extract(value, &[k])?;
+        folded.push(fold_never_pushed(fb, never, element)?);
+    }
+    fb.composite_construct(ty, &folded)
 }
 
 #[cfg(test)]

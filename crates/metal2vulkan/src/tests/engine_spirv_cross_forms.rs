@@ -9,6 +9,10 @@
 //!   loop over the covered samples), the body reads the entry's copy. SPIRV-Cross declares the
 //!   input a scalar in the entry and passes it to a function as an array. The owned fixture
 //!   `engine/coverage_loop`'s `cov_loop_record` (the loop) reads it.
+//! - No `OpSelect` chooses between two arrays. SPIRV-Cross writes one as an MSL conditional whose
+//!   arms are its own array type and the push block's native array, which Metal refuses. The
+//!   dispatch region of the owned fixture `engine/sampling_tail`'s `gather_dynamic_offset` is an
+//!   array the push block's tail folds into (`lower::push::fold_never_pushed`).
 //!
 //! And one form that keeps MoltenVK's pipeline creation within the ceiling: SPIRV-Cross
 //! force-inlines every function it writes, so Metal's back end compiles a routine once per call. A
@@ -36,6 +40,7 @@ use crate::Budget;
 const OP_ENTRY_POINT: u32 = 15;
 const OP_TYPE_BOOL: u32 = 20;
 const OP_TYPE_VECTOR: u32 = 23;
+const OP_TYPE_ARRAY: u32 = 28;
 const OP_TYPE_STRUCT: u32 = 30;
 const OP_VARIABLE: u32 = 59;
 const OP_DECORATE: u32 = 71;
@@ -44,6 +49,7 @@ const OP_FUNCTION_END: u32 = 56;
 const DECORATION_BUILTIN: u32 = 11;
 const BUILTIN_SAMPLE_MASK: u32 = 20;
 const STORAGE_INPUT: u32 = 1;
+const OP_SELECT: u32 = 169;
 
 fn library(name: &str) -> Option<Library> {
     match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
@@ -111,6 +117,20 @@ fn structs_with_bool_vectors(words: &[u32]) -> Vec<u32> {
         .filter(|(op, o)| *op == OP_TYPE_STRUCT && o[1..].iter().any(|m| vectors.contains(m)))
         .filter_map(|(_, o)| o.first().copied())
         .collect()
+}
+
+/// How many values `words` selects between two arrays.
+fn selected_arrays(words: &[u32]) -> usize {
+    let insts = instructions(words);
+    let arrays: BTreeSet<u32> = insts
+        .iter()
+        .filter(|(op, _)| *op == OP_TYPE_ARRAY)
+        .filter_map(|(_, o)| o.first().copied())
+        .collect();
+    insts
+        .iter()
+        .filter(|(op, o)| *op == OP_SELECT && o.first().is_some_and(|ty| arrays.contains(ty)))
+        .count()
 }
 
 /// Whether a function other than the entry point names the `SampleMask` input variable.
@@ -232,4 +252,36 @@ fn only_the_entry_reads_the_coverage_of_a_looped_body() {
         compiles_as_moltenvk_msl(&stem, words, &what);
     }
     assert!(looped >= 2, "{looped} looped modules");
+}
+
+/// `gather_dynamic_offset` reads its dispatch region, an array, from a push block whose tail folds
+/// into it on the floor's profiles: on every profile its module selects no array, passes L3, and on
+/// macOS compiles as MoltenVK's MSL.
+#[test]
+fn no_module_selects_between_arrays() {
+    let Some(lib) = library("sampling_tail") else {
+        return;
+    };
+    let mut compiled = 0;
+    for (stem, dev) in devices() {
+        let kernel = lib.function("gather_dynamic_offset").expect("kernel");
+        let f = FunctionDescriptor::new(kernel);
+        let c = match dev.compile_function(&f, &LoweringInputs::new(), &Budget::standard()) {
+            Ok(c) => c,
+            Err(Error::Unsupported(u)) => {
+                eprintln!("{stem}: refused {u:?}");
+                continue;
+            }
+            Err(e) => panic!("{stem}: {e}"),
+        };
+        let words = link_standalone(c.artifact(), dev.profile())
+            .unwrap_or_else(|e| panic!("{stem}: link: {e}"))
+            .1;
+        compiled += 1;
+        assert_eq!(selected_arrays(&words), 0, "{stem}");
+        check_words_valid(&words, &c.artifact().requirements, dev.profile())
+            .unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        compiles_as_moltenvk_msl(&stem, &words, &format!("{stem} gather_dynamic_offset"));
+    }
+    assert!(compiled >= 2, "{compiled} modules");
 }
