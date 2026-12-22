@@ -1273,7 +1273,7 @@ bytes and those held, the Private takes' bytes and those held, the textures' own
 bytes, the staging bytes, the translator's entries and their bytes, and the bytes
 of the blocks the backend holds for the stream by class, `shared_block_bytes` and
 `private_block_bytes`; at the ends of frames 100 and 200, the gauges once they hold still: read
-every 10 ms until no release waits and two reads in a row agree on every kind the gauge records
+every 10 ms until in two reads in a row no release waits and they agree on every kind the gauge records
 below carry, for at most 2 seconds, a wait of the player's own that no frame's time holds, and
 with them the play's own objects of each of those kinds, `buffers_held`, `textures_held`,
 `samplers_held` and `events_held`: the stream's live ones the backend made, and the backend's own
