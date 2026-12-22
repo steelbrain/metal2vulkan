@@ -27,7 +27,7 @@
 //! but their own. A body whose structs hold no pointer devirtualization may carry ([`concerned`]) is
 //! left as it is, as is one with a member read of a struct that has no such form.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -154,7 +154,7 @@ fn concerned(
     if p.used.is_empty() {
         return Ok(false);
     }
-    let mut used = filled(m, held, body.insts.len(), false)?;
+    let mut used = BTreeSet::new();
     let member = |_: InstId, kind: &InstKind| matches!(kind, InstKind::ExtractValue { .. });
     if traced(body, p.used, &mut used, member, m, held)? {
         return Ok(true);
@@ -163,14 +163,14 @@ fn concerned(
     if p.given.iter().any(table) {
         return Ok(true);
     }
-    let mut seen = filled(m, held, body.insts.len(), false)?;
+    let mut seen = BTreeSet::new();
     let carried = |i: InstId, kind: &InstKind| match kind {
         InstKind::Phi { incoming, .. } if incoming.iter().any(|(v, _)| table(v)) => true,
         InstKind::Select { t, f, .. } if table(t) || table(f) => true,
         InstKind::Freeze(v) | InstKind::Cast { v, .. } if table(v) => true,
         InstKind::Call(c) => is_table_op(c),
         InstKind::Load { .. } if p.stored => true,
-        _ => used.get(i.index()).copied().unwrap_or(false),
+        _ => used.contains(&i),
     };
     traced(body, p.given, &mut seen, carried, m, held)
 }
@@ -217,11 +217,13 @@ fn pointers(
                 p.used.extend(used);
             }
             InstKind::ICmp { a, b, .. } => {
-                for (x, y) in [(*a, *b), (*b, *a)] {
-                    if holds_address(parts, x, m)? {
-                        charge::<Value>(1, m, held)?;
-                        p.used.push(y);
-                    }
+                if holds_address(parts, *a, m)? {
+                    charge::<Value>(1, m, held)?;
+                    p.used.push(*b);
+                }
+                if holds_address(parts, *b, m)? {
+                    charge::<Value>(1, m, held)?;
+                    p.used.push(*a);
                 }
             }
             InstKind::Store { val, .. } => p.stored |= holds_address(parts, *val, m)?,
@@ -295,7 +297,7 @@ fn holds_address(parts: &ModuleParts, v: Value, m: &mut Meter) -> Result<bool, E
 fn traced(
     body: &Body,
     from: Vec<Value>,
-    seen: &mut [bool],
+    seen: &mut BTreeSet<InstId>,
     found: impl Fn(InstId, &InstKind) -> bool,
     m: &mut Meter,
     held: &mut usize,
@@ -305,13 +307,15 @@ fn traced(
     while let Some(v) = work.pop() {
         m.tick(1)?;
         let Value::Inst(i) = v else { continue };
-        let (Some(inst), Some(seen)) = (body.insts.get(i), seen.get_mut(i.index())) else {
-            return Err(invariant("a pointer out of range"));
-        };
-        if *seen {
+        if seen.contains(&i) {
             continue;
         }
-        *seen = true;
+        charge::<InstId>(1, m, held)?;
+        seen.insert(i);
+        let inst = body
+            .insts
+            .get(i)
+            .ok_or_else(|| invariant("a pointer out of range"))?;
         if found(i, &inst.kind) {
             return Ok(true);
         }
