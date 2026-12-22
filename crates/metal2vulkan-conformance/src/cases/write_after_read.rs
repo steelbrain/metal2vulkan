@@ -19,7 +19,9 @@
 //! the later draw's (`later`), or any other (`other`). Metal orders a pixel's colour reads and
 //! writes by draw, so `before` is every pixel in the fetching rows.
 
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -252,6 +254,20 @@ impl Case for WriteAfterRead {
 
     fn record_runs(&self) -> u32 {
         RUNS
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The notice set alone: every texel still compares exactly. A venue without the pixel
+        // interlock orders a fetch between draws alone and announces
+        // `unordered-fetch-within-draw`, a precision note of what it leaves unordered: overlapping
+        // fragments of one draw. Each draw here is one fullscreen triangle, which overlaps itself
+        // nowhere. The case that reads through a texture fetches nothing.
+        match self.texture {
+            true => Vec::new(),
+            false => vec![crate::replay::notice_allowance(
+                Degradation::UnorderedFetchWithinDraw.code(),
+            )],
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
