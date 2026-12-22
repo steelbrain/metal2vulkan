@@ -1843,6 +1843,35 @@ fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
     }
 }
 
+/// The read a `BGR10_XR_sRGB` blend makes of its destination through a tile image notes neither
+/// its order, which is Metal's, nor its value in a helper invocation, which reaches the function's
+/// color output alone.
+#[test]
+fn a_blends_tile_image_read_notes_nothing_of_order_or_helpers() {
+    let Some(bc) = fixture("rt6_samples") else {
+        return;
+    };
+    let dev = tile_image_device();
+    let p = dev.profile();
+    let mut c = ColorAttachmentDescriptor::new(PixelFormat::BGR10XRSRGB);
+    c.blending_enabled = true;
+    c.destination_rgb_blend_factor = crate::metal::BlendFactor::One;
+    let attachments = vec![Some(c)];
+    let mut inputs = fetch_inputs(&attachments, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&attachments, false, p);
+    inputs.tile_image_attachments = true;
+    let a = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs).expect("the blend");
+    assert_eq!(a.interface.in_place_colors, [0u32]);
+    assert!(a.precision.contains(&PrecisionNote::ExtendedRangeFetch));
+    for note in [
+        PrecisionNote::UnorderedFetchWithinDraw,
+        PrecisionNote::UndefinedFetchInHelpers,
+    ] {
+        assert!(!a.precision.contains(&note), "{note:?}");
+    }
+}
+
 /// A content that fetches no colour lowers word for word under tile images as without them. On a
 /// device the runtime lowers every render content for under `VariantKey::tile_image_attachments`,
 /// which fills `LoweringInputs::input_attachments` for each, `tob_read`'s slot 0, read only at its

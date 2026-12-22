@@ -7855,8 +7855,10 @@ cache is answered compile-required on both.
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
   the feedback loop's and the input attachment's reads are defined, so a derivative of a value
   computed from it, or an implicit-level sample at a coordinate computed from it, may differ from
-  Metal's at a primitive's edge: every such read records `undefined-fetch-in-helpers`
-  (`PrecisionNote::UndefinedFetchInHelpers`), whatever the device answers. And the form runs on no
+  Metal's at a primitive's edge: every such read of a color input records `undefined-fetch-in-helpers`
+  (`PrecisionNote::UndefinedFetchInHelpers`), whatever the device answers; the read of a blend the
+  function makes reaches its color output alone, which has no effect in a helper, and records
+  nothing. And the form runs on no
   device the tests run on: none lists `VK_EXT_shader_tile_image` (the RTX 3090 under NVIDIA's
   620.70.06 driver, the RTX 5080 Laptop under its 615.71.09, the Iris Xe under Mesa 26.2.6,
   lavapipe in the CI image, Mesa 26.2.4, and KosmicKrisp on the M3, Mesa 26.3.1, each by its own

@@ -17,7 +17,7 @@
 //! (`FragmentPlan::ordered_colors`). A read
 //! in place through the attachment's tile image (`LoweringInputs::tile_image_attachments`,
 //! `fragment::input`) is coherent, ordered as Metal's, and records
-//! `PrecisionNote::UndefinedFetchInHelpers` instead. It states
+//! `PrecisionNote::UndefinedFetchInHelpers` instead, where a color input reads it. It states
 //! `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can provide
 //! the self-dependency.
 //!
@@ -290,13 +290,15 @@ pub(crate) fn plan_fetch(
 /// of a color whose blend the module requires ordered (`FragmentPlan::ordered_colors`). Any other
 /// is ordered between draws alone, by the consumer's barriers: overlapping fragments of one draw
 /// are not. A tile image's read is undefined in a helper invocation on a device whose
-/// `shaderTileImageReadFromHelperInvocation` is false.
+/// `shaderTileImageReadFromHelperInvocation` is false, which a color input hands the function; a
+/// blend's read reaches the color output alone, and Vulkan gives a helper's output no effect.
 pub(super) fn note_reads(cx: &mut SelectCx<'_>) {
     let plan = &cx.families.fragment;
     for color in plan.texture_fetches.keys() {
         let in_place = plan.in_place_colors.contains_key(color);
         let note = if cx.inputs.tile_image_attachments && in_place {
-            Some(PrecisionNote::UndefinedFetchInHelpers)
+            (plan.colors.iter().any(|c| c.color == *color))
+                .then_some(PrecisionNote::UndefinedFetchInHelpers)
         } else {
             (!plan.ordered_colors.contains(color))
                 .then_some(PrecisionNote::UnorderedFetchWithinDraw)

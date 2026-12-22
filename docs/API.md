@@ -2342,9 +2342,8 @@ category, and says what makes an operation carry the note and what may differ. E
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).
-  `PrecisionNote::UndefinedFetchInHelpers`: A fragment function reads a colour attachment (or the
-  destination of a blend the function itself makes) in place
-  through its tile image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`, on
+  `PrecisionNote::UndefinedFetchInHelpers`: A fragment function's color input reads a colour
+  attachment in place through its tile image (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`, on
   a device whose attachment feedback loop and coherent tile-image colour reads the runtime takes),
   on every device it is lowered for. Vulkan makes the value the read returns in a helper
   invocation poison where the device's `shaderTileImageReadFromHelperInvocation` is false. Metal's
@@ -2354,7 +2353,9 @@ category, and says what makes an operation carry the note and what may differ. E
   coordinate computed from it, may differ from Metal's at a primitive's edge, where a quad holds a
   helper. The read is coherent, in rasterization order, so it records no
   `unordered-fetch-within-draw`; the read through the attachment's texture or its input
-  attachment, defined in a helper, records no `undefined-fetch-in-helpers`.
+  attachment, defined in a helper, records no `undefined-fetch-in-helpers`. Nor does the read a
+  blend in the function makes of its destination, which reaches the function's color output alone:
+  a helper invocation's output has no effect.
 - `metal2vulkan-degrade-fp8-value` (precision). `PrecisionNote::Fp8Value`: An 8-bit float converts
   to an integer from the format's documented value with Metal's saturating float-to-integer rule,
   where Metal's device here answers otherwise: Metal on Apple M3 compiles these reads but extends

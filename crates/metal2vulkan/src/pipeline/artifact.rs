@@ -2255,7 +2255,7 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     ExtendedRangeFetch,
-    /// A fragment function reads a colour attachment in place through its tile image
+    /// A fragment function's color input reads a colour attachment in place through its tile image
     /// (`VK_EXT_shader_tile_image`, `LoweringInputs::tile_image_attachments`), on every device it
     /// is lowered for: Vulkan makes the value an `OpColorAttachmentReadEXT` reads in a helper
     /// invocation poison where the device's `shaderTileImageReadFromHelperInvocation` is false
@@ -2265,7 +2265,9 @@ pub enum PrecisionNote {
     /// 6.11.1.1): a derivative of a value computed from the read, and an implicit-level sample at
     /// a coordinate computed from it, may differ from Metal's at a primitive's edge, where a quad
     /// holds a helper. The read through the attachment's texture or its input attachment, the
-    /// other forms, is defined in a helper and records nothing of it.
+    /// other forms, is defined in a helper and records nothing of it. Nor does the read a blend in
+    /// the function makes of its destination: it reaches the function's color output alone, which
+    /// has no effect in a helper invocation.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
