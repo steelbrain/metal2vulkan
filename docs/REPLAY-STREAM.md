@@ -361,8 +361,9 @@ and the (name id, value) answer pairs.
   decoder), made through the runtime's surface call. They have no Metal counterpart: an IOSurface
   needs no hand-over between APIs. The records:
   - `m2v.newExportedSurface` (receiver: the device; `[handle, pitchMultiple, startMultiple,
-    planes]`) makes one (`Device::new_exported_surface`). `handle` is `"DmaBuf"`, `"OpaqueFd"` or
-    `"OpaqueWin32"`, the multiples are those the host asked of each plane's row pitch and first
+    planes]`) makes one (`Device::new_exported_surface`). `handle` is `"DmaBuf"`, `"OpaqueFd"`,
+    `"OpaqueWin32"` or `"Opaque"` (the playing host's own opaque handle: an fd on Unix, an NT handle
+    on Windows), the multiples are those the host asked of each plane's row pitch and first
     byte, and each plane is a map `{pixelFormat, width, height, usage, rowsBelow}`: its texture's
     format, size and usage, and the rows of room the host asked below it. Its result is the
     surface.

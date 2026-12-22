@@ -119,12 +119,14 @@ enum Slot {
     Stencil,
 }
 
-/// The handle an exported surface's record names.
+/// The handle an exported surface's record names: `"Opaque"` is this host's opaque one.
 fn recorded_handle(name: &str) -> Option<VideoHandle> {
     match name {
         "DmaBuf" => Some(VideoHandle::DmaBuf),
         "OpaqueFd" => Some(VideoHandle::OpaqueFd),
         "OpaqueWin32" => Some(VideoHandle::OpaqueWin32),
+        "Opaque" if cfg!(windows) => Some(VideoHandle::OpaqueWin32),
+        "Opaque" => Some(VideoHandle::OpaqueFd),
         _ => None,
     }
 }
