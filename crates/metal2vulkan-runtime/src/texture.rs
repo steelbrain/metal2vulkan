@@ -10557,7 +10557,14 @@ impl Buffer {
     /// that are not texels may be rewritten with their earlier values while a pass renders it, as
     /// an attachment's store, clear or resolve may write back any byte of its subresource.
     /// [`Device::minimum_linear_texture_alignment`] answers the offset and
-    /// pitch at which a texture is so. [`Texture::replace_region`] writes the buffer's bytes, and
+    /// pitch at which a texture is so. Metal's creator refuses an `offset` or a `bytes_per_row`
+    /// that is not a multiple of `minimumLinearTextureAlignmentForPixelFormat:` (nil on a Radeon
+    /// Pro 5300M, an abort on a UHD Graphics 630 and under the validation layer, macOS 26.7.1).
+    /// This one makes the texture there too, by the counted copy below where the device's linear
+    /// image does not take the place or the rows, as a consumer makes a surface's textures with
+    /// it at places Metal gives no plain buffer's: the caller answers its program's call Metal
+    /// refuses, by [`Device::minimum_linear_texture_alignment`], before it makes one.
+    /// [`Texture::replace_region`] writes the buffer's bytes, and
     /// of a Managed buffer's device copy copies the rows' span into it as
     /// [`Buffer::did_modify_range`] does; [`Texture::get_bytes`] reads the buffer's bytes, of a
     /// Managed buffer the consumer's, as Metal reads a Managed texture's CPU copy. The texture
