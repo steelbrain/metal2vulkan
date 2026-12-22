@@ -7502,8 +7502,8 @@ cache is answered compile-required on both.
   is a fragment function's colour read
   (`[[color(n)]]`) of the attachment's numeric class whose image holds its format itself (or an
   `A8Unorm`'s alpha in red, which the read moves to alpha), an `RGB10A8_2P_XR10` colour
-  read with both planes below 4, a `BGR10_XR_sRGB` colour input or blend destination whose red
-  and blue the shader exchanges, or a texture slot the fragment function reads only at its
+  read with both planes below 4, a colour input or blend destination of either `BGR10_XR` format,
+  whose red and blue the shader exchanges, or a texture slot the fragment function reads only at its
   own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
   attachment's, which the pass renders as no other attachment. Such a pipeline's fragment
@@ -7534,9 +7534,9 @@ cache is answered compile-required on both.
   Each draw that reads so counts in `Metrics::attachment_in_place_reads`. Any other read of an
   attachment of the pass takes the copy form above: a slot read beyond the fragment's own pixel,
   of a view of another format, level, layer or components, of a format its image holds otherwise
-  (single-plane XR's red and blue exchanged, `BGR10_XR`'s alpha read as one, a channel order a view
-  rearranges), of an array, cube, 3D or multisample texture, through a stand-in, or of a colour
-  from 4 on.
+  (single-plane XR's red and blue exchanged, `BGR10_XR`'s alpha read as one, through a texture
+  slot, a channel order a view rearranges), of an array, cube, 3D or multisample texture, through
+  a stand-in, or of a colour from 4 on.
 - In place through tile images, on a device with the feedback loop whose coherent tile-image
   colour reads the floor takes (`floor::Capabilities::tile_image_color_read`, Attachment reads
   below): every render content's fragment function is the translator's tile-image variant
@@ -7545,7 +7545,7 @@ cache is answered compile-required on both.
   (`OpColorAttachmentReadEXT`), with no descriptor, no usage and no layout of its image asked,
   where the colour is below 4, the read is a fragment function's colour read (`[[color(n)]]`) of
   the attachment's numeric class whose image holds its format itself (or an `A8Unorm`'s alpha in
-  red, or a `BGR10_XR_sRGB` colour input or blend destination decoded by the shader),
+  red, or a colour input or blend destination of either `BGR10_XR` format, decoded by the shader),
   and the pass renders the attachment itself, of one plane, not through a stand-in. The
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
   the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
