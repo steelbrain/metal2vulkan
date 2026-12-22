@@ -219,6 +219,13 @@ impl Changes {
         });
     }
 
+    /// The live buffers with ranges named, or made since the last commit, one made and named both
+    /// twice.
+    pub(crate) fn owing(&self) -> impl Iterator<Item = Arc<BufferInner>> + '_ {
+        let named = self.named.iter().chain(&self.made);
+        named.filter_map(|named| named.buffer.upgrade())
+    }
+
     /// Drops the entries of buffers gone, whose ranges nothing can take: no command buffer names a
     /// buffer gone.
     fn sweep(&mut self) {

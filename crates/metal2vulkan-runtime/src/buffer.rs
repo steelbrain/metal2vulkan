@@ -396,6 +396,118 @@ impl Device {
         length: u64,
         copied: u64,
     ) -> Result<Buffer, Error> {
+        let buffer = self.placed_managed_buffer(bytes, copy, length)?;
+        let Some(copy) = buffer.held().1 else {
+            return Ok(buffer);
+        };
+        let core = self.core();
+        let copied = copied.min(length);
+        if copied < length {
+            let (copy_buffer, start) = copy.range(copied);
+            let end = start + (length - copied);
+            let held = Held::Copy(Arc::clone(copy));
+            core.work.fill(core, held, copy_buffer, start, end)?;
+            core.counters.zeroed(length - copied);
+        }
+        if copied > 0 {
+            core.work.made(&buffer.inner, copied)?;
+        }
+        Ok(buffer)
+    }
+
+    /// No Metal counterpart: a Managed buffer made again over bytes it held before: as
+    /// [`Device::new_managed_buffer`] of the same `bytes`, `copy` and `length`, but that its
+    /// device copy, where the device keeps one, is left as it is, and nothing is owed to it. For a
+    /// consumer that ends a device with its buffers live and makes them again on a later one (a
+    /// VM's suspend and resume): it calls [`Device::settle_managed_copies`] on the first and saves
+    /// both blocks, and gives both their bytes back on the second, before this call or after it,
+    /// ahead of the first commit that names the buffer.
+    ///
+    /// The device copy may hold bytes the consumer's block does not, a GPU write's never
+    /// synchronized, so the buffer starts as one the GPU wrote: a copy-in takes the ranges
+    /// [`Buffer::did_modify_range`] names and never the whole buffer in their place.
+    ///
+    /// Err: as [`Device::new_managed_buffer`]'s of its arguments and of the moment. It submits and
+    /// records nothing.
+    pub fn restore_managed_buffer(
+        &self,
+        bytes: (BlockId, u64),
+        copy: Option<(BlockId, u64)>,
+        length: u64,
+    ) -> Result<Buffer, Error> {
+        let buffer = self.placed_managed_buffer(bytes, copy, length)?;
+        if let Some(copy) = buffer.held().1 {
+            copy.note_written();
+        }
+        Ok(buffer)
+    }
+
+    /// No Metal counterpart: brings the device copy of every live Managed buffer up to what a
+    /// commit that names the buffer would make it, so that its block's bytes are the buffer's: for
+    /// a consumer that reads its blocks out with nothing running (a VM's suspend), once
+    /// [`Device::wait_idle`] answered true. Two things wait for such a commit, and a device's end
+    /// would lose them:
+    /// - the copies back that textures over a Managed buffer in images of their own owe for the
+    ///   GPU's writes of them ([`Buffer::new_texture`]), those of textures released since among
+    ///   them;
+    /// - the copies in of the ranges [`Buffer::did_modify_range`] named that no commit has taken,
+    ///   and of a new buffer's first bytes ([`Device::new_managed_buffer`]).
+    ///
+    /// It makes one commit of its own that names each buffer that owes one, whose submission makes
+    /// them in that order, as any commit that names the buffers does, and waits for it. Where none
+    /// owes one, and on a device that keeps no device copy, it submits nothing. A range named or a
+    /// commit made during the call is the consumer's race.
+    ///
+    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Refusal::WaitOnOwnThread`] in
+    /// a completed handler or a listener; [`Refusal::ContentsInFlight`] while a command buffer is
+    /// in flight, whose writes may owe more; [`Error::Vulkan`] where the commit's command buffer
+    /// cannot be made, where its submission fails for want of memory, and with the loss's call and
+    /// result where the device is lost; [`Error::Quiesced`].
+    pub fn settle_managed_copies(&self) -> Result<(), Error> {
+        crate::command::not_in_scheduled_handler()?;
+        let core = self.core();
+        if crate::device::on_completion_thread(core) {
+            return Err(Error::Refused(Refusal::WaitOnOwnThread));
+        }
+        let command_buffers = core.pool.in_flight();
+        if command_buffers > 0 {
+            return Err(Error::Refused(Refusal::ContentsInFlight {
+                command_buffers,
+            }));
+        }
+        let owing: Vec<Buffer> = (core.work.managed_owing().into_iter())
+            .map(|buffer| Buffer::of(buffer, self.clone()))
+            .collect();
+        if owing.is_empty() {
+            return Ok(());
+        }
+        let command_buffer = self.new_command_queue(1)?.command_buffer()?;
+        command_buffer.read_managed(&owing)?;
+        command_buffer.commit()?;
+        command_buffer.wait_until_completed()?;
+        match (command_buffer.error(), self.loss()) {
+            (None, _) => Ok(()),
+            (Some(_), Some(loss)) => Err(Error::Vulkan {
+                call: loss.call,
+                result: loss.result,
+            }),
+            (Some(_), None) => Err(Error::Vulkan {
+                call: "vkQueueSubmit2",
+                result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+            }),
+        }
+    }
+
+    /// A Managed buffer over `bytes` and, where the device keeps one, its device copy at `copy`,
+    /// which it writes nothing of and owes nothing.
+    ///
+    /// Err: as [`Device::new_managed_buffer`]'s of its arguments and of the moment.
+    fn placed_managed_buffer(
+        &self,
+        bytes: (BlockId, u64),
+        copy: Option<(BlockId, u64)>,
+        length: u64,
+    ) -> Result<Buffer, Error> {
         crate::command::not_in_scheduled_handler()?;
         if length == 0 {
             return Err(Error::Refused(Refusal::EmptyBuffer));
@@ -453,19 +565,7 @@ impl Device {
             len: length,
             written: AtomicBool::new(false),
         });
-        let copied = copied.min(length);
-        if copied < length {
-            let (copy_buffer, start) = copy.range(copied);
-            let end = start + (length - copied);
-            let held = Held::Copy(Arc::clone(&copy));
-            core.work.fill(core, held, copy_buffer, start, end)?;
-            core.counters.zeroed(length - copied);
-        }
-        let buffer = self.buffer(block, offset, length, contents, Some(Some(copy)), None);
-        if copied > 0 {
-            core.work.made(&buffer.inner, copied)?;
-        }
-        Ok(buffer)
+        Ok(self.buffer(block, offset, length, contents, Some(Some(copy)), None))
     }
 
     /// Nearest Metal counterpart: the zeroed contents of a new buffer of

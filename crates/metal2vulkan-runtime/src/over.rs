@@ -789,6 +789,9 @@ pub(crate) struct ManagedOvers {
     /// The released entries' count, which the device's gauge holds
     /// ([`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released)).
     released: AtomicUsize,
+    /// The device lists its buffer among those with such a texture made since they were
+    /// (`crate::submit::Work::list_over`).
+    listed: AtomicBool,
     counters: Counters,
 }
 
@@ -946,8 +949,19 @@ impl ManagedOvers {
             entries: Mutex::new(Vec::new()),
             count: AtomicUsize::new(0),
             released: AtomicUsize::new(0),
+            listed: AtomicBool::new(false),
             counters,
         }
+    }
+
+    /// Whether the device already lists its buffer; it does from here.
+    pub(crate) fn listed(&self) -> bool {
+        self.listed.swap(true, Relaxed)
+    }
+
+    /// Whether a texture over it, live or released, owes its copy back for a submitted write.
+    pub(crate) fn owes_back(&self) -> bool {
+        self.any() && lock(&self.entries).iter().any(|entry| entry.back)
     }
 
     /// Whether the buffer has an entry.

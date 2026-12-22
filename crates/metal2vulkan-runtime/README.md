@@ -820,6 +820,24 @@ enables it (Chosen by a query, "Capture and replay"):
   image, a sampler state and every other object is made again by the consumer, and its device
   address or resource ID is a new one. What a texture's image held is saved and given back by its
   own calls (A texture's contents, saved and restored).
+- A Managed buffer with a device copy owes that copy what waits for a commit that names the
+  buffer: the ranges `didModifyRange:` named and no commit took, a new buffer's first bytes, and the
+  copies back of the GPU's writes to textures over the buffer in images of their own.
+  `Device::settle_managed_copies`, after `wait_idle` and before the blocks are read, makes them by
+  one commit of its own that names every such buffer, waited for; it submits nothing where none is
+  owed, and is refused while a command buffer is in flight (`Refusal::ContentsInFlight`). The device
+  copy's block then holds what a command that names the buffer reads. On the later device
+  `Device::restore_managed_buffer` makes the buffer over the two blocks' bytes given back, writing
+  neither and owing nothing, where `new_managed_buffer` would write the copy's bytes from the
+  consumer's. The buffer made so counts as one the GPU wrote: a copy-in takes the ranges named
+  alone (`Buffer::did_modify_range`).
+- Nothing else of a buffer's or a texture's bytes waits past `wait_idle`: a texture over a Shared or
+  Private buffer goes back to it in the segment that wrote it, a zero fill and a `replace_region`
+  are uploads it waits for, a visibility result is in its buffer once its command buffer completed,
+  and a tiled texture's fill is owed from its buffer again (`Texture::contents_info` answers `None`).
+  Three objects keep bytes of their own that no call reads out, in blocks the runtime takes: an
+  indirect command buffer its commands, those a kernel encoded among them, a visible-function table
+  its entries, and an event its value; the consumer sets them again.
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the

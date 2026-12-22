@@ -6451,6 +6451,8 @@ method	metal2vulkan-runtime::Device::record_stage_breach	pub fn record_stage_bre
 method	metal2vulkan-runtime::Device::release_block	pub fn release_block(&self, block: Block) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::replay_identity	pub fn replay_identity(&self) -> Vec<u8>
 method	metal2vulkan-runtime::Device::report_loss	pub fn report_loss(&self, loss: DeviceLoss)
+method	metal2vulkan-runtime::Device::restore_managed_buffer	pub fn restore_managed_buffer(&self, bytes: (BlockId, u64), copy: Option<(BlockId, u64)>, length: u64) -> Result<Buffer, Error>
+method	metal2vulkan-runtime::Device::settle_managed_copies	pub fn settle_managed_copies(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::supports_function_pointers	pub fn supports_function_pointers(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn supports_texture_sample_count(&self, count: u32) -> bool
 method	metal2vulkan-runtime::Device::take_block	pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error>

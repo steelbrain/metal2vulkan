@@ -133,6 +133,7 @@ mod main_cells;
 mod make_parts;
 mod maker_yield;
 mod managed;
+mod managed_settle;
 mod memory;
 mod memoryless;
 mod mesh_draw;

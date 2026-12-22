@@ -792,6 +792,24 @@ impl CommandBuffer {
         f(state.open()?)
     }
 
+    /// Names Managed `buffers` as a command that reads their device copies does, and records no
+    /// more: the commit takes their ranges named, and the submission makes the copies back owed to
+    /// them first ([`Device::settle_managed_copies`](crate::Device::settle_managed_copies)).
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn read_managed(&self, buffers: &[Buffer]) -> Result<(), Error> {
+        self.building(|building| {
+            building.open_segment()?;
+            for buffer in buffers {
+                building.keep(buffer);
+                // The command buffer wrote none of their textures, so none of the copies are its
+                // own to make.
+                building.managed_reach(buffer, &mut Vec::new());
+            }
+            Ok(())
+        })
+    }
+
     /// Takes what is being recorded for an encoder, until [`close_encoder`](Self::close_encoder).
     /// Err: [`Refusal::Committed`]; [`Refusal::EncoderOpen`].
     pub(crate) fn open_encoder(&self) -> Result<Box<Building>, Error> {

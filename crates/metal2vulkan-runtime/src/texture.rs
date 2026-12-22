@@ -3413,6 +3413,7 @@ impl Device {
         if let (Some(buffer), Some((_, copy))) = (texture.managed_over(), texture.copied_over()) {
             let image = Arc::clone(texture.inner.imaged());
             (buffer.over_entries()).add(texture.inner.id, image, copy, copy.range);
+            core.work.list_over(buffer);
         }
         // Over a block no host write reaches, the submissions keep what changes its bytes
         // (`crate::over::PrivateOvers`).

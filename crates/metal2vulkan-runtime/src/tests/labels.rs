@@ -765,6 +765,7 @@ labels! {
     ManagedReadAfterAWriteEncodedAfterIt = "managed_read_after_a_write_encoded_after_it",
     ManagedReadAheadOfAWriteEncodedBeforeIt = "managed_read_ahead_of_a_write_encoded_before_it",
     ManagedReadOnAnotherQueueAfterACompletedWrite = "managed_read_on_another_queue_after_a_completed_write",
+    ManagedSettled = "managed_settled",
     ManagedTwoCopyRule = "managed_two_copy_rule",
     ManagedWholeUpToTheBound = "managed_whole_up_to_the_bound",
     ManagedWrittenByTheGpu = "managed_written_by_the_gpu",

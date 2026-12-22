@@ -242,6 +242,9 @@ pub(crate) struct Work {
     /// once, held weakly: the next group to go takes those copies ([`WorkState::close`]). A
     /// texture's release adds without the work lock, which its drop may run under.
     owed: Mutex<Vec<Weak<BufferInner>>>,
+    /// The Managed buffers a texture over their device copies in an image of its own was made of,
+    /// each once, held weakly ([`Work::list_over`]).
+    over: Mutex<Vec<Weak<BufferInner>>>,
     /// For the device tests: a commit began its count of the wait for the work lock.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) counting: AtomicBool,
@@ -1074,6 +1077,7 @@ impl Work {
             wake_at: AtomicU64::new(u64::MAX),
             released: AtomicU64::new(0),
             owed: Mutex::new(Vec::new()),
+            over: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             counting: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1817,6 +1821,34 @@ impl Work {
         if !(owed.iter()).any(|held| std::ptr::eq(held.as_ptr(), Arc::as_ptr(buffer))) {
             owed.push(Arc::downgrade(buffer));
         }
+    }
+
+    /// A texture over `buffer`'s device copy in an image of its own is made: the device lists the
+    /// buffer, once in its life, for [`Work::managed_owing`]. Buffers gone leave the list where it
+    /// would grow, so it never exceeds twice the live ones it lists.
+    pub(crate) fn list_over(&self, buffer: &Arc<BufferInner>) {
+        if buffer.over_entries().listed() {
+            return;
+        }
+        let mut over = lock(&self.over);
+        if over.len() == over.capacity() {
+            over.retain(|buffer| buffer.strong_count() > 0);
+            let live = over.len();
+            over.reserve_exact(live.max(capture::SWEEP_FLOOR));
+        }
+        over.push(Arc::downgrade(buffer));
+    }
+
+    /// The Managed buffers whose device copies are behind what a commit that names them would
+    /// make them: with ranges named and not taken, or made since the last commit
+    /// (`crate::capture`), or with a copy back owed by a texture over them, live or released
+    /// (`crate::over::ManagedOvers`). A buffer may be named more than once.
+    pub(crate) fn managed_owing(&self) -> Vec<Arc<BufferInner>> {
+        let mut owing: Vec<Arc<BufferInner>> = self.lock().changes.owing().collect();
+        let over: Vec<Arc<BufferInner>> =
+            lock(&self.over).iter().filter_map(Weak::upgrade).collect();
+        owing.extend((over.into_iter()).filter(|buffer| buffer.over_entries().owes_back()));
+        owing
     }
 
     /// The consumer released `block`: where an upload not yet submitted holds it, the release is
