@@ -1101,10 +1101,10 @@ as several's are. All else of it is as with a plain buffer: its memory is the on
 over it lies in place where it did, and its copies are the same (`import_overs`). It costs
 the call and the drop more, once each an import. Timed in the runtime itself, the build before the
 sparse form against the one with it, in arms that took turns in one job a card with nothing beside
-it, the medians of 300 imports a round over 6 or 8 rounds, in microseconds, plain and then sparse;
-a drop is timed until the consumer's `release` runs:
+it, the medians of 300 imports a round over 6 or 8 rounds, in microseconds, plain and then sparse, on
+RADV of Mesa 26.3.2; a drop is timed until the consumer's `release` runs:
 
-| Dma-buf | RX 7900 XTX (job 108020) | RX 550 (job 108033) | 780M, Phoenix (job 108120) |
+| Dma-buf | RX 7900 XTX | RX 550 | 780M (Phoenix) |
 |---|---|---|---|
 | 64 KiB, imported | 17.0, 25.2 | 17.1, 30.9 | 19.0, 29.9 |
 | 64 KiB, dropped | 7.6, 11.2 | 7.6, 11.2 | 7.8, 11.2 |
