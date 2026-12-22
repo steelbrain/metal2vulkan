@@ -576,10 +576,9 @@ fn normalized_encodings() -> Vec<(VertexFormat, Encoding)> {
         .collect()
 }
 
-/// A normalized decode is the device's product of the code and its maximum's reciprocal, or an
-/// unsigned 10-bit field's product and multiply-add: `OpFMul`s, with neither an integer division
-/// sequence (`OpUDiv`) nor an `OpFDiv`, and a `Fma` a 10-bit field for `UInt1010102Normalized`
-/// alone.
+/// A normalized decode is the device's product of the code and its maximum's reciprocal, an
+/// unsigned 10-bit field's of 1025 times its code: one `OpFMul` a component, with neither an
+/// integer division sequence (`OpUDiv`) nor an `OpFDiv`, a `Fma` or an `OpFAdd`.
 #[test]
 fn a_normalized_decode_is_a_product_by_the_reciprocal() {
     let formats = normalized_encodings();
@@ -588,9 +587,12 @@ fn a_normalized_decode_is_a_product_by_the_reciprocal() {
         let m = module(e, float(4), Elem::Direct, 0);
         let (ops, fmas) = opcodes(m);
         assert!(ops.contains(&(crate::spv::Op::FMul as u32)), "{format:?}");
-        let want = 3 * usize::from(format == VertexFormat::UInt1010102Normalized);
-        assert_eq!(fmas, want, "{format:?}");
-        for op in [crate::spv::Op::UDiv, crate::spv::Op::FDiv] {
+        assert_eq!(fmas, 0, "{format:?}");
+        for op in [
+            crate::spv::Op::UDiv,
+            crate::spv::Op::FDiv,
+            crate::spv::Op::FAdd,
+        ] {
             assert!(
                 !ops.contains(&(op as u32)),
                 "{format:?} decodes with {op:?}"
@@ -611,19 +613,42 @@ fn product(c: i64, d: u32) -> f64 {
     f64::from(((c as f32) * (1.0 / d as f32)).max(-1.0))
 }
 
-/// The parts of `1 / 1023` give every 10-bit code its correctly rounded quotient, whether the
-/// device answers the decode's `Fma` by one rounding (`mul_add`) or by a product and a sum (Rust's
-/// `f32` operations, which it never contracts), the first product exact.
+/// The decode's one product gives every 10-bit code its correctly rounded quotient, the constant and
+/// the converted `1025 · c` exact, whether a device answers it as a product or as a multiply-add of
+/// zero. The sum of the code's products with two parts of `1 / 1023`, the first of 14 significant
+/// bits so that its product is exact, is that value too where the device keeps the two products,
+/// fused with the sum or not; where it joins them into one, by the parts' sum, the 24 codes the
+/// reciprocal product misses are missed, code 17 as Intel's Windows driver for the UHD Graphics 630
+/// (101.2140) answered it, under `NoContraction` on both.
 #[test]
-fn the_parts_of_1023_give_every_code_its_quotient() {
-    let (hi, lo) = parts_of_1023();
-    for c in 0..=1023i64 {
-        let n = c as f32;
-        assert_eq!(f64::from(n * hi), f64::from(n) * f64::from(hi), "{c}");
-        let want = exact_quotient(c, 1023);
+fn one_product_gives_every_ten_bit_code_its_quotient_where_two_joined_do_not() {
+    let r = RECIPROCAL_OF_1023_TIMES_1025;
+    assert_eq!(f64::from(r), 2f64.powi(-20) + 2f64.powi(-40));
+    let reciprocal = 1.0 / 1023.0f64;
+    let hi = f32::from_bits((reciprocal as f32).to_bits() & !0x3FF);
+    let lo = (reciprocal - f64::from(hi)) as f32;
+    let mut missed = Vec::new();
+    for c in 0..=1023u16 {
+        let want = exact_quotient(i64::from(c), 1023);
+        let n = (1025 * u32::from(c)) as f32;
+        assert_eq!(f64::from(n), f64::from(1025 * u32::from(c)), "{c}");
+        assert_eq!(f64::from(n * r), want, "{c}");
+        assert_eq!(f64::from(n.mul_add(r, 0.0)), want, "{c}");
+        let n = f32::from(c);
         assert_eq!(f64::from(n * hi + n * lo), want, "{c}");
         assert_eq!(f64::from(n.mul_add(hi, n * lo)), want, "{c}");
+        if f64::from(n * (hi + lo)) != want {
+            missed.push(c);
+        }
     }
+    let product_misses =
+        |&c: &u16| product(i64::from(c), 1023) != exact_quotient(i64::from(c), 1023);
+    assert_eq!(
+        missed,
+        (0..=1023).filter(product_misses).collect::<Vec<_>>()
+    );
+    assert_eq!((missed.len(), missed[0]), (24, 17));
+    assert_eq!((17.0 * (hi + lo)).to_bits(), 1_015_554_568);
 }
 
 /// Every byte decodes as UNORM8 / SNORM8 (and BGRA8's reordered UNORM8) to the reciprocal

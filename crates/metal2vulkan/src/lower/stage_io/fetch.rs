@@ -711,39 +711,33 @@ fn normalized(fb: &mut FunctionBuilder<'_>, c: SValue, bits: u8, signed: bool) -
     fb.glsl(GlslOp::FMax, &[q, minus_one])
 }
 
-/// The two parts `(hi, lo)` of `1 / 1023`: `hi` the `f32` nearest it with its low 10 significand
-/// bits cleared, so that it holds 14 significant bits and its product with a 10-bit code is exact
-/// in `f32`; `lo` the `f32` nearest the rest, `1 / 1023 - hi`.
-fn parts_of_1023() -> (f32, f32) {
-    let r = 1.0 / 1023.0f64;
-    let hi = f32::from_bits((r as f32).to_bits() & !0x3FF);
-    // `hi` lies within a factor of two of `r`, so the difference is exact in `f64`.
-    (hi, (r - f64::from(hi)) as f32)
-}
+/// `2^-20 + 2^-40`, exact in `f32`: the reciprocal of `1023 · 1025 = 2^20 - 1` but for `2^-40` of
+/// it, relatively.
+const RECIPROCAL_OF_1023_TIMES_1025: f32 = ((1u32 << 20) + 1) as f32 / (1u64 << 40) as f32;
 
 /// The float of a `UInt1010102Normalized` 10-bit field `c` (zero-extended in a `u32`): Metal's
 /// fetch, the correctly rounded quotient `c / 1023`, where the product [`normalized`] takes reads
-/// 24 of the 1,024 codes one `f32` ulp low. It is `c · hi + c · lo` of [`parts_of_1023`], the
-/// second product an `OpFMul` and the first with the sum a `Fma`, each decorated `NoContraction`.
+/// 24 of the 1,024 codes one `f32` ulp low. It is `float(1025 · c)` times
+/// [`RECIPROCAL_OF_1023_TIMES_1025`], one `OpFMul` decorated `NoContraction`: `c / 1023` is
+/// `1025 · c / (2^20 - 1)`.
 ///
-/// Vulkan rounds `OpFMul` and `OpFAdd` correctly (to nearest even under `RoundingModeRTE`, else in
-/// the device's rounding mode) and `OpFDiv` only within 2.5 ulp (the specification's "Precision
-/// and Operation of SPIR-V Instructions"), so a division is not exact. `c · hi` is exact and
-/// `c · lo` adds the rest, so the sum before its rounding lies within `2^-42` of the quotient,
+/// Vulkan rounds `OpFMul` correctly (to nearest even under `RoundingModeRTE`, else in the device's
+/// rounding mode) and `OpFDiv` only within 2.5 ulp (the specification's "Precision and Operation
+/// of SPIR-V Instructions"), so a division is not exact. `1025 · c` is less than `2^21`, so its
+/// conversion is exact, and the product before its rounding lies within `2^-40` of the quotient,
 /// relatively, where the quotient lies more than `2^-35` from any midpoint between two `f32`s
-/// (1023 is odd: `c / 1023` is no dyadic fraction but at 0 and 1023); the sum's one rounding to
-/// nearest is the quotient's. A device may answer `Fma` by one rounding or by a multiply and an
-/// add, which are one value here, `c · hi` being exact, so the read records no
-/// `PrecisionNote::NativeFma`. The decoration keeps a device from joining the two products into
-/// one by `hi + lo`, whose rounding is the miss.
+/// (1023 is odd: `c / 1023` is no dyadic fraction but at 0 and 1023); its one rounding to nearest
+/// is the quotient's. A sum of `c`'s products with two parts of `1 / 1023` is that value too, but
+/// Intel's Windows driver for the UHD Graphics 630 (101.2140) joins the products into one, whose
+/// rounding is the miss, whatever their `NoContraction`; one product leaves nothing to join.
 fn ten_bit_quotient(fb: &mut FunctionBuilder<'_>, c: SValue) -> BResult<SValue> {
+    let k = k32(fb, 1025)?;
+    let n = fb.binary(BinOp::IMul, c, k)?;
     let ft = ops::ty(fb, f32_scalar())?;
-    let n = fb.convert(ConvOp::ConvertUToF, c, ft)?;
-    let (hi, lo) = parts_of_1023();
-    let hi = ops::splat(fb, f32_scalar(), u64::from(hi.to_bits()))?;
-    let lo = ops::splat(fb, f32_scalar(), u64::from(lo.to_bits()))?;
-    let rest = fb.binary_with(BinOp::FMul, n, lo, Contraction::Forbidden)?;
-    fb.glsl_with(GlslOp::Fma, &[n, hi, rest], Contraction::Forbidden)
+    let f = fb.convert(ConvOp::ConvertUToF, n, ft)?;
+    let r = u64::from(RECIPROCAL_OF_1023_TIMES_1025.to_bits());
+    let r = ops::splat(fb, f32_scalar(), r)?;
+    fb.binary_with(BinOp::FMul, f, r, Contraction::Forbidden)
 }
 
 /// The `f32` of half bits `h`: the device's widening of them (`narrow::from_bits`), the `half`'s
