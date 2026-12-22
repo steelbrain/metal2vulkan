@@ -389,6 +389,12 @@ pub(crate) struct Building {
     vertex_changes: u64,
     /// What the open render encoder's last draw left.
     pub(crate) last_draw: LastDraw,
+    /// The index buffer bound in the current segment's command buffer: buffer, offset and type.
+    /// Vulkan keeps it across renderings and pipeline binds of one command buffer.
+    index: Option<(vk::Buffer, u64, vk::IndexType)>,
+    /// The last index buffer kept, by its object's address, which the recording keeps, and the
+    /// segment it was noted for ([`Building::keep_index`]).
+    index_kept: Option<(usize, usize)>,
     /// What the encoders counted since the last one ended, added to the device's counters as each
     /// ends ([`CommandBuffer::close_encoder`]).
     tally: Tally,
@@ -807,6 +813,8 @@ impl CommandBuffer {
                         vertex: Vec::new(),
                         vertex_changes: 0,
                         last_draw: LastDraw::default(),
+                        index: None,
+                        index_kept: None,
                         tally: Tally::default(),
                         acquires: Vec::new(),
                         presents: Vec::new(),
@@ -1885,6 +1893,7 @@ impl Building {
         self.pushes_lost();
         self.vertex.clear();
         self.vertex_changes += 1;
+        self.index = None;
     }
 
     /// Ends the last segment's commands, if it has any, `moves` in its end barrier and `end`, the
@@ -2586,6 +2595,14 @@ impl Building {
         }
     }
 
+    /// Whether the index buffer needs binding to `index`, a buffer, its offset and its type, in the
+    /// current command buffer: it holds another, or none. It is bound so from now.
+    pub(crate) fn index_needed(&mut self, index: (vk::Buffer, u64, vk::IndexType)) -> bool {
+        let needed = self.index != Some(index);
+        self.index = Some(index);
+        needed
+    }
+
     /// Whether `push`, the push bytes of a dispatch or a draw from offset 0, needs recording in
     /// the current command buffer: its push bytes do not already begin with it. They do from now.
     pub(crate) fn push_needed(&mut self, push: &[u8]) -> bool {
@@ -2699,6 +2716,16 @@ impl Building {
         unsafe { self.hand_block(buffer.held().0) };
     }
 
+    /// Keeps `buffer`, a draw's index buffer, as [`keep`](Self::keep) does: once for the draws of a
+    /// segment that read the same one after another.
+    pub(crate) fn keep_index(&mut self, buffer: &Buffer) {
+        let kept = (<Buffer as Handle>::address(buffer), self.gpu.segments.len());
+        if self.index_kept != Some(kept) {
+            self.keep(buffer);
+            self.index_kept = Some(kept);
+        }
+    }
+
     /// Lists `buffer`, kept now for the first time by itself or through a texture over it, among
     /// those the commit looks up for ranges named (`ByKind::managed`) where it is a Managed buffer
     /// with a device copy.
@@ -2768,6 +2795,13 @@ impl Building {
     /// bytes undefined. The next draw pushes its own again.
     pub(crate) fn pushes_lost(&mut self) {
         self.pushed.lost();
+    }
+
+    /// The execution of indirect commands leaves the push bytes and the index buffer undefined:
+    /// the next draw records its own again.
+    pub(crate) fn executed_commands(&mut self) {
+        self.pushes_lost();
+        self.index = None;
     }
 
     /// Keeps `block` until the command buffer retires, handed over by the current segment's

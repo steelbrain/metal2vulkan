@@ -5167,8 +5167,11 @@ impl RenderCommandEncoder {
         // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
         // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them
         // as the draw runs.
+        if let Some(buffer) = index_buffer {
+            building.keep_index(buffer);
+        }
         let [patch_indices, control_points] = patch_buffers;
-        for buffer in [index_buffer, arguments, patch_indices, control_points]
+        for buffer in [arguments, patch_indices, control_points]
             .into_iter()
             .flatten()
         {
@@ -5464,7 +5467,9 @@ impl RenderCommandEncoder {
                         },
                         Some((_, buffer, offset, ty)),
                     ) => {
-                        device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                        if building.index_needed((buffer, offset, ty)) {
+                            device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                        }
                         device.cmd_draw_indexed(
                             command,
                             index_count,
@@ -5511,7 +5516,9 @@ impl RenderCommandEncoder {
                         let stride = indirect_bytes(index.is_some()) as u32;
                         match index {
                             Some((_, buffer, index_offset, ty)) => {
-                                device.cmd_bind_index_buffer(command, buffer, index_offset, ty);
+                                if building.index_needed((buffer, index_offset, ty)) {
+                                    device.cmd_bind_index_buffer(command, buffer, index_offset, ty);
+                                }
                                 device.cmd_draw_indexed_indirect(
                                     command,
                                     reached,
@@ -5616,12 +5623,11 @@ impl RenderCommandEncoder {
             }
         }
         // An execution holds its records, layout and region until the command buffer retires,
-        // and leaves the push bytes undefined (and the index buffer, which every indexed draw
-        // binds again).
+        // and leaves the push bytes and the index buffer undefined.
         if let (Call::Commands { buffer, .. }, Some((_, executed, _))) = (call, execution) {
             building.keep_block(buffer.block());
             building.keep_executed(executed);
-            building.pushes_lost();
+            building.executed_commands();
         }
         // After a draw by bits, the push bytes keep every fragment again, and the next draw
         // records the encoder's tests and reference where they differ from the last draw's.
