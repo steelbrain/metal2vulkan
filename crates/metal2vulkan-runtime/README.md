@@ -3136,7 +3136,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     uses the texture after a command wrote the buffer copies them in again first; a segment that
     leans on the leading copy for a buffer an earlier segment of the held group wrote leads a new
     group. A render pass whose load action writes the texture whole (`Clear` or `DontCare` over
-    its one level and slice) takes neither copy in, the load overwriting what either would bring.
+    its one level and slice) takes neither copy in, the load overwriting what either would bring,
+    and the leading copy is not made for a later segment of the submission either, as it would go
+    ahead of that load.
     A command that wrote the texture leaves it to go back to the buffer before the next
     command of the segment that reaches the buffer, and at the segment's end, whose end barrier
     then reaches the host. Metal reads Shared memory when the command buffer executes; every member
@@ -3144,7 +3146,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     CPU write between two members' commits races an uncompleted command buffer, and Metal does not
     define which bytes it sees; the bytes at the group's execution are one of the allowed outcomes.
     A guest that waits for a completion before writing has, by that fact, a command buffer not in
-    a held group.
+    a held group. A Managed buffer without a device copy is copied in as often, though Metal's
+    contract asks the program to name each host write (`didModifyRange:`): a Mac with one copy of
+    the buffer shows a write no range names at the next use (an M3 Max does,
+    `crates/metal2vulkan-conformance/probes/managed_texture_stale_write.m`), so a program written
+    there may leave one unnamed and look right, and copying at named ranges alone would show it old
+    texels.
   - Over a buffer whose bytes no host write reaches, in a Private block the consumer took
     (`Device::take_block`) or in an exported block (`Device::new_exported_block`), the Shared rules
     inside a segment, and the leading copy only once after each event that changes the bytes: the
@@ -3183,8 +3190,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     work wrote the buffer (a binding whose compiled interface writes it, a blit or fill into it),
     by the upload that leads the next submission using it, in the order submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
-    copy ahead of that group. A capture over its range settles that copy only for the command
-    buffers committed at or after the capture; one committed before it takes its own. Both copy
+    copy ahead of that group. That upload makes none for a command buffer whose first use of the
+    texture is a render pass that writes it whole, as above, but where a later submission carries
+    the command buffer's last segment. A capture over its range settles that copy only for the
+    command buffers committed at or after the capture; one committed before it takes its own. Both copy
     from the device copy. Back, where device work
     wrote the texture, before the next reader of the device copy (a binding that reaches the
     buffer, a blit from or into it, a copy into another texture over a range that meets its, a

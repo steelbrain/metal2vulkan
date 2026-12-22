@@ -33,7 +33,9 @@
 //! - **None before a whole write.** A render pass whose load action writes the texture whole
 //!   before anything reads it (`Clear` or `DontCare` over its one level and slice) takes neither
 //!   copy in: its first use in the segment leans on no leading copy, and a stale image takes no
-//!   copy, the load overwriting what either would bring ([`Reached::Whole`]).
+//!   copy, the load overwriting what either would bring ([`Reached::Whole`]). Nor does a later
+//!   segment of the submission that leans on the leading copy take it for such a texture: the copy
+//!   would go ahead of the load, which overwrites it too ([`Leans::writes_first`]).
 //! - **Across textures over the same bytes.** Two textures over one buffer whose bytes meet alias,
 //!   as in Metal: a write through one makes the other's image stale, and the other's next use
 //!   takes the first's copy back, then its own copy in. Textures over bytes that do not meet owe
@@ -176,6 +178,8 @@ pub(crate) fn copied(texture: Option<&Arc<TextureInner>>) -> u32 {
 pub(crate) struct Overs {
     /// The textures it used; once it has ended, those that lean on the leading copy alone.
     used: Vec<Used>,
+    /// The images of the textures its first use of wrote whole ([`Reached::Whole`]).
+    whole_first: Vec<vk::Image>,
     /// The blocks the used textures lie in.
     under: HashSet<BlockId, BuildHasherDefault<AddressHasher>>,
     /// The memory the segment's commands wrote other than by a copy back.
@@ -220,6 +224,8 @@ struct Used {
 /// What a held group's ended segments wrote, as [`Overs`] keeps it.
 #[derive(Default)]
 pub(crate) struct Leans {
+    /// The images of the textures a segment wrote whole at its first use of them.
+    whole_first: Vec<vk::Image>,
     wrote: Written,
     backed: Vec<(Span, u32)>,
     unbound: bool,
@@ -238,8 +244,16 @@ impl Leans {
         })
     }
 
+    /// Whether a segment of these wrote `image` whole before it read it, so that a leading copy
+    /// into it for a segment after that one ([`conflicts`](Self::conflicts) not) would be
+    /// overwritten unread.
+    pub(crate) fn writes_first(&self, image: vk::Image) -> bool {
+        self.whole_first.contains(&image)
+    }
+
     /// Adds the writes of `later`, an ended segment.
     pub(crate) fn join(&mut self, later: &Overs) {
+        self.whole_first.extend_from_slice(&later.whole_first);
         self.wrote.extend(&later.wrote);
         self.backed.extend_from_slice(&later.backed);
         self.unbound |= later.unbound;
@@ -372,6 +386,9 @@ impl Overs {
                 draw_rows: rows,
                 ..copy
             });
+        }
+        if whole {
+            self.whole_first.push(copy.image);
         }
         self.under.insert(copy.memory.block);
         self.used.push(Used {

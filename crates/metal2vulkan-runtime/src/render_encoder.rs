@@ -1656,6 +1656,9 @@ fn begin(
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
     for t in pass.targets() {
+        if t.ycbcr.is_none() && t.writes_whole(pass.reach) {
+            building.cleared_managed(&t.texture);
+        }
         building.keep_texture(&t.texture);
         building.hold_attachment_view(&t.attachment);
         if let Some(y) = &t.ycbcr {

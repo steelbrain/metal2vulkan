@@ -568,7 +568,9 @@ pub(crate) struct Gpu {
     /// (`crate::texture::TexelRows`), so a texture bound for a dispatch is marked at the dispatch that
     /// uses its image ([`Building::imaged_managed`]); a texture that has no rows, at its
     /// binding, as every other command's is.
-    pub(crate) managed_imaged: Vec<Arc<TextureInner>>,
+    /// Each with whether the first of those commands is a render pass whose load writes it whole
+    /// ([`Building::cleared_managed`]).
+    pub(crate) managed_imaged: Vec<(Arc<TextureInner>, bool)>,
     /// It has nothing for the GPU ([`is_empty`](Self::is_empty)) and took a Managed buffer's
     /// copy-in (`crate::capture`), which is then its submission: set by the submit thread as its
     /// group goes. The copy's GPU run is the runtime's own, so its stages count none ([`retire`]).
@@ -2986,12 +2988,23 @@ impl Building {
     /// image of its own, the submission that takes the command buffer makes the copy in an event
     /// owes it (`crate::over::ManagedOvers`), once a command buffer.
     pub(crate) fn imaged_managed(&mut self, texture: &impl TextureObject) {
+        self.uses_managed(texture, false);
+    }
+
+    /// [`imaged_managed`](Self::imaged_managed) of a render pass whose load writes the texture's
+    /// one level and slice whole, ahead of the pass's other marks of it: where no command of the
+    /// command buffer used it before, the copy in owed is not made, as the load overwrites it.
+    pub(crate) fn cleared_managed(&mut self, texture: &impl TextureObject) {
+        self.uses_managed(texture, true);
+    }
+
+    fn uses_managed(&mut self, texture: &impl TextureObject, whole: bool) {
         if texture.managed_over().is_none() {
             return;
         }
         let imaged = &mut self.gpu.managed_imaged;
-        if !imaged.iter().any(|kept| kept.id() == texture.id()) {
-            imaged.push(Arc::clone(texture.object()));
+        if !imaged.iter().any(|(kept, _)| kept.id() == texture.id()) {
+            imaged.push((Arc::clone(texture.object()), whole));
         }
     }
 

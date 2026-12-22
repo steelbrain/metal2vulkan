@@ -2821,8 +2821,10 @@ impl WorkState {
             }
         }
         // A copy two segments lean on counts as a draw's at rows slots where both used it so
-        // alone (`OverCopy::draw_rows`).
-        for copy in segment.overs.leaning() {
+        // alone (`OverCopy::draw_rows`). Into an image an earlier segment writes whole first, none:
+        // the image holds that segment's texels, which the leading copy would go ahead of.
+        let leaning = segment.overs.leaning();
+        for copy in leaning.filter(|copy| !group.leans.writes_first(copy.image)) {
             match group.overs.iter_mut().find(|kept| kept.image == copy.image) {
                 Some(kept) => kept.draw_rows &= copy.draw_rows,
                 None => group.overs.push(copy),
@@ -2977,19 +2979,24 @@ impl WorkState {
         let partial = batch.partial;
         let head =
             (fifo.entries.front().filter(|_| partial)).and_then(|entry| entry.pending.as_ref());
+        // One the command buffer first writes whole takes none, its own copy back to come. It
+        // still takes it where a later submission carries its last segment, as the write may be
+        // there, behind another queue's read.
         let readers = (batch.finished.iter())
             .filter(|(_, _, error)| error.is_none())
-            .map(|(_, pending, _)| pending)
-            .chain(head)
-            .filter(|pending| !pending.gpu.managed_imaged.is_empty() && !pending.gpu.is_empty());
-        for pending in readers {
-            for texture in &pending.gpu.managed_imaged {
+            .map(|(_, pending, _)| (pending, true))
+            .chain(head.map(|pending| (pending, false)))
+            .filter(|(pending, _)| {
+                !pending.gpu.managed_imaged.is_empty() && !pending.gpu.is_empty()
+            });
+        for (pending, last) in readers {
+            for (texture, whole) in &pending.gpu.managed_imaged {
                 let Some(buffer) = texture.managed_over() else {
                     continue;
                 };
                 let taken =
                     (buffer.over_entries()).take_into(texture.id(), pending.seq, &mut batch.backs);
-                batch.overs.extend(taken);
+                batch.overs.extend(taken.filter(|_| !(last && *whole)));
             }
         }
         // Over a block no host write reaches, a texture takes its copy in only where an event

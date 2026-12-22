@@ -910,6 +910,7 @@ labels! {
     PartialCopies = "partial_copies",
     PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsAlphaPlaneUnread = "pass_counts_alpha_plane_unread",
+    PassCountsClearedBefore = "pass_counts_cleared_before",
     PassCountsCopyFirst = "pass_counts_copy_first",
     PassCountsFirstBarrier = "pass_counts_first_barrier",
     PassCountsFirstDraw = "pass_counts_first_draw",

@@ -32,6 +32,11 @@
 //!   none into its alpha plane before a pass that clears it whole, and both planes' before a pass
 //!   that clears part of it; the alpha plane is the texture's element of set 2 only where shaders
 //!   read it.
+//! - `Metrics::over_copies` of a pass and the reads after it, each in a command buffer of its own
+//!   and all in one submission, over a Shared, a Private and a Managed buffer (with one copy and
+//!   with two): a target cleared whole takes no copy in, for the reads neither, though its store
+//!   does not care; one cleared in part, or read before the clear, takes the one it needs, and
+//!   every read finds the texels it is owed.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel and `colored_fragment` writes the vertices' colour. `llvm-as` assembles them; without it
@@ -40,19 +45,22 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, finished, BODY_RUN,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, read, readable, run, state, target, texels, vertices, Buffers, BLACK,
         BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::managed::on_device::new_managed;
     use crate::texture::TextureObject;
     use crate::{
-        BlitOption, Buffer, BufferLayout, ClearColor, CommandBuffer, CullMode, Error, HostBytes,
-        IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType, Region,
-        RenderPassDescriptor, RenderPipelineState, ScissorRect, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage, Viewport, VisibilityResultMode,
-        Winding, YCbCrMatrix, YCbCrRange,
+        BlitOption, Buffer, BufferLayout, ClearColor, CommandBuffer, CullMode, Device, Error,
+        HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType,
+        Region, RenderPassDescriptor, RenderPipelineState, ScissorRect, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, Viewport,
+        VisibilityResultMode, Winding, YCbCrMatrix, YCbCrRange,
     };
 
     /// `d`'s render command encoder on `command_buffer`, ended with nothing encoded.
@@ -716,6 +724,228 @@ mod on_device {
             drop((over, buffer, command_buffer, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
+    }
+
+    /// The byte of every host-written texel of [`cleared_in_one_submission`]'s buffers.
+    const HOST: u8 = 0x5A;
+
+    /// Whether a texture over a buffer of storage mode `mode`, new, in an image of its own, takes
+    /// a copy in where a pass clears it and later command buffers of the same submission read it,
+    /// of a buffer whose every byte is [`HOST`]. Each case is a texture and a buffer of its own:
+    /// cleared whole and read (no copy in); cleared whole with a store that does not care, and
+    /// read (none); cleared in part, 8 pixels wide, and read (one, the texels past the pass's
+    /// reach the buffer's); read, cleared whole and read (one, the first read's texels the
+    /// buffer's). Beside those, one copy back a pass at its segment's end, but over a Managed
+    /// buffer's device copy, whose copy back waits for a reader of the buffer. The rows' padding
+    /// stays the buffer's. Answers each case with the copies in and back it made and those it owed.
+    fn cleared_in_one_submission(
+        name: &str,
+        device: &Device,
+        mode: StorageMode,
+        first: u32,
+    ) -> Vec<(String, u64, u64)> {
+        let format = PixelFormat::RGBA8Unorm;
+        let align = (device.minimum_linear_texture_alignment(format))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let row = u64::from(WIDE) * 4;
+        let pitch = row.next_multiple_of(align) + align;
+        let len = pitch * u64::from(ROWS);
+        let two = mode == StorageMode::Managed && !device.has_unified_memory();
+        let queue = device.new_command_queue(8).expect("a queue");
+        let shared = || {
+            let block = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, len, Some(0)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (block, buffer)
+        };
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDE, ROWS);
+        d.usage = TextureUsage::RENDER_TARGET;
+        let red = [0xff, 0, 0, 0xff];
+        let host = [HOST; 4];
+        // What each command buffer does: clears the texture, `whole` or 8 pixels wide, and stores
+        // it or does not care to, or reads it.
+        #[derive(Clone, Copy)]
+        enum Does {
+            Clears { whole: bool, stores: bool },
+            Reads,
+        }
+        use Does::{Clears, Reads};
+        let clears = |whole, stores| Clears { whole, stores };
+        let cases = [
+            ("cleared whole", vec![clears(true, true), Reads], 0),
+            ("cleared, not stored", vec![clears(true, false), Reads], 0),
+            ("cleared in part", vec![clears(false, true), Reads], 1),
+            ("read first", vec![Reads, clears(true, true), Reads], 1),
+        ];
+        let mut kept = Vec::new();
+        let mut counts = Vec::new();
+        for (index, (what, does, copies_in)) in (first..).zip(cases) {
+            let what = format!("{name}: {mode:?}: {what}");
+            let class = match mode {
+                StorageMode::Private => MemoryClass::Private,
+                _ => MemoryClass::Shared,
+            };
+            let block =
+                (device.take_block(class, len)).unwrap_or_else(|error| panic!("{what}: {error}"));
+            let buffer = match mode {
+                StorageMode::Managed => new_managed(device, block.id, 0, len, 0),
+                _ => device.new_buffer(block.id, 0, len, None),
+            }
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let fill = queue.command_buffer().expect("a command buffer");
+            match buffer.contents() {
+                Some(contents) => {
+                    // SAFETY: the buffer is as long, and no command reaches it.
+                    unsafe { contents.as_ptr().write_bytes(HOST, len as usize) };
+                    (buffer.did_modify_range(0, len))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    (fill.record_for_test(&[&buffer], |_, _| {})).expect("its commands");
+                }
+                None => {
+                    let mut blit = fill.blit_command_encoder().expect("an encoder");
+                    (blit.fill_buffer(&buffer, 0..len, HOST))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    blit.end_encoding();
+                }
+            }
+            fill.commit().expect("a commit");
+            finished(&what, &fill);
+            let texture = (buffer.new_texture(&d, Some(index), 0, pitch))
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            assert!(texture.copied_over().is_some(), "{what}: in place");
+            settled(device);
+
+            let before = device.counters().metrics().over_copies;
+            let mut reads = Vec::new();
+            let core = device.core();
+            let given = core.work.assigned().len();
+            core.work.pause();
+            // The fill's own GPU time does not decide whether the command buffers go together.
+            let probe = queue.command_buffer().expect("a command buffer");
+            probe.queue().set_run_for_test(BODY_RUN);
+            drop(probe);
+            let work: Vec<CommandBuffer> = (does.iter())
+                .map(|&does| {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    match does {
+                        Clears { whole, stores } => {
+                            let mut pass = pass_of(&texture, LoadAction::Clear);
+                            let target = &mut pass.color_attachments[0];
+                            target.clear_color = ClearColor::new(1.0, 0.0, 0.0, 1.0);
+                            if !stores {
+                                target.store_action = StoreAction::DontCare;
+                            }
+                            if !whole {
+                                pass.render_target_width = 8;
+                            }
+                            encode(&what, &command_buffer, &pass);
+                        }
+                        Reads => {
+                            let out = shared();
+                            let mut blit = command_buffer.blit_command_encoder().expect("one");
+                            let layout = BufferLayout {
+                                offset: 0,
+                                bytes_per_row: row,
+                                bytes_per_image: 0,
+                            };
+                            (blit.copy_from_texture_to_buffer(
+                                &texture,
+                                TexturePlace::default(),
+                                [WIDE, ROWS, 1],
+                                &out.1,
+                                layout,
+                            ))
+                            .unwrap_or_else(|error| panic!("{what}: the read: {error}"));
+                            blit.end_encoding();
+                            reads.push(out);
+                        }
+                    }
+                    command_buffer.commit().expect("a commit");
+                    command_buffer
+                })
+                .collect();
+            core.work.resume();
+            for command_buffer in &work {
+                finished(&what, command_buffer);
+                assert_eq!(command_buffer.error(), None, "{what}");
+            }
+            let values = core.work.assigned().split_off(given);
+            assert!(
+                values.len() == work.len() && values.iter().all(|value| value.1 == values[0].1),
+                "{what}: one submission: {values:?}"
+            );
+            settled(device);
+            let copies = device.counters().metrics().over_copies - before;
+            counts.push((what.clone(), copies, copies_in + u64::from(!two)));
+
+            // The texels each read is owed, by the clears before it.
+            let mut texels = vec![host; WIDE as usize];
+            let mut read = reads.iter();
+            let mut known = true;
+            for does in &does {
+                match does {
+                    Clears { whole, stores } => {
+                        known = *stores;
+                        let reach = if *whole { WIDE as usize } else { 32 };
+                        texels[..reach].fill(red);
+                    }
+                    Reads => {
+                        let (_, out) = read.next().expect("its read");
+                        if !known {
+                            continue;
+                        }
+                        let bytes = bytes_of(out);
+                        for y in 0..ROWS as usize {
+                            let got = &bytes[y * row as usize..][..row as usize];
+                            assert_eq!(got, texels.concat(), "{what}: a read's row {y}");
+                        }
+                    }
+                }
+            }
+            if !two && mode != StorageMode::Private {
+                let bytes = bytes_of(&buffer);
+                for (y, bytes) in bytes.chunks(pitch as usize).enumerate() {
+                    let (got, past) = bytes.split_at(row as usize);
+                    if known {
+                        assert_eq!(got, texels.concat(), "{what}: the buffer's row {y}");
+                    }
+                    assert!(past.iter().all(|&b| b == HOST), "{what}: row {y}'s padding");
+                }
+            }
+            kept.push((texture, buffer, block, reads));
+        }
+        for (what, copies, owed) in &counts {
+            println!("pass_counts: {what}: {copies} copies in and back, {owed} owed");
+        }
+        counts
+    }
+
+    #[test]
+    fn every_device_copies_nothing_into_a_target_cleared_earlier_in_its_submission() {
+        let mut wrong = Vec::new();
+        each_device_in_both_forms(Label::PassCountsClearedBefore, |name, _, device| {
+            let modes = [
+                StorageMode::Shared,
+                StorageMode::Private,
+                StorageMode::Managed,
+            ];
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 4 * modes.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for (first, mode) in (first..).step_by(4).zip(modes) {
+                let counts = cleared_in_one_submission(name, &device, mode, first);
+                wrong.extend(
+                    counts
+                        .into_iter()
+                        .filter(|(_, copies, owed)| copies != owed),
+                );
+            }
+        });
+        assert!(
+            wrong.is_empty(),
+            "copies in and back, and those owed: {wrong:?}"
+        );
     }
 
     /// A texture of `RGB10A8_2P_XR10` over a surface's two planes (`Buffer::new_ycbcr_texture`), of
