@@ -1,9 +1,9 @@
 //! Functions of Metal's library on the CPU SPIR-V interpreter, each owned fixture's entry against
-//! the answers the M3 Max gives, computed here: `nextafter` of `half` and `float`
-//! (`nextafter_steps`), `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no
-//! ballot (`simd_votes`), and the weak compare-exchange of an `atomic<float>` in device,
-//! threadgroup and thread memory (`float_compare_exchange`). `llvm-as` assembles each fixture;
-//! without it the tests skip visibly.
+//! the answers the M3 Max gives, computed here: `ilogb` and `frexp` as Metal 4.1 compiles them
+//! (`ilogb_metal41`, `frexp_metal41`), `nextafter` of `half` and `float` (`nextafter_steps`),
+//! `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no ballot (`simd_votes`), and
+//! the weak compare-exchange of an `atomic<float>` in device, threadgroup and thread memory
+//! (`float_compare_exchange`). `llvm-as` assembles each fixture; without it the tests skip visibly.
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
@@ -70,6 +70,104 @@ impl Dispatch<'_> {
                 );
             }
         }
+    }
+}
+
+/// 24 values of `float`: zeros, denormals, the smallest normals, one and its neighbour, powers of
+/// two, the largest finite values, infinities and NaNs.
+const FLOATS: [u32; 24] = [
+    0,
+    0x8000_0000,
+    1,
+    0x8000_0001,
+    2,
+    0x40_0000,
+    0x7f_ffff,
+    0x80_0000,
+    0x8080_0000,
+    0xff_ffff,
+    0x3f80_0000,
+    0x3f7f_ffff,
+    0xbf80_0000,
+    0x4049_0fdb,
+    0x3f00_0000,
+    0x4000_0000,
+    0x4b80_0001,
+    0x7f7f_ffff,
+    0xff7f_ffff,
+    0x7f80_0000,
+    0xff80_0000,
+    0x7fc0_0000,
+    0xffc0_1234,
+    0x7f80_0001,
+];
+
+/// `frexp` of [`FLOATS`], compiled for Metal 4.1: a mantissa in `[0.5, 1)` of the value's sign and
+/// its exponent, a denormal's too; `+0` and 0 for a zero, and an infinity or a NaN itself and 0.
+#[test]
+fn frexp_of_metal_4_1_keeps_a_denormal() {
+    let answer = |x: u32| -> [u32; 2] {
+        let (sign, exponent, fraction) = (x & 0x8000_0000, x >> 23 & 0xff, x & 0x7f_ffff);
+        match (exponent, fraction) {
+            (0, 0) => [0, 0],
+            (0, _) => {
+                let top = fraction.ilog2();
+                let kept = fraction << (23 - top) & 0x7f_ffff;
+                [sign | 0x3f00_0000 | kept, (top as i32 - 148) as u32]
+            }
+            (0xff, _) => [x, 0],
+            _ => [sign | 0x3f00_0000 | fraction, exponent.wrapping_sub(126)],
+        }
+    };
+    let want: Vec<u32> = FLOATS
+        .iter()
+        .flat_map(|&x| [answer(x), answer(x)].concat())
+        .collect();
+    Dispatch {
+        fixture: "frexp_metal41",
+        entry: "frexp_float",
+        threads: FLOATS.len() as u32,
+        buffers: &[FLOATS.to_vec(), vec![0; want.len()]],
+        threadgroup: None,
+    }
+    .check(1, 4, &want);
+}
+
+/// `ilogb` of [`FLOATS`] and of 24 values of `half`, compiled for Metal 4.1: an unbiased exponent,
+/// a denormal's too; `INT_MIN` for a zero and a NaN, `INT_MAX` for an infinity.
+#[test]
+fn ilogb_of_metal_4_1_is_the_unbiased_exponent() {
+    let half = [
+        0, 0x8000, 1, 0x8001, 2, 0x200, 0x3ff, 0x400, 0x8400, 0x7ff, 0x3c00, 0x3bff, 0xbc00,
+        0x4248, 0x3800, 0x4000, 0x7801, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7e00, 0xfe12, 0x7c01,
+    ];
+    let of_float = |x: u32| match (x >> 23 & 0xff, x & 0x7f_ffff) {
+        (0, 0) => i32::MIN,
+        (0, fraction) => fraction.ilog2() as i32 - 149,
+        (0xff, 0) => i32::MAX,
+        (0xff, _) => i32::MIN,
+        (exponent, _) => exponent as i32 - 127,
+    };
+    let of_half = |x: u32| match (x >> 10 & 0x1f, x & 0x3ff) {
+        (0, 0) => i32::MIN,
+        (0, mantissa) => mantissa.ilog2() as i32 - 24,
+        (0x1f, 0) => i32::MAX,
+        (0x1f, _) => i32::MIN,
+        (exponent, _) => exponent as i32 - 15,
+    };
+    for (entry, inputs, answers) in [
+        ("ilogb_float", FLOATS, FLOATS.map(of_float)),
+        ("ilogb_half", half, half.map(of_half)),
+    ] {
+        let want: Vec<u32> = answers.iter().flat_map(|&n| [n as u32; 4]).collect();
+        Dispatch {
+            fixture: "ilogb_metal41",
+            entry,
+            threads: inputs.len() as u32,
+            buffers: &[inputs.to_vec(), vec![0; want.len()]],
+            threadgroup: None,
+        }
+        .check(1, 4, &want);
     }
 }
 

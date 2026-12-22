@@ -826,6 +826,11 @@ const OBSERVED: &[(&str, &str)] = &[
     ("air.nextafter.v4f32", "v4f32 (v4f32, v4f32)"),
     ("air.nextafter.f16", "f16 (f16, f16)"),
     ("air.nextafter.v3f16", "v3f16 (v3f16, v3f16)"),
+    // `ilogb` (`xcrun metal` 32023.928, Metal 4.1).
+    ("air.ilogb.f32", "i32 (f32)"),
+    ("air.ilogb.v3f32", "v3i32 (v3f32)"),
+    ("air.ilogb.f16", "i32 (f16)"),
+    ("air.ilogb.v4f16", "v4i32 (v4f16)"),
     // OpenCL C's vector data functions (the same compilers).
     ("air.vload.global.v3i32", "v3i32 (i64, p1)"),
     ("air.vload.constant.v16i8", "v16i8 (i64, p2)"),
