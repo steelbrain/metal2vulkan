@@ -17,6 +17,8 @@
 //!   second one, as `vkEndCommandBuffer`; later work of the queue draws.
 //! - Five such passes in one command buffer take five secondaries, and an idle recorder keeps at
 //!   most one for each of its primaries, which the next command buffers record into again.
+//! - Depth and stencil across two draws. The second draw sees the first one's writes even
+//!   after an interruption. A late store of either aspect keeps all the samples.
 //! - A fragment function that reads its own colour in place reads the samples of the draw before
 //!   it, in the secondary and in the rendering resumed after it.
 
@@ -651,5 +653,204 @@ fn a_transient_resolve_reads_its_colour_in_place_in_the_secondary_and_after_it()
             let want = want.as_flattened().repeat((SIDE * SIDE) as usize);
             assert_eq!(read(&into, 8), want, "{name}: interrupted {interrupted}");
         }
+    });
+}
+
+/// The first draw writes the attached aspects over the top half. The second draw must pass
+/// there alone, even after the first rendering ended to record a barrier. An aspect of the
+/// combined format that the pass leaves out keeps its NONE store.
+#[test]
+fn a_transient_resolve_with_scratch_depth_and_stencil_can_discard_only_at_the_end() {
+    use crate::{CompareFunction, DepthStencilDescriptor, StencilOperation};
+
+    let Some(lib) = examples() else { return };
+    let color = PixelFormat::RGBA8Unorm;
+    let Some(store) = storing(color) else { return };
+    each(Label::TransientResolveDepth, |name, device| {
+        let source = samples(&device, color, StorageMode::Memoryless);
+        let into = output(&device, color);
+        let queue = device.new_command_queue(4).unwrap();
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let out = buffers.of(&device, &STORED);
+        let both = PixelFormat::Depth32FloatStencil8;
+        let mut mismatches = Vec::new();
+        for (format, depth, stencil) in [
+            (PixelFormat::Depth32Float, true, false),
+            (both, true, false),
+            (both, false, true),
+            (both, true, true),
+        ] {
+            let combined = format == both;
+            let mut td = TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
+            td.sample_count = 4;
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Memoryless;
+            let scratch = match device.new_texture_for_views(&td) {
+                Ok(t) => t,
+                Err(Error::Unsupported(_)) if combined => {
+                    println!("{name}: no 4-sample {format:?}");
+                    continue;
+                }
+                Err(e) => panic!("{name}: {format:?}: {e}"),
+            };
+            assert!(scratch
+                .object()
+                .image_usage()
+                .contains(vk::ImageUsageFlags::TRANSIENT_ATTACHMENT));
+            let [plain, writing] = [colored(&lib), store.clone()].map(|mut p| {
+                p.depth_format = depth.then_some(format);
+                p.stencil_format = stencil.then_some(format);
+                state(name, &device, &p)
+            });
+            let mut write = DepthStencilDescriptor::default();
+            let mut test = DepthStencilDescriptor::default();
+            if depth {
+                write.depth_write_enabled = true;
+                test.depth_compare_function = CompareFunction::Equal;
+            }
+            if stencil {
+                for face in [&mut write.front_face_stencil, &mut write.back_face_stencil] {
+                    face.depth_stencil_pass_operation = StencilOperation::Replace;
+                }
+                for face in [&mut test.front_face_stencil, &mut test.back_face_stencil] {
+                    face.stencil_compare_function = CompareFunction::Equal;
+                }
+            }
+            let [write, test] = [&write, &test].map(|d| device.new_depth_stencil_state(d));
+            let mut pass = RenderPassDescriptor::default();
+            resolving(&mut pass, 0, (&source, &into), black());
+            let z = &mut pass.depth_attachment;
+            z.load_action = LoadAction::Clear;
+            z.clear_depth = 1.0;
+            if stencil {
+                let s = &mut pass.stencil_attachment;
+                s.texture = Some(scratch.clone());
+                s.load_action = LoadAction::Clear;
+                s.clear_stencil = 0;
+            }
+
+            #[derive(Debug, PartialEq)]
+            enum Case {
+                Final,
+                Interrupted,
+                LateDepth,
+                LateStencil,
+                StoreDepth,
+                StoreStencil,
+                UnknownDepth,
+                PrivateDepth,
+            }
+            use Case::*;
+            for case in [
+                Final,
+                Interrupted,
+                LateDepth,
+                LateStencil,
+                StoreDepth,
+                StoreStencil,
+                UnknownDepth,
+                PrivateDepth,
+            ] {
+                if (!stencil && matches!(case, LateStencil | StoreStencil))
+                    || (!depth && matches!(case, LateDepth | StoreDepth | UnknownDepth))
+                    || (combined && case == PrivateDepth)
+                {
+                    continue;
+                }
+                let action = |keep| {
+                    if keep {
+                        StoreAction::Store
+                    } else {
+                        StoreAction::DontCare
+                    }
+                };
+                pass.depth_attachment.store_action = action(case == StoreDepth);
+                pass.stencil_attachment.store_action = action(case == StoreStencil);
+                if case == UnknownDepth {
+                    pass.depth_attachment.store_action = StoreAction::Unknown;
+                }
+                pass.depth_attachment.texture = depth.then(|| {
+                    if case == PrivateDepth {
+                        samples(&device, format, StorageMode::Private)
+                    } else {
+                        scratch.clone()
+                    }
+                });
+                let cmd = queue.command_buffer().unwrap();
+                log_begins();
+                let mut enc = cmd.render_command_encoder(&pass).unwrap();
+                enc.set_viewport(Viewport {
+                    origin_x: 0.0,
+                    origin_y: 0.0,
+                    width: f64::from(SIDE),
+                    height: f64::from(SIDE),
+                    znear: 0.25,
+                    zfar: 0.25,
+                })
+                .unwrap();
+                let draw =
+                    |enc: &mut RenderCommandEncoder, state: &crate::DepthStencilState, first| {
+                        enc.set_render_pipeline_state(&plain).unwrap();
+                        enc.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+                        enc.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+                        enc.set_depth_stencil_state(Some(state)).unwrap();
+                        enc.set_stencil_reference_value(11);
+                        triangles(enc, first, 3);
+                    };
+                draw(&mut enc, &write, 0);
+                match case {
+                    Interrupted => {
+                        enc.set_depth_stencil_state(None).unwrap();
+                        enc.set_render_pipeline_state(&writing).unwrap();
+                        enc.set_vertex_buffer(Some(&out), 0, 0).unwrap();
+                        triangles(&mut enc, 0, 3);
+                        enc.memory_barrier().unwrap();
+                    }
+                    LateDepth => enc.set_depth_store_action(StoreAction::Store).unwrap(),
+                    LateStencil => enc.set_stencil_store_action(StoreAction::Store).unwrap(),
+                    _ => {}
+                }
+                draw(&mut enc, &test, 3);
+                enc.end_encoding();
+                let begins = device.core().render_passes.begins();
+                run(name, &cmd);
+                let what =
+                    format!("{name}: {format:?}, depth {depth}, stencil {stencil}, {case:?}");
+                let want = texels(|_, y| if y < SIDE / 2 { BLUE } else { BLACK });
+                assert_eq!(read(&into, 4), want, "{what}");
+                let begin = |contents: &str, load: &str, store: &str| {
+                    let (z_load, z) = if depth {
+                        (load, store)
+                    } else {
+                        ("load", "none")
+                    };
+                    let s = if stencil {
+                        store
+                    } else if combined {
+                        "none"
+                    } else {
+                        "discard"
+                    };
+                    format!("{contents} {load}/{store} {z_load}/{z}/{s} any/store")
+                };
+                let expected = match case {
+                    Final => vec![begin("secondary", "clear", "discard")],
+                    Interrupted => vec![
+                        begin("secondary", "clear", "store"),
+                        begin("inline", "load", "store"),
+                    ],
+                    LateDepth | LateStencil => vec![begin("secondary", "clear", "store")],
+                    StoreDepth | StoreStencil | UnknownDepth | PrivateDepth => {
+                        vec![begin("inline", "clear", "store")]
+                    }
+                };
+                println!("{what}: {begins:?}");
+                if begins != expected {
+                    mismatches.push((what, begins, expected));
+                }
+            }
+        }
+        assert!(mismatches.is_empty(), "{mismatches:#?}");
     });
 }

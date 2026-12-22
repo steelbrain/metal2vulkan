@@ -3395,7 +3395,11 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_depth_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.depth.as_ref())
+        later_store(action, self.pass.depth.as_ref())?;
+        if self.pass.depth.is_some() {
+            self.discard = false;
+        }
+        Ok(())
     }
 
     /// `setStencilStoreAction:`: the store action of the stencil attachment, as
@@ -3403,7 +3407,11 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`set_color_store_action`](Self::set_color_store_action).
     pub fn set_stencil_store_action(&mut self, action: StoreAction) -> Result<(), Error> {
-        later_store(action, self.pass.stencil.as_ref())
+        later_store(action, self.pass.stencil.as_ref())?;
+        if self.pass.stencil.is_some() {
+            self.discard = false;
+        }
+        Ok(())
     }
 
     /// `memoryBarrierWithScope:afterStages:beforeStages:` and

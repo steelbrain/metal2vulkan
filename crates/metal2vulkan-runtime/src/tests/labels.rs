@@ -1198,6 +1198,7 @@ labels! {
     TiledSegments = "tiled_segments",
     TiledWrites = "tiled_writes",
     TransientResolveColors = "transient_resolve_colors",
+    TransientResolveDepth = "transient_resolve_depth",
     TransientResolveFailures = "transient_resolve_failures",
     TransientResolveInPlace = "transient_resolve_in_place",
     TransientResolveInterrupts = "transient_resolve_interrupts",
