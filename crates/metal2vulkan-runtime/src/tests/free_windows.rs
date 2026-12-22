@@ -391,8 +391,9 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
         assert_eq!(carry.error(), None, "{name}: the texture's creation");
         drop(carry);
         drop(texture);
+        // Its index is back, and the image's own release waits for its last holder, the test.
         within("the image's last holder", || {
-            counters.gauges().releases_waiting == 0 && Arc::strong_count(&image) == 1
+            counters.gauges().releases_waiting == 1 && Arc::strong_count(&image) == 1
         });
 
         let event = shared_event(&device);
