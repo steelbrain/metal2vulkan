@@ -232,12 +232,14 @@ struct Asked {
 
 /// What a render state's content beside its own was taken for: a pass whose colours of the
 /// first (one bit an index) it lacks and whose colours of the second it fetches through 2D
-/// array views ([`RenderPipelineState::for_pass`]), or its draws' bindings and the textures
-/// alive on the device, as its content is made for them ([`MadeFor`],
+/// array views ([`RenderPipelineState::for_pass`]), a pass of formats or samples it does not name,
+/// for a state that rasterizes nothing ([`RenderPipelineState::unrasterized`]), or its draws'
+/// bindings and the textures alive on the device, as its content is made for them ([`MadeFor`],
 /// [`RenderPipelineState::for_draws`]).
 #[derive(PartialEq)]
 enum Taken {
     Pass(u8, u8),
+    Unrasterized(crate::render_pass::Form),
     Draws(MadeFor),
 }
 
@@ -3853,6 +3855,79 @@ thread_local! {
 }
 
 impl RenderPipelineState {
+    /// Whether its rasterization is disabled and it keeps the descriptor
+    /// [`unrasterized`](Self::unrasterized) makes its content for another pass from, as every state
+    /// but a mesh state does.
+    pub(crate) fn draws_unrasterized(&self) -> bool {
+        self.inner.compiled.discards() && self.inner.descriptor.is_some()
+    }
+
+    /// The state this state, whose rasterization is disabled, draws through in `pass`, whose
+    /// attachments' formats or samples its descriptor does not name: Metal runs its vertex function
+    /// in any pass, and nothing of the draw reaches an attachment. Vulkan holds the pipeline a draw
+    /// binds to its rendering's formats and samples all the same
+    /// (`VUID-vkCmdDraw-dynamicRenderingUnusedAttachments-08910` and its kin,
+    /// `VUID-vkCmdDraw-multisampledRenderToSingleSampled-07285`), with no exception for rasterizer
+    /// discard. So this is the state of its descriptor with the pass's formats and samples, no
+    /// fragment function and nothing of what a fragment writes. A content of its own, kept and
+    /// found as [`for_pass`](Self::for_pass)'s are: one a pass shape, among the last two the state
+    /// took, its `VkPipeline` made by its first draw. Its samplers, the vertex function's, are at
+    /// this state's indices.
+    ///
+    /// Err: as [`for_pass`](Self::for_pass), for a mesh state too, which keeps no descriptor.
+    pub(crate) fn unrasterized(&self, pass: &Pass) -> Result<RenderPipelineState, Error> {
+        let refused = || {
+            Error::Unsupported(Gap::Draw {
+                kind: crate::DrawKind::AttachmentFormats,
+            })
+        };
+        let Some(descriptor) = &self.inner.descriptor else {
+            return Err(refused());
+        };
+        let taken = Taken::Unrasterized(crate::render_pass::Form::of(pass));
+        let found = lock(&self.inner.taken).find(|key| *key == taken);
+        if let Some(state) = found {
+            return Ok(state);
+        }
+        let format = |target: &crate::pass::Target| target.texture.descriptor().pixel_format;
+        let mut descriptor = descriptor.clone();
+        descriptor.fragment = None;
+        descriptor.color_attachments = std::array::from_fn(|at| {
+            let target = pass.colors.get(at)?.as_ref()?;
+            Some(crate::ColorAttachmentDescriptor::new(format(target)))
+        });
+        descriptor.depth_format = pass.depth.as_ref().map(format);
+        descriptor.stencil_format = pass.stencil.as_ref().map(format);
+        descriptor.raster_sample_count = pass.samples.as_raw();
+        descriptor.alpha_to_coverage = false;
+        descriptor.alpha_to_one = false;
+        descriptor.private = Default::default();
+        let (numbered, ids) = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
+        let asked = Asked {
+            encode: true,
+            ..Asked::default()
+        };
+        let state = render_pipeline_state(
+            &self.inner.compiled.core,
+            &descriptor,
+            (0, 0, &Aliases::default(), Chroma::own(self.extended())),
+            asked,
+            |samplers| {
+                (samplers.iter())
+                    .map(|sampler| {
+                        let at = numbered.iter().position(|own| own == sampler);
+                        at.and_then(|at| ids.get(at).copied()).ok_or_else(refused)
+                    })
+                    .collect()
+            },
+        )?;
+        if !state.inner.compiled.renders_into(pass) {
+            return Err(refused());
+        }
+        let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
+        Ok(state)
+    }
+
     /// The state of this state's content for `pass`: of its descriptor with the colours of
     /// `lacked` (one bit an index) unset, for a pass that has no attachment for them
     /// ([`RenderCompiled::lacked_past`]), the fragment function storing those colours nowhere as
@@ -4070,7 +4145,7 @@ impl RenderPipelineState {
         let arrays = self.inner.compiled.draws.arrays;
         let found = lock(&self.inner.taken).find(|taken| match taken {
             Taken::Draws((a, w, al, c)) => (*a, *w, *c) == (arrays, words, chroma) && al == aliases,
-            Taken::Pass(..) => false,
+            Taken::Pass(..) | Taken::Unrasterized(_) => false,
         });
         if let Some(state) = found {
             return Ok(state);

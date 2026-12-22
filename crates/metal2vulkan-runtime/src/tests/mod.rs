@@ -285,6 +285,7 @@ mod translator_fields;
 mod two_plane_targets;
 mod unattached_colors;
 mod unfreed;
+mod unrasterized_any_pass;
 mod unsubmitted;
 mod upload;
 mod usage_reads;

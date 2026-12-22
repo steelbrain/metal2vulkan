@@ -2148,6 +2148,10 @@ impl RenderCommandEncoder {
     /// contents it took, so a later call takes one of them with neither. A state that renders into the pass and fetches
     /// no 2D array attachment takes none of it.
     ///
+    /// A state whose rasterization is disabled draws in any pass, as Metal draws it: where
+    /// its formats or its raster sample count are not the pass's, through its content of the pass's
+    /// own, found and made as those are.
+    ///
     /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
     /// (as `new_render_pipeline_state`), whose draws the encoder then refuses: as
     /// `DrawKind::AttachmentFormats` where the state lacked colours, else as
@@ -2164,6 +2168,7 @@ impl RenderCommandEncoder {
         self.renders_into = compiled.renders_into(&self.pass);
         let lacked = match self.renders_into {
             true => Some(0),
+            false if state.draws_unrasterized() => return self.set_unrasterized(state),
             false => compiled.lacked_past(&self.pass),
         };
         let arrays = compiled.arrayed_fetches(&self.pass);
@@ -2184,6 +2189,25 @@ impl RenderCommandEncoder {
         let lent = unsafe { self.building().lend_render_pipeline(&drawn) };
         self.set_base(lent);
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Sets `state`, whose rasterization is disabled and which does not render into the pass, as
+    /// the state it draws through there ([`RenderPipelineState::unrasterized`]); where that has no
+    /// content, `state` itself, whose draws are refused.
+    ///
+    /// Err: that content's.
+    #[cold]
+    #[inline(never)]
+    fn set_unrasterized(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
+        let made = state.unrasterized(&self.pass);
+        self.renders_into = made.is_ok();
+        // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
+        let lent = unsafe {
+            self.building()
+                .lend_render_pipeline(made.as_ref().unwrap_or(state))
+        };
+        self.set_base(lent);
+        made.map(drop)
     }
 
     /// `state` drawn through, its draws' buffers to be looked at again.

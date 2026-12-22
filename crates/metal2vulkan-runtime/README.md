@@ -7772,8 +7772,8 @@ cache is answered compile-required on both.
   `VK_REMAINING_ARRAY_LAYERS` from 0 and move every plane of the level, and whose load, store and
   clear act on the plane alone: the level's other planes keep their texels);
   every attachment of a pass has one sample count, and a draw's pipeline state that count as its
-  `rasterSampleCount` (`DrawKind::AttachmentFormats` otherwise). The device's counts are
-  `Device::supports_texture_sample_count`'s. A multisample attachment is stored as its samples:
+  `rasterSampleCount` unless its rasterization is disabled (`DrawKind::AttachmentFormats`
+  otherwise). The device's counts are `Device::supports_texture_sample_count`'s. A multisample attachment is stored as its samples:
   a shader reads them through `texture2d_ms` or `depth2d_ms`. The texture keeps an
   image view of that level and those layers with the identity swizzle (a 2D view of one layer, a
   2D array view of more), made at the first pass that renders into it and freed with the texture
@@ -8401,9 +8401,20 @@ cache is answered compile-required on both.
   never a draw. A state that names a colour its pass leaves unset between two colour attachments
   stays refused (`DrawKind::AttachmentFormats`): there plain Metal writes that colour's value into
   the next attachment (`pass-pipeline-color-unattached-between`).
+- A draw of a pipeline state whose rasterization is disabled runs its vertex function in a pass of
+  any attachments and any sample count, one with no attachment among them, as Metal runs it, its
+  API validation silent (`crates/metal2vulkan-conformance/probes/unrasterized_draw_in_any_pass.m`,
+  an Apple M3 Max under macOS 27.0.1): nothing of it reaches an attachment. Vulkan holds every
+  draw's pipeline to its rendering's formats and samples, rasterizer discard or not, so where the
+  state's are not the pass's, `set_render_pipeline_state` binds the state of its descriptor with
+  the pass's and no fragment function, made, kept and counted as the state without a pass's lacked
+  colours is.
 
 ### Known gaps of render encoders
 
+- A mesh pipeline state whose rasterization is disabled draws only in a pass of its own formats and
+  sample count (`DrawKind::AttachmentFormats`): a mesh state keeps no descriptor to make another
+  from.
 - On a device without the attachment feedback loop, every pass renders through a render pass
   object (Render encoders). Each render pipeline content's `VkPipeline`s are made against a
   render pass object in place of dynamic rendering, so a pipeline cache a device without the loop

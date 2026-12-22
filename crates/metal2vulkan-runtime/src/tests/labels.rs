@@ -1268,6 +1268,7 @@ labels! {
     UnaliasedOvers = "unaliased_overs",
     UnattachedColors = "unattached_colors",
     UnknownUsageViews = "unknown_usage_views",
+    UnrasterizedAnyPass = "unrasterized_any_pass",
     UploadCopyAfterCopy = "upload_copy_after_copy",
     UploadCut = "upload_cut",
     UploadHeldImage = "upload_held_image",

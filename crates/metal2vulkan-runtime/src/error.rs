@@ -2586,7 +2586,8 @@ pub enum DrawKind {
     /// (`pass-pipeline-color-unattached-between`, an Apple M3 Max under macOS 27.0.1). Vulkan draws
     /// no other sample count (VUID-vkCmdDraw-multisampledRenderToSingleSampled-07285). A state
     /// whose colours past the pass's last colour attachment are the only difference is drawn, as
-    /// plain Metal draws it
+    /// plain Metal draws it, and so is one whose rasterization is disabled, whatever it names,
+    /// where it is not a mesh state
     /// ([`RenderCommandEncoder::set_render_pipeline_state`](crate::RenderCommandEncoder::set_render_pipeline_state)).
     AttachmentFormats,
     /// A draw that binds a texture whose image the pass renders, where neither the attachment

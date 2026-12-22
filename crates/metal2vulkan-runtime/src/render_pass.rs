@@ -102,6 +102,20 @@ pub(crate) struct Form {
     pub(crate) samples: vk::SampleCountFlags,
 }
 
+impl Form {
+    /// `pass`'s: its colour formats (`Pass::formats`), its depth and stencil attachments' formats,
+    /// `UNDEFINED` without one, and its attachments' samples.
+    pub(crate) fn of(pass: &Pass) -> Form {
+        let format = |t: Option<&Target>| t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format);
+        Form {
+            colors: pass.formats.as_slice().to_vec(),
+            depth: format(pass.depth.as_ref()),
+            stencil: format(pass.stencil.as_ref()),
+            samples: pass.samples,
+        }
+    }
+}
+
 /// An attachment of a render pass object: of `format` and `samples`, loaded and stored by its
 /// operations, in `layout` from its pass's begin to its end, as every reference names it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

@@ -429,9 +429,10 @@ pub struct RenderPassDescriptor {
     /// `defaultRasterSampleCount`: the samples of a pass with no attachment, 0 by default as in
     /// Metal, where such a pass is refused. It draws with pipeline states of that
     /// `raster_sample_count`
-    /// ([`DrawKind::AttachmentFormats`](crate::DrawKind::AttachmentFormats) otherwise), which
-    /// reach their answers through memory alone. A pass with an attachment takes its
-    /// attachments' samples and reads none of this, as Metal's does.
+    /// ([`DrawKind::AttachmentFormats`](crate::DrawKind::AttachmentFormats) otherwise) and with
+    /// those whose rasterization is disabled, which reach their answers through memory alone. A
+    /// pass with an attachment takes its attachments' samples and reads none of this, as Metal's
+    /// does.
     pub default_raster_sample_count: u32,
     /// `renderTargetArrayLength`: the layers the pass renders, 0 by default. At 2 or more every
     /// attachment and every resolve texture renders that many slices from its own `slice` (a

@@ -4122,9 +4122,9 @@ pub struct Metrics {
     /// alias; a render state's content for a draw's buffers bound at a multiple of 4 below their
     /// alignment or its textures written through their storage alias; a render state's content
     /// for a pass it
-    /// does not render into as made (a colour attachment the pass lacks, or a fetched colour in a
-    /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
-    /// reaches ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
+    /// does not render into as made (a colour attachment the pass lacks, a pass of other formats or
+    /// samples for a state whose rasterization is disabled, or a fetched colour in a 2D array); a
+    /// compute or render state's content for the 4:2:2 textures a dispatch or draw reaches ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB`; and a
     /// render content's twin, for a draw under a viewport depth range past `[0, 1]` that reads the
     /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes
