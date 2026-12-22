@@ -1436,8 +1436,9 @@ mod on_device {
                 index += 1;
                 read(name, &device, &queue, &warm, shape);
                 let core = std::sync::Arc::clone(device.core());
-                // The block-maker thread's makes ahead of need held: the allocations counted below
-                // are the textures' alone.
+                // The block-maker thread's internals made and its makes ahead of need held: the
+                // allocations counted below are the textures' alone.
+                core.pool.await_internals();
                 let _ahead = core.pool.hold_ahead();
                 let before = counters.gauges();
                 let cap = u32::try_from(2 * (before.blocks + 2)).expect("a cap");
