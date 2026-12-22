@@ -60,7 +60,7 @@ bb1:
   %i40 = getelementptr inbounds i64, %a2, i64 9
   %i41 = load i64, %i40, align 8
   %i42 = insertelement %i39, %i41, i64 1
-  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device })](i64 1, i64 1, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
+  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device, aligned: true })](i64 1, i64 1, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
   store %i43, %i0, align 8
   %i45 = tail call i1 @f4 [air AsyncCopy(IsNullEvent)](%i43) convergent "no-builtins"=""
   call void @f6 [air AsyncCopy(WaitEvents)](i32 1, %i0) convergent "no-builtins"=""
@@ -151,7 +151,7 @@ bb1:
   %i40 = getelementptr inbounds i64, %a2, i64 9
   %i41 = load i64, %i40, align 8
   %i42 = insertelement %i39, %i41, i64 1
-  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device })](i64 2, i64 2, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
+  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device, aligned: true })](i64 2, i64 2, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
   store %i43, %i0, align 8
   %i45 = tail call i1 @f4 [air AsyncCopy(IsNullEvent)](%i43) convergent "no-builtins"=""
   call void @f6 [air AsyncCopy(WaitEvents)](i32 1, %i0) convergent "no-builtins"=""
@@ -242,7 +242,7 @@ bb1:
   %i40 = getelementptr inbounds i64, %a2, i64 9
   %i41 = load i64, %i40, align 8
   %i42 = insertelement %i39, %i41, i64 1
-  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device })](i64 4, i64 4, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
+  %i43 = tail call ptr addrspace(0) @f5 [air AsyncCopy(Copy2d { dst: Threadgroup, src: Device, aligned: true })](i64 4, i64 4, %i14, %i15, %i17, %i23, %i26, %i28, %i30, %i36, %i42, i32 0) convergent "no-builtins"=""
   store %i43, %i0, align 8
   %i45 = tail call i1 @f4 [air AsyncCopy(IsNullEvent)](%i43) convergent "no-builtins"=""
   call void @f6 [air AsyncCopy(WaitEvents)](i32 1, %i0) convergent "no-builtins"=""
