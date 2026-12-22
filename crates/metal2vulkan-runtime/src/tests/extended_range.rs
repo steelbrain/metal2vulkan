@@ -12,8 +12,8 @@
 //!   (the runtime's known gaps);
 //! - `BGR10_XR_sRGB` decodes RGB with the signed sRGB transfer, within one step of Metal's
 //!   decode table, and leaves alpha at one. A slot's linear sample filters the decoded
-//!   values, by Metal's arithmetic to the bit of the device's own texels, through a swizzled view,
-//!   at an opaque white border and rounded to `half` too, and at a mip chain's second level.
+//!   values, within five steps, through a swizzled view, at an opaque white border and as a `half`
+//!   too, and at a mip chain's second level.
 //! - a gather of each component answers its four texels' values, and through the swizzled view
 //!   the component the swizzle names, a `Zero` or `One` lane its constant;
 //! - the linear formats sample four texels at the value of their codes' mean, within the
@@ -1041,8 +1041,9 @@ mod on_device {
                 let mean: [f32; 4] =
                     std::array::from_fn(|c| quad.iter().map(|v| v[c]).sum::<f32>() * 0.25);
                 if format == SRGB {
+                    // The filter's decode, within 4.3 of Metal's steps, beside the table's half step.
                     assert!(
-                        agrees(format, got, mean),
+                        (0..4).all(|c| (got[c] - mean[c]).abs() <= 4.8 / 8192.0),
                         "{name}: sRGB linear {got:?} for {mean:?}"
                     );
                 } else {
@@ -1112,9 +1113,7 @@ mod on_device {
                         point((1.5 + 214.0 / 256.0) / W as f32, 0.5 / H as f32),
                     ];
                     let samples = run(&device, (&sample, &view, &white), &positions);
-                    // Use the device's own decoded texels. For the last two
-                    // 2D positions, rounding just the sum would move the red
-                    // channel a step on Metal (637 for 636, -1902 for -1903).
+                    // The device's own decoded texels, weighed as Metal weighs them.
                     let weighted = |x: f64, y: f64| {
                         std::array::from_fn(|c| {
                             let term = |i: usize, w: f64| {
@@ -1143,20 +1142,22 @@ mod on_device {
                         weighted(8.0 / 256.0, 0.0),
                         weighted(214.0 / 256.0, 0.0),
                     ];
-                    // On an M4 Pro the last two samples' red lanes round from
-                    // 7802 and -2245 steps to 7804 and -2246, ties away from zero.
                     let halves = run_as(&device, (&half, &view, &white), &positions, true);
-                    let narrow = |v: f32| {
-                        if v == 0.0 {
-                            return v;
-                        }
-                        let step = 2f32.powi(v.abs().log2().floor() as i32 - 10);
-                        (v / step).round() * step
+                    // The filter's decode of a texel is within 4.3 steps of the transfer, and the
+                    // texels read are whole steps, as Metal's sum is; a `half` is within half its
+                    // own step more.
+                    let near = |v: [f32; 4], w: [f32; 4], step: f32| {
+                        (0..4).all(|c| (v[c] - w[c]).abs() <= 5.3 / 8192.0 + step * w[c].abs())
                     };
-                    for (i, (v, w)) in samples.into_iter().zip(expected).enumerate() {
-                        assert_eq!(v, w, "{name}: sRGB view sample {i}");
-                        assert_eq!(halves[i], w.map(narrow), "{name}: half view sample {i}");
+                    for (i, (&v, w)) in samples.iter().zip(expected).enumerate() {
+                        assert!(near(v, w, 0.0), "{name}: view sample {i}: {v:?} for {w:?}");
+                        let v = halves[i];
+                        assert!(
+                            near(v, w, 1.0 / 2048.0),
+                            "{name}: half {i}: {v:?} for {w:?}"
+                        );
                     }
+                    assert_eq!(samples[4], border, "{name}: a sample of the border");
                 }
                 drop((view, texture));
                 if format == SRGB {

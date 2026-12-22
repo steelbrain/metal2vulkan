@@ -80,7 +80,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type as SType};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type as SType, UnOp};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -542,51 +542,122 @@ pub(crate) fn names_srgb(
     }
 }
 
-/// How the texels of a `BGR10_XR_sRGB` texture decode ([`srgb_texel`]).
-pub(crate) struct SrgbTexels(Decode);
+/// The key of a slot's base level's size among a binding's decodes
+/// (`lower::sampler::xr_srgb::base_size`).
+pub(crate) const BASE_SIZE: u32 = NAMES_SRGB - 1;
 
-/// The decode of texels of a `BGR10_XR_sRGB` texture whose word's low bits are `bits`: the lanes
-/// that hold a channel's code after its swizzle, and the 10-bit fields' constants.
-pub(crate) fn srgb_texels(fb: &mut FunctionBuilder<'_>, bits: SValue) -> BResult<SrgbTexels> {
-    let (mapped, _) = flags(fb, bits, Lanes::Texel, 4)?;
-    Ok(SrgbTexels(Decode {
-        mapped,
-        scale: splat_f32(fb, 4, 1023.0)?,
-        low: splat_f32(fb, 4, -OPEN)?,
-        high: splat_f32(fb, 4, OPEN)?,
-        nudge: Some(splat_f32(fb, 4, texel_nudge(true) - 384.0)?),
-        srgb: None,
-    }))
+/// Whether a texture of `BGR10_XR_sRGB` of word `w` holds a channel's code in each color lane and 1
+/// in alpha, as an unswizzled one does.
+pub(crate) fn reads_channels(w: u32) -> bool {
+    // Three border bits a lane (`flags`): a code's under transparent black and opaque white, and a
+    // constant 1's.
+    w & 0b111_101_101_101 == 0b111_100_100_100
 }
 
-/// The linear value of `x` (a `vec4` of the device's normalized fields), one texel of a
-/// `BGR10_XR_sRGB` texture decoded by `k`, as [`decoded`] answers a read of it.
-pub(crate) fn srgb_texel(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    k: &SrgbTexels,
-    x: SValue,
-) -> BResult<SValue> {
-    let v = mapped(fb, &k.0, x)?;
-    let b = fb.module().ty(SType::Bool)?;
-    let always = scalar(fb, b, 1)?;
-    let v = transfer(cx, fb, (4, false), always, v)?;
-    fb.select(k.0.mapped, v, x)
+/// The lanes (`bool`s) of a `BGR10_XR_sRGB` texture of word bits `bits` that hold a channel's code
+/// after its swizzle.
+pub(crate) fn srgb_mapped(fb: &mut FunctionBuilder<'_>, bits: SValue) -> BResult<SValue> {
+    Ok(flags(fb, bits, Lanes::Texel, 4)?.0)
 }
 
-/// The device's normalized fields that [`srgb_texel`] decodes by `k` to the linear values `x` (a
-/// `vec4` of 0s and 1s, as a border texel holds them): a channel's codes 384 and 894, whose values
-/// are 0 and 1 through the transfer too.
-pub(crate) fn srgb_fields(
-    fb: &mut FunctionBuilder<'_>,
-    k: &SrgbTexels,
-    x: SValue,
-) -> BResult<SValue> {
-    let one = splat_f32(fb, 4, 510.0 / 1023.0)?;
-    let zero = splat_f32(fb, 4, 384.0 / 1023.0)?;
-    let v = fb.binary(BinOp::FMul, x, one)?;
-    let v = fb.binary(BinOp::FAdd, v, zero)?;
-    fb.select(k.0.mapped, v, x)
+/// The coefficients of [`srgb_near`]'s polynomial in the distance of a code from 384, lowest first.
+const NEAR: [u32; 6] = [
+    0x38f0_fc09,
+    0x359c_7265,
+    0x3234_17ad,
+    0xadba_826a,
+    0x28ee_a381,
+    0xa373_307e,
+];
+
+/// The coefficients of [`srgb_read`]'s polynomial in the distance of a code from 384, in Metal's
+/// `1 / 8192` steps, lowest first.
+const READ: [u32; 9] = [
+    0x3a65_aa1f + STEPS,
+    0x388e_20e5 + STEPS,
+    0x35ff_1ae3 + STEPS,
+    0x31d1_d6f0 + STEPS,
+    0xad35_f9e6 + STEPS,
+    0x28a8_39d9 + STEPS,
+    0xa3da_2030 + STEPS,
+    0x1ea5_f18b + STEPS,
+    0x98dc_3df3 + STEPS,
+];
+
+/// What a finite `f32`'s bits gain times 8192.
+const STEPS: u32 = 13 << 23;
+
+/// The last distance from code 384 on the sRGB transfer's line.
+const LINE: f32 = 20.0;
+
+/// The code less 384 of each lane of `x`, the device's normalized 10-bit fields, and its magnitude.
+fn centred(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<(SValue, SValue)> {
+    let n = width(fb, x)?;
+    let scale = splat_f32(fb, n, 1023.0)?;
+    let nudge = splat_f32(fb, n, texel_nudge(true) - 384.0)?;
+    let v = fb.binary(BinOp::FMul, x, scale)?;
+    let v = fb.binary(BinOp::FAdd, v, nudge)?;
+    let v = fb.glsl(GlslOp::Floor, &[v])?;
+    Ok((v, fb.glsl(GlslOp::FAbs, &[v])?))
+}
+
+/// The polynomial of coefficients `c` (`f32` bits, lowest first) at each lane of `x`.
+fn polynomial(fb: &mut FunctionBuilder<'_>, c: &[u32], x: SValue) -> BResult<SValue> {
+    let n = width(fb, x)?;
+    let mut y = None;
+    for &c in c.iter().rev() {
+        let c = splat_f32(fb, n, f32::from_bits(c))?;
+        y = Some(match y {
+            None => c,
+            Some(y) => {
+                let y = fb.binary(BinOp::FMul, y, x)?;
+                fb.binary(BinOp::FAdd, y, c)?
+            }
+        });
+    }
+    match y {
+        Some(y) => Ok(y),
+        None => splat_f32(fb, n, 0.0),
+    }
+}
+
+/// The linear value of each lane of `x`, a channel's normalized fields of texels of a
+/// `BGR10_XR_sRGB` texture, as a filter weighs it: `d max(1 / (12.92 * 510), p(|d|))` of the code's
+/// distance `d` from 384, `p` [`NEAR`]'s polynomial.
+pub(crate) fn srgb_near(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
+    let n = width(fb, x)?;
+    let (d, m) = centred(fb, x)?;
+    let p = polynomial(fb, &NEAR, m)?;
+    let line = splat_f32(fb, n, 1.0 / 12.92 / 510.0)?;
+    let p = fb.glsl(GlslOp::FMax, &[p, line])?;
+    fb.binary(BinOp::FMul, d, p)
+}
+
+/// The linear value of each lane of `x`, the normalized fields of a texel of a `BGR10_XR_sRGB`
+/// texture, as Metal reads it: the sRGB transfer to the nearest of its `1 / 8192` steps and, where
+/// `half`, Metal's `half` of it ([`steps_as_half`]).
+pub(crate) fn srgb_read(fb: &mut FunctionBuilder<'_>, x: SValue, half: bool) -> BResult<SValue> {
+    let n = width(fb, x)?;
+    let (d, m) = centred(fb, x)?;
+    let p = polynomial(fb, &READ, m)?;
+    let slope = splat_f32(fb, n, 8192.0 / 12.92 / 510.0)?;
+    let line = fb.binary(BinOp::FMul, m, slope)?;
+    let last = splat_f32(fb, n, LINE)?;
+    let dark = fb.binary(BinOp::FOrdLessThanEqual, m, last)?;
+    let v = fb.select(dark, line, p)?;
+    let up = splat_f32(fb, n, 0.5)?;
+    let v = fb.binary(BinOp::FAdd, v, up)?;
+    let v = fb.glsl(GlslOp::Floor, &[v])?;
+    let step = splat_f32(fb, n, 1.0 / 8192.0)?;
+    let v = fb.binary(BinOp::FMul, v, step)?;
+    let zero = splat_f32(fb, n, 0.0)?;
+    let below = fb.binary(BinOp::FOrdLessThan, d, zero)?;
+    let minus = fb.unary(UnOp::FNegate, v)?;
+    let v = fb.select(below, minus, v)?;
+    match half {
+        true => steps_as_half(fb, v),
+        false => Ok(v),
+    }
 }
 
 /// `x` (a `bool`) as `n` lanes.
@@ -1151,6 +1222,69 @@ mod tests {
                     "code {c}, u {u}, scale {m}"
                 );
                 assert_eq!((u * m + nudge).floor(), n, "code {c}, u {u}, scale {m}");
+            }
+        }
+    }
+
+    /// The polynomial of coefficients `c` (`f32` bits, lowest first) at `x`, its step from
+    /// coefficient `i` one rounding where bit `i` of `fused` is set, else a product's and a sum's.
+    fn polynomial(c: &[u32], x: f32, fused: u32) -> f32 {
+        let mut c = c.iter().copied().map(f32::from_bits).enumerate().rev();
+        let last = c.next().expect("a coefficient").1;
+        c.fold(last, |y, (i, c)| match fused >> i & 1 {
+            1 => y.mul_add(x, c),
+            _ => y * x + c,
+        })
+    }
+
+    /// The sRGB transfer of the code `n` past 384, in `f64`.
+    fn transfer(n: u32) -> f64 {
+        let x = f64::from(n) / 510.0;
+        match x <= 0.04045 {
+            true => x / 12.92,
+            false => ((x + 0.055) / 1.055).powf(2.4),
+        }
+    }
+
+    /// The value a filter weighs a code by ([`super::srgb_near`]), however a device fuses its
+    /// polynomial's steps: 0 at code 384 and 1 at code 894, exactly; each code's above the last's;
+    /// and within 4.3 of Metal's `1 / 8192` steps and 0.43 of the distance to the next code's from
+    /// the transfer. The codes below 384 are the ones above, signed.
+    #[test]
+    fn a_filters_decode_keeps_each_code_apart() {
+        let line = 1.0f32 / 12.92 / 510.0;
+        for fused in 0..1 << (super::NEAR.len() - 1) {
+            let near = |n: u32| {
+                let n = n as f32;
+                n * polynomial(&super::NEAR, n, fused).max(line)
+            };
+            assert_eq!((near(0), near(510)), (0.0, 1.0), "{fused:b}");
+            for n in 0..640 {
+                let off = (f64::from(near(n)) - transfer(n)).abs();
+                assert!(off <= 4.3 / 8192.0, "{fused:b}: {n}: {off}");
+                let gap = match n {
+                    639 => transfer(639) - transfer(638),
+                    n => transfer(n + 1) - transfer(n),
+                };
+                assert!(off < 0.43 * gap, "{fused:b}: {n}: {off} of {gap}");
+                assert!(n == 639 || near(n) < near(n + 1), "{fused:b}: {n}");
+            }
+        }
+    }
+
+    /// The value a sample at a texel's centre takes ([`super::srgb_read`]) is Metal's at every code,
+    /// however a device fuses its polynomial's steps.
+    #[test]
+    fn a_centres_decode_is_metals_at_every_code() {
+        use crate::metal::format::extended_srgb::SRGB_DECODE_STEPS;
+        for fused in 0..1 << (super::READ.len() - 1) {
+            for (n, &steps) in SRGB_DECODE_STEPS.iter().enumerate() {
+                let m = n as f32;
+                let v = match m <= super::LINE {
+                    true => m * (8192.0 / 12.92 / 510.0),
+                    false => polynomial(&super::READ, m, fused),
+                };
+                assert_eq!((v + 0.5).floor(), f32::from(steps), "{fused:b}: {n}");
             }
         }
     }

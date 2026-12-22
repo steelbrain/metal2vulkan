@@ -875,6 +875,7 @@ enum	metal2vulkan::pipeline::SyntheticBinding	#[cfg_attr(feature = "serde", deri
 enum	metal2vulkan::pipeline::VertexFetch	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VertexFetch
 enum	metal2vulkan::pipeline::VertexStride	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VertexStride
 enum	metal2vulkan::pipeline::Window	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Window
+enum	metal2vulkan::pipeline::XrSrgbSamplers	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum XrSrgbSamplers
 enum	metal2vulkan::pipeline::YCbCrDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum YCbCrDraw
 enum	metal2vulkan::reflection::LinkedUseGap	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum LinkedUseGap
 enum	metal2vulkan::reflection::SlotWritability	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SlotWritability
@@ -2869,6 +2870,7 @@ field	metal2vulkan::pipeline::LoweringInputs.word_bound_buffers	pub word_bound_b
 field	metal2vulkan::pipeline::LoweringInputs.word_colors	pub word_colors: BTreeMap<u32, metal::format::WordAttachment>
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_handles	pub xr_srgb_handles: bool
 field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_slots	pub xr_srgb_slots: BTreeSet<SlotRef>
+field	metal2vulkan::pipeline::LoweringInputs.xr_srgb_state	pub xr_srgb_state: XrSrgbState
 field	metal2vulkan::pipeline::LoweringInputs.zeroed_colors	pub zeroed_colors: BTreeMap<u32, metal::PixelFormat>
 field	metal2vulkan::pipeline::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
 field	metal2vulkan::pipeline::MeshPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
@@ -3099,6 +3101,9 @@ field	metal2vulkan::pipeline::VertexFetchProjection.attributes	pub attributes: B
 field	metal2vulkan::pipeline::VertexInputState.attributes	pub attributes: Vec<VertexAttribute>
 field	metal2vulkan::pipeline::VertexInputState.bindings	pub bindings: Vec<VertexBinding>
 field	metal2vulkan::pipeline::VertexInputState.pulled	pub pulled: Vec<PulledAttribute>
+field	metal2vulkan::pipeline::XrSrgbState.channels	pub channels: bool
+field	metal2vulkan::pipeline::XrSrgbState.one_level	pub one_level: bool
+field	metal2vulkan::pipeline::XrSrgbState.samplers	pub samplers: XrSrgbSamplers
 field	metal2vulkan::reflection::DirectArgumentUse.gap	pub gap: Option<LinkedUseGap>
 field	metal2vulkan::reflection::DirectArgumentUse.stage	pub stage: Stage
 field	metal2vulkan::reflection::LinkedUseAnswers.fragment_writes_depth_unattached	pub fragment_writes_depth_unattached: Option<bool>
@@ -7063,6 +7068,7 @@ method	metal2vulkan::pipeline::VertexBufferLayoutDescriptor::new	pub fn new(stri
 method	metal2vulkan::pipeline::VertexDescriptor::new	pub fn new() -> VertexDescriptor
 method	metal2vulkan::pipeline::VertexFetch::pulled	pub fn pulled(attr: &VertexAttributeDescriptor, layout: &VertexBufferLayoutDescriptor) -> VertexFetch
 method	metal2vulkan::pipeline::VertexFetchProjection::new	pub fn new() -> VertexFetchProjection
+method	metal2vulkan::pipeline::XrSrgbState::of	pub fn of(textures: impl IntoIterator<Item = (TextureWord, u32)>, samplers: impl IntoIterator<Item = SamplerWord>) -> XrSrgbState
 method	metal2vulkan::reflection::ArrayType::argument_index_stride	pub fn argument_index_stride(&self) -> u32
 method	metal2vulkan::reflection::ArrayType::array_length	pub fn array_length(&self) -> u32
 method	metal2vulkan::reflection::ArrayType::element_array_type	pub fn element_array_type(&self) -> Option<&ArrayType>
@@ -7547,6 +7553,7 @@ struct	metal2vulkan::pipeline::VertexDescriptor	#[cfg_attr(feature = "serde", de
 struct	metal2vulkan::pipeline::VertexFetchProjection	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct VertexFetchProjection
 struct	metal2vulkan::pipeline::VertexInputState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct VertexInputState
 struct	metal2vulkan::pipeline::VisibilityResults	#[derive(Clone, Copy, Debug)] pub struct VisibilityResults
+struct	metal2vulkan::pipeline::XrSrgbState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct XrSrgbState
 struct	metal2vulkan::pipeline::YCbCrStoreBlock	#[derive(Clone, Copy, Debug)] pub struct YCbCrStoreBlock
 struct	metal2vulkan::reflection::ArrayType	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ArrayType
 struct	metal2vulkan::reflection::Attribute	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct Attribute
@@ -10823,6 +10830,9 @@ variant	metal2vulkan::pipeline::VertexStride::PerBind	PerBind
 variant	metal2vulkan::pipeline::VertexStride::Static	Static(u32)
 variant	metal2vulkan::pipeline::Window::Bounded	Bounded { start: i64, len: u64 }
 variant	metal2vulkan::pipeline::Window::Whole	Whole
+variant	metal2vulkan::pipeline::XrSrgbSamplers::Any	Any
+variant	metal2vulkan::pipeline::XrSrgbSamplers::Common	Common
+variant	metal2vulkan::pipeline::XrSrgbSamplers::Unfiltered	Unfiltered
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadConverted	LoadConverted(ConvertedPlanes)
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84202p	LoadRgb84202p
 variant	metal2vulkan::pipeline::YCbCrDraw::LoadRgb84442p	LoadRgb84442p

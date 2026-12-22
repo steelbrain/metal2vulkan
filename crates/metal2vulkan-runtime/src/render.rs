@@ -109,7 +109,7 @@ use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::hazard::Access;
-use crate::kernel_map::{Aliases, Chroma, KernelKey, Memo};
+use crate::kernel_map::{Aliases, Chroma, KernelKey, Kinds, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, loaded, lower, made_through_cache, number_samplers,
@@ -572,7 +572,7 @@ pub(crate) struct RenderCompiled {
     /// Metal's order, and each constexpr sampler a function samples through, by its place there,
     /// with its use.
     numbered: Vec<NumberedSampler>,
-    constexprs: Vec<(usize, CombinedSampler)>,
+    pub(crate) constexprs: Vec<(usize, CombinedSampler)>,
     /// Metal's `imageblockSampleLength` of the content: its color attachments' texels as Metal
     /// packs them (`metal::format::imageblock_sample_length`); `None` where a color format has no
     /// measured place in Metal's record.
@@ -2314,13 +2314,14 @@ fn lowered_content(
             .extended_range
             .extend(aliases.codes(0, Stage::Vertex));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Vertex, chroma.pairs(0));
-        inputs.chroma_handles = chroma.handles;
+        inputs.chroma_handles = chroma.kinds.pairs();
         inputs.two_plane_slots =
             crate::pipeline::chroma_slots(Stage::Vertex, chroma.second_planes(0));
-        inputs.two_plane_handles = chroma.plane_handles;
+        inputs.two_plane_handles = chroma.kinds.planes();
         inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb(0));
-        inputs.xr_srgb_handles = chroma.srgb_handles;
-        inputs.padded_handles = chroma.padded_handles;
+        inputs.xr_srgb_state = chroma.kinds.state(0);
+        inputs.xr_srgb_handles = chroma.kinds.srgb();
+        inputs.padded_handles = chroma.kinds.padded();
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -2332,13 +2333,14 @@ fn lowered_content(
             .extended_range
             .extend(aliases.codes(1, Stage::Fragment));
         inputs.chroma_pairs = crate::pipeline::chroma_slots(Stage::Fragment, chroma.pairs(1));
-        inputs.chroma_handles = chroma.handles;
+        inputs.chroma_handles = chroma.kinds.pairs();
         inputs.two_plane_slots =
             crate::pipeline::chroma_slots(Stage::Fragment, chroma.second_planes(1));
-        inputs.two_plane_handles = chroma.plane_handles;
+        inputs.two_plane_handles = chroma.kinds.planes();
         inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb(1));
-        inputs.xr_srgb_handles = chroma.srgb_handles;
-        inputs.padded_handles = chroma.padded_handles;
+        inputs.xr_srgb_state = chroma.kinds.state(1);
+        inputs.xr_srgb_handles = chroma.kinds.srgb();
+        inputs.padded_handles = chroma.kinds.padded();
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
@@ -4238,14 +4240,11 @@ pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chrom
     // Each field by name, so that one added is one decided here.
     let Chroma {
         slots: [slots, _],
-        handles,
         planes: [planes, _],
-        plane_handles,
-        srgb_handles,
-        padded_handles,
+        kinds,
     } = chroma;
     (words as u32) == 0
         && aliases.slots[0].is_empty()
         && (slots, planes) == (0, 0)
-        && !(handles || plane_handles || srgb_handles || padded_handles)
+        && kinds.handles() == Kinds::default()
 }

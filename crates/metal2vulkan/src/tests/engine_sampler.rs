@@ -96,7 +96,7 @@ fn ok(bc: &[u8], entry: &str, p: &DeviceProfile) -> std::sync::Arc<FunctionArtif
 }
 
 /// The opcodes of a SPIR-V module, in order.
-fn opcodes(words: &[u32]) -> Vec<u16> {
+pub(super) fn opcodes(words: &[u32]) -> Vec<u16> {
     let mut out = Vec::new();
     let mut i = 5;
     while i < words.len() {

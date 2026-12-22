@@ -583,7 +583,7 @@ pub enum PrecisionNote {
     /// lowered under `LoweringInputs::padded_handles`), and a 4:2:2 texture's linear sample of its decoded
     /// texels (`GBGR422`, `BGRG422`, in a function lowered for it,
     /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. A
-    /// `BGR10_XR_sRGB` texture's filter at a slot is integers and not this note's
+    /// `BGR10_XR_sRGB` texture's filter at a slot is not this note's
     /// ([`PrecisionNote::SrgbTexelDecode`]). The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
@@ -747,16 +747,21 @@ pub enum PrecisionNote {
     /// A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a function lowered for one
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`) applies the signed
     /// transfer, by the device's division and `Pow` to the nearest `1 / 8192` step. Metal filters
-    /// the decoded linear-light values. So does a function of at most four samples that may filter
-    /// such 2D and 2D array textures at slots, at each of them: it fetches the footprint, decodes
-    /// each texel and sums their steps in integers by Metal's rule, each texel's product with its
-    /// weight (`1/65536`, from fractions of `1/256` of a texel) taken down to `1/512` of a step and
-    /// the sum rounded to the nearest step, a half step up. Over one level that is Metal's value for
-    /// Metal's texels (an Apple M3 Max, each of 9 million lanes); a linear mip filter's
-    /// blend of two levels is within one step of Metal's. A `half` result of any read, gather or
-    /// sample is the value's nearest, a tie away from zero, as Metal's is. A sample through a
-    /// handle, of a 1D, 3D or cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the
-    /// device's filter of the codes: one that mixes texels of unlike codes lies far from Metal's and
+    /// the decoded linear-light values. So does a function of at most 16 samples that may filter
+    /// such 2D and 2D array textures at slots, at each of them: it reads the footprint's texels,
+    /// decodes each by a polynomial within 4.3 steps of the transfer and 0.43 of the distance to the
+    /// next code's value (codes 384 and 894 give 0 and 1), and sums them in `f32`, each times its
+    /// weight from fractions of `1/256` of a texel. Metal sums whole steps, each texel's product
+    /// with its weight taken down to `1/512` of a step, and rounds the sum to a step: a lane of one
+    /// level is within 5.5 steps of Metal's (an Apple M3 Max's rule, which each of 9 million lanes
+    /// there follows). A sample at a texel's centre inside the texture reads that texel, Metal's
+    /// value. A `half` result of any read or gather, or of a sample at such a centre, is the value's
+    /// nearest, a tie away from zero, as Metal's is, and another sample's is the device's
+    /// narrowing. A draw that samples between texels so takes 1.3 to 2.0 times the GPU time it takes
+    /// with the device's filter, by the card and the number of samples (the runtime's README, Known
+    /// gaps of textures). A sample through a handle, of a 1D, 3D or cube texture or through an anisotropic
+    /// sampler, and each sample of a function of more, decodes the device's filter of the codes: one
+    /// that mixes texels of unlike codes lies far from Metal's and
     /// can take the other sign (up to 0.45 apart inside a texture of random codes, the conformance
     /// case `extended-swizzles-bgr10xr-srgb`'s). A read, a gather and a nearest sample inside the
     /// texture mix none.

@@ -173,9 +173,46 @@ fn a_slot_in_both_masks_is_of_bgr10_xr_srgb_alone() {
     }
 }
 
+/// `Kinds` answers each kind of handle and each function's state as it was made of, and its handles
+/// alone are those of one of no slot.
+#[test]
+fn kinds_hold_their_handles_beside_each_functions_state() {
+    use crate::kernel_map::Kinds;
+    use metal2vulkan::pipeline::{XrSrgbSamplers, XrSrgbState};
+    let mut states = Vec::new();
+    for bits in 0..4 {
+        for samplers in [
+            XrSrgbSamplers::Any,
+            XrSrgbSamplers::Common,
+            XrSrgbSamplers::Unfiltered,
+        ] {
+            let mut state = XrSrgbState::default();
+            state.channels = bits & 1 != 0;
+            state.one_level = bits & 2 != 0;
+            state.samplers = samplers;
+            states.push(state);
+        }
+    }
+    for bits in 0..16 {
+        let kind = |i: u32| bits >> i & 1 != 0;
+        let kinds = Kinds::of(kind(0), kind(1), kind(2), kind(3));
+        let handles = |r: Kinds| [r.pairs(), r.planes(), r.srgb(), r.padded()];
+        assert_eq!(handles(kinds), [0, 1, 2, 3].map(kind));
+        assert!(!kinds.samples());
+        for &vertex in &states {
+            for &fragment in &states {
+                let sampled = kinds.sampled([vertex, fragment]);
+                assert!(sampled.samples() && sampled.handles() == kinds);
+                assert_eq!(handles(sampled), handles(kinds));
+                assert_eq!([sampled.state(0), sampled.state(1)], [vertex, fragment]);
+            }
+        }
+    }
+}
+
 #[test]
 fn bare_vertex_reuses_untouched_lowering_only() {
-    use crate::kernel_map::{Aliases, Chroma};
+    use crate::kernel_map::{Aliases, Chroma, Kinds};
     use crate::render::bare_vertex_untouched;
     use crate::texture::AliasForm;
     use metal2vulkan::metal::format::ExtendedRange;
@@ -194,11 +231,8 @@ fn bare_vertex_reuses_untouched_lowering_only() {
     };
     let frag_chroma = Chroma {
         slots: [0, 0b10],
-        handles: false,
         planes: [0, 0b100],
-        plane_handles: false,
-        srgb_handles: false,
-        padded_handles: false,
+        kinds: Kinds::default(),
     };
     assert!(bare_vertex_untouched(
         1u64 << 32,
@@ -228,7 +262,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         0,
         &clean_aliases,
         Chroma {
-            handles: true,
+            kinds: Kinds::of(true, false, false, false),
             ..clean_chroma
         }
     ));
@@ -244,7 +278,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         0,
         &clean_aliases,
         Chroma {
-            plane_handles: true,
+            kinds: Kinds::of(false, true, false, false),
             ..clean_chroma
         }
     ));
@@ -261,7 +295,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         0,
         &clean_aliases,
         Chroma {
-            srgb_handles: true,
+            kinds: Kinds::of(false, false, true, false),
             ..clean_chroma
         }
     ));
@@ -269,7 +303,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         0,
         &clean_aliases,
         Chroma {
-            padded_handles: true,
+            kinds: Kinds::of(false, false, false, true),
             ..clean_chroma
         }
     ));

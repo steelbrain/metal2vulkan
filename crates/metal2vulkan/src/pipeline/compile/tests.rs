@@ -604,6 +604,31 @@ fn function_keys_cover_their_inputs() {
         i.xr_srgb_handles = handles;
         a.function_compile_key(&fd, &i)
     };
+    // And the state such a slot is sampled under, where there is one: without a slot it is not read.
+    let state = |slots: &[u32], state| {
+        let mut i = LoweringInputs::new();
+        i.xr_srgb_slots = (slots.iter())
+            .map(|&index| crate::pipeline::sym::SlotRef {
+                stage: crate::pipeline::sym::Stage::Vertex,
+                class: crate::pipeline::sym::SlotClass::Texture,
+                index,
+            })
+            .collect();
+        i.xr_srgb_state = state;
+        a.function_compile_key(&fd, &i)
+    };
+    use crate::pipeline::{XrSrgbSamplers, XrSrgbState};
+    let common = XrSrgbState {
+        channels: true,
+        one_level: true,
+        samplers: XrSrgbSamplers::Common,
+    };
+    let unfiltered = XrSrgbState {
+        samplers: XrSrgbSamplers::Unfiltered,
+        ..common
+    };
+    assert_eq!(state(&[], common), with_true);
+    assert_eq!(state(&[0], XrSrgbState::default()), xr_srgb(&[0], false));
     // A padded photo plane needs its own lowering even alongside an XR handle.
     let padded = |xr| {
         let mut i = LoweringInputs::new();
@@ -619,6 +644,8 @@ fn function_keys_cover_their_inputs() {
         xr_srgb(&[1], false),
         xr_srgb(&[], true),
         xr_srgb(&[0], true),
+        state(&[0], common),
+        state(&[0], unfiltered),
     ];
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "{i}");
@@ -714,6 +741,11 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", two_plane_slots: {}", "")
                 .replace(", two_plane_handles: false", "")
                 .replace(", xr_srgb_slots: {}", "")
+                .replace(
+                    ", xr_srgb_state: XrSrgbState { channels: false, one_level: false, \
+                     samplers: Any }",
+                    "",
+                )
                 .replace(", xr_srgb_handles: false", "")
                 .replace(", padded_handles: false", "")
                 .replace(", input_attachments: {}", "")

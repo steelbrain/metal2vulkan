@@ -415,13 +415,6 @@ fn axis(
             let zero = scalar(fb, t.u32_, 0)?;
             (floor_index(fb, t, x, offset)?, value(fb, zero)?)
         }
-        TapBase::Either(linear) => {
-            let (base, k) = quantize(fb, t, x, offset)?;
-            let near = floor_index(fb, t, x, offset)?;
-            let zero = scalar(fb, t.u32_, 0)?;
-            let zero = value(fb, zero)?;
-            (fb.select(linear, base, near)?, fb.select(linear, k, zero)?)
-        }
     };
     let extent = fb.convert(ConvOp::Bitcast, n, t.i32_)?;
     Ok(Axis { base, k, extent })
@@ -449,25 +442,44 @@ fn placed_offset(
             ..
         } => None,
         AxisAddress::Mode { .. } => return Ok(v),
-        AxisAddress::Word { mode, .. } => {
-            let repeat = scalar(fb, t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
-            let repeat = value(fb, repeat)?;
-            let mirror = scalar(fb, t.u32_, MIRROR_REPEAT)?;
-            let mirror = value(fb, mirror)?;
-            let mirror_clamp = scalar(fb, t.u32_, MIRROR_CLAMP_TO_EDGE)?;
-            let mirror_clamp = value(fb, mirror_clamp)?;
-            let repeats = fb.binary(BinOp::IEqual, mode, repeat)?;
-            let mirrors = fb.binary(BinOp::IEqual, mode, mirror)?;
-            let clamps_once = fb.binary(BinOp::IEqual, mode, mirror_clamp)?;
-            let wraps = fb.binary(BinOp::LogicalOr, repeats, mirrors)?;
-            Some(fb.binary(BinOp::LogicalOr, wraps, clamps_once)?)
-        }
+        AxisAddress::Word { mode, .. } => Some(word_wraps(fb, t, mode)?),
     };
     let dropped = super::position::offset_dropped(fb, n, base)?;
     let dropped = match wraps {
         Some(w) => fb.binary(BinOp::LogicalAnd, w, dropped)?,
         None => dropped,
     };
+    let zero = i32_value(fb, t, 0)?;
+    fb.select(dropped, zero, v)
+}
+
+/// Whether an axis of address mode `mode` (a `u32`, `MTLSamplerAddressMode`'s value) repeats or
+/// mirrors, once or again, so its sizes may drop an offset (a `bool`).
+fn word_wraps(fb: &mut FunctionBuilder<'_>, t: &Tys, mode: SValue) -> BResult<SValue> {
+    let repeat = scalar(fb, t.u32_, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
+    let repeat = value(fb, repeat)?;
+    let mirror = scalar(fb, t.u32_, MIRROR_REPEAT)?;
+    let mirror = value(fb, mirror)?;
+    let mirror_clamp = scalar(fb, t.u32_, MIRROR_CLAMP_TO_EDGE)?;
+    let mirror_clamp = value(fb, mirror_clamp)?;
+    let repeats = fb.binary(BinOp::IEqual, mode, repeat)?;
+    let mirrors = fb.binary(BinOp::IEqual, mode, mirror)?;
+    let clamps_once = fb.binary(BinOp::IEqual, mode, mirror_clamp)?;
+    let wraps = fb.binary(BinOp::LogicalOr, repeats, mirrors)?;
+    fb.binary(BinOp::LogicalOr, wraps, clamps_once)
+}
+
+/// The texel offset `v` (an `int`) as Metal places it ([`placed_offset`]) on an axis of address
+/// mode `mode`, level size `n` and base-level size `base` (`u32`s).
+pub(super) fn word_placed_offset(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    v: SValue,
+    (mode, n, base): (SValue, SValue, SValue),
+) -> BResult<SValue> {
+    let wraps = word_wraps(fb, t, mode)?;
+    let dropped = super::position::offset_dropped(fb, n, Some(base))?;
+    let dropped = fb.binary(BinOp::LogicalAnd, wraps, dropped)?;
     let zero = i32_value(fb, t, 0)?;
     fb.select(dropped, zero, v)
 }
@@ -617,53 +629,24 @@ fn tap(
     Ok((fb.convert(ConvOp::Bitcast, at, t.u32_)?, inside))
 }
 
-/// The taps `i` and `i + 1` of `axis` addressed by the word's `mode`, each as [`tap`] addresses it,
-/// by one remainder for the two: a repeating axis's index modulo the level's `n` texels, a
-/// mirroring one's modulo `2n`, whose upper half reads back from the end, and the second tap's the
-/// next in the period.
-fn word_pair(
+/// The tap at texel `i` (a whole `f32`) of an axis of `n` texels (a `u32`) under address mode `mode`
+/// (a `u32`, `MTLSamplerAddressMode`'s value).
+pub(super) fn word_tap(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
-    axis: &Axis,
-    mode: SValue,
-) -> BResult<[Tap; 2]> {
-    let zero = i32_value(fb, t, 0)?;
-    let one = i32_value(fb, t, 1)?;
-    let n = axis.extent;
-    let last = fb.binary(BinOp::ISub, n, one)?;
-    let is = |fb: &mut FunctionBuilder<'_>, v: u64| {
-        let v = scalar(fb, t.u32_, v)?;
-        let v = value(fb, v)?;
-        fb.binary(BinOp::IEqual, mode, v)
+    i: SValue,
+    (mode, n): (SValue, SValue),
+) -> BResult<Tap> {
+    let zero = scalar(fb, t.u32_, 0)?;
+    let axis = Axis {
+        base: floor_index(fb, t, i, None)?,
+        k: value(fb, zero)?,
+        extent: fb.convert(ConvOp::Bitcast, n, t.i32_)?,
     };
-    let repeats = is(fb, u64::from(SamplerAddressMode::Repeat.as_raw()))?;
-    let mirrors = is(fb, MIRROR_REPEAT)?;
-    let clamps_once = is(fb, MIRROR_CLAMP_TO_EDGE)?;
-    let wraps = fb.binary(BinOp::LogicalOr, repeats, mirrors)?;
-    let border = scalar(fb, t.u32_, CLAMP_TO_ZERO)?;
-    let border = value(fb, border)?;
-    let unbordered = fb.binary(BinOp::ULessThan, mode, border)?;
-    let two_n = fb.binary(BinOp::IAdd, n, n)?;
-    let period = fb.select(mirrors, two_n, n)?;
-    let r0 = fb.signed_remainder(axis.base, period, RemainderSign::Divisor)?;
-    let r1 = fb.binary(BinOp::IAdd, r0, one)?;
-    let ends = fb.binary(BinOp::IEqual, r1, period)?;
-    let r1 = fb.select(ends, zero, r1)?;
-    let i1 = fb.binary(BinOp::IAdd, axis.base, one)?;
-    let one_tap = |fb: &mut FunctionBuilder<'_>, i: SValue, r: SValue| -> BResult<Tap> {
-        let low = fb.binary(BinOp::SLessThan, r, n)?;
-        let top = fb.binary(BinOp::ISub, two_n, one)?;
-        let back = fb.binary(BinOp::ISub, top, r)?;
-        let wrapped = fb.select(low, r, back)?;
-        let once = reflected_once(fb, t, i)?;
-        let i_ = fb.select(clamps_once, once, i)?;
-        let edge = fb.glsl(GlslOp::SClamp, &[i_, zero, last])?;
-        let at = fb.select(wraps, wrapped, edge)?;
-        let within = fb.binary(BinOp::IEqual, edge, i)?;
-        let inside = fb.binary(BinOp::LogicalOr, within, unbordered)?;
-        Ok((fb.convert(ConvOp::Bitcast, at, t.u32_)?, Some(inside)))
-    };
-    Ok([one_tap(fb, axis.base, r0)?, one_tap(fb, i1, r1)?])
+    let bool_ = fb.module().ty(SType::Bool)?;
+    let no = scalar(fb, bool_, 0)?;
+    let pixel = value(fb, no)?;
+    tap(fb, t, &axis, 0, AxisAddress::Word { mode, pixel })
 }
 
 /// `MTLSamplerAddressModeMirrorRepeat`'s value.
@@ -819,9 +802,6 @@ pub(super) enum TapBase {
     Quantized,
     /// A nearest filter's: `floor(x)`.
     Floor,
-    /// The linear filter's where this `bool` holds, else the nearest filter's: the two taps
-    /// `[i, i + 1]` alone, of an [`Addressing::Word`] ([`word_pair`]).
-    Either(SValue),
 }
 
 /// One tap on one plane axis: its index within the level (`uint`), and for a border axis whether
@@ -1181,18 +1161,10 @@ fn footprint_at(
     // The taps `i + d` of each axis, with their in-range conditions.
     let mut out = Vec::with_capacity(axes);
     for (axis, address) in &ax {
-        let row = match (taps.base, address) {
-            (TapBase::Either(_), AxisAddress::Word { mode, .. }) => {
-                word_pair(fb, t, axis, *mode)?.to_vec()
-            }
-            _ => {
-                let mut row = Vec::with_capacity(taps.span.len());
-                for d in taps.span {
-                    row.push(tap(fb, t, axis, *d, *address)?);
-                }
-                row
-            }
-        };
+        let mut row = Vec::with_capacity(taps.span.len());
+        for d in taps.span {
+            row.push(tap(fb, t, axis, *d, *address)?);
+        }
         out.push((axis.k, row));
     }
     Ok(Footprint {

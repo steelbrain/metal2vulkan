@@ -472,6 +472,10 @@ pub fn function_key(
     if !inputs.xr_srgb_slots.is_empty() {
         h.bytes(b"xr-srgb-slots")
             .bytes(format!("{:?}", inputs.xr_srgb_slots).as_bytes());
+        if inputs.xr_srgb_state != Default::default() {
+            h.bytes(b"xr-srgb-state")
+                .bytes(format!("{:?}", inputs.xr_srgb_state).as_bytes());
+        }
     }
     // Appended only when set.
     if inputs.xr_srgb_handles {

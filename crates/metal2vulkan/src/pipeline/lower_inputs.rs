@@ -14,11 +14,78 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::metal;
+use crate::metal::resource_word::TextureWord;
+use crate::metal::sampler::SamplerWord;
 use crate::pipeline::descriptor::{
     StageInputDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
 };
 use crate::pipeline::sym::{SampledType, SlotRef, VaryingKey};
 use crate::vk;
+
+/// The state a function's `BGR10_XR_sRGB` textures at slots are sampled under, which picks the filter
+/// of their decoded texels it holds (`LoweringInputs::xr_srgb_state`). The default says nothing of
+/// it, and holds of every state: the function then holds the filter of any.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct XrSrgbState {
+    /// Every such texture reads a channel in each color lane and 1 in alpha, as one of no swizzle
+    /// does.
+    pub channels: bool,
+    /// Every such texture holds one mip level.
+    pub one_level: bool,
+    /// What the samplers bound at the function's sampler slots have in common.
+    pub samplers: XrSrgbSamplers,
+}
+
+/// What the samplers at a function's sampler slots have in common ([`XrSrgbState`]). A constexpr
+/// sampler is not among them: the function states it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum XrSrgbSamplers {
+    /// Nothing is said of them.
+    #[default]
+    Any,
+    /// Each that filters is isotropic, minifies and magnifies linearly, addresses the plane by no
+    /// border, and has no mip filter where a texture holds more than one level; and every texture
+    /// reads its channels ([`XrSrgbState::channels`]).
+    Common,
+    /// None filters: each filter of each is nearest, or it is anisotropic, whose sample keeps the
+    /// device's filter (`PrecisionNote::SrgbTexelDecode`).
+    Unfiltered,
+}
+
+impl XrSrgbState {
+    /// The state of `textures`, each the word of its resource ID and its mip levels: every texture
+    /// of the format bound at a slot of the function; and of `samplers`, the word of the resource
+    /// ID of every sampler bound at a sampler slot of it (0 for none bound).
+    pub fn of(
+        textures: impl IntoIterator<Item = (TextureWord, u32)>,
+        samplers: impl IntoIterator<Item = SamplerWord>,
+    ) -> XrSrgbState {
+        use crate::lower::sampler::xr_srgb::{common_word, decodes};
+        let (mut channels, mut one_level) = (true, true);
+        for (TextureWord(word), levels) in textures {
+            channels &= crate::lower::texture::extended_unorm::reads_channels(word);
+            one_level &= levels == 1;
+        }
+        let mut state = XrSrgbSamplers::Unfiltered;
+        for SamplerWord(word) in samplers {
+            if decodes(word) {
+                state = match channels && common_word(word, one_level) {
+                    true => state.min(XrSrgbSamplers::Common),
+                    false => XrSrgbSamplers::Any,
+                };
+            }
+        }
+        XrSrgbState {
+            channels,
+            one_level,
+            samplers: state,
+        }
+    }
+}
 
 /// Per-function lowering inputs, public projection.
 #[non_exhaustive]
@@ -794,12 +861,20 @@ pub struct LoweringInputs {
     /// sample and gather of a `float` or `half` sampled colour image at such a slot takes its mapped
     /// colours through the signed sRGB transfer where the slot's resource ID's word names the format
     /// (`lower::texture::extended_unorm`). A filtered sample of a 2D or 2D array texture there takes
-    /// Metal's filter of the decoded texels in a function of at most four of them; any other decodes
-    /// the device's filter of the codes (`PrecisionNote::SrgbTexelDecode`). A function lowered
+    /// a filter of the decoded texels in a function of at most 16 of them
+    /// ([`xr_srgb_state`](Self::xr_srgb_state)); any other decodes the device's filter of the codes
+    /// (`PrecisionNote::SrgbTexelDecode`). A function lowered
     /// without the slot holds no transfer and reads such a texture's raw UNORM fields. A slot of
     /// another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_slots: BTreeSet<SlotRef>,
+    /// The state the textures of [`xr_srgb_slots`](Self::xr_srgb_slots) are sampled under at every
+    /// draw or dispatch of the function: which filter of their decoded texels it holds
+    /// ([`XrSrgbState::of`] answers it of what is bound). A function bound with another state than
+    /// it was lowered for filters wrongly; the default holds of every state. Read only where
+    /// `xr_srgb_slots` names a slot.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub xr_srgb_state: XrSrgbState,
     /// The function may reach a texture of `BGR10_XR_sRGB` through a handle (an argument buffer's
     /// texture, a resource ID), as [`xr_srgb_slots`](Self::xr_srgb_slots) names one at a slot: under
     /// the identity domains each texture handle it loads carries whether its texture is of the

@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1577 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9744 |
+| ledger rows (a case whose gap is recorded) | 9789 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2804,6 +2804,87 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A linear sample between texels in the device's arithmetic (`PrecisionNote::SrgbTexelDecode`, docs/API.md). Metal decodes each texel by its table, in whole steps… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
@@ -2849,6 +2930,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
@@ -2885,60 +2975,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
-| `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
+| `extended-swizzles-bgr10xr-srgb` | As the case's llvmpipe row at `case/0ag1/sl` records, with the same answer: the function's `f32` sum of texels decoded by a polynomial, within 5.5 steps of `1/8… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), `BGR10_XR`'s taken through the format's sRGB transfer: the texture is held as the UNORM codes o… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |
 | `extended-swizzles-bgr10xr-srgb` | A known gap of the runtime (its README, Known gaps of textures), as the case's llvmpipe row records, with the same answer: past the edge the device's border col… |

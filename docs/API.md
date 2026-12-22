@@ -240,14 +240,20 @@ the runtime's, the command line's, the compile worker's and every validation too
   555, and each `float` or `half` sample, gather and read takes its mapped color lanes through the
   signed sRGB transfer, rounded to the nearest `1 / 8192`, where the word names the format: one
   routine for each lane count, which the function's sites call and whose division and `Pow` run
-  only for such a texture. Metal filters the decoded values. A function of at most four samples
+  only for such a texture. Metal filters the decoded values. A function of at most 16 samples
   that may filter textures named in `xr_srgb_slots` does too, where they are 2D or 2D array: each
-  site branches to a routine that fetches the footprint, decodes its texels and sums their
-  `1 / 8192` steps in integers by Metal's rule, a border texel a linear 0 or 1, where the word names
-  the format and the sampler filters (a level from derivatives is Vulkan's,
-  `PrecisionNote::DeviceSampleLevel`). Four add under 100 ms to a pipeline's cold creation on the
-  slowest device measured. Every other sample (a handle's, a 1D, 3D or cube texture's, one through
-  an anisotropic sampler, any in a function of more) takes the transfer after the device's filter of
+  such site branches to a routine that reads the footprint's texels, decodes each by a polynomial
+  and sums them in `f32`, a border texel a linear 0 or 1, where the word names the format and the
+  sampler filters (a level from derivatives is Vulkan's, `PrecisionNote::DeviceSampleLevel`).
+  `LoweringInputs::xr_srgb_state` states what is bound there, and `XrSrgbState::of` answers it from
+  the resource IDs' words and the textures' level counts: where no bound sampler filters, a sample
+  through a slot holds no filter; where each that does is linear and isotropic, addresses the plane
+  by no border and reads one level, of textures that read a channel in each color lane and 1 in
+  alpha, the routine is a gather a channel; for
+  any other state, which the default says, it is a loop of a fetch a texel. A constexpr sampler's
+  state is the function's own. Every other sample (a handle's, a 1D, 3D or cube texture's, one
+  through an anisotropic sampler, any in a function of more) takes the transfer after the device's
+  filter of
   the codes, so one that mixes texels of unlike codes lies far from Metal's
   (`PrecisionNote::SrgbTexelDecode` gives the size), and a border texel reads the transfer of the
   border's code. A function lowered without the inputs holds no transfer and
@@ -2399,8 +2405,8 @@ category, and says what makes an operation carry the note and what may differ. E
   10-bit plane's through a handle (`LoweringInputs::padded_handles`), and a 4:2:2
   texture's linear sample of its decoded texels, in a function lowered for it,
   `LoweringInputs::chroma_pairs` or `chroma_handles`) sums its
-  taps in the device's arithmetic (not a `BGR10_XR_sRGB` texture's, whose filter at a slot of
-  `LoweringInputs::xr_srgb_slots` is integers): the Catmull-Rom weights computed in `f32` from the fraction, the
+  taps in the device's arithmetic (a `BGR10_XR_sRGB` texture's filter at a slot of
+  `LoweringInputs::xr_srgb_slots` is `PrecisionNote::SrgbTexelDecode`'s): the Catmull-Rom weights computed in `f32` from the fraction, the
   taps summed by the device's multiply and add, a bilinear, trilinear or level blend by its `FMix`
   at the `f32` fractions, and a `half` result the device's narrowing. The footprint, addressing,
   filter choice, level and clamps are Metal's. Anisotropy is not reproduced: a sampler whose
@@ -2532,14 +2538,19 @@ category, and says what makes an operation carry the note and what may differ. E
   input attachment, on every device. A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a
   function lowered for one (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`)
   takes the signed sRGB transfer, by the device's division and `Pow` to the nearest `1 / 8192`.
-  Metal filters the decoded values, and so does a function of at most four samples that may filter
-  such 2D and 2D array textures at slots: each texel's product with its weight, in 65536ths from
-  fractions in 256ths of a texel, is taken down to `1 / 512` of a step, and their sum rounded to the
-  nearest `1 / 8192`, a half step up. Over one level that is Metal's value for Metal's texels (each
-  of 9 million lanes on an Apple M3 Max); a linear mip filter's blend of two levels is within
-  one step of Metal's. A `half` result of any read, gather or sample of the format is the value's
-  nearest, a tie away from zero, as Metal's is. A sample through a handle, of a 1D, 3D or cube texture or
-  through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
+  Metal filters the decoded values, and so does a function of at most 16 samples that may
+  filter such 2D and 2D array textures at slots: it decodes each texel by a polynomial within 4.3
+  steps of `1 / 8192` of the transfer and 0.43 of the distance to the next code's value (codes 384
+  and 894 give 0 and 1), and sums them in `f32`, each times its weight from fractions in 256ths of
+  a texel. Metal sums whole steps, takes each texel's product with its weight down to `1 / 512` of
+  a step and rounds the sum to a step: a lane of one level is within 5.5 steps of Metal's (the rule
+  each of 9 million lanes on an Apple M3 Max follows). A sample at a texel's centre inside the
+  texture is Metal's value of that texel. A `half` result of any read or gather, or of a sample at
+  such a centre, is the value's nearest, a tie away from zero, as Metal's is; another sample's is
+  the device's narrowing. A draw that samples between texels so takes 1.3 to 2.0 times the GPU time
+  it takes with the device's filter, by the card and the number of samples (the runtime's README,
+  Known gaps of textures, has the figures). A sample through a handle, of a 1D, 3D or cube texture
+  or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
   of the codes: one that mixes texels of unlike codes lies far from Metal's and can take the other
   sign (up to 0.45 apart inside a texture of random codes). A read, a gather and a nearest sample
   inside the texture mix none. Where a storage

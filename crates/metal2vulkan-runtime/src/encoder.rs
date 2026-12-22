@@ -16,7 +16,7 @@ use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
-use crate::kernel_map::{Aliases, Chroma};
+use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
@@ -31,7 +31,8 @@ use ash::vk;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
-    grid_tile, nonuniform_region_bytes, region_bytes, Stage, DEEP_THREADGROUP, GRID_TILE_THREADS,
+    grid_tile, nonuniform_region_bytes, region_bytes, Stage, XrSrgbState, DEEP_THREADGROUP,
+    GRID_TILE_THREADS,
 };
 use std::ops::BitOr;
 use std::sync::atomic::Ordering::Relaxed;
@@ -841,7 +842,44 @@ impl ComputeCommandEncoder {
         };
         self.samplers[index as usize] = lent;
         self.facts.filled = false;
+        // The content that runs filters a `BGR10_XR_sRGB` texture's texels as the samplers that
+        // were bound ask: another state takes another content.
+        if self.facts.chroma.kinds.samples() {
+            self.resample();
+        }
         Ok(())
+    }
+
+    /// Decides the content again where the samplers bound ask another filter of the
+    /// `BGR10_XR_sRGB` textures bound than the content that runs holds.
+    #[cold]
+    fn resample(&mut self) {
+        let Some(variant) = &self.facts.variant else {
+            return;
+        };
+        let held = self.facts.chroma;
+        if self.xr_srgb_state(held.srgb(0), &variant.whole.interface) != held.kinds.state(0) {
+            self.facts.aligned = false;
+        }
+    }
+
+    /// The state the `BGR10_XR_sRGB` textures bound at the texture slots `slots` of the kernel of
+    /// `interface` are sampled under (`LoweringInputs::xr_srgb_state`).
+    fn xr_srgb_state(&self, slots: u128, interface: &Interface) -> XrSrgbState {
+        crate::kernel_map::xr_srgb_state(
+            slots,
+            |slot| Some(&**self.textures.get(slot as usize)?.as_ref()?),
+            interface
+                .fields
+                .iter()
+                .filter_map(|field| match field.value {
+                    FieldValue::SamplerId(slot) => {
+                        Some(self.samplers.get(slot as usize).and_then(Option::as_ref))
+                    }
+                    _ => None,
+                }),
+            !interface.constexprs.is_empty(),
+        )
     }
 
     /// `setStageInRegion:`: the region a kernel's `[[grid_origin]]` and `[[grid_size]]` read and
@@ -1347,16 +1385,8 @@ impl ComputeCommandEncoder {
             true => live_padded_plane(&self.core.counters),
             false => None,
         };
-        let padded_handles = padded.is_some();
-        let held = &self.facts.chroma;
-        if (handles, plane_handles, srgb_handles, padded_handles)
-            != (
-                held.handles,
-                held.plane_handles,
-                held.srgb_handles,
-                held.padded_handles,
-            )
-        {
+        let kinds = Kinds::of(handles, plane_handles, srgb_handles, padded.is_some());
+        if kinds != self.facts.chroma.kinds.handles() {
             self.facts.aligned = false;
         }
         // Every module of a state is the same function, with the same arguments and alignments,
@@ -1467,11 +1497,14 @@ impl ComputeCommandEncoder {
             }
             let chroma = Chroma {
                 slots: [slots, 0],
-                handles,
                 planes: [planes, 0],
-                plane_handles,
-                srgb_handles,
-                padded_handles,
+                kinds: match slots & planes {
+                    0 => kinds,
+                    both => {
+                        let state = self.xr_srgb_state(both, interface);
+                        kinds.sampled([state, XrSrgbState::default()])
+                    }
+                },
             };
             self.facts.chroma = chroma;
             // The variant of those slots and of the buffers bound at a multiple of 4 below their

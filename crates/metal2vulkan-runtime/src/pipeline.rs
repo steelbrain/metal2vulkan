@@ -1391,12 +1391,13 @@ impl Compiled {
                     })
                     .collect();
                 inputs.chroma_pairs = chroma_slots(Stage::Kernel, chroma.pairs(0));
-                inputs.chroma_handles = chroma.handles;
+                inputs.chroma_handles = chroma.kinds.pairs();
                 inputs.two_plane_slots = chroma_slots(Stage::Kernel, chroma.second_planes(0));
-                inputs.two_plane_handles = chroma.plane_handles;
+                inputs.two_plane_handles = chroma.kinds.planes();
                 inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb(0));
-                inputs.xr_srgb_handles = chroma.srgb_handles;
-                inputs.padded_handles = chroma.padded_handles;
+                inputs.xr_srgb_state = chroma.kinds.state(0);
+                inputs.xr_srgb_handles = chroma.kinds.srgb();
+                inputs.padded_handles = chroma.kinds.padded();
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs

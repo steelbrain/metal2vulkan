@@ -153,7 +153,7 @@ use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
-use crate::kernel_map::{Aliases, Chroma};
+use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
@@ -181,8 +181,8 @@ use metal2vulkan::metal::{
     TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{
-    in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, YCbCrDraw, YCbCrStoreBlock,
-    INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
+    in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, XrSrgbState, YCbCrDraw,
+    YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -2017,6 +2017,30 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// The state the `BGR10_XR_sRGB` textures bound at `chroma`'s slots of each function are sampled
+    /// under (`LoweringInputs::xr_srgb_state`).
+    fn xr_srgb_states(&self, chroma: Chroma) -> [XrSrgbState; 2] {
+        std::array::from_fn(|table| {
+            let slots = chroma.srgb(table);
+            let (Some(tables), Some(base)) = (self.tables.get(table), &self.base) else {
+                return XrSrgbState::default();
+            };
+            crate::kernel_map::xr_srgb_state(
+                slots,
+                |slot| tables.texture(slot),
+                (base.inner.compiled.draws.fields.iter()).filter_map(
+                    |&(_, at, value)| match value {
+                        FieldValue::SamplerId(slot) if at == table => {
+                            Some(tables.samplers.get(slot as usize).and_then(Option::as_ref))
+                        }
+                        _ => None,
+                    },
+                ),
+                !base.inner.compiled.constexprs.is_empty(),
+            )
+        })
+    }
+
     /// Where the buffers and textures bound change what a draw draws through: `base`, or the
     /// state's content for them ([`RenderPipelineState::for_draws`]), one of the last two the
     /// state took, else found in the device's map of contents or made now: where a buffer argument of a function the state lowers whose
@@ -2055,6 +2079,7 @@ impl RenderCommandEncoder {
             })
         };
         let mut chroma = Chroma::default();
+        let mut srgb = false;
         for &(table, slot, _) in &draws.textures {
             let Some(t) = self.tables[table].texture(slot) else {
                 continue;
@@ -2077,27 +2102,33 @@ impl RenderCommandEncoder {
                     (true, Some((slots, planes))) => {
                         *slots |= 1 << slot;
                         *planes |= 1 << slot;
+                        srgb = true;
                     }
                     _ => return Err(crate::texture::undecoded_xr_srgb()),
                 }
             }
         }
         let live = |gauge| draws.handle_float_images && self.core.counters.live(gauge) > 0;
-        chroma.handles = live(Gauge::ChromaTextures);
-        chroma.plane_handles = live(Gauge::TwoPlaneTextures);
-        chroma.srgb_handles = live(Gauge::XrSrgbTextures);
+        let reached = (
+            live(Gauge::ChromaTextures),
+            live(Gauge::TwoPlaneTextures),
+            live(Gauge::XrSrgbTextures),
+        );
         let padded = match draws.handle_float_images || draws.handle_float_writes {
             true => live_padded_plane(&self.core.counters),
             false => None,
         };
-        chroma.padded_handles = padded.is_some();
-        if chroma.handles && !base.lowers_every_stage() {
+        chroma.kinds = Kinds::of(reached.0, reached.1, reached.2, padded.is_some());
+        if srgb {
+            chroma.kinds = chroma.kinds.sampled(self.xr_srgb_states(chroma));
+        }
+        if reached.0 && !base.lowers_every_stage() {
             return Err(compiled_function());
         }
-        if chroma.plane_handles && !base.lowers_every_stage() {
+        if reached.1 && !base.lowers_every_stage() {
             return Err(unplaned());
         }
-        if chroma.srgb_handles && !base.lowers_every_stage() {
+        if reached.2 && !base.lowers_every_stage() {
             return Err(crate::texture::undecoded_xr_srgb());
         }
         if let Some(pixel_format) = padded.filter(|_| !base.lowers_every_stage()) {
@@ -4641,21 +4672,14 @@ impl RenderCommandEncoder {
             let draws = &base.inner.compiled.draws;
             let floats = draws.handle_float_images;
             let live = |gauge| floats && self.core.counters.live(gauge) > 0;
-            let handles = (
+            let handles = Kinds::of(
                 live(Gauge::ChromaTextures),
                 live(Gauge::TwoPlaneTextures),
                 live(Gauge::XrSrgbTextures),
                 (floats || draws.handle_float_writes)
                     && live_padded_plane(&self.core.counters).is_some(),
             );
-            let held = &self.chroma;
-            let lowered = (
-                held.handles,
-                held.plane_handles,
-                held.srgb_handles,
-                held.padded_handles,
-            );
-            if handles != lowered {
+            if handles != self.chroma.kinds.handles() {
                 self.facts.held = false;
             }
         }
@@ -4666,6 +4690,16 @@ impl RenderCommandEncoder {
         }
         // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if self.chroma.any() {
+            // The samplers bound since may ask another filter of a `BGR10_XR_sRGB` texture's
+            // texels, whose content the draw then draws through.
+            let held = self.chroma.kinds;
+            if held.samples()
+                && !self.push_filled
+                && held != held.sampled(self.xr_srgb_states(self.chroma))
+            {
+                self.facts.held = false;
+                self.bind_content(executes)?;
+            }
             if self.chroma.four_two_two() {
                 self.building().count(Metric::ChromaLaunches);
             }

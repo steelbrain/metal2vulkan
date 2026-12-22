@@ -902,7 +902,7 @@ fn sampled_native(
                     let x = super::planes::sampled(cx, fb, s, (image, parts), (coord, ops), x)?;
                     Ok(ArmEnd::FallThrough(vec![x]))
                 });
-                let texel = super::xr_srgb::chosen(cx, fb, s, (site, parts.img), device)?;
+                let texel = super::xr_srgb::chosen(cx, fb, s, (site, coord), device)?;
                 let texel = live_or_zero(fb, live, texel)?;
                 let held = held_form(cx, fb, s, image, texel)?;
                 return with_word(cx, fb, &s.result, held, None);
@@ -1260,19 +1260,29 @@ fn identity_sampler(
     let Some(samplers) = cx.decl.families.sampler.identity.get(&use_).copied() else {
         return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
     };
-    let element = match sampler {
-        SamplerRef::Slot(n) => {
-            let id = sampler_id(cx, fb, n)?;
-            fb.composite_extract(id, &[0])?
-        }
-        SamplerRef::Constexpr(_) => {
-            let c = CombinedSampler::new(sampler, use_.compare, use_.integer_texture);
-            cx.push_field(fb, crate::pipeline::sym::PushField::ConstexprSampler(c))?
-        }
-    };
+    let element = identity_sampler_element(cx, fb, sampler, use_)?;
     let base = fb.module().global_value(samplers)?;
     let p = fb.access_chain(base, &[element])?;
     fb.load(p, MemAccess::default())
+}
+
+/// The index of [`identity_sampler`]'s element (a `u32`).
+pub(super) fn identity_sampler_element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    sampler: SamplerRef,
+    use_: SamplerUse,
+) -> BResult<SValue> {
+    match sampler {
+        SamplerRef::Slot(n) => {
+            let id = sampler_id(cx, fb, n)?;
+            fb.composite_extract(id, &[0])
+        }
+        SamplerRef::Constexpr(_) => {
+            let c = CombinedSampler::new(sampler, use_.compare, use_.integer_texture);
+            cx.push_field(fb, crate::pipeline::sym::PushField::ConstexprSampler(c))
+        }
+    }
 }
 
 /// Field `field` of the sampler table entry an argument buffer's sampler handle `handle` names: the

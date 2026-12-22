@@ -8,12 +8,18 @@
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
+use crate::kept::Lent;
 use crate::pipeline::Compiled;
 use crate::render::RenderCompiled;
-use crate::texture::AliasForm;
+use crate::sampler::SamplerState;
+use crate::texture::{AliasForm, TextureInner, TextureObject};
 use metal2vulkan::cache::PipelineKey;
 use metal2vulkan::metal::format::ExtendedRange;
-use metal2vulkan::pipeline::{SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass};
+use metal2vulkan::metal::resource_word::TextureWord;
+use metal2vulkan::metal::sampler::SamplerWord;
+use metal2vulkan::pipeline::{
+    SlotClass, SlotRef, Stage, StorageImageChoice, StorageImageClass, XrSrgbSamplers, XrSrgbState,
+};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -145,16 +151,12 @@ fn texture_slot(stage: Stage, index: u32) -> SlotRef {
 /// Where a content's functions read a texture that only a function lowered for it reads as
 /// Metal's texels. Of `GBGR422` or `BGRG422`, which such a function decodes: `slots`' texture
 /// slots bound to one, bit `i` slot `i`, the first a kernel's or a vertex function's and the
-/// second a fragment function's (`LoweringInputs::chroma_pairs`), and, in `handles`, whether one
-/// may be reached through a handle, a stage reaching a `float` colour texture so while a 4:2:2
-/// texture lives on the device (`LoweringInputs::chroma_handles`). Of a format Metal holds in two
+/// second a fragment function's (`LoweringInputs::chroma_pairs`). Of a format Metal holds in two
 /// planes, whose second plane is its element of set 2: `planes`' texture slots bound to one, by
-/// the same bits (`LoweringInputs::two_plane_slots`), and, in `plane_handles`, whether one may be
-/// reached through a handle while one lives (`LoweringInputs::two_plane_handles`). Of
-/// `BGR10_XR_sRGB`, whose colours such a function takes through the sRGB transfer: the texture
-/// slots bound to one are in both `slots` and `planes`, since a slot holds one texture and none is
-/// of two of the kinds (`LoweringInputs::xr_srgb_slots`), and, in `srgb_handles`, whether one may
-/// be reached through a handle while one lives (`LoweringInputs::xr_srgb_handles`).
+/// the same bits (`LoweringInputs::two_plane_slots`). Of `BGR10_XR_sRGB`, whose colours such a
+/// function takes through the sRGB transfer: the texture slots bound to one are in both `slots`
+/// and `planes`, since a slot holds one texture and none is of two of the kinds
+/// (`LoweringInputs::xr_srgb_slots`). `kinds` holds the rest of it ([`Kinds`]).
 /// [`pairs`](Self::pairs), [`second_planes`](Self::second_planes) and [`srgb`](Self::srgb) take a
 /// function's slots of each kind apart. A content made
 /// for a 4:2:2 texture is counted ([`Metric::ChromaContents`]) and each draw or dispatch of one
@@ -163,39 +165,115 @@ fn texture_slot(stage: Stage, index: u32) -> SlotRef {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Chroma {
     pub(crate) slots: [u128; 2],
-    pub(crate) handles: bool,
     pub(crate) planes: [u128; 2],
-    pub(crate) plane_handles: bool,
-    pub(crate) srgb_handles: bool,
-    /// The function may reach a padded 10-bit plane through a handle while one lives
-    /// (`LoweringInputs::padded_handles`).
-    pub(crate) padded_handles: bool,
+    pub(crate) kinds: Kinds,
+}
+
+/// The kinds of texture a content's functions may reach through a handle while one lives on the
+/// device: a 4:2:2 one (`LoweringInputs::chroma_handles`), one held in two planes
+/// (`LoweringInputs::two_plane_handles`), one of `BGR10_XR_sRGB`
+/// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
+/// (`LoweringInputs::padded_handles`); and the state the `BGR10_XR_sRGB` textures at each
+/// function's slots are sampled under (`LoweringInputs::xr_srgb_state`), the default where it has
+/// none. In one word, which every bind compares and every lookup of a content hashes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Kinds(u16);
+
+impl Kinds {
+    const PAIRS: u16 = 1;
+    const PLANES: u16 = 1 << 1;
+    const SRGB: u16 = 1 << 2;
+    const PADDED: u16 = 1 << 3;
+    /// A slot is bound to a texture of `BGR10_XR_sRGB`, whose states the bits above hold.
+    const SAMPLED: u16 = 1 << 4;
+    /// The first function's state: its two facts, then its samplers' in two bits. The second's
+    /// takes the four bits above.
+    const STATES: u16 = 5;
+
+    /// The kinds reached through a handle, of no slot.
+    pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
+        Kinds(
+            (u16::from(pairs) * Kinds::PAIRS)
+                | (u16::from(planes) * Kinds::PLANES)
+                | (u16::from(srgb) * Kinds::SRGB)
+                | (u16::from(padded) * Kinds::PADDED),
+        )
+    }
+
+    /// Its kinds reached through a handle alone.
+    pub(crate) fn handles(self) -> Kinds {
+        Kinds(self.0 & (Kinds::PAIRS | Kinds::PLANES | Kinds::SRGB | Kinds::PADDED))
+    }
+
+    /// Its kinds, beside slots of `BGR10_XR_sRGB` textures sampled under `states`.
+    pub(crate) fn sampled(self, states: [XrSrgbState; 2]) -> Kinds {
+        let bits = |state: XrSrgbState| {
+            let samplers = match state.samplers {
+                XrSrgbSamplers::Unfiltered => 2,
+                XrSrgbSamplers::Common => 1,
+                _ => 0,
+            };
+            u16::from(state.channels) | u16::from(state.one_level) << 1 | samplers << 2
+        };
+        let states = bits(states[0]) | bits(states[1]) << 4;
+        Kinds(self.handles().0 | Kinds::SAMPLED | states << Kinds::STATES)
+    }
+
+    pub(crate) fn pairs(self) -> bool {
+        self.0 & Kinds::PAIRS != 0
+    }
+
+    pub(crate) fn planes(self) -> bool {
+        self.0 & Kinds::PLANES != 0
+    }
+
+    pub(crate) fn srgb(self) -> bool {
+        self.0 & Kinds::SRGB != 0
+    }
+
+    pub(crate) fn padded(self) -> bool {
+        self.0 & Kinds::PADDED != 0
+    }
+
+    /// Whether a slot is bound to a texture of `BGR10_XR_sRGB`.
+    pub(crate) fn samples(self) -> bool {
+        self.0 & Kinds::SAMPLED != 0
+    }
+
+    /// The state such textures at the slots of function `of` are sampled under.
+    pub(crate) fn state(self, of: usize) -> XrSrgbState {
+        let bits = self.0 >> (Kinds::STATES as usize + 4 * of);
+        let mut state = XrSrgbState::default();
+        state.channels = bits & 1 != 0;
+        state.one_level = bits & 2 != 0;
+        state.samplers = match bits >> 2 & 3 {
+            2 => XrSrgbSamplers::Unfiltered,
+            1 => XrSrgbSamplers::Common,
+            _ => XrSrgbSamplers::Any,
+        };
+        state
+    }
 }
 
 impl Chroma {
     /// Whether a content is made for it: some slot, or a handle.
     pub(crate) fn any(self) -> bool {
-        self.slots != [0; 2]
-            || self.planes != [0; 2]
-            || self.handles
-            || self.plane_handles
-            || self.srgb_handles
-            || self.padded_handles
+        self.kinds != Kinds::default() || self.slots != [0; 2] || self.planes != [0; 2]
     }
 
     /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.
     pub(crate) fn four_two_two(self) -> bool {
-        self.handles || (0..2).any(|of| self.pairs(of) != 0)
+        self.kinds.pairs() || (0..2).any(|of| self.pairs(of) != 0)
     }
 
     /// Whether a content is made for a texture held in two planes: some slot, or a handle.
     pub(crate) fn two_plane(self) -> bool {
-        self.plane_handles || (0..2).any(|of| self.second_planes(of) != 0)
+        self.kinds.planes() || (0..2).any(|of| self.second_planes(of) != 0)
     }
 
     /// Whether a content is made for a texture of `BGR10_XR_sRGB`: some slot, or a handle.
     pub(crate) fn xr_srgb(self) -> bool {
-        self.srgb_handles || (0..2).any(|of| self.srgb(of) != 0)
+        self.kinds.srgb() || (0..2).any(|of| self.srgb(of) != 0)
     }
 
     /// The texture slots of its function `of` (0 a kernel's or a vertex function's, 1 a fragment
@@ -213,6 +291,31 @@ impl Chroma {
     pub(crate) fn srgb(self, of: usize) -> u128 {
         self.slots[of] & self.planes[of]
     }
+}
+
+/// The state the `BGR10_XR_sRGB` textures at the texture slots `slots` of a function are sampled
+/// under (`LoweringInputs::xr_srgb_state`): `texture` answers what is bound at a slot, and
+/// `samplers` each sampler slot the function uses, by what is bound there. The default of a
+/// function with no such slot. One that samples through no constexpr sampler (`constexprs`) takes
+/// nothing of the textures but through `samplers`, so it has one state for each content.
+pub(crate) fn xr_srgb_state<'a>(
+    slots: u128,
+    texture: impl Fn(u32) -> Option<&'a Arc<TextureInner>>,
+    samplers: impl Iterator<Item = Option<&'a Lent<SamplerState>>>,
+    constexprs: bool,
+) -> XrSrgbState {
+    if slots == 0 {
+        return XrSrgbState::default();
+    }
+    let textures = (0..u128::BITS)
+        .filter(|slot| slots >> slot & 1 == 1)
+        .filter_map(texture)
+        .map(|t| (TextureWord(t.gpu_resource_id().word), t.level_count()));
+    let samplers = samplers.map(|s| SamplerWord(s.map_or(0, |s| s.gpu_resource_id().word)));
+    let mut state = XrSrgbState::of(textures, samplers);
+    state.channels |= !constexprs;
+    state.one_level |= !constexprs;
+    state
 }
 
 /// What one content compiles to.

@@ -9,12 +9,13 @@
 
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, link_and_validate};
+use crate::pipeline::testing::{compile_with, engine_dir, link_and_validate, AssembleError};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_mesh::fixture;
-use super::engine_sampler::pow_calls;
+use super::engine_sampler::{opcodes, pow_calls};
+use crate::spv::Op;
 
 /// `fpv_swizzled_reads`' texture slot.
 const SLOT: SlotRef = SlotRef {
@@ -25,13 +26,11 @@ const SLOT: SlotRef = SlotRef {
 
 /// Each of `fpv_swizzled_reads`' kernels of a read, a sample and a gather of its texture, lowered
 /// with its slot named in `LoweringInputs::xr_srgb_slots`, validates on every committed profile and
-/// takes its value through the transfer: one call of the one routine that holds a `Pow` for the
-/// device's texel, and for a sample one more, the filter of decoded texels'
-/// (`lower::sampler::xr_srgb`). Lowered without it the module holds
-/// neither, and one lowered with a slot the kernel does not declare is that module, word for word.
-/// Both record `PrecisionNote::SrgbTexelDecode`, whose class covers the transfer, and neither
-/// `PrecisionNote::BicubicFilterArithmetic` (the filter is integers) nor `DeviceSampleLevel` (the
-/// kernel takes no derivative).
+/// takes the device's texel through the transfer: one call of the one routine that holds a `Pow`,
+/// which the filter of decoded texels (`lower::sampler::xr_srgb`) has none of. Lowered without it
+/// the module holds neither, and one lowered with a slot the kernel does not declare is that
+/// module, word for word. Both record `PrecisionNote::SrgbTexelDecode`, whose class covers the
+/// transfer and the filter, and neither `DeviceSampleLevel` (the kernel takes no derivative).
 #[test]
 fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     let Some(bc) = fixture("fpv_swizzled_reads") else {
@@ -43,11 +42,7 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     (elsewhere.xr_srgb_slots).insert(SlotRef { index: 5, ..SLOT });
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        for (entry, calls) in [
-            ("fpv_swz_read", 1),
-            ("fpv_swz_sample", 2),
-            ("fpv_swz_gather_x", 1),
-        ] {
+        for entry in ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"] {
             let what = format!("{entry} on {stem}");
             let compiled = |inputs: &LowerInputs| {
                 compile_with(&bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
@@ -56,9 +51,7 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
             assert_eq!(pow_calls(&plain.module.words), (0, 0), "{what}");
             let decoded = compiled(&named);
             link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(pow_calls(&decoded.module.words), (calls, 1), "{what}");
-            let filter = PrecisionNote::BicubicFilterArithmetic;
-            assert!(!decoded.precision.contains(&filter), "{what}");
+            assert_eq!(pow_calls(&decoded.module.words), (1, 1), "{what}");
             let level = PrecisionNote::DeviceSampleLevel;
             assert!(!decoded.precision.contains(&level), "{what}");
             for m in [&plain, &decoded] {
@@ -73,39 +66,195 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     assert!(ran > 0);
 }
 
-/// `hnq_half_layer_composite`, one implicit-level sample of each of six texture slots through a
-/// runtime sampler, lowered for `BGR10_XR_sRGB` at its first `n` slots on every committed profile:
-/// up to `xr_srgb::MOST_SITES` samples each filters decoded texels, by the one routine they share,
-/// and the function records its notes; past it none does, the notes go, and each sample takes the
-/// device's filter of the codes through the transfer.
+/// `fpv_swz_sample`, whose sampler is bound at a slot, holds the filter its
+/// `LoweringInputs::xr_srgb_state` asks: none where no bound sampler filters, one of the common state
+/// that gathers its footprint, or one of any state, which loops over the texels and gathers none.
 #[test]
-fn a_function_past_the_cap_keeps_the_devices_filter_at_every_sample() {
-    use crate::lower::sampler::xr_srgb::MOST_SITES;
-    let entry = "hnq_half_layer_composite";
-    let Some(bc) = fixture(entry) else {
+fn a_function_holds_the_filter_its_bound_state_asks() {
+    use crate::pipeline::{XrSrgbSamplers, XrSrgbState};
+    let Some(bc) = fixture("fpv_swizzled_reads") else {
         return;
     };
     for (stem, p) in committed_profiles().expect("profiles") {
-        for n in 1..=6 {
-            let what = format!("{n} slots on {stem}");
+        for (channels, samplers, want) in [
+            (true, XrSrgbSamplers::Unfiltered, (0, 0)),
+            (true, XrSrgbSamplers::Common, (3, 0)),
+            (false, XrSrgbSamplers::Common, (0, 1)),
+            (true, XrSrgbSamplers::Any, (0, 1)),
+        ] {
+            let what = format!("{samplers:?} on {stem}");
             let mut inputs = LowerInputs::new();
-            for index in 0..n {
-                inputs.xr_srgb_slots.insert(SlotRef {
-                    stage: Stage::Fragment,
-                    index,
-                    ..SLOT
-                });
-            }
-            let a = compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+            inputs.xr_srgb_slots.insert(SLOT);
+            inputs.xr_srgb_state = XrSrgbState {
+                channels,
+                one_level: true,
+                samplers,
+            };
+            let a = compile_with(&bc, "fpv_swz_sample", &p, &inputs)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let ops = opcodes(&a.module.words);
+            let count = |op: Op| ops.iter().filter(|&&o| o == op as u16).count();
+            let holds = (count(Op::ImageGather), count(Op::LoopMerge));
+            assert_eq!(holds, want, "{what}");
+            assert_eq!(pow_calls(&a.module.words), (1, 1), "{what}");
+        }
+    }
+}
+
+/// `XrSrgbState::of` of a texture's swizzle and levels and of the samplers bound: each fact of the
+/// common state alone takes it from it, one sampler of several for all, and a sampler that filters
+/// nothing says nothing of the others.
+#[test]
+fn a_bound_state_is_common_only_where_every_filtering_sampler_is() {
+    use crate::bind::state::SamplerDescriptor;
+    use crate::metal::resource_word::TextureWord;
+    use crate::metal::sampler::SamplerWord;
+    use crate::metal::{
+        PixelFormat, SamplerAddressMode as Address, SamplerMinMagFilter as Filter,
+        SamplerMipFilter as Mip, TextureSwizzle, TextureSwizzleChannels,
+    };
+    use crate::pipeline::{XrSrgbSamplers as Samplers, XrSrgbState};
+    let texture = |swizzle| {
+        TextureWord::of(PixelFormat::BGR10XRSRGB, swizzle).expect("a texture of the format")
+    };
+    let plain = texture(TextureSwizzleChannels::DEFAULT);
+    let nearest = SamplerWord::of(&SamplerDescriptor::new());
+    let of = |change: &dyn Fn(&mut SamplerDescriptor)| {
+        let mut d = SamplerDescriptor::new();
+        d.min_filter = Filter::Linear;
+        d.mag_filter = Filter::Linear;
+        change(&mut d);
+        SamplerWord::of(&d)
+    };
+    let linear = of(&|_| ());
+    let state = |levels, samplers: &[SamplerWord]| {
+        XrSrgbState::of([(plain, levels)], samplers.iter().copied()).samplers
+    };
+    assert_eq!(state(1, &[]), Samplers::Unfiltered);
+    assert_eq!(state(1, &[SamplerWord(0), nearest]), Samplers::Unfiltered);
+    assert_eq!(state(9, &[linear]), Samplers::Common);
+    assert_eq!(state(1, &[nearest, linear, nearest]), Samplers::Common);
+    let repeated = of(&|d| d.s_address_mode = Address::MirrorRepeat);
+    assert_eq!(state(1, &[repeated, linear]), Samplers::Common);
+    let mipped = of(&|d| d.mip_filter = Mip::Linear);
+    assert_eq!(state(1, &[mipped]), Samplers::Common);
+    assert_eq!(state(2, &[mipped]), Samplers::Any);
+    for uncommon in [
+        of(&|d| d.min_filter = Filter::Nearest),
+        of(&|d| d.mag_filter = Filter::Nearest),
+        of(&|d| d.t_address_mode = Address::ClampToZero),
+        of(&|d| d.s_address_mode = Address::ClampToBorderColor),
+    ] {
+        assert_eq!(state(1, &[uncommon, linear]), Samplers::Any);
+        assert_eq!(state(1, &[linear, uncommon, nearest]), Samplers::Any);
+    }
+    // An anisotropic sampler keeps the device's filter, whatever its filters.
+    assert_eq!(
+        state(1, &[of(&|d| d.max_anisotropy = 4)]),
+        Samplers::Unfiltered
+    );
+    let green = |green| {
+        texture(TextureSwizzleChannels {
+            green,
+            ..TextureSwizzleChannels::DEFAULT
+        })
+    };
+    let bound = |textures: [(TextureWord, u32); 2]| {
+        let s = XrSrgbState::of(textures, [linear]);
+        (s.channels, s.one_level, s.samplers)
+    };
+    assert_eq!(
+        bound([(plain, 1), (plain, 1)]),
+        (true, true, Samplers::Common)
+    );
+    let (red, zero) = (green(TextureSwizzle::Red), green(TextureSwizzle::Zero));
+    assert_eq!(
+        bound([(plain, 1), (red, 1)]),
+        (true, true, Samplers::Common)
+    );
+    assert_eq!(bound([(plain, 1), (zero, 1)]), (false, true, Samplers::Any));
+    assert_eq!(
+        bound([(plain, 3), (plain, 1)]),
+        (true, false, Samplers::Common)
+    );
+}
+
+/// `hnq_half_layer_composite` with `n` implicit-level samples of its texture slot 0 in place of its
+/// one, each at a coordinate of its own, added up.
+fn samples_of_slot_0(n: u32) -> Option<Vec<u8>> {
+    let path = engine_dir().join("hnq_half_layer_composite.ll");
+    let text = std::fs::read_to_string(path).expect("the fixture");
+    let at = text.find("  %40 = tail call").expect("the sample");
+    let end = at + text[at..].find('\n').expect("its end") + 1;
+    let sample = &text[at..end];
+    let value = "  %41 = extractvalue { <4 x half>, i8 } %40, 0\n";
+    let rest = text[end..].strip_prefix(value).expect("its value");
+    let mut all = format!("{}{sample}", &text[..at]);
+    all += "  %sum0 = extractvalue { <4 x half>, i8 } %40, 0\n";
+    for i in 1..n {
+        let last = i - 1;
+        let before = if i == 1 {
+            "%39".to_owned()
+        } else {
+            format!("%at{last}")
+        };
+        all += &format!("  %at{i} = fadd <2 x float> {before}, %39\n");
+        all += &sample
+            .replace("%40 =", &format!("%s{i} ="))
+            .replace("<2 x float> %39", &format!("<2 x float> %at{i}"));
+        all += &format!("  %v{i} = extractvalue {{ <4 x half>, i8 }} %s{i}, 0\n");
+        all += &format!("  %sum{i} = fadd <4 x half> %sum{last}, %v{i}\n");
+    }
+    all += &format!("  %41 = fadd <4 x half> %sum{}, zeroinitializer\n", n - 1);
+    match metal2vulkan_devtools::llvm_assemble_text(&(all + rest)) {
+        Ok(bitcode) => Some(bitcode),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {n} samples: {why}"),
+    }
+}
+
+/// A fragment function of `n` implicit-level samples of one texture slot through a runtime sampler,
+/// lowered for `BGR10_XR_sRGB` at it on every committed profile: up to `xr_srgb::MOST_SITES`
+/// samples each filters decoded texels, by the one routine they share, and the function records its
+/// notes; past it none does, the notes go, and each sample takes the device's filter of the codes
+/// through the transfer.
+#[test]
+fn a_function_past_the_cap_keeps_the_devices_filter_at_every_sample() {
+    use crate::lower::sampler::xr_srgb::MOST_SITES;
+    let mut inputs = LowerInputs::new();
+    inputs.xr_srgb_slots.insert(SlotRef {
+        stage: Stage::Fragment,
+        ..SLOT
+    });
+    for n in [1, 2, MOST_SITES, MOST_SITES + 1, 2 * MOST_SITES] {
+        let Some(bc) = samples_of_slot_0(n) else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let what = format!("{n} samples on {stem}");
+            let compiled = |inputs: &LowerInputs| {
+                compile_with(&bc, "hnq_half_layer_composite", &p, inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            let (plain, a) = (compiled(&LowerInputs::new()), compiled(&inputs));
             let filters = n <= MOST_SITES;
             let level = PrecisionNote::DeviceSampleLevel;
             assert_eq!(a.precision.contains(&level), filters, "{what}");
+            let loops = |words: &[u32]| {
+                let ops = opcodes(words);
+                ops.iter().filter(|&&o| o == Op::LoopMerge as u16).count()
+            };
+            let more = loops(&a.module.words) > loops(&plain.module.words);
+            assert_eq!(more, filters, "{what}");
             assert!(
                 a.precision.contains(&PrecisionNote::SrgbTexelDecode),
                 "{what}"
             );
-            let calls = n as usize + usize::from(filters);
-            assert_eq!(pow_calls(&a.module.words), (calls, 1), "{what}");
+            assert_eq!(pow_calls(&a.module.words), (n as usize, 1), "{what}");
         }
     }
 }

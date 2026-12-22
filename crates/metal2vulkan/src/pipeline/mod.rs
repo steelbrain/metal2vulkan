@@ -137,7 +137,7 @@ pub use link::{
 pub use lower_inputs::{
     AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend,
     ExtendedUnormColor, FactorLane, KernelVariant, LoweringInputs, StorageImageChoice,
-    StorageImageClass, VertexFetch, VertexFetchProjection,
+    StorageImageClass, VertexFetch, VertexFetchProjection, XrSrgbSamplers, XrSrgbState,
 };
 pub use own::{
     own_draw, own_kernel, own_ycbcr_draw, ConvertedLayout, ConvertedPlanes, ExecutionCounts,

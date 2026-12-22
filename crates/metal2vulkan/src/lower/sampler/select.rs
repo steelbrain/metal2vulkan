@@ -1840,10 +1840,16 @@ fn select_one(
                 }
                 SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => None,
             };
-            if word.is_none_or(super::xr_srgb::decodes) {
+            let state = cx.inputs.xr_srgb_state;
+            let filters = match word {
+                Some(w) => super::xr_srgb::decodes(w),
+                None => super::xr_srgb::slots_filter(state),
+            };
+            if filters {
                 let derived = matches!(lod, Lod::Implicit { .. } | Lod::Hoisted | Lod::Grad(..));
                 let filter = &mut cx.families.sampler.decoded_filter;
                 let filter = filter.get_or_insert_default();
+                filter.state = state;
                 filter.sites += 1;
                 filter.derived |= derived;
             }

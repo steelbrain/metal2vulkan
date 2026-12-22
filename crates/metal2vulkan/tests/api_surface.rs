@@ -420,6 +420,8 @@ surface! {
         enum StorageImageClass N;
         enum VertexFetch N;
         struct VertexFetchProjection N;
+        enum XrSrgbSamplers N;
+        struct XrSrgbState N;
         struct FunctionHandle O;
         struct IndirectDrawLayout O;
         struct RenderPipelineKeys N;

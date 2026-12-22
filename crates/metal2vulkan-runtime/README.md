@@ -2667,7 +2667,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   runs a function that may reach a `float` colour texture through a handle, runs the state's content
   lowered for it (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB
   transfer after the device's sample, gather or read, or filters the decoded texels itself (Known
-  gaps of textures says at which samples). The state's own content, which every other
+  gaps of textures says at which samples). What is bound at that draw or dispatch picks the filter
+  its content holds (`LoweringInputs::xr_srgb_state`, `XrSrgbState::of`), for a vertex, a fragment
+  and a kernel function alike:
+  - no sampler at a sampler slot the function uses filters (each is nearest or anisotropic): none,
+    the device's sample decoded;
+  - each that filters is isotropic, linear for `minFilter` and `magFilter`, addresses `s` and `t` by
+    neither `ClampToZero` nor `ClampToBorderColor`, and has no `mipFilter` or every texture of the
+    format bound has one level; and each such texture reads a
+    channel in each colour lane and 1 in alpha, as one of no swizzle does: a gather a channel;
+  - anything else: a loop of a fetch a texel, which holds for every state.
+  So a state drawn through samplers of more than one of these makes a content for each, once a
+  device, at the first draw that needs it; and a constexpr sampler's filter is picked when the
+  content is made, from the function. The state's own content, which every other
   draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
   the same transfer (docs/API.md), and a pass that resolves one is refused
   (`RenderPassKind::Resolve`), as averaging the codes would mix nonlinear values.
@@ -3361,29 +3373,56 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (RADV, Mesa 26.3.2); a sample of a plane itself takes 1.9 to 2.6 times as long, its four texels
   fetched and filtered in the function. With none alive the function runs its own content.
 - A filtered sample of a `BGR10_XR_sRGB` texture through a handle, of a 1D, 3D or cube one,
-  through an anisotropic sampler, or in a function of more than four samples that may filter
+  through an anisotropic sampler, or in a function of more than 16 samples that may filter
   such textures at slots, decodes the device's filter of the codes, where Metal filters the
   decoded values. Between texels of unlike codes the two lie far apart, up to 0.45 and of unlike
   sign between random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather
-  and a nearest sample inside the texture mix no texels. Every other such sample fetches and
-  decodes the footprint in the function and filters as Metal does (docs/API.md); a lod bias and
-  the fraction of a level clamp of a sampler state are not applied there. The cap is a fixed
-  bound: a driver compiles the filter again at each sample. The first creation of a pipeline of
-  nothing else, every driver cache off, took with 1, 2, 4, 6, 8 and 16 samples 23, 44, 93, 147,
-  214 and 475 ms on ANV (Mesa 26.2.6, an Iris Xe; 6, 10, 17, 24, 33 and 74 ms with the device's
-  filter), 29, 35, 41, 48, 57 and 86 ms on an RTX 2080 (NVIDIA 620.85.02; 7, 8, 11, 13, 15 and
-  24 ms) and 5, 9, 16, 21, 29 and 58 ms on an RX 7900 XTX (RADV, Mesa 26.3.2; 1, 2, 2, 3, 4 and
-  7 ms). Four is the most whose addition stays under 100 ms on each. A sample between texels
-  costs the draw more GPU time too: 20 draws of 1280 by 720 pixels with four each took 67.0 ms
-  on the Iris Xe (7.18 with the device's filter), 5.45 ms on an RTX 3090 (NVIDIA 620.85.02;
-  0.60) and 3.08 ms on the RX 7900 XTX (0.70). A texture of another format at the same slot runs
-  the content without it, and one read through a handle beside a live `BGR10_XR_sRGB` texture
-  took no more than before on the three. Through a handle the function would hold the filter at
-  every sample it makes through one, and the module of a function of many passes the stage
-  bound. Trigger: a guest's walk or kept stream that draws such a texture so.
+  and a nearest sample inside the texture mix no texels. Every other such sample reads and decodes
+  its footprint in the function and filters the decoded values, a lane of one level within 5.5
+  steps of `1 / 8192` of Metal's, and Metal's own value at a texel's centre; a lod bias and the
+  fraction of a level clamp of a sampler state are not applied there. Through a handle the function
+  would hold the filter at every sample it makes through one, and the module of a function of many
+  passes the stage bound. Trigger: a guest's walk or kept stream that draws such a texture so.
+- A sample of a `BGR10_XR_sRGB` texture that filters its decoded texels costs the draw 1.3 to 2.0
+  times the GPU time of the device's filter. Draws of 1280 by 720 pixels, each pixel 1, 4 or 16
+  samples between texels (40, 20 and 10 draws), took with the device's filter and with this one:
+
+  | | 1 | 4 | 16 |
+  |---|---|---|---|
+  | Iris Xe (ANV, Mesa 26.2.6) | 4.31, 7.28 ms | 7.18, 14.3 ms | 13.5, 26.2 ms |
+  | RX 7900 XTX (RADV, Mesa 26.3.2) | 0.42, 0.68 ms | 0.70, 1.30 ms | 1.32, 2.29 ms |
+  | RTX 3090 (NVIDIA 620.85.02) | 0.42, 0.53 ms | 0.58, 0.97 ms | 1.04, 1.94 ms |
+
+  A draw at texel centres, and one no bound sampler of which filters, took no more than with the
+  device's filter on each. A driver compiles the filter again at each sample, so a function past 16 keeps
+  the device's: a fixed bound. The first draw of a state of nothing else, every driver cache off,
+  took, translated and compiled:
+
+  | Samples | 1 | 4 | 16 | 32 |
+  |---|---|---|---|---|
+  | Radeon 780M (RADV, Mesa 26.3.2): none bound filters | 1.8 ms | 2.8 ms | 7 ms | 13 ms |
+  | linear | 3.2 ms | 7.7 ms | 29 ms | 56 ms |
+  | any other | 4.8 ms | 14 ms | 50 ms | 100 ms |
+  | RX 550 (RADV, Mesa 26.3.2): none bound filters | 1.7 ms | 2.7 ms | 6.5 ms | 12 ms |
+  | linear | 3.1 ms | 7.1 ms | 27 ms | 53 ms |
+  | any other | 4.5 ms | 12 ms | 46 ms | 93 ms |
+  | RTX 2080 (NVIDIA 620.85.02): none bound filters | 7.6 ms | 11 ms | 24 ms | 47 ms |
+  | linear | 14 ms | 20 ms | 43 ms | 85 ms |
+  | any other | 28 ms | 39 ms | 77 ms | 142 ms |
+  | RTX 5080 (NVIDIA 615.71.09): none bound filters | 12 ms | 18 ms | 43 ms | 70 ms |
+  | linear | 22 ms | 31 ms | 67 ms | 138 ms |
+  | any other | 42 ms | 60 ms | 106 ms | 184 ms |
+
+  Each is the least of two runs, the RTX 5080's beside other work of its host. Sixteen samples add
+  63 ms there at most, and 32 add 115 ms; the Iris Xe's times are not measured. A texture of another
+  format at the same slot runs the content without the filter.
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
-  content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`); the
-  device's map of contents keeps it.
+  content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`), and
+  so does the first that needs another of the three filters its samplers and textures may ask
+  (Textures says which): at most three for what else is bound, in a state whose functions hold no
+  constexpr sampler. The device's map of contents keeps each. Of the times above, translating
+  16 samples with the filter for any other state took 0.8 ms on the Radeon 780M's host and 1.4 ms
+  on the RTX 5080's.
 - A `BGR10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
   `[-0.7529, 1.2510]` in linear light as Metal does, blends in `float`
   and stores the encoded result at each draw. Metal rounds the terms and the sum to `half` and keeps
