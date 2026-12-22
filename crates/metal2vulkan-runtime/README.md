@@ -7641,8 +7641,8 @@ cache is answered compile-required on both.
   rendering (`memory_barrier`, below); through the loop in a layered or multisampled pass, the
   rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
   what it reads into the shadow again: a pass of N fetching draws records N - 1 such barriers, or
-  N - 1 copies. A draw whose every fetch
-  reads through a tile image pays neither. The texture is a 2D
+  N - 1 copies, and in place one barrier more where the pass clears it, before the first. A draw whose
+  every fetch reads through a tile image pays neither. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
   storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
@@ -7720,9 +7720,13 @@ cache is answered compile-required on both.
   colours it renders as their own inputs, taken from its command buffer's runs of the device's
   shared pools of 256 sets and given back as it retires (`Gauges::input_set_pools`, at most 16
   pools kept free). What Metal orders before such a read, draws of the pass before a memory
-  barrier or before a colour read, one barrier inside the subpass orders, by region, before the
-  draw: the subpass's dependency on itself, from colour attachment writes to input attachment
-  reads (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`); the rendering does not end.
+  barrier or before a colour read, and the clear the rendering began with of a colour it reads, one
+  barrier inside the subpass orders, by region, before the draw: the subpass's dependency on
+  itself, from colour attachment writes to input attachment reads (`Metrics::in_pass_barriers`, of
+  `Metrics::other_barriers`); the rendering does not end. So a pass pays one at its first draw that
+  reads a colour it cleared in place, and none for one it loaded: Vulkan names no read a clear is made
+  visible to, and the UHD 630 under Intel's Windows driver, and earlier an RX 550 under Mesa's,
+  read the texels from before the clear without it.
   Where `floor::Capabilities::raster_order` holds, the own inputs subpass also takes
   `VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT` and its
   pipelines that read input attachments take
@@ -7843,8 +7847,9 @@ cache is answered compile-required on both.
   and 38.1 s against 26.9 and 26.3 s, summed over the creating threads), and the program's longest
   wait for a call grew to 0.89 and 1.23 s from about 0.4 s; the time to the desktop did not
   change. A draw that
-  reads a colour attachment in place after draws of the pass Metal orders before it records one
-  by-region barrier inside the subpass (`Metrics::in_pass_barriers`), and each fragment read that
+  reads a colour attachment in place after draws of the pass Metal orders before it, or after its
+  clear the rendering began with, records one by-region barrier inside the subpass
+  (`Metrics::in_pass_barriers`), and each fragment read that
   may go in place tests the word its draw pushed; a pass whose draws read in place writes one
   set 3 (`Gauges::input_set_pools`). A pass with a colour below 4 that is not its own input (a
   drawable whose swapchain's images take no input attachment usage, a linear image whose query

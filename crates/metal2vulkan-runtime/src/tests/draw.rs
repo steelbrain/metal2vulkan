@@ -141,7 +141,9 @@ fn a_viewport_is_vulkans_flipped_and_covers_its_own_pixels() {
 pub(crate) mod on_device {
     use crate::command::LoopEvent;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, each_device_with, finished, within};
+    use crate::tests::command::on_device::{
+        each_device, each_device_and_without, each_device_with, finished, within, Without,
+    };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -4051,24 +4053,24 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// render target: after a memory barrier, what an earlier draw of the pass rendered, at the
     /// fragment's own pixel and at another pixel. Through the feedback loop, the read at the own
     /// pixel waits on one by-region barrier inside the rendering, and the read at another pixel on
-    /// the rendering ended and begun again around one barrier; the pass's first such draw moves
-    /// the image to the feedback layout, a barrier of its own. Through a copy, on a device without
-    /// the loop, the pass's first such draw, the pass's first draw, clears the image's shadow to
-    /// the pass's clear colour, and the one after the memory barrier copies what it reads into
-    /// the shadow, each between two barriers of their own, and the memory barrier records
-    /// nothing. The rendering ends and begins again through the loop around the move, and around
-    /// the barrier for the read at another pixel, and once through a copy, whose clear of the
-    /// shadow goes before the rendering begins (`Metrics::rendering_interrupts`). In
-    /// place, on a device without the loop whose target takes the input usage, the read at the
-    /// fragment's own pixel goes through the pass's input attachment: nothing ends the rendering
-    /// or is copied, and the memory barrier's one barrier is inside the subpass. The copies,
-    /// their bytes and the live shadows are printed. Under unified image layouts
-    /// (`floor::Capabilities::unified_layouts`) the target is at home in the general layout, which
-    /// the pass renders it in, so the pass, which opens its command buffer, records no start
-    /// barrier, and its end records a barrier only for the feedback layout's move home: through
-    /// the loop the device's table sees the same two feedback moves as on a device without unified
-    /// layouts, and no move out of home (`crate::counters::home_moves`), which the metric counts
-    /// alike.
+    /// the rendering ended and begun again around one barrier; the pass's first such draw moves the
+    /// image to the feedback layout, a barrier of its own. Through a copy, on a device without the
+    /// loop, the pass's first such draw, the pass's first draw, clears the image's shadow to the
+    /// pass's clear colour, and the one after the memory barrier copies what it reads into the
+    /// shadow, each between two barriers of their own, and the memory barrier records nothing. The
+    /// rendering ends and begins again through the loop around the move, and around the barrier for
+    /// the read at another pixel, and once through a copy, whose clear of the shadow goes before
+    /// the rendering begins (`Metrics::rendering_interrupts`). In place, on a device without the
+    /// loop whose target takes the input usage, the read at the fragment's own pixel goes through
+    /// the pass's input attachment: nothing ends the rendering or is copied, and one barrier inside
+    /// the subpass orders the clear before the first read and one what the memory barrier orders
+    /// before the second. The copies, their bytes and the live shadows are printed. Under unified
+    /// image layouts (`floor::Capabilities::unified_layouts`) the target is at home in the general
+    /// layout, which the pass renders it in, so the pass, which opens its command buffer, records
+    /// no start barrier, and its end records a barrier only for the feedback layout's move home:
+    /// through the loop the device's table sees the same two feedback moves as on a device without
+    /// unified layouts, and no move out of home (`crate::counters::home_moves`), which the metric
+    /// counts alike.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
         use crate::tests::layouts::{feedback_moves, home_moves, Recording};
@@ -4137,14 +4139,14 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 // around the copy, the segment's end, and the upload's two, which the submission
                 // records ahead of the pass: the one that moves the new shadow home, from
                 // undefined to shader-read-only, where the copies' barriers take it from, and the
-                // upload's end. In place: the pass's two, the memory barrier's inside the subpass,
-                // the segment's end. Under unified image layouts the pass's start records nothing,
-                // and its end only the feedback layout's move home.
+                // upload's end. In place: the pass's two, two inside the subpass, for the clear and
+                // for the memory barrier, the segment's end. Under unified image layouts the pass's
+                // start records nothing, and its end only the feedback layout's move home.
                 let barriers = match (looped, in_place, unified) {
                     (true, _, false) => 5,
                     (true, _, true) => 4,
-                    (false, true, false) => 4,
-                    (false, true, true) => 2,
+                    (false, true, false) => 5,
+                    (false, true, true) => 3,
                     (false, false, false) => 9,
                     (false, false, true) => 7,
                 };
@@ -4179,7 +4181,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 };
                 let expected = match (looped, in_place) {
                     (true, _) => [start, home, 0, 0, 1, 0, 2],
-                    (false, true) => [start, home, 0, 0, 1, 0, 1],
+                    (false, true) => [start, home, 0, 0, 1, 0, 2],
                     (false, false) => [start, home, 0, 0, 1, 2, 4],
                 };
                 assert_eq!(grown, expected, "{name} {case}: barriers by cause");
@@ -4210,11 +4212,12 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     );
                 }
                 // The memory barrier's barrier, inside the rendering, by region, before a read at
-                // the fragment's own pixel: in place, and through the loop.
+                // the fragment's own pixel: in place, and through the loop. In place the first
+                // read, of the clear, waits on one too.
                 let own_pixel = case == "own pixel";
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
-                    u64::from(in_place || (looped && own_pixel)),
+                    2 * u64::from(in_place) + u64::from(looped && own_pixel),
                     "{name} {case}: barriers inside the rendering"
                 );
                 // The rendering ended and began again inside the one pass: through the loop, around
@@ -4675,26 +4678,36 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// The pass's first draw reads the attachment its pass cleared, at its own pixel. Through a
-    /// copy, on a device without the feedback loop, a clear of the image's shadow to the pass's
-    /// clear colour stands for the copy, which no copy counts, and every pixel reads the clear
-    /// colour; after one draw of the pass, of a pipeline that reads no texture, the reading draw
-    /// copies the whole target. Through the feedback loop, neither copies; nor in place, on a
-    /// device without the loop whose target takes the input usage, where the read is the pass's
-    /// input attachment and no shadow is made.
+    /// The pass's first draw reads the attachment its pass cleared or loaded, at its own pixel, in
+    /// `RGBA8Unorm` and in `BGRA8Unorm`, on each device and, where it has the feedback loop, again
+    /// through the view without it. In place, on a device without the loop whose target takes the
+    /// input usage, the read is the pass's input attachment and no shadow is made: after the clear
+    /// it waits on one by-region barrier inside the subpass (`Metrics::in_pass_barriers` 1), which
+    /// orders the clear's write before it, whether or not a draw of the pass came between, and
+    /// after a load on none. The count is asserted beside the texels, as a device may read the
+    /// clear with no barrier. Through a copy, on a device without the loop whose target takes no
+    /// input usage, a clear of the image's shadow to the pass's clear colour stands for the copy of
+    /// a cleared target, which no copy counts; after a load, or after one draw of the pass, of a
+    /// pipeline that reads no texture, the reading draw copies the whole target. Through the
+    /// feedback loop nothing copies, and the move to the feedback layout orders the clear, so no
+    /// barrier goes inside the rendering.
     #[test]
     fn every_device_reads_its_cleared_attachment_at_its_pass_first_draw() {
+        use crate::{HostBytes, LoadAction};
         let Some(library) = examples() else {
             return;
         };
-        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::AttachmentClear, |name, _, device| {
+        // Each format's bytes of the clear colour, (0.2, 0.4, 0.6, 1), and of what a load finds.
+        let formats = [
+            (PixelFormat::RGBA8Unorm, [51, 102, 153, 255]),
+            (PixelFormat::BGRA8Unorm, [153, 102, 51, 255]),
+        ];
+        let loaded = [40, 80, 120, 200];
+        let test = Label::AttachmentClear;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
-            let plain = state(name, &device, &plain);
-            let reading = state(name, &device, &own);
             let mut buffers = Buffers::new(&device);
             // Two triangles over the whole target: the reading one adds nothing, the plain one is
             // blue.
@@ -4706,65 +4719,102 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 .collect();
             let colors = buffers.of(&device, &floats(&colors));
             let queue = device.new_command_queue(4).expect("a queue");
-            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            let in_place = !looped && color.takes_input();
             let counters = device.counters();
-            for (case, drawn) in [("no draw before", false), ("one draw before", true)] {
-                settled(&device);
-                let before = counters.metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut d = pass(&color, None);
-                d.color_attachments[0].clear_color = crate::ClearColor::new(0.2, 0.4, 0.6, 1.0);
-                let mut encoder = (command_buffer.render_command_encoder(&d))
-                    .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
-                let draw = |result: Result<(), Error>| {
-                    result.unwrap_or_else(|e| panic!("{name} {case}: {e}"))
-                };
-                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-                draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-                draw(encoder.set_fragment_texture(Some(&color), 0));
-                if drawn {
-                    draw(encoder.set_render_pipeline_state(&plain));
-                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
-                }
-                draw(encoder.set_render_pipeline_state(&reading));
-                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                encoder.end_encoding();
-                run(name, &command_buffer);
-                let after = counters.metrics();
-                let copies = (
-                    after.attachment_read_copies - before.attachment_read_copies,
-                    after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
-                );
-                let want = match (looped || in_place, drawn) {
-                    (false, true) => (1, u64::from(SIDE * SIDE * 4)),
-                    _ => (0, 0),
-                };
-                assert_eq!(
-                    copies, want,
-                    "{name} {case}: copies into the shadow and their bytes"
-                );
-                assert_eq!(
-                    counters.gauges().shadows > 0,
-                    !looped && !in_place,
-                    "{name} {case}: the target's shadow"
-                );
-                assert_eq!(
-                    after.attachment_in_place_reads - before.attachment_in_place_reads,
-                    u64::from(in_place),
-                    "{name} {case}: the draw's read in place"
-                );
-                println!(
-                    "{name} {case}: attachment_read_copies {}, attachment_read_copy_bytes {}",
-                    copies.0, copies.1
-                );
-                if !drawn {
-                    let want = [51, 102, 153, 255].repeat((SIDE * SIDE) as usize);
-                    assert_eq!(
-                        read(&color, 4),
-                        want,
-                        "{name} {case}: every pixel the clear colour, read"
+            for (index, (format, cleared)) in (4096..).zip(formats) {
+                let plain = descriptor(&library, "colored_fragment", format);
+                let reading = descriptor(&library, "own_pixel_fragment", format);
+                let plain = state(name, &device, &plain);
+                let reading = state(name, &device, &reading);
+                let color = readable(&device, format, 1, index);
+                let in_place = !looped && color.takes_input();
+                for (load, drawn) in [
+                    (LoadAction::Clear, false),
+                    (LoadAction::Clear, true),
+                    (LoadAction::Load, false),
+                    (LoadAction::Load, true),
+                ] {
+                    let case = format!("{format:?} {load:?}, a draw before {drawn}");
+                    let clears = load == LoadAction::Clear;
+                    if !clears {
+                        let region = Region {
+                            origin: [0; 3],
+                            size: [SIDE, SIDE, 1],
+                        };
+                        let bytes: Vec<u8> = loaded.repeat((SIDE * SIDE) as usize);
+                        let row = u64::from(SIDE * 4);
+                        let image = row * u64::from(SIDE);
+                        let bytes = HostBytes::from(&bytes[..]);
+                        (color.replace_region(region, 0, 0, bytes, row, image))
+                            .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
+                    }
+                    settled(&device);
+                    let before = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut d = pass(&color, None);
+                    d.color_attachments[0].load_action = load;
+                    d.color_attachments[0].clear_color = crate::ClearColor::new(0.2, 0.4, 0.6, 1.0);
+                    let mut encoder = (command_buffer.render_command_encoder(&d))
+                        .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
+                    let draw = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{name} {case}: {e}"))
+                    };
+                    draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.set_fragment_texture(Some(&color), 0));
+                    if drawn {
+                        draw(encoder.set_render_pipeline_state(&plain));
+                        draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    }
+                    draw(encoder.set_render_pipeline_state(&reading));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let after = counters.metrics();
+                    let copies = (
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
                     );
+                    let want = match looped || in_place || (clears && !drawn) {
+                        false => (1, u64::from(SIDE * SIDE * 4)),
+                        true => (0, 0),
+                    };
+                    assert_eq!(
+                        copies, want,
+                        "{name} {case}: copies into the shadow and their bytes"
+                    );
+                    assert_eq!(
+                        counters.gauges().shadows > 0,
+                        !looped && !in_place,
+                        "{name} {case}: the target's shadow"
+                    );
+                    let in_pass = after.in_pass_barriers - before.in_pass_barriers;
+                    assert_eq!(
+                        (
+                            after.attachment_in_place_reads - before.attachment_in_place_reads,
+                            in_pass
+                        ),
+                        (u64::from(in_place), u64::from(in_place && clears)),
+                        "{name} {case}: the draw's read in place, and the barriers inside the \
+                         rendering, one after a clear"
+                    );
+                    println!(
+                        "attachment_clear: {name}: {case}: the loop {looped}, in place {in_place}, \
+                         {in_pass} barriers inside the rendering, {} copies",
+                        copies.0
+                    );
+                    // With no draw before, the pass reads what its load left; Metal orders no draw
+                    // before the texture's read, so after one it may read either.
+                    if !drawn {
+                        let want = match clears {
+                            true => cleared,
+                            false => loaded,
+                        };
+                        assert_eq!(
+                            read(&color, 4),
+                            want.repeat((SIDE * SIDE) as usize),
+                            "{name} {case}: every pixel what the load left, read"
+                        );
+                    }
                 }
             }
         });

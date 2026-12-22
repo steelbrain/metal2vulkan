@@ -9,10 +9,11 @@
 //! one copy of a Managed buffer, prints under its label with [`TWO_COPIES`] after it, a
 //! both-time-forms test's second run, on a device with clock calibration, with [`UNCALIBRATED`]
 //! after it, and a stencil export test's second run, on a device that lists
-//! `VK_EXT_shader_stencil_export`, with [`WITHOUT_STENCIL_EXPORT`] after it, each of which ends no
-//! row's name; and the tests' sources name each row once, in one test. Within a test, a label
-//! runs once on each device (`command::on_device::first_run`), so a loop or a second helper
-//! call under one label fails there.
+//! `VK_EXT_shader_stencil_export`, with [`WITHOUT_STENCIL_EXPORT`] after it, and an attachment read
+//! test's second run, on a device with the attachment feedback loop, with [`WITHOUT_FEEDBACK_LOOP`]
+//! after it, each of which ends no row's name; and the tests' sources name each row once, in one
+//! test. Within a test, a label runs once on each device (`command::on_device::first_run`), so a
+//! loop or a second helper call under one label fails there.
 
 /// What a both-forms test's second run, through the two-copy view, appends to its label
 /// ([`Label::two_copies`]).
@@ -25,6 +26,10 @@ pub(crate) const UNCALIBRATED: &str = "_uncalibrated";
 /// What a stencil export test's second run, through the view without
 /// `VK_EXT_shader_stencil_export`, appends to its label ([`Label::without_stencil_export`]).
 pub(crate) const WITHOUT_STENCIL_EXPORT: &str = "_without_stencil_export";
+
+/// What an attachment read test's second run, through the view without the attachment feedback
+/// loop, appends to its label ([`Label::without_feedback_loop`]).
+pub(crate) const WITHOUT_FEEDBACK_LOOP: &str = "_without_feedback_loop";
 
 /// The table: each row a variant and the name its records' keys start with.
 macro_rules! labels {
@@ -67,6 +72,12 @@ impl Label {
     /// `VK_EXT_shader_stencil_export`: its name with [`WITHOUT_STENCIL_EXPORT`] after it.
     pub(crate) fn without_stencil_export(self) -> String {
         format!("{}{WITHOUT_STENCIL_EXPORT}", self.name())
+    }
+
+    /// The label of an attachment read test's second run, through the view without the attachment
+    /// feedback loop: its name with [`WITHOUT_FEEDBACK_LOOP`] after it.
+    pub(crate) fn without_feedback_loop(self) -> String {
+        format!("{}{WITHOUT_FEEDBACK_LOOP}", self.name())
     }
 }
 
@@ -1226,10 +1237,11 @@ fn is_key_part(name: &str) -> bool {
         && (name.bytes()).all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
-/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`], [`UNCALIBRATED`] or
-/// [`WITHOUT_STENCIL_EXPORT`], and the names and the second runs' labels ([`Label::two_copies`],
-/// [`Label::uncalibrated`], [`Label::without_stencil_export`]) are all different: no two runs of a
-/// leg print under one label, whichever tests the leg runs.
+/// Each name is a key part ([`is_key_part`]), no name ends in [`TWO_COPIES`], [`UNCALIBRATED`],
+/// [`WITHOUT_STENCIL_EXPORT`] or [`WITHOUT_FEEDBACK_LOOP`], and the names and the second runs'
+/// labels ([`Label::two_copies`], [`Label::uncalibrated`], [`Label::without_stencil_export`],
+/// [`Label::without_feedback_loop`]) are all different: no two runs of a leg print under one label,
+/// whichever tests the leg runs.
 #[test]
 fn every_label_is_a_key_part_of_its_own() {
     let mut problems = Vec::new();
@@ -1242,7 +1254,12 @@ fn every_label_is_a_key_part_of_its_own() {
                  labels.rs to lower-case letters, digits and _"
             ));
         }
-        for suffix in [TWO_COPIES, UNCALIBRATED, WITHOUT_STENCIL_EXPORT] {
+        for suffix in [
+            TWO_COPIES,
+            UNCALIBRATED,
+            WITHOUT_STENCIL_EXPORT,
+            WITHOUT_FEEDBACK_LOOP,
+        ] {
             if name.ends_with(suffix) {
                 problems.push(format!(
                     "{label:?}: {name:?} ends in {suffix}, as a second run's label does: rename \
@@ -1255,6 +1272,7 @@ fn every_label_is_a_key_part_of_its_own() {
             label.two_copies(),
             label.uncalibrated(),
             label.without_stencil_export(),
+            label.without_feedback_loop(),
         ];
         for printed in printed {
             if let Some(other) = seen.insert(printed.clone(), label) {

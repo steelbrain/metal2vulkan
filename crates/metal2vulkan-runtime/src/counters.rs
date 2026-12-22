@@ -3598,28 +3598,27 @@ pub struct Metrics {
     /// Encoders recorded: compute, blit and render.
     pub passes: u64,
     /// Pipeline-barrier commands recorded into command buffers' work: one at the end of each
-    /// segment with commands and of each upload, one before a dispatch at a hazard, one owed by
-    /// an encoder that wrote or a memory barrier call, recorded before the next command, two
-    /// around each blit copy, fill and synchronize copy, and two around each render pass, the
-    /// first of each pair paying what is owed, with one inside a render pass at a memory barrier
-    /// after a draw that wrote memory, one at a draw that moves an attachment's image to the
-    /// feedback layout, one at a draw that reads an attachment after a memory barrier owed to it,
-    /// and two around the copies a draw that reads an attachment makes into its image's shadow
-    /// ([`attachment_read_copies`](Self::attachment_read_copies)), or the clear of the shadow
-    /// that stands for a copy of what its pass cleared, and one inside the rendering before a
-    /// draw that reads a colour attachment in place, or through the feedback loop at its
-    /// fragments' own pixels, after draws Metal orders before it
-    /// ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The hand-overs
-    /// of memory another API shares are the runtime's own command buffers' barriers
+    /// segment with commands and of each upload, one before a dispatch at a hazard, one owed by an
+    /// encoder that wrote or a memory barrier call, recorded before the next command, two around
+    /// each blit copy, fill and synchronize copy, and two around each render pass, the first of
+    /// each pair paying what is owed, with one inside a render pass at a memory barrier after a
+    /// draw that wrote memory, one at a draw that moves an attachment's image to the feedback
+    /// layout, one at a draw that reads an attachment after a memory barrier owed to it, and two
+    /// around the copies a draw that reads an attachment makes into its image's shadow
+    /// ([`attachment_read_copies`](Self::attachment_read_copies)), or the clear of the shadow that
+    /// stands for a copy of what its pass cleared, and one inside the rendering before a draw that
+    /// reads a colour attachment in place, or through the feedback loop at its fragments' own
+    /// pixels, after draws Metal orders before it, or in place after the clear its rendering began
+    /// with ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The
+    /// hand-overs of memory another API shares are the runtime's own command buffers' barriers
     /// ([`external_acquires`](Self::external_acquires),
-    /// [`external_releases`](Self::external_releases)). An upload
-    /// adds one where it moves new textures' images to their home layouts, one more after the
-    /// zeroing of those it zeroes ([`texture_clear_barriers`](Self::texture_clear_barriers)), two
-    /// around each copy between a texture's image and a staging region or a named buffer
-    /// (`replaceRegion` and `getBytes`), and one before a zero fill of bytes an earlier fill of the
-    /// upload wrote (a new buffer's zeroed bytes, or a range
-    /// [`Device::zero_block_range`](crate::Device::zero_block_range) zeroes). Each counts in one
-    /// of the seven causes below, whose sum this is.
+    /// [`external_releases`](Self::external_releases)). An upload adds one where it moves new
+    /// textures' images to their home layouts, one more after the zeroing of those it zeroes
+    /// ([`texture_clear_barriers`](Self::texture_clear_barriers)), two around each copy between a
+    /// texture's image and a staging region or a named buffer (`replaceRegion` and `getBytes`), and
+    /// one before a zero fill of bytes an earlier fill of the upload wrote (a new buffer's zeroed
+    /// bytes, or a range [`Device::zero_block_range`](crate::Device::zero_block_range) zeroes).
+    /// Each counts in one of the seven causes below, whose sum this is.
     pub barriers: u64,
     /// Of [`barriers`](Self::barriers), the first barrier of each render pass, before it: it pays
     /// what is owed and moves the attachments from their home layouts to the pass's (none where
@@ -4430,15 +4429,16 @@ pub struct Metrics {
     /// Draws that read a colour attachment of their own pass in place, on a device without the
     /// attachment feedback loop: a fragment function's colour read (`[[color(n)]]`) or a texture
     /// argument read only at the fragment's own pixel, of a colour the pass renders as its own
-    /// input attachment, through that input attachment (`crate::render_pass`), with nothing
-    /// copied. A count, no bytes. A read of such a draw after an earlier draw of the pass that
-    /// Metal orders before it waits on an in-pass barrier
+    /// input attachment, through that input attachment (`crate::render_pass`), with nothing copied.
+    /// A count, no bytes. A read of such a draw after an earlier draw of the pass that Metal orders
+    /// before it, or after the clear its rendering began with, waits on an in-pass barrier
     /// ([`in_pass_barriers`](Self::in_pass_barriers)). Metal records no barrier for such a draw.
     pub attachment_in_place_reads: u64,
     /// Of [`other_barriers`](Self::other_barriers), those recorded inside a pass's rendering
     /// before a draw that reads a colour attachment at its fragments' own pixels after earlier
     /// draws of the pass that Metal orders before it (a memory barrier between them, or a colour
-    /// read): one by-region barrier from the colour writes to the reads. In place
+    /// read), or, in place, after the clear of a colour the rendering began with: one by-region
+    /// barrier from the colour writes to the reads. In place
     /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)), to the input attachment
     /// reads, which a render pass object's subpass's dependency on itself allows; through the
     /// attachment feedback loop ([`attachment_loop_reads`](Self::attachment_loop_reads)), in a

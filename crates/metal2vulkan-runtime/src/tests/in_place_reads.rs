@@ -35,18 +35,19 @@ mod on_device {
     /// target through a texture (at the fragment's own pixel, or at its first texel), then blue
     /// over it, then, after a memory barrier, each pixel read plus green: every texel is then blue
     /// plus green, on every device. With the loop both reading draws read through it: the first
-    /// moves the image to the feedback layout, the rendering ended and begun again around the
-    /// move, as the move orders the pass's clear before the read; the read after the barrier, at
-    /// the fragment's own pixel, waits on one by-region barrier inside the rendering
+    /// moves the image to the feedback layout, the rendering ended and begun again around the move,
+    /// as the move orders the pass's clear before the read; the read after the barrier, at the
+    /// fragment's own pixel, waits on one by-region barrier inside the rendering
     /// (`Metrics::in_pass_barriers` 1, `Metrics::rendering_interrupts` 1), and at the first texel
     /// on the rendering ended and begun again (`Metrics::rendering_interrupts` 2). Without it,
-    /// where the target's image takes the input attachment usage, the own-pixel reads go in
-    /// place: `Metrics::attachment_in_place_reads` grows by 2, the read after the barrier waits
-    /// on one in-pass barrier (`Metrics::in_pass_barriers` 1), and nothing is copied or ends the
-    /// rendering; the first-texel reads go through the shadow (the first draw clears it before
-    /// the rendering begins, the one after the barrier copies the target into it, the rendering
-    /// ended and begun again around the copy: one copy, one interrupt) and read nothing in place.
-    /// In every form the draws make no pipeline and wait on none (`Metrics::pipelines_created`,
+    /// where the target's image takes the input attachment usage, the own-pixel reads go in place:
+    /// `Metrics::attachment_in_place_reads` grows by 2, the read of the clear and the read after
+    /// the barrier each wait on one in-pass barrier (`Metrics::in_pass_barriers` 2), and nothing is
+    /// copied or ends the rendering; the first-texel reads go through the shadow (the first draw
+    /// clears it before the rendering begins, the one after the barrier copies the target into it,
+    /// the rendering ended and begun again around the copy: one copy, one interrupt) and read
+    /// nothing in place. In every form the draws make no pipeline and wait on none
+    /// (`Metrics::pipelines_created`,
     /// `Metrics::first_use_waits`): the states' pipelines, made before the pass, serve the read in
     /// place and not. Each device prints its form.
     #[test]
@@ -127,7 +128,7 @@ mod on_device {
                         [2, 0, 1, 0, 0, 0, 1],
                     ),
                     (true, false, _) => ("the feedback loop", [2, 0, 0, 0, 0, 0, 2]),
-                    (false, _, true) => ("the input attachment, in place", [0, 2, 1, 0, 0, 0, 0]),
+                    (false, _, true) => ("the input attachment, in place", [0, 2, 2, 0, 0, 0, 0]),
                     (false, _, false) => ("its shadow", [0, 0, 0, 1, 0, 0, 1]),
                 };
                 assert_eq!(
@@ -294,19 +295,19 @@ mod on_device {
     /// before the barrier, though a read at the own pixel paid the barrier first. A pass over a
     /// shader-read `RGBA8Unorm` render target, cleared to black, of four draws over the whole
     /// target: a read at the fragment's own pixel that writes nothing (its write mask none), blue,
-    /// a memory barrier, the same read again, then a read of the first texel plus green, so
-    /// every texel is blue plus green on every device. With the loop all three reads go through
-    /// it: the first moves the image, the rendering ended and begun again around the move; the
-    /// second waits on one by-region barrier inside the rendering, which orders its own pixels
-    /// alone (`Metrics::in_pass_barriers` 1); the third reads another pixel, so the barrier it
-    /// is still owed ends the rendering, records one barrier and begins it again
+    /// a memory barrier, the same read again, then a read of the first texel plus green, so every
+    /// texel is blue plus green on every device. With the loop all three reads go through it: the
+    /// first moves the image, the rendering ended and begun again around the move; the second waits
+    /// on one by-region barrier inside the rendering, which orders its own pixels alone
+    /// (`Metrics::in_pass_barriers` 1); the third reads another pixel, so the barrier it is still
+    /// owed ends the rendering, records one barrier and begins it again
     /// (`Metrics::rendering_interrupts` 2). Without the loop, where the target's image takes the
-    /// input attachment usage, the own-pixel reads go in place, the second after one in-pass
-    /// barrier, and the first-texel read copies the target into its shadow, the rendering ended
-    /// and begun again around the copy; where it takes none, every read goes through the shadow:
-    /// the first clears it before the rendering begins, the second copies the target into it, the
-    /// rendering ended and begun again around the copy, and the third finds it up to date. Each
-    /// device prints its form.
+    /// input attachment usage, the own-pixel reads go in place, each after one in-pass barrier (the
+    /// first's orders the clear before it), and the first-texel read copies the target into its
+    /// shadow, the rendering ended and begun again around the copy; where it takes none, every read
+    /// goes through the shadow: the first clears it before the rendering begins, the second copies
+    /// the target into it, the rendering ended and begun again around the copy, and the third finds
+    /// it up to date. Each device prints its form.
     #[test]
     fn every_device_orders_a_read_beyond_its_pixel_after_a_barrier_an_own_pixel_read_paid() {
         let Some(library) = examples() else {
@@ -377,7 +378,7 @@ mod on_device {
             ];
             let (form, want) = match (looped, inputs) {
                 (true, _) => ("the feedback loop", [3, 0, 1, 0, 2]),
-                (false, true) => ("the input attachment, then its shadow", [0, 2, 1, 1, 1]),
+                (false, true) => ("the input attachment, then its shadow", [0, 2, 2, 1, 1]),
                 (false, false) => ("its shadow", [0, 0, 0, 1, 1]),
             };
             assert_eq!(

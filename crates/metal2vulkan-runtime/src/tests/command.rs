@@ -427,15 +427,22 @@ pub(crate) mod on_device {
         /// `VK_EXT_shader_stencil_export`: the device draws a fragment function's `[[stencil]]`
         /// output by bits (`depth_stencil::BitDraws`).
         StencilExport,
+        /// `VK_EXT_attachment_feedback_loop_layout`: the device renders through render pass
+        /// objects, and a draw reads an attachment of its pass in place through its input
+        /// attachment, or through a copy (`crate::render_pass`).
+        FeedbackLoop,
     }
 
     impl Without {
         /// The extensions the view leaves out.
         fn extensions(self) -> &'static [&'static std::ffi::CStr] {
             const STENCIL_EXPORT: &[&std::ffi::CStr] = &[ash::ext::shader_stencil_export::NAME];
+            const FEEDBACK_LOOP: &[&std::ffi::CStr] =
+                &[ash::ext::attachment_feedback_loop_layout::NAME];
             match self {
                 Without::Calibration => &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
                 Without::StencilExport => STENCIL_EXPORT,
+                Without::FeedbackLoop => FEEDBACK_LOOP,
             }
         }
 
@@ -444,6 +451,7 @@ pub(crate) mod on_device {
             match self {
                 Without::Calibration => ", without calibration",
                 Without::StencilExport => ", without stencil export",
+                Without::FeedbackLoop => ", without the feedback loop",
             }
         }
 
@@ -452,6 +460,7 @@ pub(crate) mod on_device {
             match self {
                 Without::Calibration => test.uncalibrated(),
                 Without::StencilExport => test.without_stencil_export(),
+                Without::FeedbackLoop => test.without_feedback_loop(),
             }
         }
 
@@ -466,8 +475,9 @@ pub(crate) mod on_device {
     /// extensions, once more opened through the view of a device that lists none of them
     /// (`DeviceOptions::without`). The second run's name is the device's with
     /// [`Without::named`]'s words after it, and its label [`Without::label`]: the test's with
-    /// [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED) or
-    /// [`WITHOUT_STENCIL_EXPORT`](crate::tests::labels::WITHOUT_STENCIL_EXPORT) after it.
+    /// [`UNCALIBRATED`](crate::tests::labels::UNCALIBRATED),
+    /// [`WITHOUT_STENCIL_EXPORT`](crate::tests::labels::WITHOUT_STENCIL_EXPORT) or
+    /// [`WITHOUT_FEEDBACK_LOOP`](crate::tests::labels::WITHOUT_FEEDBACK_LOOP) after it.
     pub(crate) fn each_device_and_without(
         test: Label,
         without: Without,

@@ -607,6 +607,13 @@ impl InPlace {
         self.colors |= 1 << color;
     }
 
+    /// Whether the draw reads in place a colour of `colors`, bit `c` for Metal colour `c`.
+    fn reads_any(&self, colors: u8) -> bool {
+        self.colors & colors != 0
+            || (self.slots.iter())
+                .any(|&(_, color)| colors & 1u8.checked_shl(color).unwrap_or(0) != 0)
+    }
+
     fn reads_color(&self, color: u32) -> bool {
         self.colors & 1u8.checked_shl(color).unwrap_or(0) != 0
     }
@@ -1216,6 +1223,10 @@ pub struct RenderCommandEncoder {
     /// feedback loop at its fragments' own pixels, records one by-region barrier inside the
     /// rendering first ([`pixel_ordered`](Self::pixel_ordered)).
     pixel_owed: bool,
+    /// Bit `c` for each Metal colour `c` the rendering's begin cleared in a pass of the own inputs
+    /// form, with no by-region barrier inside the rendering since: the next draw that reads one of
+    /// them in place records that barrier first too.
+    cleared: u8,
     /// The pass's set 3, the input attachments, written at its first draw that reads in place.
     inputs: Option<vk::DescriptorSet>,
     /// Set 3 is bound in the pass's command buffer, and no bind since may have left it unbound.
@@ -1338,6 +1349,7 @@ impl CommandBuffer {
                     shadow_slots: Vec::new(),
                     in_place: InPlace::default(),
                     pixel_owed: false,
+                    cleared: 0,
                     inputs: None,
                     inputs_bound: false,
                     facts: Facts::default(),
@@ -3369,17 +3381,6 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// Before a draw that reads in place (`self.in_place`), through input attachments: the barrier
-    /// owed, by region ([`pixel_ordered`](Self::pixel_ordered)). Counted in
-    /// [`Metrics::attachment_in_place_reads`](crate::Metrics::attachment_in_place_reads).
-    ///
-    /// Err: as [`pixel_ordered`](Self::pixel_ordered).
-    fn in_place_ordered(&mut self) -> Result<(), Error> {
-        self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
-        self.building().count(Metric::AttachmentInPlaceReads);
-        Ok(())
-    }
-
     /// Whether a by-region barrier orders a read at a fragment's own pixel after every earlier
     /// write of the pass at that pixel: in a pass of one layer and one sample, whose framebuffer
     /// regions are each one pixel. In a layered pass the layer a read reaches is not its
@@ -3390,10 +3391,11 @@ impl RenderCommandEncoder {
     }
 
     /// Before a draw that reads at its fragments' own pixels alone what draws Metal orders before
-    /// it rendered: where such draws came since the last barrier (`pixel_owed`), one barrier
-    /// inside the rendering from the colour attachments' writes to the fragment shader's `read`s,
-    /// by region, so Vulkan orders an earlier draw's writes of a pixel before a later draw's reads
-    /// of it, and the rendering goes on. In a render pass object's subpass, the subpass's
+    /// it rendered: where such draws came since the last barrier (`pixel_owed`), one barrier inside
+    /// the rendering from the colour attachments' writes to the fragment shader's `read`s, by
+    /// region, and before a read in place the same after the clear the rendering began with. So
+    /// Vulkan orders an earlier draw's writes of a pixel, or the clear's, before a later draw's
+    /// reads of it, and the rendering goes on. In a render pass object's subpass, the subpass's
     /// dependency on itself allows it (`crate::render_pass`), before a read in place through an
     /// input attachment. In a dynamic rendering, on a device with the attachment feedback loop,
     /// `dynamicRenderingLocalRead`, enabled with the loop, allows it, before a read through the
@@ -3438,10 +3440,11 @@ impl RenderCommandEncoder {
             .dependency_flags(vk::DependencyFlags::BY_REGION)
             .memory_barriers(&barrier);
         // SAFETY: the command buffer is inside the pass's rendering: an earlier draw, which a
-        // memory barrier or a colour read followed, began it, and nothing ended it since without
-        // beginning it again. In a render pass object's subpass, its dependency on itself has these
-        // scopes, by region (`VUID-vkCmdPipelineBarrier2-None-07889`). In a dynamic rendering the
-        // device enabled `dynamicRenderingLocalRead` (`VUID-vkCmdPipelineBarrier2-None-09553`,
+        // memory barrier or a colour read followed, began it, or, before a read in place, this one
+        // did, and nothing ended it since without beginning it again. In a render pass object's
+        // subpass, its dependency on itself has these scopes, by region
+        // (`VUID-vkCmdPipelineBarrier2-None-07889`). In a dynamic rendering the device enabled
+        // `dynamicRenderingLocalRead` (`VUID-vkCmdPipelineBarrier2-None-09553`,
         // `-None-09586`), both stages are framebuffer-space stages (`-srcStageMask-09556`,
         // `-None-07890`) and the dependency is by region (`-dependencyFlags-07891`). The barrier is
         // a global memory barrier: an image barrier inside a rendering begun with
@@ -3453,6 +3456,7 @@ impl RenderCommandEncoder {
         building.count(Metric::OtherBarriers);
         building.count(Metric::InPassBarriers);
         self.pixel_owed = false;
+        self.cleared = 0;
         Ok(())
     }
 
@@ -4919,6 +4923,15 @@ impl RenderCommandEncoder {
             }
         }
         self.rendering();
+        // A read in place through input attachments pays the barrier owed inside the rendering,
+        // which the pass's first draw began here: a colour its load cleared owes one too. A
+        // tile-image read is coherent, in rasterization order after the colour writes of every
+        // earlier fragment, and through the attachment itself, which the load goes before, so none
+        // goes before it.
+        if self.in_place.reads() && !self.core.tile_image_color_read {
+            self.pixel_owed |= self.in_place.reads_any(self.cleared);
+            self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
+        }
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands
         // may each set a pipeline of their own.
         if !discards || commands {
@@ -6059,13 +6072,7 @@ impl RenderCommandEncoder {
                         .count(Metric::AttachmentLoopReads);
                 }
                 if self.in_place.reads() {
-                    if self.core.tile_image_color_read {
-                        // A tile-image read is coherent: in rasterization order after the colour
-                        // writes of every earlier fragment, so no barrier goes before it.
-                        self.building().count(Metric::AttachmentInPlaceReads);
-                    } else {
-                        self.in_place_ordered()?;
-                    }
+                    self.building().count(Metric::AttachmentInPlaceReads);
                 }
             }
             None => self.clear_attachment_reads(),
@@ -6443,6 +6450,16 @@ impl RenderCommandEncoder {
             // until it retires. The first barrier or a move to the feedback layout placed
             // each attachment and stand-in in the layout the pass names.
             unsafe { self.pass.begin(&self.core.device, self.command, false) };
+        }
+        // A clear writes its attachment as a colour attachment (vkspec 1.4.366, 8.5, Render Pass
+        // Load Operations). Vulkan orders it before the accesses of the sample "via that attachment
+        // or an alias", and names no access it is made visible to; "a vkCmdPipelineBarrier inside a
+        // subpass can synchronize prior attachment writes in the subpass with subsequent input
+        // attachment reads" (8.10.5, Synchronization Options). So a clear owes the barrier an
+        // earlier draw's writes do. A load writes nothing, and what an attachment the pass does not
+        // care for holds is undefined. A rendering begun again loads (`interrupt`).
+        if self.own_inputs() {
+            self.cleared = self.pass.cleared_colors();
         }
         // Its load writes what it clears or does not care for.
         if self.pass.loads_write() {

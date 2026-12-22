@@ -686,7 +686,8 @@ mod on_device {
     /// attachment's shadow), splits the query, and its samples count in the mode's word with the
     /// draw's before it (128); after the next mode set the same read ends the rendering, if at
     /// all, before its query begins (64). A read in place, on a device without the loop whose
-    /// target takes the input usage, ends nothing, so it splits no query.
+    /// target takes the input usage, ends no rendering, but the barrier inside it that orders the
+    /// pass's clear before the first such read splits the query too; the second owes none.
     #[test]
     fn every_device_counts_an_attachment_read_while_a_mode_counts() {
         let Some(library) = examples() else {
@@ -730,10 +731,10 @@ mod on_device {
             e.end_encoding();
             run(name, &command_buffer);
             let splits = counters.metrics().visibility_queries_split - before;
-            assert_eq!(splits, u64::from(!in_place), "{name}: the queries split");
+            assert_eq!(splits, 1, "{name}: the queries split");
             assert_eq!(words(&visibility, 2), [128, 64], "{name}: the words");
             match in_place {
-                true => println!("{name}: an attachment read in place while a mode counted"),
+                true => println!("{name}: a clear's barrier split a mode's query, both counted"),
                 false => println!("{name}: an attachment read split a mode's query, both counted"),
             }
         });
@@ -750,7 +751,8 @@ mod on_device {
     /// word is nonzero, as a sample passed before the barrier, and holds 64, the count the runtime
     /// writes. The queries split, and the by-region barriers: through the loop, 3 (the first read's
     /// move ends the rendering, the `Counting` mode's second read's barrier splits, and the
-    /// `Boolean` mode's second read's) and 3; in place, 2 and 3 (the first read owes no barrier);
+    /// `Boolean` mode's second read's) and 3; in place, 3 and 4 (the `Counting` mode's first read's
+    /// barrier, for the pass's clear, splits too, and the `Boolean` mode's first read's does not);
     /// through a copy, 3 (each read's copy ends the rendering while a query counts, the `Boolean`
     /// mode's first read's before its query begins) and 0. Neither mode's first read after a mode
     /// set splits a query, as none has begun.
@@ -801,7 +803,7 @@ mod on_device {
             let after = counters.metrics();
             let want = match (looped, in_place) {
                 (true, _) => (3, 3),
-                (false, true) => (2, 3),
+                (false, true) => (3, 4),
                 (false, false) => (3, 0),
             };
             assert_eq!(

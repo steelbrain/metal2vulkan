@@ -1130,6 +1130,18 @@ impl Pass {
         (self.each_target()).any(|t| t.load == vk::AttachmentLoadOp::CLEAR)
     }
 
+    /// Bit `c` for each Metal colour `c` its rendering's load clears, whose second plane, where it
+    /// has one, it clears with it.
+    pub(crate) fn cleared_colors(&self) -> u8 {
+        const { assert!(MAX_COLOR_ATTACHMENTS <= u8::BITS as usize) }
+        let cleared = |t: &Option<Target>| {
+            (t.as_ref()).is_some_and(|t| t.load == vk::AttachmentLoadOp::CLEAR)
+        };
+        (self.colors.iter().enumerate())
+            .filter(|(_, t)| cleared(t))
+            .fold(0, |mask, (color, _)| mask | 1 << color)
+    }
+
     /// Whether its rendering's load writes an attachment: one it clears or does not care for.
     pub(crate) fn loads_write(&self) -> bool {
         (self.each_target()).any(|t| t.load != vk::AttachmentLoadOp::LOAD)
