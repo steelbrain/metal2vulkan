@@ -35,6 +35,7 @@ use crate::counters::{Metric, Part};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
+use crate::floor::DriverBug;
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::memory;
@@ -244,10 +245,14 @@ pub enum SurfaceForm {
 }
 
 /// No Metal counterpart: why a surface took the copy form, decided by the device's queries and
-/// the images it made.
+/// the images it made, or by a row of the driver-bug table.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SurfaceCopy {
+    /// The driver-bug table's row for the device's driver makes the surface take the copy form
+    /// ([`DriverBug`]): the driver's exported surfaces cannot be written by the other API in
+    /// place.
+    DriverBug(DriverBug),
     /// A dma-buf on a device without `VK_EXT_image_drm_format_modifier`.
     NoModifier,
     /// The plane's format in the handle's tiling (`DRM_FORMAT_MOD_LINEAR` for a dma-buf, `LINEAR`
@@ -1208,11 +1213,18 @@ impl Device {
             start_multiple: spec.start_multiple,
         }))?;
         step!("plans");
-        let in_place = |plans: &[PlanePlan]| match handle {
-            ExportHandle::DmaBuf if !core.exports.modifiers => Ok(Err(SurfaceCopy::NoModifier)),
-            #[cfg(unix)]
-            ExportHandle::DmaBuf => self.dma_buf_in_place(spec, plans, multiple),
-            _ => self.opaque_in_place(spec, plans, multiple),
+        // A driver-bug row on an opaque handle's surface: the copy form, as the row's docs say.
+        let opaque = matches!(handle, ExportHandle::OpaqueFd | ExportHandle::OpaqueWin32);
+        let bug = (opaque && core.opaque_surface_compression)
+            .then_some(DriverBug::OpaqueSurfaceCompression);
+        let in_place = |plans: &[PlanePlan]| match bug {
+            Some(bug) => Ok(Err(SurfaceCopy::DriverBug(bug))),
+            None => match handle {
+                ExportHandle::DmaBuf if !core.exports.modifiers => Ok(Err(SurfaceCopy::NoModifier)),
+                #[cfg(unix)]
+                ExportHandle::DmaBuf => self.dma_buf_in_place(spec, plans, multiple),
+                _ => self.opaque_in_place(spec, plans, multiple),
+            },
         };
         #[cfg(unix)]
         let modified = match spec.modifiers.is_empty() {
@@ -1232,7 +1244,8 @@ impl Device {
             Ok(_)
                 | Err(SurfaceCopy::Tiling { .. }
                     | SurfaceCopy::Usage { .. }
-                    | SurfaceCopy::NoModifier)
+                    | SurfaceCopy::NoModifier
+                    | SurfaceCopy::DriverBug(_))
         );
         if !laid && plans.iter().any(|plan| plan.looped || plan.inputs) {
             let plain: Vec<PlanePlan> = (plans.iter())

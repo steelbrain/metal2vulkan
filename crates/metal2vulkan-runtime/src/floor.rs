@@ -1304,6 +1304,15 @@ pub enum DriverBug {
     /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
     /// Measured on a UHD Graphics 630 at 101.2140.
     CaptureReplay,
+    /// NVIDIA's proprietary driver, from 580.178.04 and with no fixed version known (measured on
+    /// Linux with an RTX 4060 Laptop GPU at 580.196.07, and reported on an RTX 5060 Laptop GPU at
+    /// 580.178.04): an exported surface's memory is compressed, a write another API's copy engine
+    /// makes into it (CUDA's `cuMemcpy2D`, as NVDEC's landing) stores compressible blocks
+    /// compressed, and the linear image over them reads the compressed bytes as texels. An opaque
+    /// handle's surface is made in the copy form ([`SurfaceCopy::DriverBug`](crate::SurfaceCopy::DriverBug)):
+    /// the exported block holds the other API's bytes, which the runtime copies into each plane's
+    /// own image through Vulkan.
+    OpaqueSurfaceCompression,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

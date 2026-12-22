@@ -327,6 +327,10 @@ pub(crate) struct Core {
     /// `DRM_FORMAT_MOD_LINEAR` plane's pitch the driver misreads is the counted copy
     /// (`texture::explicit_image`).
     pub(crate) linear_plane_pitch: bool,
+    /// The driver-bug row `floor::DriverBug::OpaqueSurfaceCompression` applies to the device's
+    /// driver (`floor::Capabilities::driver_bugs`): an opaque handle's exported surface is made
+    /// in the copy form (`surface::Device::new_exported_surface`).
+    pub(crate) opaque_surface_compression: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -1291,6 +1295,8 @@ impl Device {
             },
             pipeline_libraries: capabilities.pipeline_libraries,
             linear_plane_pitch: (capabilities.driver_bugs).contains(&DriverBug::LinearPlanePitch),
+            opaque_surface_compression: (capabilities.driver_bugs)
+                .contains(&crate::floor::DriverBug::OpaqueSurfaceCompression),
             fault,
             mesh,
             indirect,

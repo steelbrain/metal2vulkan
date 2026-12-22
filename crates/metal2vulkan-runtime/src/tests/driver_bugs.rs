@@ -23,12 +23,21 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
     (major << 22) | (minor << 14) | (patch << 6)
 }
 
-/// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
-/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
-/// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
-/// version, none elsewhere.
-fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
+/// NVIDIA's `driverVersion` at 580.178.04, where the opaque surface compression row starts
+/// (reported there, measured at 580.196.07).
+const NVIDIA_580_178_04: u32 = nvidia(580, 178, 4);
+
+/// The rows a driver of ID `driver` at `version` holds: the pipeline-library row on AMD's
+/// open-source (AMDVLK) and proprietary drivers and the linear plane pitch row on RADV at every
+/// version, the capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows at
+/// every version, the opaque surface compression row on NVIDIA's proprietary driver from
+/// 580.178.04, none elsewhere.
+fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
+        vk::DriverId::NVIDIA_PROPRIETARY if version >= NVIDIA_580_178_04 => &[
+            DriverBug::CaptureReplay,
+            DriverBug::OpaqueSurfaceCompression,
+        ],
         vk::DriverId::NVIDIA_PROPRIETARY | vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
             &[DriverBug::CaptureReplay]
         }
@@ -51,6 +60,9 @@ fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
 /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
 /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
 /// drives the same cards under Linux.
+/// The opaque surface compression row applies to NVIDIA's proprietary driver from 580.178.04,
+/// where it was reported and measured at 580.196.07, at every version from there and not below,
+/// and to no other driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -64,6 +76,13 @@ fn each_row_applies_to_its_own_driver_alone() {
         MESA_26_3_2,
         MESA_26_3_2 + 1,
         vk::make_api_version(0, 27, 0, 0),
+        nvidia(579, 255, 0),
+        NVIDIA_580_178_04 - 1,
+        NVIDIA_580_178_04,
+        nvidia(580, 196, 7) - 1,
+        nvidia(580, 196, 7),
+        nvidia(580, 196, 7) + 1,
+        nvidia(581, 0, 0),
         nvidia(615, 71, 9),
         nvidia(620, 70, 6),
         nvidia(620, 85, 2),
@@ -74,6 +93,7 @@ fn each_row_applies_to_its_own_driver_alone() {
         vk::DriverId::AMD_OPEN_SOURCE,
         vk::DriverId::MESA_RADV,
         vk::DriverId::AMD_PROPRIETARY,
+        vk::DriverId::NVIDIA_PROPRIETARY,
     ];
     for version in versions {
         for driver in named
@@ -82,7 +102,11 @@ fn each_row_applies_to_its_own_driver_alone() {
         {
             let bugs = applying_to(driver, version);
             let id = driver.as_raw();
-            assert_eq!(bugs, rows_of(driver), "driver ID {id} at {version:#x}");
+            assert_eq!(
+                bugs,
+                rows_of(driver, version),
+                "driver ID {id} at {version:#x}"
+            );
         }
     }
 }
@@ -152,7 +176,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
-/// where it names NVIDIA's proprietary driver or Intel's for Windows, and no row elsewhere. Its
+/// where it names NVIDIA's proprietary driver or Intel's for Windows, the opaque surface
+/// compression row on NVIDIA's proprietary driver from 580.178.04, and no row elsewhere. Its
 /// capabilities line is printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
@@ -181,7 +206,7 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
         );
         assert_eq!(
             capabilities.driver_bugs,
-            rows_of(driver.driver_id),
+            rows_of(driver.driver_id, version),
             "{name}: driver ID {} at {version:#x}",
             driver.driver_id.as_raw()
         );

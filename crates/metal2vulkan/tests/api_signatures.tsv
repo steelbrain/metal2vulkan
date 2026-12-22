@@ -9350,6 +9350,7 @@ variant	metal2vulkan-runtime::StoreAction::Store	Store
 variant	metal2vulkan-runtime::StoreAction::StoreAndMultisampleResolve	StoreAndMultisampleResolve
 variant	metal2vulkan-runtime::StoreAction::Unknown	Unknown
 variant	metal2vulkan-runtime::SurfaceCopy::Dedicated	Dedicated { plane: usize }
+variant	metal2vulkan-runtime::SurfaceCopy::DriverBug	DriverBug(DriverBug)
 variant	metal2vulkan-runtime::SurfaceCopy::MemoryType	MemoryType
 variant	metal2vulkan-runtime::SurfaceCopy::NoModifier	NoModifier
 variant	metal2vulkan-runtime::SurfaceCopy::Pitch	Pitch { plane: usize }
@@ -9433,6 +9434,7 @@ variant	metal2vulkan-runtime::YCbCrRange::Full	Full
 variant	metal2vulkan-runtime::YCbCrRange::Video	Video
 variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
+variant	metal2vulkan-runtime::floor::DriverBug::OpaqueSurfaceCompression	OpaqueSurfaceCompression
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }
