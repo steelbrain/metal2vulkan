@@ -246,6 +246,7 @@ pub mod vertex_formats;
 pub mod vertex_step_rate;
 pub mod vertex_stride_binds;
 pub mod viewport_cuts;
+pub mod viewport_maps;
 pub mod visibility;
 pub mod visibility_fetches;
 pub mod visible_tables;
@@ -748,6 +749,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.push(Box::new(function_constants_half3::FunctionConstantsHalf3));
     cases.push(Box::new(bicubic_texel_classes::BicubicTexelClasses));
     cases.extend(viewport_cuts::all());
+    cases.extend(viewport_maps::all());
     cases
 }
 

@@ -52,13 +52,13 @@ pub const FRACTIONAL: &str = "fractional-viewport-coverage";
 pub const LINES: &str = "lines-fill-past-the-viewport";
 
 /// The format every target here carries: a `float` stored as it is.
-const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
+pub(super) const FORMAT: PixelFormat = PixelFormat::RGBA32Float;
 
 /// Bytes one texel of [`FORMAT`] takes.
 const TEXEL: u32 = 16;
 
 /// The clear every pass loads its target with, which a pixel no draw wrote holds.
-const CLEAR: f32 = -7.5;
+pub(super) const CLEAR: f32 = -7.5;
 
 /// The owned fixture the rectangle, the triangle and the solid colour come from.
 const FIXTURE: &str = "tob_renders";
@@ -133,12 +133,12 @@ fn points_buffer(triangles: &[[[f32; 2]; 3]]) -> Vec<u8> {
 }
 
 /// A private render target of [`FORMAT`] and `size`, of `MTLTextureUsageRenderTarget` alone.
-fn target_spec(size: [u32; 2]) -> TargetSpec {
+pub(super) fn target_spec(size: [u32; 2]) -> TargetSpec {
     TargetSpec::plain(FORMAT, size)
 }
 
 /// Bytes the whole of a level 0 of `size` takes.
-fn plane([width, height]: [u32; 2]) -> u32 {
+pub(super) fn plane([width, height]: [u32; 2]) -> u32 {
     TEXEL * width * height
 }
 
@@ -207,7 +207,12 @@ fn library(side: &mut dyn Side, sites: &mut Sites) -> Result<Handle, Abort> {
 
 /// The pass that clears `target` and runs `steps`, and the piece that copies the target's level 0
 /// into `into`.
-fn work(target: Handle, into: Handle, size: [u32; 2], steps: Vec<RenderStep>) -> Vec<RenderWork> {
+pub(super) fn work(
+    target: Handle,
+    into: Handle,
+    size: [u32; 2],
+    steps: Vec<RenderStep>,
+) -> Vec<RenderWork> {
     vec![
         RenderWork::Pass(
             RenderPass::clearing(vec![PassColor::cleared(target, [f64::from(CLEAR); 4])])
@@ -227,7 +232,7 @@ fn work(target: Handle, into: Handle, size: [u32; 2], steps: Vec<RenderStep>) ->
 
 /// Run `work` as one command buffer, emit what each of its two pieces answered, and read the
 /// target's texels back out of `read_back`.
-fn drawn(
+pub(super) fn drawn(
     side: &mut dyn Side,
     sites: &mut Sites,
     work: &[RenderWork],
