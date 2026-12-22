@@ -5631,8 +5631,8 @@ pub struct Gauges {
     /// freed after the `VkPipeline`s linked from it. 0 on a device without the libraries.
     pub libraries: u64,
     /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form` of each
-    /// one's format and usage): while any lives, a draw or dispatch of a stage that reaches a
-    /// texture buffer through a handle runs its words twin
+    /// one's format and usage): while any lives, or where its encoder declared a heap, a draw or
+    /// dispatch of a stage that reaches a texture buffer through a handle runs its words twin
     /// ([`word_pipelines`](Self::word_pipelines)).
     pub word_texture_buffers: u64,
     /// Textures over a buffer that may be reached as rows of their buffer: each a texel-buffer

@@ -5126,7 +5126,7 @@ impl RenderCommandEncoder {
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
-        let words = compiled.binds_words(|table, slot| {
+        let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
             tables[table]
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
@@ -5996,7 +5996,7 @@ impl RenderCommandEncoder {
         let kinds = (buffer.draws()).executed(state, indirect.limits.tessellation_stages)?;
         let (topology, _) = self.executed_topology();
         let tables = &self.tables;
-        let words = compiled.binds_words(|table, slot| {
+        let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
             tables[table]
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())

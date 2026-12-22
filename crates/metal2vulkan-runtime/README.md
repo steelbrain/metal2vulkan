@@ -3078,8 +3078,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `Metrics::word_pipelines_created` their makes). A draw or dispatch runs the twin
   where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
   for a function that reaches a texture buffer through an argument buffer, while any texture
-  buffer held as words lives on the device (`Gauges::word_texture_buffers`); every other draw
-  or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
+  buffer held as words lives on the device (`Gauges::word_texture_buffers`) or where its encoder
+  declared a heap with `use_heap`, in which one may be made before the draw or dispatch runs; every
+  other draw or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
   format's code wherever the format has a word layout, and whether the texture buffer was made
@@ -3948,12 +3949,20 @@ same colour with the larger mantissas.
   that reads an sRGB texture buffer's codes or writes fewer than four lanes; MSL reaches
   neither.
 - A draw or dispatch whose function reaches a texture buffer through an argument buffer runs the
-  words twin where a texture buffer held as words lives on the device when the draw or dispatch is
-  recorded (`Gauges::word_texture_buffers`). On a device that holds some format as words, a texture
-  buffer held as words that is made after such a draw or dispatch is recorded and before it runs,
-  and that the draw or dispatch reaches through an argument buffer made resident by `use_heap` or
-  by a residency set, is accessed by the plain pipeline, which takes its `R32_UINT` view as the
-  format's own: the values it reads and writes are not Metal's.
+  words twin where its encoder declared a heap with `use_heap`, or where a texture buffer held as
+  words lives on the device when the draw or dispatch is recorded (`Gauges::word_texture_buffers`).
+  On a device that holds some format as words, a texture buffer held as words that is made after
+  such a draw or dispatch is recorded and before it runs, in no heap the encoder declared, and that
+  the draw or dispatch reaches through an argument buffer because a residency set holds it, is
+  accessed by the plain pipeline, which takes its `R32_UINT` view as the format's own: the values it
+  reads and writes are not Metal's.
+- An encoder that declared a heap pays the words twin in each draw or dispatch whose function
+  reaches a texture buffer through an argument buffer, also where every texture buffer it reaches
+  is the format's own view. A kernel that only reads an `R8Unorm` texture buffer of 2^24 texels so,
+  16 texels a thread, took 2.15% more GPU time than its plain pipeline on a Radeon 780M (299.8 us,
+  299.6 to 299.9 over four processes, against 293.5 us, 293.4 to 293.6; harness row
+  `texel_buffer_heap_r8_read`); with `use_resource` in place of `use_heap` it runs the plain
+  pipeline (`texel_buffer_handle_r8_read`). No other card was measured.
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one

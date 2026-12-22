@@ -3506,13 +3506,16 @@ impl Kernel {
     /// texture buffer held as words: where the kernel declares `SpecKey::TexelBufferWords`
     /// ([`Interface::words`]), such a texture at a texture buffer slot it declares, or, where it
     /// reaches a texture buffer through a handle, a live texture buffer held as words on the
-    /// device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
-    pub(crate) fn binds_words(&self, core: &Core, held: impl Fn(u32) -> bool) -> bool {
+    /// device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)) or a heap the
+    /// encoder declared (`heaps`): the handle is read as the dispatch runs, and may name one made in
+    /// the heap's memory after the dispatch was encoded. A texture `use_resource` declares lives
+    /// already, and the gauge counts it.
+    pub(crate) fn binds_words(&self, core: &Core, heaps: bool, held: impl Fn(u32) -> bool) -> bool {
         let Some(reach) = &self.interface.words else {
             return false;
         };
         reach.slots.iter().any(|&slot| held(slot))
-            || reach.handles && core.counters.live(Gauge::WordTextureBuffers) > 0
+            || reach.handles && (heaps || core.counters.live(Gauge::WordTextureBuffers) > 0)
     }
 
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes

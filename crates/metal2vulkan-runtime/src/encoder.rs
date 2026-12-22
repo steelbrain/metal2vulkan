@@ -320,6 +320,9 @@ pub struct ComputeCommandEncoder {
     /// element, or one the device cannot write without a format
     /// ([`TextureObject::handle_write_gap`]).
     declared_unstored_write: Option<StorageGap>,
+    /// A heap was declared ([`ComputeCommandEncoder::use_heap`]): a handle a dispatch reads may
+    /// name a texture made in it after the dispatch is encoded (`Kernel::binds_words`).
+    heaps: bool,
     /// The module, workgroup size and `VkPipeline` of the last dispatch, while the state, the
     /// threadgroup memory lengths and the imageblock size are unchanged.
     last: Option<Last>,
@@ -585,6 +588,7 @@ impl CommandBuffer {
             declared: Vec::new(),
             declared_shared_write: false,
             declared_unstored_write: None,
+            heaps: false,
             last: None,
             parameters: Parameters::default(),
             wrote: false,
@@ -1207,6 +1211,7 @@ impl ComputeCommandEncoder {
         if !unmoved.is_empty() {
             building.places(unmoved.iter().map(|place| (Some(place), Access::Read)))?;
         }
+        self.heaps = true;
         Ok(())
     }
 
@@ -1728,6 +1733,7 @@ impl ComputeCommandEncoder {
         let textures = &self.textures;
         let words = kernel.binds_words(
             core,
+            self.heaps,
             |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
         );
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

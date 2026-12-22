@@ -3045,14 +3045,15 @@ impl RenderCompiled {
     /// `SpecKey::TexelBufferWords`, a texture buffer held as words bound at a texture buffer slot
     /// a function declares, or, where one reaches a texture buffer through a handle, a live texture
     /// buffer held as words on the device
-    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)). `held` answers
-    /// whether a function's slot holds such a texture.
-    pub(crate) fn binds_words(&self, held: impl Fn(usize, u32) -> bool) -> bool {
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)) or a heap the encoder
+    /// declared (`heaps`), in whose memory one may be made before the draw runs, as for a dispatch
+    /// (`Kernel::binds_words`). `held` answers whether a function's slot holds such a texture.
+    pub(crate) fn binds_words(&self, heaps: bool, held: impl Fn(usize, u32) -> bool) -> bool {
         let Some(twin) = &self.words else {
             return false;
         };
         (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot))
-            || twin.handles && self.core.counters.live(Gauge::WordTextureBuffers) > 0
+            || twin.handles && (heaps || self.core.counters.live(Gauge::WordTextureBuffers) > 0)
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by

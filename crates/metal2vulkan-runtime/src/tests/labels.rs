@@ -1171,6 +1171,8 @@ labels! {
     TextureBufferViewsAsWords = "texture_buffer_views_as_words",
     TextureBufferWords = "texture_buffer_words",
     TextureBufferWordsDraw = "texture_buffer_words_draw",
+    TextureBufferWordsLater = "texture_buffer_words_later",
+    TextureBufferWordsLaterDraw = "texture_buffer_words_later_draw",
     TextureBufferWordsNoTwin = "texture_buffer_words_no_twin",
     TextureBufferWordsShapes = "texture_buffer_words_shapes",
     TextureBuffers = "texture_buffers",
