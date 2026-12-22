@@ -1259,7 +1259,13 @@ impl CommandBuffer {
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
         match begin(&mut building, &core, descriptor) {
-            Ok((pass, command, visibility, away_deferred, opens_pass)) => {
+            Ok(Opened {
+                pass,
+                command,
+                visibility,
+                away_deferred,
+                opens_pass,
+            }) => {
                 let [width, height] = pass.area;
                 let raster = Raster {
                     positions: pass.positions.is_some(),
@@ -1410,17 +1416,27 @@ impl InlineBarriers {
     }
 }
 
+/// What an encoder's making begins ([`begin`]): its checked pass, its command buffer, the
+/// visibility result buffer borrowed, and the state of the pass's first barrier, the encoder's
+/// fields of the same names.
+struct Opened {
+    pass: Pass,
+    command: vk::CommandBuffer,
+    visibility: Option<Lent<Buffer>>,
+    away_deferred: bool,
+    opens_pass: bool,
+}
+
 /// Checks `descriptor` and marks what its pass writes; the visibility result buffer borrowed. The
 /// rendering begins later, at the encoder's first command that needs it
 /// ([`RenderCommandEncoder::rendering`]), and the pass's first barrier with it
 /// ([`RenderCommandEncoder::flush_away`]), but in a pass with stand-ins, a two-plane load or a
-/// wider clear, whose own copies and draws are recorded here after it. The two flags are the
-/// encoder's `away_deferred` and `opens_pass`.
+/// wider clear, whose own copies and draws are recorded here after it.
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
-) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>, bool, bool), Error> {
+) -> Result<Opened, Error> {
     let mut pass = Pass::check(core, descriptor)?;
     // Make the image of floats, pipelines and parameter blocks before recording commands.
     // A pass may mix 4:4:4 and 4:2:0. Each load reads the planes through their index and
@@ -1622,8 +1638,13 @@ fn begin(
                 }
             }
         }
-        let defer = any_moves || !opens;
-        return Ok((pass, command, visibility, defer, opens));
+        return Ok(Opened {
+            pass,
+            command,
+            visibility,
+            away_deferred: any_moves || !opens,
+            opens_pass: opens,
+        });
     }
     let earlier = [memory_barrier(Reach::Commands)];
     let mut away = InlineBarriers::new();
@@ -1750,7 +1771,13 @@ fn begin(
             building.count(Metric::OtherBarriers);
         }
     }
-    Ok((pass, command, visibility, false, false))
+    Ok(Opened {
+        pass,
+        command,
+        visibility,
+        away_deferred: false,
+        opens_pass: false,
+    })
 }
 
 /// Before the end of a rendering the encoder began: the attachment feedback loop's enable set to
