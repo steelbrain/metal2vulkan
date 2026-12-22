@@ -1999,6 +1999,7 @@ impl RenderCommandEncoder {
     fn set_base(&mut self, state: Lent<RenderPipelineState>) {
         let extended = state.extended();
         self.pipeline = Some(state.clone());
+        self.building().last_draw.pipeline = None;
         self.base = Some(state);
         self.words = 0;
         self.aliases = Aliases::default();
@@ -2237,6 +2238,7 @@ impl RenderCommandEncoder {
             }
         };
         self.pipeline = Some(drawn);
+        self.building().last_draw.pipeline = None;
         self.words = words;
         self.aliases = aliases;
         self.chroma = chroma;
@@ -4966,7 +4968,18 @@ impl RenderCommandEncoder {
         // The content's `VkPipeline` of its pass's form (`crate::render_pass`): a pass of the no
         // inputs form binds no set 3, its pipeline reading every attachment by the copy form.
         let own_inputs = self.own_inputs();
-        let pipeline = compiled.pipeline(topology, self.raster, words, own_inputs)?;
+        let taken = (topology, self.raster, words, own_inputs);
+        let last = (self.building.as_deref_mut())
+            .map(|building| &mut building.last_draw)
+            .expect("an encoder holds its command buffer's recording until it ends");
+        let pipeline = match last.pipeline {
+            Some((of, pipeline)) if of == taken => pipeline,
+            _ => {
+                let made = compiled.pipeline(topology, self.raster, words, own_inputs)?;
+                last.pipeline = Some((taken, made));
+                made
+            }
+        };
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;

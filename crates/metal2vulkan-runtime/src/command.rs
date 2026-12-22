@@ -20,7 +20,7 @@ use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
-use crate::render::RenderPipelineState;
+use crate::render::{Raster, RenderPipelineState};
 use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
 use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
@@ -531,6 +531,10 @@ pub(crate) struct LastDraw {
     /// The count of changes of the vertex bindings held ([`Building::vertex_held`]) it left, none
     /// where the encoder's vertex buffers changed since.
     pub(crate) vertex: Option<u64>,
+    /// The `VkPipeline` it took of the encoder's pipeline state's content, and what it was taken
+    /// for: the topology, the raster state, whether the words twin runs, and whether the pass is
+    /// of the own inputs form. None where the content changed since.
+    pub(crate) pipeline: Option<((vk::PrimitiveTopology, Raster, bool, bool), vk::Pipeline)>,
 }
 
 impl LastDraw {
