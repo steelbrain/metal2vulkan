@@ -32,8 +32,10 @@
 //!   each plane so, with nothing copied, and elsewhere with its copies counted;
 //! - such a texture of render-target usage alone reads both planes as one made with shader-read
 //!   usage does, where both are at home in a layout an element names. A fragment
-//!   function reads the alpha of its own attachment through an input attachment where the pass takes both planes as
-//!   inputs. Otherwise the draw is refused (`Gap::Draw` of `FetchedAttachment`).
+//!   function reads the alpha of its own attachment through the attachment feedback loop, both
+//!   planes moved to the feedback layout for the draw, and on a device without the loop through an
+//!   input attachment where the pass takes both planes as inputs. Otherwise the draw is refused
+//!   (`Gap::Draw` of `FetchedAttachment`).
 //! - no texture or view of the `_sRGB` twins inside the translator's extended-range format range,
 //!   `RGB10A8_2P_XR10_sRGB` and `BGRA10_XR_sRGB`, is made, so no word names either.
 //!
@@ -1279,11 +1281,12 @@ mod on_device {
     }
 
     /// `exf_fetch_blend` averages the loaded texel with `(position.xy, 1, -0.5)`.
-    /// A draw samples no alpha plane of a surface as its own attachment's. It can still fetch
-    /// both planes in place where the pass can use both as input attachments. Check both row pitches,
-    /// including the surface whose images require copies.
+    /// A draw into a surface's texture fetches both planes: through the attachment feedback loop
+    /// where the device has it and both planes' images took its usage, else in place where the pass
+    /// can use both as input attachments. Check both row pitches, including the surface whose images
+    /// require copies.
     #[test]
-    fn every_device_fetches_a_surface_s_two_plane_alpha_only_through_its_own_inputs() {
+    fn every_device_fetches_a_surface_s_two_plane_alpha() {
         let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
             return;
         };
@@ -1322,6 +1325,7 @@ mod on_device {
                     && surfaced.takes_input()
                     && alpha.takes_input()
                     && extra.iter().all(|t| t.takes_input());
+                let fetches = inputs || (looped && surfaced.looped() && alpha.looped());
                 let mut colors = vec![Some(&surfaced)];
                 colors.extend(extra.iter().map(Some));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1330,7 +1334,7 @@ mod on_device {
                 (encoder.set_render_pipeline_state(&state))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
                 let drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-                if inputs {
+                if fetches {
                     drew.unwrap_or_else(|e| panic!("{name}: {form:?}: fetch: {e}"));
                 } else {
                     assert!(
@@ -1340,7 +1344,7 @@ mod on_device {
                                 kind: DrawKind::FetchedAttachment
                             }))
                         ),
-                        "{name}: {form:?}: a fetch without two inputs: {drew:?}"
+                        "{name}: {form:?}: a fetch without the loop or two inputs: {drew:?}"
                     );
                 }
                 encoder.end_encoding();
@@ -1353,7 +1357,7 @@ mod on_device {
                     let (color, top) = word(&words, i);
                     assert_eq!(top, 0, "{name}: {form:?}: high bits at ({x}, {y})");
                     let got = (color, u32::from(byte));
-                    if inputs {
+                    if fetches {
                         let [r, g, b] = d.map(|c| (c as f32 - 384.0) / 510.0);
                         let want = codes([
                             (x as f32 + 0.5 + r) * 0.5,
@@ -1369,7 +1373,10 @@ mod on_device {
                         assert_eq!(got, (d, u32::from(a)), "{name}: {form:?}: ({x}, {y})");
                     }
                 }
-                println!("two_plane_surface_fetch: {name}: {form:?}: own inputs {inputs}, both planes checked");
+                println!(
+                    "two_plane_surface_fetch: {name}: {form:?}: fetched {fetches}, through its own \
+                     inputs {inputs}, both planes checked"
+                );
                 drop((command_buffer, surfaced, buffer));
             }
             drop(queue);
