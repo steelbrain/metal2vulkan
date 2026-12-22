@@ -1986,15 +1986,20 @@ fn a_float_blend_rule_the_function_does_not_compute_is_refused() {
 
 /// A fragment function's own blend into a 32-bit float attachment records the notes of its
 /// arithmetic: `NativeMinMax` for a minimum, a maximum and a saturated source alpha,
-/// `DeviceDenormals` for a sum, and `DeviceArithmetic` for one whose factors are other than zero and
-/// one. The channels the function writes alone count, and a device that blends the format records
-/// none of the three.
+/// `DeviceDenormals` and `NativeNanEncoding` for a sum, and `DeviceArithmetic` for one whose factors
+/// are other than zero and one. The channels the function writes alone count, and a device that
+/// blends the format records none of the four.
 #[test]
 fn a_float_blend_notes_the_arithmetic_it_computes() {
     use crate::metal::{BlendFactor as F, BlendOperation as O};
     use crate::pipeline::artifact::PrecisionNote as N;
     let Some(bc) = fixture() else { return };
-    let kept = [N::DeviceDenormals, N::DeviceArithmetic, N::NativeMinMax];
+    let kept = [
+        N::DeviceDenormals,
+        N::NativeNanEncoding,
+        N::DeviceArithmetic,
+        N::NativeMinMax,
+    ];
     let notes = |native, (source, destination, operation), alpha| {
         let device = r32_device(native, true, false);
         let p = device.profile();
@@ -2012,28 +2017,31 @@ fn a_float_blend_notes_the_arithmetic_it_computes() {
         kept.map(|n| f.precision.contains(&n))
     };
     for (blend, want) in [
-        ((F::One, F::One, O::Add), [true, false, false]),
-        ((F::Zero, F::One, O::Subtract), [true, false, false]),
+        ((F::One, F::One, O::Add), [true, true, false, false]),
+        ((F::Zero, F::One, O::Subtract), [true, true, false, false]),
         (
             (F::One, F::OneMinusSourceAlpha, O::Add),
-            [true, true, false],
+            [true, true, true, false],
         ),
         (
             (F::DestinationColor, F::Zero, O::ReverseSubtract),
-            [true, true, false],
+            [true, true, true, false],
         ),
         (
             (F::SourceAlphaSaturated, F::One, O::Add),
-            [true, true, true],
+            [true, true, true, true],
         ),
-        ((F::One, F::One, O::Min), [false, false, true]),
-        ((F::SourceAlpha, F::One, O::Max), [false, false, true]),
+        ((F::One, F::One, O::Min), [false, false, false, true]),
+        (
+            (F::SourceAlpha, F::One, O::Max),
+            [false, false, false, true],
+        ),
     ] {
         assert_eq!(notes(false, blend, O::Add), want, "{blend:?}");
-        assert_eq!(notes(true, blend, O::Add), [false; 3], "{blend:?} native");
+        assert_eq!(notes(true, blend, O::Add), [false; 4], "{blend:?} native");
     }
     let unwritten = notes(false, (F::One, F::One, O::Add), O::Max);
-    assert_eq!(unwritten, [true, false, false], "the alpha channel");
+    assert_eq!(unwritten, [true, true, false, false], "the alpha channel");
 }
 
 /// The view of lavapipe with its dual-source blending, its attachment feedback loop and its

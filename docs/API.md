@@ -1103,9 +1103,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   be `float`, `half`, or a vector of up to four lanes. The attachment stays in its native 32-bit
   float format, the shader blends in 32-bit float (using IEEE 754 `NMin`/`NMax` for `Min`, `Max`,
   and `SourceAlphaSaturated`), and the pipeline disables fixed-function blending there. The
-  function records `native-min-max` for those, and for a weighted sum `device-denormals` and, by a
-  factor other than zero or one, `device-arithmetic`. Where native blending is available it stays
-  in use.
+  function records `native-min-max` for those, and for a sum `device-denormals`,
+  `native-nan-encoding` and, by a factor other than zero or one, `device-arithmetic`. Where native
+  blending is available it stays in use.
   This path requires a non-arrayed float input at the attachment's index below `IN_PLACE_COLORS`
   and primitive-ordered in-place reads: either `VariantKey::input_attachments` with
   `VK_EXT_rasterization_order_attachment_access` (without the feedback loop) or
@@ -2187,7 +2187,8 @@ category, and says what makes an operation carry the note and what may differ. E
   vectors of other than two to four lanes, whose chunks' products the device sums where Metal
   flushes each one below `2^-126`, a conversion to or from `double`, where Metal's reading is
   not measured, and the sum of a fragment function's own blend into a 32-bit float attachment
-  (`ChannelWrite::FloatBlend`). The operations that read a denormal on its bits answer Metal on every device:
+  (`ChannelWrite::FloatBlend`), whose denormal terms and result Metal's blend flushes to the zero of
+  their sign. The operations that read a denormal on its bits answer Metal on every device:
   `copysign` and `atan2`. Where the minimum and maximum
   functions and `saturate` are the device's `NMin`, `NMax` and `NClamp`, their pick of a denormal
   is `NativeMinMax`'s. Off MoltenVK the device's multiply and fused multiply-add, and `ldexp` on
@@ -3140,7 +3141,10 @@ category, and says what makes an operation carry the note and what may differ. E
   `0x7fc00321` where Metal stores `0x7f800321`; the other cards in the runs so far kept the bits).
   A `half` constant moves as its bits and records nothing; `double` is not measured. The note
   covers a NaN's payload moved through loads, stores and selects as well as one an operation
-  computes.
+  computes. A fragment function whose own blend into a 32-bit float attachment
+  (`ChannelWrite::FloatBlend`) sums its terms records it too: Metal's blend answers `0x7fc00000`
+  where the sum is a NaN (an Apple M3 Max), and the device's NaN is its own; the blend itself
+  declares no `SignedZeroInfNanPreserve`.
 - `metal2vulkan-degrade-native-min-max` (precision). `PrecisionNote::NativeMinMax`: Native device
   maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its `clamp(x, +0, 1)`) on
   `float` or `half` is the device's `GLSL.std.450` `NMin`, `NMax` or `NClamp`, and `median3`
@@ -3164,8 +3168,9 @@ category, and says what makes an operation carry the note and what may differ. E
   answers a NaN there, its bits not measured. A call that carries `nnan` takes no vote: MSL leaves
   its NaN operand undefined. A fragment function whose own blend into a 32-bit float attachment
   (`ChannelWrite::FloatBlend`) takes the minimum or the maximum, or weighs by the saturated source
-  alpha, records it on every device: the device answers the number beside a NaN, and what Metal's
-  blend answers there is not measured.
+  alpha, records it on every device: an Apple M3 Max's blend answers the number beside a NaN, as the
+  device does, and the destination at the three ties (`probes/float_blend_runs_and_nans.m` in the
+  conformance crate).
 - `metal2vulkan-degrade-native-dot` (precision). `PrecisionNote::NativeDot`: Native device maths:
   Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half` one summed in `float` and
   rounded once to `half`, or the device's 16-bit `OpDot` where the module computes `half` in 16
@@ -3290,9 +3295,10 @@ category, and says what makes an operation carry the note and what may differ. E
   An Apple M3 Max was measured to run such a function once per covered sample: `a2c_report` at
   four samples (the conformance case `a2c-off-4-alpha-50`), which writes memory and reads
   `[[sample_mask]]` with none of section 5.5's attributes, and `multisample_counter` at two and
-  four samples, which also declares a sample-qualified varying it never reads; no measured function
-  writes memory without reading `[[sample_mask]]` or declaring such a varying. Documented Metal
-  names no count (MSL section 5.5 makes a function run per sample only for a
+  four samples, which also declares a sample-qualified varying it never reads; and at four samples
+  a function that counts its runs and takes no other input, into `R32Float` without a blend and
+  under one of factors one and one (`probes/float_blend_runs_and_nans.m` in the conformance crate),
+  every sample covered. Documented Metal names no count (MSL section 5.5 makes a function run per sample only for a
   sample-qualified input, `[[sample_id]]` or `[[color(m)]]`). Vulkan runs a fragment shader
   without sample shading at least once per pixel and more where the device chooses (vkspec 35.5).
 - `metal2vulkan-degrade-device-occlusion-count` (precision). `PrecisionNote::DeviceOcclusionCount`:

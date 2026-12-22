@@ -392,7 +392,8 @@ pub enum PrecisionNote {
     /// by `Sqrt`, `dot` of vectors of other than two to four lanes, whose chunks' products the
     /// device sums where Metal flushes each one below `2^-126`, beside their own notes, and a
     /// conversion to or from `double`, whose reading Metal's is not measured, and the sum of a
-    /// fragment function's own blend into a 32-bit float attachment. The operations that
+    /// fragment function's own blend into a 32-bit float attachment, whose denormal terms and
+    /// result Metal's blend flushes to the zero of their sign (an Apple M3 Max). The operations that
     /// read a denormal on its bits answer Metal on every device: `copysign`; and so do the
     /// functions the device answers as Metal's own. Where the minimum and maximum functions
     /// (`llvm.minnum` and `llvm.maxnum` among them, with any flags) and `saturate` are the device's
@@ -1521,7 +1522,10 @@ pub enum PrecisionNote {
     /// program's own or one Metal's compiler leaves where a NaN operand decides an operation:
     /// Metal keeps its bits, and the device's move of it as a `float` may quiet it. So the note
     /// covers a NaN's payload moved through loads, stores and selects as well as one an operation
-    /// computes: validation excuses a word in any float lane only where Metal's answer and the
+    /// computes. Also recorded by a fragment function whose own blend into a 32-bit float attachment
+    /// sums its terms: Metal's blend answers `0x7fc00000` where the sum is a NaN (an Apple M3 Max),
+    /// and the device's NaN is its own; the blend itself declares no `SignedZeroInfNanPreserve`.
+    /// Validation excuses a word in any float lane only where Metal's answer and the
     /// device's are both NaNs of the lane's format, and matches it there.
     NativeNanEncoding,
     /// Native device maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its
@@ -1554,8 +1558,10 @@ pub enum PrecisionNote {
     /// undefined); the folds answer the device's pick of two NaNs; Metal's NaN there is not
     /// measured. Also recorded by a fragment function whose own blend into a 32-bit float
     /// attachment takes the minimum or the maximum, or weighs by the saturated source alpha, on
-    /// every device: the device's `NMin` or `NMax` answers the number beside a NaN, and what
-    /// Metal's blend answers there is not measured. Validation derives no tolerance from it.
+    /// every device. An Apple M3 Max's blend answers as this note has Metal's functions answer, the
+    /// destination the second operand (twelve sources by twelve destinations, the conformance
+    /// crate's `probes/float_blend_runs_and_nans.m`): the number beside a NaN, and the
+    /// destination of two NaNs, of `+0` and `-0`, and of a denormal beside a zero or a denormal. Validation derives no tolerance from it.
     NativeMinMax,
     /// Native device maths: Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half`
     /// one summed in `float` and rounded once to `half`, or the device's 16-bit `OpDot` where the
@@ -1995,8 +2001,9 @@ pub enum PrecisionNote {
     /// a function once per covered sample: `a2c_report` at four samples (the conformance case
     /// `a2c-off-4-alpha-50`), which writes memory and reads `[[sample_mask]]` with none of section
     /// 5.5's attributes, and `multisample_counter` at two and four samples, which also declares a
-    /// sample-qualified varying it never reads; no measured function writes memory without reading
-    /// `[[sample_mask]]` or declaring such a varying. Vulkan runs a fragment shader
+    /// sample-qualified varying it never reads; and at four samples a function that counts its runs
+    /// and takes no other input, into `R32Float` without a blend and under one of factors one and
+    /// one (the conformance crate's `probes/float_blend_runs_and_nans.m`), every sample covered. Vulkan runs a fragment shader
     /// without sample shading at least once per pixel, and more where the device chooses ("Multiple
     /// fragment shader invocations may be executed for the same fragment for any number of
     /// implementation-dependent reasons", vkspec 35.5). So its writes repeat as often as the
