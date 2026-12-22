@@ -1004,6 +1004,134 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     }
 }
 
+/// A device with `shaderFloat16` computes `half` on its 16-bit instructions whichever 16-bit float
+/// controls it can declare: MoltenVK's profile on the M3 (which KosmicKrisp's queries share), whose
+/// rounding and denormal modes are not independent, so that an entry may declare neither for 16 bits
+/// (VUIDs 06290 and 06292); the RTX 5080 Laptop GPU's description without 16-bit `RoundingModeRTE`,
+/// without 16-bit `SignedZeroInfNanPreserve`, and with none of the three; and the Radeon 780M's
+/// without `DenormPreserve` at 16 and 64 bits. Each operation is one 16-bit instruction and the
+/// module holds no conversion between two of them: of the `half` chain's two operations only the
+/// two loaded `float`s narrow and only the stored result widens. The entry declares exactly the
+/// modes the device offers and Vulkan allows, passes L3, and the module records a note for each
+/// control missing: `NativeHalfConversion` (as every module of 16-bit arithmetic does),
+/// `DeviceHalfDenormals` without `DenormPreserve`, `DeviceSignedZeroInfNan` without
+/// `SignedZeroInfNanPreserve`. On the interpreter each operation rounds to `half`.
+#[test]
+fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
+    use crate::device::{Device, DeviceDescription};
+    use crate::spv::ExecutionMode as M;
+    let Some(bc) = assemble("native-half-any-controls", &module_of(&NATIVE)) else {
+        return;
+    };
+    let described = |stem: &str| crate::pipeline::testing::description(stem).expect("profile");
+    let with = |stem: &str, edit: fn(&mut DeviceDescription)| {
+        let mut desc = described(stem);
+        edit(&mut desc);
+        Device::from_queries(desc)
+            .expect("device")
+            .profile()
+            .clone()
+    };
+    let (rte, preserve, szinp) = (
+        M::RoundingModeRTE as u32,
+        M::DenormPreserve as u32,
+        M::SignedZeroInfNanPreserve as u32,
+    );
+    let laptop = "nvidia-rtx5080-laptop";
+    let cases = [
+        (
+            "moltenvk-m3",
+            with("moltenvk-m3", |_| {}),
+            vec![(szinp, 16)],
+        ),
+        (
+            "RTX 5080 Laptop GPU without RTE for 16 bits",
+            with(laptop, |d| d.float_controls.f16.rounding_rte = false),
+            vec![(preserve, 16), (szinp, 16)],
+        ),
+        (
+            "RTX 5080 Laptop GPU without SignedZeroInfNanPreserve for 16 bits",
+            with(laptop, |d| {
+                d.float_controls.f16.signed_zero_inf_nan_preserve = false;
+            }),
+            vec![(rte, 16), (preserve, 16)],
+        ),
+        (
+            "RTX 5080 Laptop GPU without a 16-bit float control",
+            with(laptop, |d| {
+                d.float_controls.f16.rounding_rte = false;
+                d.float_controls.f16.denorm_preserve = false;
+                d.float_controls.f16.signed_zero_inf_nan_preserve = false;
+            }),
+            vec![],
+        ),
+        (
+            "Radeon 780M without DenormPreserve for 16 or 64 bits",
+            with("amd-780m-radv", |d| {
+                d.float_controls.f16.denorm_preserve = false;
+                d.float_controls.f64.denorm_preserve = false;
+            }),
+            vec![(rte, 16), (rte, 64), (szinp, 16)],
+        ),
+    ];
+    let one = 1.0 + 2f32.powi(-10);
+    for (stem, p, modes) in &cases {
+        for (name, _) in &NATIVE {
+            let what = format!("{name} on {stem}");
+            let a = compile(&bc, name, p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let r = rounding(&a.module.words);
+            let (ops, loads) = match *name {
+                "half_chain" => (2, 2),
+                "half_narrow" => (0, 1),
+                _ => (1, 2),
+            };
+            assert_eq!((r.f16_ops, r.quantizes), (ops, 0), "{what}: {r:?}");
+            assert_eq!(
+                (r.narrowings, r.widenings),
+                (loads, 1),
+                "{what}: narrowings, widenings: {r:?}"
+            );
+            let mut declared: Vec<(u32, u32)> = r
+                .modes
+                .iter()
+                .copied()
+                .filter(|&(m, w)| [rte, preserve, szinp].contains(&m) && w != 32)
+                .collect();
+            let mut want = modes.clone();
+            declared.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(declared, want, "{what}");
+            for (note, wanted) in [
+                (PrecisionNote::NativeHalfConversion, true),
+                (
+                    PrecisionNote::DeviceHalfDenormals,
+                    !modes.contains(&(preserve, 16)),
+                ),
+                (
+                    PrecisionNote::DeviceSignedZeroInfNan,
+                    !modes.contains(&(szinp, 16)),
+                ),
+            ] {
+                assert_eq!(
+                    a.precision.contains(&note),
+                    wanted,
+                    "{what}: {note:?} in {:?}",
+                    a.precision
+                );
+            }
+        }
+        let run = |name: &str| interpret(&bc, name, p, [one, one]);
+        assert_eq!(run("half_sum"), 2.0 + 2f32.powi(-9), "{stem}");
+        assert_eq!(run("half_product"), 1.0 + 2f32.powi(-9), "{stem}");
+        assert_eq!(
+            run("half_chain"),
+            2.0 + 2f32.powi(-8),
+            "{stem}: each operation rounded"
+        );
+    }
+}
+
 /// A device that offers `shaderFloat16` with 16-bit `RoundingModeRTE` and `SignedZeroInfNanPreserve`
 /// but not 16-bit `DenormPreserve` computes `half` in 16 bits under the other two controls: the
 /// committed lavapipe profile, the RTX 5080 Laptop GPU's description without
