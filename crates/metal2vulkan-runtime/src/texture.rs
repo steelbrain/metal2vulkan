@@ -2141,6 +2141,12 @@ impl Device {
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
     /// a buffer placed by the same answers never shares a granularity page with the texture.
     ///
+    /// Every answer's alignment is at least the device's `nonCoherentAtomSize`, "the size and
+    /// alignment in bytes that bounds concurrent access to host-mapped device memory": two
+    /// resources placed by these answers and [`Device::heap_buffer_size_and_align`]'s never lie in
+    /// one line of it, so what the CPU writes into one stays while the GPU writes the other (the
+    /// crate's README, the known gaps of memory blocks).
+    ///
     /// The answer is the same for every storage mode. On a device with unified memory
     /// ([`Device::has_unified_memory`]), a texture whose image does not take the Shared memory type
     /// is sized here and refused where it is placed in a Shared heap; elsewhere a Shared heap's
@@ -2148,9 +2154,9 @@ impl Device {
     /// ([`Device::new_heap_texture`]).
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
-    /// bytes, the width times a texel's, unrounded, at Metal's alignment of 16, or at the device's
-    /// texel-buffer offset alignment for the format
-    /// ([`Device::minimum_texture_buffer_alignment`]) where that is larger.
+    /// bytes, the width times a texel's, unrounded, at the largest of Metal's alignment of 16, the
+    /// device's texel-buffer offset alignment for the format
+    /// ([`Device::minimum_texture_buffer_alignment`]) and its `nonCoherentAtomSize`.
     ///
     /// Err: as [`Device::new_texture`], but for the index and allocation errors, and, for a
     /// texture buffer, as [`Buffer::new_texture`], but for the index and the buffer's layout;
@@ -6849,7 +6855,8 @@ fn image_info<'a, 'b: 'a>(
 
 /// A heap texture's size and alignment from its image's `requirements`, in a heap of `class`:
 /// rounded to the device's buffer-image granularity, so that no buffer shares a granularity page
-/// with the image. `dedicated`: the device requires an allocation of its own for the image.
+/// with the image, the alignment at least the device's `nonCoherentAtomSize` ([`Core::atom`]).
+/// `dedicated`: the device requires an allocation of its own for the image.
 ///
 /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
 /// the memory type of `class`.
@@ -6869,7 +6876,7 @@ fn heap_fit(
     let granularity = core.granularity.max(1);
     Ok(SizeAndAlign {
         size: requirements.size.next_multiple_of(granularity),
-        align: requirements.alignment.max(granularity),
+        align: requirements.alignment.max(granularity).max(core.atom),
     })
 }
 
@@ -11961,9 +11968,10 @@ impl Device {
     }
 
     /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
-    /// times a texel's, unrounded, at Metal's alignment of 16, or at the device's texel-buffer
-    /// offset alignment for the format ([`Device::minimum_texture_buffer_alignment`]) where that
-    /// is larger. No Vulkan call is made.
+    /// times a texel's, unrounded, at the largest of Metal's alignment of 16, the device's
+    /// texel-buffer offset alignment for the format
+    /// ([`Device::minimum_texture_buffer_alignment`]) and its `nonCoherentAtomSize`. No Vulkan
+    /// call is made.
     ///
     /// Err: as [`Buffer::new_texture`] of the descriptor, but for the index and the buffer's
     /// layout.
@@ -11975,7 +11983,7 @@ impl Device {
         let texel = u64::from(form.bytes);
         Ok(SizeAndAlign {
             size: u64::from(d.width) * texel,
-            align: core.texels.alignment(texel).max(16),
+            align: core.texels.alignment(texel).max(16).max(core.atom),
         })
     }
 

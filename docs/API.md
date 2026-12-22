@@ -3585,9 +3585,11 @@ named states the rule in full.
   requirements, not Metal's, the size rounded up to and the alignment raised to the device's
   `bufferImageGranularity`, so a buffer placed by the same answers never shares a granularity page
   with the texture. The answers differ by device, so the consumer places by this device's. A texture
-  buffer's are Metal's: its texels' bytes, the width times a texel's, at an alignment of 16, raised
-  to the device's texel-buffer offset alignment for the format where that is larger
-  (`Device::minimum_texture_buffer_alignment`). The conformance suite does not compare the two
+  buffer's size is Metal's, its texels' bytes, the width times a texel's, at Metal's alignment of 16
+  raised to the device's texel-buffer offset alignment for the format where that is larger
+  (`Device::minimum_texture_buffer_alignment`). Every heap texture's alignment is raised to the
+  device's `nonCoherentAtomSize` (64 on every lab card), so no two resources placed by the answers
+  lie in one line of memory. The conformance suite does not compare the two
   numbers with Metal's; it holds each answer to three steps: (1) the alignment is a power of two;
   (2) a Private descriptor's texture is made at offset `align` in a heap of `align + size` bytes;
   (3) there, level 0's first slice written from a buffer reads back unchanged. A Shared descriptor

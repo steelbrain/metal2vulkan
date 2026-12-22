@@ -25,8 +25,8 @@ mod on_device {
     use crate::{
         host_time, Block, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, IndexClass, MemoryClass, PixelFormat, StageSource, StorageMode,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        FunctionDescriptor, HeapRange, IndexClass, MemoryClass, PixelFormat, StageSource,
+        StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -431,6 +431,126 @@ mod on_device {
             "{name}: {}: no sweep ran in the GPU's time",
             memory.what
         );
+    }
+
+    /// Two resources of one Shared heap, placed one after the other by the heap's own answers,
+    /// lie in no line together: 64 pairs of texture buffers of nine texels, `R32Uint`, each at the
+    /// first multiple of `Device::heap_texture_size_and_align`'s alignment past the one before it.
+    /// A blit writes the first of every pair, command buffer after command buffer, while a thread
+    /// stores into the bytes of the second, and no byte the thread stored is put back. And the
+    /// answer for an image, of every kind asked, is a multiple of the device's
+    /// `nonCoherentAtomSize`, so no image starts in a line of the buffer before it.
+    #[test]
+    fn every_device_places_no_two_heap_resources_in_one_line() {
+        each_device(Label::LineBytesHeap, |name, _, device| {
+            let atom = device.core().atom;
+            let kinds = [
+                TextureType::Type1D,
+                TextureType::Type2D,
+                TextureType::Type3D,
+            ];
+            let formats = [
+                PixelFormat::R8Unorm,
+                PixelFormat::RGBA8Unorm,
+                PixelFormat::RGBA32Float,
+            ];
+            for (kind, format) in kinds
+                .iter()
+                .flat_map(|k| formats.map(|format| (*k, format)))
+            {
+                let mut d = TextureDescriptor::new(kind, format, 9, 1);
+                d.storage_mode = StorageMode::Private;
+                d.usage = TextureUsage::SHADER_READ;
+                let fit = (device.heap_texture_size_and_align(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {kind:?} {format:?}: {error}"));
+                assert_eq!(fit.align % atom, 0, "{name}: {kind:?} {format:?}: {fit:?}");
+            }
+
+            const TEXELS: u32 = 9;
+            let mut d =
+                TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, TEXELS, 1);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            d.storage_mode = StorageMode::Shared;
+            let fit = (device.heap_texture_size_and_align(&d))
+                .unwrap_or_else(|error| panic!("{name}: the size: {error}"));
+            const LEN: u64 = 64 << 10;
+            let block = (device.take_block(MemoryClass::Shared, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: LEN,
+            };
+            let count = 2 * TARGETS as u32;
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
+            let mut at = 0;
+            let placed: Vec<(u64, Texture)> = (0..count)
+                .map(|n| {
+                    let place = at;
+                    at = (at + fit.size).next_multiple_of(fit.align);
+                    let texture = (device.new_heap_texture(&d, Some(first + n), heap, place))
+                        .unwrap_or_else(|error| panic!("{name}: at {place}: {error}"));
+                    (place, texture)
+                })
+                .collect();
+            let source_block = (device.take_block(MemoryClass::Shared, 4096))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let source = (device.new_buffer(source_block.id, 0, 4096, Some(0))).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: fit.size,
+                bytes_per_image: 0,
+            };
+            let lines: Vec<(Beside, Vec<u64>)> = (placed.iter().skip(1).step_by(2))
+                .map(|(at, _)| (Beside::After, (*at..at + fit.size).collect()))
+                .collect();
+            let base = block.contents.expect("Shared").as_ptr() as usize;
+            let stop = AtomicBool::new(false);
+            let (tally, times) = std::thread::scope(|scope| {
+                let thread = scope.spawn(|| sweep(base, &lines, &stop));
+                let times: Vec<(u64, u64)> = (0..16 * ROUNDS)
+                    .map(|_| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder =
+                            command_buffer.blit_command_encoder().expect("an encoder");
+                        for (_, texture) in placed.iter().step_by(2) {
+                            let place = TexturePlace::default();
+                            let size = [TEXELS, 1, 1];
+                            let result =
+                                encoder.copy_from_buffer(&source, layout, size, texture, place);
+                            done(name, result);
+                        }
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                        (
+                            command_buffer.gpu_start_time(),
+                            command_buffer.gpu_end_time(),
+                        )
+                    })
+                    .collect();
+                stop.store(true, Ordering::Release);
+                (thread.join().expect("the sweeping thread"), times)
+            });
+            let during: usize = (times.iter())
+                .map(|&(start, end)| {
+                    (tally.sweeps.iter())
+                        .filter(|&&at| (start..end).contains(&at))
+                        .count()
+                })
+                .sum();
+            println!(
+                "line_bytes: {name}: a heap's texture buffers of {} bytes at multiples of {}: {} \
+                 bytes put back in {} sweeps, {during} in the GPU's time",
+                fit.size,
+                fit.align,
+                tally.lost.iter().sum::<u64>(),
+                tally.sweeps.len(),
+            );
+            assert!(during > 0, "{name}: no sweep ran in the GPU's time");
+            assert_eq!(tally.lost, [0; 4], "{name}: a heap's neighbour put back");
+        });
     }
 
     #[test]

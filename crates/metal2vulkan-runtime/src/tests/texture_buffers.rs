@@ -20,11 +20,12 @@
 //! - an `RGBA8Unorm` texture buffer over a buffer placed in a Private heap, filled by a blit from a
 //!   Shared buffer, reads back the filled texels through a blit out of it, through its buffer's
 //!   bytes and through a kernel, and the bytes around them keep theirs;
-//! - `R32Uint` texture buffers a Shared and a Private heap make at offsets 0, 16 and 4096
-//!   (`Device::new_heap_texture`), sized and aligned as Metal answers, read the bytes a buffer
+//! - `R32Uint` texture buffers a Shared and a Private heap make at offsets 0, their alignment and
+//!   4096 (`Device::new_heap_texture`), sized as Metal answers and aligned at the larger of its 16
+//!   and the device's `nonCoherentAtomSize`, read the bytes a buffer
 //!   placed there wrote and leave the sums `tb_atomic` adds in place, linear, in the heap's bytes,
 //!   on a device with unified memory and through the two-copy view, which answers none, alike,
-//!   and one off the alignment of 16 or past the heap's end is `Refusal::HeapTexturePlace`;
+//!   and one off that alignment or past the heap's end is `Refusal::HeapTexturePlace`;
 //! - blit copies between two texture buffers and between a texture buffer and a 2D texture, both
 //!   ways, move the region's texels and no other byte;
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
@@ -443,17 +444,15 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                     MemoryClass::Shared => StorageMode::Shared,
                     MemoryClass::Private => StorageMode::Private,
                 };
+                let align = device.core().atom.max(16);
                 let answer = (device.heap_texture_size_and_align(&d))
                     .unwrap_or_else(|error| panic!("{name}: {class:?}: the size: {error}"));
                 assert_eq!(
                     answer,
-                    SizeAndAlign {
-                        size: 16,
-                        align: 16
-                    },
+                    SizeAndAlign { size: 16, align },
                     "{name}: {class:?}: the device's texel-buffer alignment is {alignment}"
                 );
-                for at in [0, 16, 4096] {
+                for at in [0, align, 4096] {
                     let held = (device.new_heap_buffer(heap, at, 32))
                         .unwrap_or_else(|error| panic!("{name}: the heap buffer: {error}"));
                     let laid = [10, 20, 30, 40, SENTINEL, SENTINEL, SENTINEL, SENTINEL];
@@ -483,8 +482,8 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                     );
                     drop((texels, held));
                 }
-                // Off the alignment of 16, and past the heap's end.
-                for at in [8, BLOCK - 8] {
+                // Off the alignment, and past the heap's end.
+                for at in [align / 2, BLOCK - 8] {
                     let placed = device.new_heap_texture_for_views(&d, heap, at).map(|_| ());
                     assert!(
                         matches!(
@@ -492,15 +491,15 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                             Err(Error::Refused(Refusal::HeapTexturePlace {
                                 offset,
                                 size: 16,
-                                align: 16,
+                                align: asked,
                                 heap_len: BLOCK,
-                            })) if offset == at
+                            })) if (offset, asked) == (at, align)
                         ),
                         "{name}: {class:?} at {at}: {placed:?}"
                     );
                 }
                 println!(
-                    "{name}: {class:?} heap texture buffers in place at 0, 16 and 4096 (the device's \
+                    "{name}: {class:?} heap texture buffers in place at 0, {align} and 4096 (the device's \
                      texel-buffer alignment {alignment})"
                 );
             }

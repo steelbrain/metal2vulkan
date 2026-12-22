@@ -360,6 +360,10 @@ pub(crate) struct Core {
     /// The device's `bufferImageGranularity`, which a heap texture's size and alignment are
     /// rounded to.
     pub(crate) granularity: u64,
+    /// The device's `nonCoherentAtomSize`, "the size and alignment in bytes that bounds concurrent
+    /// access to host-mapped device memory": the least alignment of a heap texture, so that no
+    /// texture starts in a line of memory another resource of the heap has bytes in.
+    pub(crate) atom: u64,
     /// For the device tests: how many more Private allocations of the Private type fail as out
     /// of device memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1319,6 +1323,7 @@ impl Device {
             max_block_len,
             max_allocations,
             granularity,
+            atom,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_private: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

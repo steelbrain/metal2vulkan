@@ -1940,11 +1940,13 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   schedule on either the CPU or GPU for a resource that uses shared memory complete before
   accessing that resource on the other processor" (`MTLStorageMode.shared`); an Intel UHD Graphics
   630 under macOS 26.7.1 put older values back into the rows' padding of a texture over a buffer
-  under a kernel's writes, and an M3 Max did not. The runtime puts no two resources of its own
-  making in one line: blocks lie at 64 KiB or more, and a heap's buffers and objects at 256. Two
-  answers let a consumer do so: `Device::heap_texture_size_and_align` of a texture buffer, 16 as
-  Metal's, and `Device::minimum_linear_texture_alignment`, the texel's bytes on the Iris Xe, where
-  a Mac's 256 on that UHD 630 keeps two textures over one buffer in lines of their own.
+  under a kernel's writes, and an M3 Max did not. Two resources never share a line: blocks lie at
+  64 KiB or more, a heap's buffers and objects at 256, and every heap texture at the device's
+  `nonCoherentAtomSize` or more. Textures over one buffer are that buffer's bytes, one resource, and
+  may share one, since `Device::minimum_linear_texture_alignment` answers the device's own row
+  rounding, 4 bytes for `RGBA8Unorm` on the Iris Xe, where a Mac's UHD 630 answers 256. A caller that
+  writes one such texture on the CPU while the GPU writes the next starts each at a multiple of
+  `nonCoherentAtomSize` (64 on the Iris Xe) and leaves the rest of each one's last line unused.
 - On a discrete device, Shared memory is the host's, so a kernel's reads of a Shared buffer cross
   the bus at every dispatch. On the Radeon RX 7900 XTX (RADV, Mesa 26.2.6) the Shared type
   (host-visible, host-coherent and host-cached) lies in the host's 14.58 GiB heap, not the card's
@@ -2929,7 +2931,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `Device::heap_texture_size_and_align(descriptor)` answers Metal's
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
-  a buffer placed by the same answers never shares a granularity page with the texture. The
+  a buffer placed by the same answers never shares a granularity page with the texture, and the
+  alignment raised to its `nonCoherentAtomSize` too, so no two resources placed by the answers
+  share a line of memory the CPU and the GPU may write at once (Known gaps of memory blocks). The
   answers differ by device, so the consumer places by this device's, and are the same for every
   storage mode. An image the device requires an allocation of its own for, or whose memory types
   leave out the heap's (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the
@@ -2967,8 +2971,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   the block, so a released block goes back to the pool only once its textures' images are gone.
 - A heap makes a texture buffer (`MTLTextureTypeTextureBuffer`) in place in its bytes, as Metal's
   heap does, in either class and in an exported block too. `heap_texture_size_and_align` answers
-  its texels' bytes, the width times a texel's, unrounded, at Metal's alignment of 16, or at
-  `Device::minimum_texture_buffer_alignment(pixel_format)` where the device's is larger.
+  its texels' bytes, the width times a texel's, unrounded, at the largest of Metal's alignment of
+  16, `Device::minimum_texture_buffer_alignment(pixel_format)` and the device's
+  `nonCoherentAtomSize`.
   `new_heap_texture` places a buffer of those bytes at `offset` as `Device::new_heap_buffer` places
   one, and makes the texture buffer over it from its first byte as `Buffer::new_texture` makes one
   (below): its texels lie one after another from `offset`, the bytes the heap's buffers placed over
