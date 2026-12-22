@@ -1064,6 +1064,7 @@ labels! {
     SlotUsage = "slot_usage",
     SlotUsageDeclared = "slot_usage_declared",
     SmallDrawArguments = "small_draw_arguments",
+    SmallDrawDeclared = "small_draw_declared",
     SmallDrawInstructions = "small_draw_instructions",
     SmallDrawManagedInstructions = "small_draw_managed_instructions",
     SmallLevels = "small_levels",

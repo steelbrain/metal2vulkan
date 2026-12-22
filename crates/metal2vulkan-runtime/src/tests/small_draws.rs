@@ -8,6 +8,8 @@
 //!     draw with what was bound at its call: each of 64 draws colours its own pixel from its own
 //!     blocks and textures, in Shared buffers and in Managed ones, whose device copies hold what
 //!     the host wrote;
+//!   - a commit that only declares a Managed buffer takes its copy-in, and draws of the next
+//!     commit read the bytes and take none;
 //!   - what a draw retires on the encoding thread, in user-space instructions, stays within a bar
 //!     for each way its arguments change ([`on_device::Change`]), its buffers Shared and Managed.
 //!
@@ -21,11 +23,12 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        BlockId, Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error,
+        BlockId, Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, DispatchType, Error,
         FunctionDescriptor, HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, Library,
         MemoryClass, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
-        RenderPipelineDescriptor, RenderPipelineState, SamplerDescriptor, SamplerState,
-        StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
+        SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan::metal::VertexFormat;
     use metal2vulkan::pipeline::{
@@ -405,6 +408,71 @@ mod on_device {
             });
         }
         Ok(texels)
+    }
+
+    /// A command buffer whose one compute encoder declares a Managed buffer and dispatches nothing
+    /// takes the buffer's copy-in at its commit, and one committed behind it, with no wait between
+    /// them, draws from the bytes and takes none. So a program starts its uploads ahead of the pass
+    /// that reads them. In 32 turns, each over the bytes the host wrote last: the bytes captured
+    /// at each of the two commits, and the pixels.
+    #[test]
+    fn every_device_draws_from_a_copy_in_an_earlier_commit_only_declared() {
+        let Some(library) = functions() else {
+            return;
+        };
+        let d = small_descriptor(&library, false);
+        each_device_in_both_forms(Label::SmallDrawDeclared, |name, _, device| {
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = state(name, &device, &d);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let resources = Resources::new(name, &device, true, 1);
+            let counters = device.counters();
+            let captured = || counters.metrics().managed_bytes_captured;
+            // The other buffers' first bytes, taken at the next commit whatever it names.
+            run(name, &queue.command_buffer().expect("a command buffer"));
+            let pixels = u64::from(SIDE * SIDE);
+            let copied = match device.has_unified_memory() {
+                true => 0,
+                false => UPLOAD,
+            };
+            for turn in 0..32 {
+                resources.turn(turn);
+                let ahead = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (ahead.compute_command_encoder(DispatchType::Serial))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let upload = Resource::Buffer(&resources.uploads[0]);
+                ok(encoder.use_resource(upload, ResourceUsage::READ));
+                encoder.end_encoding();
+                let before = captured();
+                ahead.commit().expect("a commit");
+                assert_eq!(captured() - before, copied, "{name}: the declaring commit");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(resources.bind(&mut encoder));
+                let mut expected = Vec::new();
+                for pixel in 0..pixels {
+                    let place = (pixel + u64::from(turn)) % pixels * STEP;
+                    let upload = &resources.uploads[0];
+                    ok(encoder.set_vertex_buffer(Some(upload), place, PLACEMENT));
+                    ok(encoder.set_fragment_buffer_offset(pixel * STEP, LIGHT));
+                    ok(resources.draw(&mut encoder, 0));
+                    expected.extend([pixel as u8, 255, 255, 255]);
+                }
+                encoder.end_encoding();
+                let before = captured();
+                run(name, &command_buffer);
+                assert_eq!(captured(), before, "{name}: the drawing commit");
+                assert_eq!(read(&color, 4), expected, "{name}: turn {turn}");
+            }
+            println!("{name}: {copied} bytes a turn taken at the declaring commit alone");
+        });
     }
 
     /// What changes before each draw of a pass.
