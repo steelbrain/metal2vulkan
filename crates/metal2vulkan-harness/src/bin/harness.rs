@@ -591,6 +591,16 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     for line in first_records(runtime, create, report) {
         println!("{line}");
     }
+    if let Some(counter) = &report.own_counter {
+        println!(
+            "{:<17} {runtime:<8} own instructions: {counter}",
+            create.name
+        );
+    }
+    let (whole, own) = (&report.instructions, &report.own_instructions);
+    for line in instruction_records(runtime, create.name, whole, own) {
+        println!("{line}");
+    }
 }
 
 /// A first's commit to GPU start on its row's line, where it has one.
@@ -774,36 +784,50 @@ fn print(runtime: &str, name: &str, report: &Report) {
     for (count, value) in &report.counts {
         println!("M2V-MATRIX metric harness-{runtime}/{name}/{count}_per_run {value}");
     }
-    // User-space instructions per timed run at the 50th percentile, where the kernel offered the
-    // counter: the whole process's, the runtime's own threads' with the harness's where the
-    // runtime names its threads (with their quartiles, mean and mix, `own_records`), and the rest,
-    // the threads a driver started for itself. None for a row the device sizes, whose work
-    // follows the size. What counted the runtime's own is named for every row it counted.
     if let Some(counter) = &report.own_counter {
         println!("{name:<17} {runtime:<8} own instructions: {counter}");
     }
+    // None for a row the device sizes, whose work follows the size.
     if report.scaled_to.is_none() {
-        let p50 = |mut values: Vec<u64>| {
-            values.sort_unstable();
-            values.get(values.len() / 2).copied()
-        };
-        if let Some(whole) = p50(report.instructions.clone()) {
-            println!("M2V-MATRIX instructions harness-{runtime}/{name}/per_run {whole}");
-        }
-        if report.own_instructions.len() == report.instructions.len() {
-            let others = (report.instructions.iter().zip(&report.own_instructions))
-                .map(|(whole, own)| whole.saturating_sub(*own))
-                .collect();
-            if let Some(others) = p50(others) {
-                for line in own_records(runtime, name, &report.own_instructions) {
-                    println!("{line}");
-                }
-                println!(
-                    "M2V-MATRIX instructions harness-{runtime}/{name}/others_per_run {others}"
-                );
-            }
+        for line in instruction_records(
+            runtime,
+            name,
+            &report.instructions,
+            &report.own_instructions,
+        ) {
+            println!("{line}");
         }
     }
+}
+
+/// The instruction records of a row whose timed runs took `whole` user-space instructions in the
+/// process and `own` on the runtime's own threads with the harness's, one count a run, each empty
+/// where the kernel offered no counter or the runtime names no thread: the whole process's count
+/// at the 50th percentile, the own ones' ([`own_records`]), and the rest's, the threads a driver
+/// started for itself.
+fn instruction_records(runtime: &str, name: &str, whole: &[u64], own: &[u64]) -> Vec<String> {
+    let p50 = |mut values: Vec<u64>| {
+        values.sort_unstable();
+        values.get(values.len() / 2).copied()
+    };
+    let mut lines = Vec::new();
+    if let Some(whole) = p50(whole.to_vec()) {
+        lines.push(format!(
+            "M2V-MATRIX instructions harness-{runtime}/{name}/per_run {whole}"
+        ));
+    }
+    if own.len() == whole.len() {
+        let others = (whole.iter().zip(own))
+            .map(|(whole, own)| whole.saturating_sub(*own))
+            .collect();
+        if let Some(others) = p50(others) {
+            lines.extend(own_records(runtime, name, own));
+            lines.push(format!(
+                "M2V-MATRIX instructions harness-{runtime}/{name}/others_per_run {others}"
+            ));
+        }
+    }
+    lines
 }
 
 /// The records of a row's own instructions, `own` (one count a timed run), none where no run was
@@ -848,7 +872,9 @@ fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{first_records, names, own_records, parse, storages, workloads};
+    use super::{
+        first_records, instruction_records, names, own_records, parse, storages, workloads,
+    };
     use metal2vulkan_harness::authored;
     use metal2vulkan_harness::run::CreateReport;
 
@@ -971,6 +997,30 @@ mod tests {
             ]
         );
         assert!(own_records("new", "frame", &[]).is_empty());
+    }
+
+    /// A row, a plan's or a creation's, records its whole process's instructions, the runtime's own
+    /// and the rest; a runtime that names no thread the whole process's alone; none where the
+    /// kernel refused the counter.
+    #[test]
+    fn a_rows_instructions_are_the_whole_the_own_and_the_rest() {
+        let (whole, own) = ([900, 1000, 1100], [600, 640, 600]);
+        let records = instruction_records("new", "create_state", &whole, &own);
+        assert_eq!(
+            [records.first(), records.last()].map(|line| line.map(String::as_str)),
+            [
+                Some("M2V-MATRIX instructions harness-new/create_state/per_run 1000"),
+                Some("M2V-MATRIX instructions harness-new/create_state/others_per_run 360"),
+            ]
+        );
+        assert!(records.contains(
+            &"M2V-MATRIX instructions harness-new/create_state/own_per_run 600".to_owned()
+        ));
+        assert_eq!(
+            instruction_records("other", "create_state", &whole, &[]).len(),
+            1
+        );
+        assert!(instruction_records("new", "create_state", &[], &[]).is_empty());
     }
 
     /// A compute state row records its warm-up's creation call and the commit to GPU start of its

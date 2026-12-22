@@ -606,6 +606,15 @@ pub struct CreateReport {
     /// longest since the device was made ([`Device::allocations`]); `None` where it does not count
     /// them.
     pub first_allocations: Option<Waits>,
+    /// Each timed creation's user-space instructions in the whole process, its checks and the
+    /// release of what it made included, as a [`Report`]'s are a run's
+    /// ([`Report::instructions`]).
+    pub instructions: Vec<u64>,
+    /// Those of the harness's own thread and the threads the runtime started
+    /// ([`Report::own_instructions`]).
+    pub own_instructions: Vec<u64>,
+    /// What counted [`own_instructions`](Self::own_instructions) ([`Report::own_counter`]).
+    pub own_counter: Option<String>,
     /// The device's gauges after the 100th and the 200th timed creation, where there were that
     /// many.
     pub gauges: Vec<(u32, Vec<(&'static str, u64)>)>,
@@ -685,21 +694,6 @@ impl<D: ComputeDevice> Harness<D> {
         let encoded = started.elapsed();
         let before = std::mem::replace(in_flight, run);
         Ok((wait_run::<D>(&before)?, encoded))
-    }
-
-    /// The counter of the runtime's own work: the harness's thread and the threads the runtime
-    /// started ([`Device::threads`]), a thread that may end before the last read among them (the
-    /// runtime's cache directory's removal thread); none where the runtime names no thread or the
-    /// kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
-    /// CPU's, takes their counters, and each thread's count is held to its task clock, so one
-    /// that ended cannot hide a short count (`ThreadInstructions`).
-    fn own_threads(&self) -> Option<ThreadInstructions> {
-        let runtime = self.device.threads();
-        if runtime.is_empty() {
-            return None;
-        }
-        let ids: Vec<u64> = this_thread().into_iter().chain(runtime).collect();
-        ThreadInstructions::new(&ids).ok()
     }
 
     /// Makes the library `source` names, where it is the render library or a metallib no plan
@@ -1229,7 +1223,7 @@ impl<D: ComputeDevice> Session for Harness<D> {
         };
         let completions = (plan.commit_to_complete).then(|| Arc::new(Completions::new()));
         let (submitted, infos) = (self.device.submissions(), self.device.submit_infos());
-        let own = self.own_threads();
+        let own = own_threads(&self.device);
         report.own_counter = own.as_ref().map(ThreadInstructions::to_string);
         // A counter that refuses its count fails the run: the count would be short.
         let own_count = || own.as_ref().map(ThreadInstructions::read).transpose();
@@ -1422,12 +1416,7 @@ impl<D: ComputeDevice> Harness<D> {
             warmup: warm_up(runs, &once)?,
             ..CreateReport::default()
         };
-        for run in 1..=runs.timed {
-            report.create_us.push(once()?);
-            if run == 100 || run == 200 {
-                report.gauges.push((run, self.device.gauges()));
-            }
-        }
+        time_creations(&self.device, &mut report, runs.timed, once)?;
         Ok(report)
     }
 
@@ -1507,12 +1496,7 @@ impl<D: ComputeDevice> Harness<D> {
             warmup: warm_up(runs, &once)?,
             ..CreateReport::default()
         };
-        for run in 1..=STATE_CREATIONS {
-            report.create_us.push(once()?);
-            if run == 100 || run == 200 {
-                report.gauges.push((run, self.device.gauges()));
-            }
-        }
+        time_creations(&self.device, &mut report, STATE_CREATIONS, once)?;
         Ok(report)
     }
 
@@ -1603,6 +1587,50 @@ fn since(before: Option<Waits>, after: Option<Waits>) -> Option<Waits> {
     })
 }
 
+/// The counter of a runtime's own work on `device`: the harness's thread and the threads the
+/// runtime started ([`Device::threads`]), a thread that may end before the last read among them
+/// (the runtime's cache directory's removal thread); none where the runtime names no thread or the
+/// kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
+/// CPU's, takes their counters, and each thread's count is held to its task clock, so one
+/// that ended cannot hide a short count (`ThreadInstructions`).
+fn own_threads<D: Device>(device: &D) -> Option<ThreadInstructions> {
+    let runtime = device.threads();
+    if runtime.is_empty() {
+        return None;
+    }
+    let ids: Vec<u64> = this_thread().into_iter().chain(runtime).collect();
+    ThreadInstructions::new(&ids).ok()
+}
+
+/// `times` timed creations on `device`, each the microseconds `once` gives, into `report`: their
+/// times, their instructions, read outside the timed span and holding all of `once` (its checks
+/// and the release of what it made), and the device's gauges after the 100th and the 200th. A
+/// counter that refuses its count fails the row: the count would be short.
+fn time_creations<D: Device>(
+    device: &D,
+    report: &mut CreateReport,
+    times: u32,
+    once: impl Fn() -> Result<f64>,
+) -> Result<()> {
+    let own = own_threads(device);
+    report.own_counter = own.as_ref().map(ThreadInstructions::to_string);
+    let own_count = || own.as_ref().map(ThreadInstructions::read).transpose();
+    for run in 1..=times {
+        let (retired, owned) = (instructions()?, own_count()?);
+        report.create_us.push(once()?);
+        if let (Some(before), Some(after)) = (owned, own_count()?) {
+            report.own_instructions.push(after.saturating_sub(before));
+        }
+        if let (Some(before), Some(after)) = (retired, instructions()?) {
+            report.instructions.push(after.saturating_sub(before));
+        }
+        if run == 100 || run == 200 {
+            report.gauges.push((run, device.gauges()));
+        }
+    }
+    Ok(())
+}
+
 /// [`Session::create`] of buffers on `device`.
 pub(crate) fn create<D: Device>(device: &D, length: u64, runs: Runs) -> Result<CreateReport> {
     // A creation's time and its buffer, checked zero at every `stride`th byte, then written all
@@ -1633,12 +1661,7 @@ pub(crate) fn create<D: Device>(device: &D, length: u64, runs: Runs) -> Result<C
         warmup: warm_up(runs, || once(4096))?,
         ..CreateReport::default()
     };
-    for run in 1..=runs.timed {
-        report.create_us.push(once(4096)?);
-        if run == 100 || run == 200 {
-            report.gauges.push((run, device.gauges()));
-        }
-    }
+    time_creations(device, &mut report, runs.timed, || once(4096))?;
     Ok(report)
 }
 

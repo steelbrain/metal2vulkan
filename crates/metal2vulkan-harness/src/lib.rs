@@ -107,7 +107,8 @@
 //! gauges after the 100th and 200th timed runs; and, on a line of its own, its matrix time
 //! ([`run::matrix_time`]) and the host wall time a run adds at the 50th percentile. Per creation
 //! workload and runtime it prints the warm-up, the wall time of `newBufferWithLength:options:` at
-//! the same percentiles, and the gauges. Beside each row it prints lines for the matrix's runner
+//! the same percentiles, and the gauges; and, for a creation workload as for a plan's, where the
+//! kernel offers the counter, the user-space instructions of a timed run. Beside each row it prints lines for the matrix's runner
 //! (docs/VALIDATION.md, "The matrix"):
 //!
 //! ```text
