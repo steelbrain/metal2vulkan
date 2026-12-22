@@ -894,6 +894,17 @@ pub struct LoweringInputs {
     /// sampler's filters by fetches (`PrecisionNote::BicubicFilterArithmetic`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub padded_handles: bool,
+    /// No texture slot of the function, but those [`two_plane_slots`](Self::two_plane_slots) and
+    /// [`xr_srgb_slots`](Self::xr_srgb_slots) name, is bound to a texture of an extended-range
+    /// format held as the UNORM codes of its bits (`BGR10_XR`, `BGRA10_XR` and
+    /// `RGB10A8_2P_XR10`, `metal::format::FormatEmulation::ExtendedRangeUnorm`). A read, sample or
+    /// gather of a `float` or `half` sampled colour image maps such a texture's fields to Metal's
+    /// values at every slot, by the slot's resource ID's word, where the function is lowered
+    /// without this (`lower::texture::extended_unorm`); under it the slots it speaks for hand back
+    /// the device's texel with no such arithmetic, and a texture of such a format bound at one
+    /// reads as its raw UNORM fields. A texture reached through a handle is mapped either way.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub no_extended_slots: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is

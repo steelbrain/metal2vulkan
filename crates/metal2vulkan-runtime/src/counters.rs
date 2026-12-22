@@ -1321,6 +1321,8 @@ struct Atomics {
     chroma_launches: AtomicU64,
     two_plane_contents: AtomicU64,
     two_plane_launches: AtomicU64,
+    extended_contents: AtomicU64,
+    extended_content_nanos: AtomicU64,
     rows_contents: AtomicU64,
     rows_contents_unrun: AtomicU64,
     rows_dispatches: AtomicU64,
@@ -2213,6 +2215,15 @@ impl Counters {
         let answer = call();
         self.timed(part, bytes, crate::host_time() - started, false);
         answer
+    }
+
+    /// A content with the map of extended-range textures made for a state whose own has none, that
+    /// took `nanos` nanoseconds ([`Metrics::extended_contents`],
+    /// [`Metrics::extended_content_nanos`]).
+    pub(crate) fn extended_content(&self, nanos: u64) {
+        let a = &self.atomics;
+        a.extended_contents.fetch_add(1, Relaxed);
+        a.extended_content_nanos.fetch_add(nanos, Relaxed);
     }
 
     /// A content made for textures held as rows of their buffers that took `nanos` nanoseconds
@@ -3187,6 +3198,8 @@ impl Counters {
             chroma_launches: a.chroma_launches.load(Relaxed),
             two_plane_contents: a.two_plane_contents.load(Relaxed),
             two_plane_launches: a.two_plane_launches.load(Relaxed),
+            extended_contents: a.extended_contents.load(Relaxed),
+            extended_content_nanos: a.extended_content_nanos.load(Relaxed),
             rows_contents: a.rows_contents.load(Relaxed),
             rows_contents_unrun: a.rows_contents_unrun.load(Relaxed),
             rows_dispatches: a.rows_dispatches.load(Relaxed),
@@ -4950,6 +4963,21 @@ pub struct Metrics {
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
     pub two_plane_launches: u64,
+    /// Contents made a second time for a state made before the device's first texture or view of
+    /// `BGRA10_XR` or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that
+    /// shaders may read: the state's own content reads no such texture at a slot, so its first
+    /// draw or dispatch that binds one at a slot its functions sample or read as `float`, or an
+    /// earlier `finish_pipeline` of it, makes one that does. Those made at a draw or dispatch are
+    /// counted also in [`translations_at_encode`](Self::translations_at_encode). A state made after
+    /// that texture is made with it at once and counts nothing here. No Metal counterpart: Metal's
+    /// functions read the formats directly.
+    pub extended_contents: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`extended_contents`](Self::extended_contents) took, in total, each on the thread that made
+    /// it: the translation and the shader modules. The content's `VkPipeline` is made after it, as
+    /// a state's own is ([`finished_pipelines`](Self::finished_pipelines),
+    /// [`first_use_unfinished_waits`](Self::first_use_unfinished_waits)). No Metal counterpart.
+    pub extended_content_nanos: u64,
     /// Contents lowered for textures held as rows of their buffers: a compute state's content
     /// made at the first dispatch that binds such a texture at a slot that may take its rows
     /// (`LoweringInputs::texture_rows`), each a translation and its pipelines' compiles at encode,

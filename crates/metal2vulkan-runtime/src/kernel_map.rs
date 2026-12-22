@@ -78,7 +78,9 @@ impl KernelKey {
             aliases: Aliases::default(),
             words: 0,
             arrays: 0,
-            chroma: Chroma::default(),
+            chroma: Chroma::own(
+                core.extended(matches!(descriptor.kernel, crate::StageSource::Function(_))),
+            ),
             rows: false,
             constant_views: core.constant_views
                 && matches!(descriptor.kernel, crate::StageSource::Function(_)),
@@ -175,7 +177,12 @@ pub(crate) struct Chroma {
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
 /// (`LoweringInputs::padded_handles`); and the state the `BGR10_XR_sRGB` textures at each
 /// function's slots are sampled under (`LoweringInputs::xr_srgb_state`), the default where it has
-/// none. In one word, which every bind compares and every lookup of a content hashes.
+/// none. And whether its functions' other `float` texture slots map the codes of a texture of
+/// `BGRA10_XR`, `BGR10_XR` or `RGB10A8_2P_XR10`'s first plane to Metal's values
+/// (`LoweringInputs::no_extended_slots`, where they do not): a state's own content holds the map
+/// from the device's first such texture on ([`Core::extended`]), and a draw or dispatch that binds
+/// one runs a content that does. In one word, which every bind compares and every lookup of a
+/// content hashes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Kinds(u16);
 
@@ -189,6 +196,8 @@ impl Kinds {
     /// The first function's state: its two facts, then its samplers' in two bits. The second's
     /// takes the four bits above.
     const STATES: u16 = 5;
+    /// The functions' other `float` texture slots map an extended-range texture's codes.
+    const EXTENDED: u16 = 1 << 13;
 
     /// The kinds reached through a handle, of no slot.
     pub(crate) fn of(pairs: bool, planes: bool, srgb: bool, padded: bool) -> Kinds {
@@ -240,6 +249,16 @@ impl Kinds {
         self.0 & Kinds::SAMPLED != 0
     }
 
+    /// Its kinds, with the map of extended-range textures where `held`.
+    pub(crate) fn extended(self, held: bool) -> Kinds {
+        Kinds(self.0 & !Kinds::EXTENDED | u16::from(held) << Kinds::EXTENDED.trailing_zeros())
+    }
+
+    /// Whether the functions' other `float` texture slots map an extended-range texture's codes.
+    pub(crate) fn maps(self) -> bool {
+        self.0 & Kinds::EXTENDED != 0
+    }
+
     /// The state such textures at the slots of function `of` are sampled under.
     pub(crate) fn state(self, of: usize) -> XrSrgbState {
         let bits = self.0 >> (Kinds::STATES as usize + 4 * of);
@@ -256,9 +275,25 @@ impl Kinds {
 }
 
 impl Chroma {
-    /// Whether a content is made for it: some slot, or a handle.
+    /// What a state's own content is made for: nothing, or the map of extended-range textures
+    /// alone where `extended`.
+    pub(crate) fn own(extended: bool) -> Chroma {
+        Chroma {
+            kinds: Kinds::default().extended(extended),
+            ..Chroma::default()
+        }
+    }
+
+    /// The content of the map of extended-range textures alone.
+    pub(crate) const EXTENDED: Chroma = Chroma {
+        slots: [0; 2],
+        planes: [0; 2],
+        kinds: Kinds(Kinds::EXTENDED),
+    };
+
+    /// Whether a content is made for a texture of the first three kinds: some slot, or a handle.
     pub(crate) fn any(self) -> bool {
-        self.kinds != Kinds::default() || self.slots != [0; 2] || self.planes != [0; 2]
+        self.kinds.0 & !Kinds::EXTENDED != 0 || self.slots != [0; 2] || self.planes != [0; 2]
     }
 
     /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.

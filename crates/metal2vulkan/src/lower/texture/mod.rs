@@ -1172,6 +1172,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         let chroma = cx.inputs.chroma_pairs.contains(&slot);
         let two_plane = cx.inputs.two_plane_slots.contains(&slot);
         let xr_srgb = cx.inputs.xr_srgb_slots.contains(&slot);
+        let coded = !cx.inputs.no_extended_slots || two_plane || xr_srgb;
         cx.families
             .texture
             .slots
@@ -1180,6 +1181,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
                 chroma,
                 two_plane,
                 xr_srgb,
+                coded,
                 ..SlotPlan::new(slot, t.access)
             });
     }

@@ -182,6 +182,11 @@ pub struct SlotPlan {
     /// `float` sampled reads, samples and gathers take its colours through the sRGB transfer
     /// (`super::extended_unorm`).
     pub xr_srgb: bool,
+    /// The slot may be bound to a texture of an extended-range format held as UNORM codes, whose
+    /// fields its `float` sampled reads, samples and gathers map to Metal's values
+    /// (`super::extended_unorm`): every slot but where `LoweringInputs::no_extended_slots` holds,
+    /// and there those [`two_plane`](Self::two_plane) and [`xr_srgb`](Self::xr_srgb) hold for.
+    pub coded: bool,
     /// The slot is rows-capable (`TextureSlot::rows`), set by [`finish`] ([`rows_capable`]).
     pub rows: bool,
 }
@@ -202,6 +207,7 @@ impl SlotPlan {
             chroma: false,
             two_plane: false,
             xr_srgb: false,
+            coded: true,
             rows: false,
         }
     }

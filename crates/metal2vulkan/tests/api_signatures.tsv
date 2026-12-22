@@ -1668,6 +1668,8 @@ field	metal2vulkan-runtime::Metrics.export_claims	pub export_claims: Timed
 field	metal2vulkan-runtime::Metrics.export_handles	pub export_handles: Timed
 field	metal2vulkan-runtime::Metrics.export_makes	pub export_makes: Timed
 field	metal2vulkan-runtime::Metrics.exported_blocks_addressed	pub exported_blocks_addressed: u64
+field	metal2vulkan-runtime::Metrics.extended_content_nanos	pub extended_content_nanos: u64
+field	metal2vulkan-runtime::Metrics.extended_contents	pub extended_contents: u64
 field	metal2vulkan-runtime::Metrics.extended_view_dispatches	pub extended_view_dispatches: u64
 field	metal2vulkan-runtime::Metrics.external_acquires	pub external_acquires: u64
 field	metal2vulkan-runtime::Metrics.external_releases	pub external_releases: u64
@@ -2844,6 +2846,7 @@ field	metal2vulkan::pipeline::LoweringInputs.instanced_attributes	pub instanced_
 field	metal2vulkan::pipeline::LoweringInputs.kept_imageblock_bytes	pub kept_imageblock_bytes: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.max_call_stack_depth	pub max_call_stack_depth: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.multisampled	pub multisampled: bool
+field	metal2vulkan::pipeline::LoweringInputs.no_extended_slots	pub no_extended_slots: bool
 field	metal2vulkan::pipeline::LoweringInputs.object_payload	pub object_payload: Option<u32>
 field	metal2vulkan::pipeline::LoweringInputs.open_cl_mode	pub open_cl_mode: bool
 field	metal2vulkan::pipeline::LoweringInputs.padded_handles	pub padded_handles: bool

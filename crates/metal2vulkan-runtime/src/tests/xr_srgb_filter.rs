@@ -547,7 +547,7 @@ mod on_device {
                 planes: [0, 0xff],
                 ..Chroma::default()
             };
-            let made = (state.for_draws(&device, (0, &Aliases::default(), chroma)))
+            let made = (state.for_draws((0, &Aliases::default(), chroma)))
                 .and_then(|content| content.finish_pipeline());
             assert!(made.is_ok(), "{name}: 320 samples of eight slots: {made:?}");
             println!("{name}: BGR10_XR_sRGB: a content of 320 samples made");

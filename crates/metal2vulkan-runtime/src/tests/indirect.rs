@@ -104,6 +104,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         queried: Vec::new(),
         texel_buffers: Vec::new(),
         usages: Vec::new(),
+        extended_slots: [0; 4],
         storage_reads: Vec::new(),
         rows: Vec::new(),
         formatless: Vec::new(),

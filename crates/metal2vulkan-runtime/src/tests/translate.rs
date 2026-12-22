@@ -3153,6 +3153,8 @@ attributes #1 = { convergent nounwind willreturn }
                 // device binds them so (`Core::constant_views`), as the state sets them.
                 let mut inputs = descriptor.lowering_inputs();
                 inputs.uniform_constant_buffers = second.core().constant_views;
+                // No texture whose codes a slot maps has been made on the device.
+                inputs.no_extended_slots = true;
                 let plain = translator
                     .kernel_inputs_read(function, &inputs, &budget, &entries)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));

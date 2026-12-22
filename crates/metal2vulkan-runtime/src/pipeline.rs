@@ -85,9 +85,9 @@ use metal2vulkan::pipeline::{
     arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
     KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
-    PushLoc, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS, INPUT_ATTACHMENT_SET,
-    IN_PLACE_COLORS, SECOND_PLANE_SET,
+    PushLoc, RuntimeFact, SampledType, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey,
+    Stage, StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS,
+    INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
 use std::collections::BTreeSet;
@@ -205,6 +205,11 @@ pub(crate) struct PipelineInner {
     /// with no lookup of the device's map, and the state holds up to that many contents beside
     /// its own while it lives.
     taken: Mutex<Memo<VariantKey, Arc<Compiled>>>,
+    /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
+    /// own has none: made once, by the first dispatch that needs it or an earlier
+    /// [`ComputePipelineState::finish_pipeline`], the lock held while it is made, and held as long
+    /// as the state.
+    extended: Mutex<Option<Arc<Compiled>>>,
 }
 
 /// What a state's variant is lowered for ([`PipelineInner::variant`]): its storage-alias slots,
@@ -820,6 +825,10 @@ pub(crate) struct Interface {
     /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
     /// ([`slot_usage`]).
     pub(crate) usages: Vec<(u32, TextureUsage)>,
+    /// The texture slots the kernel samples, gathers or reads as `float` through a sampled image,
+    /// bit `i` slot `i`: those whose texels a content with the map of extended-range textures
+    /// maps (`Kinds::maps`).
+    pub(crate) extended_slots: u128,
     /// Each texture slot the kernel reads through its storage image (`TextureSlot::storage`, a
     /// `read_write` slot it reads), which takes no swizzle: a swizzled texture bound there is
     /// `Gap::SwizzledReadWrite`.
@@ -1311,7 +1320,7 @@ impl crate::Device {
                 let compiled = Arc::new(Compiled::of(
                     core,
                     descriptor,
-                    (&Aliases::default(), 0, Chroma::default(), false),
+                    (&Aliases::default(), 0, key.chroma, false),
                 )?);
                 core.kernels.keep(key.clone(), compiled, &core.counters)
             }
@@ -1326,6 +1335,7 @@ impl crate::Device {
                 numbered,
                 source,
                 taken: Mutex::default(),
+                extended: Mutex::default(),
             }),
         })
     }
@@ -1398,6 +1408,7 @@ impl Compiled {
                 inputs.xr_srgb_state = chroma.kinds.state(0);
                 inputs.xr_srgb_handles = chroma.kinds.srgb();
                 inputs.padded_handles = chroma.kinds.padded();
+                inputs.no_extended_slots = !chroma.kinds.maps();
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
@@ -2070,7 +2081,7 @@ pub(crate) fn interface(
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     let mut texel_buffers = Vec::new();
-    let (mut rows, mut storage) = (0u128, 0u128);
+    let (mut rows, mut storage, mut extended_slots) = (0u128, 0u128, 0u128);
     for (slot, used) in &translated.slots {
         match (slot.stage, slot.class, used) {
             (Stage::Kernel, SlotClass::Buffer, SlotInterface::Buffer(buffer))
@@ -2085,6 +2096,7 @@ pub(crate) fn interface(
             (Stage::Kernel, SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((slot.index, texture_access(texture.access)));
                 usages.push((slot.index, slot_usage(texture)));
+                extended_slots |= extended_slot(slot.index, texture);
                 if texture.storage && texture.access.read {
                     storage_reads.push(slot.index);
                 }
@@ -2337,6 +2349,7 @@ pub(crate) fn interface(
         textures,
         usages,
         storage_reads,
+        extended_slots,
         open_cl_mode,
         formatless,
         rows,
@@ -2513,6 +2526,15 @@ pub(crate) fn slot_usage(slot: &TextureSlot) -> TextureUsage {
     }
 }
 
+/// Texture slot `index`'s bit where `slot` samples, gathers or reads `float` texels through a
+/// sampled image, which a content maps from an extended-range texture's codes
+/// (`Kinds::maps`); else 0.
+pub(crate) fn extended_slot(index: u32, slot: &TextureSlot) -> u128 {
+    let reads = slot.access.sample || slot.access.read;
+    let maps = reads && !slot.storage && slot.sampled_type == SampledType::Float;
+    u128::from(maps) << index
+}
+
 /// The hazard table's access of a slot a function reads, writes, or both.
 pub(crate) fn access(used: AccessSet) -> Access {
     match (used.read, used.write) {
@@ -2568,7 +2590,12 @@ impl ComputePipelineState {
     /// creation, so that the stage bound's refusal is the creation's, and makes nothing here.
     ///
     /// It returns at once where the pipeline is made, or another thread is making it, so a
-    /// second call makes nothing. A dispatch that needs the pipeline first waits for the make in
+    /// second call does not make it again. A call after the device's first texture of `BGRA10_XR`
+    /// or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
+    /// makes also the second content of a state made before it whose kernel samples or reads a
+    /// `float` texture at a slot, and its main pipeline, as
+    /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)
+    /// says. A dispatch that needs the pipeline first waits for the make in
     /// flight, or makes it itself where none is: a first-use wait
     /// ([`Metrics::first_use_unfinished_waits`](crate::Metrics::first_use_unfinished_waits)),
     /// after which it records what it records with the pipeline made here. So a state this is
@@ -2585,18 +2612,15 @@ impl ComputePipelineState {
     /// error where that make fails too.
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         let compiled = &self.inner.compiled;
-        let core = &compiled.core;
-        for (kernel, variant) in compiled.ahead().filter(|(kernel, _)| !kernel.is_heavy()) {
-            match kernel.make_ahead(core, variant, VariantStart::Finish) {
-                Ok(Some(nanos)) => core.counters.finished(nanos),
-                Ok(None) => {}
-                Err(error) => {
-                    core.counters.finish_failed();
-                    return Err(error);
-                }
-            }
+        compiled.finish()?;
+        let reads = compiled.whole.interface.extended_slots != 0;
+        if self.inner.extended() || !reads || !compiled.core.extended(true) {
+            return Ok(());
         }
-        Ok(())
+        match self.inner.extended_content(false)? {
+            Some(content) => content.finish(),
+            None => Ok(()),
+        }
     }
 
     /// Makes ahead, on the calling thread, what a dispatch of this state makes at its first use,
@@ -2899,6 +2923,7 @@ impl ComputePipelineState {
                 numbered: Numbered::default(),
                 source: None,
                 taken: Mutex::default(),
+                extended: Mutex::default(),
             }),
         })
     }
@@ -2950,13 +2975,65 @@ impl PipelineInner {
         chroma: Chroma,
         rows: bool,
     ) -> Option<Result<Arc<Compiled>, Error>> {
-        let core = self.core();
-        let (descriptor, key) = self.source.as_ref()?;
+        self.source.as_ref()?;
+        if (words, aliases.any(), rows, chroma) == (0, false, false, Chroma::EXTENDED) {
+            return self.extended_content(true).transpose();
+        }
         let found = lock(&self.taken)
             .find(|(a, w, c, r)| (*w, *c, *r) == (words, chroma, rows) && *a == aliases);
         if let Some(compiled) = found {
             return Some(Ok(compiled));
         }
+        let taken = (aliases.clone(), words, chroma, rows);
+        let made = self
+            .content(aliases, (words, chroma, rows), true)
+            .transpose()?;
+        Some(made.map(|compiled| {
+            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
+            compiled
+        }))
+    }
+
+    /// Whether the state's own content maps an extended-range texture's codes at its kernel's
+    /// `float` texture slots (`Kinds::maps`): it was made after the device's first such
+    /// texture, or the consumer compiled its kernel ([`Core::extended`]).
+    pub(crate) fn extended(&self) -> bool {
+        (self.source.as_ref()).is_none_or(|(_, key)| key.chroma.kinds.maps())
+    }
+
+    /// The state's content with that map, where its own has none: made here, a dispatch's where
+    /// `encode`, where neither a dispatch nor a
+    /// [`finish_pipeline`](ComputePipelineState::finish_pipeline) made it yet, a caller that finds
+    /// another thread making it waiting for that one. The state holds it from then on. `None` for a
+    /// kernel the consumer compiled.
+    ///
+    /// Err: as [`variant`](Self::variant); the next caller then makes it again.
+    fn extended_content(&self, encode: bool) -> Result<Option<Arc<Compiled>>, Error> {
+        let mut held = lock(&self.extended);
+        if let Some(compiled) = &*held {
+            return Ok(Some(Arc::clone(compiled)));
+        }
+        let made_for = (0, Chroma::EXTENDED, false);
+        let made = self.content(Aliases::default(), made_for, encode)?;
+        *held = made.clone();
+        Ok(made)
+    }
+
+    /// The content of the state's kernel for `aliases`, `words`, `chroma` and `rows`
+    /// ([`variant`](Self::variant)): the one the device's map holds, else one made now and kept
+    /// there, counted as a dispatch's where `encode`, and, where it holds the map of
+    /// extended-range textures and the state's own does not, in
+    /// [`Metrics::extended_contents`](crate::Metrics). `None` for a kernel the consumer compiled.
+    fn content(
+        &self,
+        aliases: Aliases,
+        (words, chroma, rows): (u64, Chroma, bool),
+        encode: bool,
+    ) -> Result<Option<Arc<Compiled>>, Error> {
+        let core = self.core();
+        let Some((descriptor, key)) = &self.source else {
+            return Ok(None);
+        };
         let key = KernelKey {
             aliases,
             words,
@@ -2964,11 +3041,11 @@ impl PipelineInner {
             rows,
             ..key.clone()
         };
-        let taken = (key.aliases.clone(), words, chroma, rows);
-        core.counters.count(Metric::ContentLookupsAtEncode);
+        if encode {
+            core.counters.count(Metric::ContentLookupsAtEncode);
+        }
         if let Some(compiled) = core.kernels.find(&key) {
-            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
-            return Some(Ok(compiled));
+            return Ok(Some(compiled));
         }
         let began = host_time();
         if chroma.four_two_two() {
@@ -2984,7 +3061,12 @@ impl PipelineInner {
             },
         );
         let took = host_time().saturating_sub(began);
-        (core.counters).translation_at_encode(took);
+        if encode {
+            (core.counters).translation_at_encode(took);
+        }
+        if chroma.kinds.maps() && !self.extended() {
+            core.counters.extended_content(took);
+        }
         if rows {
             core.counters.rows_content(took);
             if made
@@ -2994,11 +3076,7 @@ impl PipelineInner {
                 core.counters.count(Metric::RowsContentsUnrun);
             }
         }
-        let made = made.map(|compiled| {
-            let (compiled, _gone) = lock(&self.taken).keep(taken, compiled);
-            compiled
-        });
-        Some(made)
+        made.map(Some)
     }
 }
 
@@ -3022,6 +3100,24 @@ impl Compiled {
     /// its threadgroup memory names.
     pub(crate) fn static_length(&self) -> u32 {
         self.answers.static_threadgroup_memory_length
+    }
+
+    /// Makes the content's main pipelines on the calling thread where they are neither made nor
+    /// being made ([`ComputePipelineState::finish_pipeline`]), each counted as made. Err: the
+    /// first make's that failed, the call counted as failed.
+    fn finish(&self) -> Result<(), Error> {
+        let core = &self.core;
+        for (kernel, variant) in self.ahead().filter(|(kernel, _)| !kernel.is_heavy()) {
+            match kernel.make_ahead(core, variant, VariantStart::Finish) {
+                Ok(Some(nanos)) => core.counters.finished(nanos),
+                Ok(None) => {}
+                Err(error) => {
+                    core.counters.finish_failed();
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The content's `which` variant, where it has one.

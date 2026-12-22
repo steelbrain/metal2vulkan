@@ -484,6 +484,10 @@ pub fn function_key(
     if inputs.padded_handles {
         h.bytes(b"padded-handles");
     }
+    // Appended only when set: a function lowered for any texture keeps its key.
+    if inputs.no_extended_slots {
+        h.bytes(b"no-extended-slots");
+    }
     // Appended only when set, as `signed_color_attachments`: a fragment function whose render pass
     // takes no input attachment keeps its key.
     if !inputs.input_attachments.is_empty() {

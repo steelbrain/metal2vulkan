@@ -13,7 +13,9 @@
 //! lane holds a channel's code ([`decoded`]). The site adds no block: its arithmetic runs on every
 //! texture, and the word's test, the lanes' flags and each lane's constants (the binding's
 //! decode) are made once per texture slot in the function's first block, a heap element's at its
-//! site.
+//! site. Under `LoweringInputs::no_extended_slots` a slot is bound to no texture of these formats,
+//! and a site of it is the device's value alone, but at the slots the function is lowered for one
+//! by name (a `RGB10A8_2P_XR10` texture's planes, a `BGR10_XR_sRGB` texture's transfer).
 //!
 //! **`BGR10_XR_sRGB` (555).** Its codes are `BGR10_XR`'s, their color values through the signed sRGB
 //! transfer. A function is lowered for its bindings: at a slot `LoweringInputs::xr_srgb_slots`
@@ -471,6 +473,8 @@ fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue, srgb: bool) -> BResult<Tes
 /// ([`EmitCx::extended_decode`]); a heap element's at the site, from its handle. Where `half`, the
 /// site's result is a `half`, which a `BGR10_XR_sRGB` texture's value is rounded to here
 /// ([`steps_as_half`]); the site's own narrowing rounds every other texture's.
+/// A slot that is not [`coded`](super::slot::SlotPlan::coded) holds no texture of these formats:
+/// `x`, nothing emitted.
 pub(crate) fn decoded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -483,7 +487,11 @@ pub(crate) fn decoded(
     let n = width(fb, x)?;
     let k = match word {
         Word::Slot(index) => {
-            let srgb = (cx.plan.families.texture.slots.get(&index)).is_some_and(|s| s.xr_srgb);
+            let slot = cx.plan.families.texture.slots.get(&index);
+            if slot.is_some_and(|s| !s.coded) {
+                return Ok(x);
+            }
+            let srgb = slot.is_some_and(|s| s.xr_srgb);
             let count = 4 + u8::from(source == Source::Texel) + u8::from(srgb);
             let key = (index, lanes.key(source), n, count);
             let parts = cx.extended_decode(fb, key, |cx, fb| {

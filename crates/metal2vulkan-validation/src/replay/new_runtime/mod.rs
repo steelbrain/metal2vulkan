@@ -3706,6 +3706,8 @@ impl Backend for NewRuntime {
             ("chroma_launches", metrics.chroma_launches),
             ("two_plane_contents", metrics.two_plane_contents),
             ("two_plane_launches", metrics.two_plane_launches),
+            ("extended_contents", metrics.extended_contents),
+            ("extended_content_nanos", metrics.extended_content_nanos),
             ("rows_contents", metrics.rows_contents),
             ("rows_contents_unrun", metrics.rows_contents_unrun),
             ("rows_content_nanos", metrics.rows_content_nanos),

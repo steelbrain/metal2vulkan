@@ -2754,7 +2754,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
         };
-        inner.count_xr_srgb();
+        inner.note_extended();
         Ok(Texture {
             inner: Arc::new(inner),
             device: self.clone(),
@@ -3345,8 +3345,8 @@ impl Device {
                 None => None,
             },
         };
-        inner.count_xr_srgb();
         inner.count_padded();
+        inner.note_extended();
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
         let copied = (inner.named.as_ref()).filter(|named| matches!(named.form, Form::Copied(_)));
@@ -7796,11 +7796,30 @@ impl TextureInner {
             && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
     }
 
-    /// Counts it live while it lives where shaders may read it as `BGR10_XR_sRGB`
-    /// ([`Gauge::XrSrgbTextures`]), once at its making; its drop ends the count.
-    fn count_xr_srgb(&self) {
+    /// Whether it is an image held as an extended-range format's UNORM codes in one plane that
+    /// shaders may read through its index, whose codes a function's slot maps to Metal's values
+    /// only in a content with that map (`Kinds::maps`, `LoweringInputs::no_extended_slots`):
+    /// one of `BGRA10_XR`, `BGR10_XR` or, viewed without its second plane, `RGB10A8_2P_XR10`. One
+    /// of `BGR10_XR_sRGB` or held in two planes is read by a content lowered for its slot.
+    fn holds_codes(&self) -> bool {
+        self.emulation == FormatEmulation::ExtendedRangeUnorm
+            && !self.two_plane
+            && self.descriptor.pixel_format != PixelFormat::BGR10XRSRGB
+            && self.index.is_some()
+            && self.image_of().is_some()
+            && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+    }
+
+    /// Notes at its making that shaders may read it as an extended-range texture: counts it live
+    /// while it lives where it is of `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]; its drop ends the
+    /// count), and where its codes need a slot's map, has the device make its states' contents
+    /// with that map from here on (`Core::extended`).
+    fn note_extended(&self) {
         if self.holds_xr_srgb() {
             self.core.counters.rise(Gauge::XrSrgbTextures);
+        }
+        if self.holds_codes() {
+            self.core.extended_textures.store(true, Ordering::Relaxed);
         }
     }
 
@@ -8604,8 +8623,8 @@ impl Texture {
             rows: None,
             transient_fetch: None,
         };
-        view.count_xr_srgb();
         view.count_padded();
+        view.note_extended();
         Ok(Texture {
             inner: Arc::new(view),
             device: self.device.clone(),
@@ -10191,6 +10210,12 @@ pub(crate) trait TextureObject {
     /// function lowered for it decodes (`LoweringInputs::xr_srgb_slots`).
     fn xr_srgb(&self) -> bool {
         self.object().holds_xr_srgb()
+    }
+
+    /// Whether it is an extended-range texture whose codes a slot's map takes to Metal's values
+    /// ([`TextureInner::holds_codes`]).
+    fn codes(&self) -> bool {
+        self.object().holds_codes()
     }
 
     /// Whether it is a texture of a format Metal holds in two planes whose second plane is its
@@ -12328,7 +12353,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
         };
-        inner.count_xr_srgb();
+        inner.note_extended();
         let texture = Texture {
             inner: Arc::new(inner),
             device: self.clone(),

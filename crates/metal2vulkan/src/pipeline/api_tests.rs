@@ -289,6 +289,7 @@ mod serde_round_trips {
             },
             xr_srgb_handles: true,
             padded_handles: true,
+            no_extended_slots: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
             tile_image_attachments: true,
             texture_rows: true,

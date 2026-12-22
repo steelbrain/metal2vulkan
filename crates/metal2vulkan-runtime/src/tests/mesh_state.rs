@@ -62,6 +62,9 @@ mod on_device {
                 Err(error) => panic!("{name}: {error}"),
             };
         assert!(listed, "{name}: a mesh state made without the mesh set");
+        // Its draws take no content of their own, so its own maps an extended-range texture's
+        // codes.
+        assert!(state.extended(), "{name}: a mesh state without the map");
         (state.finish_pipeline()).unwrap_or_else(|error| panic!("{name}: finished: {error}"));
         Some(state)
     }

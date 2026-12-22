@@ -85,7 +85,7 @@ fn record_of(n: u32) -> (String, Vec<u8>) {
         bare: None,
     };
     (
-        Caches::record_file(&digest(n)),
+        Caches::record_file(&digest(n), false),
         record_bytes(&digest(n), &lowerings),
     )
 }

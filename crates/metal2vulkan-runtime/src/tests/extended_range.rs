@@ -44,7 +44,7 @@
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::counters::Gauge;
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::labels::Label;
@@ -112,7 +112,7 @@ mod on_device {
         ((f64::from(c) - 384.0) / 510.0) as f32
     }
 
-    const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
+    pub(crate) const SRGB: PixelFormat = PixelFormat::BGR10XRSRGB;
 
     // Metal's table rounds to steps of 1/8192. Allow one step for this and the
     // device's division and Pow. The original linear formats still compare bitwise.
@@ -124,7 +124,7 @@ mod on_device {
     }
 
     /// Metal's texel of `codes` in `format`: alpha clamped to `[0, 1]`, `BGR10_XR`'s 1.
-    fn texel(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
+    pub(crate) fn texel(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
         if format == SRGB {
             let form = metal2vulkan::metal::format::ExtendedRange::Bgr10 { srgb: true };
             let [r, g, b, _] = codes.map(|c| form.read_value(c, false).expect("valid code"));
@@ -338,9 +338,9 @@ mod on_device {
 
     /// Four pipelines that read one texture: a kernel at a slot and one through an argument buffer,
     /// then a fragment function at a slot and one through an argument buffer.
-    struct Readers {
-        kernels: [ComputePipelineState; 2],
-        draws: [crate::RenderPipelineState; 2],
+    pub(crate) struct Readers {
+        pub(crate) kernels: [ComputePipelineState; 2],
+        pub(crate) draws: [crate::RenderPipelineState; 2],
         nearest: SamplerState,
         /// Each draw's target.
         colors: [Texture; 2],
@@ -348,16 +348,16 @@ mod on_device {
 
     /// What [`Readers::encode`] encoded: each reader's dispatch or draw, its answer, and what the
     /// kernels write.
-    struct Encoded {
-        answers: [Result<(), crate::Error>; 4],
-        command_buffer: crate::CommandBuffer,
+    pub(crate) struct Encoded {
+        pub(crate) answers: [Result<(), crate::Error>; 4],
+        pub(crate) command_buffer: crate::CommandBuffer,
         written: [crate::Buffer; 2],
     }
 
     impl Readers {
         /// The fixtures' libraries: the slot kernel's, the argument buffer kernel's, the slot
         /// draw's, the argument buffer draw's. None where `llvm-as` is missing.
-        fn libraries() -> Option<[Library; 4]> {
+        pub(crate) fn libraries() -> Option<[Library; 4]> {
             Some([
                 library()?,
                 library_at(&fixtures_dir().join("examples/heap_samples.ll"))?,
@@ -368,7 +368,12 @@ mod on_device {
 
         /// The pipelines, their functions lowered by the runtime, or, where `compiled`, given to it
         /// as the consumer compiled them. Sampler indices 1 and 2 are granted.
-        fn new(name: &str, device: &Device, of: &[Library; 4], compiled: bool) -> Readers {
+        pub(crate) fn new(
+            name: &str,
+            device: &Device,
+            of: &[Library; 4],
+            compiled: bool,
+        ) -> Readers {
             use crate::tests::draw::on_device::{descriptor, state, target};
             const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
             let function = |library: &Library, entry: &str| {
@@ -421,7 +426,7 @@ mod on_device {
         }
 
         /// Encodes each reader's dispatch or draw over `texture`.
-        fn encode(&self, name: &str, device: &Device, texture: &Texture) -> Encoded {
+        pub(crate) fn encode(&self, name: &str, device: &Device, texture: &Texture) -> Encoded {
             use crate::tests::draw::on_device::{floats, pass, Buffers};
             let step = |r: Result<(), crate::Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
             let mut buffers = Buffers::new(device);
@@ -488,7 +493,7 @@ mod on_device {
         }
 
         /// What each reader reads of `texture`, whose texels are all alike.
-        fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
+        pub(crate) fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
             use crate::tests::draw::on_device::{read, run as finish, SIDE};
             /// The pixel read of each draw's target.
             const PIXEL: [u32; 2] = [4, 3];
@@ -524,7 +529,7 @@ mod on_device {
     }
 
     /// A Shared 4 by 4 texture of `format` that shaders read, at `index`, each texel `texel`.
-    fn filled(
+    pub(crate) fn filled(
         name: &str,
         device: &Device,
         format: PixelFormat,
@@ -548,8 +553,8 @@ mod on_device {
 
     /// Codes past one, below zero and on the transfer's linear part, each a lane's (red first), and
     /// the texel that holds them.
-    const LANES: [u32; 4] = [1000, 300, 390, 0];
-    const LANES_TEXEL: [u8; 4] =
+    pub(crate) const LANES: [u32; 4] = [1000, 300, 390, 0];
+    pub(crate) const LANES_TEXEL: [u8; 4] =
         (LANES[2] | LANES[1] << 10 | LANES[0] << 20 | 3 << 30).to_le_bytes();
 
     /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
@@ -595,7 +600,9 @@ mod on_device {
                 // A driver's own conversion of the field (`lavapipe_sample`) is within this.
                 [plain, round(&linear, linear_texel, 1.0 / 1024.0, what)]
             };
-            assert_eq!(others("no texture of the format"), [0, 0], "{name}");
+            // The two at a slot make their contents that map `BGR10_XR`'s codes at their first
+            // reads of the device's first such texture (`Metrics::extended_contents`).
+            assert_eq!(others("no texture of the format"), [0, 2], "{name}");
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
             d.usage = TextureUsage::RENDER_TARGET;
             let rendered = (device.new_texture(&d, Some(3)))

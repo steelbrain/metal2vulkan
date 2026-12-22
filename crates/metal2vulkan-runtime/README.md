@@ -2769,18 +2769,25 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   format), and the device's image format query takes the image. Both `BGR10_XR` formats and
   `BGRA10_XR` use the UNORM format of their bits (`A2B10G10R10_UNORM_PACK32` and
   `R16G16B16A16_UNORM`). Their views exchange red and blue, keeping blue in the low field
-  for raw storage accesses. Each identity function maps the codes of a `float` sample, gather
-  or read to Metal's values where the texture's word names them. A fragment function
-  writes the codes and a pass clears to them. For linear XR a pass can resolve the codes, and a
-  blend whose source the function can correct is Vulkan's blend of the codes (docs/API.md).
-  `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. A draw or dispatch that binds a texture or view
-  of it that shaders may read at a slot its functions read, or, while one lives on the device, that
-  runs a function that may reach a `float` colour texture through a handle, runs the state's content
-  lowered for it (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB
-  transfer after the device's sample, gather or read, or filters the decoded texels itself (Known
-  gaps of textures says at which samples). What is bound at that draw or dispatch picks the filter
-  its content holds (`LoweringInputs::xr_srgb_state`, `XrSrgbState::of`), for a vertex, a fragment
-  and a kernel function alike:
+  for raw storage accesses. An identity function maps the codes of a `float` sample, gather
+  or read to Metal's values where the texture's word names them: at a handle in every content, and
+  at a slot in a content that holds the slots' map (`LoweringInputs::no_extended_slots` off). A
+  state's own content holds it from the device's first texture whose codes a slot maps on: one of
+  `BGR10_XR` or `BGRA10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, that shaders
+  may read through its index. A draw or dispatch that binds such a texture at a slot its functions
+  read as `float` runs a content that holds the map whatever the state's own holds (Known gaps of
+  textures, below). A mesh state, a state for indirect command buffers and a function compiled
+  outside the runtime hold it from the start. A fragment function writes the codes and a pass clears
+  to them. For linear XR a pass can resolve the codes, and a blend whose source the function can
+  correct is Vulkan's blend of the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM
+  image. A draw or dispatch that binds a texture or view of it that shaders may read at a slot its
+  functions read, or, while one lives on the device, that runs a function that may reach a `float`
+  colour texture through a handle, runs the state's content lowered for it
+  (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB transfer after
+  the device's sample, gather or read, or filters the decoded texels itself (Known gaps of textures
+  says at which samples). What is bound at that draw or dispatch picks the filter its content holds
+  (`LoweringInputs::xr_srgb_state`, `XrSrgbState::of`), for a vertex, a fragment and a kernel
+  function alike:
   - no sampler at a sampler slot the function uses filters (each is nearest or anisotropic): none,
     the device's sample decoded;
   - each that filters is isotropic, linear for `minFilter` and `magFilter`, addresses `s` and `t` by
@@ -3525,10 +3532,12 @@ same colour with the larger mantissas.
   encoder and in its first, probe `memoryless_load_heap.m`). A command buffer that uses one as
   Metal fails it for (Textures above) runs the rest of its work: Metal documents nothing of what a
   failed command buffer ran.
-- Every `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
+- A `float` or `half` sample, gather and read of a sampled colour image maps its lanes as
   `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
   of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
   arithmetic and the select, and a read the device's robustness bounds pays its in-range test.
+  Each through a handle pays it in every state; each at a slot only in a state's content with the
+  slots' map (the next entry).
   In the compute harness's GPU time, against the form that branched on the word, alternated in one
   run (medians of 4 rounds' p50s), `sampling`, `constexpr_sampling` and `texture_read` took +0.3%,
   +2.7% and +0.8% on an RX 7900 XTX (RADV, Mesa 26.2.6, Linux), +0.5%, +1.3% and -0.2% on an
@@ -3541,6 +3550,14 @@ same colour with the larger mantissas.
   Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6, an Iris Xe, Linux), where
   the same function without the map took 14 to 18 s and 4.0 s. Both are past
   the 5 s creation ceiling the corpus tools check, as the function was without the map.
+- A state made before the device's first texture whose codes a slot maps (Textures, above) has no
+  map at its slots, so its first draw or dispatch that binds such a texture there makes the state a
+  second content and waits for it, where Metal makes none: a translation and the driver's make of
+  one pipeline, once a state. The state holds it for its life, and every draw that binds none keeps
+  the first. `Metrics::extended_contents` and `extended_content_nanos` count those contents and
+  their time. A consumer that calls `finish_pipeline` again for its live states once it has made
+  the first such texture has them made there, on its own thread, and no draw waits; a state made
+  after that texture is made once, with the map.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
@@ -5923,7 +5940,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   device without the attachment feedback loop uses one helper thread for its span, below). It makes each main pipeline
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
-  stage bound. A dispatch or a draw that needs a main pipeline first waits for the make in flight,
+  stage bound. One call after the first has something to make: once the device has its first
+  texture whose codes a slot maps (Textures, below), a call for a state made before it whose
+  functions read a `float` texture at a slot makes the state's second content and its main
+  pipelines (`extended_contents`), from any thread while draws use the state. A dispatch or a draw
+  that needs a main pipeline first waits for the make in flight,
   or makes the pipeline itself where none is, a first-use wait (`first_use_unfinished_waits`),
   and records what it would have recorded with it made: a state never finished runs the same, its
   first use making the pipeline. `Metrics::finished_pipelines` counts what the calls made, with
@@ -6816,7 +6837,8 @@ cache is answered compile-required on both.
   state's content for a pass it does
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
   array); a compute or render state's content for the 4:2:2 textures, those held in two planes,
-  those of `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches;
+  those of `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or
+  render state's second content, for a texture whose codes a slot maps (Known gaps of textures);
   and a render content's depth range twin. Each is made once and kept, with its content or in the
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws
@@ -6824,7 +6846,8 @@ cache is answered compile-required on both.
   the descriptor nor looks the map up, and the map's bound decides only for a third. A render
   state's content for a pass keeps the last two contents it took for its draws the same way, so a
   render state keeps up to six contents alive beside its own while it lives (two for its passes,
-  each with two for its draws), and a compute state up to two.
+  each with two for its draws), and a compute state up to two; and either its second content for
+  extended-range textures, once made.
   `Metrics::content_lookups_at_encode` counts the lookups of the map at encode.
   `Metrics::translations_at_encode` counts these makes, made or refused,
   `translation_at_encode_nanos` sums their time and `translation_at_encode_max_nanos` holds the

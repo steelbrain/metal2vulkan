@@ -76,7 +76,7 @@ mod on_device {
                     slots: [0, *slots],
                     ..Chroma::default()
                 };
-                let decoded = (state.for_draws(&device, (0, &Aliases::default(), chroma)))
+                let decoded = (state.for_draws((0, &Aliases::default(), chroma)))
                     .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
                 let after = device.counters().metrics();
                 let contents = after.chroma_contents - before.chroma_contents;

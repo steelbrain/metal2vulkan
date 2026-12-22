@@ -659,6 +659,10 @@ pub(crate) struct Core {
     pub(crate) stage_life: u64,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
+    /// Whether a texture or view was made on the device that a function reads right at a slot only
+    /// under the map of extended-range textures (`TextureInner::holds_codes`): set at the making,
+    /// never cleared ([`Core::extended`]).
+    pub(crate) extended_textures: AtomicBool,
     /// The runtime's own kernels made so far (`crate::own`).
     pub(crate) own: crate::own::OwnKernels,
     /// The translator's decodes and specialized entries of the functions the device's pipeline
@@ -1431,6 +1435,7 @@ impl Device {
             host_memory_limit: options.host_memory_limit.unwrap_or(u64::MAX),
             stage_life: crate::stage::life(),
             kernels: KernelMap::new(),
+            extended_textures: AtomicBool::new(false),
             own: crate::own::OwnKernels::default(),
             entries: metal2vulkan::pipeline::StageEntries::new(),
             closed: AtomicBool::new(false),
@@ -2403,6 +2408,14 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
+    /// Whether the content of a state made now holds the map of extended-range textures at its
+    /// `float` texture slots ([`Kinds::maps`](crate::kernel_map::Chroma)): from the device's
+    /// first texture that needs it on, and always where the state cannot be lowered again for a
+    /// draw or dispatch that binds one (not `lowers`).
+    pub(crate) fn extended(&self, lowers: bool) -> bool {
+        !lowers || self.extended_textures.load(Ordering::Relaxed)
+    }
+
     /// The home layout of an image whose use's own layout is `wanted`: the general layout where
     /// device creation enabled unified image layouts ([`unified_layouts`](Self::unified_layouts)),
     /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);

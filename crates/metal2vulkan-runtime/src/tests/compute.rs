@@ -58,6 +58,7 @@ pub(crate) mod on_device {
             uniform_masks: Vec::new(),
             textures: Vec::new(),
             usages: Vec::new(),
+            extended_slots: 0,
             storage_reads: Vec::new(),
             open_cl_mode: false,
             formatless: Vec::new(),

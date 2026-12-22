@@ -3,7 +3,8 @@
 //! a runtime sampler and gathers of texture slot 0; through a handle
 //! (`LoweringInputs::xr_srgb_handles`), `a4_heap_sample`'s samples of an argument buffer's texture.
 //! A function lowered without them holds no sRGB transfer
-//! (`engine_sampler::a_float_sample_site_calls_no_srgb_transfer`).
+//! (`engine_sampler::a_float_sample_site_calls_no_srgb_transfer`), and one lowered under
+//! `LoweringInputs::no_extended_slots` maps no code at a slot at all.
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
@@ -303,4 +304,59 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
         }
     }
     assert!(ran.iter().all(|&n| n > 0), "{ran:?}");
+}
+
+/// Each of `fpv_swizzled_reads`' kernels of a read, a sample and a gather of its texture, lowered
+/// under `LoweringInputs::no_extended_slots`, validates on every committed profile and holds no
+/// map of an extended-range texture's codes, whose value alone multiplies by the `f32` nearest
+/// `1 / 510`'s high part; lowered with its slot also in `LoweringInputs::xr_srgb_slots` it is the
+/// module of that slot's name alone, and `a4_heap_sample`, which reaches its texture through a
+/// handle, the module it is without the input, word for word.
+#[test]
+fn no_extended_slots_drops_the_map_at_unnamed_slots_alone() {
+    /// The literal word of the map's first product, `extended_unorm`'s `KH`.
+    const STEP: u32 = 0x3b00_8000;
+    let (Some(bc), Some(heap)) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample")) else {
+        return;
+    };
+    let with = |inputs: &LowerInputs| {
+        let mut uncoded = inputs.clone();
+        uncoded.no_extended_slots = true;
+        uncoded
+    };
+    let (any, mut named) = (LowerInputs::new(), LowerInputs::new());
+    named.xr_srgb_slots.insert(SLOT);
+    let mut ran = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for entry in ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"] {
+            let what = format!("{entry} on {stem}");
+            let compiled = |inputs: &LowerInputs| {
+                compile_with(&bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            let mapped = compiled(&any);
+            assert!(mapped.module.words.contains(&STEP), "{what}");
+            let bare = compiled(&with(&any));
+            link_and_validate(&bare, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(!bare.module.words.contains(&STEP), "{what}");
+            assert!(
+                bare.module.words.len() < mapped.module.words.len(),
+                "{what}"
+            );
+            assert_eq!(
+                compiled(&named).module.words,
+                compiled(&with(&named)).module.words,
+                "{what}"
+            );
+            ran += 1;
+        }
+        if let Ok(mapped) = compile_with(&heap, "a4_heap_sample", &p, &any) {
+            let under = compile_with(&heap, "a4_heap_sample", &p, &with(&any))
+                .unwrap_or_else(|e| panic!("a4_heap_sample on {stem}: {e}"));
+            assert_eq!(
+                mapped.module.words, under.module.words,
+                "a4_heap_sample on {stem}"
+            );
+        }
+    }
+    assert!(ran > 0);
 }

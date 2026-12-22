@@ -1193,12 +1193,17 @@ pub(crate) fn keep_translation(core: &Core, key: &[u8], bytes: Vec<u8>) {
     keep(core, Caches::translation_file(key), bytes);
 }
 
-/// Hands the record of the render content of descriptor key digest `content`, the keys of its
-/// functions' lowerings, to the reaper, as [`keep_translation`] does a lowering.
-pub(crate) fn keep_record(core: &Core, content: &Hash256, lowerings: &Lowerings) {
+/// Hands the record of the render content of descriptor key digest `content` and form `extended`
+/// ([`Caches::record_file`]), the keys of its functions' lowerings, to the reaper, as
+/// [`keep_translation`] does a lowering.
+pub(crate) fn keep_record(
+    core: &Core,
+    (content, extended): (&Hash256, bool),
+    lowerings: &Lowerings,
+) {
     keep(
         core,
-        Caches::record_file(content),
+        Caches::record_file(content, extended),
         record_bytes(content, lowerings),
     );
 }
@@ -1627,16 +1632,19 @@ impl Caches {
     }
 
     /// The file, under a generation, of the record of the render content of descriptor key digest
-    /// `content`.
-    pub(crate) fn record_file(content: &Hash256) -> String {
-        format!("{RENDERS}/{}", hex(content))
+    /// `content`: of a state's own content without the map of extended-range textures, or, where
+    /// `extended`, with it (`Kinds::maps`).
+    pub(crate) fn record_file(content: &Hash256, extended: bool) -> String {
+        let form = if extended { "-extended" } else { "" };
+        format!("{RENDERS}/{}{form}", hex(content))
     }
 
-    /// The lowerings the record of the render content of descriptor key digest `content` names,
+    /// The lowerings the record of the render content of descriptor key digest `content` and form
+    /// `extended` ([`record_file`](Self::record_file)) names,
     /// where the store holds one that reads as its record ([`read_record`]); bytes that do not are
     /// removed, a miss.
-    pub(crate) fn record(&self, content: &Hash256) -> Option<Lowerings> {
-        let file = Caches::record_file(content);
+    pub(crate) fn record(&self, content: &Hash256, extended: bool) -> Option<Lowerings> {
+        let file = Caches::record_file(content, extended);
         (self.store.as_ref()?).get(&file, |bytes| read_record(bytes, content))
     }
 

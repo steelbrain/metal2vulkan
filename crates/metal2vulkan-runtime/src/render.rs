@@ -112,9 +112,9 @@ use crate::hazard::Access;
 use crate::kernel_map::{Aliases, Chroma, KernelKey, Kinds, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, created_through_cache, loaded, lower, made_through_cache, number_samplers,
-    of_the_device, reads_input_attachments, reads_second_planes, slot_usage, texture_access,
-    translating, FieldValue, Numbered,
+    access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
+    number_samplers, of_the_device, reads_input_attachments, reads_second_planes, slot_usage,
+    texture_access, translating, FieldValue, Numbered,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -206,6 +206,22 @@ pub(crate) struct RenderInner {
     /// up to six contents beside its own while it lives (two for its passes, each with two for its
     /// draws).
     taken: Mutex<Memo<Taken, RenderPipelineState>>,
+    /// The state of this state's content with the map of extended-range textures
+    /// (`Kinds::maps`), where its own has none: made once, by the first draw that needs it or
+    /// an earlier [`RenderPipelineState::finish_pipeline`], the lock held while it is made, and
+    /// held as long as the state.
+    extended: Mutex<Option<RenderPipelineState>>,
+}
+
+/// Who asks for a render content, and so what a lookup and a make of it count as
+/// ([`render_pipeline_state`]).
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    /// A render encoder's draw or state set, on its thread.
+    encode: bool,
+    /// The content holds the map of extended-range textures for a state whose own has none
+    /// ([`Metrics::extended_contents`](crate::Metrics)).
+    extends: bool,
 }
 
 /// What a render state's content beside its own was taken for: a pass whose colours of the
@@ -364,6 +380,10 @@ pub(crate) struct Draws {
     /// Each texture slot a function uses, with its function and the usage Metal asks of the
     /// texture bound there (`crate::pipeline::slot_usage`).
     pub(crate) usages: Vec<(usize, u32, TextureUsage)>,
+    /// The texture slots each function samples, gathers or reads as `float` through a sampled
+    /// image, bit `i` slot `i`: those whose texels a content with the map of extended-range
+    /// textures maps (`Kinds::maps`).
+    pub(crate) extended_slots: [u128; TABLES],
     /// Each texture slot a function reads through its storage image (`TextureSlot::storage`, a
     /// `read_write` slot it reads), with its function, which takes no swizzle: a swizzled texture
     /// bound there is `Gap::SwizzledReadWrite`.
@@ -601,7 +621,7 @@ pub(crate) struct RenderCompiled {
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
     /// declares as their bound textures' storage aliases, as
-    /// [`Device::render_pipeline_state`](crate::Device::render_pipeline_state) takes them, which
+    /// [`render_pipeline_state`] takes them, which
     /// its depth range twin is made for too.
     content: MadeFor,
     /// The content's depth range twin ([`RenderPipelineState::folded`]), made at the first draw
@@ -1329,13 +1349,20 @@ impl crate::Device {
         descriptor: &RenderPipelineDescriptor,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
-        let stages = std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
-        (self.render_pipeline_state(
-            descriptor,
-            (0, 0, &Aliases::default(), Chroma::default(), false),
-            sampler_ids,
-        ))
-        .map_err(|error| error.of_stages(stages))
+        let core = self.core();
+        let stages = || std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
+        // A state made for indirect command buffers, whose commands' draws take no content of
+        // their own, holds the map of extended-range textures from the start.
+        let lowers = !descriptor.support_indirect_command_buffers
+            && stages().any(|stage| matches!(stage, StageSource::Function(_)));
+        let made_for = (
+            0,
+            0,
+            &Aliases::default(),
+            Chroma::own(core.extended(lowers)),
+        );
+        render_pipeline_state(core, descriptor, made_for, Asked::default(), sampler_ids)
+            .map_err(|error| error.of_stages(stages()))
     }
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, without reflection.
@@ -1423,140 +1450,143 @@ impl crate::Device {
                 descriptor: None,
                 folded: OnceLock::new(),
                 taken: Mutex::default(),
+                extended: Mutex::default(),
             }),
         })
     }
+}
 
-    /// [`new_render_pipeline_state`](Self::new_render_pipeline_state), its translator's error
-    /// naming no function; with `arrays` (bit `i` colour `i`), the content whose fragment
-    /// function fetches those colours through an element holding a 2D array view
-    /// (`LoweringInputs::arrayed_fetches`), and with `words` (bit `i` the vertex function's buffer
-    /// slot `i`, bit `32 + i` the fragment function's), the content that holds those slots to
-    /// what their accesses need (`LoweringInputs::word_bound_buffers`), and with `aliases` (its
-    /// first the vertex function's texture slots, its second the fragment function's), the
-    /// content that declares each such slot as its bound texture's storage alias and converts
-    /// there (`LoweringInputs::storage_images`), and with `chroma`, the content that
-    /// decodes the 4:2:2 textures it reaches (`LoweringInputs::chroma_pairs`,
-    /// `LoweringInputs::chroma_handles`), reads those held in two planes
-    /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`) and decodes those of
-    /// `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`). The device's map
-    /// of contents keeps
-    /// each under the descriptor's key with them, and the cache directory neither reads nor keeps
-    /// such a content's record (the record is the descriptor's own content's). Where `encode`,
-    /// the caller is a render encoder's: the lookup counts in
-    /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
-    /// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
-    /// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
-    /// in [`Metrics::two_plane_contents`](crate::Metrics).
-    fn render_pipeline_state(
-        &self,
-        descriptor: &RenderPipelineDescriptor,
-        (arrays, words, aliases, chroma, encode): (u8, u64, &Aliases, Chroma, bool),
-        sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
-    ) -> Result<RenderPipelineState, Error> {
-        refuse(descriptor)?;
-        let core = self.core();
-        if encode {
-            core.counters.count(Metric::ContentLookupsAtEncode);
-        }
-        let key = KernelKey {
-            pipeline: core.translator.queried_render_descriptor_key(descriptor),
-            required: None,
-            aliases: aliases.clone(),
-            words,
-            arrays,
-            chroma,
-            rows: false,
-            constant_views: false,
-        };
-        let compiled = match core.kernels.find_render(&key) {
-            Some(compiled) => compiled,
-            None => {
-                let began = host_time();
-                if chroma.four_two_two() {
-                    core.counters.count(Metric::ChromaContents);
-                }
-                if chroma.two_plane() {
-                    core.counters.count(Metric::TwoPlaneContents);
-                }
-                let made = (|| -> Result<Arc<RenderCompiled>, Error> {
-                    let budget = Budget::standard();
-                    let content = key.pipeline.digest();
-                    // A content for a pass's 2D arrays or for its draws' bindings has no record of
-                    // its own.
-                    let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false);
-                    let record = match own {
-                        true => recorded(core, descriptor, content),
-                        false => None,
-                    };
-                    let made_for: MadeFor = (arrays, words, aliases.clone(), chroma);
-                    // The lowerings a record names, or those made now, which a content of its own
-                    // keeps in its record, its no inputs form's fragment lowering with them where
-                    // it needs one ([`Bare`]).
-                    let (lowered, bare, mut lowerings, kept) = match record {
-                        Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
-                        None => {
-                            let (lowered, lowerings) = lowered_content(
-                                core,
-                                descriptor,
-                                &made_for,
-                                (false, true),
-                                &budget,
-                            )?;
-                            (lowered, None, lowerings, false)
-                        }
-                    };
-                    let mut bared = false;
-                    let compiled =
-                        RenderCompiled::of(core, &lowered, made_for.clone(), &budget, || {
-                            if let Some(bare) = bare {
-                                return Ok(bare);
-                            }
-                            let inputs = (false, false);
-                            let mut bare_descriptor;
-                            let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
-                                bare_descriptor = descriptor.clone();
-                                bare_descriptor.vertex = lowered.vertex.clone();
-                                &bare_descriptor
-                            } else {
-                                descriptor
-                            };
-                            let (bare, made) =
-                                lowered_content(core, bare_base, &made_for, inputs, &budget)?;
-                            (lowerings.bare, bared) = (made.fragment, true);
-                            Ok(bare)
-                        })?;
-                    if own && (!kept || bared) {
-                        cache::keep_record(core, content, &lowerings);
-                    }
-                    Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
-                })();
-                let nanos = host_time().saturating_sub(began);
-                core.counters.render_content_made(nanos);
-                if encode {
-                    (core.counters).translation_at_encode(nanos);
-                }
-                made?
-            }
-        };
-        let numbered = number_samplers(
-            core,
-            compiled.numbered.clone(),
-            &compiled.constexprs,
-            sampler_ids,
-            constexpr_unstated,
-        )?;
-        Ok(RenderPipelineState {
-            inner: Arc::new(RenderInner {
-                compiled,
-                tag: AtomicU64::new(0),
-                numbered,
-                descriptor: Some(descriptor.clone()),
-                folded: OnceLock::new(),
-                taken: Mutex::default(),
-            }),
-        })
+/// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state) of `core`'s
+/// device, its translator's error naming no function; with `arrays` (bit `i` colour `i`), the
+/// content whose fragment
+/// function fetches those colours through an element holding a 2D array view
+/// (`LoweringInputs::arrayed_fetches`), and with `words` (bit `i` the vertex function's buffer
+/// slot `i`, bit `32 + i` the fragment function's), the content that holds those slots to
+/// what their accesses need (`LoweringInputs::word_bound_buffers`), and with `aliases` (its
+/// first the vertex function's texture slots, its second the fragment function's), the
+/// content that declares each such slot as its bound texture's storage alias and converts
+/// there (`LoweringInputs::storage_images`), and with `chroma`, the content that
+/// decodes the 4:2:2 textures it reaches (`LoweringInputs::chroma_pairs`,
+/// `LoweringInputs::chroma_handles`), reads those held in two planes
+/// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`) and decodes those of
+/// `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), its other
+/// slots without the map of extended-range textures where `chroma` leaves it out
+/// (`LoweringInputs::no_extended_slots`). The device's map of contents keeps each under the
+/// descriptor's key with them, and the cache directory neither reads nor keeps such a content's
+/// record: a record is a state's own content's, one with that map and one without. Where
+/// `asked` is an encoder's, the lookup counts in
+/// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
+/// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
+/// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
+/// in [`Metrics::two_plane_contents`](crate::Metrics).
+fn render_pipeline_state(
+    core: &Arc<Core>,
+    descriptor: &RenderPipelineDescriptor,
+    (arrays, words, aliases, chroma): (u8, u64, &Aliases, Chroma),
+    asked: Asked,
+    sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
+) -> Result<RenderPipelineState, Error> {
+    refuse(descriptor)?;
+    if asked.encode {
+        core.counters.count(Metric::ContentLookupsAtEncode);
     }
+    let key = KernelKey {
+        pipeline: core.translator.queried_render_descriptor_key(descriptor),
+        required: None,
+        aliases: aliases.clone(),
+        words,
+        arrays,
+        chroma,
+        rows: false,
+        constant_views: false,
+    };
+    let compiled = match core.kernels.find_render(&key) {
+        Some(compiled) => compiled,
+        None => {
+            let began = host_time();
+            if chroma.four_two_two() {
+                core.counters.count(Metric::ChromaContents);
+            }
+            if chroma.two_plane() {
+                core.counters.count(Metric::TwoPlaneContents);
+            }
+            let made = (|| -> Result<Arc<RenderCompiled>, Error> {
+                let budget = Budget::standard();
+                let content = key.pipeline.digest();
+                // A content for a pass's 2D arrays or for its draws' bindings has no record of
+                // its own.
+                let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false);
+                let content = (content, chroma.kinds.maps());
+                let record = match own {
+                    true => recorded(core, descriptor, content),
+                    false => None,
+                };
+                let made_for: MadeFor = (arrays, words, aliases.clone(), chroma);
+                // The lowerings a record names, or those made now, which a content of its own
+                // keeps in its record, its no inputs form's fragment lowering with them where
+                // it needs one ([`Bare`]).
+                let (lowered, bare, mut lowerings, kept) = match record {
+                    Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
+                    None => {
+                        let (lowered, lowerings) =
+                            lowered_content(core, descriptor, &made_for, (false, true), &budget)?;
+                        (lowered, None, lowerings, false)
+                    }
+                };
+                let mut bared = false;
+                let compiled =
+                    RenderCompiled::of(core, &lowered, made_for.clone(), &budget, || {
+                        if let Some(bare) = bare {
+                            return Ok(bare);
+                        }
+                        let inputs = (false, false);
+                        let mut bare_descriptor;
+                        let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
+                            bare_descriptor = descriptor.clone();
+                            bare_descriptor.vertex = lowered.vertex.clone();
+                            &bare_descriptor
+                        } else {
+                            descriptor
+                        };
+                        let (bare, made) =
+                            lowered_content(core, bare_base, &made_for, inputs, &budget)?;
+                        (lowerings.bare, bared) = (made.fragment, true);
+                        Ok(bare)
+                    })?;
+                if own && (!kept || bared) {
+                    cache::keep_record(core, content, &lowerings);
+                }
+                Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
+            })();
+            let nanos = host_time().saturating_sub(began);
+            core.counters.render_content_made(nanos);
+            if asked.encode {
+                (core.counters).translation_at_encode(nanos);
+            }
+            if asked.extends {
+                core.counters.extended_content(nanos);
+            }
+            made?
+        }
+    };
+    let numbered = number_samplers(
+        core,
+        compiled.numbered.clone(),
+        &compiled.constexprs,
+        sampler_ids,
+        constexpr_unstated,
+    )?;
+    Ok(RenderPipelineState {
+        inner: Arc::new(RenderInner {
+            compiled,
+            tag: AtomicU64::new(0),
+            numbered,
+            descriptor: Some(descriptor.clone()),
+            folded: OnceLock::new(),
+            taken: Mutex::default(),
+            extended: Mutex::default(),
+        }),
+    })
 }
 
 /// Whether a content's lines are drawn by the device's default rule rather than Bresenham's:
@@ -1705,6 +1735,7 @@ fn draws(
     let mut storage_reads = Vec::new();
     let mut rows = Vec::new();
     let mut formatless = Vec::new();
+    let mut extended_slots = [0u128; TABLES];
     for (slot, used) in &translated.slots {
         let at = table(slot.stage)?;
         match (slot.class, used) {
@@ -1720,6 +1751,7 @@ fn draws(
                     queried.push((at, slot.index));
                 }
                 usages.push((at, slot.index, slot_usage(texture)));
+                extended_slots[at] |= extended_slot(slot.index, texture);
                 if texture.texture_type == metal2vulkan::metal::TextureType::TextureBuffer {
                     texel_buffers.push((at, slot.index));
                 }
@@ -1983,6 +2015,7 @@ fn draws(
         queried,
         texel_buffers,
         usages,
+        extended_slots,
         storage_reads,
         rows,
         formatless,
@@ -2293,7 +2326,7 @@ fn lower_stages(
 /// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
 /// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
 /// their accesses need and the texture slots of `aliases` declared as their storage aliases
-/// ([`Device::render_pipeline_state`](crate::Device)), and, where `fold`, the vertex function
+/// ([`render_pipeline_state`]), and, where `fold`, the vertex function
 /// folding the viewport's depth range into its position (`VariantKey::depth_range_fold`,
 /// [`RenderPipelineState::folded`]); where `inputs`, on a device without the feedback loop, the
 /// fragment function reading its colours in place through the input attachments of a render pass
@@ -2345,6 +2378,7 @@ fn lowered_content(
         inputs.xr_srgb_state = chroma.kinds.state(0);
         inputs.xr_srgb_handles = chroma.kinds.srgb();
         inputs.padded_handles = chroma.kinds.padded();
+        inputs.no_extended_slots = !chroma.kinds.maps();
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -2364,6 +2398,7 @@ fn lowered_content(
         inputs.xr_srgb_state = chroma.kinds.state(1);
         inputs.xr_srgb_handles = chroma.kinds.srgb();
         inputs.padded_handles = chroma.kinds.padded();
+        inputs.no_extended_slots = !chroma.kinds.maps();
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
@@ -2371,7 +2406,8 @@ fn lowered_content(
 }
 
 /// `descriptor` with each `Function` stage the lowering its content's record names, where the
-/// cache directory holds the record of `content`, the descriptor's key, and every lowering it
+/// cache directory holds the record of `content`, the descriptor's key and whether the content
+/// holds the map of extended-range textures (`Kinds::maps`), and every lowering it
 /// names (the key holds each stage's kind, so the record names a lowering for each `Function`
 /// stage the compile lowered, as [`lower_stages`] kept them): read with no decode or
 /// specialization of a function, counted
@@ -2384,13 +2420,13 @@ fn lowered_content(
 fn recorded(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
-    content: &Hash256,
+    (content, extended): (&Hash256, bool),
 ) -> Option<(
     RenderPipelineDescriptor,
     Option<RenderPipelineDescriptor>,
     Lowerings,
 )> {
-    let lowerings = core.caches.record(content)?;
+    let lowerings = core.caches.record(content, extended)?;
     let read = |key: Option<Hash256>| key.map(|key| loaded(core, &key));
     let (vertex, fragment) = (read(lowerings.vertex), read(lowerings.fragment));
     let bare = read(lowerings.bare);
@@ -2543,7 +2579,7 @@ impl RenderCompiled {
             colors: (d.color_attachments).map(|color| color.map(|c| c.pixel_format)),
             class: PrimitiveTopologyClass::Unspecified,
             indirect: d.support_indirect_command_buffers,
-            made_for: (0, 0, Aliases::default(), Chroma::default()),
+            made_for: (0, 0, Aliases::default(), Chroma::EXTENDED),
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
             reads_position_depth: match &d.fragment {
@@ -3702,7 +3738,6 @@ impl RenderPipelineState {
     /// numbers other samplers or does not render into `pass`.
     pub(crate) fn for_pass(
         &self,
-        device: &crate::Device,
         (lacked, arrays): (u8, u8),
         pass: &Pass,
     ) -> Result<RenderPipelineState, Error> {
@@ -3729,9 +3764,17 @@ impl RenderPipelineState {
                     }
                 }
                 let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
-                let state = device.render_pipeline_state(
+                // With the map of extended-range textures where the state's own content holds it.
+                let chroma = Chroma::own(self.extended());
+                let asked = Asked {
+                    encode: true,
+                    ..Asked::default()
+                };
+                let state = render_pipeline_state(
+                    &self.inner.compiled.core,
                     &descriptor,
-                    (arrays, 0, &Aliases::default(), Chroma::default(), true),
+                    (arrays, 0, &Aliases::default(), chroma),
+                    asked,
                     |samplers| match samplers == numbered.0.as_slice() {
                         true => Ok(numbered.1.clone()),
                         false => Err(refused()),
@@ -3801,6 +3844,7 @@ impl RenderPipelineState {
                 descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
                 taken: Mutex::default(),
+                extended: Mutex::default(),
             }),
         };
         Ok(self.inner.folded.get_or_init(|| state).clone())
@@ -3857,7 +3901,10 @@ impl RenderPipelineState {
     /// (`LoweringInputs::storage_images`), as Metal stores and reads the texture's format; and with its reads of the 4:2:2 textures `chroma` reaches decoded
     /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), of those held in two
     /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), and of those
-    /// of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`). A content
+    /// of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), its
+    /// other slots mapping an extended-range texture's codes where `chroma` holds the map
+    /// (`LoweringInputs::no_extended_slots`; the content of that map alone is the state's
+    /// [`extended_content`](Self::extended_content)). A content
     /// of its own, which this state keeps among the last two it took (`taken`), taking it again
     /// with no key of the descriptor and no lookup; else the device's map of contents holds it as
     /// any content, and the calling thread makes it where the device holds none. Its samplers are
@@ -3868,16 +3915,12 @@ impl RenderPipelineState {
     /// [`Gap::KernelInput`] of a constexpr sampler where that content numbers other samplers.
     pub(crate) fn for_draws(
         &self,
-        device: &crate::Device,
         (words, aliases, chroma): (u64, &Aliases, Chroma),
     ) -> Result<RenderPipelineState, Error> {
-        let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
+        if (words, aliases.any(), chroma) == (0, false, Chroma::EXTENDED) {
+            return self.extended_content(true);
+        }
         let arrays = self.inner.compiled.draws.arrays;
-        // A mesh state lowers no function again (`lowered_stages`), so its draws hold no slot
-        // for such a content.
-        let Some(descriptor) = &self.inner.descriptor else {
-            return Ok(self.clone());
-        };
         let found = lock(&self.inner.taken).find(|taken| match taken {
             Taken::Draws((a, w, al, c)) => (*a, *w, *c) == (arrays, words, chroma) && al == aliases,
             Taken::Pass(..) => false,
@@ -3885,19 +3928,64 @@ impl RenderPipelineState {
         if let Some(state) = found {
             return Ok(state);
         }
-        let state = device.render_pipeline_state(
+        let state = self.content((words, aliases, chroma), true)?;
+        let taken = Taken::Draws((arrays, words, aliases.clone(), chroma));
+        let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
+        Ok(state)
+    }
+
+    /// Whether the state's own content maps an extended-range texture's codes at its functions'
+    /// `float` texture slots (`Kinds::maps`): it was made after the device's first such
+    /// texture, or cannot be lowered again for one ([`Core::extended`]).
+    pub(crate) fn extended(&self) -> bool {
+        self.inner.compiled.content.3.kinds.maps()
+    }
+
+    /// The state of this state's content with that map, where its own has none: made here, an
+    /// encoder's where `encode`, where neither a draw nor a
+    /// [`finish_pipeline`](Self::finish_pipeline) made it yet, a caller that finds another thread
+    /// making it waiting for that one. The state holds it from then on.
+    ///
+    /// Err: as [`for_draws`](Self::for_draws); the next caller then makes it again.
+    fn extended_content(&self, encode: bool) -> Result<RenderPipelineState, Error> {
+        let mut held = lock(&self.inner.extended);
+        if let Some(state) = &*held {
+            return Ok(state.clone());
+        }
+        let state = self.content((0, &Aliases::default(), Chroma::EXTENDED), encode)?;
+        *held = Some(state.clone());
+        Ok(state)
+    }
+
+    /// The state of this state's descriptor for `words`, `aliases` and `chroma`
+    /// ([`for_draws`](Self::for_draws)), its samplers numbered at this state's indices.
+    fn content(
+        &self,
+        (words, aliases, chroma): (u64, &Aliases, Chroma),
+        encode: bool,
+    ) -> Result<RenderPipelineState, Error> {
+        // A mesh state lowers no function again (`lowered_stages`), so its draws hold no slot
+        // for such a content.
+        let Some(descriptor) = &self.inner.descriptor else {
+            return Ok(self.clone());
+        };
+        let compiled = &self.inner.compiled;
+        let asked = Asked {
+            encode,
+            extends: chroma.kinds.maps() && !self.extended(),
+        };
+        render_pipeline_state(
+            &compiled.core,
             descriptor,
-            (arrays, words, aliases, chroma, true),
-            |samplers| match samplers == numbered.0.as_slice() {
-                true => Ok(numbered.1.clone()),
+            (compiled.draws.arrays, words, aliases, chroma),
+            asked,
+            |samplers| match samplers == compiled.numbered.as_slice() {
+                true => Ok(self.inner.numbered.ids.clone()),
                 false => Err(crate::pipeline::gap(
                     crate::error::KernelInputKind::ConstexprSampler,
                 )),
             },
-        )?;
-        let taken = Taken::Draws((arrays, words, aliases.clone(), chroma));
-        let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
-        Ok(state)
+        )
     }
 
     /// No Metal counterpart: makes the state's main `VkPipeline`s on the calling thread, through
@@ -3915,9 +4003,25 @@ impl RenderPipelineState {
     /// The main pipelines are the triangle class's (a post-tessellation vertex function's patch
     /// class's, its only class) and, where the descriptor's `inputPrimitiveTopology` names the
     /// line or the point class, that class's, each at the default depth clip and fill modes. Each
-    /// is made where it is neither made nor being made, so a second call makes nothing. A draw
-    /// that needs one first waits for the make in flight, or makes it itself where none is: a
-    /// first-use wait
+    /// is made where it is neither made nor being made, so a second call makes none of them again.
+    ///
+    /// A later call has one thing more to make. A state's content does not read a texture of
+    /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, at a
+    /// slot, until the device's first such texture or view that shaders may read is made: every
+    /// state made after it has a content that does, while a state made before it gets a second
+    /// one, once, at its first draw that binds one, whose thread waits for the translation and the
+    /// driver. A call made after that first texture makes the second content and its main
+    /// pipelines ahead of that draw, of a state made before the texture whose functions sample or
+    /// read a `float` texture at a slot, and returns at once for every other state and for one
+    /// that has it. So a consumer that calls this again for its live states when it makes the
+    /// first such texture spares their draws the wait. It may be called from any thread while
+    /// draws use the state: they keep the content they have, a draw that needs the second one
+    /// while this makes it waits for it, and a call that finds a draw or another call making it
+    /// waits for that one. Counted as
+    /// [`Metrics::extended_contents`](crate::Metrics::extended_contents), with its time.
+    ///
+    /// A draw that needs a main pipeline first waits for the make in flight, or makes it itself
+    /// where none is: a first-use wait
     /// ([`Metrics::first_use_unfinished_waits`](crate::Metrics::first_use_unfinished_waits)),
     /// after which it records what it records with the pipeline made here. So a state this is
     /// never called for draws as one it was called for, its first draw making the pipeline.
@@ -3932,7 +4036,18 @@ impl RenderPipelineState {
     /// still made: the failed one is not kept, the first draw that needs it makes it again, and
     /// that draw answers the driver's error where that make fails too.
     pub fn finish_pipeline(&self) -> Result<(), Error> {
-        self.inner.compiled.finish()
+        let compiled = &self.inner.compiled;
+        compiled.finish()?;
+        let reads = (compiled
+            .draws
+            .extended_slots
+            .iter()
+            .zip(self.lowered_stages()))
+        .any(|(&slots, lowered)| lowered && slots != 0);
+        if self.extended() || !reads || !compiled.core.extended(true) {
+            return Ok(());
+        }
+        self.extended_content(false)?.inner.compiled.finish()
     }
 
     /// No Metal counterpart: the consumer's tag for the state, which a lost device's fault report
@@ -4271,6 +4386,7 @@ pub(crate) fn bare_vertex_untouched(words: u64, aliases: &Aliases, chroma: Chrom
     let Chroma {
         slots: [slots, _],
         planes: [planes, _],
+        // The map of extended-range textures aside: the vertex module was lowered under the same.
         kinds,
     } = chroma;
     (words as u32) == 0

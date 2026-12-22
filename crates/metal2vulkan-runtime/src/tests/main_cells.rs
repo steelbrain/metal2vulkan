@@ -232,7 +232,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
     let frag_chroma = Chroma {
         slots: [0, 0b10],
         planes: [0, 0b100],
-        kinds: Kinds::default(),
+        kinds: Kinds::default().extended(true),
     };
     assert!(bare_vertex_untouched(
         1u64 << 32,

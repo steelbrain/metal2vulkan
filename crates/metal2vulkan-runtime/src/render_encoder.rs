@@ -1978,9 +1978,7 @@ impl RenderCommandEncoder {
             self.set_base(lent);
             return Ok(());
         };
-        let building = (self.building.as_deref())
-            .expect("an encoder holds its command buffer's recording until it ends");
-        let (drawn, failed) = match state.for_pass(&building.device, (lacked, arrays), &self.pass) {
+        let (drawn, failed) = match state.for_pass((lacked, arrays), &self.pass) {
             Ok(made) => (made, None),
             Err(error) => (state.clone(), Some(error)),
         };
@@ -1995,11 +1993,12 @@ impl RenderCommandEncoder {
 
     /// `state` drawn through, its draws' buffers to be looked at again.
     fn set_base(&mut self, state: Lent<RenderPipelineState>) {
+        let extended = state.extended();
         self.pipeline = Some(state.clone());
         self.base = Some(state);
         self.words = 0;
         self.aliases = Aliases::default();
-        self.chroma = Chroma::default();
+        self.chroma = Chroma::own(extended);
         self.folded = false;
         self.route_draws();
         self.changed();
@@ -2113,6 +2112,10 @@ impl RenderCommandEncoder {
                 cause: TwoPlaneGap::CompiledFunction,
             })
         };
+        // And whether the content maps an extended-range texture's codes at its slots: the state's
+        // own does, or a slot it reads as `float` is bound to one. A function the consumer compiled
+        // holds the map.
+        let mut extended = base.extended();
         let mut chroma = Chroma::default();
         let mut srgb = false;
         for &(table, slot, _) in &draws.textures {
@@ -2131,6 +2134,7 @@ impl RenderCommandEncoder {
                     _ => return Err(unplaned()),
                 }
             }
+            extended |= lowered[table] && draws.extended_slots[table] >> slot & 1 == 1 && t.codes();
             if t.xr_srgb() {
                 let slots = (chroma.slots.get_mut(table)).zip(chroma.planes.get_mut(table));
                 match (lowered[table], slots) {
@@ -2157,6 +2161,7 @@ impl RenderCommandEncoder {
         if srgb {
             chroma.kinds = chroma.kinds.sampled(self.xr_srgb_states(chroma));
         }
+        chroma.kinds = chroma.kinds.extended(extended);
         if reached.0 && !base.lowers_every_stage() {
             return Err(compiled_function());
         }
@@ -2214,13 +2219,11 @@ impl RenderCommandEncoder {
         {
             return Ok(());
         }
-        let drawn = match (words, aliases.any(), chroma.any()) {
+        let other = chroma.any() || extended != base.extended();
+        let drawn = match (words, aliases.any(), other) {
             (0, false, false) => base,
             _ => {
-                let device = &(self.building.as_deref())
-                    .expect("an encoder holds its command buffer's recording until it ends")
-                    .device;
-                let made = base.for_draws(device, (words, &aliases, chroma))?;
+                let made = base.for_draws((words, &aliases, chroma))?;
                 // SAFETY: the encoder holds the borrow, and it ends before its command buffer
                 // commits.
                 unsafe { self.building().lend_render_pipeline(&made) }

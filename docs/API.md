@@ -234,6 +234,12 @@ the runtime's, the command line's, the compile worker's and every validation too
   `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a
   `BGRA10_XR` texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a
   code step); both are the runtime's known gaps.
+  Where no slot of a function is bound to a `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` texture,
+  set `LoweringInputs::no_extended_slots`: its slots' samples, gathers and reads are then the device's
+  texel with no such arithmetic, but at the slots `two_plane_slots` and `xr_srgb_slots` name, and a
+  texture of those formats bound at one of the others would read as its raw UNORM fields. A handle's
+  texture is mapped either way. The input enters the compile key only where set, and a function
+  lowered without it reads every texture as before.
   A `BGR10_XR_sRGB` texture is decoded by a function lowered for it: name each slot bound to one in
   `LoweringInputs::xr_srgb_slots`, and set `LoweringInputs::xr_srgb_handles` for a function that may
   reach one through a handle (`StageInterface::handle_float_images`). There the range test reaches

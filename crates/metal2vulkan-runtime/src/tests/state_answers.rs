@@ -92,6 +92,9 @@ mod on_device {
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::R8Unorm);
         each_device(Label::ContentDigest, |name, _, device| {
+            // The content of a device that has had a texture whose codes a slot maps: the
+            // translator's default lowering.
+            (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
             let digest = state(name, &device, &first).content_digest();
             let again = state(name, &device, &first).content_digest();
             assert_eq!(again, digest, "{name}: two states of one content");
@@ -144,6 +147,9 @@ mod on_device {
                     "{name}: {function}: two states of one content"
                 );
             }
+            // The content of a device that has had a texture whose codes a slot maps: the
+            // translator's default lowering.
+            (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
             let render = state(name, &device, &first);
             let size = render.allocated_size();
             assert_ne!(size, 0, "{name}: the render state");

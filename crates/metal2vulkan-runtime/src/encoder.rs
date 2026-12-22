@@ -1509,22 +1509,28 @@ impl ComputeCommandEncoder {
             }
             // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
             // `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels.
+            // And whether the content maps an extended-range texture's codes at its slots: the
+            // state's own does, or a slot the kernel reads as `float` is bound to one. A kernel the
+            // consumer compiled holds the map.
             let (mut slots, mut planes) = (0u128, 0u128);
+            let mut extended = state.extended();
             for &(slot, _) in &interface.textures {
                 if let Some(Some(t)) = self.textures.get(slot as usize) {
                     let srgb = t.xr_srgb();
                     slots |= u128::from(srgb || t.chroma_pairs()) << slot;
                     planes |= u128::from(srgb || t.two_plane()) << slot;
+                    extended |= interface.extended_slots >> slot & 1 == 1 && t.codes();
                 }
             }
             let chroma = Chroma {
                 slots: [slots, 0],
                 planes: [planes, 0],
                 kinds: match slots & planes {
-                    0 => kinds,
+                    0 => kinds.extended(extended),
                     both => {
                         let state = self.xr_srgb_state(both, interface);
-                        kinds.sampled([state, XrSrgbState::default()])
+                        let states = [state, XrSrgbState::default()];
+                        kinds.sampled(states).extended(extended)
                     }
                 },
             };
@@ -1547,7 +1553,8 @@ impl ComputeCommandEncoder {
             let aliases = Aliases {
                 slots: [first.as_ref().map_or(Vec::new(), |_| aliases), Vec::new()],
             };
-            let needed = |rows: u128| first.is_some() || words != 0 || chroma.any() || rows != 0;
+            let other = chroma.any() || extended != state.extended();
+            let needed = |rows: u128| first.is_some() || words != 0 || other || rows != 0;
             let mut found = match needed(rows) {
                 true => state.variant(aliases.clone(), words, chroma, rows != 0),
                 false => None,
