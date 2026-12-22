@@ -25,12 +25,12 @@ bb0:
   %i4 = bitcast %i3 to ptr addrspace(1)
   %i5 = load float, %i4, align 4
   %i6 = bitcast %i0 to ptr addrspace(0)
-  %i7 = call reassoc nnan ninf nsz arcp contract afn float @f2 [air Math(Math { f: Frexp, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, %i0) convergent
+  %i7 = call reassoc nnan ninf nsz arcp contract afn float @f2 [air Math(Math { f: Frexp { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, %i0) convergent
   %i8 = insertelement <4 x float> c26, %i5, i64 1
   %i9 = insertelement %i8, %i5, i64 3
   %i10 = bitcast %i1 to ptr addrspace(0)
-  %i11 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f3 [air Math(Math { f: Frexp, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i9, %i1) convergent
-  %i12 = call <4 x i32> @f4 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i9, i32 0) convergent
+  %i11 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f3 [air Math(Math { f: Frexp { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i9, %i1) convergent
+  %i12 = call <4 x i32> @f4 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i9, i32 0) convergent
   %i13 = shl i32 %a2, i32 3
   %i14 = zext %i13 to i64
   %i15 = getelementptr inbounds i32, %a1, %i14
@@ -41,12 +41,12 @@ bb0:
   %i20 = zext %i19 to i64
   %i21 = getelementptr inbounds i32, %a1, %i20
   store %i18, %i21, align 4
-  %i23 = call i32 @f5 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, i32 0) convergent
+  %i23 = call i32 @f5 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, i32 0) convergent
   %i24 = or i32 %i13, i32 2
   %i25 = zext %i24 to i64
   %i26 = getelementptr inbounds i32, %a1, %i25
   store %i23, %i26, align 4
-  %i28 = call i32 @f5 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, i32 3) convergent
+  %i28 = call i32 @f5 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i5, i32 3) convergent
   %i29 = or i32 %i13, i32 3
   %i30 = zext %i29 to i64
   %i31 = getelementptr inbounds i32, %a1, %i30
@@ -97,12 +97,12 @@ bb0:
   %i5 = trunc %i4 to i16
   %i6 = bitcast %i5 to half
   %i7 = bitcast %i0 to ptr addrspace(0)
-  %i8 = call reassoc nnan ninf nsz arcp contract afn half @f7 [air Math(Math { f: Frexp, precision: Precise, ty: NumTy { elem: F16, lanes: 1 } })](%i6, %i0) convergent
+  %i8 = call reassoc nnan ninf nsz arcp contract afn half @f7 [air Math(Math { f: Frexp { denormals: false }, precision: Precise, ty: NumTy { elem: F16, lanes: 1 } })](%i6, %i0) convergent
   %i9 = insertelement <4 x half> c37, %i6, i64 1
   %i10 = insertelement %i9, %i6, i64 3
   %i11 = bitcast %i1 to ptr addrspace(0)
-  %i12 = call reassoc nnan ninf nsz arcp contract afn <4 x half> @f8 [air Math(Math { f: Frexp, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i10, %i1) convergent
-  %i13 = call <4 x i32> @f9 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i10, i32 0) convergent
+  %i12 = call reassoc nnan ninf nsz arcp contract afn <4 x half> @f8 [air Math(Math { f: Frexp { denormals: false }, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i10, %i1) convergent
+  %i13 = call <4 x i32> @f9 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i10, i32 0) convergent
   %i14 = bitcast %i8 to i16
   %i15 = zext %i14 to i32
   %i16 = shl i32 %a2, i32 3
@@ -114,13 +114,13 @@ bb0:
   %i22 = zext %i21 to i64
   %i23 = getelementptr inbounds i32, %a1, %i22
   store %i20, %i23, align 4
-  %i25 = call i32 @f10 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F16, lanes: 1 } })](%i6, i32 0) convergent
+  %i25 = call i32 @f10 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F16, lanes: 1 } })](%i6, i32 0) convergent
   %i26 = or i32 %i16, i32 2
   %i27 = zext %i26 to i64
   %i28 = getelementptr inbounds i32, %a1, %i27
   store %i25, %i28, align 4
   %i30 = fpext %i6 to float
-  %i31 = call i32 @f5 [air Math(Math { f: Ilogb, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i30, i32 3) convergent
+  %i31 = call i32 @f5 [air Math(Math { f: Ilogb { denormals: false }, precision: Precise, ty: NumTy { elem: F32, lanes: 1 } })](%i30, i32 3) convergent
   %i32 = or i32 %i16, i32 3
   %i33 = zext %i32 to i64
   %i34 = getelementptr inbounds i32, %a1, %i33

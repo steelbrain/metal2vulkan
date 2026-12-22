@@ -1763,9 +1763,12 @@ fn a_defined_function_named_as_a_runtime_routine_is_the_modules_own() {
         matches!(
             &c,
             crate::ir::Callee::Air {
-                op: crate::intrinsics::AirIntrinsic::Math(m),
+                op: crate::intrinsics::AirIntrinsic::Math(crate::intrinsics::Math {
+                    f: crate::intrinsics::MathFn::Frexp { denormals: false },
+                    ..
+                }),
                 ..
-            } if m.f == crate::intrinsics::MathFn::Frexp
+            }
         ),
         "{c:?}"
     );

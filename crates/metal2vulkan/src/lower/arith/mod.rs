@@ -1629,7 +1629,7 @@ fn air_math(f: MathFn) -> Result<Fun, Error> {
         M::SinCos => Fun::SinCos,
         // Canonicalization replaces every runtime routine's call and every `nextafter`, `mad`,
         // `mul24` and `mad24` call (`air::canon::routine`).
-        M::Frexp | M::Ilogb | M::NextAfter | M::Mad | M::Mul24(_) | M::Mad24(_) => {
+        M::Frexp { .. } | M::Ilogb { .. } | M::NextAfter | M::Mad | M::Mul24(_) | M::Mad24(_) => {
             return Err(Error::Internal(crate::error::InternalError::new(
                 crate::error::InternalKind::Invariant,
                 "a call canonicalization writes as plain AIR survived it",

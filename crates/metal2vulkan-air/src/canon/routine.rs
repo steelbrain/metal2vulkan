@@ -4,10 +4,11 @@
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
 //! `___metal_ilogb_<T>(T x, i32 mode)`, which the math family decodes ([`MathFn::Frexp`],
-//! [`MathFn::Ilogb`]). After SCCP, [`expand`] replaces each call by the routine's answer in plain
-//! AIR: integer operations on the bits of `x` (a `half` widened exactly to `float` first), lane by
-//! lane in `T`'s shape, with no fast-math flags (the answer is the routine's, measured alike with
-//! and without fast math).
+//! [`MathFn::Ilogb`]); Metal 4.1 compiles them as `air.frexp.<T>(T x, thread I *e)` and
+//! `air.ilogb.<T>(T x)`, which answer as the routines but for a `float` denormal, below. After SCCP, [`expand`] replaces each call by the routine's answer
+//! in plain AIR: integer operations on the bits of `x` (a `half` widened exactly to `float` first),
+//! lane by lane in `T`'s shape, with no fast-math flags (the answer is the routine's, measured alike
+//! with and without fast math).
 //!
 //! **What Metal answers** (an M4, macOS 27.0.1; libraries compiled offline by `xcrun metal`, with
 //! and without `-fno-fast-math`, and with `air.compile.denorms_disable` stripped from the module,
@@ -28,6 +29,11 @@
 //! `fast::ilogb`, 3 for `precise::ilogb`) changes no answer; the decoder takes only those two.
 //! The vector forms answer lane by lane as the scalar one (every lane of the 2-, 3- and 4-lane
 //! forms checked).
+//!
+//! `air.frexp` and `air.ilogb` answer a `float` denormal as the number it is: the M3 Max (macOS
+//! 27.0.1) answers `(0.5, -148)` and -149 for `0x00000001`, `(0x3f7ffffe, -126)` and -127 for
+//! `0x007fffff`, and the table's answers for every other value (validation cases
+//! `{frexp,ilogb}-of-*-as-metal-4-1-compiles-it`).
 //!
 //! Runtime-compiled source keeps `float` denormals (`frexp(0x1p-149) = (0.5, -148)`): what it
 //! compiles to is not this routine, which AIR the translator receives calls by name.
@@ -77,8 +83,15 @@ use super::rewrite::invariant;
 /// What a call [`expand`] replaces computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
-    Frexp,
-    Ilogb,
+    /// `frexp`: `air.frexp` where it keeps `denormals`, else the runtime routine.
+    Frexp {
+        denormals: bool,
+    },
+    /// `ilogb`: `air.ilogb` where it keeps `denormals`, else the runtime routine, whose call has a
+    /// mode after the value.
+    Ilogb {
+        denormals: bool,
+    },
     NextAfter,
     /// A mask's vote, of one lane whatever the mask's width.
     Vote(MaskVote),
@@ -97,8 +110,11 @@ impl Kind {
     /// The call's operand count.
     fn arity(self) -> usize {
         match self {
-            Kind::Vote(_) => 1,
-            Kind::Frexp | Kind::Ilogb | Kind::NextAfter | Kind::Mul24 { .. } => 2,
+            Kind::Vote(_) | Kind::Ilogb { denormals: true } => 1,
+            Kind::Frexp { .. }
+            | Kind::Ilogb { denormals: false }
+            | Kind::NextAfter
+            | Kind::Mul24 { .. } => 2,
             Kind::Mad | Kind::Mad24 { .. } => 3,
         }
     }
@@ -133,8 +149,8 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
         _ => return None,
     };
     let kind = match f {
-        MathFn::Frexp => Kind::Frexp,
-        MathFn::Ilogb => Kind::Ilogb,
+        MathFn::Frexp { denormals } => Kind::Frexp { denormals },
+        MathFn::Ilogb { denormals } => Kind::Ilogb { denormals },
         MathFn::NextAfter => Kind::NextAfter,
         MathFn::Mad => Kind::Mad,
         MathFn::Mul24(s) => Kind::Mul24 {
@@ -167,6 +183,15 @@ struct Sink<'a> {
     out: &'a mut Body,
     parts: &'a mut ModuleParts,
     lanes: u32,
+}
+
+/// A value's `float` bits: `u`, `a` and `E` of the module docs, and whether it is answered as a
+/// zero (`E == 0`, or where denormals are kept, a zero alone).
+struct Split {
+    u: Value,
+    a: Value,
+    e: Value,
+    low: Value,
 }
 
 impl Sink<'_> {
@@ -270,8 +295,15 @@ impl Sink<'_> {
         self.push(to, InstKind::Cast { op, v }, m)
     }
 
-    /// `x`'s `float` bits and biased exponent: `(u, a, E)`.
-    fn bits(&mut self, r: Routine, x: Value, m: &mut Meter) -> Result<[Value; 3], Error> {
+    /// `x`'s `float` bits in the module docs' terms; with `denormals`, a `float` denormal's as if
+    /// the exponent had no least one.
+    fn split(
+        &mut self,
+        r: Routine,
+        x: Value,
+        denormals: bool,
+        m: &mut Meter,
+    ) -> Result<Split, Error> {
         let f32t = self.shaped(Type::Float, m)?;
         let i32t = self.shaped(Type::Int(32), m)?;
         let f = if r.half {
@@ -282,18 +314,42 @@ impl Sink<'_> {
         let u = self.cast(CastOp::Bitcast, f, i32t, m)?;
         let a = self.bin_k(BinOp::And, u, 0x7fff_ffff, m)?;
         let e = self.bin_k(BinOp::LShr, a, 23, m)?;
-        Ok([u, a, e])
+        let low = self.eq_k(e, 0, m)?;
+        // No `half` is a denormal once widened.
+        if r.half || !denormals {
+            return Ok(Split { u, a, e, low });
+        }
+        // A denormal is its bits, an integer, times 2^-149, and that integer is exact and normal
+        // as a `float`. Where `x` is no denormal the conversion is of a value nothing reads.
+        let whole = self.cast(CastOp::UIToFP, a, f32t, m)?;
+        let whole = self.cast(CastOp::Bitcast, whole, i32t, m)?;
+        let exponent = self.bin_k(BinOp::LShr, whole, 23, m)?;
+        let exponent = self.bin_k(BinOp::Add, exponent, 149u32.wrapping_neg(), m)?;
+        let zero = self.eq_k(a, 0, m)?;
+        let sign = self.bin_k(BinOp::And, u, 0x8000_0000, m)?;
+        let whole = self.bin(BinOp::Or, whole, sign, m)?;
+        Ok(Split {
+            u: self.select(i32t, low, whole, u, m)?,
+            a,
+            e: self.select(i32t, low, exponent, e, m)?,
+            low: zero,
+        })
     }
 
     /// `frexp(x)`, storing the exponent through `p`; the last instruction is the mantissa.
-    fn frexp(&mut self, r: Routine, x: Value, p: Value, m: &mut Meter) -> Result<(), Error> {
+    fn frexp(
+        &mut self,
+        r: Routine,
+        [x, p]: [Value; 2],
+        denormals: bool,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
         let (i32t, f32t, i1t) = (
             self.shaped(Type::Int(32), m)?,
             self.shaped(Type::Float, m)?,
             self.shaped(Type::Int(1), m)?,
         );
-        let [u, _, e] = self.bits(r, x, m)?;
-        let low = self.eq_k(e, 0, m)?;
+        let Split { u, e, low, .. } = self.split(r, x, denormals, m)?;
         let high = self.eq_k(e, 255, m)?;
         let keep = self.push(
             i1t,
@@ -337,11 +393,11 @@ impl Sink<'_> {
         Ok(())
     }
 
-    /// `ilogb(x)`; the last instruction is the result.
-    fn ilogb(&mut self, r: Routine, x: Value, m: &mut Meter) -> Result<(), Error> {
+    /// `ilogb(x)`, a `float` denormal's its own where `denormals`; the last instruction is the
+    /// result.
+    fn ilogb(&mut self, r: Routine, x: Value, denormals: bool, m: &mut Meter) -> Result<(), Error> {
         let i32t = self.shaped(Type::Int(32), m)?;
-        let [_, a, e] = self.bits(r, x, m)?;
-        let low = self.eq_k(e, 0, m)?;
+        let Split { a, e, low, .. } = self.split(r, x, denormals, m)?;
         let high = self.eq_k(e, 255, m)?;
         let fraction = self.bin_k(BinOp::And, a, 0x007f_ffff, m)?;
         let infinite = self.eq_k(fraction, 0, m)?;
@@ -484,8 +540,9 @@ impl Sink<'_> {
     /// The instructions of call `r` with operands `args`; the last is the call's result.
     fn emit(&mut self, r: Routine, args: &[Value], m: &mut Meter) -> Result<(), Error> {
         match (r.kind, args) {
-            (Kind::Frexp, [x, p]) => self.frexp(r, *x, *p, m),
-            (Kind::Ilogb, [x, _mode]) => self.ilogb(r, *x, m),
+            (Kind::Frexp { denormals }, [x, p]) => self.frexp(r, [*x, *p], denormals, m),
+            (Kind::Ilogb { denormals: false }, [x, _]) => self.ilogb(r, *x, false, m),
+            (Kind::Ilogb { denormals: true }, [x]) => self.ilogb(r, *x, true, m),
             (Kind::NextAfter, [x, y]) => self.next_after(r, *x, *y, m),
             (Kind::Vote(vote), [mask]) => self.vote(vote, *mask, m),
             (Kind::Mad, [a, b, c]) => self.mad(r, [*a, *b, *c], m),

@@ -610,30 +610,40 @@ fn metal_frexp_and_ilogb_routines_decode() {
     for (name, f, elem, lanes) in [
         (
             "___metal_frexp_float_pthreadint32",
-            MathFn::Frexp,
+            MathFn::Frexp { denormals: false },
             Elem::F32,
             1,
         ),
         (
             "___metal_frexp_half_pthreadint32",
-            MathFn::Frexp,
+            MathFn::Frexp { denormals: false },
             Elem::F16,
             1,
         ),
         (
             "___metal_frexp_v3float_pthreadv3int32",
-            MathFn::Frexp,
+            MathFn::Frexp { denormals: false },
             Elem::F32,
             3,
         ),
         (
             "___metal_frexp_v16half_pthreadv16int32",
-            MathFn::Frexp,
+            MathFn::Frexp { denormals: false },
             Elem::F16,
             16,
         ),
-        ("___metal_ilogb_float", MathFn::Ilogb, Elem::F32, 1),
-        ("___metal_ilogb_v4half", MathFn::Ilogb, Elem::F16, 4),
+        (
+            "___metal_ilogb_float",
+            MathFn::Ilogb { denormals: false },
+            Elem::F32,
+            1,
+        ),
+        (
+            "___metal_ilogb_v4half",
+            MathFn::Ilogb { denormals: false },
+            Elem::F16,
+            4,
+        ),
     ] {
         let m = routine(name).unwrap_or_else(|| panic!("{name}"));
         assert_eq!((m.f, m.ty), (f, NumTy { elem, lanes }), "{name}");

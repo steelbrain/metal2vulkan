@@ -2613,10 +2613,10 @@ fn barrier_and_fence_immediates_bind() {
 
 /// AIR 2.9 (deployment target macOS 27) spells `frexp` as the intrinsic `air.frexp.<T>`, where
 /// every earlier emitter outlines it as the runtime routine `___metal_frexp_<T>_pthread<I>`. Both
-/// spellings read to the same `Math`, so one expansion serves them (`canon::routine`), and the
-/// routine's name is still not an `air.*` one.
+/// spellings read to the same `Math` but for a denormal, which only the intrinsic keeps, so one
+/// expansion serves them (`canon::routine`), and the routine's name is still not an `air.*` one.
 #[test]
-fn air_2_9_frexp_reads_as_the_outlined_routine() {
+fn air_2_9_frexp_reads_as_the_outlined_routine_that_keeps_denormals() {
     for (ty, routine_ty) in [
         ("f32", "float_pthreadint32"),
         ("f16", "half_pthreadint32"),
@@ -2626,11 +2626,13 @@ fn air_2_9_frexp_reads_as_the_outlined_routine() {
         let decl = format!("{ty} ({ty}, p0)");
         let intrinsic = declared_air(&format!("air.frexp.{ty}"), &decl);
         let routine = declared_air(&format!("___metal_frexp_{routine_ty}"), &decl);
-        assert_eq!(intrinsic, routine, "{ty}");
-        let AirIntrinsic::Math(m) = intrinsic else {
+        let (AirIntrinsic::Math(intrinsic), AirIntrinsic::Math(routine)) = (intrinsic, routine)
+        else {
             panic!("{ty}: not a math function")
         };
-        assert_eq!(m.f, MathFn::Frexp, "{ty}");
+        assert_eq!(intrinsic.f, MathFn::Frexp { denormals: true }, "{ty}");
+        assert_eq!(routine.f, MathFn::Frexp { denormals: false }, "{ty}");
+        assert_eq!(intrinsic.ty, routine.ty, "{ty}");
     }
     // The operand form is still checked: the exponent pointer is a thread pointer, and no
     // other arity binds.
@@ -2657,7 +2659,10 @@ fn air_2_9_frexp_reads_as_the_outlined_routine() {
     let AirIntrinsic::Math(fast) = declared_air("air.fast_frexp.v4f32", "v4f32 (v4f32, p0)") else {
         panic!("not a math function")
     };
-    assert_eq!((fast.f, fast.precision), (MathFn::Frexp, Precision::Fast));
+    assert_eq!(
+        (fast.f, fast.precision),
+        (MathFn::Frexp { denormals: true }, Precision::Fast)
+    );
 }
 
 /// Before AIR 2.0 (deployment target macOS 10.12 and earlier, iOS 10 and earlier) a texture

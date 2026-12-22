@@ -8518,7 +8518,7 @@ variant	metal2vulkan-air::intrinsics::MathFn::Floor	Floor
 variant	metal2vulkan-air::intrinsics::MathFn::Fma	Fma
 variant	metal2vulkan-air::intrinsics::MathFn::Fmod	Fmod
 variant	metal2vulkan-air::intrinsics::MathFn::Fract	Fract
-variant	metal2vulkan-air::intrinsics::MathFn::Frexp	Frexp
+variant	metal2vulkan-air::intrinsics::MathFn::Frexp	Frexp { denormals: bool }
 variant	metal2vulkan-air::intrinsics::MathFn::HAdd	HAdd(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::IClamp	IClamp(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::IMax	IMax(Sign)
@@ -8526,7 +8526,7 @@ variant	metal2vulkan-air::intrinsics::MathFn::IMax3	IMax3(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::IMedian3	IMedian3(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::IMin	IMin(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::IMin3	IMin3(Sign)
-variant	metal2vulkan-air::intrinsics::MathFn::Ilogb	Ilogb
+variant	metal2vulkan-air::intrinsics::MathFn::Ilogb	Ilogb { denormals: bool }
 variant	metal2vulkan-air::intrinsics::MathFn::InsertBits	InsertBits(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::Ldexp	Ldexp
 variant	metal2vulkan-air::intrinsics::MathFn::Log	Log

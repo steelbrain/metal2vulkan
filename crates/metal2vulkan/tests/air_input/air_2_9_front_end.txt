@@ -24,7 +24,7 @@ bb0:
   %i2 = zext %a4 to i64
   %i3 = getelementptr inbounds <4 x float>, %a0, %i2
   %i4 = load <4 x float>, %i3, align 16
-  %i5 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f3 [air Math(Math { f: Frexp, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i4, %i0) arg1( Mod nocapture )
+  %i5 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f3 [air Math(Math { f: Frexp { denormals: true }, precision: Precise, ty: NumTy { elem: F32, lanes: 4 } })](%i4, %i0) arg1( Mod nocapture )
   %i6 = getelementptr inbounds <4 x float>, %a1, %i2
   store %i5, %i6, align 16
   %i8 = load <4 x i32>, %i0, align 16
