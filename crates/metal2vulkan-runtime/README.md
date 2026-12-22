@@ -3232,12 +3232,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`NotImplemented(Format)`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
-  dual-source blend (below), on every device the runtime opens: the floor requires `dualSrcBlend`,
-  the one query between that form and the translator's other, the fragment function's blend over
-  its own read of the destination, for a device without it (docs/API.md). The runtime's device
-  tests run that form through a view of each device without `dualSrcBlend`: within one code of
-  Metal's blend on every texel, through the attachment feedback loop, else in place in
-  rasterization order, and refused where the device has neither.
+  dual-source blend (below). The translator has a second form for a device without `dualSrcBlend`,
+  the fragment function's blend over its own read of the destination (docs/API.md). The runtime's
+  floor requires `dualSrcBlend`, so the runtime opens no device that takes the second form: today
+  only the translator's own consumers reach it. The runtime's device tests run it through a view
+  of each device without `dualSrcBlend`: within one code of Metal's blend on every texel, through
+  the attachment feedback loop, else in place in rasterization order, and refused where the device
+  has neither.
 - A blended `BGR10_XR` or `BGRA10_XR` attachment blends its codes in the device's precision,
   rounding to the field at every draw, where Metal's tile blends `half` values through the pass:
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
