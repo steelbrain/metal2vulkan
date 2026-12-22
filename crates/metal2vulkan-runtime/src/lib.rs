@@ -20,6 +20,7 @@ mod cache;
 mod capture;
 mod coherence;
 mod command;
+mod command_states;
 mod complete;
 mod copy_out;
 mod counters;

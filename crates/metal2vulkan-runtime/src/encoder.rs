@@ -1783,9 +1783,13 @@ impl ComputeCommandEncoder {
         });
         let interface = &kernel.interface;
         if self.facts.module != Some(module) {
+            // Looked at by each dispatch of such a kernel, which never holds its facts.
+            if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
+                indirect.no_command_copies()?;
+            }
             self.facts.managed = self.reaches_managed(interface);
             self.facts.host = self.writes_host(interface);
-            self.facts.module = Some(module);
+            self.facts.module = (!interface.copies_commands).then_some(module);
             self.facts.filled = false;
             let building = recording(&mut self.building);
             building.again = Again::default();

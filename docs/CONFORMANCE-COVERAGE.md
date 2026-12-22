@@ -31,19 +31,19 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 673 |
+| implemented Metal items | 674 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 671 |
-| of the reachable, exercised by the suite's Metal leg | 586 |
+| so reachable by some case | 672 |
+| of the reachable, exercised by the suite's Metal leg | 587 |
 | of the reachable, not exercised | 85 |
 | share of the reachable exercised | 87% |
-| of those exercised, no case reaching it loosens anything | 361 |
+| of those exercised, no case reaching it loosens anything | 362 |
 | of those exercised, a case reaching it loosens some site | 225 |
 | case modules | 226 |
 | committed recordings | 1627 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9750 |
+| ledger rows (a case whose gap is recorded) | 9786 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -413,7 +413,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLHeap` | 2 | 0 | 2 | 0 | `alpha_coverage_pairs`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… |
 | `MTLIndirectCommandBuffer` | 5 | 0 | 5 | 0 | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`… |
 | `MTLIndirectCommandBufferDescriptor` | 7 | 0 | 7 | 0 | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`… |
-| `MTLIndirectRenderCommand` | 8 | 0 | 8 | 0 | `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands` |
+| `MTLIndirectRenderCommand` | 9 | 0 | 9 | 0 | `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands` |
 | `MTLLinkedFunctions` | 6 | 0 | 6 | 0 | `mesh_pipeline_descriptors`, `pipeline_descriptors`, `tile_pipeline_descriptors`, `visible_tables` |
 | `MTLMeshRenderPipelineDescriptor` | 25 | 0 | 25 | 0 | `binary_archives`, `indirect_commands`, `mesh_barriers`, `mesh_commands`… |
 | `MTLObjectPayloadBinding` | 3 | 0 | 3 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
@@ -482,7 +482,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLFunctionHandle.h` | 1 | 1 | 0 |
 | `MTLHeap.h` | 2 | 2 | 0 |
 | `MTLIndirectCommandBuffer.h` | 12 | 12 | 0 |
-| `MTLIndirectCommandEncoder.h` | 8 | 8 | 0 |
+| `MTLIndirectCommandEncoder.h` | 9 | 9 | 0 |
 | `MTLLinkedFunctions.h` | 6 | 6 | 0 |
 | `MTLResource.h` | 2 | 2 | 0 |
 | `MTLSampler.h` | 18 | 18 | 0 |
@@ -624,8 +624,8 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `host_page_writes` | 4 | 4 | every field | 128 |
 | `imageblock_sizes` | 1 | 1 | every field | 24 |
 | `imageblock_slice_past_grid` | 1 | 1 | every field | 27 |
-| `indirect_command_depth` | 6 | 6 | every field | 175 |
-| `indirect_commands` | 9 | 9 | every field | 177 |
+| `indirect_command_depth` | 6 | 6 | every field | 176 |
+| `indirect_commands` | 9 | 9 | every field | 178 |
 | `indirect_private_types` | 1 | 0 | every field | 0 |
 | `indirect_ranges` | 28 | 28 | every field | 105 |
 | `int_attributes` | 1 | 1 | every field | 106 |
@@ -636,7 +636,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `managed_naming` | 5 | 0 | every field | 0 |
 | `math_routines` | 2 | 2 | every field | 25 |
 | `mesh_barriers` | 2 | 2 | every field | 50 |
-| `mesh_commands` | 2 | 2 | every field | 58 |
+| `mesh_commands` | 2 | 2 | every field | 59 |
 | `mesh_draws` | 6 | 6 | every field | 46 |
 | `mesh_partial_barriers` | 4 | 4 | every field | 45 |
 | `mesh_pipeline_descriptors` | 3 | 3 | every field | 47 |
@@ -1209,6 +1209,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
 | `MTLIndirectRenderCommand` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands` | 45 |
+| `setRenderPipelineState:` | yes | `indirect_command_depth`, `indirect_commands`, `mesh_commands` | 17 |
 | `setVertexBuffer:offset:atIndex:` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 43 |
 | `setFragmentBuffer:offset:atIndex:` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges` | 43 |
 | `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | yes | `indirect_command_depth`, `indirect_ranges` | 34 |
@@ -1888,8 +1889,8 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLArgumentEncoder` `setBuffers:offsets:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setComputePipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setComputePipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
-| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffer:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
+| `MTLArgumentEncoder` `setIndirectCommandBuffers:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineState:atIndex:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setRenderPipelineStates:withRange:` | missing | argument encoders | `argument_encoders` |
 | `MTLArgumentEncoder` `setSamplerState:atIndex:` | missing | argument encoders | `argument_encoder_crossings`, `argument_encoders` |
@@ -1918,7 +1919,7 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLCommandBuffer` `resourceStateCommandEncoder` | missing | the resource state encoder (sparse textures' mappings) | `command_buffer_facts`, `sparse_mappings` |
 | `MTLCommandQueue` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `command_buffer_facts` |
 | `MTLComputeCommandEncoder` `dispatchType` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `attribute_strides`, `buffer_bind_off_alignment`, `compute_encoder_commands`, `compute_heap_residency`, `imageblock_sizes`, `imageblock_slice_past_grid`, `sampler_bind_clamps`, `threadgroup_start`, `vector_word_phases` |
-| `MTLComputeCommandEncoder` `executeCommandsInBuffer:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLComputeCommandEncoder` `executeCommandsInBuffer:withRange:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
 | `MTLComputePipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `compute_pipeline_descriptors` |
 | `MTLComputePipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_pipeline_descriptors`, `pipeline_facts`, `pipeline_handlers` |
 | `MTLComputePipelineState` `device` | missing | a query or call metal2vulkan-runtime does not answer | `pipeline_facts`, `pipeline_handlers` |
@@ -1988,39 +1989,38 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLHeapDescriptor` `sparsePageSize` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `render_residency`, `sparse_heaps`, `sparse_mappings` |
 | `MTLHeapDescriptor` `storageMode` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_heap_residency`, `heap_facts`, `heap_plane_targets`, `render_residency`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `texture_descriptor_pairs` |
 | `MTLHeapDescriptor` `type` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`, `buffer_texture_blits`, `buffer_textures`, `chroma_pairs`, `command_buffer_errors`, `compressed_blits`, `compressed_moves`, `compressed_small_levels`, `compressed_views`, `compute_heap_residency`, `copy_out_strides`, `depth_stencil_copies`, `format_copies`, `fresh_contents`, `heap_facts`, `heap_plane_targets`, `pvrtc_cpu_order`, `pvrtc_rows`, `render_residency`, `resource_facts`, `sparse_heaps`, `sparse_mappings`, `stencil_beside_depth_samples`, `texture_buffer_tails`, `texture_descriptor_pairs`, `texture_fills`, `two_plane_copies`, `two_plane_heap_blits` |
-| `MTLIndirectCommandBuffer` `indirectComputeCommandAtIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxKernelThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxMeshBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
-| `MTLIndirectCommandBufferDescriptor` `maxObjectThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectCommandBufferDescriptor` `supportDynamicAttributeStride` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `concurrentDispatchThreadgroups:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `concurrentDispatchThreads:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `reset` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setComputePipelineState:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setImageblockWidth:height:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setKernelBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectComputeCommand` `setKernelBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setStageInRegion:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectComputeCommand` `setThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLIndirectRenderCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `setMeshBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `setObjectThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
-| `MTLIndirectRenderCommand` `setRenderPipelineState:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
-| `MTLIndirectRenderCommand` `setVertexBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectCommandBuffer` `indirectComputeCommandAtIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritCullMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthBias` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthClipMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritDepthStencilState` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritFrontFacingWinding` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `inheritTriangleFillMode` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxKernelThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxMeshBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxObjectBufferBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `mesh_commands` |
+| `MTLIndirectCommandBufferDescriptor` `maxObjectThreadgroupMemoryBindCount` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `supportColorAttachmentMapping` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectCommandBufferDescriptor` `supportDynamicAttributeStride` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `concurrentDispatchThreadgroups:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `concurrentDispatchThreads:threadsPerThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `reset` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setComputePipelineState:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setImageblockWidth:height:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setKernelBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectComputeCommand` `setKernelBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setStageInRegion:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectComputeCommand` `setThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
+| `MTLIndirectRenderCommand` `clearBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectRenderCommand` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
+| `MTLIndirectRenderCommand` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
+| `MTLIndirectRenderCommand` `setBarrier` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectRenderCommand` `setMeshBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `mesh_commands` |
+| `MTLIndirectRenderCommand` `setObjectBuffer:offset:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands`, `mesh_commands` |
+| `MTLIndirectRenderCommand` `setObjectThreadgroupMemoryLength:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
+| `MTLIndirectRenderCommand` `setVertexBuffer:offset:attributeStride:atIndex:` | missing | indirect command buffers past plain or indexed triangle or patch draws (`Gap::IndirectCommandBuffers`) | `indirect_commands` |
 | `MTLLibrary` `device` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `dynamic_libraries`, `library_facts` |
 | `MTLMeshRenderPipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
 | `MTLMeshRenderPipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `mesh_pipeline_descriptors` |
@@ -9042,7 +9042,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
 | `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
 | `heap-sizes-unspecialized` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatUnspecialize… |
-| `indirect-command-buffer-descriptor-properties` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
+| `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
+| `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
+| `indirect-command-buffer-descriptor-properties` | The runtime's descriptor has no `supportColorAttachmentMapping`, so the suite's runtime side answers it Unavailable. |
 | `indirect-commands-bind-count-limit` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-imageblock-extent` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
@@ -9050,12 +9052,46 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-compute-commands-reset-and-ranges` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-residency-usage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-stage-in-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-render-commands-drawn` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-inherited-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-patch-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-under-the-pass-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-vertex-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
+| `indirect-render-commands-vertex-stride` | The runtime's descriptor has no `supportDynamicAttributeStride`: a command's record holds no stride (the runtime's README, Known gaps of indirect command buffer… |
+| `indirect-command-buffer-descriptor-properties` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-command-buffer-descriptor-properties` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
+| `indirect-render-commands-drawn` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-render-commands-drawn` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
+| `indirect-render-commands-executed` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-render-commands-executed` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
+| `indirect-render-commands-inherited-state` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-render-commands-inherited-state` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
+| `indirect-render-commands-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-render-commands-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
+| `indirect-render-commands-under-the-pass-state` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-render-commands-under-the-pass-state` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |

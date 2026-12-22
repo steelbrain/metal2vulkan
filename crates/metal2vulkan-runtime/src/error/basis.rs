@@ -41,6 +41,8 @@ impl Refusal {
             Refusal::NoPipeline => RefusalBasis::MetalDocumented,
             Refusal::CommandRange => RefusalBasis::MetalDocumented,
             Refusal::CommandSlots { .. } => RefusalBasis::MetalMeasured,
+            Refusal::InheritedPipelineState => RefusalBasis::MetalDocumented,
+            Refusal::CommandStates => RefusalBasis::MetalMeasured,
             Refusal::PatchDraw => RefusalBasis::MetalMeasured,
             Refusal::MeshDraw => RefusalBasis::Ours,
             Refusal::NoTessellationFactorBuffer => RefusalBasis::MetalMeasured,

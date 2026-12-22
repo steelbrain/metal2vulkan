@@ -451,6 +451,8 @@ pub struct RtSide<'a> {
     command_buffers: Vec<rt::CommandBuffer>,
     samplers: Vec<rt::SamplerState>,
     render_pipelines: Vec<rt::RenderPipelineState>,
+    /// The indirect command buffers a case encoded ([`Side::indirect_command_buffer`]).
+    indirect_commands: Vec<rt::IndirectCommandBuffer>,
     depth_stencils: Vec<rt::DepthStencilState>,
     /// Each heap the case made, as its consumer makes one ([`Side::heap`]).
     heaps: Vec<RtHeap>,
@@ -544,6 +546,7 @@ impl<'a> RtSide<'a> {
             command_buffers: Vec::new(),
             samplers: Vec::new(),
             render_pipelines: Vec::new(),
+            indirect_commands: Vec::new(),
             depth_stencils: Vec::new(),
             heaps: Vec::new(),
             dispatched: BTreeSet::new(),
@@ -1803,6 +1806,23 @@ impl Side for RtSide<'_> {
         stage_input: Option<&StageInput>,
     ) -> Answer<Handle> {
         self.compute_state_for_commands(library, entry, stage_input)
+    }
+
+    fn indirect_command_buffer(
+        &mut self,
+        descriptor: &crate::indirect_commands::IcbDescriptor,
+        commands: &[crate::indirect_commands::EncodedCommand],
+    ) -> Answer<crate::indirect_commands::CommandsMade> {
+        self.encoded_commands(descriptor, commands)
+    }
+
+    fn indirect_commands_size(&mut self, commands: Handle) -> Answer<u64> {
+        Ok(u64::from(self.held_commands(commands)?.size()))
+    }
+
+    fn reset_indirect_commands(&mut self, commands: Handle, first: u64, count: u64) -> Answer<()> {
+        let range = states::command_range(first, count);
+        (self.held_commands(commands)?.reset(range)).map_err(|error| Failure::of_rt(&error))
     }
 
     fn compute_pipeline_with_descriptor(

@@ -306,7 +306,9 @@ front or back made (`front_libraries_found`, `back_libraries_found`), and the li
 each `execute_commands_in_buffer` or `execute_commands_in_buffer_with_range` call that answered
 `Ok` (`indirect_executions`), and the commands their ranges named, a range the CPU gives by its
 length and a range a buffer holds by the indirect command buffer's size, the most it runs
-(`indirect_execution_commands`), the same for a frame that executes the same ranges; the
+(`indirect_execution_commands`), the same for a frame that executes the same ranges, and the runs of
+neighbouring commands of one pipeline state that executions of commands that set their own drew
+(`indirect_state_runs`); the
 submissions whose `vkQueueSubmit2` answered out of memory and were retried (`submit_retries`), and
 the guest's command buffers that ended `OutOfMemory` when the retry answered so too
 (`command_buffers_out_of_memory`, Queues, command buffers and events below); the allocations whose
@@ -9087,6 +9089,19 @@ pass's end orders its writes before every later command.
   an encoding binds goes into the command's record, as the bind counts say, and no execution reads
   it. Such an execution takes no token for a buffer slot, so neither `Tokens` nor a slot in a
   parameter block refuses it.
+- Each command of a buffer made without `inheritPipelineState`, Metal's default, draws with the
+  render pipeline state the CPU set on it (`IndirectRenderCommand::set_render_pipeline_state`), which
+  must be made with `supportIndirectCommandBuffers` (else `UnflaggedState`). The states lie beside
+  the records, on the CPU, by command, each kept until the command is given another or the CPU
+  resets it. An execution draws the range in runs of neighbouring commands of one state, in order:
+  the parts of one execution a run, each with that state, which the command buffer keeps until it
+  completes, and then the encoder's own state, or none, is set again. Commands that all hold one
+  state are one run, recorded as commands that inherit it are. A command with no state ends no run
+  and begins none: one with a draw, which Metal requires a state for, draws with its run's. Over a
+  range a buffer holds, the count kernel runs once a run, for all of them in one end of the
+  rendering. A function's encoding of a command, a function's reset and a
+  blit's leave it its state, and a blit's copy carries its source's. `indirect_state_runs` counts
+  the runs.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.
@@ -9280,6 +9295,23 @@ pass's end orders its writes before every later command.
     a rendering ended for it, the light frame took 1,896.7 us against 1,909.8 on the 3090 and 808.1
     against 745.1 on the XTX (5 and 3 of 9 pairs at one clock state), each with timestamps around
     each piece, so it is not the runtime's form.
+- Commands that set their own pipeline state cost one execution a run of neighbouring commands of
+  one state, where Metal runs one for the range. A range whose every command sets another state than
+  the one before it is an execution a command, each with the per-call cost above: about 28 us of
+  GPU time a call on the RTX 3090 and about 4.0 us on the RX 7900 XTX (the probe's, of executions of
+  the light frame under one state). Vulkan draws commands of several states in one execution through
+  an indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
+  (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
+- The states an execution draws with are the ones its commands have as it is encoded, where Metal
+  draws with the ones they have as the GPU reaches them. So a command that a command buffer not yet
+  committed executes, copies or copies over takes no other state until that command buffer is
+  committed or dropped (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again,
+  is taken. Two command buffers of which one copies commands and the other executes the copies are
+  taken to run in the order they were encoded in.
+- A function that copies render commands (`render_command::copy_command`) is refused at its dispatch
+  or draw while an indirect command buffer whose commands set their own state lives on the device
+  (`IndirectCommandsKind::CommandCopies`), whichever buffers it copies between: the states are the
+  CPU's, and which command it copies only the GPU reads.
 - A command's buffer slots reach its functions through the push bytes alone, so each slot a
   command binds needs its word in the state's push window, `W` bytes (256, or 128 on a device
   whose `maxPushConstantsSize` is 128), which the vertex and fragment
@@ -9355,28 +9387,25 @@ pass's end orders its writes before every later command.
   either kind on a device
   whose `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage
   (`TessellationStages`: a buffer of patch draws alone at its making, one of other draws too at an
-  execution of patches), commands that set their
-  own pipeline state
-  (`CommandPipelines`, on every device), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
+  execution of patches), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
   `maxIndirectSequenceCount` (`Capacity`), a compute state for indirect command buffers
-  (`ComputeCommands`), an execution with a state made without `supportIndirectCommandBuffers`
-  (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`
+  (`ComputeCommands`), an execution with a state made without `supportIndirectCommandBuffers`, or
+  such a state set on a command (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`
   (`Tokens`, which only lavapipe's 16 reach before the push bytes run out, in a window of 256
   bytes), and one whose functions
   read what a command cannot carry: a slot the command holds or a patch draw's address outside the
   push bytes (at most 24
   vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
-- Commands draw with the executing encoder's render states whatever the descriptor's other
-  `inherit*` properties say. Not built: compute commands and a function's copies of
+- Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
+  descriptor's other `inherit*` properties say. Not built: compute commands and a function's copies of
   them, and draws of points, lines and strips, plain or indexed, since an execution draws one
   topology: a function's encoding of one is the translator's refusal
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
   command is, and the CPU's is `Gap::IndirectCommandBuffers` of `Primitives`.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
-  `CommandTypes`. A general gap comes before them: the conformance suite's three mesh command cases
-  each set their own pipeline state (`CommandPipelines`). With that built, the mesh types take a
+  `CommandTypes`. They take a
   command layout of their own (the `VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT` token),
   with each draw's group counts and threadgroup sizes, as a direct mesh draw pushes them.
 

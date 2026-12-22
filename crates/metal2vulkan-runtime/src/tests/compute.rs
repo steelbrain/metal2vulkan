@@ -69,6 +69,7 @@ pub(crate) mod on_device {
             numbered: Vec::new(),
             constexprs: Vec::new(),
             reads_unbound: false,
+            copies_commands: false,
             handle_float_images: false,
             handle_float_writes: false,
             planes: false,

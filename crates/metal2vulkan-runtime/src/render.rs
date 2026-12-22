@@ -469,6 +469,9 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
+    /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
+    /// looks at (`Indirect::no_command_copies`).
+    pub(crate) copies_commands: bool,
     /// Whether a function may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// draw runs the content lowered under `LoweringInputs::chroma_handles`, and while a texture
@@ -1781,6 +1784,10 @@ fn draws(
             // A viewport twin's vertex function, which folds the map its push field holds
             // (`FieldValue::ViewportFold`) into its position.
             RuntimeFact::ViewportFold => {}
+            // A copy of a render command, which leaves out the pipeline state of a command that
+            // sets its own: refused at the draw while such a command lives
+            // (`Draws::copies_commands`).
+            RuntimeFact::CommandCopies => {}
             // An object or mesh function's threadgroups at the state's maximum: its workgroup of
             // that many threads in one row, a multiple of its subgroup size, within the stage's
             // device limits, which the state's creation specializes ([`MeshThreads`]), and each
@@ -2122,6 +2129,8 @@ fn draws(
         bindings,
         strides,
         reads_unbound: translated.reads_unbound_resources,
+        copies_commands: (pipeline.dependencies.iter())
+            .any(|dependency| dependency.fact == RuntimeFact::CommandCopies),
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),
@@ -4433,6 +4442,12 @@ impl RenderPipelineState {
     /// of the mesh stage.
     pub fn required_threads_per_mesh_threadgroup(&self) -> [u32; 3] {
         (self.inner.compiled.mesh).map_or([0; 3], |mesh| mesh.required[1])
+    }
+
+    /// For the device tests: the state, held by nothing here.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn watched(&self) -> std::sync::Weak<impl Sized + use<>> {
+        Arc::downgrade(&self.inner)
     }
 
     /// Whether two handles are one state.

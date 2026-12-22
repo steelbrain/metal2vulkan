@@ -887,6 +887,27 @@ impl RtSide<'_> {
                 };
                 (encoder.use_resource(resource, usage(bits.as_raw() as u64)?)).map_err(of_rt)
             }
+            // The runtime's call names no stages: it declares the access for every one.
+            RenderStep::UseBuffer {
+                buffer: held,
+                write,
+                ..
+            } => {
+                let usage = match write {
+                    true => rt::ResourceUsage::READ | rt::ResourceUsage::WRITE,
+                    false => rt::ResourceUsage::READ,
+                };
+                (encoder.use_resource(rt::Resource::Buffer(buffer(*held)?), usage)).map_err(of_rt)
+            }
+            RenderStep::ExecuteCommands {
+                commands,
+                first,
+                count,
+            } => {
+                let range = super::states::command_range(*first, *count);
+                (encoder.execute_commands_in_buffer(self.held_commands(*commands)?, range))
+                    .map_err(of_rt)
+            }
             other => Err(Failure::unavailable(&step_name(other))),
         }
     }

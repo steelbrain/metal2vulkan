@@ -380,7 +380,8 @@ the runtime's, the command line's, the compile worker's and every validation too
   indices' addresses in the index token's place), its `draw_indexed_patches` (the same, and the
   control-point indices' address past that place), its `reset` and its `copy_command` (another
   command's record, where both buffers' commands hold the same slots) write them, each only where
-  the command's index is below the buffer's capacity (a copy's source too); any other
+  the command's index is below the buffer's capacity (a copy's source too); a function that copies
+  states `RuntimeFact::CommandCopies`, as a record holds no pipeline state; any other
   indirect-command operation, a compute command's copy among them, is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under
@@ -390,8 +391,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   and the function pulls every vertex attribute it reads.
   Where the GPU writes the range, the parts' counts come from a kernel built from no Metal
   function, `pipeline::own_kernel(OwnKernel::ExecutionCounts, profile)`: one workgroup a part
-  reads the range and writes the part's count, the commands it runs through the range's last,
-  into the parameter block `pipeline::ExecutionCounts` lays out, where each part's
+  of a run of the buffer's neighbouring commands (all of them, where they inherit the encoder's
+  pipeline state) reads the range and writes the part's count, the commands it runs through the
+  range's last, into the parameter block `pipeline::ExecutionCounts` lays out, where each part's
   `sequenceCountAddress` reads it. Its interface is a compiled function's: the one push range,
   holding the block's device address at offset 0, and no descriptor.
 - **A blit's copy between a buffer and a multisample texture's samples.** No Vulkan copy command

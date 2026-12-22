@@ -130,6 +130,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         bindings: Vec::new(),
         strides: false,
         reads_unbound: false,
+        copies_commands: false,
         handle_float_images: false,
         handle_float_writes: false,
         planes: false,
@@ -364,7 +365,7 @@ pub(crate) mod on_device {
 
     /// A buffer of `count` commands of `d`, or `None` (printed) on a device without the extension,
     /// which refuses it by name.
-    fn commands(
+    pub(crate) fn commands(
         name: &str,
         device: &Device,
         d: &IndirectCommandBufferDescriptor,
@@ -410,7 +411,7 @@ pub(crate) mod on_device {
         });
     }
 
-    fn function(library: &Library, name: &str) -> StageSource {
+    pub(crate) fn function(library: &Library, name: &str) -> StageSource {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("the function"),
         ))
@@ -1392,9 +1393,11 @@ pub(crate) mod on_device {
 
     /// The user-space instructions an `execute_commands_in_buffer` call retires on the encoding
     /// thread, over 1 command and over 16, in a buffer of indexed draws (one execution a call) and
-    /// in one of plain and indexed draws (two executions a command), each call made 16 times in
-    /// one encoder after one uncounted, over reset commands, which draw nothing. The device is
-    /// opened without the validation layer, so the count is the runtime's and the driver's.
+    /// in one of plain and indexed draws (two executions a command), and over 16 indexed draws
+    /// that set their own pipeline state, one state for all (one execution) and two by turns (16),
+    /// each call made 16 times in one encoder after one uncounted, over reset commands, which draw
+    /// nothing. The device is opened without the validation layer, so the count is the runtime's and
+    /// the driver's.
     /// Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
     /// README's known gaps carry a release build's counts.
     #[test]
@@ -1447,6 +1450,50 @@ pub(crate) mod on_device {
                 run(name, &command_buffer);
                 per_call.push(counted / u64::from(CALLS));
             }
+            let other = {
+                let mut d = RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
+                d.fragment = Some(function(&indexed, "icb_indexed_fragment"));
+                d.color_attachments[0] =
+                    Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                d.support_indirect_command_buffers = true;
+                crate::tests::draw::on_device::state(name, &device, &d)
+            };
+            for by_turns in [false, true] {
+                let mut d = descriptor(3, 1);
+                d.inherit_pipeline_state = false;
+                let commands = ok(name, device.new_indirect_command_buffer(&d, 16));
+                for i in 0..16 {
+                    let of = [&state, &other][usize::from(by_turns && i % 2 == 1)];
+                    let command = ok(name, commands.indirect_render_command(i));
+                    ok(name, command.set_render_pipeline_state(of));
+                }
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(
+                    name,
+                    command_buffer.render_command_encoder(&pass(&color, None)),
+                );
+                ok(name, e.execute_commands_in_buffer(&commands, 0..16));
+                let ((), counted) = (counter.measure(|| {
+                    for _ in 0..CALLS {
+                        ok(name, e.execute_commands_in_buffer(&commands, 0..16));
+                    }
+                }))
+                .expect("a count");
+                e.end_encoding();
+                run(name, &command_buffer);
+                per_call.push(counted / u64::from(CALLS));
+            }
+            println!(
+                "{name}: user-space instructions an execute call: {} over 16 commands that set one \
+                 pipeline state (1 execution), {} over 16 that set two by turns (16 executions)",
+                per_call[4], per_call[5]
+            );
             println!(
                 "{name}: user-space instructions an execute call: {} over 1 command of indexed \
                  draws (1 execution), {} over 1 of plain and indexed draws (2 executions), {} \

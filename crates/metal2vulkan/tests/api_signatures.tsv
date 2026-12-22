@@ -150,6 +150,7 @@ assoc-const	metal2vulkan::pipeline::CommandWrites::STAGE_IN_REGION	pub const STA
 assoc-const	metal2vulkan::pipeline::CommandWrites::THREADGROUP_MEMORY	pub const THREADGROUP_MEMORY: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	pub const CAPACITY_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	pub const COUNTS_AT: u32
+assoc-const	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	pub const FIRST_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::PART_AT	pub const PART_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::RANGE_AT	pub const RANGE_AT: u32
 assoc-const	metal2vulkan::pipeline::FunctionHandle::NULL_WORD	pub const NULL_WORD: u32
@@ -338,7 +339,8 @@ assoc-const-value	metal2vulkan::pipeline::CommandWrites::RESET	1 <<13
 assoc-const-value	metal2vulkan::pipeline::CommandWrites::STAGE_IN_REGION	1 <<11
 assoc-const-value	metal2vulkan::pipeline::CommandWrites::THREADGROUP_MEMORY	1 <<10
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	8
-assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	16
+assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	20
+assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	16
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::PART_AT	12
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::RANGE_AT	0
 assoc-const-value	metal2vulkan::pipeline::FunctionHandle::NULL_WORD	0
@@ -1736,6 +1738,7 @@ field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: T
 field	metal2vulkan-runtime::Metrics.in_pass_barriers	pub in_pass_barriers: u64
 field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_execution_commands: u64
 field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64
+field	metal2vulkan-runtime::Metrics.indirect_state_runs	pub indirect_state_runs: u64
 field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
 field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
 field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
@@ -6528,6 +6531,7 @@ method	metal2vulkan-runtime::IndirectRenderCommand::draw_patches	pub fn draw_pat
 method	metal2vulkan-runtime::IndirectRenderCommand::draw_primitives	pub fn draw_primitives(&self, primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::reset	pub fn reset(&self)
 method	metal2vulkan-runtime::IndirectRenderCommand::set_fragment_buffer	pub fn set_fragment_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::set_render_pipeline_state	pub fn set_render_pipeline_state(&self, state: &RenderPipelineState) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::set_vertex_buffer	pub fn set_vertex_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::Instance::extensions	pub fn extensions(&self) -> &[CString]
 method	metal2vulkan-runtime::Instance::new	pub fn new(extensions: &[&CStr]) -> Result<Instance, Error>
@@ -9041,12 +9045,13 @@ variant	metal2vulkan-runtime::IndexClass::Sampler	Sampler
 variant	metal2vulkan-runtime::IndexClass::Texture	Texture
 variant	metal2vulkan-runtime::IndirectCommandsKind::BindCount	BindCount
 variant	metal2vulkan-runtime::IndirectCommandsKind::Capacity	Capacity
-variant	metal2vulkan-runtime::IndirectCommandsKind::CommandPipelines	CommandPipelines
+variant	metal2vulkan-runtime::IndirectCommandsKind::CommandCopies	CommandCopies
 variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { types: IndirectCommandType }
 variant	metal2vulkan-runtime::IndirectCommandsKind::ComputeCommands	ComputeCommands
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
 variant	metal2vulkan-runtime::IndirectCommandsKind::Primitives	Primitives { primitive_type: PrimitiveType }
+variant	metal2vulkan-runtime::IndirectCommandsKind::StateAfterExecution	StateAfterExecution
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
@@ -9240,6 +9245,7 @@ variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64
 variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
 variant	metal2vulkan-runtime::Refusal::CommandSlots	CommandSlots { source: [u32; 2], destination: [u32; 2] }
+variant	metal2vulkan-runtime::Refusal::CommandStates	CommandStates
 variant	metal2vulkan-runtime::Refusal::Committed	Committed
 variant	metal2vulkan-runtime::Refusal::ContentsInFlight	ContentsInFlight { command_buffers: u64 }
 variant	metal2vulkan-runtime::Refusal::ControlPointIndexBufferOffset	ControlPointIndexBufferOffset { offset: u64, index_size: u64 }
@@ -9266,6 +9272,7 @@ variant	metal2vulkan-runtime::Refusal::IndicesNotGranted	IndicesNotGranted { cla
 variant	metal2vulkan-runtime::Refusal::IndirectArgumentsPastEnd	IndirectArgumentsPastEnd { offset: u64, length: u64, needed: u64 }
 variant	metal2vulkan-runtime::Refusal::IndirectCommandZeros	IndirectCommandZeros { cause: ZerosRefused }
 variant	metal2vulkan-runtime::Refusal::IndirectOffset	IndirectOffset { offset: u64, length: u64 }
+variant	metal2vulkan-runtime::Refusal::InheritedPipelineState	InheritedPipelineState
 variant	metal2vulkan-runtime::Refusal::ManagedBlockPrivate	ManagedBlockPrivate { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::ManagedCopyExported	ManagedCopyExported { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::ManagedCopyMissing	ManagedCopyMissing
@@ -10820,6 +10827,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::AmplificationDraws	AmplificationDra
 variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CallThreadgroups	CallThreadgroups
+variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
 variant	metal2vulkan::pipeline::RuntimeFact::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::RuntimeFact::DepthRangeFold	DepthRangeFold
 variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { slot: SlotRef }

@@ -5,6 +5,7 @@ use crate::alias::{Aliased, Marks, Placement};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
 use crate::coherence::{self, Ranges};
+use crate::command_states::Uncommitted;
 use crate::complete::Completion;
 use crate::counters::{home_moves, Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
@@ -412,6 +413,9 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// From its first execution or copy of commands that set their own pipeline states until its
+    /// commit ends the recording (`crate::command_states`).
+    uncommitted: Option<Arc<Uncommitted>>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -825,6 +829,7 @@ impl CommandBuffer {
                         presents: Vec::new(),
                         shadow_levels: None,
                         marks: None,
+                        uncommitted: None,
                     })),
                     ended: None,
                     times: Times::default(),
@@ -2840,6 +2845,15 @@ impl Building {
         // SAFETY: hold, then note: the command buffer's read blocks keep `block` now, until it
         // retires or drops.
         unsafe { self.hand_block(block) };
+    }
+
+    /// What the commands it executes or copies, whose states the CPU sets, are held to until it
+    /// commits.
+    pub(crate) fn uncommitted(&mut self) -> Arc<Uncommitted> {
+        Arc::clone(
+            self.uncommitted
+                .get_or_insert_with(|| Arc::new(Uncommitted)),
+        )
     }
 
     /// A command recorded may read through something other than its bound slots.

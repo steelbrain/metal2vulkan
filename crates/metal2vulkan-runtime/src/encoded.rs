@@ -20,9 +20,10 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::{lock, Core};
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
-use crate::indirect::IndirectCommandBuffer;
+use crate::indirect::{executes_commands, IndirectCommandBuffer};
 use crate::memory::Block;
 use crate::pipeline::address_word;
+use crate::render::RenderPipelineState;
 use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
 use crate::submit::Held;
 
@@ -190,6 +191,9 @@ impl IndirectCommandBuffer {
         }
         let nil = self.nil();
         let command = self.layout().reset_command(address_word(nil), nil);
+        if let Some(states) = self.states() {
+            states.reset(range.clone());
+        }
         self.encoded().write(self, range, &[(0, &command)]);
         Ok(())
     }
@@ -204,9 +208,8 @@ impl IndirectCommandBuffer {
 /// the program does, until every command buffer that executes the command has completed. Commands
 /// a command buffer in flight executes are the program's to leave alone.
 ///
-/// Metal's setters of a pipeline state (`setRenderPipelineState:`) and of render states
-/// (`setDepthStencilState:` and the others) have no counterpart: a command draws with the
-/// executing encoder's.
+/// Metal's setters of render states (`setDepthStencilState:` and the others) have no counterpart:
+/// a command draws with the executing encoder's.
 #[derive(Clone)]
 pub struct IndirectRenderCommand {
     buffer: IndirectCommandBuffer,
@@ -297,6 +300,39 @@ impl IndirectRenderCommand {
         let word = address_word(address).to_le_bytes();
         self.write(&[(at(self.buffer.layout(), index), &word)]);
         Ok(())
+    }
+
+    /// `setRenderPipelineState:`: the state the command draws with in every execution encoded after
+    /// the call, of a buffer made without `inheritPipelineState`. The buffer keeps the state until
+    /// the command is given another or the CPU resets it, and a command buffer that executes the
+    /// command keeps it until it completes. Metal draws with the state a command has when the GPU
+    /// reaches it, so the state of a command that a command buffer not yet committed executes or
+    /// copies does not change (the runtime README's known gaps). A reset or a draw a function or a
+    /// blit encodes leaves the command its state.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's state;
+    /// [`Refusal::InheritedPipelineState`] for a buffer whose commands inherit the encoder's;
+    /// [`Refusal::MeshDraw`] for a mesh render pipeline state; [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::UnflaggedState`] for a state made without
+    /// `supportIndirectCommandBuffers`, and of [`IndirectCommandsKind::StateAfterExecution`] for
+    /// another state than the command has while such a command buffer reads it.
+    pub fn set_render_pipeline_state(&self, state: &RenderPipelineState) -> Result<(), Error> {
+        if !state.is_of(self.buffer.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let Some(states) = self.buffer.states() else {
+            return Err(Error::Refused(Refusal::InheritedPipelineState));
+        };
+        let compiled = &state.inner.compiled;
+        if compiled.mesh.is_some() {
+            return Err(Error::Refused(Refusal::MeshDraw));
+        }
+        if !executes_commands(&compiled.draws) {
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::UnflaggedState,
+            }));
+        }
+        states.set(self.index, state)
     }
 
     /// `setVertexBuffer:offset:atIndex:`. `None` unbinds the slot, which then reads zeros, as an
@@ -490,8 +526,12 @@ impl IndirectRenderCommand {
         Ok(())
     }
 
-    /// `reset`: the command draws nothing, with every slot bound to nothing.
+    /// `reset`: the command draws nothing, with every slot bound to nothing and no pipeline state
+    /// of its own.
     pub fn reset(&self) {
+        if let Some(states) = self.buffer.states() {
+            states.reset(self.index..self.index + 1);
+        }
         let nil = self.buffer.nil();
         let command = self.buffer.layout().reset_command(address_word(nil), nil);
         self.write(&[(0, &command)]);

@@ -331,6 +331,11 @@ pub enum RuntimeFact {
     /// viewport Vulkan takes, and pushes the map that carries Metal's viewport's clip space to
     /// that one's.
     ViewportFold,
+    /// The function copies a render command onto another (`render_command::copy_command`): it
+    /// copies the command's record, which holds no pipeline state. A consumer that keeps the
+    /// states of the commands of buffers made without `inheritPipelineState` beside their records
+    /// keeps the destination command's, where Metal copies the source's.
+    CommandCopies,
 }
 
 impl RuntimeFact {
@@ -393,6 +398,7 @@ impl RuntimeFact {
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::DepthRangeFold => "DepthRangeFold",
             RuntimeFact::ViewportFold => "ViewportFold",
+            RuntimeFact::CommandCopies => "CommandCopies",
         }
     }
 }

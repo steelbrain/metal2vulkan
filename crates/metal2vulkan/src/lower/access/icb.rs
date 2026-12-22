@@ -79,6 +79,7 @@ use crate::lower::select::SelectCx;
 use crate::memory::leaf::k32;
 use crate::memory::provenance::Repr;
 use crate::memory::roots::k64;
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::IndirectDrawLayout as Records;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
@@ -410,6 +411,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
         }
         IndirectCommand::CopyRenderCommand => {
             needs(cx)?;
+            cx.facts.insert(RuntimeFact::CommandCopies);
             Write::Copy {
                 records: word(cx, arg(2)?)?,
                 index: value(cx, arg(3)?)?,

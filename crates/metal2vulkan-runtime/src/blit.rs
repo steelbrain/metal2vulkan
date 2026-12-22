@@ -43,6 +43,7 @@
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::command::{Building, CommandBuffer};
+use crate::command_states::CommandStates;
 use crate::copy_out;
 use crate::counters::{home_moves, Metric};
 use crate::device::Core;
@@ -1180,7 +1181,8 @@ impl BlitCommandEncoder {
 
     /// `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`: commands
     /// `source_range` of `source` copied over commands `destination_index` and up of
-    /// `destination`, each with the buffers it binds and its draw: one `vkCmdCopyBuffer` of their
+    /// `destination`, each with the buffers it binds, its draw and, where its buffer's commands set
+    /// their own, its pipeline state: one `vkCmdCopyBuffer` of their
     /// records between a fill's two barriers. A copy within one buffer onto commands it reads
     /// writes each command as it stood before the copy, as an Apple M3 Max does: a
     /// `vkCmdCopyBuffer` for each run of as many commands as lie between the two ranges' firsts.
@@ -1189,8 +1191,12 @@ impl BlitCommandEncoder {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::CommandRange`] for a
     /// range past either buffer's commands; [`Refusal::CommandSlots`] for two buffers whose
-    /// commands hold different numbers of buffer slots; [`Error::Vulkan`] where the command buffer
-    /// cannot record.
+    /// commands hold different numbers of buffer slots; [`Refusal::CommandStates`] for a buffer
+    /// whose commands inherit the encoder's pipeline state and one whose commands set their own;
+    /// [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)
+    /// for a copy of another pipeline state over a command that another command buffer not yet committed
+    /// executes or copies; [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_indirect_command_buffer(
         &mut self,
         source: &IndirectCommandBuffer,
@@ -1202,10 +1208,14 @@ impl BlitCommandEncoder {
         if !source.is_of(core) || !destination.is_of(core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
+        let copied = source_range.clone();
         let copy = command_copy(source, source_range, destination, destination_index)?;
         let Some(chunks) = copy else {
             return Ok(());
         };
+        if let (Some(from), Some(to)) = (source.states(), destination.states()) {
+            CommandStates::copy(&building.uncommitted(), from, copied, to, destination_index)?;
+        }
         building.keep_block(source.block());
         building.keep_block(destination.block());
         let copies = chunks.regions().map(|region| vec![region]);

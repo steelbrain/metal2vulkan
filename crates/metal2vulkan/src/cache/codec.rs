@@ -1247,6 +1247,7 @@ codec_enum! {
         RobustStorageBuffers,
         DepthRangeFold,
         ViewportFold,
+        CommandCopies,
     }
     Mechanism {
         Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,

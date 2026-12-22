@@ -505,6 +505,21 @@ pub enum Refusal {
         /// The destination's.
         destination: [u32; 2],
     },
+    /// A pipeline state set
+    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state))
+    /// on a command of an indirect command buffer made with `inheritPipelineState`.
+    ///
+    /// Basis: metal-documented (the property says whether the commands' render pipeline state is
+    /// inherited from the encoder, so such a command has none of its own).
+    InheritedPipelineState,
+    /// A copy between two indirect command buffers
+    /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
+    /// of which one's commands inherit the encoder's pipeline state (`inheritPipelineState`) and
+    /// the other's set their own.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
+    /// descriptors writes garbled commands, and Metal's validation does not stop it).
+    CommandStates,
     /// A draw of patches with a render pipeline state whose vertex function is not a
     /// post-tessellation one, or a draw of primitives with one whose vertex function is.
     ///
@@ -2281,9 +2296,8 @@ pub enum IndirectCommandsKind {
     /// `MTLIndirectCommandTypeDrawIndexed`, `MTLIndirectCommandTypeDrawPatches` and
     /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several), or none: mesh draws
     /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
-    /// which wait on commands that set their own pipeline state
-    /// ([`CommandPipelines`](Self::CommandPipelines)), and then take a
-    /// command layout of their own; and dispatches, which take another command layout.
+    /// which take a command layout of their own; and dispatches, which take another command
+    /// layout.
     CommandTypes {
         /// The descriptor's `commandTypes`, Metal's bits.
         types: IndirectCommandType,
@@ -2294,10 +2308,18 @@ pub enum IndirectCommandsKind {
     /// `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
     /// which their execution runs (`VUID-vkCmdExecuteGeneratedCommandsEXT-supportedIndirectCommandsShaderStages-11060`).
     TessellationStages,
-    /// Commands that set their own pipeline state (`inheritPipelineState` false), which Vulkan
-    /// draws through an indirect execution set: a set of graphics pipelines is offered on none of
-    /// the AMD cards, and its pipelines must share every state.
-    CommandPipelines,
+    /// A command given another pipeline state
+    /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`, or a blit's copy over it) while a
+    /// command buffer not yet committed executes or copies it: the execution was recorded with the
+    /// state the command had when it was encoded, where Metal draws with the one it has when the
+    /// GPU reaches it. The state set again is no change, and once every such command buffer is
+    /// committed the command takes any.
+    StateAfterExecution,
+    /// A dispatch or a draw of a function that copies render commands
+    /// (`render_command::copy_command`) while an indirect command buffer whose commands set their
+    /// own pipeline state (`inheritPipelineState` false) lives on the device: the runtime keeps
+    /// those states on the CPU, and which command the function copies only the GPU reads.
+    CommandCopies,
     /// A command the CPU encodes that draws another primitive type than triangles
     /// (`-[MTLIndirectRenderCommand drawPrimitives:...]`,
     /// `drawIndexedPrimitives:...`): an execution draws one topology, a triangle list. A
@@ -2317,7 +2339,8 @@ pub enum IndirectCommandsKind {
     /// compute commands are not built.
     ComputeCommands,
     /// An execution with a pipeline state made without `supportIndirectCommandBuffers`, whose
-    /// vertex function does not skip the commands outside the range.
+    /// vertex function does not skip the commands outside the range, or a command given such a
+    /// state (`-[MTLIndirectRenderCommand setRenderPipelineState:]`).
     UnflaggedState,
     /// An execution whose pipeline state's buffer slots need more tokens than the device takes in
     /// one command (`maxIndirectCommandsTokenCount`): one per buffer slot of the command its
@@ -3894,6 +3917,14 @@ impl fmt::Display for Refusal {
                 f,
                 "commands of {vertex} vertex and {fragment} fragment buffer slots are copied over \
                  commands of {into_vertex} and {into_fragment}"
+            ),
+            Refusal::InheritedPipelineState => f.write_str(
+                "a pipeline state is set on a command of an indirect command buffer whose \
+                 commands inherit the encoder's",
+            ),
+            Refusal::CommandStates => f.write_str(
+                "commands are copied between an indirect command buffer whose commands inherit \
+                 the encoder's pipeline state and one whose commands set their own",
             ),
             Refusal::PatchDraw => f.write_str(
                 "patches are drawn with a post-tessellation vertex function's pipeline state, and \

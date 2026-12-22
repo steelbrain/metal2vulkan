@@ -32,12 +32,13 @@ use crate::spirv::ir::{BinOp, ConvOp, ExecMode, ExecModel, IoDir, MemAccess, Typ
 pub enum OwnKernel {
     /// The sequence counts of an execution of an indirect command buffer's commands over the range
     /// a buffer holds (Metal's `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`)
-    /// that runs the buffer's commands as parts from command 0, each part a
+    /// that runs a run of the buffer's neighbouring commands (all of them, where they inherit the
+    /// encoder's pipeline state) as parts from the run's first, each part a
     /// `vkCmdExecuteGeneratedCommandsEXT` whose `sequenceCountAddress` is its count. Workgroup `p`
     /// writes part `p`'s count: how many of its commands, from its first, it runs. That is through
     /// the range's last command, and none for a part wholly before the range's location or wholly
     /// past its end; a part that holds the location runs its commands before it too, which the
-    /// vertex function's range test skips. The range is clamped to the buffer's commands. Its
+    /// vertex function's range test skips. The range is clamped to the run's end. Its
     /// parameter block is [`ExecutionCounts`]'s, and it is dispatched with a workgroup a part.
     ExecutionCounts,
     /// The units of each sample of a region of a multisample texture's depth, stencil or colour,
@@ -79,12 +80,14 @@ impl ExecutionCounts {
     /// The device address (`u64`) of the range: Metal's `MTLIndirectCommandBufferExecutionRange`
     /// there, a `u32` location, then a `u32` length; a multiple of 4.
     pub const RANGE_AT: u32 = 0;
-    /// The commands of the buffer (`u32`).
+    /// One past the run's last command (`u32`): the buffer's commands, for a run of all of them.
     pub const CAPACITY_AT: u32 = 8;
     /// The commands of each part (`u32`, not 0); the last part holds the rest.
     pub const PART_AT: u32 = 12;
+    /// The run's first command (`u32`), part 0's first.
+    pub const FIRST_AT: u32 = 16;
     /// Part 0's count (`u32`), part `p`'s at `COUNTS_AT + 4 * p`: what the kernel writes.
-    pub const COUNTS_AT: u32 = 16;
+    pub const COUNTS_AT: u32 = 20;
 }
 
 /// `kernel`'s SPIR-V for a device of `profile` (entry point `main`), verified as a compiled
@@ -163,18 +166,20 @@ fn execution_counts() -> BResult<TypedModule> {
     let range = fb.load(range_at, eight)?;
     let capacity = word(&mut fb, u32_, block, ExecutionCounts::CAPACITY_AT)?;
     let part = word(&mut fb, u32_, block, ExecutionCounts::PART_AT)?;
+    let run = word(&mut fb, u32_, block, ExecutionCounts::FIRST_AT)?;
     let location = word(&mut fb, u32_, range, 0)?;
     let length = word(&mut fb, u32_, range, 4)?;
     let group = fb.module().global_value(group)?;
     let group = fb.load(group, MemAccess::default())?;
     let p = fb.composite_extract(group, &[0])?;
-    // The range, clamped to the buffer's commands: `[first, end)`.
+    // The range, clamped to the run's end: `[first, end)`.
     let first = umin(&mut fb, location, capacity)?;
     let room = fb.binary(BinOp::ISub, capacity, first)?;
     let taken = umin(&mut fb, length, room)?;
     let end = fb.binary(BinOp::IAdd, first, taken)?;
     // Part `p`: `[start, stop)`.
     let start = fb.binary(BinOp::IMul, p, part)?;
+    let start = fb.binary(BinOp::IAdd, start, run)?;
     let past = fb.binary(BinOp::IAdd, start, part)?;
     let stop = umin(&mut fb, past, capacity)?;
     let before_stop = fb.binary(BinOp::ULessThan, first, stop)?;
@@ -212,7 +217,7 @@ mod tests {
         execution_counts, own_kernel, own_ycbcr_draw, samples, ExecutionCounts, OwnKernel,
         YCbCrDraw,
     };
-    use crate::spirv::interp::{run, Buffer, Config, Resources};
+    use crate::spirv::interp::{run as interpret, Buffer, Config, Resources};
 
     /// Where the interpreter puts the parameter block and the range.
     const BLOCK: u64 = 0x1000_0000;
@@ -220,12 +225,12 @@ mod tests {
 
     /// Part `p`'s count by brute force: one past the part's last command in the range, less the
     /// part's first; 0 where none of its commands is in the range.
-    fn want(capacity: u32, part: u32, location: u32, length: u32) -> Vec<u32> {
+    fn want((run, capacity): (u32, u32), part: u32, location: u32, length: u32) -> Vec<u32> {
         let end = u64::from(location) + u64::from(length);
         let held = |c: u32| c >= location && u64::from(c) < end;
-        (0..capacity.div_ceil(part))
+        (0..(capacity - run).div_ceil(part))
             .map(|p| {
-                let start = p * part;
+                let start = run + p * part;
                 let stop = (start + part).min(capacity);
                 (start..stop)
                     .rev()
@@ -237,12 +242,13 @@ mod tests {
 
     /// The counts the kernel writes on the interpreter, every count's word filled with a mark
     /// first.
-    fn counts(capacity: u32, part: u32, location: u32, length: u32) -> Vec<u32> {
+    fn counts((run, capacity): (u32, u32), part: u32, location: u32, length: u32) -> Vec<u32> {
         let module = execution_counts().expect("the module");
-        let parts = capacity.div_ceil(part);
+        let parts = (capacity - run).div_ceil(part);
         let mut block = RANGE.to_le_bytes().to_vec();
         block.extend(capacity.to_le_bytes());
         block.extend(part.to_le_bytes());
+        block.extend(run.to_le_bytes());
         assert_eq!(block.len(), ExecutionCounts::COUNTS_AT as usize);
         block.resize(block.len() + 4 * parts as usize, 0xAB);
         let range: Vec<u8> = [location, length]
@@ -269,7 +275,7 @@ mod tests {
             workgroups: [parts, 1, 1],
             ..Config::default()
         };
-        let out = run(&module, &config, resources).expect("the run");
+        let out = interpret(&module, &config, resources).expect("the run");
         (out.buffers[0][ExecutionCounts::COUNTS_AT as usize..]
             .as_chunks::<4>()
             .0
@@ -280,10 +286,14 @@ mod tests {
 
     /// Each part's count runs through the range's last command and no further, none for a part
     /// wholly before the location or past the end, over ranges at location 0, inside a part,
-    /// across parts, empty, past the commands and of the widest `u32`s.
+    /// across parts, empty, past the commands and of the widest `u32`s; of a buffer's every
+    /// command, and of runs that begin and end inside it.
     #[test]
     fn each_parts_count_runs_through_the_ranges_last_command() {
-        for (capacity, part) in [(10, 4), (785, 785), (1, 1), (64, 7), (8162, 2701)] {
+        let all = [(10, 4), (785, 785), (1, 1), (64, 7), (8162, 2701)];
+        let runs = [((3, 4), 1), ((5, 10), 4), ((100, 785), 785), ((63, 64), 7)];
+        let all = all.map(|(capacity, part)| ((0, capacity), part));
+        for ((run, capacity), part) in all.into_iter().chain(runs) {
             let ranges = [
                 (0, capacity),
                 (0, 0),
@@ -299,9 +309,10 @@ mod tests {
             ];
             for (location, length) in ranges {
                 assert_eq!(
-                    counts(capacity, part, location, length),
-                    want(capacity, part, location, length),
-                    "{capacity} commands in parts of {part}, the range {location} for {length}"
+                    counts((run, capacity), part, location, length),
+                    want((run, capacity), part, location, length),
+                    "commands {run} to {capacity} in parts of {part}, the range {location} for \
+                     {length}"
                 );
             }
         }

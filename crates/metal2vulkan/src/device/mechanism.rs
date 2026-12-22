@@ -120,6 +120,8 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // no form of asks for.
         RuntimeFact::ViewportFold => Mechanism::Variant,
         RuntimeFact::RotatedWeights => Mechanism::Variant,
+        // The consumer refuses the function's work where a command's state is the consumer's.
+        RuntimeFact::CommandCopies => Mechanism::None,
         // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.
         RuntimeFact::PartialObjectThreadgroups => Mechanism::RegionSelected,

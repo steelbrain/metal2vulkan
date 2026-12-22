@@ -1,15 +1,15 @@
 //! The rt side's state and target calls that the runtime has the counterpart of: a compute state's
 //! limit under its descriptor, a compute state for indirect commands (the runtime's typed refusal),
-//! a compute state of a whole descriptor, a command queue's slots, a fragment fill, an execution
-//! of an indirect command buffer over a range the GPU writes, and a render target of the mesh
-//! family's format.
+//! a compute state of a whole descriptor, a command queue's slots, a fragment fill, an indirect
+//! command buffer whose commands the CPU encodes, an execution of one over a range the GPU writes,
+//! and a render target of the mesh family's format.
 
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
     Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
     Handle, HostCall, RangeWrite, Side, StageInput,
 };
-use crate::indirect_commands::RenderCommandStep;
+use crate::indirect_commands::{CommandsMade, EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
 use crate::transcript::{Negative, Value};
@@ -18,6 +18,12 @@ use metal2vulkan_runtime as rt;
 /// A typed error of the runtime as the failure it records.
 fn of_rt(error: rt::Error) -> crate::case::Failure {
     crate::case::Failure::of_rt(&error)
+}
+
+/// Commands `first..first + count`, a bound past `u32` its last, which no buffer reaches.
+pub(super) fn command_range(first: u64, count: u64) -> std::ops::Range<u32> {
+    let bound = |at: u64| u32::try_from(at).unwrap_or(u32::MAX);
+    bound(first)..bound(first.saturating_add(count))
 }
 
 /// Whether the runtime's error is Metal's own refusal of the descriptor: its validation's
@@ -472,6 +478,67 @@ impl RtSide<'_> {
         Ok(FragmentFilled { status, bytes })
     }
 
+    /// [`Side::indirect_command_buffer`]: the runtime's indirect command buffer of the descriptor,
+    /// each command encoded by the CPU, and what each step answered.
+    pub(super) fn encoded_commands(
+        &mut self,
+        spec: &IcbDescriptor,
+        commands: &[EncodedCommand],
+    ) -> Answer<CommandsMade> {
+        // What the runtime's descriptor has no field for.
+        for (asked, property) in [
+            (
+                spec.support_dynamic_attribute_stride,
+                "supportDynamicAttributeStride",
+            ),
+            (
+                spec.support_color_attachment_mapping,
+                "supportColorAttachmentMapping",
+            ),
+        ] {
+            if asked {
+                return Err(crate::case::Failure::unavailable(property));
+            }
+        }
+        let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
+        descriptor.command_types =
+            rt::IndirectCommandType::from_bits(u64::from(spec.command_types.as_raw()));
+        descriptor.inherit_pipeline_state = spec.inherit_pipeline_state;
+        descriptor.inherit_buffers = spec.inherit_buffers;
+        descriptor.max_vertex_buffer_bind_count = spec.max_vertex_buffer_bind_count;
+        descriptor.max_fragment_buffer_bind_count = spec.max_fragment_buffer_bind_count;
+        descriptor.max_kernel_buffer_bind_count = spec.max_kernel_buffer_bind_count;
+        let made = (self.on.device)
+            .new_indirect_command_buffer(&descriptor, commands.len().max(1) as u32)
+            .map_err(of_rt)?;
+        let mut refused = Vec::with_capacity(commands.len());
+        for (at, command) in (0..).zip(commands) {
+            refused.push(match command {
+                EncodedCommand::Render(steps) => {
+                    let encoded = made.indirect_render_command(at).map_err(of_rt)?;
+                    (steps.iter())
+                        .map(|step| self.encode_render_command(&encoded, step).err())
+                        .collect()
+                }
+                EncodedCommand::Compute(steps) => (steps.iter())
+                    .map(|step| Some(crate::case::Failure::unavailable(step.call())))
+                    .collect(),
+            });
+        }
+        Ok(CommandsMade {
+            commands: keep(&mut self.indirect_commands, made),
+            refused,
+        })
+    }
+
+    /// The indirect command buffer of `handle`.
+    pub(super) fn held_commands(&self, handle: Handle) -> Answer<&rt::IndirectCommandBuffer> {
+        (self.indirect_commands.get(handle.0 as usize)).ok_or_else(|| {
+            let what = format!("indirect command buffer {}", handle.0);
+            crate::case::Failure::named("NoSuchHandle", what)
+        })
+    }
+
     /// One call on `encoder`, a command the CPU encodes; a call the runtime's command does not have
     /// answers `Unavailable` with its Metal selector.
     fn encode_render_command(
@@ -588,6 +655,13 @@ impl RtSide<'_> {
                     base_instance: *base_instance,
                 };
                 encoder.draw_indexed_patches(patches, indices, factors)
+            }
+            RenderCommandStep::Pipeline(state) => {
+                let state = (self.render_pipelines.get(state.0 as usize)).ok_or_else(|| {
+                    let what = format!("render pipeline {}", state.0);
+                    crate::case::Failure::named("NoSuchHandle", what)
+                })?;
+                encoder.set_render_pipeline_state(state)
             }
             RenderCommandStep::Reset => {
                 encoder.reset();

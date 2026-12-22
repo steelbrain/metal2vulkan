@@ -897,6 +897,9 @@ pub(crate) struct Interface {
     pub(crate) constexprs: Vec<(usize, CombinedSampler)>,
     /// Whether the kernel reads through an address that is not one of its bound slots.
     pub(crate) reads_unbound: bool,
+    /// Whether the kernel copies render commands (`RuntimeFact::CommandCopies`), which each
+    /// dispatch looks at (`Indirect::no_command_copies`).
+    pub(crate) copies_commands: bool,
     /// Whether the kernel may read, sample or gather a `float` colour texture through a handle
     /// (`PipelineInterface::handle_float_images`): while a 4:2:2 texture lives on the device, a
     /// dispatch of it runs its content lowered under `LoweringInputs::chroma_handles`, and while
@@ -2057,7 +2060,7 @@ pub(crate) fn interface(
     let mut private_arena = None;
     let mut imageblock = None;
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
-    let mut open_cl_mode = false;
+    let (mut open_cl_mode, mut copies_commands) = (false, false);
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -2108,6 +2111,9 @@ pub(crate) fn interface(
             // the device reads; OpenCL mode decides which textures a dispatch takes.
             RuntimeFact::CallStackDepth { .. } => {}
             RuntimeFact::OpenClMode => open_cl_mode = true,
+            // A copy of a render command, which leaves out the pipeline state of a command that
+            // sets its own: refused at the dispatch while such a command lives.
+            RuntimeFact::CommandCopies => copies_commands = true,
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -2410,6 +2416,7 @@ pub(crate) fn interface(
         numbered,
         constexprs,
         reads_unbound: translated.reads_unbound_resources,
+        copies_commands,
         handle_float_images: translated.handle_float_images,
         handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),

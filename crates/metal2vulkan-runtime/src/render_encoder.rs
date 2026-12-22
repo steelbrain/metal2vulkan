@@ -192,6 +192,7 @@ use metal2vulkan::pipeline::{
     in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, XrSrgbState, YCbCrDraw,
     YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
+use std::ops::Range;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
@@ -5153,6 +5154,10 @@ impl RenderCommandEncoder {
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
         if !self.facts.held {
+            // Looked at by each draw of a state that copies commands, which never holds its facts.
+            if let (true, Some(indirect)) = (draws.copies_commands, &self.core.indirect) {
+                indirect.no_command_copies()?;
+            }
             if let Some(building) = self.building.as_deref_mut() {
                 building.last_draw.vertex = None;
             }
@@ -5254,7 +5259,7 @@ impl RenderCommandEncoder {
                 }
             }
             self.facts.nil = (nil, zero, whole);
-            self.facts.held = !executes;
+            self.facts.held = !executes && !draws.copies_commands;
         }
         let count = match call {
             Call::Direct { vertex_count, .. } => Some(vertex_count),
@@ -6046,13 +6051,21 @@ impl RenderCommandEncoder {
     /// its vertex and fragment slots unchecked: an access of one reads and writes at the address the kernel's encoding
     /// wrote plus its offset, as an access through a pointer loaded from memory does
     /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
-    /// draw pushes its own fields again. An empty range records nothing. Each call that answers
-    /// `Ok`, an empty range's included, is an execution in
+    /// draw pushes its own fields again. Of a buffer made without `inherit_pipeline_state`,
+    /// each run of neighbouring commands of one state draws with that state
+    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
+    /// the one each command has as the call is made: an execution a run, in order, counted in
+    /// [`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs), where Metal runs one
+    /// (the README's known gaps). The encoder's own state, which it needs none of, is as it was
+    /// after them, and a command with no state, which Metal requires of one that draws, ends no
+    /// run. An empty range records nothing. Each call that answers `Ok`, an empty range's included,
+    /// is an execution in
     /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
     /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
     /// Metal counts neither.
     ///
-    /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
+    /// Err: [`Refusal::NoPipeline`] for commands that inherit the encoder's state, where it has
+    /// none; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
     /// [`Refusal::PatchDraw`] for a state whose vertex function
     /// is post-tessellation with a buffer of no patch draws, or is not with a buffer of no plain or
@@ -6066,7 +6079,7 @@ impl RenderCommandEncoder {
     /// `supportIndirectCommandBuffers`, of [`IndirectCommandsKind::Tokens`] for one whose slots
     /// take more tokens than the device does, of [`IndirectCommandsKind::DrawInput`] for one that
     /// reads what a command cannot carry; as [`draw_primitives`](Self::draw_primitives)
-    /// otherwise.
+    /// otherwise. What the state of one run is refused for leaves the runs before it recorded.
     pub fn execute_commands_in_buffer(
         &mut self,
         buffer: &IndirectCommandBuffer,
@@ -6079,16 +6092,65 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::CommandRange));
         }
         let sequences = range.end - range.start;
-        let call = Call::Commands {
-            buffer,
-            first: range.start,
-            sequences,
-            range: None,
-            counts: 0,
+        let execute = |encoder: &mut Self, range: Range<u32>| {
+            let call = Call::Commands {
+                buffer,
+                first: range.start,
+                sequences: range.end - range.start,
+                range: None,
+                counts: 0,
+            };
+            encoder.draw(encoder.executed_topology(), call, Some([1, 0]))
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        match buffer.states() {
+            None => execute(self, range)?,
+            Some(states) => {
+                let runs = states.runs(&self.building().uncommitted(), range);
+                self.each_run(&runs, |encoder, _, run| execute(encoder, run))?;
+                self.count_runs(&runs);
+            }
+        }
         self.count_execution(sequences);
         Ok(())
+    }
+
+    /// Calls `run` for each of `runs`, commands of one pipeline state, with its place and its
+    /// commands and the state set, then sets the encoder's own state again, or none.
+    ///
+    /// Err: the first of [`set_render_pipeline_state`](Self::set_render_pipeline_state)'s and
+    /// `run`'s, which ends them.
+    fn each_run(
+        &mut self,
+        runs: &[(Range<u32>, RenderPipelineState)],
+        mut run: impl FnMut(&mut Self, usize, Range<u32>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let (own, renders_into) = (self.base.clone(), self.renders_into);
+        let done = (runs.iter().enumerate()).try_for_each(|(at, (commands, state))| {
+            self.set_render_pipeline_state(state)?;
+            run(self, at, commands.clone())
+        });
+        match (own, &self.base) {
+            (Some(own), Some(set)) if own.is(set) => {}
+            (Some(own), _) => {
+                self.renders_into = renders_into;
+                self.set_base(own);
+            }
+            (None, Some(_)) => {
+                (self.pipeline, self.base) = (None, None);
+                self.renders_into = renders_into;
+                self.route_draws();
+                self.changed();
+            }
+            (None, None) => {}
+        }
+        done
+    }
+
+    /// Counts the runs of an execution of commands of their own pipeline states
+    /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
+    fn count_runs(&mut self, runs: &[(Range<u32>, RenderPipelineState)]) {
+        let building = self.building();
+        building.count_by(Metric::IndirectStateRuns, runs.len() as u64);
     }
 
     /// Counts an execution of `commands` commands
@@ -6106,7 +6168,9 @@ impl RenderCommandEncoder {
     /// [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) draws them. The rendering
     /// ends, the device's count kernel (`metal2vulkan::pipeline::OwnKernel::ExecutionCounts`)
     /// reads the range and writes each part's count, one global barrier follows, and the
-    /// rendering begins again, loading what it stored. The execution's parts from command 0 then
+    /// rendering begins again, loading what it stored. The execution's parts from command 0 (of
+    /// commands of their own pipeline states, each run's from its first command, the kernel run
+    /// once a run) then
     /// each run their commands through the range's last, and none past it or wholly before its
     /// location; in the part that holds the location, the vertex function of each command before
     /// it returns before its body, drawing nothing. A range past the buffer's commands is clamped
@@ -6140,17 +6204,41 @@ impl RenderCommandEncoder {
         {
             return Err(Error::Refused(Refusal::CommandRange));
         }
-        let part = self.execution_part(buffer)?;
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
-        let counts = self.execution_counts(range, buffer.size(), part)?;
-        let call = Call::Commands {
-            buffer,
-            first: 0,
-            sequences: buffer.size(),
-            range: Some((range_buffer, offset)),
-            counts,
+        let execute = |encoder: &mut Self, commands: Range<u32>, counts: u64| {
+            let call = Call::Commands {
+                buffer,
+                first: commands.start,
+                sequences: commands.end - commands.start,
+                range: Some((range_buffer, offset)),
+                counts,
+            };
+            encoder.draw(encoder.executed_topology(), call, Some([1, 0]))
         };
-        self.draw(self.executed_topology(), call, Some([1, 0]))?;
+        match buffer.states() {
+            None => {
+                let mut counted = [(0..buffer.size(), self.execution_part(buffer)?, 0)];
+                self.execution_counts(range, &mut counted)?;
+                let [(commands, _, counts)] = counted;
+                execute(self, commands, counts)?;
+            }
+            // The parts of every run first, so that the rendering ends once for all their counts.
+            Some(states) => {
+                let runs = states.runs(&self.building().uncommitted(), 0..buffer.size());
+                let mut counted = Vec::with_capacity(runs.len());
+                self.each_run(&runs, |encoder, _, run| {
+                    counted.push((run, encoder.execution_part(buffer)?, 0));
+                    Ok(())
+                })?;
+                if !counted.is_empty() {
+                    self.execution_counts(range, &mut counted)?;
+                }
+                self.each_run(&runs, |encoder, at, run| {
+                    execute(encoder, run, counted[at].2)
+                })?;
+                self.count_runs(&runs);
+            }
+        }
         // The range is the GPU's to read: the buffer's commands are the most it runs.
         self.count_execution(buffer.size());
         Ok(())
@@ -6214,47 +6302,58 @@ impl RenderCommandEncoder {
     }
 
     /// Ends the rendering, runs the device's count kernel over the range at device address
-    /// `range` for an execution of `capacity` commands in parts of `part`, records one global
-    /// barrier and begins the rendering again, loading what it stored: where the parts' counts
-    /// lie, part `p`'s at the address returned plus `4 * p`, in the command buffer's ring.
+    /// `range` for each of `runs`, an execution of its commands in parts of its second, records one
+    /// global barrier and begins the rendering again, loading what it stored. Each run's third is
+    /// then where its parts' counts lie, part `p`'s at that address plus `4 * p`, in the command
+    /// buffer's ring.
     ///
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the kernel cannot be made;
     /// [`Error::Vulkan`] where the command buffer cannot record.
-    fn execution_counts(&mut self, range: u64, capacity: u32, part: u32) -> Result<u64, Error> {
+    fn execution_counts(
+        &mut self,
+        range: u64,
+        runs: &mut [(Range<u32>, u32, u64)],
+    ) -> Result<(), Error> {
         use metal2vulkan::pipeline::{ExecutionCounts, OwnKernel};
         let pipeline = (self.core.own).pipeline(&self.core, OwnKernel::ExecutionCounts)?;
-        let parts = capacity.div_ceil(part);
-        let mut block = vec![0; ExecutionCounts::COUNTS_AT as usize + 4 * parts as usize];
-        let at = |field: u32| field as usize;
-        block[at(ExecutionCounts::RANGE_AT)..][..8].copy_from_slice(&range.to_le_bytes());
-        block[at(ExecutionCounts::CAPACITY_AT)..][..4].copy_from_slice(&capacity.to_le_bytes());
-        block[at(ExecutionCounts::PART_AT)..][..4].copy_from_slice(&part.to_le_bytes());
         (self.drew, self.owed) = (false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        let mut counts = 0;
         // The kernel records no barrier before it: before the rendering began, the pass's first
         // barrier orders its read of the range after every earlier command.
         self.flush_away();
         self.interrupt(false, |building, core, _| {
-            let placed = building.write_ring_placed(&block)?;
-            counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
             let command = building.ordered_command()?;
-            let push = placed.address.to_le_bytes();
-            // SAFETY: the command buffer is the current segment's and records outside any
-            // rendering; the pipeline is the device's, of its layout, the kernel's push field
-            // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the ring,
-            // which the command buffer keeps until it retires.
-            unsafe {
-                building.bind_compute(core, command, pipeline);
-                if building.push_needed(&push) {
-                    (core.device).cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &push);
+            for (commands, part, counts) in runs.iter_mut() {
+                let parts = (commands.end - commands.start).div_ceil(*part);
+                let mut block = vec![0; ExecutionCounts::COUNTS_AT as usize + 4 * parts as usize];
+                for (at, word) in [
+                    (ExecutionCounts::RANGE_AT, range as u32),
+                    (ExecutionCounts::RANGE_AT + 4, (range >> 32) as u32),
+                    (ExecutionCounts::CAPACITY_AT, commands.end),
+                    (ExecutionCounts::PART_AT, *part),
+                    (ExecutionCounts::FIRST_AT, commands.start),
+                ] {
+                    block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
                 }
-                core.device.cmd_dispatch(command, parts, 1, 1);
+                let placed = building.write_ring_placed(&block)?;
+                *counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
+                let push = placed.address.to_le_bytes();
+                // SAFETY: the command buffer is the current segment's and records outside any
+                // rendering; the pipeline is the device's, of its layout, the kernel's push field
+                // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the
+                // ring, which the command buffer keeps until it retires.
+                unsafe {
+                    building.bind_compute(core, command, pipeline);
+                    if building.push_needed(&push) {
+                        let layout = core.layout;
+                        (core.device).cmd_push_constants(command, layout, PUSH_STAGES, 0, &push);
+                    }
+                    core.device.cmd_dispatch(command, parts, 1, 1);
+                }
             }
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
             Ok(())
-        })?;
-        Ok(counts)
+        })
     }
 
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture of the

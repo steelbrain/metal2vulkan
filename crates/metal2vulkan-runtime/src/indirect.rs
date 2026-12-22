@@ -29,7 +29,7 @@
 //! the bytes of the records, which hold device addresses alone, are then the same buffer's.
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ash::vk;
@@ -38,6 +38,7 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
+use crate::command_states::CommandStates;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
 use crate::dgc::{self, Dgc};
@@ -144,17 +145,20 @@ impl std::ops::BitOr for IndirectCommandType {
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
 /// any of [`IndirectCommandType::DRAW`], [`IndirectCommandType::DRAW_INDEXED`],
 /// [`IndirectCommandType::DRAW_PATCHES`] and [`IndirectCommandType::DRAW_INDEXED_PATCHES`], one or
-/// several, that inherit the executing encoder's pipeline state, and its buffers or bind their
-/// own; every other answer is [`Gap::IndirectCommandBuffers`] at
-/// [`Device::new_indirect_command_buffer`]. The render states the commands draw with are the executing encoder's, whatever Metal's `inherit*`
-/// properties say, as an M4's commands draw with them.
+/// several, that inherit the executing encoder's pipeline state or set their own, and its buffers
+/// or bind their own; every other answer is [`Gap::IndirectCommandBuffers`] at
+/// [`Device::new_indirect_command_buffer`]. The other render states the commands draw with are the
+/// executing encoder's, whatever Metal's `inherit*` properties say, as an M4's commands draw with
+/// them.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndirectCommandBufferDescriptor {
     /// `commandTypes`.
     pub command_types: IndirectCommandType,
-    /// `inheritPipelineState`: commands draw with the executing encoder's pipeline state. Metal's
-    /// default is false; the runtime builds true alone.
+    /// `inheritPipelineState`: commands draw with the executing encoder's pipeline state, where
+    /// true, else each with the one the CPU set on it
+    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)).
+    /// Metal's default is false.
     pub inherit_pipeline_state: bool,
     /// `inheritBuffers`: commands draw with the executing encoder's buffers, and not with those an
     /// encoding bound, which the commands still hold as the bind counts say.
@@ -193,6 +197,8 @@ struct IcbInner {
     commands: Commands,
     draws: CommandDraws,
     capacity: u32,
+    /// The commands' pipeline states, where they set their own (`crate::command_states`).
+    states: Option<CommandStates>,
 }
 
 /// How an execution reads a buffer's commands.
@@ -352,6 +358,9 @@ impl CommandDraws {
 impl Drop for IcbInner {
     fn drop(&mut self) {
         self.core.counters.fall(Gauge::IndirectCommandBuffers);
+        if let (Some(_), Some(indirect)) = (&self.states, &self.core.indirect) {
+            indirect.own_states.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -383,6 +392,11 @@ impl IndirectCommandBuffer {
         let indirect = (self.inner.core.indirect.as_ref())
             .expect("a device that made an indirect command buffer enabled the extension");
         &indirect.encoded
+    }
+
+    /// Its commands' pipeline states, where they set their own.
+    pub(crate) fn states(&self) -> Option<&CommandStates> {
+        self.inner.states.as_ref()
     }
 
     /// The nil buffer's address (`IndirectDrawLayout::NIL_AT`).
@@ -439,6 +453,9 @@ pub(crate) struct Indirect {
     shapes: Mutex<Lru<ShapeKey, Shape>>,
     /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
     pub(crate) encoded: Encoded,
+    /// The live buffers whose commands set their own pipeline state
+    /// ([`no_command_copies`](Self::no_command_copies)).
+    own_states: AtomicU32,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
@@ -655,8 +672,24 @@ impl Indirect {
             layouts: Mutex::new(Lru::new(LAYOUTS)),
             shapes: Mutex::new(Lru::new(SHAPES)),
             encoded: Encoded::default(),
+            own_states: AtomicU32::new(0),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),
+        }
+    }
+
+    /// Whether a function that copies render commands may run: the states of commands that set
+    /// their own are the CPU's (`crate::command_states`), and the command the function copies is
+    /// the GPU's to choose.
+    ///
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::CommandCopies`] while a
+    /// buffer of such commands lives.
+    pub(crate) fn no_command_copies(&self) -> Result<(), Error> {
+        match self.own_states.load(Ordering::Relaxed) {
+            0 => Ok(()),
+            _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::CommandCopies,
+            })),
         }
     }
 
@@ -1174,6 +1207,12 @@ pub(crate) fn tokens(
     })
 }
 
+/// Whether an execution draws with a state of `draws`: its vertex function tests its command
+/// against the execution's range, as one made with `supportIndirectCommandBuffers` does.
+pub(crate) fn executes_commands(draws: &Draws) -> bool {
+    (draws.fields.iter()).any(|(.., value)| matches!(value, FieldValue::IndirectRange))
+}
+
 /// The copies of `template`'s commands over commands `range` of `buffer`: one region for each run
 /// of as many commands as the template holds.
 pub(crate) fn reset_regions(
@@ -1204,7 +1243,7 @@ pub(crate) fn reset_regions(
 /// or `None` for an empty range and one onto itself: their records, which both buffers hold in one
 /// layout, as memmove copies them ([`buffer_to_buffer`]).
 ///
-/// Err: [`Refusal::CommandRange`] and [`Refusal::CommandSlots`].
+/// Err: [`Refusal::CommandRange`], [`Refusal::CommandSlots`] and [`Refusal::CommandStates`].
 pub(crate) fn command_copy(
     source: &IndirectCommandBuffer,
     range: Range<u32>,
@@ -1226,6 +1265,9 @@ pub(crate) fn command_copy(
             source: slots(layout),
             destination: slots(destination.layout()),
         }));
+    }
+    if source.states().is_some() != destination.states().is_some() {
+        return Err(Error::Refused(Refusal::CommandStates));
     }
     let span = |commands: &IndirectCommandBuffer| {
         let (buffer, base) = commands.records();
@@ -1342,9 +1384,7 @@ impl Device {
     /// the four draws' (mesh draws, dispatches),
     /// [`IndirectCommandsKind::TessellationStages`] for patch draws alone on a device whose
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
-    /// execution of patches), [`IndirectCommandsKind::CommandPipelines`] for commands
-    /// that set their own
-    /// pipeline state, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
+    /// execution of patches), [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
     /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or past the device's
     /// `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
@@ -1366,7 +1406,13 @@ impl Device {
             Site::PrivateTake,
         )?;
         let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        command_buffer(core, (records, 0), (draws, commands), max_command_count)
+        let states = !descriptor.inherit_pipeline_state;
+        command_buffer(
+            core,
+            (records, 0),
+            (draws, commands, states),
+            max_command_count,
+        )
     }
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` with the records at
@@ -1409,10 +1455,11 @@ impl Device {
         let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
         let length = commands.layout.bytes(max_command_count);
         let records = core.object_place(MemoryClass::Private, block, offset, length)?;
+        let states = !descriptor.inherit_pipeline_state;
         command_buffer(
             core,
             (records, offset),
-            (draws, commands),
+            (draws, commands, states),
             max_command_count,
         )
     }
@@ -1532,9 +1579,6 @@ fn commands_of(
     if draws.patches_alone() && !limits.tessellation_stages {
         return refuse(IndirectCommandsKind::TessellationStages);
     }
-    if !descriptor.inherit_pipeline_state {
-        return refuse(IndirectCommandsKind::CommandPipelines);
-    }
     let Some(layout) = IndirectDrawLayout::new(
         descriptor.max_vertex_buffer_bind_count,
         descriptor.max_fragment_buffer_bind_count,
@@ -1551,16 +1595,16 @@ fn commands_of(
     Ok((draws, commands))
 }
 
-/// The buffer of `capacity` commands of `draws` whose records of `commands` lie at `offset` of
-/// `records`, a Private block that holds them there: its header and reset commands are written in
-/// the next commit's upload.
+/// The buffer of `capacity` commands of `draws`, each with a pipeline state of its own where
+/// `states` says so, whose records of `commands` lie at `offset` of `records`, a Private block that
+/// holds them there: its header and reset commands are written in the next commit's upload.
 ///
 /// Err: what making the template returns ([`Indirect::template`]); [`Error::Vulkan`] where the
 /// upload's command buffer cannot be made.
 fn command_buffer(
     core: &Arc<Core>,
     (records, offset): (Arc<Block>, u64),
-    (draws, commands): (CommandDraws, Commands),
+    (draws, commands, states): (CommandDraws, Commands, bool),
     capacity: u32,
 ) -> Result<IndirectCommandBuffer, Error> {
     let indirect = indirect(core)?;
@@ -1569,6 +1613,9 @@ fn command_buffer(
     let zeros = indirect.zeros(core)?.memory.address;
     let header = layout.header(capacity, zeros, zeros);
     core.counters.rise(Gauge::IndirectCommandBuffers);
+    if states {
+        indirect.own_states.fetch_add(1, Ordering::Relaxed);
+    }
     let buffer = IndirectCommandBuffer {
         inner: Arc::new(IcbInner {
             core: Arc::clone(core),
@@ -1578,6 +1625,7 @@ fn command_buffer(
             commands,
             draws,
             capacity,
+            states: states.then(|| CommandStates::new(capacity)),
         }),
     };
     indirect.encoded.forget(buffer.gpu_resource_id());

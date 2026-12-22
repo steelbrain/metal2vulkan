@@ -466,6 +466,8 @@ pub(crate) enum Metric {
     IndirectExecutions,
     /// [`Metrics::indirect_execution_commands`].
     IndirectExecutionCommands,
+    /// [`Metrics::indirect_state_runs`].
+    IndirectStateRuns,
     /// [`Metrics::submit_retries`].
     SubmitRetries,
     /// [`Metrics::command_buffers_out_of_memory`].
@@ -623,6 +625,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::MeshObjectGridsInPieces,
     Metric::IndirectExecutions,
     Metric::IndirectExecutionCommands,
+    Metric::IndirectStateRuns,
     Metric::SubmitRetries,
     Metric::CommandBuffersOutOfMemory,
     Metric::AllocationRetries,
@@ -1384,6 +1387,7 @@ struct Atomics {
     mesh_object_grids_in_pieces: AtomicU64,
     indirect_executions: AtomicU64,
     indirect_execution_commands: AtomicU64,
+    indirect_state_runs: AtomicU64,
     submit_retries: AtomicU64,
     command_buffers_out_of_memory: AtomicU64,
     allocation_retries: AtomicU64,
@@ -1698,6 +1702,7 @@ impl Counters {
             Metric::MeshObjectGridsInPieces => &a.mesh_object_grids_in_pieces,
             Metric::IndirectExecutions => &a.indirect_executions,
             Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
+            Metric::IndirectStateRuns => &a.indirect_state_runs,
             Metric::SubmitRetries => &a.submit_retries,
             Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
             Metric::AllocationRetries => &a.allocation_retries,
@@ -3275,6 +3280,7 @@ impl Counters {
             mesh_object_grids_in_pieces: a.mesh_object_grids_in_pieces.load(Relaxed),
             indirect_executions: a.indirect_executions.load(Relaxed),
             indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
+            indirect_state_runs: a.indirect_state_runs.load(Relaxed),
             submit_retries: a.submit_retries.load(Relaxed),
             command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
             allocation_retries: a.allocation_retries.load(Relaxed),
@@ -5285,6 +5291,11 @@ pub struct Metrics {
     /// runs. A frame that executes the same ranges of the same buffers counts the same. Metal
     /// counts none.
     pub indirect_execution_commands: u64,
+    /// The runs of neighbouring commands of one pipeline state that those executions of commands
+    /// that set their own drew ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
+    /// each an execution of its own on the device; none for commands that inherit the encoder's.
+    /// Metal counts none.
+    pub indirect_state_runs: u64,
     /// Submissions whose `vkQueueSubmit2` answered out of host or device memory and that the
     /// submit thread made again, once, after a wait for the work submitted before it and a free
     /// of the pool's idle allocations: one each, whether the second call went or failed too.
