@@ -29,6 +29,7 @@ use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
 use crate::texture::{live_padded_plane, Region, StorageGap, Texture, TextureInner, TextureObject};
 use ash::vk;
+use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
@@ -1018,7 +1019,7 @@ impl ComputeCommandEncoder {
         // slot held a buffer, or as the copy's views change.
         let changes = match self.slots[slot] {
             Slot::Bytes(_, held, _) => {
-                Bases::of(&self.core).copy_changes_facts(held, bytes.len() as u64)
+                (self.core.bases).copy_changes_facts(held, bytes.len() as u64)
             }
             _ => true,
         };
@@ -1546,8 +1547,7 @@ impl ComputeCommandEncoder {
             // range holds, which the variant reaches through storage buffers
             // (`LoweringInputs::storage_constant_buffers`), but those bound below their argument's
             // alignment, which the variant reaches at their addresses.
-            let constants =
-                storage_constants(&self.slots, interface, Bases::of(&self.core)) & !words;
+            let constants = storage_constants(&self.slots, interface, self.core.bases) & !words;
             let words = u64::from(words) | u64::from(constants) << 32;
             // The texture slots that take their textures' rows, which the content lowered for
             // texture rows reads, writes and sizes; but where that content reads the rows table of
@@ -1757,7 +1757,7 @@ impl ComputeCommandEncoder {
                 let variant = inner.dispatch_key(module, local, lengths);
                 // A variant past the kernel's cells is held by the command buffer from its first
                 // dispatch, so no make evicts it while the command buffer is not retired.
-                let site = inner.first_use(variant);
+                let site = || inner.first_use(variant);
                 kernel.pipeline(core, (variant, words), site, |listed| {
                     recording(&mut self.building).hold_variant(listed)
                 })?
@@ -1924,7 +1924,7 @@ impl ComputeCommandEncoder {
         };
         let ids = &state.numbered.ids;
         // Where a slot's set-0 descriptor starts (`view`).
-        let align = Bases::of(core);
+        let align = core.bases;
         let recorded = match (direct, grid) {
             (Some((threads, groups, ragged)), _) => {
                 // A count past the device's limit on an axis is split, and so is one whose slots
@@ -2748,7 +2748,8 @@ fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
     }
 }
 
-/// The alignments and limits a dispatch's set-0 descriptors are made at ([`view`]).
+/// The alignments and limits a dispatch's set-0 descriptors are made at ([`view`]), the device's
+/// ([`Core::bases`]). Each alignment is a power of two, as Vulkan states its limit.
 #[derive(Clone, Copy)]
 pub(crate) struct Bases {
     /// The buffer base alignment (`DeviceProfile::buffer_base_alignment`), the ring's.
@@ -2764,40 +2765,57 @@ pub(crate) struct Bases {
 }
 
 impl Bases {
-    pub(crate) fn of(core: &Core) -> Bases {
-        let profile = core.translator.profile();
+    /// Those of a device of `profile`, whose ring keeps its writes at `storage`.
+    pub(crate) fn of(profile: &DeviceProfile, storage: u64) -> Bases {
         let limits = profile.limits();
-        Bases {
-            storage: core.ring.align(),
+        let bases = Bases {
+            storage,
             uniform: profile.uniform_base_alignment(),
             range: u64::from(limits.max_uniform_buffer_range),
             granule: limits.robust_uniform_buffer_access_size_alignment.max(1),
-            unit: crate::ring::copy_unit(core),
-        }
+            unit: crate::ring::copy_unit(profile),
+        };
+        debug_assert!(
+            ([bases.storage, bases.uniform, bases.granule, bases.unit].iter())
+                .all(|align| align.is_power_of_two()),
+            "Vulkan's alignments are powers of two"
+        );
+        bases
     }
 
     /// The bound of a `set_bytes` copy of `length` bytes: its length rounded up to a multiple of
     /// the copy unit (`crate::ring::copy_unit`), the range of each view of it ([`view`]) and what
     /// a kernel at its address checks it against (`FieldValue::BufferBounds`). The ring zeroes the
     /// copy's tail up to it ([`crate::ring::Writes::write_constant`]).
-    pub(crate) fn copy_bound(self, length: u64) -> u64 {
-        length.next_multiple_of(self.unit)
+    pub(crate) fn copy_bound(&self, length: u64) -> u64 {
+        rounded_up(length, self.unit)
+    }
+
+    /// [`copy_bound`](Self::copy_bound) rounded up to the device's
+    /// `robustUniformBufferAccessSizeAlignment`: what a uniform view of the copy reads.
+    pub(crate) fn padded_bound(&self, length: u64) -> u64 {
+        rounded_up(self.copy_bound(length), self.granule)
     }
 
     /// A uniform view holds a `set_bytes` copy of `length` bytes: its bound rounded up to the
     /// device's `robustUniformBufferAccessSizeAlignment`, to which the ring zeroes its tail, is
     /// within `maxUniformBufferRange` and a ring chunk. A dispatch reaches a copy no uniform view
     /// holds through a storage view ([`storage_constants`]).
-    fn holds_copy(self, length: u64) -> bool {
-        self.copy_bound(length).next_multiple_of(self.granule) <= self.range.min(CHUNK)
+    fn holds_copy(&self, length: u64) -> bool {
+        self.padded_bound(length) <= self.range.min(CHUNK)
     }
 
     /// A `set_bytes` copy of `length` bytes into a slot that held a copy of `held` bytes changes
     /// the dispatch's facts where a uniform view holds one of the two and not the other
     /// ([`holds_copy`](Self::holds_copy)): the next dispatch decides its storage views again.
-    pub(crate) fn copy_changes_facts(self, held: u32, length: u64) -> bool {
+    pub(crate) fn copy_changes_facts(&self, held: u32, length: u64) -> bool {
         self.holds_copy(u64::from(held)) != self.holds_copy(length)
     }
+}
+
+/// `length`, at most a buffer's, rounded up to a multiple of `align`, a power of two.
+fn rounded_up(length: u64, align: u64) -> u64 {
+    (length + (align - 1)) & !(align - 1)
 }
 
 /// The slots `interface` reaches through uniform views (`DeviceProfile::binds_constant_buffers`)

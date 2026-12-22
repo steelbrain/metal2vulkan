@@ -71,6 +71,7 @@ use crate::fault::RangeKind;
 use crate::floor;
 use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
 use ash::vk;
+use metal2vulkan::device::DeviceProfile;
 use std::ptr::NonNull;
 use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
@@ -730,8 +731,8 @@ fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
 }
 
 /// What a `set_bytes` copy's bound, its length rounded up to a multiple of it, is a multiple of on
-/// `core`'s device: the larger of the device's `robustStorageBufferAccessSizeAlignment` (1 or 4)
-/// and 4. A compute copy's views take that bound as their range, a kernel that reaches the copy
+/// a device of `profile`: the larger of its `robustStorageBufferAccessSizeAlignment` (1 or 4) and
+/// 4. A compute copy's views take that bound as their range, a kernel that reaches the copy
 /// at its address checks it against that bound (`crate::encoder`), and the ring zeroes the
 /// copy's tail up to it ([`Writes::write_constant`]): every 32-bit word that holds a byte of the
 /// copy lies within the range, so it reads as the copy's bytes and zeros on every device, whatever
@@ -739,8 +740,8 @@ fn finish(device: &ash::Device, block: &Made) -> Result<(u64, Mapping), Error> {
 /// that straddles the bound reads as the device checks it: a view's as one access or as 32-bit
 /// accesses, as robust buffer access 2 allows, and a kernel's at the copy's address as one, which
 /// reads zero.
-pub(crate) fn copy_unit(core: &Core) -> u64 {
-    let limits = core.translator.profile().limits();
+pub(crate) fn copy_unit(profile: &DeviceProfile) -> u64 {
+    let limits = profile.limits();
     limits.robust_storage_buffer_access_size_alignment.max(4)
 }
 
@@ -782,18 +783,14 @@ impl Writes {
     ///
     /// [`write`]: Self::write
     pub(crate) fn write_constant(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
-        let len = bytes.len() as u64;
-        let bound = len.next_multiple_of(copy_unit(core));
+        let (len, bases) = (bytes.len() as u64, &core.bases);
+        let bound = bases.copy_bound(len);
         let (align, end) = match core.constant_views {
-            true => {
-                let limits = core.translator.profile().limits();
-                let granule = limits.robust_uniform_buffer_access_size_alignment.max(1);
-                (
-                    metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(core.ring.align),
-                    bound.next_multiple_of(granule),
-                )
-            }
-            false => (core.ring.align, bound),
+            true => (
+                metal2vulkan::device::CONSTANT_COPY_ALIGNMENT.max(bases.storage),
+                bases.padded_bound(len),
+            ),
+            false => (bases.storage, bound),
         };
         self.write_at(core, bytes, align, (end - len, bound - len))
     }

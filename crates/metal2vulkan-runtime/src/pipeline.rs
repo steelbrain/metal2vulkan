@@ -3368,7 +3368,7 @@ impl Kernel {
         &self,
         core: &Core,
         (variant, words): (DispatchVariant, bool),
-        site: FirstUse,
+        site: impl Fn() -> FirstUse,
         mut hold: impl FnMut(&Arc<Listed>),
     ) -> Result<vk::Pipeline, Error> {
         let variants = &self.variants;
@@ -3378,7 +3378,7 @@ impl Kernel {
         }
         let began = host_time();
         let waited =
-            |core: &Core| (core.counters).first_use_wait(site, host_time().saturating_sub(began));
+            |core: &Core| (core.counters).first_use_wait(site(), host_time().saturating_sub(began));
         let mut more = lock(&variants.more);
         let mut waits = false;
         loop {

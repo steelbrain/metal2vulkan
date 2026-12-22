@@ -192,7 +192,7 @@ entry:
         let (a, b) = (shared(name, device, A), shared(name, device, B));
         let outs = [0; 3].map(|_| shared(name, device, 0));
         let queue = device.new_command_queue(1).expect("a queue");
-        let from = core.buffer_sets.calls().len();
+        core.buffer_sets.watch();
         run(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[0]]));
         run(name, &encoded(name, &queue, &narrow, &[&outs[1]]));
         run(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[2]]));
@@ -202,7 +202,7 @@ entry:
             [word(&outs[2], 0), word(&outs[2], 1)],
         ];
         assert_eq!(read, [[A, B], [NARROW, 0], [A, B]], "{name}: the words");
-        let calls = core.buffer_sets.calls().split_off(from);
+        let calls = core.buffer_sets.calls();
         assert_eq!(
             calls.len(),
             3,

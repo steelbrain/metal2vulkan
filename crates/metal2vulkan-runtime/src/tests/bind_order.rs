@@ -98,7 +98,7 @@ entry:
         let core = device.core();
         let arguments = ARGUMENTS.map(|word| shared(name, device, word));
         let out = shared(name, device, 0);
-        let from = core.buffer_sets.calls().len();
+        core.buffer_sets.watch();
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder =
@@ -117,7 +117,7 @@ entry:
         command_buffer.commit().expect("a commit");
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
-        let calls: Vec<_> = (core.buffer_sets.calls().split_off(from).into_iter())
+        let calls: Vec<_> = (core.buffer_sets.calls().into_iter())
             .map(|(_, call)| call)
             .collect();
         assert_eq!(

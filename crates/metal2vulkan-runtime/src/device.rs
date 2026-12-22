@@ -645,6 +645,9 @@ pub(crate) struct Core {
     /// (`DeviceProfile::binds_constant_buffers`) and set 1 holds them beside set 0's storage
     /// buffers ([`Capabilities::constant_views`](crate::floor::Capabilities::constant_views)).
     pub(crate) constant_views: bool,
+    /// The alignments and limits of set 0's descriptors and `set_bytes` copies, once for every
+    /// dispatch.
+    pub(crate) bases: crate::encoder::Bases,
     /// The parameter ring.
     pub(crate) ring: Ring,
     /// The device's own ranges a shader reaches by device address, live and lately freed, for a
@@ -1285,6 +1288,13 @@ impl Device {
         let submit_calls = Arc::new(SubmitCalls::new(counters.clone()));
         let reaper = Reaper::new(counters.clone());
         let live = instance.teardowns().live();
+        let ring = Ring::new(
+            translator.profile().buffer_base_alignment(),
+            match constant_views {
+                true => metal2vulkan::device::CONSTANT_COPY_ALIGNMENT,
+                false => 0,
+            },
+        );
         let core = Arc::new(Core {
             instance,
             physical: raw,
@@ -1432,13 +1442,8 @@ impl Device {
             copied_overs: AtomicUsize::new(0),
             limits,
             constant_views,
-            ring: Ring::new(
-                translator.profile().buffer_base_alignment(),
-                match constant_views {
-                    true => metal2vulkan::device::CONSTANT_COPY_ALIGNMENT,
-                    false => 0,
-                },
-            ),
+            bases: crate::encoder::Bases::of(translator.profile(), ring.align()),
+            ring,
             spans: crate::fault::Spans::default(),
             ids: Ids::new(),
             heap_ids: HeapIds::default(),
