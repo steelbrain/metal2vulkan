@@ -1853,7 +1853,7 @@ impl Counters {
     }
 
     /// A creation through the pipeline cache that waited `nanos` nanoseconds for the reaper's look
-    /// at it or for the device's first creation ([`Metrics::pipeline_cache_lock_waits`]).
+    /// at it or for the process's first creation ([`Metrics::pipeline_cache_lock_waits`]).
     pub(crate) fn pipeline_cache_lock_wait(&self, nanos: u64) {
         let a = &self.atomics;
         a.pipeline_cache_lock_waits.fetch_add(1, Relaxed);
@@ -4252,13 +4252,13 @@ pub struct Metrics {
     /// waits for one, so it looks again once creation is quiet again.
     pub pipeline_cache_looks_skipped: u64,
     /// Creations through the pipeline cache that waited for a look of the reaper's at it, or for
-    /// the device's first creation, which runs alone: a creation that begins during a look waits
+    /// the process's first creation, which runs alone: a creation that begins during a look waits
     /// for that look's reads alone. Their time is in
     /// [`pipeline_cache_lock_wait_nanos`](Self::pipeline_cache_lock_wait_nanos), the longest in
     /// [`pipeline_cache_lock_wait_max_nanos`](Self::pipeline_cache_lock_wait_max_nanos).
     pub pipeline_cache_lock_waits: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) creations through the pipeline cache
-    /// waited for the reaper's looks at it or for the device's first creation, in total
+    /// waited for the reaper's looks at it or for the process's first creation, in total
     /// ([`pipeline_cache_lock_waits`](Self::pipeline_cache_lock_waits) counts the waits).
     pub pipeline_cache_lock_wait_nanos: u64,
     /// The longest such wait, in nanoseconds; a maximum since the device was made, so the

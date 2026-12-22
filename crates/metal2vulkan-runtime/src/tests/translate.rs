@@ -4124,16 +4124,18 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A device's first pipeline creation runs alone: a creation begun on another thread while it
-    /// runs waits until it has ended, that wait counted. After it, creations run at once: a
-    /// creation held open does not keep another from its end.
+    /// The process's first pipeline creation runs alone, whichever device it is on: a creation begun
+    /// on another thread while it runs, on its device or on another, waits until it has ended, that
+    /// wait counted. After it, creations run at once: a creation held open does not keep another
+    /// from its end.
     #[test]
-    fn every_device_makes_its_first_pipeline_alone_and_later_ones_at_once() {
+    fn the_first_pipeline_of_the_process_is_made_alone_and_later_ones_at_once() {
         /// How long the first creation runs while the second waits.
         const HELD: std::time::Duration = std::time::Duration::from_millis(100);
-        let (Some(second), Some(third)) = (
+        let (Some(on_the_same), Some(on_another), Some(later)) = (
             descriptor("a1_bool_from_float"),
             descriptor("a1_sign_and_division"),
+            descriptor("a1_sign_and_division_precise"),
         ) else {
             return;
         };
@@ -4141,48 +4143,56 @@ attributes #1 = { convergent nounwind willreturn }
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
-            let device = Device::new(physical, DeviceOptions::default())
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let caches = &device.core().caches;
+            let made = || {
+                Device::new(physical, DeviceOptions::default())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (device, other) = (made(), made());
             let counters = device.counters();
-            let before = counters.metrics();
-            assert_eq!(
-                before.pipelines_created, 0,
-                "{name}: a new device made a pipeline"
-            );
-            let first = crate::cache::creation(device.core());
-            let (made, during) = std::thread::scope(|scope| {
-                let creating = scope.spawn(|| state(name, &device, &second));
-                within("the second creation's start", || {
-                    caches.creating() == 2 || creating.is_finished()
+            let caches = &device.core().caches;
+            let cases = [
+                ("its device", &device, &on_the_same),
+                ("another device", &other, &on_another),
+            ];
+            for (at, first_on, kernel) in cases {
+                let before = counters.metrics();
+                crate::cache::forget_the_first_creation();
+                let creating_before = caches.creating();
+                let first = crate::cache::creation(first_on.core());
+                let begun = caches.creating() + 1;
+                let (second, during) = std::thread::scope(|scope| {
+                    let creating = scope.spawn(|| state(name, &device, kernel));
+                    within("the second creation's start", || {
+                        caches.creating() == begun || creating.is_finished()
+                    });
+                    std::thread::sleep(HELD);
+                    let during = counters.metrics().pipelines_created;
+                    drop(first);
+                    (creating.join().expect("the second creation"), during)
                 });
-                std::thread::sleep(HELD);
-                let during = counters.metrics().pipelines_created;
-                drop(first);
-                (creating.join().expect("the second creation"), during)
-            });
-            assert_eq!(
-                during, 0,
-                "{name}: a creation ran beside the device's first"
-            );
-            let waited = counters.metrics();
-            assert!(
-                waited.pipeline_cache_lock_wait_max_nanos >= HELD.as_nanos() as u64 / 2,
-                "{name}: the second creation's wait {} ns",
-                waited.pipeline_cache_lock_wait_max_nanos
-            );
+                assert_eq!(
+                    during, before.pipelines_created,
+                    "{name}: a creation ran beside the process's first, on {at}"
+                );
+                assert_eq!(caches.creating(), creating_before, "{name}: {at}");
+                let waited = counters.metrics().pipeline_cache_lock_wait_nanos
+                    - before.pipeline_cache_lock_wait_nanos;
+                assert!(
+                    waited >= HELD.as_nanos() as u64 / 2,
+                    "{name}: a creation waited {waited} ns for the process's first, on {at}"
+                );
+                println!("{name}: a creation waited {waited} ns for the first, on {at}");
+                drop(second);
+            }
+            let before = counters.metrics().pipelines_created;
             let open = crate::cache::creation(device.core());
-            let beside = state(name, &device, &third);
+            let beside = state(name, &device, &later);
             assert!(
-                counters.metrics().pipelines_created > waited.pipelines_created,
+                counters.metrics().pipelines_created > before,
                 "{name}: a later creation ran beside another"
             );
             drop(open);
-            println!(
-                "{name}: the second creation waited {} ns for the first",
-                waited.pipeline_cache_lock_wait_max_nanos
-            );
-            drop((made, beside, device));
+            drop((beside, device, other));
             within("the teardown", || counters.gauges() == Gauges::default());
         }
     }

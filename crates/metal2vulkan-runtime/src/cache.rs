@@ -43,10 +43,10 @@
 //! synchronized cache's data while another creates through it, but Intel's Windows driver
 //! (101.2145) for the UHD Graphics 630 has faulted inside `vkGetPipelineCacheData` so.
 //!
-//! **The first creation runs alone.** Until a device's first creation has ended, it holds that lock
-//! exclusive, so a creation another thread begins meanwhile waits for it, counted as a wait for a
-//! look is; every later one runs beside others. Vulkan lets threads create pipelines of one device
-//! at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
+//! **The first creation runs alone.** Until the process's first creation has ended, on whichever
+//! device, one another thread begins waits for it ([`First`]), counted as a wait for a look is;
+//! every later one runs beside others, a later device's first among them. Vulkan lets threads
+//! create pipelines at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
 //! `vkCreateGraphicsPipelines` where the first ones of a process ran at once.
 //!
 //! The cache holds at most [`PIPELINE_CACHE_BOUND`]: a cache past it when the reaper looks is
@@ -153,8 +153,8 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed, Ordering::SeqCst};
 use std::sync::{
-    Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
-    TryLockError,
+    Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard,
+    RwLockWriteGuard, TryLockError,
 };
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1058,14 +1058,10 @@ pub(crate) struct Caches {
     pipelines: Mutex<Pipelines>,
     /// Signalled once the reaper made the cache.
     made: Condvar,
-    /// Held by each creation from before it takes a cache until it ends, exclusive by the device's
-    /// first and shared by every later one, and exclusive by the reaper's look around its reads of
-    /// the cache's size and data, which it takes by a try (the module's doc). Taken before
-    /// [`Caches::pipelines`].
+    /// Held shared by each creation from before it takes a cache until it ends, and exclusive by
+    /// the reaper's look around its reads of the cache's size and data, which it takes by a try
+    /// (the module's doc). Taken before [`Caches::pipelines`].
     creations: RwLock<()>,
-    /// Whether a creation has ended: until one has, a creation holds [`Caches::creations`]
-    /// exclusive (the module's doc).
-    first_ended: AtomicBool,
     /// Creations through the cache that have not ended, those waiting for [`Caches::creations`]
     /// among them.
     creating: AtomicUsize,
@@ -1278,26 +1274,73 @@ impl Pending {
 }
 
 /// A creation through the device's `VkPipelineCache`, from [`creation`] until it is dropped,
-/// holding [`Caches::creations`], the device's first exclusive and every later one shared: let go
-/// last, after the cache. It borrows the core and
-/// lives on its creating thread for that one create alone (`pipeline::made_through_cache`), so it
-/// never outlives that thread's create, and the teardown's last write, which waits for it, waits
-/// for no thread that drops the device's last handle.
+/// holding [`Caches::creations`] shared: let go after the cache. It borrows the core and lives on
+/// its creating thread for that one create alone (`pipeline::made_through_cache`), so it never
+/// outlives that thread's create, and the teardown's last write, which waits for it, waits for no
+/// thread that drops the device's last handle.
 pub(crate) struct Creation<'a> {
     core: &'a Core,
     cache: Option<Arc<PipelineCache>>,
-    _held: Held<'a>,
+    _shared: RwLockReadGuard<'a, ()>,
+    /// Held by the process's first creation: let go last.
+    _first: Option<Alone<'static>>,
 }
 
-/// How a creation holds [`Caches::creations`].
-enum Held<'a> {
-    /// The device's first creation: no other runs.
-    Alone {
-        _guard: RwLockWriteGuard<'a, ()>,
-    },
-    Shared {
-        _guard: RwLockReadGuard<'a, ()>,
-    },
+/// The process's first pipeline creation, which runs alone (the module's doc).
+struct First {
+    /// Whether a creation has ended.
+    ended: AtomicBool,
+    /// Held by a creation begun while none has ended.
+    running: Mutex<()>,
+}
+
+/// The process's: a static, as what the driver sets up is the process's and not a device's. With
+/// the first creation of the first device alone, a second device's ran at once with no fault.
+static FIRST: First = First::new();
+
+/// [`First::running`] held, and [`First::ended`] set once it is dropped.
+struct Alone<'a> {
+    ended: &'a AtomicBool,
+    _running: MutexGuard<'a, ()>,
+}
+
+impl First {
+    const fn new() -> First {
+        First {
+            ended: AtomicBool::new(false),
+            running: Mutex::new(()),
+        }
+    }
+
+    /// A creation's start: held by the first until it ends, and nothing for every later one, which
+    /// waits here while the first runs, the wait counted
+    /// (`Metrics::pipeline_cache_lock_wait_nanos`).
+    fn enter(&self, counters: &Counters) -> Option<Alone<'_>> {
+        if self.ended.load(SeqCst) {
+            return None;
+        }
+        let running = match self.running.try_lock() {
+            Ok(running) => running,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => waited(counters, || lock(&self.running)),
+        };
+        (!self.ended.load(SeqCst)).then_some(Alone {
+            ended: &self.ended,
+            _running: running,
+        })
+    }
+}
+
+/// Makes the process's next creation its first again, for a test.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) fn forget_the_first_creation() {
+    FIRST.ended.store(false, SeqCst);
+}
+
+impl Drop for Alone<'_> {
+    fn drop(&mut self) {
+        self.ended.store(true, SeqCst);
+    }
 }
 
 impl Creation<'_> {
@@ -1314,7 +1357,6 @@ impl Drop for Creation<'_> {
         let caches = &self.core.caches;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         caches.sharing.fetch_sub(1, SeqCst);
-        caches.first_ended.store(true, SeqCst);
         caches.created.fetch_max(host_time(), Relaxed);
         caches.creating.fetch_sub(1, SeqCst);
         // The first creation since the reaper's last look tells it to look again once creation
@@ -1327,11 +1369,13 @@ impl Drop for Creation<'_> {
 
 /// A creation through `core`'s `VkPipelineCache`: where the reaper has not made the cache yet,
 /// which it does first when it starts, the calling thread waits for it, and where the reaper's
-/// look or the device's first creation holds [`Caches::creations`], for that.
+/// look holds [`Caches::creations`], for that look; and while the process's first creation runs, for
+/// that ([`First`]).
 pub(crate) fn creation(core: &Core) -> Creation<'_> {
     let caches = &core.caches;
     caches.creating.fetch_add(1, SeqCst);
-    let held = caches.held_by_a_creation(&core.counters);
+    let first = FIRST.enter(&core.counters);
+    let shared = caches.share(&core.counters);
     let mut pipelines = lock(&caches.pipelines);
     while !pipelines.made {
         pipelines = (caches.made.wait(pipelines)).unwrap_or_else(PoisonError::into_inner);
@@ -1347,11 +1391,12 @@ pub(crate) fn creation(core: &Core) -> Creation<'_> {
     Creation {
         core,
         cache,
-        _held: held,
+        _shared: shared,
+        _first: first,
     }
 }
 
-/// `take`'s guard of [`Caches::creations`], which another holds: the wait for it counted.
+/// `take`'s guard of a lock another holds: the wait for it counted.
 fn waited<T>(counters: &Counters, take: impl FnOnce() -> T) -> T {
     let start = host_time();
     let guard = take();
@@ -1413,7 +1458,6 @@ impl Caches {
             }),
             made: Condvar::new(),
             creations: RwLock::new(()),
-            first_ended: AtomicBool::new(false),
             creating: AtomicUsize::new(0),
             created: AtomicU64::new(0),
             grown: AtomicBool::new(false),
@@ -1768,30 +1812,16 @@ impl Caches {
         Some(Duration::from_nanos(quiet.saturating_sub(now)))
     }
 
-    /// [`Caches::creations`] held for a creation: exclusive until the device's first creation has
-    /// ended, then shared. At once where neither the first creation nor a look is in the way, else
-    /// once it lets go, the wait counted (`Metrics::pipeline_cache_lock_wait_nanos`).
-    fn held_by_a_creation(&self, counters: &Counters) -> Held<'_> {
-        if !self.first_ended.load(SeqCst) {
-            let guard = match self.creations.try_write() {
-                Ok(guard) => guard,
-                Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) => waited(counters, || {
-                    (self.creations.write()).unwrap_or_else(PoisonError::into_inner)
-                }),
-            };
-            if !self.first_ended.load(SeqCst) {
-                return Held::Alone { _guard: guard };
-            }
-        }
-        let guard = match self.creations.try_read() {
-            Ok(guard) => guard,
+    /// [`Caches::creations`] held shared, for a creation: at once where no look holds it, else
+    /// once the look lets it go, the wait counted (`Metrics::pipeline_cache_lock_wait_nanos`).
+    fn share(&self, counters: &Counters) -> RwLockReadGuard<'_, ()> {
+        match self.creations.try_read() {
+            Ok(shared) => shared,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => waited(counters, || {
                 (self.creations.read()).unwrap_or_else(PoisonError::into_inner)
             }),
-        };
-        Held::Shared { _guard: guard }
+        }
     }
 
     /// [`Caches::creations`] held exclusive, for a look, where no creation holds it: taken by a
