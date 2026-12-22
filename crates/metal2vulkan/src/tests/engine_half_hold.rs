@@ -419,15 +419,16 @@ fn half_values_are_held_at_16_bits_under_the_float_controls() {
     assert_eq!(quantize_form(&p), QuantizeForm::Converted);
     let (m, push) = emitted(&bc, &p);
     let s = shape(&m);
+    assert_eq!(s.exact_narrowings, 0, "lavapipe without RTE: {s:?}");
     assert!(
-        s.dots == 0 && s.mixes == 0 && s.narrow_vars == 0,
-        "lavapipe: {s:?}"
+        s.dots == 1 && s.mixes == 1 && s.wide_vars == 0 && s.narrow_vars >= 1,
+        "lavapipe without RTE: {s:?}"
     );
-    assert_eq!(interpret(&m, push), RESULT, "lavapipe");
+    assert_eq!(interpret(&m, push), RESULT, "lavapipe without RTE");
 }
 
-/// Lavapipe's profile without 16-bit `RoundingModeRTE`: `shaderFloat16` with no 16-bit float
-/// controls, so its `half` rounds through the conversion alone (`QuantizeForm::Converted`).
+/// Lavapipe's profile without 16-bit `RoundingModeRTE`: `shaderFloat16`, but a `half` conversion's
+/// rounding the device's (`QuantizeForm::Converted`).
 fn converted_lavapipe() -> DeviceProfile {
     let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
     desc.float_controls.f16.rounding_rte = false;
@@ -442,11 +443,10 @@ fn converted_lavapipe() -> DeviceProfile {
 /// no exact half narrowed, and an undefined `float` vector stays one (no widening of its 16-bit
 /// twin), recording `NativeDivision` and `NativeTranscendentals` and passing L3; a
 /// divisor past `2^14` and a denormal one are scaled into Vulkan's range exactly; so too on
-/// lavapipe, under those controls without `DenormPreserve`. On lavapipe's description without
-/// 16-bit `RoundingModeRTE` (the conversion alone) they are the `float` instructions. Each answers
-/// the exact results on the interpreter.
+/// lavapipe, under those controls without `DenormPreserve`, and on lavapipe's description without
+/// 16-bit `RoundingModeRTE`. Each answers the exact results on the interpreter.
 #[test]
-fn half_division_and_sqrt_are_16_bit_under_the_float_controls() {
+fn half_division_and_sqrt_are_16_bit_with_16_bit_floats() {
     let Some(bc) = bitcode_of(DIVIDE) else {
         return;
     };
@@ -480,7 +480,7 @@ fn half_division_and_sqrt_are_16_bit_under_the_float_controls() {
     assert_eq!(quantize_form(&p), QuantizeForm::Converted);
     let (m, push) = emitted_entry(&bc, "half_divide", &p);
     let s = shape(&m);
-    assert_eq!((s.divides, s.sqrts), ([0, 2], [0, 1]), "lavapipe: {s:?}");
+    assert_eq!((s.divides, s.sqrts), ([2, 0], [1, 0]), "lavapipe: {s:?}");
     assert_eq!(
         interpret_on(&m, push, &DIVIDE_INPUTS, 5),
         QUOTIENTS,

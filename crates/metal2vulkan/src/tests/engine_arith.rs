@@ -1587,7 +1587,7 @@ fn fused_multiply_adds_take_the_profiles_route() {
             let got = interpret(&bitcode, kk.name, &p);
             // The device's `Fma` in `float` rounds the `half` midpoint to even, away from the
             // once-rounded `half`.
-            let want = if !float && !crate::lower::arith::narrow::half_controls(&p) {
+            let want = if !float && !crate::lower::arith::narrow::half_in_16_bits(&p) {
                 Some((-1182.0f32 / 1024.0).to_bits())
             } else {
                 kk.want
@@ -1651,17 +1651,15 @@ fn fma16_and_marks(words: &[u32]) -> (usize, usize) {
 }
 
 /// On `Device::from_queries`' profile (`HalfFma::Native`) a `half` fused multiply-add is the
-/// device's 16-bit `Fma` wherever the profile computes `half` under the 16-bit float controls
-/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures, and lavapipe's, under them without
-/// 16-bit `DenormPreserve`): the module computes it on 16-bit floats with no conversion around it,
+/// device's 16-bit `Fma` wherever the profile has `shaderFloat16`
+/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures, lavapipe's and MoltenVK's): the module computes it on 16-bit floats with no conversion around it,
 /// so no instruction is decorated `NoContraction`, and it records `PrecisionNote::NativeFma`, as
-/// the device's `float` `Fma` rounded to `half` does where the profile lacks those controls (the
-/// floor, without `shaderFloat16`). The 16-bit `Fma`
+/// the device's `float` `Fma` rounded to `half` does on the floor, without `shaderFloat16`. The 16-bit `Fma`
 /// rounds [`half_fma_kernel`]'s sum once on the interpreter, the `float` one twice.
 #[test]
 fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
     use crate::lower::arith::fma::{half_route, Route};
-    use crate::lower::arith::narrow::half_controls;
+    use crate::lower::arith::narrow::half_in_16_bits;
     let ks = [half_fma_kernel()];
     let Some(bitcode) = assemble("fma-from-queries", &fma_module(&ks)) else {
         return;
@@ -1672,14 +1670,15 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
         "intel-irisxe-anv",
         "nvidia-rtx50-linux",
         "lavapipe",
+        "moltenvk-m3",
         "runtime-floor",
     ] {
         let what = format!("fma_half_rounds_once on {stem} (from_queries)");
         let desc = description(stem).expect("description");
         let device = Device::from_queries(desc).unwrap_or_else(|e| panic!("{what}: {e}"));
         let p = device.profile();
-        let controls = half_controls(p);
-        let route = if controls {
+        let sixteen_bits = half_in_16_bits(p);
+        let route = if sixteen_bits {
             Route::F16Native
         } else {
             Route::Native
@@ -1694,7 +1693,7 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
             a.precision
         );
         let (fmas, marks) = fma16_and_marks(&a.module.words);
-        if controls {
+        if sixteen_bits {
             assert_eq!((fmas, marks), (1, 0), "{what}: 16-bit Fma, NoContraction");
             sixteen.push(stem);
         } else {
@@ -1706,7 +1705,7 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
             "{what}: OpFmaKHR"
         );
         let got = interpret(&bitcode, "fma_half_rounds_once", p);
-        let want = if controls { -1183.0f32 } else { -1182.0f32 } / 1024.0;
+        let want = if sixteen_bits { -1183.0f32 } else { -1182.0f32 } / 1024.0;
         assert_eq!(got, want.to_bits(), "{what}: {got:#x}");
     }
     assert_eq!(
@@ -1715,9 +1714,10 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
             "amd-780m-radv",
             "intel-irisxe-anv",
             "nvidia-rtx50-linux",
-            "lavapipe"
+            "lavapipe",
+            "moltenvk-m3"
         ],
-        "the profiles under the 16-bit float controls"
+        "the profiles with 16-bit floats"
     );
 }
 
@@ -2918,24 +2918,19 @@ fn narrow_float_module_growth_is_bounded() {
 /// A `half` result rounds through `OpQuantizeToF16` alone on a profile without `shaderFloat16`,
 /// with no denormal arithmetic (no `RoundEven`) after any operation, and through the conversion
 /// to 16 bits on one with it; the operation decides the rest, never a name. A profile with
-/// `shaderFloat16` whose float controls do not make the conversion Metal's (moltenvk-m3) rounds
-/// through the conversion of `x` itself and its widening, declaring no 16-bit float mode or
-/// `RoundingModeRTE`. A profile whose float controls make that conversion Metal's
-/// (amd-780m-radv) holds the chain at 16 bits (`spirv::half_hold`): the `float` sum it narrows
-/// is the 16-bit sum, each operation reads the previous one's 16-bit result, and the last is
-/// widened once, in an entry declaring `RoundingModeRTE`, `DenormPreserve` and
-/// `SignedZeroInfNanPreserve` for 16 bits and the modes its independence ties to them
-/// (`narrow::controlled_modes`). No other module declares a 16-bit float mode or
-/// `RoundingModeRTE` for it. A quantize records `NativeHalfQuantize` on every profile.
+/// `shaderFloat16` (moltenvk-m3, amd-780m-radv) holds the chain at 16 bits (`spirv::half_hold`):
+/// the `float` sum it narrows is the 16-bit sum, each operation reads the previous one's 16-bit
+/// result, and the last is widened once, in an entry declaring the 16-bit float controls the device
+/// offers and Vulkan allows (`narrow::controlled_modes`): `SignedZeroInfNanPreserve` on both,
+/// `RoundingModeRTE` and the widths its independence ties to it on amd-780m-radv alone. No other
+/// module declares a 16-bit float mode or `RoundingModeRTE` for it. A quantize records
+/// `NativeHalfQuantize` on every profile.
 ///
 /// The chain: one `fptrunc`, eight `fadd`, and eight `fmul` on `half`, strict and `fast`. Nothing
 /// is fused: the `fast` chain's operations are the strict chain's, each in the AIR's order, so
 /// both keep seventeen roundings, but where the device quantizes (no `shaderFloat16`): there the
 /// `fast` chain's operations are held at `float` between its roundings (`arith::half_chain`), so it
-/// rounds twice, `%x0` and the chain's exit. On a profile whose driver's 16-bit `+ - *`, kept apart, is
-/// Metal's (moltenvk-m3), each `fadd` and `fmul` that rounds is that instruction, which reads the
-/// previous one's 16-bit result itself and narrows `%x0`, and rounds nothing itself: the
-/// conversion's rounding alone is left to the module, and the last result is widened once.
+/// rounds twice, `%x0` and the chain's exit.
 #[test]
 fn half_rounding_follows_the_operation() {
     let chain = |fast: bool| -> String {
@@ -2978,50 +2973,27 @@ fn half_rounding_follows_the_operation() {
             let round_even = count_ops(&words, |w| {
                 w[0] & 0xFFFF == crate::spv::Op::ExtInst as u32 && w.len() > 4 && w[4] == 2
             });
-            let (q, c) = (17, 0);
-            // With `shaderFloat16` each rounding is the device's conversion and its widening, with
-            // no quantize and no denormal arithmetic (moltenvk-m3).
-            let form = crate::lower::arith::narrow::quantize_form(&p);
-            let converted = form == crate::spirv::builder::QuantizeForm::Converted;
-            // Where the device's float controls make the conversion Metal's, each rounding is
-            // that conversion and its widening too.
-            let controlled = form == crate::spirv::builder::QuantizeForm::Controlled;
-            // Where the device's 16-bit `+ - *` is Metal's, under the 16-bit float controls, the
-            // operations among the roundings: sixteen of each chain's seventeen. The conversion's
-            // rounding stays the module's.
-            let kept = if controlled { 16 } else { 0 };
-            // Each 16-bit operation reads the previous one's 16-bit result itself, and narrows
-            // `%x0`, the conversion's rounding, which stays a pair (the first operation reads it
-            // twice); the last result is widened once.
-            let operations = if kept > 0 { kept + 2 } else { 0 };
-            // Without `shaderFloat16` each rounding is the device's quantize alone. Under the
-            // 16-bit float controls the module holds its halves at 16 bits (`spirv::half_hold`):
+            // With `shaderFloat16` the module holds its halves at 16 bits (`spirv::half_hold`):
             // `%a`, a `float` sum of halves only narrowed, is the 16-bit sum, the chain reads its
-            // 16-bit results, and the last is widened once.
-            let want = match (controlled, converted) {
+            // 16-bit results, and the last is widened once. Without it each of the seventeen
+            // roundings is the device's quantize alone, the fast chain held at `float` between
+            // `%x0`'s and its exit's.
+            let form = crate::lower::arith::narrow::quantize_form(&p);
+            let sixteen = form != crate::spirv::builder::QuantizeForm::Device;
+            let controlled = form == crate::spirv::builder::QuantizeForm::Controlled;
+            let want = match (sixteen, kk.name == "fast_chain") {
                 (true, _) => (0, 1, 0),
-                (false, true) => (0, c + 2 * (q - kept) + operations, 0),
-                // The fast chain held at `float`: `%x0`'s quantize and its exit's.
-                (false, false) if kk.name == "fast_chain" => (2, c, 0),
-                (false, false) => (q, c, 0),
+                (false, true) => (2, 0, 0),
+                (false, false) => (17, 0, 0),
             };
             assert_eq!(
                 (quantize, fconvert, round_even),
                 want,
                 "{what}: OpQuantizeToF16, OpFConvert, RoundEven"
             );
-            // Each rounding through the conversion converts the value itself, with no `x + -0.0`
-            // decorated `NoContraction` between: only the strict chain's own
-            // `%a = fadd float 1.5, -0.0`, decorated `NoContraction` without fast math, reads as
-            // one where the `fptrunc` narrows it.
-            let own_barrier = usize::from(kk.name == "strict_chain");
             assert_eq!(
                 barred_roundings(&words),
-                if converted && !controlled {
-                    (q - kept, q - kept - own_barrier)
-                } else {
-                    (0, 0)
-                },
+                (0, 0),
                 "{what}: conversion roundings, and those of anything but an added -0.0"
             );
             let half_type = count_ops(&words, |w| {
@@ -3029,13 +3001,12 @@ fn half_rounding_follows_the_operation() {
             });
             assert_eq!(
                 half_type,
-                usize::from(converted || controlled),
+                usize::from(sixteen),
                 "{what}: a 16-bit float type"
             );
-            // The controlled form's modes: `RoundingModeRTE` at 16 bits and the widths tied to it.
+            // `RoundingModeRTE` at 16 bits and the widths tied to it, where the device offers them
+            // all.
             let rte: Vec<u32> = crate::lower::arith::narrow::controlled_modes(&p)
-                .filter(|_| controlled)
-                .unwrap_or_default()
                 .iter()
                 .filter_map(|m| match *m {
                     crate::spirv::ir::ExecMode::RoundingModeRte { width } => Some(width.into()),
@@ -3047,9 +3018,10 @@ fn half_rounding_follows_the_operation() {
                     declares_signed_zero_inf_nan(&words, 16),
                     rounds_even_at(&words)
                 ),
-                (controlled, rte),
+                (sixteen, rte.clone()),
                 "{what}: a 16-bit float mode and RoundingModeRTE"
             );
+            assert_eq!(controlled, !rte.is_empty(), "{what}");
         }
     }
 }

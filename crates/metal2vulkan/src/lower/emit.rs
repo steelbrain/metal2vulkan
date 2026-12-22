@@ -103,7 +103,7 @@ fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Declared> {
     mb.set_quantize_form(plan.families.arith.quantize);
     mb.set_native_half(plan.families.arith.native_half);
     mb.set_native_half_nans(plan.families.arith.native_half_nans);
-    mb.set_half_controls(plan.families.arith.controls);
+    mb.set_sixteen_bit_half(plan.families.arith.sixteen_bit_half);
     let mut d = Declared::default();
     let modes = &mut d.modes;
     d.families.access = access::declare(mb, plan, modes)?;
@@ -1876,9 +1876,8 @@ pub fn emit_module(e: &Entry, plan: &Plan, m: &mut Meter) -> Result<Emitted, Err
     let r = remove_dead_keeping(module, &offers, m);
     m.release(std::mem::size_of_val(offers.as_slice()));
     r?;
-    // Under the 16-bit float controls, a module that computes `half` in 16 bits holds its `half`
-    // values there (`spirv::half_hold`).
-    if plan.families.arith.controls {
+    // A module that computes `half` in 16 bits holds its `half` values there (`spirv::half_hold`).
+    if plan.families.arith.sixteen_bit_half {
         crate::spirv::half_hold::hold(module, m)?;
     }
     Ok(emitted)

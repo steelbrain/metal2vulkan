@@ -486,7 +486,7 @@ fn the_fused_multiply_add_route_follows_the_profile() {
             Route::Native,
             "{stem}"
         );
-        let half = if crate::lower::arith::narrow::half_controls(&p) {
+        let half = if crate::lower::arith::narrow::half_in_16_bits(&p) {
             Route::F16Native
         } else {
             Route::Native

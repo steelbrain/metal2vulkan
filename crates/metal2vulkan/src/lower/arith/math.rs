@@ -1302,7 +1302,7 @@ impl FloatFn {
 /// and NaNs' signs that function's: a `half` `fmod`'s zero remainder the dividend's sign, as the
 /// `float` remainder keeps it ([`FloatFn::half_zero_of_float`]). A `half` `sqrt` is the device's
 /// 16-bit `Sqrt` where the module computes under the 16-bit float controls
-/// (`ModuleBuilder::half_controls`, [`sqrt_16`]).
+/// (`ModuleBuilder::sixteen_bit_half`, [`sqrt_16`]).
 pub fn float_fn(
     fb: &mut FunctionBuilder<'_>,
     op: FloatFn,
@@ -1312,7 +1312,7 @@ pub fn float_fn(
     lib: &Lib,
 ) -> BResult<Value> {
     use FloatFn as F;
-    if op == F::Sqrt && f.float_fmt() == Some(FloatFmt::Half) && fb.module().half_controls() {
+    if op == F::Sqrt && f.float_fmt() == Some(FloatFmt::Half) && fb.module().sixteen_bit_half() {
         return sqrt_16(fb, f, arg(args, 0)?);
     }
     let r = float_fn_core(fb, op, f, contract, args, lib)?;

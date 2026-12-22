@@ -3348,15 +3348,11 @@ fn lower_bounded<K>(
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
     let quantize = plan.families.arith.quantize;
-    // Whether the module computes `half` under the 16-bit float controls
-    // (`lower::arith::narrow::half_controls`), whatever its rounding form.
-    let controls = plan.families.arith.controls;
+    // Whether the device's 16-bit float controls make its conversions Metal's
+    // (`lower::arith::narrow::half_controls`).
+    let controls = crate::lower::arith::narrow::half_controls(p);
     let device_quantize = quantize == crate::spirv::builder::QuantizeForm::Device
         && crate::lower::arith::narrow::quantizes(&module);
-    // A `half` rounded through the device's conversion to 16 bits and back, with no quantize: the
-    // module records the native note.
-    let converts = quantize == crate::spirv::builder::QuantizeForm::Converted
-        && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
     // A `half` read from its bits by the device's widening, or encoded to them by its narrowing
     // (every profile: `OpFConvert` with `shaderFloat16`, `UnpackHalf2x16` and `PackHalf2x16`
     // without): a NaN's bits are the device's, recorded. Under the float controls its denormals
@@ -3365,32 +3361,38 @@ fn lower_bounded<K>(
     let widens = crate::lower::arith::narrow::widens_bits(&module, m)?
         || crate::lower::arith::narrow::encodes_bits(&module, m)?;
     let native_widening = widens && !controls;
-    // A `half` rounded through the conversion and its widening under the float controls: Metal's
-    // `half(float)` by the Vulkan spec, but a driver's compiler may fold the pair into the value it
-    // started from or fuse the `float` operation computing the value into the narrowing and round
-    // its exact result once. The module records the native note on every device, a static note of
-    // the rounding.
-    let controlled = quantize == crate::spirv::builder::QuantizeForm::Controlled;
-    let fused = controlled && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
-    // A `half` rounded through the device's conversion and its widening, each decorated
-    // `NoContraction`, under the float controls that make it Metal's, computed by the device's
-    // 16-bit arithmetic, which they make Metal's too, or read from its bits by the device's
-    // widening, which they make exact but for a NaN's bits: the entry declares them, and so
+    // A `half` rounded through the device's conversion to 16 bits and its widening, with no
+    // quantize: Metal's `half(float)` by the Vulkan spec under the float controls, the device's own
+    // without them, and a driver's compiler may fold the pair into the value it started from or
+    // fuse the `float` operation computing the value into the narrowing and round its exact result
+    // once. The module records the native note on every device, a static note of the rounding.
+    let sixteen = quantize != crate::spirv::builder::QuantizeForm::Device;
+    let converts = sixteen && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
+    // A `half` so rounded, computed by the device's 16-bit arithmetic, or read from its bits or
+    // encoded to them by the device's conversion: the entry declares each 16-bit float control the
+    // device offers and the Vulkan spec lets it declare (`narrow::controlled_modes`), and so
     // requires the device's float-controls properties for them, and no fact. A driver may fold
     // the round trip whatever the entry declares (NVIDIA's does), or compute the 16-bit arithmetic
     // in `float` unrounded (Intel's Windows driver on a UHD Graphics 630 does): the rounding is
-    // then the device's, the static note recorded below, and the rest is Metal's under them.
-    let declares_controls =
-        controls && (widens || crate::lower::arith::narrow::computes_in_16_bits(&module) || fused);
-    if declares_controls {
-        let modes = crate::lower::arith::narrow::controlled_modes(p).unwrap_or_default();
+    // then the device's, the static note recorded below.
+    let computes = crate::lower::arith::narrow::computes_in_16_bits(&module);
+    let half_values = sixteen && (widens || computes || converts);
+    let modes = if half_values {
+        crate::lower::arith::narrow::controlled_modes(p)
+    } else {
+        Vec::new()
+    };
+    if half_values {
         module.declare_modes(&modes)?;
     }
-    // Those controls without `DenormPreserve` for 16 bits, which the device does not offer: each
-    // `half` they cover is Metal's but a denormal, which the device may flush. Recorded by every
-    // module that declares them so, and by no other.
-    let half_denormals =
-        declares_controls && crate::lower::arith::narrow::flushes_half_denormals(p);
+    // Each control such an entry does not declare leaves its part to the device, recorded by every
+    // module that holds one of those operations there and by no other: without `DenormPreserve` a
+    // half denormal may flush, without `SignedZeroInfNanPreserve` a zero's sign, an infinity or a
+    // NaN is the device's, and without `RoundingModeRTE` the rounding's direction is, which the
+    // native note below holds.
+    let half_denormals = half_values && crate::lower::arith::narrow::flushes_half_denormals(p);
+    let half_specials = half_values
+        && !modes.contains(&crate::spirv::ir::ExecMode::SignedZeroInfNanPreserve { width: 16 });
     // An entry whose tangled instructions all stand where their invocations reach them together
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters
     // from inside a selection.
@@ -3399,8 +3401,10 @@ fn lower_bounded<K>(
     // Metal's by the Vulkan spec under the controls the entry declares, but a driver's compiler may
     // compute it in `float` between its operands' narrowing and its result's widening and leave it
     // unrounded (Intel's Windows driver on a UHD Graphics 630 does). The module records the native
-    // note on every device, a static note of the rounding.
-    let half_arithmetic = crate::lower::arith::narrow::computes_half_arithmetic(&module);
+    // note on every device, a static note of the rounding; and for a `sqrt` alone where the
+    // controls do not make it round to nearest.
+    let half_arithmetic = crate::lower::arith::narrow::computes_half_arithmetic(&module)
+        || (sixteen && computes && !controls);
     // Native half rounding and widening: a module that rounds through the device's quantize or
     // conversion, computes `half` on the device's 16-bit instructions, or widens a `half` by the
     // device where that is not controlled to be Metal's, records each kind, and requires no fact.
@@ -3408,10 +3412,11 @@ fn lower_bounded<K>(
         (widens, PrecisionNote::NativeNanEncoding),
         (device_quantize, PrecisionNote::NativeHalfQuantize),
         (
-            converts || native_widening || fused || half_arithmetic,
+            converts || native_widening || half_arithmetic,
             PrecisionNote::NativeHalfConversion,
         ),
         (half_denormals, PrecisionNote::DeviceHalfDenormals),
+        (half_specials, PrecisionNote::DeviceSignedZeroInfNan),
     ];
     for (recorded, note) in native_half {
         if recorded && !precision.contains(&note) {

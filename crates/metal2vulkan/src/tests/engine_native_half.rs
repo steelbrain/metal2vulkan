@@ -16,7 +16,9 @@
 use crate::air::{self, SpecRequest};
 use crate::device::requirements::VkProperty;
 use crate::device::DeviceProfile;
-use crate::lower::arith::narrow::{controlled_modes, native_rounding, quantize_form};
+use crate::lower::arith::narrow::{
+    controlled_modes, half_controls, half_in_16_bits, native_rounding, quantize_form,
+};
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
@@ -154,7 +156,7 @@ fn interpret_bytes(bitcode: &[u8], entry: &str, p: &DeviceProfile, bytes: Vec<u8
 /// quantize.
 fn expected(p: &DeviceProfile) -> QuantizeForm {
     let float16 = p.fields().leaf.float16;
-    if float16 && controlled_modes(p).is_some() {
+    if float16 && half_controls(p) {
         QuantizeForm::Controlled
     } else if float16 {
         QuantizeForm::Converted
@@ -192,8 +194,9 @@ fn half_rounding_is_the_devices_on_every_profile() {
     );
 }
 
-/// On MoltenVK (`shaderFloat16`, its float controls not independent) each kernel rounds its `half`
-/// through the conversion and records `NativeHalfConversion`; on a profile without `shaderFloat16`
+/// On MoltenVK (`shaderFloat16`, its float controls not independent) the sum is the device's 16-bit
+/// `OpFAdd` and the narrowing widened back its conversion pair, each recording
+/// `NativeHalfConversion`; on a profile without `shaderFloat16`
 /// it quantizes and records `NativeHalfQuantize`; RADV and lavapipe (the 16-bit controls, lavapipe's
 /// without `DenormPreserve`) take the controlled conversion and hold `half` at 16 bits under those
 /// controls: the sum, the device's 16-bit `OpFAdd`, which a driver's compiler may compute in
@@ -739,7 +742,6 @@ fn a_controlled_conversion_rounds_half_where_the_float_controls_allow() {
         controlled.push(stem.clone());
         let fc = p.fields().float_controls;
         let want: std::collections::BTreeSet<(u32, u32)> = controlled_modes(p)
-            .expect("modes")
             .iter()
             .map(|m| match *m {
                 crate::spirv::ir::ExecMode::RoundingModeRte { width } => {
@@ -896,14 +898,12 @@ const NATIVE: [(&str, &str); 4] = [
 /// (`QuantizeForm::Controlled`), recorded. Each passes L3. On the interpreter each operation rounds
 /// to `half`: `(1 + 2^-10)^2` is `1 + 2^-9`, and that plus `1 + 2^-10` the tie `2 + 3·2^-10`,
 /// rounded to the even `2 + 2^-8` (the `float` computation, unrounded, is `2 + 3·2^-10 + 2^-20`).
-/// The negative control: the RTX 5080 Laptop GPU's description without
-/// `shaderRoundingModeRTEFloat16` computes in `f32` (no 16-bit instruction, no 16-bit mode) and
-/// records the note on every kernel, as does Pascal's profile, without `shaderFloat16`.
+/// The negative control, Pascal's profile, without `shaderFloat16`, computes in `f32` (no 16-bit
+/// instruction, no 16-bit mode) and records the quantize's note on every kernel.
 #[test]
 fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
-    use crate::lower::arith::narrow::half_controls;
     use crate::spv::ExecutionMode as M;
     let Some(bc) = assemble("native-half-nvidia", &module_of(&NATIVE)) else {
         return;
@@ -920,7 +920,7 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
             "nvidia-rtx50-linux",
             profile("nvidia-rtx50-linux").expect("profile"),
         ),
-        ("nvidia-rtx5080-laptop", of(laptop.clone())),
+        ("nvidia-rtx5080-laptop", of(laptop)),
     ];
     let one = 1.0 + 2f32.powi(-10);
     for (stem, p) in &nvidia {
@@ -976,31 +976,22 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
         );
     }
     // The negative control.
-    let mut uncontrolled = laptop;
-    uncontrolled.float_controls.f16.rounding_rte = false;
     let pascal = profile("nvidia-pascal-linux").expect("profile");
-    for (stem, p) in [
-        (
-            "RTX 5080 Laptop GPU without RTE for 16 bits",
-            of(uncontrolled),
-        ),
-        ("nvidia-pascal-linux", pascal),
-    ] {
-        assert!(!half_controls(&p), "{stem}");
-        for (name, _) in &NATIVE {
-            let what = format!("{name} on {stem}");
-            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            let r = rounding(&a.module.words);
-            assert_eq!(r.f16_ops, 0, "{what}: {r:?}");
-            assert!(!r.modes.iter().any(|&(_, w)| w == 16), "{what}: {r:?}");
-            assert!(
-                a.precision
-                    .contains(&native_rounding(quantize_form(&p)).expect("native")),
-                "{what}: {:?}",
-                a.precision
-            );
-        }
+    let (stem, p) = ("nvidia-pascal-linux", pascal);
+    assert!(!half_controls(&p), "{stem}");
+    for (name, _) in &NATIVE {
+        let what = format!("{name} on {stem}");
+        let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        let r = rounding(&a.module.words);
+        assert_eq!(r.f16_ops, 0, "{what}: {r:?}");
+        assert!(!r.modes.iter().any(|&(_, w)| w == 16), "{what}: {r:?}");
+        assert!(
+            a.precision
+                .contains(&native_rounding(quantize_form(&p)).expect("native")),
+            "{what}: {:?}",
+            a.precision
+        );
     }
 }
 
@@ -1144,16 +1135,11 @@ fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
 /// independence would tie to a 16-bit one (VUID 06289), and requires no `DenormPreserve` property.
 /// Each passes L3, and on the interpreter rounds each operation to `half`; each records
 /// `PrecisionNote::DeviceHalfDenormals` (a half denormal may flush), which the RTX 50 series
-/// profile, under all three controls, does not. Any other control missing keeps `half` in `float`,
-/// no 16-bit instruction, no 16-bit mode and no such note: without 16-bit
-/// `SignedZeroInfNanPreserve`; on MoltenVK on the M3, whose denormal and rounding modes are not
-/// independent; and where denormal modes are independent for 32 bits only without 64-bit
-/// `DenormPreserve`.
+/// profile, under all three controls, does not.
 #[test]
 fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls() {
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
-    use crate::lower::arith::narrow::half_controls;
     use crate::spv::ExecutionMode as M;
     let Some(bc) = assemble("native-half-no-denorm", &module_of(&NATIVE)) else {
         return;
@@ -1180,7 +1166,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
         ),
         (
             "RTX 5080 Laptop GPU without DenormPreserve for 16 bits",
-            of(laptop.clone()),
+            of(laptop),
             vec![
                 (M::RoundingModeRTE as u32, 16),
                 (M::SignedZeroInfNanPreserve as u32, 16),
@@ -1188,7 +1174,7 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
         ),
         (
             "Radeon 780M without DenormPreserve for 16 bits",
-            of(radv.clone()),
+            of(radv),
             vec![
                 (M::RoundingModeRTE as u32, 16),
                 (M::RoundingModeRTE as u32, 64),
@@ -1255,37 +1241,6 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
             2.0 + 2f32.powi(-8),
             "{stem}: each operation rounded"
         );
-    }
-    // The negative controls: another control missing.
-    let mut no_szinp = laptop;
-    no_szinp.float_controls.f16.signed_zero_inf_nan_preserve = false;
-    let mut radv_no_f64 = radv;
-    radv_no_f64.float_controls.f64.denorm_preserve = false;
-    for (stem, p) in [
-        (
-            "RTX 5080 Laptop GPU without DenormPreserve or SignedZeroInfNanPreserve for 16 bits",
-            of(no_szinp),
-        ),
-        ("moltenvk-m3", profile("moltenvk-m3").expect("profile")),
-        (
-            "Radeon 780M without DenormPreserve for 16 or 64 bits",
-            of(radv_no_f64),
-        ),
-    ] {
-        assert!(!half_controls(&p), "{stem}");
-        for (name, _) in &NATIVE {
-            let what = format!("{name} on {stem}");
-            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-            let r = rounding(&a.module.words);
-            assert_eq!(r.f16_ops, 0, "{what}: {r:?}");
-            assert!(!r.modes.iter().any(|&(_, w)| w == 16), "{what}: {r:?}");
-            assert!(
-                !a.precision.contains(&PrecisionNote::DeviceHalfDenormals),
-                "{what}: {:?}",
-                a.precision
-            );
-        }
     }
     // Under all three controls the entry declares 16-bit `DenormPreserve` and records no such note.
     let full = profile("nvidia-rtx50-linux").expect("profile");
@@ -1485,8 +1440,7 @@ fn f16_arithmetic(words: &[u32]) -> Vec<(crate::spv::Op, bool)> {
 }
 
 /// A `half` `+ - *` on the device's 16-bit arithmetic (`ops::f16_binary`) takes the AIR's own
-/// contraction, as a `float` one does, on every profile that computes it so (the float-controls
-/// profiles): under fast math its one 16-bit instruction is undecorated, a product a plain
+/// contraction, as a `float` one does, on every profile with `shaderFloat16`: under fast math its one 16-bit instruction is undecorated, a product a plain
 /// `OpFMul`; under `contract` alone or no flag it is kept apart, decorated `NoContraction`, a
 /// product `Fma(a, b, -0.0)`. A lone operation has no neighbour to be rewritten with, so the module
 /// notes nothing, as for `float`. On the
@@ -1497,12 +1451,12 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
     let Some(bc) = assemble("half-contraction", &module_of(&CONTRACTION)) else {
         return;
     };
-    let mut controlled_seen = 0;
+    let mut seen = 0;
     for (stem, p) in &committed_profiles().expect("profiles") {
-        if !crate::lower::arith::narrow::half_controls(p) {
+        if !half_in_16_bits(p) {
             continue;
         }
-        controlled_seen += 1;
+        seen += 1;
         for (name, _) in &CONTRACTION {
             let what = format!("{name} on {stem}");
             let allowed = name.starts_with("fast_");
@@ -1541,8 +1495,5 @@ fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
             assert!(z == 0.0 && z.is_sign_negative(), "{name} on {stem}: {z}");
         }
     }
-    assert!(
-        controlled_seen >= 2,
-        "the float-controls profiles compute it"
-    );
+    assert!(seen >= 3, "every profile with 16-bit floats computes it");
 }

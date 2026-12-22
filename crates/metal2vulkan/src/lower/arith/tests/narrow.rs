@@ -2131,19 +2131,19 @@ fn srgb_packs_read_no_table() {
 }
 
 /// A `half` `fadd`, `fsub` or `fmul` takes the device's 16-bit arithmetic, on one to four lanes,
-/// exactly where the profile computes under the 16-bit float controls (by the Vulkan spec, with no
-/// fact; NVIDIA's profiles too, whose driver folds only the conversion's round trip); `fdiv`,
+/// exactly where the profile has `shaderFloat16` (NVIDIA's profiles too, whose driver folds only the
+/// conversion's round trip, and MoltenVK's, which cannot declare 16-bit `RoundingModeRTE`); `fdiv`,
 /// `frem`, other formats, and a chunk wider than four lanes never do.
 #[test]
 fn half_arithmetic_on_the_device_follows_the_profile() {
-    let mut controlled = 0;
+    let mut taking = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        let controls = super::super::narrow::half_controls(&p);
+        let sixteen_bits = super::super::narrow::half_in_16_bits(&p);
         for op in [AirBin::FAdd, AirBin::FSub, AirBin::FMul] {
             for lanes in 1..=4 {
                 assert_eq!(
                     super::super::f16_arithmetic(&p, op, vec(half(), lanes)),
-                    controls,
+                    sixteen_bits,
                     "{stem}: {op:?} on {lanes} lanes"
                 );
             }
@@ -2160,12 +2160,9 @@ fn half_arithmetic_on_the_device_follows_the_profile() {
                 "{stem}: {op:?}"
             );
         }
-        controlled += usize::from(controls);
+        taking += usize::from(sixteen_bits);
     }
-    assert!(
-        controlled >= 2,
-        "the float-controls profiles take it, by the spec"
-    );
+    assert!(taking >= 3, "every profile with 16-bit floats takes it");
 }
 
 /// The device's `half` `+ - *` ([`ops::f16_binary`]) is the exact result rounded once to `half`, on

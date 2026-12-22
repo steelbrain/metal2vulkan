@@ -217,86 +217,94 @@ fn controlled(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Val
     fb.convert_no_contraction(n, w)
 }
 
-/// Whether profile `p`'s modules compute `half` under the 16-bit float controls: it has
-/// `shaderFloat16` and every mode of [`controlled_modes`]. Under them the device's 16-bit `+ - *`
-/// is Metal's `half` arithmetic and a single conversion between 16 and 32 bits Metal's by the
-/// Vulkan spec, so a `half` `+ - *`, `/`, `sqrt` and fused multiply-add are the device's 16-bit
-/// instructions (`super::f16_arithmetic`, `super::divide`, `super::math`, `super::fma`), the module
-/// holds its `half` values at 16 bits (`spirv::half_hold`), and a widening from bits or a narrowing
-/// to them records no note. Whether its `f32` results round through the conversion and its widening
-/// too is [`quantize_form`]'s. On a profile whose controls lack only `DenormPreserve` for 16 bits
-/// ([`flushes_half_denormals`]) the same holds but for a half denormal, which the device may flush
-/// to a zero.
+/// Whether profile `p`'s modules compute `half` on the device's 16-bit instructions: it has
+/// `shaderFloat16`, and nothing else decides. A `half` `+ - *`, `/`, `sqrt` and fused multiply-add
+/// are then the device's 16-bit instructions (`super::f16_arithmetic`, `super::divide`,
+/// `super::math`, `super::fma`) and a module that holds one holds its `half` values at 16 bits
+/// (`spirv::half_hold`). Vulkan's precision table lists the 16-bit `+ - *`, like the conversion to
+/// 16 bits, as "Correctly rounded": to nearest even under `RoundingModeRTE`, and in a direction the
+/// device chooses without it, so a device without that mode has the same freedom in the
+/// instruction as in the conversion that would round a `float` one. The entry declares each control
+/// the device offers ([`controlled_modes`]), and the module records a note for each it cannot: the
+/// rounding's own (`PrecisionNote::NativeHalfConversion`), `PrecisionNote::DeviceHalfDenormals`
+/// ([`flushes_half_denormals`]) and `PrecisionNote::DeviceSignedZeroInfNan`.
+pub fn half_in_16_bits(p: &DeviceProfile) -> bool {
+    p.fields().leaf.float16
+}
+
+/// Whether profile `p`'s 16-bit float controls make the device's conversion of a `float` to 16
+/// bits Metal's `half(float)`, and its 16-bit `+ - *` Metal's `half` arithmetic, by the Vulkan
+/// spec: it has `shaderFloat16`, and its entries declare 16-bit `RoundingModeRTE` and
+/// `SignedZeroInfNanPreserve` ([`controlled_modes`]). A single conversion between 16 and 32 bits is
+/// then Metal's too, so a widening from bits or a narrowing to them records no note. Without
+/// `DenormPreserve` for 16 bits ([`flushes_half_denormals`]) the same holds but for a half
+/// denormal, which the device may flush to a zero.
 pub fn half_controls(p: &DeviceProfile) -> bool {
-    p.fields().leaf.float16 && controlled_modes(p).is_some()
+    let modes = controlled_modes(p);
+    modes.contains(&ExecMode::RoundingModeRte { width: 16 })
+        && modes.contains(&ExecMode::SignedZeroInfNanPreserve { width: 16 })
 }
 
-/// Whether profile `p` computes `half` under the 16-bit float controls ([`half_controls`]) without
-/// `DenormPreserve` for 16 bits, which the device does not offer ([`controlled_modes`]): a `half`
-/// operation, conversion, widening or narrowing the module runs under those controls is Metal's but
-/// for a half denormal, an operand or a result, which the device may flush to the zero of its sign
-/// (the Vulkan spec leaves a 16-bit denormal to the device in an entry declaring no denormal mode
-/// for 16 bits), where Metal keeps it. Such a module records `PrecisionNote::DeviceHalfDenormals`.
+/// Whether a 16-bit float operation, conversion, widening or narrowing of profile `p`'s modules may
+/// flush a half denormal, an operand or a result, to the zero of its sign, where Metal keeps it: it
+/// has `shaderFloat16`, and its entries declare no `DenormPreserve` for 16 bits
+/// ([`controlled_modes`]), so the Vulkan spec leaves a 16-bit denormal to the device. Such a module
+/// records `PrecisionNote::DeviceHalfDenormals`.
 pub fn flushes_half_denormals(p: &DeviceProfile) -> bool {
-    half_controls(p) && !p.fields().float_controls.f16.denorm_preserve
+    p.fields().leaf.float16
+        && !controlled_modes(p).contains(&ExecMode::DenormPreserve { width: 16 })
 }
 
-/// The execution modes an entry declares to compute `half` under the 16-bit float controls on
-/// profile `p` ([`half_controls`], and to round to `half` in [`QuantizeForm::Controlled`]), or
-/// `None` where the profile lacks one: `RoundingModeRTE`, `DenormPreserve` and
-/// `SignedZeroInfNanPreserve` for 16 bits, which make an `OpFConvert` from 32 to 16 bits Metal's
+/// The 16-bit float controls an entry that computes, rounds, widens or narrows a `half` at 16 bits
+/// declares on profile `p`: each of `RoundingModeRTE`, `DenormPreserve` and
+/// `SignedZeroInfNanPreserve` for 16 bits that the device offers and the Vulkan spec lets the entry
+/// declare; none without `shaderFloat16`. All three make an `OpFConvert` from 32 to 16 bits Metal's
 /// `half(float)`. The Vulkan spec ("Precision and Operation of SPIR-V Instructions"): conversions
 /// between types are "Correctly rounded", "according to IEEE 754 roundTiesToEven" where the entry
 /// declares `RoundingModeRTE`; under `DenormPreserve` "the denormalized result and any denormalized
 /// operands must be preserved"; and `OpFConvert` is among the operations that keep signed zeros,
 /// infinities and NaNs in an entry declaring `SignedZeroInfNanPreserve` for one of its widths.
-/// Then the modes the device's independence ties to them (RuntimeSpirv VUIDs 06289-06292):
-/// `RoundingModeRTE` for 64 bits where rounding modes are independent for 32 bits only, and for 32
-/// and 64 bits where they are not independent; `DenormPreserve` for 64 bits where denormal modes
-/// are independent for 32 bits only. A device whose denormal modes are not independent at all
-/// would have to preserve `float` denormals with them, changing how the module's `float`
-/// arithmetic reads them (`PrecisionNote::DeviceDenormals`), so the form is not taken there.
 ///
-/// A device that offers the other two 16-bit controls but not `DenormPreserve` for 16 bits
-/// ([`flushes_half_denormals`]) takes the same form, its entry declaring no denormal mode: neither
-/// `DenormPreserve` for 16 bits, which it does not offer, nor the one for 64 bits that the
-/// independence ties to it (VUID 06289 asks for the same denormal mode at 16 and 64 bits where
-/// denormal modes are independent for 32 bits only, and no mode at either is the same). The
-/// independence decides which devices take it as above. Any other control missing keeps `half` in
-/// `float`.
-pub fn controlled_modes(p: &DeviceProfile) -> Option<Vec<ExecMode>> {
+/// With a mode come the ones the device's independence ties to it (RuntimeSpirv VUIDs 06289-06292),
+/// and a mode whose companions the device does not offer is not declared:
+/// `RoundingModeRTE` for 64 bits where rounding modes are independent for 32 bits only, and for 32
+/// and 64 bits where they are not independent (MoltenVK and KosmicKrisp, which offer no 64-bit one,
+/// so none is declared there); `DenormPreserve` for 64 bits where denormal modes are independent for
+/// 32 bits only. On a device whose denormal modes are not independent at all, `DenormPreserve` for
+/// 16 bits would preserve `float` denormals with it, changing how the module's `float` arithmetic
+/// reads them (`PrecisionNote::DeviceDenormals`), so it is not declared there. No denormal mode for
+/// 16 bits leaves none to tie to it, so the 64-bit one is not declared either.
+/// `SignedZeroInfNanPreserve` has no such rule.
+pub fn controlled_modes(p: &DeviceProfile) -> Vec<ExecMode> {
     let fc = p.fields().float_controls;
-    let half = fc.f16;
-    if !(half.rounding_rte && half.signed_zero_inf_nan_preserve) {
-        return None;
+    if !p.fields().leaf.float16 {
+        return Vec::new();
     }
-    let preserve = half.denorm_preserve;
-    let mut modes = vec![ExecMode::RoundingModeRte { width: 16 }];
-    if preserve {
-        modes.push(ExecMode::DenormPreserve { width: 16 });
+    let rounding: &[u8] = match fc.rounding_independence {
+        _ if !fc.f16.rounding_rte => &[],
+        Independence::All => &[16],
+        Independence::Only32Bit if fc.f64.rounding_rte => &[16, 64],
+        Independence::None if fc.f32.rounding_rte && fc.f64.rounding_rte => &[16, 32, 64],
+        Independence::Only32Bit | Independence::None => &[],
+    };
+    let denormals: &[u8] = match fc.denorm_independence {
+        _ if !fc.f16.denorm_preserve => &[],
+        Independence::All => &[16],
+        Independence::Only32Bit if fc.f64.denorm_preserve => &[16, 64],
+        Independence::Only32Bit | Independence::None => &[],
+    };
+    let rte = |w: &u8| ExecMode::RoundingModeRte { width: *w };
+    let preserve = |w: &u8| ExecMode::DenormPreserve { width: *w };
+    let mut modes = Vec::new();
+    // The modes for 16 bits, then the ones tied to them.
+    modes.extend(rounding.iter().take(1).map(rte));
+    modes.extend(denormals.iter().take(1).map(preserve));
+    if fc.f16.signed_zero_inf_nan_preserve {
+        modes.push(ExecMode::SignedZeroInfNanPreserve { width: 16 });
     }
-    modes.push(ExecMode::SignedZeroInfNanPreserve { width: 16 });
-    match fc.rounding_independence {
-        Independence::All => {}
-        Independence::Only32Bit if fc.f64.rounding_rte => {
-            modes.push(ExecMode::RoundingModeRte { width: 64 });
-        }
-        Independence::None if fc.f32.rounding_rte && fc.f64.rounding_rte => {
-            modes.push(ExecMode::RoundingModeRte { width: 32 });
-            modes.push(ExecMode::RoundingModeRte { width: 64 });
-        }
-        Independence::Only32Bit | Independence::None => return None,
-    }
-    match fc.denorm_independence {
-        Independence::All => {}
-        Independence::Only32Bit if fc.f64.denorm_preserve => {
-            if preserve {
-                modes.push(ExecMode::DenormPreserve { width: 64 });
-            }
-        }
-        Independence::Only32Bit | Independence::None => return None,
-    }
-    Some(modes)
+    modes.extend(rounding.iter().skip(1).map(rte));
+    modes.extend(denormals.iter().skip(1).map(preserve));
+    modes
 }
 
 /// Whether module `m` rounds to `half` through [`converted`] or [`controlled`]: an `OpFConvert` of

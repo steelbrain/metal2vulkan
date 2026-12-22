@@ -735,7 +735,7 @@ pub struct ArithPlan {
     /// ([`narrow::half_controls`]), decided by [`finish`] from the profile: its `half` `/` and
     /// `sqrt` are the device's 16-bit instructions and it holds its `half` values at 16 bits
     /// (`spirv::half_hold`), whatever [`ArithPlan::quantize`] is.
-    pub controls: bool,
+    pub sixteen_bit_half: bool,
 }
 
 impl ArithPlan {
@@ -785,7 +785,7 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     cx.families.arith.native_half = narrow::native_rounding(cx.families.arith.quantize).is_some();
     // Under the float controls a `half`'s NaN is the device's conversion's.
     cx.families.arith.native_half_nans = cx.families.arith.quantize == QuantizeForm::Controlled;
-    cx.families.arith.controls = narrow::half_controls(cx.profile);
+    cx.families.arith.sixteen_bit_half = narrow::half_in_16_bits(cx.profile);
     // An extended-range, padded or bfloat texel's conversion is the device's arithmetic.
     if cx.families.arith.extended_range {
         cx.precision.insert(PrecisionNote::DevicePackConversion);
@@ -2010,8 +2010,7 @@ fn f16_arithmetic(p: &DeviceProfile, op: AirBin, f: Form) -> bool {
     matches!(op, AirBin::FAdd | AirBin::FSub | AirBin::FMul)
         && f.float_fmt() == Some(FloatFmt::Half)
         && (1..=4).contains(&f.lanes)
-        && p.fields().leaf.float16
-        && narrow::half_controls(p)
+        && narrow::half_in_16_bits(p)
 }
 
 /// How [`select_call`] lowers a float function call.

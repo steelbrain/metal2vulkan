@@ -54,7 +54,7 @@ pub const NATIVE: &str = "arith.fma.native";
 /// 16-bit float controls (`narrow::half_controls`), else the device's `float` `Fma` rounded to
 /// `half` ([`Route::Native`]).
 pub fn half_route(p: &DeviceProfile) -> Route {
-    match narrow::half_controls(p) {
+    match narrow::half_in_16_bits(p) {
         true => Route::F16Native,
         false => Route::Native,
     }

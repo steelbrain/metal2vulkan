@@ -49,11 +49,11 @@ pub fn native_words(f: Form) -> u32 {
 /// becomes a denormal, whose quotient by such a divisor Metal flushes to zero anyway).
 ///
 /// On `half`, in a module that computes under the 16-bit float controls
-/// (`ModuleBuilder::half_controls`), the device's 16-bit `OpFDiv` ([`native_16`]); otherwise the
+/// (`ModuleBuilder::sixteen_bit_half`), the device's 16-bit `OpFDiv` ([`native_16`]); otherwise the
 /// `float` quotient of the widened operands, as on `float`, rounded to `half`.
 pub fn native(fb: &mut FunctionBuilder<'_>, f: Form, x: Value, y: Value) -> BResult<Value> {
     match f.float_fmt() {
-        Some(FloatFmt::Half) if fb.module().half_controls() => native_16(fb, f, x, y),
+        Some(FloatFmt::Half) if fb.module().sixteen_bit_half() => native_16(fb, f, x, y),
         Some(FloatFmt::F32) => scaled(fb, f, x, y),
         Some(FloatFmt::Half) => {
             let q = scaled(fb, f, x, y)?;

@@ -96,7 +96,7 @@ pub(super) fn shuffle_tree(g: &GroupPlan) -> bool {
 pub(super) fn sixteen_bit_half(fb: &mut FunctionBuilder<'_>, f: Form) -> bool {
     f.float_fmt() == Some(FloatFmt::Half)
         && (1..=4).contains(&f.lanes)
-        && fb.module().half_controls()
+        && fb.module().sixteen_bit_half()
 }
 
 /// Whether `g` is an operation this module emits with the form it was selected for: a `bool`
