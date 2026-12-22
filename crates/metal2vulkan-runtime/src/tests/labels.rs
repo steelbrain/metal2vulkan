@@ -976,6 +976,7 @@ labels! {
     SamplingRuntimeAndConstexpr = "sampling_runtime_and_constexpr",
     SamplingSharedHeap = "sampling_shared_heap",
     SamplingThroughViews = "sampling_through_views",
+    SamplingUnwrittenBlocks = "sampling_unwritten_blocks",
     ScheduledQuiesce = "scheduled_quiesce",
     ScheduledRefusals = "scheduled_refusals",
     SecondQuiesce = "second_quiesce",

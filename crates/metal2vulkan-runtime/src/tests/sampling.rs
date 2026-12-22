@@ -18,6 +18,8 @@
 //! in the heap's memory where the device's image takes the Shared memory type, and
 //! `Gap::HeapTexture` where it does not; on a device without it, and through the two-copy view,
 //! as images of their own, which the host's bytes over their range leave as they were.
+//! A block-compressed texture no write reached is sampled: a texture of its own as zeroed blocks,
+//! and one in a Private heap, whose bytes are undefined, as some texel of its format.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -788,6 +790,85 @@ mod on_device {
             device
                 .release_block(block)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A shader samples a `BC1_RGBA` texture nothing ever wrote. One of its own allocation is
+    /// zeroed as it is made: every texel is the zero block's, opaque black. One in a Private heap
+    /// holds undefined bytes, as Metal's does, here those a fill left in the heap's block before
+    /// it: the texels are any the format holds, each channel from 0 to 1, every one the kernel
+    /// samples is written over the target's own, and the command buffer completes, the device
+    /// alive and the validation layer silent.
+    #[test]
+    fn every_device_samples_a_block_compressed_texture_nothing_wrote() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device(Label::SamplingUnwrittenBlocks, |name, _, device| {
+            let _grants = [(IndexClass::Texture, 1, 3), (IndexClass::Sampler, 1, 1)].map(
+                |(class, first, count)| {
+                    (device.grant_indices(class, first, count))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                },
+            );
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::BC1RGBA, SIDE, SIDE);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            let own = match device.new_texture(&d, Some(1)) {
+                Ok(texture) => texture,
+                Err(Error::Unsupported(Gap::TextureFormat { .. })) => {
+                    println!("SKIPPED: {name}: no BC1 texture on this device");
+                    return;
+                }
+                Err(error) => panic!("{name}: BC1: {error}"),
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let block = (device.take_block(MemoryClass::Private, 1 << 20))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: 1 << 20,
+            };
+            let under = (device.new_heap_buffer(heap, 0, heap.len))
+                .unwrap_or_else(|error| panic!("{name}: the heap's bytes: {error}"));
+            let dirty = queue.command_buffer().expect("a command buffer");
+            let mut encoder = dirty.blit_command_encoder().expect("an encoder");
+            (encoder.fill_buffer(&under, 0..heap.len, 0xa7))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            dirty.commit().expect("a commit");
+            finished(name, &dirty);
+            drop(under);
+            let placed = (device.new_heap_texture(&d, Some(2), heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: a heap's BC1: {error}"));
+            let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let target = texture(&device, SIDE, usage, 3);
+            let sampler = linear(name, &device, 1);
+            let down = down_state(name, &device, &library);
+            // What the kernel wrote of the target: the first half of each side.
+            let sampled = |source: &Texture| -> Vec<f32> {
+                fill_with(name, &target, |_, _| [2.0; 4]);
+                sample_down(name, &queue, (&down, &sampler), [source, &target]);
+                let (row, half) = (SIDE as usize * 4, SIDE as usize / 2);
+                (texels(&target, SIDE).chunks(row).take(half))
+                    .flat_map(|texels| texels[..half * 4].to_vec())
+                    .collect()
+            };
+            let zero = [0.0, 0.0, 0.0, 1.0].repeat((SIDE * SIDE / 4) as usize);
+            assert_eq!(sampled(&own), zero, "{name}: a texture of its own");
+            for turn in 0..2 {
+                let got = sampled(&placed);
+                assert!(
+                    got.iter().all(|channel| (0.0..=1.0).contains(channel)),
+                    "{name}: a heap's texture, sample {turn}: {got:?}"
+                );
+                println!("{name}: a heap's BC1 nothing wrote: {:?}", &got[..4]);
+            }
+            assert_eq!(device.loss(), None, "{name}: the device lives");
+            drop((dirty, queue, down, sampler, own, placed, target));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
