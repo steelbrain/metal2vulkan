@@ -4,6 +4,7 @@
 //! ```text
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--runs N] [case ...]
+//! conformance repeat [--cpu] [case ...]
 //! conformance times [--runs N] [--write] [--show] [case ...]
 //! conformance cases
 //! ```
@@ -33,6 +34,10 @@
 //! the exit status: a reading that moves run to run is not a difference from Metal, and a one-shot
 //! gate reads it as a regression because that is the only reading it has.
 //!
+//! `repeat` takes the cases that draw or work on a texture again and again on devices seconds old,
+//! and fails where a case does not answer as it first did on its device
+//! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
+//!
 //! `times` takes what each call of the selection costs on native Metal on this Mac
 //! ([`metal2vulkan_conformance::times`]) and prints it; `--write` keeps the figures in the cases'
 //! own recordings, because Metal's cost on a given macOS build is the one half that cannot be
@@ -48,6 +53,7 @@ use metal2vulkan_conformance::run;
 const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--runs N] [case ...]
+conformance repeat [--cpu] [case ...]
 conformance times [--runs N] [--write] [--show] [case ...]
 conformance cases
 
@@ -208,8 +214,13 @@ fn command() -> Result<bool, String> {
             }
             Ok(false)
         }
+        "repeat" => {
+            let repeats = metal2vulkan_conformance::repeat::repeat(venues, &names)?;
+            print!("{}", repeats.render());
+            Ok(repeats.is_steady())
+        }
         other => Err(format!(
-            "unknown command {other}: expected record, replay, times or cases"
+            "unknown command {other}: expected record, replay, repeat, times or cases"
         )),
     }
 }

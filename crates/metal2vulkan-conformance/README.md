@@ -86,6 +86,18 @@ not a reading: it moves on every host under every load.
 
 It is off by default, and it has its own line of the exit status.
 
+```sh
+conformance repeat                            # each case against itself, on devices seconds old
+```
+
+A driver can answer wrongly for a fraction of a second while a device is young, and a replay passes
+that moment with one case in hand. `repeat` takes the cases that draw or work on a texture, a few
+on each device, and repeats them until the device is 10 seconds old, eight devices at once. An
+answer that is not the case's first on that device fails the command and is printed with its site
+and the device's age. It compares with no recording, so a case that answers wrongly every time is
+the replay's to find, and it leaves out the sites whose known-gaps row lists several answers for
+the venue.
+
 ## The known-gaps ledger
 
 `known-gaps-rt.tsv` holds the gaps we have written down as open. Each row is an **open bug with a todo
