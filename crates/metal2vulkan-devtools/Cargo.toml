@@ -26,8 +26,8 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage
 # `examples/no_unified_layouts_icd.rs`, `examples/cached_types_incoherent_icd.rs`,
 # `examples/no_linear_storage_icd.rs` and the `examples/icd_shim/` they share): Vulkan's types,
 # and the real driver's library loaded through dlopen. The driver-bug repros
-# (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`): Vulkan's types, and the
-# loader loaded through ash.
+# (`examples/pipeline_library_repro/`, `examples/linear_pitch_repro/`,
+# `examples/capture_replay_repro/`): Vulkan's types, and the loader loaded through ash.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 ash = { workspace = true, features = ["loaded"] }
 libc.workspace = true
@@ -75,3 +75,11 @@ name = "pipeline_library_repro"
 # with no part of this repository in it. Linux alone; elsewhere it says so and exits.
 [[example]]
 name = "linear_pitch_repro"
+
+# A program, for the driver-bug table's row of memory made for capture and replay
+# (`metal2vulkan-runtime/src/driver_bugs.rs`, its `repro`): a minimal repro of a driver whose
+# linear image, bound over memory made with the capture-replay flag, reads bytes other than those a
+# buffer over the same range wrote, with no part of this repository in it. Linux alone; elsewhere it
+# says so and exits.
+[[example]]
+name = "capture_replay_repro"

@@ -1291,6 +1291,13 @@ pub enum DriverBug {
     /// or 16-byte texels, and on GFX12 of any size, where whether the GPU misreads it is not
     /// measured.
     LinearPlanePitch,
+    /// NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`): where memory is allocated with
+    /// `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` and a buffer and a linear image are
+    /// bound over the same range of it, a read through the image can miss bytes written through
+    /// the buffer. Measured at versions 620.70.06 and 620.85.02; the row holds every other version
+    /// too, where the fault is not measured or not ruled out. The device makes no memory with the
+    /// flag there: [`Capabilities::buffer_device_address_capture_replay`] is false.
+    CaptureReplay,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.
@@ -1455,7 +1462,10 @@ pub struct Capabilities {
     /// renders through a render pass object and draws can read through input attachments or
     /// a copy of the image.
     pub feedback_loop: bool,
-    /// Whether `bufferDeviceAddressCaptureReplay` is enabled for checkpoint/restore.
+    /// The device reports `bufferDeviceAddressCaptureReplay`, and its driver is not one of
+    /// [`DriverBug::CaptureReplay`]: device creation enables the feature, every allocation of the
+    /// pool and its buffer are made with the capture-replay flags, and a block of the pool can be
+    /// taken again at its device address on a later device (`Device::take_block_replayed`).
     pub buffer_device_address_capture_replay: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
@@ -1495,7 +1505,9 @@ pub struct Capabilities {
     pub driver_bugs: Vec<DriverBug>,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
-    /// and fault-report ones the device reports, the attachment-read ones where
+    /// and fault-report ones the device reports, `bufferDeviceAddressCaptureReplay` where
+    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) holds,
+    /// the attachment-read ones where
     /// [`feedback_loop`](Self::feedback_loop) holds, the colour ordering feature where
     /// [`raster_order`](Self::raster_order) holds, the border-swizzle ones where the device reports
     /// both, the barycentric one where the device lists its extension and reports it, the
@@ -1554,6 +1566,10 @@ impl std::fmt::Debug for Capabilities {
             .field("dual_source_blend", &self.dual_source_blend)
             .field("attachment_reads", &self.attachment_reads)
             .field("feedback_loop", &self.feedback_loop)
+            .field(
+                "buffer_device_address_capture_replay",
+                &self.buffer_device_address_capture_replay,
+            )
             .field("unified_layouts", &self.unified_layouts)
             .field("pipeline_libraries", &self.pipeline_libraries)
             .field("raster_order", &self.raster_order)
@@ -1955,11 +1971,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
-    // Capture/replay can be opted out per process: drivers that mis-handle
-    // the capture-replay allocation mode (measured: texture corruption on
-    // Turing/Ampere with 620.70.06) are excluded without a rebuild.
     let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE
-        && std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").is_none_or(|v| v != "0");
+        && !device.driver_bugs.contains(&DriverBug::CaptureReplay);
     if capture_replay {
         features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
     }

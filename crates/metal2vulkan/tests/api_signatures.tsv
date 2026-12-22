@@ -9367,6 +9367,7 @@ variant	metal2vulkan-runtime::YCbCrPlanesGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::YCbCrPlanesGap::View	View
 variant	metal2vulkan-runtime::YCbCrRange::Full	Full
 variant	metal2vulkan-runtime::YCbCrRange::Video	Video
+variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)

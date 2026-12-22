@@ -18,11 +18,17 @@ const AMDVLK_2025_Q2_1: u32 = (2 << 22) | 349;
 /// `VK_MAKE_VERSION(26, 3, 2)`.
 const MESA_26_3_2: u32 = vk::make_api_version(0, 26, 3, 2);
 
-/// The rows a driver of ID `driver` holds at every version: the pipeline-library row on AMD's
-/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV, none
-/// elsewhere.
+/// NVIDIA's `driverVersion` of `major.minor.patch`: 10 bits, 8, 8, and 6 more.
+const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
+    (major << 22) | (minor << 14) | (patch << 6)
+}
+
+/// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
+/// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
+/// capture-replay row on NVIDIA's proprietary driver, each at every version, none elsewhere.
 fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
     match driver {
+        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
         vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
             &[DriverBug::PipelineLibraries]
         }
@@ -37,6 +43,9 @@ fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
 /// The linear plane pitch row applies to RADV at Mesa 26.3.2, where its repro ran, and at every
 /// version below and past it, its range being open, and to no other driver ID: not AMDVLK's or
 /// AMD's proprietary driver's, which drive the same cards.
+/// The capture-replay row applies to NVIDIA's proprietary driver at 620.70.06 and 620.85.02, where
+/// its repro read wrong, and at every version below and past them, its range being open at both
+/// ends, and to no other driver ID: not NVK's, which drives the same cards.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -50,6 +59,10 @@ fn each_row_applies_to_its_own_driver_alone() {
         MESA_26_3_2,
         MESA_26_3_2 + 1,
         vk::make_api_version(0, 27, 0, 0),
+        nvidia(615, 71, 9),
+        nvidia(620, 70, 6),
+        nvidia(620, 85, 2),
+        nvidia(620, 85, 2) + 1,
         u32::MAX,
     ];
     let named = [
@@ -133,7 +146,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
-/// linear plane pitch row where it names RADV, and no row elsewhere. Its capabilities line is
+/// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
+/// where it names NVIDIA's proprietary driver, and no row elsewhere. Its capabilities line is
 /// printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
@@ -169,6 +183,11 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
         assert!(
             !(amd_xgl && capabilities.pipeline_libraries),
             "{name}: AMD XGL/LLPC drivers make no pipeline libraries"
+        );
+        assert!(
+            !(capabilities.driver_bugs.contains(&DriverBug::CaptureReplay)
+                && capabilities.buffer_device_address_capture_replay),
+            "{name}: memory made for capture and replay on a driver of its row"
         );
     }
 }

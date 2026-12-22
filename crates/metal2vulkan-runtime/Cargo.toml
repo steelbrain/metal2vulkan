@@ -18,10 +18,6 @@ autoexamples = false
 name = "metal2vulkan_runtime"
 path = "src/lib.rs"
 
-[[example]]
-name = "capture_probe"
-path = "examples/capture_probe.rs"
-
 [dependencies]
 # The Vulkan API. Nothing is linked at build time: the instance opens the loader with `dlopen`.
 ash = { workspace = true, features = ["std", "loaded"] }

@@ -108,6 +108,25 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/linear_pitch_repro/main.rs",
     },
+    // NVIDIA's driver: where memory is allocated with
+    // `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` and a buffer and a linear image are
+    // bound over the same range of it, a copy out of the image after a fill through the buffer
+    // reads, in some iterations, bytes other than the fill, where the buffer's own copy reads the
+    // fill in every one. Measured bad: 620.70.06 (an RTX 2080 in 64 of 28,800 iterations, an RTX
+    // 3090 in 2 of 19,200) and 620.85.02 (the RTX 3090 in 5 of 44,000, and in 2,663 of 38,400 with
+    // four processes of the repro at once; the RTX 2080 in none of 20,800). Measured clean:
+    // 615.71.09, on an RTX 5080 Laptop GPU alone (none of 48,800). Without the flag none of 51,200
+    // on the three cards. Not measured: every other version, and an RTX 20 or RTX 30 card on any
+    // version older than 620.70.06, so whether the 5080 is clean by its card or by its version is
+    // not known. The range is the whole of the driver until such a card is measured on an older
+    // one, and open at the end, as no fixed driver is known. There no memory is made with the flag
+    // (`floor::Capabilities::buffer_device_address_capture_replay` false).
+    DriverBug {
+        bug: DriverBug::CaptureReplay,
+        driver: vk::DriverId::NVIDIA_PROPRIETARY,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/main.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

@@ -5,6 +5,7 @@
 //! it offers; and that it is made with one queue, which it gets once and presents and submits on,
 //! however many queues its family offers.
 
+use crate::floor::DriverBug;
 use crate::{
     BlockId, BlockInfo, BlockMappings, Buffer, CommandBuffer, CommandBufferError,
     CommandBufferStatus, CommandQueue, ConsumerFeature, Counters, Device, DeviceExtension,
@@ -55,38 +56,29 @@ fn new_counters_read_zero_from_every_clone() {
     assert_eq!(clone.gauges(), Gauges::default());
 }
 
-/// Capture-replay reaches a device only through the reported feature and the empirical probe
-/// at open: the floor passes the capability (and enables the feature creation needs to probe
-/// at all) exactly where the device reports it, and never where it does not. Whether any
-/// allocation then carries the flags is the probe's answer (`device.rs`), with the conformance
-/// case `fresh-texture-over-buffer-private` as the CI regression net for known-bad drivers
-/// (the crate's README, "Known gaps of memory blocks").
+/// Device creation enables `bufferDeviceAddressCaptureReplay` where the device reports it and its
+/// driver is not one of the driver-bug row `DriverBug::CaptureReplay`, and nowhere else.
 #[test]
-fn capture_replay_reaches_the_floor_only_from_the_reported_feature() {
-    let mut reported = super::floor::at_the_floor();
-    reported
-        .features
-        .vulkan12
-        .buffer_device_address_capture_replay = ash::vk::TRUE;
-    let capabilities = crate::floor::decide(&reported).unwrap_or_else(|below| panic!("{below}"));
-    assert!(
-        capabilities.buffer_device_address_capture_replay,
-        "a device reporting the feature loses it before the probe"
-    );
-    assert_eq!(
-        capabilities
-            .features
-            .vulkan12
-            .buffer_device_address_capture_replay,
-        ash::vk::TRUE,
-        "creation cannot probe a feature it did not enable"
-    );
-    let unreported = super::floor::at_the_floor();
-    let capabilities = crate::floor::decide(&unreported).unwrap_or_else(|below| panic!("{below}"));
-    assert!(
-        !capabilities.buffer_device_address_capture_replay,
-        "a device not reporting the feature gains it at the floor"
-    );
+fn capture_replay_takes_the_reported_feature_and_no_driver_of_its_row() {
+    let answer = |reported: bool, bugs: &[DriverBug]| {
+        let mut device = super::floor::at_the_floor();
+        let feature = &mut device.features.vulkan12;
+        feature.buffer_device_address_capture_replay = reported.into();
+        device.driver_bugs = bugs.to_vec();
+        let capabilities = crate::floor::decide(&device).unwrap_or_else(|below| panic!("{below}"));
+        let enabled = (capabilities.features.vulkan12).buffer_device_address_capture_replay;
+        assert_eq!(
+            enabled == ash::vk::TRUE,
+            capabilities.buffer_device_address_capture_replay,
+            "the feature enabled where the capability holds"
+        );
+        capabilities.buffer_device_address_capture_replay
+    };
+    let row = [DriverBug::CaptureReplay];
+    assert!(answer(true, &[]), "reported, by a driver of no row");
+    assert!(answer(true, &[DriverBug::LinearPlanePitch]), "another row");
+    assert!(!answer(true, &row), "reported, by a driver of the row");
+    assert!(!answer(false, &[]), "not reported");
 }
 
 /// Every device of the cfg's kind the loader lists opens (CPU devices under `m2v_cpu_icd`, the

@@ -751,13 +751,11 @@ known gaps below).
 
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
 buffer's `gpuAddress` again in a later process. On Vulkan the address can be had again in a
-later process where the device reports `bufferDeviceAddressCaptureReplay`: creation enables
-it, and rt takes a captured block of the pool again at its device address — but only on
-devices where the empirical probe at creation (`device.rs`) copies through a capture-replay
-allocation exactly, in five rounds of the measured pattern (the known gaps of memory blocks
-below say why a driver can fail it). Where a round diverges or errors, no allocation carries
-a capture-replay flag and replay stays unavailable, rather than corrupting textures.
-`METAL2VULKAN_CAPTURE_REPLAY=0` opts a process out, `=1` forces the mode on.
+later process where the device reports `bufferDeviceAddressCaptureReplay` and its driver is not one
+of the driver-bug row `floor::DriverBug::CaptureReplay` (Chosen by a query, "Capture and replay"):
+creation enables it, every allocation of the pool is made with the capture-replay flags, and rt
+takes a captured block of the pool again at its device address
+(`Device::buffer_device_address_capture_replay`).
 
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
@@ -2289,25 +2287,38 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
-- Allocations carry capture-replay flags only on devices whose probe passes (Replaying a
-  block's address); where it does not, rt takes no block again and no allocation is flagged.
-  A replay needs
-  `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on every allocation a guest's buffer
-  lies in, and a texture over a buffer is a linear image bound over that buffer's memory. On an
-  RTX 2080 (NVIDIA 620.70.06), where a linear image and a buffer are bound over the same range of
-  memory allocated with that flag, and the range is written through the buffer, a copy out of the
-  image reads bytes other than the buffer holds. In a standalone Vulkan program (a 64x64
-  `R8G8B8A8_UNORM` linear image, row pitch 256, its range filled through a buffer that spans the
-  allocation) that happened in 27 of 9,600 iterations: the image's read held the fill only in bytes
-  64 to 127 of each 256-byte row of the pages it got wrong, while the buffer's read of the range
-  held it in every iteration. Without the flag it happened in none of 9,600, and with the flag but
-  no buffer bound over the image's range while the image lives, in none of 28,800. In whole runs
-  of the conformance replay on that card, the case fresh-texture-over-buffer-private read other
-  bytes in none of 6 with the device feature `bufferDeviceAddressCaptureReplay` enabled and no flag
-  on any allocation, in 4 of 6 with the memory's flag on every allocation of the pool, and in 4 of
-  6 with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on their buffers as well. With the
-  flags the case also read other bytes on an RTX 3090 (NVIDIA 620.70.06), and not on an RTX 5080
-  (NVIDIA 615.71.09).
+- rt takes no block of the pool again at its device address (Replaying a block's address) on
+  NVIDIA's driver, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`
+  (`src/driver_bugs.rs`): no allocation made with a capture-replay flag. A
+  replay needs `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on every allocation a guest's
+  buffer lies in, and a texture over a buffer is a linear image bound over that buffer's memory.
+  There, where a linear image and a buffer are bound over the same range of memory allocated with
+  that flag, and the range is written through the buffer, a copy out of the image can read bytes
+  other than the buffer holds. Iterations read wrong with the flag, in a program that writes, binds
+  and copies as the row's repro does; without it, none in 51,200 on the same cards, and the
+  buffer's own copy right in all:
+
+  | Card and driver | Wrong, of iterations with the flag |
+  |---|---|
+  | RTX 2080, 620.70.06 | 64 of 28,800 |
+  | RTX 3090, 620.70.06 | 2 of 19,200 |
+  | RTX 2080, 620.85.02 | 0 of 20,800 |
+  | RTX 3090, 620.85.02 | 5 of 44,000; 2,663 of 38,400 with four processes of the repro at once |
+  | RTX 5080 Laptop, 615.71.09 | 0 of 48,800 |
+
+  No other version is measured, and at 615.71.09 no RTX 20 or RTX 30 card, so whether that version
+  or that card is without the fault is not known: the row holds every version until such a card is
+  measured on an older driver. In whole runs of the conformance replay on the RTX 2080 at 620.70.06,
+  the case fresh-texture-over-buffer-private read other bytes in none of 6 with the device feature
+  `bufferDeviceAddressCaptureReplay` enabled and no flag on any allocation, in 4 of 6 with the
+  memory's flag on every allocation of the pool, and in 4 of 6 with
+  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on their buffers as well.
+- Where capture and replay is on (Chosen by a query, "Capture and replay"), a device whose
+  consumer never suspends makes its memory with the flags too. One measured row pays for them: on a
+  Radeon 780M (Phoenix, RADV 26.3.2) the harness's `draw_full`, a synthetic test of 64 draws that
+  each cover a 512 by 512 target, takes 216.5 us of GPU time against 215.9 without the flags (0.25%),
+  in each of two sets of six runs a side. Every other harness row measured there, and every one on an
+  RX 7900 XTX, an RX 550 and an Iris Xe, stays inside its own runs' spread.
 
 ## Set 1 and index grants
 
@@ -9275,6 +9286,24 @@ the band past the pass's smaller attachment).
 | Unified-layout feature | Structure | Used for |
 |---|---|---|
 | `unifiedImageLayouts` | `VkPhysicalDeviceUnifiedImageLayoutsFeaturesKHR` | the general layout as every image's home |
+
+### Capture and replay
+
+Where the device reports `bufferDeviceAddressCaptureReplay` and its driver is not one of the
+driver-bug row `floor::DriverBug::CaptureReplay`, device creation enables the feature
+(`floor::Capabilities::buffer_device_address_capture_replay`), every allocation of the pool and its
+buffer are made with the capture-replay flags, and a block of the pool can be taken again at its
+device address in a later process (Replaying a block's address). A device without either makes its
+memory without the flags.
+
+The row (`src/driver_bugs.rs`) holds NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`) at every
+version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong through a linear image;
+the other versions are off because the fault is not ruled out there (Known gaps of memory blocks
+has the counts). `floor::Capabilities::driver_bugs` names the row. Its minimal repro is `crates/metal2vulkan-devtools/examples/capture_replay_repro/`.
+
+| Capture-replay feature | Structure | Used for |
+|---|---|---|
+| `bufferDeviceAddressCaptureReplay` | `VkPhysicalDeviceVulkan12Features` | the pool's allocations made so that their device addresses can be asked for again |
 
 ### Pipeline libraries
 
