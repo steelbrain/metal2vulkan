@@ -16,7 +16,7 @@ define <4 x float> @vft_fragment_vertex(i32 noundef %0) local_unnamed_addr #0 {
 }
 
 ; Function Attrs: convergent mustprogress nounwind
-define <4 x float> @vft_fragment_dispatch(<4 x float> noundef %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, ptr addrspace(1) %2) local_unnamed_addr #1 {
+define <4 x i32> @vft_fragment_dispatch(<4 x float> noundef %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, ptr addrspace(1) %2) local_unnamed_addr #1 {
   %4 = extractelement <4 x float> %0, i64 0
   %5 = tail call i32 @air.convert.u.i32.f.f32(float %4) #4
   %6 = tail call i1 @air.is_null_visible_function_table(ptr addrspace(1) readonly captures(none) %2) #5, !alias.scope !27, !noalias !30
@@ -43,7 +43,7 @@ define <4 x float> @vft_fragment_dispatch(<4 x float> noundef %0, ptr addrspace(
   %19 = zext i32 %5 to i64
   %20 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %19
   store i32 %18, ptr addrspace(1) %20, align 4, !tbaa !32, !alias.scope !30, !noalias !27
-  ret <4 x float> zeroinitializer
+  ret <4 x i32> zeroinitializer
 }
 
 ; Function Attrs: mustprogress nofree nosync nounwind willreturn memory(none)
@@ -90,7 +90,7 @@ attributes #6 = { convergent nobuiltin nounwind "no-builtins" }
 !13 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"vid"}
 !14 = !{ptr @vft_fragment_dispatch, !15, !17}
 !15 = !{!16}
-!16 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+!16 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"uint4"}
 !17 = !{!18, !19, !20}
 !18 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"at"}
 !19 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
