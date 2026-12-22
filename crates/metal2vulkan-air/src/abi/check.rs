@@ -13,7 +13,7 @@ use crate::budget::Meter;
 use crate::container::{FunctionStage, LibraryFunction};
 use crate::error::{AbiError, InputError, InputErrorKind, Location};
 use crate::error::{Error, Feature};
-use crate::ir::{AddrSpace, Const, FuncId, Module, Section, Type, TypeId, TypeLayouts};
+use crate::ir::{AddrSpace, Const, FuncId, Global, Module, Section, Type, TypeId, TypeLayouts};
 use crate::metal::DataType;
 
 /// Check `abi` against `m` (and, for typed-pointer bitcode, the pointees). `layouts` are the
@@ -158,17 +158,17 @@ fn entry(
             arg: Some(p.param),
         };
         role_type(m, p, ty, &arg_site)?;
-        predicate(m, p.predicate.as_ref(), &arg_site)?;
+        predicate(m, abi, p.predicate.as_ref(), &arg_site)?;
         if let ParamRole::PatchInput(PatchInput::ControlPoints { fields, .. }) = &p.role {
             for field in fields {
                 meter.tick(1)?;
-                predicate(m, field.predicate.as_ref(), &arg_site)?;
+                predicate(m, abi, field.predicate.as_ref(), &arg_site)?;
             }
         }
         if let ParamRole::Mesh(mesh) = &p.role {
             for field in mesh.vertex.iter().chain(&mesh.primitive) {
                 meter.tick(1)?;
-                predicate(m, field.predicate.as_ref(), &arg_site)?;
+                predicate(m, abi, field.predicate.as_ref(), &arg_site)?;
             }
         }
         if let (Some(layouts), Some(pointee)) = (layouts, pointees.param(e.func, p.param as usize))
@@ -179,7 +179,7 @@ fn entry(
     outputs(m, e, *ret, site)?;
     for o in &e.outputs {
         meter.tick(1)?;
-        predicate(m, o.predicate.as_ref(), site)?;
+        predicate(m, abi, o.predicate.as_ref(), site)?;
     }
     if let Stage::Vertex { patch: Some(_) } = e.stage {
         // A post-tessellation vertex function reads its control points through a function.
@@ -367,17 +367,26 @@ fn number_or_vector(m: &Module, ty: TypeId) -> bool {
 /// into: a defined, writable, non-externally-initialized constant-space global of integer type
 /// (the frontend stores `bool` predicates as `i8`, and a few as `i16` or `i32`), or of `half` or
 /// `float` type for a constant of that type (the two float types
-/// `air.normalize_function_constant_predicate` takes).
-fn predicate(m: &Module, p: Option<&Predicate>, site: &Site) -> Result<(), Error> {
+/// `air.normalize_function_constant_predicate` takes). A compile for Metal 1.2, which writes
+/// no static initializer, names the function constant's own global, one of
+/// `!air.function_constants`, which the request gives its value.
+fn predicate(m: &Module, abi: &AirAbi, p: Option<&Predicate>, site: &Site) -> Result<(), Error> {
     let Some(p) = p else {
         return Ok(());
     };
-    let ok = m.global(p.global).is_some_and(|g| {
+    let stored = |g: &Global| {
         g.space == AddrSpace::Constant
             && !g.constant
             && !g.externally_initialized
             && g.section.is_none()
             && g.init.is_some()
+    };
+    let ok = m.global(p.global).is_some_and(|g| {
+        (stored(g)
+            || abi
+                .function_constants
+                .iter()
+                .any(|fc| fc.global == p.global))
             && matches!(
                 m.types().get(g.value_ty),
                 Some(Type::Int(_) | Type::Half | Type::Float)
