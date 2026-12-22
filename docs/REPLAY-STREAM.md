@@ -463,7 +463,8 @@ and the (name id, value) answer pairs.
     deallocator, zeroFrom}`. `pinBlock` is the host's own number of the memory block the pinned
     address lies in (nil without a pin), no object of the stream: a player does not read it, and a
     stream recorded before the recorder wrote it lacks it.
-  - `newHeapWithDescriptor:`: `{size, heapType, options, pinnedGpuAddress}`.
+  - `newHeapWithDescriptor:`: `{size, heapType, options, pinnedGpuAddress, pinBlock}`, the last as
+    above.
   - `newSamplerStateWithDescriptor:`: `{minFilter, magFilter, lodAverage, compareFunction,
     sAddressMode, tAddressMode, rAddressMode, mipFilter, maxAnisotropy, normalizedCoordinates,
     supportArgumentBuffers, reductionMode, lodMinClamp, lodMaxClamp, lodBias, borderColor,

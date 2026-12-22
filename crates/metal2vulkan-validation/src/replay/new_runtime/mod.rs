@@ -2354,7 +2354,13 @@ impl NewRuntime {
                         let f = Fields::arg(
                             call,
                             0,
-                            &["size", "heapType", "options", "pinnedGpuAddress"],
+                            &[
+                                "size",
+                                "heapType",
+                                "options",
+                                "pinnedGpuAddress",
+                                "pinBlock",
+                            ],
                         )?;
                         f.only("heapType", Fields::uint, 1)?;
                         let raw =
