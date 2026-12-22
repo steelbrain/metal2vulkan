@@ -135,10 +135,11 @@
 //!   the places hold the sum of both.
 //! - A word that looks like an address (its value lies in a live recorded range, as two 32-bit
 //!   indices can) plays as written, and is counted.
-//! - A tiled texture over a buffer of two levels (the SPI
-//!   `newTiledTextureWithDescriptor:offset:bytesPerRow:`) takes the buffer's bytes into its first
-//!   level and makes its second from them at its first use: blits of both levels read the
-//!   expected texels, and the take is counted once.
+//! - A tiled texture over a buffer (the SPI `newTiledTextureWithDescriptor:offset:bytesPerRow:`)
+//!   plays as the runtime's: of two levels, it takes the buffer's bytes into its first level and
+//!   makes its second from them at its first use, and blits of both levels read the expected
+//!   texels; of one level, a write of the buffer reaches it only at the first use after its
+//!   `didModifyData`; and over a Private buffer, where the recording got nil, it is none.
 //! - A states-only play writes each pipeline state's make as it happens (`with_states`): on two
 //!   threads of the backend's own, each of three render states' makes writes its begin line, then
 //!   its modules line, then its end line, made, and each begin's key is the name of the record
@@ -3793,12 +3794,86 @@ fn a_private_shown_texture_is_checked_through_a_copy() {
     assert_eq!(checked(&rt), [(3, 0, red)], "{lines:?}");
 }
 
+/// The buffer's tiled texture, Apple's SPI.
+const TILED: &str = "newTiledTextureWithDescriptor:offset:bytesPerRow:";
+
+/// Shared, shader-read RGBA8Unorm texture descriptor fields of `size` and `levels` levels.
+fn shared_rgba([width, height]: [u64; 2], levels: u64) -> Value {
+    uints(&[
+        ("textureType", 2),
+        ("pixelFormat", 70),
+        ("width", width),
+        ("height", height),
+        ("mipmapLevelCount", levels),
+        ("usage", 1),
+        ("storageMode", 0),
+    ])
+}
+
+/// Command buffer `made` of queue #2, with blit encoder `made + 1`, copies level `level` of
+/// texture `from`, of `size` texels, into the first of each `into`; then it commits and completes.
+fn level_copied(
+    w: &mut StreamWriter<File>,
+    made: u64,
+    from: u64,
+    copies: &[(u64, [u64; 2], u64)],
+) -> std::io::Result<()> {
+    w.call("commandBuffer", 2, made, &[], &[])?;
+    w.call("blitCommandEncoder", made, made + 1, &[], &[])?;
+    let blit = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:\
+                destinationSlice:destinationLevel:destinationOrigin:";
+    let origin = uints(&[("x", 0), ("y", 0), ("z", 0)]);
+    for &(level, [width, height], into) in copies {
+        let copy = [
+            Value::Object(from),
+            Value::Uint(0),
+            Value::Uint(level),
+            origin.clone(),
+            uints(&[("width", width), ("height", height), ("depth", 1)]),
+            Value::Object(into),
+            Value::Uint(0),
+            Value::Uint(0),
+            origin.clone(),
+        ];
+        w.call(blit, made + 1, 0, &copy, &[])?;
+    }
+    w.call("endEncoding", made + 1, 0, &[], &[])?;
+    w.call("commit", made, 0, &[], &[])?;
+    w.call(WAIT_COMPLETED, made, 0, &[], &[])
+}
+
+/// A checked present: its texture, its frame and its texels' digest.
+type Shown = (u64, u64, [u8; 32]);
+
+/// `path` played with its first `presents` presents checked, and the counters `keys` name.
+fn presents_and_counts<const N: usize>(
+    path: &PathBuf,
+    presents: u64,
+    keys: [&str; N],
+) -> (Vec<Shown>, [u64; N]) {
+    let cache = ScratchCache::new().unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+    let mut reader = StreamReader::open(std::slice::from_ref(path), None).unwrap();
+    let player = Player::new(&mut backend).checking_presents(0..presents);
+    let (report, ended) = player.play(&mut reader);
+    let lines = report.lines();
+    ended.unwrap_or_else(|error| panic!("the play ended: {error}: {lines:?}"));
+    let checks = (report.checks.iter())
+        .map(|check| (check.object, check.frame, check.sha256))
+        .collect();
+    let executed = &report.total.executed;
+    (
+        checks,
+        keys.map(|key| executed.get(key).copied().unwrap_or(0)),
+    )
+}
+
 /// A tiled texture over Shared buffer #3 (`newTiledTextureWithDescriptor:offset:bytesPerRow:`) of
 /// descriptor object #9, 128 by 2 RGBA8Unorm texels of two levels, 512 bytes a row: the buffer's texels come in 2 by 2
 /// squares of one colour each, so the second level made from the first by a filter of each square
 /// is that square's colour exactly. A blit encoder copies the first level into #5 and the second
-/// into #6, each shown at a present. On the runtime the use takes the buffer's bytes into the
-/// first level and makes the second from it, once.
+/// into #6, each shown at a present. The runtime's tiled texture takes the buffer's bytes into the
+/// first level and makes the second from it, once, a copy Metal makes too.
 #[test]
 fn a_tiled_texture_takes_its_buffer_s_bytes_and_levels_at_first_use() {
     let dir = ScratchDir::new("rt-replay-tiled").unwrap();
@@ -3812,83 +3887,98 @@ fn a_tiled_texture_takes_its_buffer_s_bytes_and_levels_at_first_use() {
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
         let write = [Value::Uint(0), Value::Bytes(first.clone())];
         w.call("m2v.write", 3, 0, &write, &[])?;
-        // Shared, shader-read.
-        let texture = |width, height, levels| {
-            uints(&[
-                ("textureType", 2),
-                ("pixelFormat", 70),
-                ("width", width),
-                ("height", height),
-                ("mipmapLevelCount", levels),
-                ("usage", 1),
-                ("storageMode", 0),
-            ])
-        };
-        w.call("m2v.textureDescriptor", 0, 9, &[texture(128, 2, 2)], &[])?;
+        let descriptor = [shared_rgba([128, 2], 2)];
+        w.call("m2v.textureDescriptor", 0, 9, &descriptor, &[])?;
         let tiled = [Value::Object(9), Value::Uint(0), Value::Uint(512)];
-        let selector = "newTiledTextureWithDescriptor:offset:bytesPerRow:";
-        w.call(selector, 3, 4, &tiled, &[])?;
-        w.call(
-            "newTextureWithDescriptor:",
-            1,
-            5,
-            &[texture(128, 2, 1)],
-            &[],
-        )?;
-        w.call("newTextureWithDescriptor:", 1, 6, &[texture(64, 1, 1)], &[])?;
-        w.call("commandBuffer", 2, 7, &[], &[])?;
-        w.call("blitCommandEncoder", 7, 8, &[], &[])?;
-        let blit = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:\
-                    destinationSlice:destinationLevel:destinationOrigin:";
-        let origin = uints(&[("x", 0), ("y", 0), ("z", 0)]);
-        for (level, (width, height), into) in [(0, (128, 2), 5), (1, (64, 1), 6)] {
-            let size = uints(&[("width", width), ("height", height), ("depth", 1)]);
-            let copy = [
-                Value::Object(4),
-                Value::Uint(0),
-                Value::Uint(level),
-                origin.clone(),
-                size,
-                Value::Object(into),
-                Value::Uint(0),
-                Value::Uint(0),
-                origin.clone(),
-            ];
-            w.call(blit, 8, 0, &copy, &[])?;
+        w.call(TILED, 3, 4, &tiled, &[])?;
+        for (made, size) in [(5, [128, 2]), (6, [64, 1])] {
+            w.call(
+                "newTextureWithDescriptor:",
+                1,
+                made,
+                &[shared_rgba(size, 1)],
+                &[],
+            )?;
         }
-        w.call("endEncoding", 8, 0, &[], &[])?;
-        w.call("commit", 7, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 7, 0, &[], &[])?;
+        level_copied(w, 7, 4, &[(0, [128, 2], 5), (1, [64, 1], 6)])?;
         w.call("m2v.present", 1, 0, &[Value::Object(5)], &[])?;
         w.call("m2v.present", 1, 0, &[Value::Object(6)], &[])
     });
-    let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
-    let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
-    let player = Player::new(&mut backend).checking_presents([0, 1]);
-    let (rt, ended) = player.play(&mut reader);
-    let lines = rt.lines();
-    ended.unwrap_or_else(|error| panic!("the play ended: {error}: {lines:?}"));
-    let checked = |report: &Report| -> Vec<(u64, u64, [u8; 32])> {
-        (report.checks.iter())
-            .map(|check| (check.object, check.frame, check.sha256))
-            .collect()
-    };
-    let digest = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
-    let shown = [(5, 0, digest(&first)), (6, 1, digest(&second))];
-    assert_eq!(checked(&rt), shown, "{lines:?}");
-    let executed = &rt.total.executed;
-    let counted = |key: &str| executed.get(key).copied().unwrap_or(0);
-    let counts = [
-        "tiled_textures",
-        "tiled_takes",
-        "tiled_take_bytes",
-        "tiled_mipmap_generations",
-        "tiled_levels_kept",
+    let keys = [
+        "tiled_fills",
+        "tiled_fill_bytes",
+        "over_copies",
         "substitutes_read",
-    ]
-    .map(counted);
-    assert_eq!(counts, [1, 1, 1024, 1, 0, 0], "{executed:?}");
+    ];
+    let digest = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
+    let shown = vec![(5, 0, digest(&first)), (6, 1, digest(&second))];
+    assert_eq!(
+        presents_and_counts(&path, 2, keys),
+        (shown, [1, 1024, 0, 0])
+    );
+}
+
+/// A tiled texture of one level over Shared buffer #3, 128 by 2 RGBA8Unorm texels, 512 bytes a
+/// row, is the image Metal keeps: it takes the buffer's bytes at its first use, a later write of
+/// the buffer reaches it only at the first use after its `didModifyData`, and no command buffer
+/// copies it otherwise. Three command buffers copy it into #5, #6 and #7, each shown at a
+/// present: the first bytes, the first again after the buffer's write, and the second after the
+/// announcement. A public texture over the buffer would show the second bytes at the second.
+#[test]
+fn a_tiled_texture_of_one_level_keeps_its_bytes_until_they_are_announced() {
+    let dir = ScratchDir::new("rt-replay-tiled-one").unwrap();
+    let [first, second] = [0x11u8, 0x99].map(|byte| vec![byte; 1024]);
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        let made = [Value::Uint(1024), Value::Uint(0)];
+        w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
+        let write = |bytes: &Vec<u8>| [Value::Uint(0), Value::Bytes(bytes.clone())];
+        w.call("m2v.write", 3, 0, &write(&first), &[])?;
+        let descriptor = [shared_rgba([128, 2], 1)];
+        w.call("m2v.textureDescriptor", 0, 9, &descriptor, &[])?;
+        let tiled = [Value::Object(9), Value::Uint(0), Value::Uint(512)];
+        w.call(TILED, 3, 4, &tiled, &[])?;
+        for made in 5..8 {
+            w.call("newTextureWithDescriptor:", 1, made, &descriptor, &[])?;
+        }
+        level_copied(w, 10, 4, &[(0, [128, 2], 5)])?;
+        w.call("m2v.write", 3, 0, &write(&second), &[])?;
+        level_copied(w, 12, 4, &[(0, [128, 2], 6)])?;
+        w.call("didModifyData", 4, 0, &[], &[])?;
+        level_copied(w, 14, 4, &[(0, [128, 2], 7)])?;
+        for shown in 5..8 {
+            w.call("m2v.present", 1, 0, &[Value::Object(shown)], &[])?;
+        }
+        Ok(())
+    });
+    let digest = |bytes: &[u8]| -> [u8; 32] { Sha256::digest(bytes).into() };
+    let shown = vec![
+        (5, 0, digest(&first)),
+        (6, 1, digest(&first)),
+        (7, 2, digest(&second)),
+    ];
+    let keys = ["tiled_fills", "tiled_fill_bytes", "over_copies"];
+    assert_eq!(presents_and_counts(&path, 3, keys), (shown, [2, 2048, 0]));
+}
+
+/// A tiled texture the recording's run got nil for (its result 0), over a Private buffer, where
+/// Metal makes none: the play makes none and goes on, the refusal counted.
+#[test]
+fn a_tiled_texture_the_recording_got_nil_for_is_none() {
+    let dir = ScratchDir::new("rt-replay-tiled-nil").unwrap();
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        // Private.
+        let made = [Value::Uint(1024), Value::Uint(0x20)];
+        w.call("newBufferWithLength:options:", 1, 2, &made, &[])?;
+        let descriptor = [shared_rgba([128, 2], 1)];
+        w.call("m2v.textureDescriptor", 0, 9, &descriptor, &[])?;
+        let tiled = [Value::Object(9), Value::Uint(0), Value::Uint(512)];
+        w.call(TILED, 2, 0, &tiled, &[])
+    });
+    let keys = ["textures_refused_as_recorded", "skipped_objects"];
+    assert_eq!(presents_and_counts(&path, 0, keys), (Vec::new(), [1, 0]));
 }
 
 /// A two-copy stream's Managed buffer #3 of 4 bytes, its header's flags `flags`: the program
