@@ -1122,25 +1122,26 @@ impl Declarations {
     }
 }
 
-/// Which viewports set ask for a fold ([`RenderCommandEncoder::set_viewport`]).
+/// Which viewports set have a depth range past `[0, 1]` ([`RenderCommandEncoder::set_viewport`]),
+/// one bit each.
 #[derive(Clone, Copy, Default)]
-struct Asks {
-    /// The first viewport.
-    first: bool,
-    /// Any viewport.
-    any: bool,
-    /// Every viewport set asks for the first one's.
-    uniform: bool,
-}
+struct Depths(u8);
 
-impl Asks {
-    /// Whether a viewport the draws reach asks: the first, or any where their vertex function
+impl Depths {
+    /// Of the `first` viewport, of `any`, and of ranges all the first one's (`uniform`).
+    fn new(first: bool, any: bool, uniform: bool) -> Depths {
+        Depths(u8::from(first) | u8::from(any) << 1 | u8::from(uniform) << 2)
+    }
+
+    /// Whether a viewport the draws reach has one: the first, or any where their vertex function
     /// `selects` one.
     fn reach(self, selects: bool) -> bool {
-        match selects {
-            true => self.any,
-            false => self.first,
-        }
+        self.0 >> u8::from(selects) & 1 != 0
+    }
+
+    /// Whether every viewport set has the first one's range.
+    fn uniform(self) -> bool {
+        self.0 & 4 != 0
     }
 }
 
@@ -1232,9 +1233,7 @@ pub struct RenderCommandEncoder {
     renders_into: bool,
     /// Which viewports set have a depth range past `[0, 1]` (`set_viewport`), found when they
     /// are set.
-    depths: Asks,
-    /// Which viewports set are ones Vulkan takes no form of (`mapped`), found when they are set.
-    maps: Asks,
+    depths: Depths,
     /// What every draw is refused for while the pipeline state, the viewports and the depth clip
     /// mode are what they are ([`route`](Self::route)), found when any is set, so a draw reads
     /// one field: `AttachmentFormats` where the state does not render into the pass, else
@@ -1433,8 +1432,7 @@ impl CommandBuffer {
                     factor_scale: 0.0,
                     patch_indices: [0; 2],
                     renders_into: false,
-                    depths: Asks::default(),
-                    maps: Asks::default(),
+                    depths: Depths::default(),
                     mapped: 0,
                     refused: Some(DrawKind::AttachmentFormats),
                     fold: Fold::default(),
@@ -2130,20 +2128,25 @@ impl RenderCommandEncoder {
             return (None, none);
         };
         let selects = compiled.draws.selects_viewport;
-        let fold = Fold {
-            depth: self.depths.reach(selects)
-                && (self.pass.depth.is_some() || compiled.reads_position_depth()),
-            viewport: self.maps.reach(selects),
-            // What the buffers bound ask, found with the content (`bind_content`).
-            pulled: false,
+        let depth = self.depths.reach(selects)
+            && (self.pass.depth.is_some() || compiled.reads_position_depth());
+        let maps = match selects {
+            true => self.mapped != 0,
+            false => self.mapped & 1 != 0,
         };
+        // What the buffers bound ask is found with the content (`bind_content`).
+        let fold = Fold::new(depth, maps, false);
         if !fold.any() {
             return (None, none);
         }
-        let differ = (fold.depth && !self.depths.uniform) || (fold.viewport && !self.maps.uniform);
+        let one_map = || {
+            let first = self.mapped(0).1;
+            (1..usize::from(self.viewport_count)).all(|at| self.mapped(at).1 == first)
+        };
+        let differ = selects && ((depth && !self.depths.uniform()) || (maps && !one_map()));
         // A mesh state's twin would fold the viewport in its mesh function, which nothing builds.
         let mesh = compiled.mesh.is_some();
-        match (fold.depth && self.raster.clamp) || (selects && differ) || mesh {
+        match (depth && self.raster.clamp) || differ || mesh {
             true => (Some(DrawKind::Viewport), none),
             false => (None, fold),
         }
@@ -2328,10 +2331,7 @@ impl RenderCommandEncoder {
                 let bound = self.tables[VERTEX].stride(binding.index);
                 !binding.stride.fetches(bound, most)
             });
-        let fold = Fold {
-            pulled,
-            ..self.fold
-        };
+        let fold = Fold::new(self.fold.depth(), self.fold.viewport(), pulled);
         if (words, &aliases, chroma, fold) == (self.words, &self.aliases, self.chroma, self.folded)
         {
             return Ok(());
@@ -3081,21 +3081,12 @@ impl RenderCommandEncoder {
         let past = |v: &Viewport| !unit.contains(&v.znear) || !unit.contains(&v.zfar);
         let set = &self.viewports[..usize::from(count)];
         let range = |v: &Viewport| (v.znear, v.zfar);
-        self.depths = Asks {
-            first: past(&set[0]),
-            any: set.iter().any(past),
-            uniform: set.iter().all(|v| range(v) == range(&set[0])),
-        };
+        self.depths = Depths::new(
+            past(&set[0]),
+            set.iter().any(past),
+            set.iter().all(|v| range(v) == range(&set[0])),
+        );
         self.mapped = mapped;
-        self.maps = match mapped {
-            0 => Asks::default(),
-            _ => Asks {
-                first: mapped & 1 != 0,
-                any: true,
-                uniform: (1..usize::from(count))
-                    .all(|at| self.mapped(at).1 == self.mapped(0).1),
-            },
-        };
         self.route_draws();
         // A draw through a twin pushes what it folds of the first viewport.
         if self.fold.any() {
@@ -5594,7 +5585,7 @@ impl RenderCommandEncoder {
                     zfar: far,
                     ..
                 } = self.viewports[0];
-                let map = match self.folded.viewport {
+                let map = match self.folded.viewport() {
                     true => {
                         let sides = self.core.limits.viewport_sides();
                         mapped(&self.viewports[0], self.pass.area, sides).1
@@ -6959,7 +6950,7 @@ impl RenderCommandEncoder {
                         _ => vk_viewport(&self.mapped(i).0),
                     };
                     // A depth range twin's folds the range.
-                    if self.folded.depth {
+                    if self.folded.depth() {
                         (at.min_depth, at.max_depth) = (0.0, 1.0);
                     }
                 }

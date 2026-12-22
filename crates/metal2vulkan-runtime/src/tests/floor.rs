@@ -3070,7 +3070,9 @@ fn unified_layouts_require_the_extension_and_its_feature() {
 
 #[test]
 fn fetch_elements_follows_available_descriptor_headroom() {
-    use crate::floor::{fetch_elements, FETCH_ELEMENTS, SAMPLER_DESCRIPTORS, TEXTURES};
+    use crate::floor::{
+        fetch_elements, FETCH_ELEMENTS, PLANE_ELEMENTS, SAMPLER_DESCRIPTORS, TEXTURES,
+    };
     use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
     use metal2vulkan::pipeline::IN_PLACE_COLORS;
 
@@ -3086,7 +3088,7 @@ fn fetch_elements_follows_available_descriptor_headroom() {
     let colors = at_the_floor().limits.max_color_attachments;
     let base = at_the_floor();
     assert_eq!(fetch_elements(&base.vulkan12, colors, false, 0, false), 0);
-    let exact_set2 = with_limits(4 * TEXTURES, colors);
+    let exact_set2 = with_limits(3 * TEXTURES + PLANE_ELEMENTS, colors);
     assert_eq!(
         fetch_elements(&exact_set2.vulkan12, colors, true, 0, false),
         0
@@ -3098,7 +3100,7 @@ fn fetch_elements_follows_available_descriptor_headroom() {
         |v| v.max_per_stage_update_after_bind_resources -= 1,
         |v| v.max_update_after_bind_descriptors_in_all_pools -= 1,
     ];
-    for (tp, sampled) in [(false, 3 * TEXTURES), (true, 4 * TEXTURES)] {
+    for (tp, sampled) in [(false, 3 * TEXTURES), (true, 3 * TEXTURES + PLANE_ELEMENTS)] {
         let fetched = sampled + FETCH_ELEMENTS;
         let fit = with_limits(fetched, colors);
         assert_eq!(

@@ -1039,8 +1039,9 @@ pub(crate) struct Pass {
     /// (`Pass::check`), each with its own load, store and clear.
     pub(crate) depth: Option<Target>,
     pub(crate) stencil: Option<Target>,
-    /// The aspects of their image the pass renders read-only now ([`Pass::set_still`]).
-    still: vk::ImageAspectFlags,
+    /// The aspects of their image the pass renders read-only now ([`Pass::set_still`]), the bits
+    /// of depth and stencil in one byte, as an encoder holds the pass.
+    still: u8,
     /// Metal's area: the smallest attachment's level, cut to `renderTargetWidth` and
     /// `renderTargetHeight` where they are set. Every scissor, the default viewport and scissor,
     /// the areas a draw fetches and the shadows are cut to it.
@@ -1172,7 +1173,7 @@ impl Pass {
     /// The aspects of its depth and stencil attachment the pass renders read-only now
     /// ([`set_still`](Self::set_still)).
     pub(crate) fn still(&self) -> vk::ImageAspectFlags {
-        self.still
+        vk::ImageAspectFlags::from_raw(self.still.into())
     }
 
     /// Has the pass render `still` of its depth and stencil attachment's image read-only from its
@@ -1180,7 +1181,7 @@ impl Pass {
     /// in the layout read-only in those aspects, each such aspect loaded and not stored. An aspect
     /// the image holds and the pass does not attach may be among them.
     pub(crate) fn set_still(&mut self, still: vk::ImageAspectFlags) {
-        self.still = still;
+        self.still = still.as_raw() as u8;
         let depth = (self.depth.iter_mut()).map(|t| (t, vk::ImageAspectFlags::DEPTH));
         let stencil = (self.stencil.iter_mut()).map(|t| (t, vk::ImageAspectFlags::STENCIL));
         for (t, aspect) in depth.chain(stencil) {
@@ -1754,7 +1755,7 @@ impl Pass {
             resolving: any_resolve,
             boxes_draws,
             positions: None,
-            still: vk::ImageAspectFlags::empty(),
+            still: 0,
             objects: None,
         };
         let colors = pass.colors.iter().flatten();

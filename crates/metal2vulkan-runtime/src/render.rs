@@ -1322,31 +1322,44 @@ struct Fixed {
 }
 
 /// What a twin's vertex function folds of the viewport into its position, and whether it fetches
-/// its own attributes ([`RenderPipelineState::folded`]).
+/// its own attributes ([`RenderPipelineState::folded`]): one bit each, in one byte, as an encoder
+/// holds two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Fold {
-    /// Its depth range (`VariantKey::depth_range_fold`).
-    pub(crate) depth: bool,
-    /// The map from its clip space to that of the viewport the draw records in its place
-    /// (`VariantKey::viewport_fold`).
-    pub(crate) viewport: bool,
-    /// Its attributes, fetched in the shader at whatever stride a bind sets
-    /// (`VariantKey::pulled_attributes`).
-    pub(crate) pulled: bool,
-}
+pub(crate) struct Fold(u8);
 
 impl Fold {
     /// The folds a twin is made for: each set of them but none.
     const KINDS: usize = 7;
 
+    pub(crate) fn new(depth: bool, viewport: bool, pulled: bool) -> Fold {
+        Fold(u8::from(depth) | u8::from(viewport) << 1 | u8::from(pulled) << 2)
+    }
+
+    /// Its depth range (`VariantKey::depth_range_fold`).
+    pub(crate) fn depth(self) -> bool {
+        self.0 & 1 != 0
+    }
+
+    /// The map from its clip space to that of the viewport the draw records in its place
+    /// (`VariantKey::viewport_fold`).
+    pub(crate) fn viewport(self) -> bool {
+        self.0 & 2 != 0
+    }
+
+    /// Its attributes, fetched in the shader at whatever stride a bind sets
+    /// (`VariantKey::pulled_attributes`).
+    pub(crate) fn pulled(self) -> bool {
+        self.0 & 4 != 0
+    }
+
     /// Whether a draw needs a twin.
     pub(crate) fn any(self) -> bool {
-        self.depth || self.viewport || self.pulled
+        self.0 != 0
     }
 
     /// The place of the twin of this fold, one that folds something.
     fn at(self) -> usize {
-        usize::from(self.depth) + 2 * usize::from(self.viewport) + 4 * usize::from(self.pulled) - 1
+        usize::from(self.0) - 1
     }
 }
 
@@ -2438,9 +2451,9 @@ fn lowered_content(
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let entries = &core.entries;
     let mut variant = VariantKey::new();
-    variant.depth_range_fold = fold.depth;
-    variant.viewport_fold = fold.viewport;
-    variant.pulled_attributes = fold.pulled;
+    variant.depth_range_fold = fold.depth();
+    variant.viewport_fold = fold.viewport();
+    variant.pulled_attributes = fold.pulled();
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
     let mut keys = translating(core, TranslatorCall::Render, || {
@@ -2980,13 +2993,13 @@ impl RenderCompiled {
         // The translator's refusal is kept; any other error, the device's, is not.
         let made = match made {
             Ok(made) => {
-                if fold.depth {
+                if fold.depth() {
                     core.counters.count(Metric::DepthRangeTwins);
                 }
-                if fold.viewport {
+                if fold.viewport() {
                     core.counters.count(Metric::ViewportTwins);
                 }
-                if fold.pulled {
+                if fold.pulled() {
                     core.counters.count(Metric::PulledTwins);
                 }
                 Ok(Arc::new(made))
@@ -3929,7 +3942,7 @@ impl RenderPipelineState {
             return Ok(state.clone());
         }
         let refused = || {
-            let kind = match fold.pulled {
+            let kind = match fold.pulled() {
                 true => crate::DrawKind::VertexStride,
                 false => crate::DrawKind::Viewport,
             };
@@ -3946,7 +3959,7 @@ impl RenderPipelineState {
         let mapped = (twin.draws.fields.iter())
             .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
         // A function that stores no position rasterizes nothing: it has nothing to fold.
-        if (twin.fixed.fold, mapped) != (fold.depth, fold.viewport) && !twin.fixed.discard {
+        if (twin.fixed.fold, mapped) != (fold.depth(), fold.viewport()) && !twin.fixed.discard {
             return Err(refused());
         }
         let ids = &self.inner.numbered.ids;
