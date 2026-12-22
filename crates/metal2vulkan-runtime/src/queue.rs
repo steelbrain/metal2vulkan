@@ -164,6 +164,14 @@ impl CommandQueue {
         }
     }
 
+    /// For the device tests: its command buffers made and not yet retired, and the emptied records
+    /// it keeps for its next ones.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn live_for_test(&self) -> (u32, usize) {
+        let live = lock(&self.inner.live);
+        (live.count, live.records.len())
+    }
+
     /// No Metal counterpart: the device the queue was made on.
     pub fn device(&self) -> &Device {
         &self.device

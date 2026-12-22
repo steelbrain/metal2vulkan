@@ -4,7 +4,8 @@
 //! and with work held, which holds no handle of the device; refusals of what has started; a loss; a released block kept until its last
 //! command buffer retires; a block whose last handle drops freed once its last command buffer
 //! retires; a block's clones, one dropped giving nothing back, and a handle outliving its
-//! device; the thread gauge holding the device's four threads as it is made; a command buffer
+//! device; a queue keeping the emptied records of at most 64 retired command buffers, whatever its
+//! maximum; the thread gauge holding the device's four threads as it is made; a command buffer
 //! joining a held group only within the group's expected GPU run; the uploads of two commits
 //! whose command buffers join one submission taking the submit thread's barriers once; each
 //! member of a group sent member by member signalling its own progress value, and its writes to
@@ -927,6 +928,37 @@ pub(crate) mod on_device {
             }
             drop((local, foreign, other));
             drop((a, b, arena, queue, single, event, device));
+        });
+    }
+
+    /// A queue of a maximum far past 64 keeps the emptied records of at most 64 of its retired
+    /// command buffers for its next ones: of 100 live at once then completed, and of 100 dropped
+    /// uncommitted. The next command buffers take those kept, and a queue of 64 keeps one for each
+    /// place.
+    #[test]
+    fn every_device_keeps_the_records_of_64_retired_command_buffers_a_queue() {
+        each_device(Label::QueueRecords, |name, _, device| {
+            for (max, live) in [(u32::MAX, 100), (64, 64)] {
+                let queue = device.new_command_queue(max).expect("a queue");
+                for commits in [true, false] {
+                    let what = format!("{name}, a maximum of {max}, committed: {commits}");
+                    let made: Vec<_> = (0..live)
+                        .map(|_| queue.command_buffer().expect("a command buffer"))
+                        .collect();
+                    assert_eq!(queue.live_for_test(), (live, 0), "{what}: all live");
+                    if commits {
+                        for command_buffer in &made {
+                            command_buffer.commit().expect("a commit");
+                        }
+                        for command_buffer in &made {
+                            finished(&what, command_buffer);
+                        }
+                    }
+                    drop(made);
+                    within(&what, || queue.live_for_test().0 == 0);
+                    assert_eq!(queue.live_for_test(), (0, 64), "{what}: records kept");
+                }
+            }
         });
     }
 
