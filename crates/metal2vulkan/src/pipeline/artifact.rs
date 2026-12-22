@@ -2268,7 +2268,7 @@ pub enum PrecisionNote {
     /// holds a helper. The read through the attachment's texture or its input attachment, the
     /// other forms, is defined in a helper and records nothing of it. Nor does the read a blend in
     /// the function makes of its destination: it reaches the function's color output alone, which
-    /// has no effect in a helper invocation.
+    /// a helper invocation does not write to the framebuffer.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

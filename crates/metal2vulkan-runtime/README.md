@@ -7595,9 +7595,9 @@ cache is answered compile-required on both.
   and the pass renders the attachment itself, of one plane, not through a stand-in. The
   read is coherent: in rasterization order after the colour writes of every earlier fragment of
   the pixel, those of its own draw included, as Metal orders it, so no barrier goes before it, the
-  rendering does not end, and the read records no `unordered-fetch-within-draw`; it records
-  `undefined-fetch-in-helpers` instead (Known gaps of render encoders). Each draw that reads so
-  counts in `Metrics::attachment_in_place_reads`. The read tests the word the draw pushes, as the
+  rendering does not end, and the read records no `unordered-fetch-within-draw`; a
+  color input's records `undefined-fetch-in-helpers` instead (Known gaps of render encoders). Each
+  draw that reads so counts in `Metrics::attachment_in_place_reads`. The read tests the word the draw pushes, as the
   input attachment's does, so the draws whose read cannot go in place take the feedback loop with
   the same pipeline. No texture slot reads in place on such a device: a slot that reads an
   attachment of its pass takes the feedback loop, as do a colour from 4 on and an
@@ -7857,8 +7857,8 @@ cache is answered compile-required on both.
   computed from it, or an implicit-level sample at a coordinate computed from it, may differ from
   Metal's at a primitive's edge: every such read of a color input records `undefined-fetch-in-helpers`
   (`PrecisionNote::UndefinedFetchInHelpers`), whatever the device answers; the read of a blend the
-  function makes reaches its color output alone, which has no effect in a helper, and records
-  nothing. And the form runs on no
+  function makes reaches its color output alone, which reaches no framebuffer from a helper, and
+  records nothing. And the form runs on no
   device the tests run on: none lists `VK_EXT_shader_tile_image` (the RTX 3090 under NVIDIA's
   620.70.06 driver, the RTX 5080 Laptop under its 615.71.09, the Iris Xe under Mesa 26.2.6,
   lavapipe in the CI image, Mesa 26.2.4, and KosmicKrisp on the M3, Mesa 26.3.1, each by its own

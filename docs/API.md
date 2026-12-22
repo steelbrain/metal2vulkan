@@ -2356,7 +2356,7 @@ category, and says what makes an operation carry the note and what may differ. E
   `unordered-fetch-within-draw`; the read through the attachment's texture or its input
   attachment, defined in a helper, records no `undefined-fetch-in-helpers`. Nor does the read a
   blend in the function makes of its destination, which reaches the function's color output alone:
-  a helper invocation's output has no effect.
+  a helper invocation's output does not reach the framebuffer.
 - `metal2vulkan-degrade-fp8-value` (precision). `PrecisionNote::Fp8Value`: An 8-bit float converts
   to an integer from the format's documented value with Metal's saturating float-to-integer rule,
   where Metal's device here answers otherwise: Metal on Apple M3 compiles these reads but extends

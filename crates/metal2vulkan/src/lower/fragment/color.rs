@@ -291,7 +291,7 @@ pub(crate) fn plan_fetch(
 /// is ordered between draws alone, by the consumer's barriers: overlapping fragments of one draw
 /// are not. A tile image's read is undefined in a helper invocation on a device whose
 /// `shaderTileImageReadFromHelperInvocation` is false, which a color input hands the function; a
-/// blend's read reaches the color output alone, and Vulkan gives a helper's output no effect.
+/// blend's read reaches the color output alone, which a helper does not write to the framebuffer.
 pub(super) fn note_reads(cx: &mut SelectCx<'_>) {
     let plan = &cx.families.fragment;
     for color in plan.texture_fetches.keys() {
