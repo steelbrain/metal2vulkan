@@ -5822,6 +5822,10 @@ creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
+A device's first creation holds the same lock exclusive, so one that begins on another thread
+meanwhile waits for it, counted the same way, and every later one runs beside others: Vulkan
+lets threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
+`vkCreateGraphicsPipelines` where a process's first ones ran at once.
 The device's drop writes the blob once more where the size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
