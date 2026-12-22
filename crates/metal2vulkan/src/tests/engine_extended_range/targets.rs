@@ -1984,6 +1984,58 @@ fn a_float_blend_rule_the_function_does_not_compute_is_refused() {
     blend(F::One, F::OneMinusSourceAlpha, O::Add).expect("source over");
 }
 
+/// A fragment function's own blend into a 32-bit float attachment records the notes of its
+/// arithmetic: `NativeMinMax` for a minimum, a maximum and a saturated source alpha,
+/// `DeviceDenormals` for a sum, and `DeviceArithmetic` for one whose factors are other than zero and
+/// one. The channels the function writes alone count, and a device that blends the format records
+/// none of the three.
+#[test]
+fn a_float_blend_notes_the_arithmetic_it_computes() {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use crate::pipeline::artifact::PrecisionNote as N;
+    let Some(bc) = fixture() else { return };
+    let kept = [N::DeviceDenormals, N::DeviceArithmetic, N::NativeMinMax];
+    let notes = |native, (source, destination, operation), alpha| {
+        let device = r32_device(native, true, false);
+        let p = device.profile();
+        let mut r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::RED, true);
+        let c = r.color_attachments[0].as_mut().expect("attachment");
+        c.source_rgb_blend_factor = source;
+        c.destination_rgb_blend_factor = destination;
+        c.rgb_blend_operation = operation;
+        c.alpha_blend_operation = alpha;
+        let mut inputs = fragment_inputs(&r, p);
+        inputs.input_attachments =
+            crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+        let f = compile_with(&bc, "rt6_fill_r32float", p, &inputs).expect("compiled");
+        assert_eq!(f.interface.in_place_colors.contains(&0), !native);
+        kept.map(|n| f.precision.contains(&n))
+    };
+    for (blend, want) in [
+        ((F::One, F::One, O::Add), [true, false, false]),
+        ((F::Zero, F::One, O::Subtract), [true, false, false]),
+        (
+            (F::One, F::OneMinusSourceAlpha, O::Add),
+            [true, true, false],
+        ),
+        (
+            (F::DestinationColor, F::Zero, O::ReverseSubtract),
+            [true, true, false],
+        ),
+        (
+            (F::SourceAlphaSaturated, F::One, O::Add),
+            [true, true, true],
+        ),
+        ((F::One, F::One, O::Min), [false, false, true]),
+        ((F::SourceAlpha, F::One, O::Max), [false, false, true]),
+    ] {
+        assert_eq!(notes(false, blend, O::Add), want, "{blend:?}");
+        assert_eq!(notes(true, blend, O::Add), [false; 3], "{blend:?} native");
+    }
+    let unwritten = notes(false, (F::One, F::One, O::Add), O::Max);
+    assert_eq!(unwritten, [true, false, false], "the alpha channel");
+}
+
 /// The view of lavapipe with its dual-source blending, its attachment feedback loop and its
 /// rasterization-order colour reads each kept or removed.
 fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device {

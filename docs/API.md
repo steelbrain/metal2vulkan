@@ -1102,8 +1102,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   (`ChannelWrite::FloatBlend`), over an ordered in-place read of the attachment. The output must
   be `float`, `half`, or a vector of up to four lanes. The attachment stays in its native 32-bit
   float format, the shader blends in 32-bit float (using IEEE 754 `NMin`/`NMax` for `Min`, `Max`,
-  and `SourceAlphaSaturated`), and the pipeline disables fixed-function blending there. Where
-  native blending is available it stays in use.
+  and `SourceAlphaSaturated`), and the pipeline disables fixed-function blending there. The
+  function records `native-min-max` for those, and for a weighted sum `device-denormals` and, by a
+  factor other than zero or one, `device-arithmetic`. Where native blending is available it stays
+  in use.
   This path requires a non-arrayed float input at the attachment's index below `IN_PLACE_COLORS`
   and primitive-ordered in-place reads: either `VariantKey::input_attachments` with
   `VK_EXT_rasterization_order_attachment_access` (without the feedback loop) or
@@ -2183,8 +2185,9 @@ category, and says what makes an operation carry the note and what may differ. E
   the divisions and the remainder, the device's maths functions (`fast::fmod`'s fused
   multiply-add, `sign` and `fract` among them), `mix` by `FMix`, `fast::sqrt` by `Sqrt`, `dot` of
   vectors of other than two to four lanes, whose chunks' products the device sums where Metal
-  flushes each one below `2^-126`, and a conversion to or from `double`, where Metal's reading is
-  not measured. The operations that read a denormal on its bits answer Metal on every device:
+  flushes each one below `2^-126`, a conversion to or from `double`, where Metal's reading is
+  not measured, and the sum of a fragment function's own blend into a 32-bit float attachment
+  (`ChannelWrite::FloatBlend`). The operations that read a denormal on its bits answer Metal on every device:
   `copysign` and `atan2`. Where the minimum and maximum
   functions and `saturate` are the device's `NMin`, `NMax` and `NClamp`, their pick of a denormal
   is `NativeMinMax`'s. Off MoltenVK the device's multiply and fused multiply-add, and `ldexp` on
@@ -2225,7 +2228,12 @@ category, and says what makes an operation carry the note and what may differ. E
   compile, whatever the range: its position's z is `znear * w + (zfar - znear) * z`, which the
   device then divides by `w`, where Metal's viewport transform computes
   `znear + z / w * (zfar - znear)`; the two round differently, so the depth a draw of it stores,
-  tests and reads in `[[position]].z` can differ from Metal's in its last bits. In
+  tests and reads in `[[position]].z` can differ from Metal's in its last bits. A fragment function
+  whose own blend into a 32-bit float attachment (`ChannelWrite::FloatBlend`) weighs a term by a
+  factor other than zero or one records it too: it rounds each product and then the sum, where
+  Metal's blend fuses the destination's product into the sum (for a `half` output, computed against
+  an Apple M3 Max's recorded words, at most two units in the last place of a `float` at the largest
+  operand). In
   `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`).
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
@@ -3154,7 +3162,10 @@ category, and says what makes an operation carry the note and what may differ. E
   makes the device's subgroup reduction poison, so the lanes vote on their NaN operands and each
   lane answers its own NaN; the quad and emulated folds answer the device's pick of two NaNs. Metal
   answers a NaN there, its bits not measured. A call that carries `nnan` takes no vote: MSL leaves
-  its NaN operand undefined.
+  its NaN operand undefined. A fragment function whose own blend into a 32-bit float attachment
+  (`ChannelWrite::FloatBlend`) takes the minimum or the maximum, or weighs by the saturated source
+  alpha, records it on every device: the device answers the number beside a NaN, and what Metal's
+  blend answers there is not measured.
 - `metal2vulkan-degrade-native-dot` (precision). `PrecisionNote::NativeDot`: Native device maths:
   Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half` one summed in `float` and
   rounded once to `half`, or the device's 16-bit `OpDot` where the module computes `half` in 16

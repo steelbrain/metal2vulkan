@@ -39,6 +39,7 @@ use crate::lower::arith::color_write;
 use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::color_writes::{self, LaneWrite};
 use crate::pipeline::lower_inputs::ChannelWrite;
 use crate::pipeline::stage_io::FloatColor;
@@ -115,6 +116,9 @@ pub(crate) fn plan(
         cx.facts
             .insert(crate::pipeline::facts::RuntimeFact::FramebufferFetch { color });
         crate::lower::fragment::fetch::plan_sample(cx)?;
+        for rule in rules.iter().take(usize::from(f.lanes)).flatten() {
+            cx.precision.extend(blend_notes(*rule));
+        }
     }
     let io = &mut cx.families.stage_io.interface;
     io.color_writes.insert(color, rules);
@@ -217,6 +221,38 @@ fn computes(rule: ChannelWrite) -> bool {
         O::Add | O::Subtract | O::ReverseSubtract => reads(source) && reads(destination),
         O::Unspecialized => false,
     }
+}
+
+/// The notes of [`emit_float_blend`]'s arithmetic for `rule`, where Metal's blend can answer
+/// otherwise. A minimum or a maximum, and a saturated source alpha, is the device's `NMin` or
+/// `NMax` ([`PrecisionNote::NativeMinMax`]: a NaN, two zeros, a denormal). A sum of weighted terms
+/// is the device's additions and products, whose denormals are its own
+/// ([`PrecisionNote::DeviceDenormals`]), and where a factor is neither zero nor one, each product
+/// is rounded before the sum, where Metal's blend fuses the destination's
+/// ([`PrecisionNote::DeviceArithmetic`]).
+fn blend_notes(rule: ChannelWrite) -> Vec<PrecisionNote> {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    let ChannelWrite::FloatBlend {
+        source,
+        destination,
+        operation,
+        ..
+    } = rule
+    else {
+        return Vec::new();
+    };
+    if matches!(operation, O::Min | O::Max) {
+        return vec![PrecisionNote::NativeMinMax];
+    }
+    let mut notes = vec![PrecisionNote::DeviceDenormals];
+    let factors = [source, destination];
+    if factors.iter().any(|f| !matches!(f, F::Zero | F::One)) {
+        notes.push(PrecisionNote::DeviceArithmetic);
+    }
+    if factors.contains(&F::SourceAlphaSaturated) {
+        notes.push(PrecisionNote::NativeMinMax);
+    }
+    notes
 }
 
 /// Output `x` blended over the attachment's own texel, each channel by its rule in `rules`, all of

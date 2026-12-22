@@ -391,7 +391,8 @@ pub enum PrecisionNote {
     /// (`fast::fmod`'s fused multiply-add, `sign` and `fract` among them), `mix` by `FMix`, `fast::sqrt`
     /// by `Sqrt`, `dot` of vectors of other than two to four lanes, whose chunks' products the
     /// device sums where Metal flushes each one below `2^-126`, beside their own notes, and a
-    /// conversion to or from `double`, whose reading Metal's is not measured. The operations that
+    /// conversion to or from `double`, whose reading Metal's is not measured, and the sum of a
+    /// fragment function's own blend into a 32-bit float attachment. The operations that
     /// read a denormal on its bits answer Metal on every device: `copysign`; and so do the
     /// functions the device answers as Metal's own. Where the minimum and maximum functions
     /// (`llvm.minnum` and `llvm.maxnum` among them, with any flags) and `saturate` are the device's
@@ -455,7 +456,13 @@ pub enum PrecisionNote {
     /// precision bounds (e.g. 2.5 ULP division, a possibly unfused `Fma`) rather than correct
     /// rounding. A fast (`arcp`) division is the device's `OpFDiv`, where Metal's is `x` times a
     /// reciprocal it rounds within about 0.64 ulp but not correctly. Not recorded by precise
-    /// `fmod`, whose answer is the one right value on every device.
+    /// `fmod`, whose answer is the one right value on every device. Also recorded by a fragment
+    /// function whose own blend into a 32-bit float attachment
+    /// ([`ChannelWrite::FloatBlend`](crate::pipeline::lower_inputs::ChannelWrite::FloatBlend))
+    /// weighs a term by a factor other than zero or one: it rounds each product and then the sum,
+    /// where Metal's blend fuses the destination's product into the sum. Of a `half` output's
+    /// seventeen such equations, computed against an Apple M3 Max's recorded words, the two part by
+    /// at most two units in the last place of a `float` at the largest operand.
     DeviceArithmetic,
     /// Float operations LLVM requires to keep signed zeros, infinities, and NaNs run without
     /// `SignedZeroInfNanPreserve`, which the device does not support at their width. Without the
@@ -1545,7 +1552,10 @@ pub enum PrecisionNote {
     /// SPIR-V makes the subgroup reduction poison, so the lanes vote on their NaN operands and each
     /// answers its own NaN (one whose call carries `nnan` takes no vote: MSL leaves the operand
     /// undefined); the folds answer the device's pick of two NaNs; Metal's NaN there is not
-    /// measured. Validation derives no tolerance from it.
+    /// measured. Also recorded by a fragment function whose own blend into a 32-bit float
+    /// attachment takes the minimum or the maximum, or weighs by the saturated source alpha, on
+    /// every device: the device's `NMin` or `NMax` answers the number beside a NaN, and what
+    /// Metal's blend answers there is not measured. Validation derives no tolerance from it.
     NativeMinMax,
     /// Native device maths: Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half`
     /// one summed in `float` and rounded once to `half`, or the device's 16-bit `OpDot` where the
