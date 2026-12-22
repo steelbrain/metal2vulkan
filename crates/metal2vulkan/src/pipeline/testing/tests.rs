@@ -161,6 +161,42 @@ fn graphics_stages_take_their_pipeline_options() {
     assert!(!has(&f.spirv_cross, &["--flip-vert-y"]));
 }
 
+/// A descriptor set that holds a runtime-sized descriptor array goes to the device address space,
+/// where SPIRV-Cross takes one with no stated size; a set of buffers whose blocks end in runtime
+/// arrays holds none, and stays in the constant space.
+#[test]
+fn a_set_with_a_runtime_sized_array_is_a_device_argument_buffer() {
+    const UNIFORM_CONSTANT: u32 = 0;
+    const STORAGE_BUFFER: u32 = 12;
+    let (float, words, block, buffer) = (10, 11, 12, 13);
+    let (sampler, samplers, pointer) = (14, 15, 16);
+    let bound =
+        |id: u32, set: u32| inst(Op::Decorate, &[id, Decoration::DescriptorSet as u32, set]);
+    let a = args(&[
+        entry(ExecutionModel::GLCompute),
+        bound(20, 0),
+        bound(21, 1),
+        bound(22, 1),
+        inst(Op::TypeFloat, &[float, 32]),
+        inst(Op::TypeRuntimeArray, &[words, float]),
+        inst(Op::TypeStruct, &[block, words]),
+        inst(Op::TypePointer, &[buffer, STORAGE_BUFFER, block]),
+        inst(Op::TypeSampler, &[sampler]),
+        inst(Op::TypeRuntimeArray, &[samplers, sampler]),
+        inst(Op::TypePointer, &[pointer, UNIFORM_CONSTANT, samplers]),
+        inst(Op::Variable, &[buffer, 20, STORAGE_BUFFER]),
+        inst(Op::Variable, &[pointer, 21, UNIFORM_CONSTANT]),
+        inst(Op::Variable, &[pointer, 22, UNIFORM_CONSTANT]),
+    ]);
+    let sets: Vec<&[String]> = a
+        .spirv_cross
+        .windows(2)
+        .filter(|w| w[0] == "--msl-device-argument-buffer")
+        .collect();
+    assert_eq!(sets.len(), 1, "{:?}", a.spirv_cross);
+    assert_eq!(sets[0][1], "1");
+}
+
 #[test]
 fn an_invariant_position_preserves_invariance() {
     let position = |target: &[u32]| {
