@@ -1123,8 +1123,9 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT` and the reading
   pipeline `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`
   (`VK_EXT_rasterization_order_attachment_access`), and the fragment stage records
-  `PrecisionNote::UnorderedFetchWithinDraw` either way (the runtime does all of this itself, the
-  flags where its `floor::Capabilities::raster_order` holds). Under
+  `PrecisionNote::UnorderedFetchWithinDraw` either way, unless the module requires that order (the
+  runtime does all of this itself, the flags where its `floor::Capabilities::raster_order` holds).
+  Under
   `VariantKey::tile_image_attachments` (dynamic rendering on a device with `VK_EXT_shader_tile_image`'s
   colour read) the read is the attachment's tile image instead, coherent, ordered as Metal's with
   no barrier, and undefined in a helper invocation where the device's
@@ -1583,7 +1584,7 @@ for dependency in &pipeline.dependencies {
   subpass need the consumer's barrier of that self-dependency between them, and the overlapping
   fragments of one draw are ordered only under the consumer's rasterization-order color flags on
   the subpass and the reading pipeline (`PrecisionNote::UnorderedFetchWithinDraw`, recorded either
-  way). A variant
+  way unless the module requires that order). A variant
   without the key, and one whose fragment function reads nothing in place, has no set 3, and so
   has a variant made under `VariantKey::tile_image_attachments`, for dynamic rendering: its
   in-place colour reads are the colours' tile images (`TileImageEXT` variables at `Location(c)`,
@@ -2334,7 +2335,10 @@ category, and says what makes an operation carry the note and what may differ. E
   `floor::Capabilities::raster_order` holds): elsewhere a fetch may read the texel from before its
   draw, so overlapping read-modify-writes of one draw may leave one application. The note is
   static, since the consumer chooses each draw's read as it records the draw, so it is recorded for
-  the ordered reads too. Exact for a draw
+  the ordered reads too, but not where the module requires the ordering
+  (`rasterizationOrderColorAttachmentAccess` among its requirements): `BGR10_XR`'s blend in the
+  function on a device without `dualSrcBlend` and the attachment feedback loop, whose every draw
+  reads in order. Exact for a draw
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).

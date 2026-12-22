@@ -12,7 +12,9 @@
 //! of earlier draws. Vulkan orders an earlier draw's color write before
 //! a later draw's read of the attachment by a barrier of the subpass's dependency on
 //! itself, by region, which the consumer records between them, but nothing orders the overlapping
-//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`. A read
+//! fragments of one draw. The function records `PrecisionNote::UnorderedFetchWithinDraw`
+//! ([`note_reads`]), but for a color whose blend it computes over an ordered input attachment
+//! (`FragmentPlan::ordered_colors`). A read
 //! in place through the attachment's tile image (`LoweringInputs::tile_image_attachments`,
 //! `fragment::input`) is coherent, ordered as Metal's, and records
 //! `PrecisionNote::UndefinedFetchInHelpers` instead. It states
@@ -272,16 +274,6 @@ pub(crate) fn plan_fetch(
         }
         None => {}
     }
-    // A read in place through the attachment's tile image (`VK_EXT_shader_tile_image`) is
-    // coherent, in rasterization order, as Metal's is, and undefined in a helper invocation on a
-    // device whose `shaderTileImageReadFromHelperInvocation` is false. Any other read is ordered
-    // between draws alone, by the consumer's barriers: overlapping fragments of one draw are not.
-    let tile_image = cx.inputs.tile_image_attachments
-        && cx.families.fragment.in_place_colors.contains_key(&color);
-    cx.precision.insert(match tile_image {
-        true => PrecisionNote::UndefinedFetchInHelpers,
-        false => PrecisionNote::UnorderedFetchWithinDraw,
-    });
     // A `float` color the device's view decodes, an 8-bit sRGB format's through its
     // sRGB EOTF: the interface records the color, whose pipeline notes the decode where the
     // attachment is such a format (`color_writes::pipeline_writes`).
@@ -290,6 +282,27 @@ pub(crate) fn plan_fetch(
     }
     super::fetch::plan_sample(cx)?;
     Ok(())
+}
+
+/// Records the notes of the function's attachment reads, once every color input and blend is
+/// planned. A read in place through the attachment's tile image (`VK_EXT_shader_tile_image`) is
+/// coherent, in rasterization order, as Metal's is; so is one in place through the input attachment
+/// of a color whose blend the module requires ordered (`FragmentPlan::ordered_colors`). Any other
+/// is ordered between draws alone, by the consumer's barriers: overlapping fragments of one draw
+/// are not. A tile image's read is undefined in a helper invocation on a device whose
+/// `shaderTileImageReadFromHelperInvocation` is false.
+pub(super) fn note_reads(cx: &mut SelectCx<'_>) {
+    let plan = &cx.families.fragment;
+    for color in plan.texture_fetches.keys() {
+        let in_place = plan.in_place_colors.contains_key(color);
+        let note = if cx.inputs.tile_image_attachments && in_place {
+            Some(PrecisionNote::UndefinedFetchInHelpers)
+        } else {
+            (!plan.ordered_colors.contains(color))
+                .then_some(PrecisionNote::UnorderedFetchWithinDraw)
+        };
+        cx.precision.extend(note);
+    }
 }
 
 /// Plan the read of color input `b` of `form` of attachment `color`, either `BGR10_XR` format, `BGRA10_XR` or

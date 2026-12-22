@@ -1790,7 +1790,9 @@ pub enum PrecisionNote {
     /// consumer orders each fetching draw after the earlier draws of its pass by a barrier between
     /// them. A consumer can order the input attachment reads of overlapping primitives within
     /// a draw with rasterization-order colour attachment access. The note remains because the
-    /// draw may still take the texture path. A fetch without that ordering may read the texel
+    /// draw may still take the texture path; it is not recorded where the module requires that
+    /// ordering, as `BGR10_XR`'s blend in the function does on a device without `dualSrcBlend` and
+    /// the attachment feedback loop, whose every draw then reads in order. A fetch without that ordering may read the texel
     /// from before its draw, so
     /// overlapping read-modify-writes of one draw may leave one application. Exact for a draw
     /// whose primitives do not overlap at a pixel (one fullscreen triangle, a rectangle of two

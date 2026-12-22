@@ -2315,6 +2315,12 @@ fn bgr10_xr_source_color_blends_are_dual_source_or_the_functions() {
                 ] {
                     assert!(f.precision.contains(&note), "{what}: {note:?}");
                 }
+                assert_eq!(
+                    f.precision
+                        .contains(&PrecisionNote::UnorderedFetchWithinDraw),
+                    feedback,
+                    "{what}: the unordered read's note"
+                );
                 assert!(
                     !f.precision
                         .contains(&PrecisionNote::ExtendedRangeBlendWindow),

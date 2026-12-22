@@ -7847,8 +7847,10 @@ cache is answered compile-required on both.
   pixel. A fetch in place through an input attachment where `raster_order` holds (Attachment
   reads), and one through a tile image (below), are ordered as Metal's. The note
   (`PrecisionNote::UnorderedFetchWithinDraw`) is static: the translator records it for every
-  fetch but a tile image's, since the runtime chooses each draw's form as it records the draw, so
-  a state whose reads are ordered carries it too.
+  fetch but a tile image's and one its module requires ordered (a `BGR10_XR` blend in the function
+  without the feedback loop), since the runtime chooses each draw's form as it records the draw, so
+  a state whose reads are ordered carries it too: a `BGR10_XR_sRGB` blend on such a device reads in
+  order in a pass of the own inputs form alone, and through a copy in any other.
 - A fetch through a tile image (Render encoders, "In place through tile images") is undefined in a
   helper invocation where the device's `shaderTileImageReadFromHelperInvocation` is false, where
   the feedback loop's and the input attachment's reads are defined, so a derivative of a value
