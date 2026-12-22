@@ -135,8 +135,9 @@ pub enum Refusal {
         /// [`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH).
         max: u64,
     },
-    /// A buffer whose range leaves its block ([`Device::new_buffer`](crate::Device::new_buffer)).
-    /// Metal answers nil for a buffer placed past the end of its heap.
+    /// A buffer whose range leaves its block ([`Device::new_buffer`](crate::Device::new_buffer)),
+    /// or an indirect command buffer's or a visible function table's. Metal answers nil for a
+    /// buffer placed past the end of its heap.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil
     /// for a 4096-byte buffer at offset 1,047,552).
@@ -147,6 +148,43 @@ pub enum Refusal {
         length: u64,
         /// The block's length.
         block_len: u64,
+    },
+    /// An indirect command buffer or a visible function table placed in a block it does not take
+    /// ([`Device::new_indirect_command_buffer_in`](crate::Device::new_indirect_command_buffer_in),
+    /// [`ComputePipelineState::new_visible_function_table_in`](crate::ComputePipelineState::new_visible_function_table_in)):
+    /// a block of the other class, or an imported or exported one. Metal has no counterpart: Metal
+    /// places neither.
+    ///
+    /// Basis: ours (the GPU writes an indirect command buffer's commands and the host a table's
+    /// words, each in a block of the runtime's own memory).
+    PlacedBlock {
+        /// The block.
+        block: BlockId,
+        /// The class of block the object takes.
+        class: MemoryClass,
+    },
+    /// An indirect command buffer or a visible function table placed at an offset that is not a
+    /// multiple of the alignment its size call answers
+    /// ([`Device::indirect_command_buffer_size_and_align`](crate::Device::indirect_command_buffer_size_and_align),
+    /// [`ComputePipelineState::visible_function_table_size_and_align`](crate::ComputePipelineState::visible_function_table_size_and_align)).
+    /// Metal has no counterpart: Metal places neither.
+    ///
+    /// Basis: ours (the runtime's placement rule, a heap buffer's).
+    PlacedAlignment {
+        /// The offset in the block.
+        offset: u64,
+        /// The alignment.
+        align: u64,
+    },
+    /// The zeros of a device's indirect command buffers taken again where they cannot be
+    /// ([`Device::replay_indirect_command_zeros`](crate::Device::replay_indirect_command_zeros)):
+    /// nothing is made. Metal has no counterpart.
+    ///
+    /// Basis: ours (every indirect command buffer of a device names the same zeros, a Private block
+    /// of 64 KiB).
+    IndirectCommandZeros {
+        /// What rules it out.
+        cause: ZerosRefused,
     },
     /// A heap buffer whose range leaves its heap
     /// ([`Device::new_heap_buffer`](crate::Device::new_heap_buffer)). Metal answers nil for a
@@ -3503,6 +3541,19 @@ pub enum Unreplayable {
     NoAddress,
 }
 
+/// No Metal counterpart: why a device takes no zeros of another's indirect command buffers again
+/// ([`Refusal::IndirectCommandZeros`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZerosRefused {
+    /// The device's indirect command buffers have zeros already: one was made, or
+    /// [`Device::replay_indirect_command_zeros`](crate::Device::replay_indirect_command_zeros) was
+    /// called before.
+    Made,
+    /// The capture is of no Private block of 64 KiB, as
+    /// [`Device::indirect_command_zeros`](crate::Device::indirect_command_zeros)'s is.
+    Capture,
+}
+
 /// No Metal counterpart: why a device takes no block again at its device address
 /// ([`Limit::NoCaptureReplay`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3641,6 +3692,20 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a buffer of {length} bytes at offset {offset} leaves its block of {block_len} bytes"
+            ),
+            Refusal::PlacedBlock { block, class } => {
+                write!(f, "{block:?} is no {class:?} block of the pool")
+            }
+            Refusal::PlacedAlignment { offset, align } => {
+                write!(f, "offset {offset} is not a multiple of {align}")
+            }
+            Refusal::IndirectCommandZeros { cause } => write!(
+                f,
+                "the zeros of indirect command buffers cannot be taken again: {}",
+                match cause {
+                    ZerosRefused::Made => "the device has its own already",
+                    ZerosRefused::Capture => "the capture is another block's",
+                }
             ),
             Refusal::HeapBufferPlace {
                 offset,

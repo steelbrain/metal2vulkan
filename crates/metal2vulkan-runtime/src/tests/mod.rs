@@ -103,6 +103,7 @@ mod imported_aliases;
 mod in_place_reads;
 mod in_place_views;
 mod indirect;
+mod indirect_placed;
 mod inline_barriers;
 mod instances;
 mod interpolation;

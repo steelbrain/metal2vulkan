@@ -103,7 +103,7 @@ pub use error::{
     RenderPipelineKind, ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind,
     StorageElementCase, TextureBacking, TextureBytesCause, TextureContentsCause,
     TextureContentsDiffers, TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable,
-    WorkGroupLimit, YCbCrPlanesGap,
+    WorkGroupLimit, YCbCrPlanesGap, ZerosRefused,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

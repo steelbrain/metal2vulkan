@@ -1125,9 +1125,8 @@ impl BlitCommandEncoder {
         let indirect = (core.indirect.as_ref())
             .expect("a device that made an indirect command buffer enabled the extension");
         let template = indirect.template(core, buffer.layout())?;
-        let (source, destination, regions) =
-            reset_regions(&template, buffer.layout(), buffer.records(), range);
-        building.keep_block(buffer.records());
+        let (source, destination, regions) = reset_regions(&template, buffer, range);
+        building.keep_block(buffer.block());
         building.keep_block(template.block());
         let command = building.ordered_command()?;
         let earlier = [memory_barrier(Reach::Commands)];

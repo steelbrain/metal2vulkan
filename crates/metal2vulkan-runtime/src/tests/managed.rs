@@ -187,10 +187,11 @@ pub(crate) mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Block, BlockId, Buffer, BufferLayout, CommandBuffer, CommandBufferStatus,
-        ComputePipelineState, Device, DispatchType, Error, ExportHandle, IndexBuffer, IndexClass,
-        IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal, Resource, ResourceUsage,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, WHOLE_COPY_IN,
+        BlitCommandEncoder, Block, BlockId, Buffer, BufferLayout, CommandBuffer,
+        CommandBufferStatus, ComputePipelineState, Device, DispatchType, Error, ExportHandle,
+        IndexBuffer, IndexClass, IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal,
+        Resource, ResourceUsage, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, WHOLE_COPY_IN,
     };
     use ash::vk;
     use std::time::Instant;
@@ -1556,6 +1557,110 @@ pub(crate) mod on_device {
             }
             println!("managed whole up to the bound: {name}: device copy {copied}");
             drop((queue, state, zero, out, arena));
+        });
+    }
+
+    /// A Managed buffer made again over the bytes a save kept of it, as after a VM's resume: its
+    /// device copy's bytes, some the GPU's, put back through another buffer over the copy's block,
+    /// and the mark that a command wrote them given back ([`Buffer::device_copy_written`],
+    /// [`Device::restore_managed_buffer`]). A range then named takes its own bytes alone, and the
+    /// GPU's stay beside it, a change the consumer never named left out; made again as one no
+    /// command wrote, the whole buffer is taken, that change with it. A buffer no command wrote answers false, and so does every buffer of a device that
+    /// keeps one copy, whose kernel reads the consumer's bytes.
+    #[test]
+    fn every_device_keeps_the_gpu_s_bytes_of_a_managed_buffer_made_again() {
+        const LENGTH: u64 = 256;
+        each_device_in_both_forms(Label::ManagedWrittenMarkGivenBack, |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let mut arena = Arena::new(&device);
+            let (zero, out, saved) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            let block = |class| {
+                (device.take_block(class, LENGTH)).unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let blit = |record: &dyn Fn(&mut BlitCommandEncoder) -> Result<(), Error>| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                ok(record(&mut encoder));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
+            let seen = |managed: &Buffer| {
+                let reader = queue.command_buffer().expect("a command buffer");
+                kernel(&reader, &state, [managed, &zero, &out]);
+                reader.commit().expect("a commit");
+                finished("the reader", &reader);
+                assert_eq!(reader.error(), None, "{name}");
+                read(&out, LENGTH as usize)
+            };
+            let cpu = block(MemoryClass::Shared);
+            let first = (new_managed(&device, cpu.id, 0, LENGTH, LENGTH))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            write(&first, 0, &[0x11; LENGTH as usize]);
+            ok(first.did_modify_range(0, LENGTH));
+            seen(&first);
+            assert!(!first.device_copy_written(), "{name}: read alone");
+            blit(&|encoder| encoder.fill_buffer(&first, 128..192, 0x22));
+            assert_eq!(first.device_copy_written(), copied, "{name}: after a fill");
+            let mut kept = [0x11; LENGTH as usize];
+            kept[128..192].fill(0x22);
+            // The save: the bytes the device copy holds. A read of it leaves the mark.
+            blit(&|encoder| encoder.copy_from_buffer_to_buffer(&first, 0, &saved, 0, LENGTH));
+            assert_eq!(read(&saved, LENGTH as usize), kept, "{name}: the save");
+            let written = first.device_copy_written();
+            drop(first);
+            // The consumer's bytes, the GPU's not among them where the device keeps a copy.
+            let mut host = kept;
+            if copied {
+                host[128..192].fill(0x11);
+            }
+            for given_back in [true, false] {
+                let mut now = host;
+                let copy = copied.then(|| block(MemoryClass::Private));
+                let place = copy.as_ref().map(|copy| (copy.id, 0));
+                let again = (device.restore_managed_buffer(
+                    (cpu.id, 0),
+                    place,
+                    LENGTH,
+                    given_back && written,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                write(&again, 0, &now);
+                if let Some(copy) = &copy {
+                    let bytes = (device.new_buffer(copy.id, 0, LENGTH, None))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    blit(&|encoder| {
+                        encoder.copy_from_buffer_to_buffer(&saved, 0, &bytes, 0, LENGTH)
+                    });
+                }
+                assert_eq!(again.device_copy_written(), given_back && copied, "{name}");
+                assert_eq!(seen(&again), kept, "{name}: the bytes given back");
+                // The first 64 bytes named, the last 64 changed and never named.
+                now[..64].fill(0x33);
+                now[192..].fill(0x44);
+                write(&again, 0, &now);
+                ok(again.did_modify_range(0, 64));
+                let mut want = if given_back && copied { kept } else { now };
+                want[..64].fill(0x33);
+                assert_eq!(
+                    seen(&again),
+                    want,
+                    "{name}: a range named, the mark given back: {given_back}"
+                );
+                drop(again);
+                if let Some(copy) = copy {
+                    ok(device.release_block(copy));
+                }
+            }
+            ok(device.release_block(cpu));
+            println!("managed made again: {name}: device copy {copied}");
+            drop((queue, state, zero, out, saved, arena));
         });
     }
 

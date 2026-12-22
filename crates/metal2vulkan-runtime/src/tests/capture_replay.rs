@@ -28,6 +28,11 @@ use crate::{
     BlockCaptureInfo, MemoryClass,
 };
 use ash::vk;
+#[cfg(unix)]
+use metal2vulkan::{
+    bind::{function_table_entry_offset, function_table_header},
+    pipeline::{FunctionHandle, IndirectDrawLayout},
+};
 
 /// An identity is another's where any byte of it differs, and names the version before the device
 /// before the driver: each of the device's UUID and IDs, and of the driver's UUID and version,
@@ -96,7 +101,9 @@ const MEANT: [(u32, &str); 1] = [(
     "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
      opaque_buffer_address: 5, opaque_memory_address: 6, imported: true }; unit 0x1000000, granule \
      0x10000; pool buffer 0x201ff flags 0x10, memory flags 0x6; import buffer 0x201ff flags 0x11; \
-     types 0 and 2, 1 and 3",
+     types 0 and 2, 1 and 3; commands [3, 1, 1, 50, a, 0, b, 0] 0x20, command [c, 0, c, 0, a, 0, 0, \
+     1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], draws at 0x2c, 0x40, zeros 0x10000 less 0x80000000; \
+     table [1, 3], entries from 0x8 by 0x4, null 0",
 )];
 
 /// [`CAPTURE_VERSION`] moves with what a capture means and with nothing else: the last line of
@@ -130,11 +137,35 @@ fn a_capture_s_version_moves_with_what_it_means() {
         let chosen = floor::choose(&memory, u32::MAX).expect("every type");
         format!("{} and {}", chosen.private, chosen.shared)
     };
+    // What the runtime writes into a block the consumer named.
+    let words = |bytes: &[u8]| {
+        let words =
+            (bytes.chunks(4)).map(|word| u32::from_le_bytes(word.try_into().unwrap_or([0xff; 4])));
+        format!("{:x?}", words.collect::<Vec<u32>>())
+    };
+    let commands = IndirectDrawLayout::new(1, 1).expect("a layout");
+    let entry = function_table_entry_offset;
+    let written = format!(
+        "commands {} {:#x}, command {}, draws at {:#x}, {:#x}, zeros {:#x} less {:#x}; table {:x?}, \
+         entries from {:#x} by {:#x}, null {:x}",
+        words(&commands.header(3, 0xa, 0xb)),
+        commands.command(0),
+        words(&commands.reset_command(0xc, 0xa)),
+        commands.draw(),
+        commands.plain_draw(),
+        crate::indirect::ZEROS,
+        0u64.wrapping_sub(crate::pipeline::address_word(0)),
+        function_table_header(3),
+        entry(0),
+        entry(1) - entry(0),
+        FunctionHandle::NULL_WORD,
+    );
     let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
     let cached = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
     let meant = format!(
         "{fields:?}; unit {ALLOCATION_LEN:#x}, granule {GRANULE:#x}; pool buffer {usage:#x} flags \
-         {:#x}, memory flags {:#x}; import buffer {usage:#x} flags {:#x}; types {}, {}",
+         {:#x}, memory flags {:#x}; import buffer {usage:#x} flags {:#x}; types {}, {}; \
+         {written}",
         POOL_BUFFER.as_raw(),
         (vk::MemoryAllocateFlags::DEVICE_ADDRESS | POOL_MEMORY).as_raw(),
         crate::import::sparse_flags(true).as_raw(),

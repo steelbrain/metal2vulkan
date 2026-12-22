@@ -1,18 +1,19 @@
 //! Metal's indirect command buffers of plain, indexed, patch or indexed patch draws
 //! (`MTLIndirectCommandBuffer`), on `VK_EXT_device_generated_commands` ([`crate::dgc`]).
 //!
-//! A buffer is its records, in a Private block the runtime takes, laid out as `metal2vulkan`'s
+//! A buffer is its records, in a Private block the runtime takes or one the consumer names
+//! ([`Device::new_indirect_command_buffer_in`]), laid out as `metal2vulkan`'s
 //! [`IndirectDrawLayout`] names: a header, then one command a stride. A kernel's encoding writes
 //! them through the buffer's `gpuResourceID`, the header's device address, which the consumer's
 //! argument encoder writes into the `command_buffer` member; an execution
 //! ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer))
-//! reads them, one `VkIndirectCommandsLayoutEXT` sequence a command, through a layout of the
-//! kind of draw it runs ([`CommandDraw`]). Every kind takes the same records, each draw's
-//! arguments at its kind's place, so a buffer may hold several kinds ([`CommandDraws`]): an
-//! execution with a post-tessellation state runs the state's patch kind, one execution a part; one
-//! with any other state runs plain and indexed draws, and where the buffer holds both, each command
-//! through each kind's layout in command order, two executions a command, of which only the
-//! command's own kind draws.
+//! reads them, one `VkIndirectCommandsLayoutEXT` sequence a command, through a layout of the kind
+//! of draw it runs ([`CommandDraw`]). Every kind takes the same records, each draw's arguments at
+//! its kind's place, so a buffer may hold several kinds ([`CommandDraws`]): an execution with a
+//! post-tessellation state runs the state's patch kind, one execution a part; one with any other
+//! state runs plain and indexed draws, and where the buffer holds both, each command through each
+//! kind's layout in command order, two executions a command, of which only the command's own kind
+//! draws.
 //!
 //! A new buffer's commands, and the commands a reset names
 //! ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer)),
@@ -20,6 +21,12 @@
 //! [`TEMPLATE_BYTES`] of commands each drawing nothing, copied in regions over the range, Metal's
 //! own write of it. The device keeps at most [`TEMPLATES`] templates, the least recently used
 //! forgotten first; a command buffer or upload that copies from one keeps it until it retires.
+//!
+//! A slot no encoding bound, a nil buffer's and the index token of a command that reads no index
+//! name one Private block of 64 KiB of zeros a device ([`Indirect::zeros`]), made with its first
+//! template. It is a block of the pool, so a later device can take it again at its address
+//! ([`Device::replay_indirect_command_zeros`]), as it can the block a buffer's records lie in:
+//! the bytes of the records, which hold device addresses alone, are then the same buffer's.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,24 +36,28 @@ use ash::vk;
 use metal2vulkan::metal::TessellationControlPointIndexType;
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
+use crate::buffer::heap_buffer_size_and_align;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
 use crate::dgc::{self, Dgc};
-use crate::error::{Error, Gap, IndirectCommandsKind};
+use crate::error::{Error, Gap, IndirectCommandsKind, Refusal, ZerosRefused};
 use crate::fault::RangeKind;
 use crate::floor::IndirectCommandLimits;
 use crate::kernel_map::Lru;
-use crate::memory::{self, Block};
+use crate::memory::{self, Block, BlockCaptureInfo, BlockId};
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{self, Reach};
 use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
 use crate::submit::Held;
-use crate::{Device, MemoryClass};
+use crate::{Device, MemoryClass, SizeAndAlign};
 
 /// The most templates of reset commands a device keeps, one per record layout.
 pub(crate) const TEMPLATES: usize = 16;
 /// The most bytes of one template: `vkCmdUpdateBuffer`'s most.
 pub(crate) const TEMPLATE_BYTES: u32 = 65536;
+/// The bytes of the device's zeros ([`Indirect::zeros`]): what a read through a nil buffer's
+/// address reads as zero (`IndirectDrawLayout::NIL_AT`).
+pub(crate) const ZEROS: u64 = 64 << 10;
 /// The most command layouts (`VkIndirectCommandsLayoutEXT`) a device keeps, one per shape of
 /// tokens ([`Tokens`]).
 pub(crate) const LAYOUTS: usize = 64;
@@ -173,6 +184,8 @@ pub struct IndirectCommandBuffer {
 struct IcbInner {
     core: Arc<Core>,
     records: Arc<Block>,
+    /// The records' first byte in `records`.
+    offset: u64,
     layout: IndirectDrawLayout,
     draws: CommandDraws,
     capacity: u32,
@@ -270,10 +283,9 @@ impl CommandDraws {
     /// which Metal's draws of the same kinds do not define, is not checked: its execution reads its
     /// arguments as the executed kind's.
     ///
-    /// Err: [`Refusal::PatchDraw`](crate::Refusal::PatchDraw) for a state that draws no kind the
-    /// buffer holds; [`Refusal::PatchDrawWithIndexType`](crate::Refusal::PatchDrawWithIndexType)
-    /// and [`Refusal::IndexedPatchDrawWithoutIndexType`](crate::Refusal::IndexedPatchDrawWithoutIndexType)
-    /// for a post-tessellation state of the other patch kind's index type than the buffer's;
+    /// Err: [`Refusal::PatchDraw`] for a state that draws no kind the buffer holds;
+    /// [`Refusal::PatchDrawWithIndexType`] and [`Refusal::IndexedPatchDrawWithoutIndexType`] for a
+    /// post-tessellation state of the other patch kind's index type than the buffer's;
     /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::TessellationStages`] for patch
     /// draws on a device whose executions do not run the tessellation stages.
     pub(crate) fn executed(
@@ -329,7 +341,7 @@ impl IndirectCommandBuffer {
     /// reaches the records through (Metal states no value). The consumer writes it into an
     /// argument buffer's `command_buffer` member.
     pub fn gpu_resource_id(&self) -> u64 {
-        self.inner.records.memory.address
+        self.inner.records.memory.address + self.inner.offset
     }
 
     /// Whether `core` is the device it was made on.
@@ -337,9 +349,14 @@ impl IndirectCommandBuffer {
         Arc::ptr_eq(&self.inner.core, core)
     }
 
-    /// Its records' block.
-    pub(crate) fn records(&self) -> &Arc<Block> {
+    /// The block its records lie in, which what uses them keeps.
+    pub(crate) fn block(&self) -> &Arc<Block> {
         &self.inner.records
+    }
+
+    /// The `VkBuffer` its records lie in, and their first byte there.
+    pub(crate) fn records(&self) -> (vk::Buffer, u64) {
+        self.inner.records.memory.range(self.inner.offset)
     }
 
     /// Its records' layout.
@@ -364,6 +381,8 @@ type ShapeKey = (u64, vk::Pipeline, IndirectDrawLayout, CommandDraw, u32);
 pub(crate) struct Indirect {
     pub(crate) dgc: Dgc,
     pub(crate) limits: IndirectCommandLimits,
+    /// The device's zeros, once made ([`Indirect::zeros`]).
+    zeros: Mutex<Option<Arc<Block>>>,
     templates: Mutex<Lru<IndirectDrawLayout, Arc<Template>>>,
     layouts: Mutex<Lru<Tokens, Arc<CommandsLayout>>>,
     shapes: Mutex<Lru<ShapeKey, Shape>>,
@@ -578,6 +597,7 @@ impl Indirect {
         Indirect {
             dgc,
             limits,
+            zeros: Mutex::new(None),
             templates: Mutex::new(Lru::new(TEMPLATES)),
             layouts: Mutex::new(Lru::new(LAYOUTS)),
             shapes: Mutex::new(Lru::new(SHAPES)),
@@ -923,12 +943,35 @@ impl Indirect {
         })
     }
 
+    /// The device's zeros: a Private block of [`ZEROS`] zero bytes that every buffer's header
+    /// names for a nil buffer and for an index token of no bytes, taken at the first ask, zeroed in
+    /// the next commit's upload and kept for the device's life. No command writes it but through a
+    /// nil buffer, which Metal does not define.
+    ///
+    /// Err: what taking the block or the upload returns.
+    fn zeros(&self, core: &Arc<Core>) -> Result<Arc<Block>, Error> {
+        if let Some(zeros) = &*lock(&self.zeros) {
+            return Ok(Arc::clone(zeros));
+        }
+        let memory = core.take_memory(MemoryClass::Private, ZEROS, Site::PrivateTake)?;
+        let zeros = self.zeroed(core, memory)?;
+        // Another thread's, made first, is the one kept; this one goes once its upload retires.
+        Ok(Arc::clone(lock(&self.zeros).get_or_insert(zeros)))
+    }
+
+    /// `memory` as the device's zeros: its block, zeroed in the next commit's upload.
+    fn zeroed(&self, core: &Arc<Core>, memory: memory::Memory) -> Result<Arc<Block>, Error> {
+        let block = Arc::new(Block::new(memory, Arc::clone(core)));
+        core.work.zero(core, &block, 0, ZEROS)?;
+        Ok(block)
+    }
+
     /// The template of reset commands of `layout`: the device's, or one made now, written in the
     /// next commit's upload, as many commands of the layout as [`TEMPLATE_BYTES`] holds (one at
-    /// least). Each command's slot words are the nil buffer's (`Ring::nil`), and its index token
-    /// binds the zero range (`Ring::zero`) with no bytes.
+    /// least). Each command's slot words are the zeros' ([`zeros`](Self::zeros)), and its index
+    /// token binds them with no bytes.
     ///
-    /// Err: what taking its block, the ring's two ranges or the upload return.
+    /// Err: what taking its block, the zeros or the upload return.
     pub(crate) fn template(
         &self,
         core: &Arc<Core>,
@@ -945,8 +988,8 @@ impl Indirect {
             Site::PrivateTake,
         )?;
         let block = Arc::new(Block::new(memory, Arc::clone(core)));
-        let nil = address_word(core.ring.nil(core)?);
-        let command = layout.reset_command(nil, core.ring.zero(core)?);
+        let zeros = self.zeros(core)?.memory.address;
+        let command = layout.reset_command(address_word(zeros), zeros);
         let bytes = command.repeat(commands as usize);
         let (buffer, base) = block.memory.range(0);
         let held = [Held::Block(Arc::clone(&block))];
@@ -963,13 +1006,14 @@ impl Indirect {
         Ok(kept)
     }
 
-    /// Forgets every template, shape and layout, and frees every idle region, at the device's
-    /// end, once no command buffer holds any.
+    /// Forgets every template, shape and layout and the zeros, and frees every idle region, at the
+    /// device's end, once no command buffer holds any.
     pub(crate) fn clear(&self, core: &Core) {
         let templates = lock(&self.templates).clear();
         let shapes = lock(&self.shapes).clear();
         let layouts = lock(&self.layouts).clear();
-        drop((templates, shapes, layouts));
+        let zeros = lock(&self.zeros).take();
+        drop((templates, shapes, layouts, zeros));
         let idle: Vec<Region> = lock(&self.regions).drain(..).collect();
         for region in idle {
             core.counters
@@ -977,6 +1021,12 @@ impl Indirect {
             // SAFETY: the device's threads are joined and its command buffers retired.
             unsafe { region.destroy(core) };
         }
+    }
+
+    /// For the tests: the zeros' address, once made.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn zeros_address(&self) -> Option<u64> {
+        (lock(&self.zeros).as_ref()).map(|zeros| zeros.memory.address)
     }
 
     /// For the tests: the templates, shapes and layouts held.
@@ -1067,16 +1117,16 @@ pub(crate) fn tokens(
     })
 }
 
-/// The copies of `template`'s commands over commands `range` of `records` of `layout`: one
-/// region for each run of as many commands as the template holds.
+/// The copies of `template`'s commands over commands `range` of `buffer`: one region for each run
+/// of as many commands as the template holds.
 pub(crate) fn reset_regions(
     template: &Template,
-    layout: IndirectDrawLayout,
-    records: &Block,
+    buffer: &IndirectCommandBuffer,
     range: Range<u32>,
 ) -> (vk::Buffer, vk::Buffer, Vec<vk::BufferCopy>) {
+    let layout = buffer.layout();
     let (source, source_base) = template.block.memory.range(0);
-    let (destination, base) = records.memory.range(0);
+    let (destination, base) = buffer.records();
     let stride = u64::from(layout.stride());
     let regions = (range.clone())
         .step_by(template.commands as usize)
@@ -1194,7 +1244,7 @@ impl Device {
     /// pipeline state, [`IndirectCommandsKind::InheritedBuffers`] for commands that draw with the
     /// encoder's buffers, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
     /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or past the device's
-    /// `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`](crate::Refusal::InScheduledHandler);
+    /// `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
     /// upload's command buffer cannot be made.
     pub fn new_indirect_command_buffer(
@@ -1207,73 +1257,235 @@ impl Device {
             return Err(Error::Quiesced);
         }
         crate::command::not_in_scheduled_handler()?;
-        let refuse = |kind| Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind }));
-        let Some(indirect) = &core.indirect else {
-            return refuse(IndirectCommandsKind::Extension);
-        };
-        let types = descriptor.command_types;
-        let Some(draws) = CommandDraws::of(types) else {
-            return refuse(IndirectCommandsKind::CommandTypes { types });
-        };
-        // A buffer whose every kind draws patches: no execution on the device draws it. One that
-        // holds plain or indexed draws too is refused at an execution of patches.
-        if draws.patches_alone() && !indirect.limits.tessellation_stages {
-            return refuse(IndirectCommandsKind::TessellationStages);
-        }
-        if !descriptor.inherit_pipeline_state {
-            return refuse(IndirectCommandsKind::CommandPipelines);
-        }
-        if descriptor.inherit_buffers {
-            return refuse(IndirectCommandsKind::InheritedBuffers);
-        }
-        let Some(layout) = IndirectDrawLayout::new(
-            descriptor.max_vertex_buffer_bind_count,
-            descriptor.max_fragment_buffer_bind_count,
-        ) else {
-            return refuse(IndirectCommandsKind::BindCount);
-        };
-        if max_command_count == 0 || max_command_count > indirect.limits.sequences {
-            return refuse(IndirectCommandsKind::Capacity);
-        }
-        let template = indirect.template(core, layout)?;
+        let (draws, layout) = commands_of(core, descriptor, max_command_count)?;
         let memory = core.take_memory(
             MemoryClass::Private,
             layout.bytes(max_command_count),
             Site::PrivateTake,
         )?;
         let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        let header = layout.header(
-            max_command_count,
-            core.ring.zero(core)?,
-            core.ring.nil(core)?,
-        );
-        let (source, destination, regions) =
-            reset_regions(&template, layout, &records, 0..max_command_count);
-        let (_, base) = records.memory.range(0);
-        let held = [
-            Held::Block(Arc::clone(&records)),
-            Held::Block(Arc::clone(template.block())),
-        ];
-        core.work.upload(core, None, held, |device, upload| {
-            // SAFETY: the upload is recording; the header and every region lie in their blocks,
-            // which it keeps. The barrier orders the template's own write, in this upload or an
-            // earlier one, before the copies read it.
-            unsafe {
-                device.cmd_update_buffer(upload, destination, base, &header);
-                record::barrier(device, upload, Reach::Commands);
-                core.counters.count(Metric::UploadBarriers);
-                device.cmd_copy_buffer(upload, source, destination, &regions);
-            }
-        })?;
-        core.counters.rise(Gauge::IndirectCommandBuffers);
-        Ok(IndirectCommandBuffer {
-            inner: Arc::new(IcbInner {
-                core: Arc::clone(core),
-                records,
-                layout,
-                draws,
-                capacity: max_command_count,
-            }),
-        })
+        command_buffer(core, (records, 0), (draws, layout), max_command_count)
     }
+
+    /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` with the records at
+    /// `offset` of `block`, a Private block the consumer took
+    /// ([`Device::take_block`](Device::take_block),
+    /// [`Device::take_block_replayed`](Device::take_block_replayed)): the buffer
+    /// [`new_indirect_command_buffer`](Self::new_indirect_command_buffer) makes, at a place of the
+    /// consumer's own, as [`Device::new_buffer`] places a buffer. Metal places no indirect command
+    /// buffer. The records are
+    /// [`indirect_command_buffer_size_and_align`](Self::indirect_command_buffer_size_and_align)'s
+    /// bytes, and a buffer over them reads and writes them.
+    ///
+    /// A consumer that keeps a buffer across the end of its process keeps those bytes, once the
+    /// work that wrote them completed. On the later device it takes the zeros
+    /// ([`replay_indirect_command_zeros`](Self::replay_indirect_command_zeros)) and the block again
+    /// at their addresses, makes the buffer with the same descriptor and count at the same offset,
+    /// and copies the bytes back in a command buffer committed after the call, whose upload resets
+    /// the commands. The commands then draw as they did, with a render pipeline state made again,
+    /// where every buffer they name is at its address again: a command holds device addresses, and
+    /// nothing else of the device that encoded it. The bytes mean the same to the same build alone
+    /// ([`Device::replay_identity`]).
+    ///
+    /// Err: as [`new_indirect_command_buffer`](Self::new_indirect_command_buffer), but what taking
+    /// a block returns; [`Error::NoSuchBlock`]; [`Refusal::PlacedBlock`] for a block that is not a
+    /// Private block of the pool (a Shared, imported or exported one);
+    /// [`Refusal::PlacedAlignment`] for an offset that is not a multiple of the alignment;
+    /// [`Refusal::BufferPastBlock`] for records that leave the block.
+    pub fn new_indirect_command_buffer_in(
+        &self,
+        descriptor: &IndirectCommandBufferDescriptor,
+        max_command_count: u32,
+        block: BlockId,
+        offset: u64,
+    ) -> Result<IndirectCommandBuffer, Error> {
+        let core = self.core();
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        crate::command::not_in_scheduled_handler()?;
+        let (draws, layout) = commands_of(core, descriptor, max_command_count)?;
+        let length = layout.bytes(max_command_count);
+        let records = core.object_place(MemoryClass::Private, block, offset, length)?;
+        command_buffer(core, (records, offset), (draws, layout), max_command_count)
+    }
+
+    /// Nearest Metal counterpart: the `allocatedSize` of a buffer of
+    /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`, before it is made. The
+    /// bytes the records of `max_command_count` commands of `descriptor` take in a block
+    /// ([`new_indirect_command_buffer_in`](Self::new_indirect_command_buffer_in)), on every device
+    /// the same, and the alignment of their offset, 256. A block of that size holds them at offset
+    /// 0. Nothing is made.
+    ///
+    /// Err: the [`Gap::IndirectCommandBuffers`] that
+    /// [`new_indirect_command_buffer`](Self::new_indirect_command_buffer) answers for them.
+    pub fn indirect_command_buffer_size_and_align(
+        &self,
+        descriptor: &IndirectCommandBufferDescriptor,
+        max_command_count: u32,
+    ) -> Result<SizeAndAlign, Error> {
+        let (_, layout) = commands_of(self.core(), descriptor, max_command_count)?;
+        Ok(heap_buffer_size_and_align(layout.bytes(max_command_count)))
+    }
+
+    /// No Metal counterpart: what
+    /// [`replay_indirect_command_zeros`](Self::replay_indirect_command_zeros) on a later device
+    /// needs to take the device's zeros again at their address. Every indirect command buffer of
+    /// the device names one Private block of 64 KiB of zeros for a slot no encoding bound, a nil
+    /// buffer and a command that reads no index, so the bytes of its commands hold that address.
+    /// `None` for a device that has no such zeros, as it made no indirect command buffer: nothing
+    /// is made here, and there is nothing to take again.
+    ///
+    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
+    /// [`Device::buffer_device_address_capture_replay`] is false; [`Error::Quiesced`] once the
+    /// device is torn down.
+    pub fn indirect_command_zeros(&self) -> Result<Option<BlockCaptureInfo>, Error> {
+        let core = self.core();
+        crate::replay::enabled(core)?;
+        let zeros = (core.indirect.as_ref()).and_then(|indirect| lock(&indirect.zeros).clone());
+        zeros
+            .map(|zeros| core.pool.capture_info(&zeros.memory))
+            .transpose()
+    }
+
+    /// No Metal counterpart: takes the zeros `capture` describes, the
+    /// [`indirect_command_zeros`](Self::indirect_command_zeros) of another device whose
+    /// [`Device::replay_identity`] is `identity`, again at their address, for this device's
+    /// indirect command buffers to name: made as [`Device::take_block_replayed`] makes a block
+    /// again, with the consumer's other captured blocks and before anything else of the device,
+    /// and zeroed in the upload of the next commit, ahead of every command buffer committed after
+    /// the call.
+    ///
+    /// Err: [`Refusal::IndirectCommandZeros`] of [`ZerosRefused::Made`] where the device has its
+    /// zeros already (its first indirect command buffer's, or an earlier call's), and of
+    /// [`ZerosRefused::Capture`] for the capture of another block;
+    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device without
+    /// the extension; [`Refusal::InScheduledHandler`]; what [`Device::take_block_replayed`]
+    /// returns; [`Error::Vulkan`] where the upload's command buffer cannot be made.
+    pub fn replay_indirect_command_zeros(
+        &self,
+        capture: BlockCaptureInfo,
+        identity: &[u8],
+    ) -> Result<(), Error> {
+        let core = self.core();
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        crate::command::not_in_scheduled_handler()?;
+        crate::replay::check(core, &capture, false, identity)?;
+        let indirect = indirect(core)?;
+        let refuse = |cause| Err(Error::Refused(Refusal::IndirectCommandZeros { cause }));
+        if (capture.class, capture.len) != (MemoryClass::Private, core.pool.block_len(ZEROS)) {
+            return refuse(ZerosRefused::Capture);
+        }
+        if lock(&indirect.zeros).is_some() {
+            return refuse(ZerosRefused::Made);
+        }
+        let memory =
+            (core.pool).take_replayed(core, capture, core.max_block_len, Site::PrivateTake)?;
+        let zeros = indirect.zeroed(core, memory)?;
+        // Held to one thread's: a buffer made meanwhile names the zeros its thread took.
+        let mut kept = lock(&indirect.zeros);
+        if kept.is_some() {
+            return refuse(ZerosRefused::Made);
+        }
+        *kept = Some(zeros);
+        Ok(())
+    }
+}
+
+/// The device's state for indirect command buffers.
+///
+/// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`].
+fn indirect(core: &Core) -> Result<&Indirect, Error> {
+    (core.indirect.as_ref()).ok_or(Error::Unsupported(Gap::IndirectCommandBuffers {
+        kind: IndirectCommandsKind::Extension,
+    }))
+}
+
+/// The kinds of draw and the records' layout of a buffer of `count` commands of `descriptor`.
+///
+/// Err: the [`Gap::IndirectCommandBuffers`] of a buffer the runtime does not make
+/// ([`Device::new_indirect_command_buffer`]).
+fn commands_of(
+    core: &Core,
+    descriptor: &IndirectCommandBufferDescriptor,
+    count: u32,
+) -> Result<(CommandDraws, IndirectDrawLayout), Error> {
+    let refuse = |kind| Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind }));
+    let limits = &indirect(core)?.limits;
+    let types = descriptor.command_types;
+    let Some(draws) = CommandDraws::of(types) else {
+        return refuse(IndirectCommandsKind::CommandTypes { types });
+    };
+    // A buffer whose every kind draws patches: no execution on the device draws it. One that
+    // holds plain or indexed draws too is refused at an execution of patches.
+    if draws.patches_alone() && !limits.tessellation_stages {
+        return refuse(IndirectCommandsKind::TessellationStages);
+    }
+    if !descriptor.inherit_pipeline_state {
+        return refuse(IndirectCommandsKind::CommandPipelines);
+    }
+    if descriptor.inherit_buffers {
+        return refuse(IndirectCommandsKind::InheritedBuffers);
+    }
+    let Some(layout) = IndirectDrawLayout::new(
+        descriptor.max_vertex_buffer_bind_count,
+        descriptor.max_fragment_buffer_bind_count,
+    ) else {
+        return refuse(IndirectCommandsKind::BindCount);
+    };
+    if count == 0 || count > limits.sequences {
+        return refuse(IndirectCommandsKind::Capacity);
+    }
+    Ok((draws, layout))
+}
+
+/// The buffer of `capacity` commands of `draws` whose records of `layout` lie at `offset` of
+/// `records`, a Private block that holds them there: its header and reset commands are written in
+/// the next commit's upload.
+///
+/// Err: what making the template returns ([`Indirect::template`]); [`Error::Vulkan`] where the
+/// upload's command buffer cannot be made.
+fn command_buffer(
+    core: &Arc<Core>,
+    (records, offset): (Arc<Block>, u64),
+    (draws, layout): (CommandDraws, IndirectDrawLayout),
+    capacity: u32,
+) -> Result<IndirectCommandBuffer, Error> {
+    let indirect = indirect(core)?;
+    let template = indirect.template(core, layout)?;
+    let zeros = indirect.zeros(core)?.memory.address;
+    let header = layout.header(capacity, zeros, zeros);
+    core.counters.rise(Gauge::IndirectCommandBuffers);
+    let buffer = IndirectCommandBuffer {
+        inner: Arc::new(IcbInner {
+            core: Arc::clone(core),
+            records,
+            offset,
+            layout,
+            draws,
+            capacity,
+        }),
+    };
+    let (source, destination, regions) = reset_regions(&template, &buffer, 0..capacity);
+    let (_, base) = buffer.records();
+    let end = offset + layout.bytes(capacity);
+    let held = [
+        Held::Block(Arc::clone(buffer.block())),
+        Held::Block(Arc::clone(template.block())),
+    ];
+    let written = (&**buffer.block(), offset, end);
+    core.work.write(core, written, held, |device, upload| {
+        // SAFETY: the upload is recording; the header and every region lie in their blocks,
+        // which it keeps. The barrier orders the template's own write, in this upload or an
+        // earlier one, before the copies read it.
+        unsafe {
+            device.cmd_update_buffer(upload, destination, base, &header);
+            record::barrier(device, upload, Reach::Commands);
+            core.counters.count(Metric::UploadBarriers);
+            device.cmd_copy_buffer(upload, source, destination, &regions);
+        }
+    })?;
+    Ok(buffer)
 }

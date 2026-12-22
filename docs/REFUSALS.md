@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 112 | 112 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 115 | 115 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 37 | 26 | 0 | 0 | 49 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 37 | 26 | 0 | 0 | 52 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
@@ -217,7 +217,10 @@ Columns:
 |---|---|---|---|---|---|
 | `EmptyBuffer` | A buffer of no bytes (`Device::new_buffer` with a length of 0) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max: newBufferWithLength:0 answers nil | 2: `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`, `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
 | `BufferTooLong` | A buffer longer than `MAX_BUFFER_LENGTH` (`Device::new_buffer`), `set_bytes` data that is (`ComputeCommandEncoder::set_bytes` and the render... | every device (a public call's own check of its arguments) | `ours`: this crate's cap: a buffer's every byte lies within 2^31 bytes of each bind address in it | 4: `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`, `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` (+2) | `-` |
-| `BufferPastBlock` | A buffer whose range leaves its block (`Device::new_buffer`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed)` | `-` |
+| `BufferPastBlock` | A buffer whose range leaves its block (`Device::new_buffer`), or an indirect command buffer's or a visible function table's | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed)` | `-` |
+| `PlacedBlock` | An indirect command buffer or a visible function table placed in a block it does not take (`Device::new_indirect_command_buffer_in`,... | every device (a public call's own check of its arguments) | `ours`: the GPU writes an indirect command buffer's commands and the host a table's words, each in a block of the runtime's own memory | 1: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)` | `-` |
+| `PlacedAlignment` | An indirect command buffer or a visible function table placed at an offset that is not a multiple of the alignment its size call answers... | every device (a public call's own check of its arguments) | `ours`: the runtime's placement rule, a heap buffer's | 1: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)` | `-` |
+| `IndirectCommandZeros` | The zeros of a device's indirect command buffers taken again where they cannot be (`Device::replay_indirect_command_zeros`) | every device (a public call's own check of its arguments) | `ours`: every indirect command buffer of a device names the same zeros, a Private block of 64 KiB | 1: `crates/metal2vulkan-runtime/src/indirect.rs (replay_indirect_command_zeros)` | `-` |
 | `HeapBufferPlace` | A heap buffer whose range leaves its heap (`Device::new_heap_buffer`) | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a placement heap of 1 MiB answers nil for a 4096-byte buffer at offset 1,047,552 | 1: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)` | `-` |
 | `ManagedBlockPrivate` | A Managed buffer whose bytes are in a Private block (`Device::new_managed_buffer`) | every device (a public call's own check of its arguments) | `metal-documented`: a Managed buffer has a CPU-side copy: `MTLBuffer.h` gives its `contents` as "the data pointer of this buffer's shared copy", and `didModifyRange:` names the ranges "the CPU has modified" | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
 | `ManagedCopyMissing` | A Managed buffer given no place for its device copy on a device that keeps one, where `Device::has_unified_memory` is false... | every device (a public call's own check of its arguments) | `ours`: Metal keeps a Managed buffer's second copy on a Mac with a discrete GPU; the consumer places it, as it places every buffer | 1: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)` | `-` |
@@ -363,7 +366,7 @@ Columns:
 
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
-| `IndirectCommandBuffers` | An indirect command buffer, its execution, or a compute pipeline state for one, of what the runtime does not build, `kind` naming it | every device (a public call's own check of its arguments) | `ours`: the first cut of indirect command buffers builds that alone | 6: `crates/metal2vulkan-runtime/src/indirect.rs (executed)`, `crates/metal2vulkan-runtime/src/indirect.rs (new_indirect_command_buffer)` (+4) | `-` |
+| `IndirectCommandBuffers` | An indirect command buffer, its execution, or a compute pipeline state for one, of what the runtime does not build, `kind` naming it | every device (a public call's own check of its arguments) | `ours`: the first cut of indirect command buffers builds that alone | 7: `crates/metal2vulkan-runtime/src/indirect.rs (commands_of)`, `crates/metal2vulkan-runtime/src/indirect.rs (executed)` (+5) | `-` |
 | `KernelInput` | A kernel that reads something the compute encoder does not supply yet, `kind` naming what | every device (a public call's own check of its arguments) | `ours`: the encoder supplies only those | 1: `crates/metal2vulkan-runtime/src/pipeline.rs (gap)` | `-` |
 | `StageIn` | A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which | every device (a public call's own check of its arguments) | `ours`: no replay stream sets a stage-in region indirectly | 1: `crates/metal2vulkan-runtime/src/encoder.rs (set_stage_in_region_with_indirect_buffer)` | `-` |
 | `ImageblockLength` | An imageblock length Metal answers by a rule no case measures | every device (a public call's own check of its arguments) | `ours`: no case measures Metal's rule for the length | 2: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`, `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)` | `-` |
@@ -539,8 +542,11 @@ Each refusal's sites, with the function that builds it.
 - `floor::MemoryType`: `crates/metal2vulkan-runtime/src/floor.rs (choose)`
 - `floor::SetLayout`: `crates/metal2vulkan-runtime/src/arrays.rs (supported)`
 - `rt:Refusal::EmptyBuffer`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`
-- `rt:Refusal::BufferTooLong`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`; `crates/metal2vulkan-runtime/src/encoder.rs (bytes_length)`; `crates/metal2vulkan-runtime/src/function_table.rs (new_visible_function_table)`
+- `rt:Refusal::BufferTooLong`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_buffer)`; `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`; `crates/metal2vulkan-runtime/src/encoder.rs (bytes_length)`; `crates/metal2vulkan-runtime/src/function_table.rs (table_of)`
 - `rt:Refusal::BufferPastBlock`: `crates/metal2vulkan-runtime/src/buffer.rs (placed)`
+- `rt:Refusal::PlacedBlock`: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)`
+- `rt:Refusal::PlacedAlignment`: `crates/metal2vulkan-runtime/src/buffer.rs (object_place)`
+- `rt:Refusal::IndirectCommandZeros`: `crates/metal2vulkan-runtime/src/indirect.rs (replay_indirect_command_zeros)`
 - `rt:Refusal::HeapBufferPlace`: `crates/metal2vulkan-runtime/src/buffer.rs (new_heap_buffer)`
 - `rt:Refusal::ManagedBlockPrivate`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`
 - `rt:Refusal::ManagedCopyMissing`: `crates/metal2vulkan-runtime/src/buffer.rs (placed_managed_buffer)`
@@ -676,7 +682,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::TextureContentsSamples`: `crates/metal2vulkan-runtime/src/texture/contents.rs (passing_samples)`
 - `rt:Limit::NoCaptureReplay`: `crates/metal2vulkan-runtime/src/replay.rs (enabled)`
 - `rt:Limit::ReplayAddress`: `crates/metal2vulkan-runtime/src/import.rs (import_bound)`; `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)`
-- `rt:Gap::IndirectCommandBuffers`: `crates/metal2vulkan-runtime/src/indirect.rs (executed)`; `crates/metal2vulkan-runtime/src/indirect.rs (new_indirect_command_buffer)`; `crates/metal2vulkan-runtime/src/indirect.rs (shape)`; `crates/metal2vulkan-runtime/src/pipeline.rs (compute_pipeline_state)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execution_part)`
+- `rt:Gap::IndirectCommandBuffers`: `crates/metal2vulkan-runtime/src/indirect.rs (commands_of)`; `crates/metal2vulkan-runtime/src/indirect.rs (executed)`; `crates/metal2vulkan-runtime/src/indirect.rs (indirect)`; `crates/metal2vulkan-runtime/src/indirect.rs (shape)`; `crates/metal2vulkan-runtime/src/pipeline.rs (compute_pipeline_state)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execution_part)`
 - `rt:Gap::KernelInput`: `crates/metal2vulkan-runtime/src/pipeline.rs (gap)`
 - `rt:Gap::StageIn`: `crates/metal2vulkan-runtime/src/encoder.rs (set_stage_in_region_with_indirect_buffer)`
 - `rt:Gap::ImageblockLength`: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`; `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)`

@@ -455,8 +455,8 @@ pub(crate) struct Upload {
     /// ahead of a group's command buffers with uploads that signal no value of their own
     /// (`submit`): the restoring make then waits for the group's first part too.
     restores: Vec<Arc<AtomicBool>>,
-    /// The buffer ranges its zero fills wrote since its last barrier ([`Work::fill`]), at most
-    /// one a call ([`UPLOAD_ENTRIES`]).
+    /// The buffer ranges its zero fills and other ordered writes wrote since its last barrier
+    /// ([`Work::fill`], [`Work::write`]), at most one a call ([`UPLOAD_ENTRIES`]).
     filled: Vec<Filled>,
     /// Where it recorded a barrier between its fills: the ranges its fills wrote before the
     /// first, which a fill of an upload before it in the same submission may meet
@@ -471,7 +471,8 @@ pub(crate) struct Upload {
     waits: Vec<vk::Semaphore>,
 }
 
-/// A zero fill's buffer and its range of bytes.
+/// The buffer and the range of bytes of a zero fill, or of another ordered write
+/// ([`Work::write`]).
 type Filled = (vk::Buffer, u64, u64);
 
 /// For the device tests: submit infos that wait, each as its first command buffer and its waits'
@@ -1987,7 +1988,46 @@ impl Work {
         end: u64,
     ) -> Result<(), Error> {
         let zeros = fill::zeros_for(core, start, end)?;
-        self.record_upload(core, None, [held], |device, upload| {
+        self.ordered(core, [held], (buffer, start, end), |device, upload| {
+            // SAFETY: the upload's command buffer is recording, under the lock; `held` holds the
+            // buffer, which has every usage, `start..end` lies in it, and `zeros` is what
+            // `zeros_for` answered for it.
+            unsafe { fill::record(device, upload, zeros, buffer, (start, end), 0) }
+        })
+    }
+
+    /// Records with `record`, given the device and the upload's command buffer, writes of bytes
+    /// `start..end` of `block`, a Private block the consumer may have placed other things in, into
+    /// the upload, ordered after its earlier writes of those bytes as a fill is
+    /// ([`fill`](Self::fill)). The upload keeps each of `held`, `block` among them, until it
+    /// retires.
+    ///
+    /// Err: as [`upload`](Self::upload).
+    pub(crate) fn write<const N: usize>(
+        &self,
+        core: &Core,
+        (block, start, end): (&Block, u64, u64),
+        held: [Held; N],
+        record: impl FnOnce(&ash::Device, vk::CommandBuffer),
+    ) -> Result<(), Error> {
+        let (buffer, base) = block.memory.range(0);
+        self.ordered(core, held, (buffer, base + start, base + end), record)?;
+        if block.memory.host_unwritten() {
+            self.private_changed(block.memory.id, (start, end));
+        }
+        Ok(())
+    }
+
+    /// [`upload`](Self::upload) of commands that write bytes `start..end` of `buffer`, after a
+    /// barrier where they meet bytes an earlier such call of the upload wrote.
+    fn ordered<const N: usize>(
+        &self,
+        core: &Core,
+        held: [Held; N],
+        (buffer, start, end): Filled,
+        record: impl FnOnce(&ash::Device, vk::CommandBuffer),
+    ) -> Result<(), Error> {
+        self.record_upload(core, None, held, |device, upload| {
             let meets = |&(filled, from, to): &Filled| filled == buffer && from < end && start < to;
             if upload.filled.iter().any(meets) {
                 record::barrier(device, upload.command, Reach::Commands);
@@ -1998,10 +2038,7 @@ impl Work {
                 upload.filled.clear();
             }
             upload.filled.push((buffer, start, end));
-            // SAFETY: the upload's command buffer is recording, under the lock; `held` holds the
-            // buffer, which has every usage, `start..end` lies in it, and `zeros` is what
-            // `zeros_for` answered for it.
-            unsafe { fill::record(device, upload.command, zeros, buffer, (start, end), 0) }
+            record(device, upload.command);
         })
     }
 
@@ -3625,10 +3662,11 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
     parts
 }
 
-/// Orders the zero fills of the uploads one submission carries, oldest first: where a fill an
-/// upload records before any barrier of its own meets bytes a fill of an earlier one wrote since
-/// the last barrier, a barrier ends the upload before it, so the two do not write the same bytes
-/// at once ([`Work::fill`]), counted in `core`'s counters.
+/// Orders the zero fills of the uploads one submission carries, and the other writes of blocks the
+/// consumer places things in ([`Work::write`]), oldest first: where a fill an upload records before
+/// any barrier of its own meets bytes a fill of an earlier one wrote since the last barrier, a
+/// barrier ends the upload before it, so the two do not write the same bytes at once
+/// ([`Work::fill`]), counted in `core`'s counters.
 fn order_fills(core: &Core, uploads: &[Upload]) {
     if uploads.len() < 2 {
         return;

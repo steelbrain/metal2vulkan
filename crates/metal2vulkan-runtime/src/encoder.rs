@@ -1142,7 +1142,7 @@ impl ComputeCommandEncoder {
                 if !commands.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
-                building.keep_block(commands.records());
+                building.keep_block(commands.block());
                 return Ok(());
             }
         };

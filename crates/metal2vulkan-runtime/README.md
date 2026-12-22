@@ -811,14 +811,14 @@ enables it (Chosen by a query, "Capture and replay"):
 - `Device::replay_identity` answers opaque bytes that name the version of what a capture means, the
   physical device (its `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and
   `driverVersion`). That version is apart from the runtime's others and moves only where a capture's
-  fields change, or what a replay makes from them: so a guest suspended before the runtime was
-  updated resumes after it, unless the update says so by name (`ReplayDiffers::Version`), and one
-  suspended before its driver was updated does not (`ReplayDiffers::Driver`). The consumer keeps
-  them once, beside its captures. They are the same bytes in every run of one build on one card and
-  driver version, and on a device with capture and replay `Device::take_block_replayed` refuses with
-  `Refusal::ReplayIdentity` exactly where they differ from the device's own, so a consumer may
-  compare them itself before it ends a process. Equal bytes do not promise that the driver gives
-  every address back.
+  fields change, what a replay makes from them, or the bytes the runtime writes into a block the
+  consumer named (below): so a guest suspended before the runtime was updated resumes after it,
+  unless the update says so by name (`ReplayDiffers::Version`), and one suspended before its driver
+  was updated does not (`ReplayDiffers::Driver`). The consumer keeps them once, beside its captures.
+  They are the same bytes in every run of one build on one card and driver version, and on a device
+  with capture and replay `Device::take_block_replayed` refuses with `Refusal::ReplayIdentity`
+  exactly where they differ from the device's own, so a consumer may compare them itself before it
+  ends a process. Equal bytes do not promise that the driver gives every address back.
 - `Device::take_block_replayed(capture, identity)` takes a block of the capture's class and length
   at the capture's offset in an allocation of the capture's length: in an allocation of this device
   already at that device address, or in one it makes with the capture's opaque addresses
@@ -853,8 +853,22 @@ enables it (Chosen by a query, "Capture and replay"):
 - A block's bytes are not kept: the consumer copies them out before the process ends and back
   in after the replay, but an import's, which are its own pages. Nor is anything but these blocks: a
   texture's image, a sampler state and every other object is made again by the consumer, and its
-  resource ID is a new one. What a texture's image held is saved and given back by its own calls (A
-  texture's contents, saved and restored).
+  resource ID is a new one, but that of an object made in a block (next). What a texture's image
+  held is saved and given back by its own calls (A texture's contents, saved and restored).
+- An indirect command buffer and a visible function table made in a block the consumer names
+  (`Device::new_indirect_command_buffer_in`, `ComputePipelineState::new_visible_function_table_in`)
+  have their `gpuResourceID` at the block's address plus the offset, so they come back with the
+  block. The consumer makes the object again at its place, with the same descriptor, and then puts
+  its bytes back: making it writes null entries, or reset commands in the upload of the next commit.
+  A table's bytes hold no address, and call the same functions in a state of the same linked
+  functions in the same order. An indirect command buffer's hold device addresses and nothing else
+  of the device: its commands draw as they did where every buffer they name is at its address, and
+  the device's indirect command zeros are at theirs, which a slot nothing is bound to and a command
+  that reads no index name. `Device::indirect_command_zeros` answers the capture of the zeros
+  (`None` for a device that made no indirect command buffer, which makes nothing), and
+  `Device::replay_indirect_command_zeros(capture, identity)` takes them again, with the captured
+  blocks and before the device's first indirect command buffer (`Refusal::IndirectCommandZeros`
+  otherwise); they read zero in every command buffer committed after it.
 - A Managed buffer with a device copy owes that copy what waits for a commit that names the
   buffer: the ranges `didModifyRange:` named and no commit took, a new buffer's first bytes, and the
   copies back of the GPU's writes to textures over the buffer in images of their own.
@@ -864,15 +878,18 @@ enables it (Chosen by a query, "Capture and replay"):
   copy's block then holds what a command that names the buffer reads. On the later device
   `Device::restore_managed_buffer` makes the buffer over the two blocks' bytes given back, writing
   neither and owing nothing, where `new_managed_buffer` would write the copy's bytes from the
-  consumer's. The buffer made so counts as one the GPU wrote: a copy-in takes the ranges named
-  alone (`Buffer::did_modify_range`).
+  consumer's. It takes the answer the consumer kept beside the bytes, read once the command
+  buffers that use the buffer are committed (`Buffer::device_copy_written`): where a command may
+  have written the device copy, a copy-in takes the ranges named alone, and where none did it may
+  take the whole buffer, as before the save (`Buffer::did_modify_range`).
 - Nothing else of a buffer's or a texture's bytes waits past `wait_idle`: a texture over a Shared or
   Private buffer goes back to it in the segment that wrote it, a zero fill and a `replace_region`
   are uploads it waits for, a visibility result is in its buffer once its command buffer completed,
   and a tiled texture's fill is owed from its buffer again (`Texture::contents_info` answers `None`).
-  Three objects keep bytes of their own that no call reads out, in blocks the runtime takes: an
-  indirect command buffer its commands, those a kernel encoded among them, a visible-function table
-  its entries, and an event its value; the consumer sets them again.
+  Three objects keep bytes of their own that no call reads out: an indirect command buffer its
+  commands, those a kernel encoded among them, and a visible-function table its entries, each where
+  it is made in no block the consumer names (above), and an event its value; the consumer sets them
+  again.
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
@@ -6354,6 +6371,10 @@ cache is answered compile-required on both.
   encoded and before its command buffer is committed is the one it calls. An index at or past the
   table's size is `Refusal::FunctionTableIndex`, and nothing is written. `gpu_resource_id`
   (`gpuResourceID`) is the device address of the words.
+- `ComputePipelineState::new_visible_function_table_in` takes the words' place from the consumer:
+  an offset of a Shared block of the pool, a multiple of 256, of the bytes
+  `ComputePipelineState::visible_function_table_size_and_align` answers, refused as an indirect
+  command buffer's place is (Indirect command buffers).
 - A call through an entry calls the function with that word among the linked functions of the
   dispatch's state; a null entry, a table of no entries and an unbound slot are what the kernel's
   `is_null_visible_function_table`, `size` and null-pointer checks read. A table or handle another
@@ -8770,6 +8791,16 @@ pass's end orders its writes before every later command.
   least recently used forgotten first), in the upload of the next commit.
   `BlitCommandEncoder::reset_commands_in_buffer` copies the same commands over its range, and
   `optimize_indirect_command_buffer` records nothing.
+- A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
+  the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
+  device's first indirect command buffer and kept for its life.
+- `Device::new_indirect_command_buffer_in` takes the records' place from the consumer: an offset of
+  a Private block of the pool, a multiple of 256. `Device::indirect_command_buffer_size_and_align`
+  answers the records' bytes for a descriptor and a count, the same on every device, and refuses
+  what the making refuses; a block of that size holds them at offset 0. The buffer is otherwise the
+  one `Device::new_indirect_command_buffer` makes in a block of its own. A block of the other class,
+  an imported or an exported one is `Refusal::PlacedBlock`, an offset off the alignment
+  `Refusal::PlacedAlignment` and a range that leaves the block `Refusal::BufferPastBlock`.
 - `RenderCommandEncoder::execute_commands_in_buffer` runs the range in parts, in order, the last
   part the rest: one `vkCmdExecuteGeneratedCommandsEXT` a part, a sequence a command, of the kind
   of draw the encoder's pipeline state draws, with that state and the encoder's render state. A

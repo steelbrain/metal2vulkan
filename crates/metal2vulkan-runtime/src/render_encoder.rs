@@ -4026,7 +4026,7 @@ impl RenderCommandEncoder {
                 if !commands.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
-                building.keep_block(commands.records());
+                building.keep_block(commands.block());
                 return Ok(());
             }
         };
@@ -5540,7 +5540,7 @@ impl RenderCommandEncoder {
                                     counts => counts + 4 * part as u64,
                                 };
                                 let stream =
-                                    buffer.records().memory.address + layout.command(first + from);
+                                    buffer.gpu_resource_id() + layout.command(first + from);
                                 let size = u64::from(count) * u64::from(layout.stride());
                                 let region = *preprocess + shapes.part_stride() * part as u64;
                                 for (kind, shape, offset) in shapes.each() {
@@ -5601,7 +5601,7 @@ impl RenderCommandEncoder {
         // and leaves the push bytes undefined (and the index buffer, which every indexed draw
         // binds again).
         if let (Call::Commands { buffer, .. }, Some((_, executed, _))) = (call, execution) {
-            building.keep_block(buffer.records());
+            building.keep_block(buffer.block());
             building.keep_executed(executed);
             building.pushes_lost();
         }

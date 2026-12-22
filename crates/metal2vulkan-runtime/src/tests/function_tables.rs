@@ -13,6 +13,10 @@
 //!   `[mul, add]` (written by `setFunctions:withRange:`) write different words; a null entry, a
 //!   table of no entries and an unbound slot write their markers; an entry set after the dispatch
 //!   is encoded and before the commit is the one called.
+//! - A table in a block the consumer names, at an offset, is one of null entries whatever the
+//!   block held, calls as one of its own block does, and writes no byte outside the size its size
+//!   call answers; its bytes put back over a table made anew there call the same. A block or an
+//!   offset it does not take is refused by name.
 //! - An entry past the table's size is `Refusal::FunctionTableIndex` and writes nothing; two
 //!   tables answer two non-zero resource IDs.
 //!
@@ -24,8 +28,8 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, DispatchType, Error,
-        FunctionDescriptor, FunctionHandle, Library, LinkedFunction, Refusal, StageSource,
-        VisibleFunctionTable, VisibleFunctionTableDescriptor,
+        FunctionDescriptor, FunctionHandle, Library, LinkedFunction, MemoryClass, Refusal,
+        SizeAndAlign, StageSource, VisibleFunctionTable, VisibleFunctionTableDescriptor,
     };
     use metal2vulkan::pipeline::LinkedFunctions;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
@@ -193,6 +197,123 @@ mod on_device {
                 assert_eq!(words(out), expect, "{name}: dispatch {at}");
             }
             println!("{name}: every entry called the function it holds");
+        });
+    }
+
+    #[test]
+    fn every_device_calls_through_a_table_placed_in_a_block() {
+        /// The words' offset in their block.
+        const AT: u64 = 256;
+        let (Some(caller), Some(functions)) = (
+            library("visible_table_caller"),
+            library("visible_table_functions"),
+        ) else {
+            return;
+        };
+        let function = |name: &str| functions.function(name).expect(name);
+        let linked = LinkedFunctions::new()
+            .with_function(function("table_add"))
+            .with_function(function("table_mul"));
+        let kernel = caller
+            .function("visible_table_dispatch")
+            .expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(kernel).with_linked(linked),
+        ));
+        each_device(Label::FunctionTablesPlaced, |name, _, device| {
+            let state = (device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let handle = |f: &str| state.function_handle(&LinkedFunction::new(function(f)));
+            let d = VisibleFunctionTableDescriptor::new(3);
+            let SizeAndAlign { size, align } =
+                (state.visible_function_table_size_and_align(&d)).expect("a size");
+            assert_eq!((size, align), (8 + 3 * 4, 256), "{name}: the size");
+            let block = (device.take_block(MemoryClass::Shared, 65536)).expect("a block");
+            let contents = block.contents.expect("a Shared block's bytes");
+            let (from, to) = (AT as usize, (AT + size) as usize);
+            // SAFETY: the block's bytes, which no command and no table writes while the slice
+            // lives: each use of it ends before the next call that writes them.
+            let bytes =
+                || unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), block.len as usize) };
+            bytes().fill(0xa5);
+            let make = || (state.new_visible_function_table_in(&d, block.id, AT)).expect("a table");
+            let table = make();
+            assert_eq!(
+                Some(table.gpu_resource_id()),
+                block.gpu_address.map(|address| address + AT),
+                "{name}: the words' address"
+            );
+            let called = |table: &VisibleFunctionTable| {
+                let mut arena = Arena::new(&device);
+                let out = arena.buffer();
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder
+                    .set_compute_pipeline_state(&state)
+                    .expect("the state");
+                dispatch(&mut encoder, &out, Some(table));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                words(&out)
+            };
+            assert_eq!(
+                called(&table),
+                expected(&[None; 3]),
+                "{name}: a table of null entries"
+            );
+            (table.set_functions(&[handle("table_mul"), None, handle("table_add")], 0))
+                .expect("the entries");
+            let add: Op = |a, b| a + b;
+            let mul: Op = |a, b| a * b;
+            let expect = expected(&[Some(mul), None, Some(add)]);
+            assert_eq!(called(&table), expect, "{name}: the placed table");
+            let kept = bytes()[from..to].to_vec();
+            assert!(
+                (bytes()[..from].iter().chain(&bytes()[to..])).all(|&byte| byte == 0xa5),
+                "{name}: a byte outside the words was written"
+            );
+            drop(table);
+            let anew = make();
+            assert_eq!(called(&anew), expected(&[None; 3]), "{name}: made anew");
+            bytes()[from..to].copy_from_slice(&kept);
+            assert_eq!(called(&anew), expect, "{name}: its bytes put back");
+
+            let refused = |block, at| match state.new_visible_function_table_in(&d, block, at) {
+                Err(Error::Refused(refusal)) => refusal,
+                Err(error) => panic!("{name}: {error}"),
+                Ok(_) => panic!("{name}: a table at {at} of {block:?}"),
+            };
+            let private = (device.take_block(MemoryClass::Private, 65536)).expect("a block");
+            assert!(
+                matches!(
+                    refused(private.id, 0),
+                    Refusal::PlacedBlock {
+                        class: MemoryClass::Shared,
+                        ..
+                    }
+                ),
+                "{name}: a Private block"
+            );
+            assert!(
+                matches!(
+                    refused(block.id, 4),
+                    Refusal::PlacedAlignment { offset: 4, .. }
+                ),
+                "{name}: an offset of 4"
+            );
+            assert!(
+                matches!(
+                    refused(block.id, block.len),
+                    Refusal::BufferPastBlock { length, .. } if length == size
+                ),
+                "{name}: past the block"
+            );
+            println!("{name}: a placed table called the functions its entries hold");
         });
     }
 }

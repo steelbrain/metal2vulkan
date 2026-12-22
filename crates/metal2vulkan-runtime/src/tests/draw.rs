@@ -246,6 +246,16 @@ pub(crate) mod on_device {
             }
         }
 
+        /// Buffers from `block`, a Shared one.
+        pub(crate) fn within(block: Block) -> Buffers {
+            Buffers { block, next: 0 }
+        }
+
+        /// The buffers' block.
+        pub(crate) fn block(&self) -> &Block {
+            &self.block
+        }
+
         /// A buffer of `bytes`.
         pub(crate) fn of(&mut self, device: &Device, bytes: &[u8]) -> Buffer {
             self.at(device, bytes, 0)

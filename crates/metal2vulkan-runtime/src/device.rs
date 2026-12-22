@@ -1995,12 +1995,7 @@ impl Device {
 
     /// A block the consumer holds a handle of. Err: [`Error::NoSuchBlock`].
     pub(crate) fn block(&self, id: BlockId) -> Result<Arc<memory::Block>, Error> {
-        let claim = lock(&self.shared.core.claims)
-            .get(&id)
-            .and_then(Weak::upgrade);
-        claim
-            .and_then(|claim| claim.block())
-            .ok_or(Error::NoSuchBlock(id))
+        self.shared.core.claimed(id)
     }
 }
 
@@ -2623,6 +2618,14 @@ impl Core {
         site: Site,
     ) -> Result<Memory, Error> {
         self.pool.take(self, class, len, self.max_block_len, site)
+    }
+
+    /// A block the consumer holds a handle of. Err: [`Error::NoSuchBlock`].
+    pub(crate) fn claimed(&self, id: BlockId) -> Result<Arc<memory::Block>, Error> {
+        let claim = lock(&self.claims).get(&id).and_then(Weak::upgrade);
+        claim
+            .and_then(|claim| claim.block())
+            .ok_or(Error::NoSuchBlock(id))
     }
 
     /// Quiesced or torn down.

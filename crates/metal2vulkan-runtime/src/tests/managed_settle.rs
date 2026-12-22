@@ -230,6 +230,8 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
             theirs.copy_from_slice(&expected);
         }
         assert!(host(&buffer) == theirs, "{name}: the consumer's own bytes");
+        let written = buffer.device_copy_written();
+        assert_eq!(written, copied, "{name}: a command wrote the device copy");
         let saved = private.map(|private| moved(&device, &private, None));
         let made_saved = made_private.map(|private| moved(&device, &private, None));
         if let (Some(saved), Some(made_saved)) = (&saved, &made_saved) {
@@ -262,7 +264,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
         });
         let copy = private.as_ref().map(|block| (block.id, 0));
         let before = fresh.counters().metrics();
-        let restored = (fresh.restore_managed_buffer((shared.id, 0), copy, LEN))
+        let restored = (fresh.restore_managed_buffer((shared.id, 0), copy, LEN, written))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let after = fresh.counters().metrics();
         assert_eq!(after.submissions, before.submissions, "{name}: the restore");

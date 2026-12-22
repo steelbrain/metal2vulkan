@@ -78,6 +78,8 @@
 //!     device that takes fewer (lavapipe's 16), and executes on one that takes as many, in a push
 //!     window of 256 bytes; in one of 128 (`push_window_128`), whose vertex function pushes 9 slot
 //!     words at most, it is `IndirectCommandsKind::DrawInput` on every device.
+//!   - commands placed in a block the consumer names, and kept across a device's end, draw as
+//!     their draws direct (`indirect_placed`).
 //!   - the device's caches hold at most their capacities past them: 16 templates, 256 execution
 //!     shapes and 64 command layouts.
 //!   - the preprocess pool: regions held past 64 MiB in use all go back, the idle bytes at most
@@ -274,7 +276,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::indirect::{
         CommandDraw, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
@@ -307,18 +309,18 @@ mod on_device {
     use std::time::{Duration, Instant};
 
     /// The commands the scene's kernel encodes.
-    const N: u32 = 4;
+    pub(crate) const N: u32 = 4;
     /// Each command's mark and tint: its index plus these.
     const MARK: u32 = 10;
     const TINT: u32 = 20;
 
-    fn ok<T>(name: &str, result: Result<T, Error>) -> T {
+    pub(crate) fn ok<T>(name: &str, result: Result<T, Error>) -> T {
         result.unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// Commands of indexed draws that inherit the pipeline state and bind `vertex` vertex and
     /// `fragment` fragment buffers each.
-    fn descriptor(vertex: u32, fragment: u32) -> IndirectCommandBufferDescriptor {
+    pub(crate) fn descriptor(vertex: u32, fragment: u32) -> IndirectCommandBufferDescriptor {
         let mut d = IndirectCommandBufferDescriptor::new();
         d.command_types = IndirectCommandType::DRAW_INDEXED;
         d.inherit_pipeline_state = true;
@@ -383,7 +385,7 @@ mod on_device {
 
     /// A state of `vertex` and `fragment` of `library` into an `RGBA32Uint` target, made for
     /// indirect command buffers.
-    fn flagged(
+    pub(crate) fn flagged(
         name: &str,
         device: &Device,
         library: &Library,
@@ -398,7 +400,12 @@ mod on_device {
         made
     }
 
-    fn kernel(name: &str, device: &Device, library: &Library, entry: &str) -> ComputePipelineState {
+    pub(crate) fn kernel(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        entry: &str,
+    ) -> ComputePipelineState {
         let d = ComputePipelineDescriptor::new(function(library, entry));
         ok(
             name,
@@ -406,7 +413,7 @@ mod on_device {
         )
     }
 
-    fn words(values: &[u32]) -> Vec<u8> {
+    pub(crate) fn words(values: &[u32]) -> Vec<u8> {
         values.iter().flat_map(|v| v.to_le_bytes()).collect()
     }
 
@@ -423,23 +430,27 @@ mod on_device {
     /// The scene's buffers: the argument buffer holding the commands' `gpuResourceID`, each
     /// command's draw (first index, count, instances, base vertex, base instance), mark and tint,
     /// the frame, the four quads' corners and two copies of a quad's six 16-bit indices.
-    struct Scene {
-        arguments: Buffer,
-        draws: Buffer,
-        marks: Buffer,
-        frame: Buffer,
-        xy: Buffer,
-        tints: Buffer,
-        indices: Buffer,
+    pub(crate) struct Scene {
+        pub(crate) arguments: Buffer,
+        pub(crate) draws: Buffer,
+        pub(crate) marks: Buffer,
+        pub(crate) frame: Buffer,
+        pub(crate) xy: Buffer,
+        pub(crate) tints: Buffer,
+        pub(crate) indices: Buffer,
     }
 
     /// Command `i`'s first index: the second copy of the indices for an odd one.
-    fn first(i: u32) -> u32 {
+    pub(crate) fn first(i: u32) -> u32 {
         6 * (i % 2)
     }
 
     impl Scene {
-        fn new(device: &Device, buffers: &mut Buffers, commands: &IndirectCommandBuffer) -> Scene {
+        pub(crate) fn new(
+            device: &Device,
+            buffers: &mut Buffers,
+            commands: &IndirectCommandBuffer,
+        ) -> Scene {
             Scene::of(device, buffers, commands, N)
         }
 
@@ -476,7 +487,7 @@ mod on_device {
 
     /// `threads` threads of `kernel` (`icb_indexed_16`) encode the scene's commands into
     /// `commands`, the vertex positions those of `xy` at `xy_offset`.
-    fn encode(
+    pub(crate) fn encode(
         name: &str,
         device: &Device,
         kernel: &ComputePipelineState,
@@ -521,7 +532,7 @@ mod on_device {
 
     /// Command `i` drawn direct, its positions those of `xy` at `xy_offset` from base vertex
     /// `base`.
-    fn direct(
+    pub(crate) fn direct(
         name: &str,
         e: &mut RenderCommandEncoder,
         (s, xy, xy_offset): (&Scene, &Buffer, u64),
@@ -550,7 +561,7 @@ mod on_device {
     }
 
     /// The `RGBA32Uint` texels a pass of `state` that `body` records draws, from opaque black.
-    fn drawn(
+    pub(crate) fn drawn(
         name: &str,
         device: &Device,
         state: &RenderPipelineState,
@@ -574,7 +585,7 @@ mod on_device {
     /// The mark of each row of `texels`, every pixel of a row holding the same mark (its first
     /// word; the second is the provoking vertex's `vid`, which differs between a quad's two
     /// triangles).
-    fn marks(name: &str, texels: &[u8]) -> Vec<u32> {
+    pub(crate) fn marks(name: &str, texels: &[u8]) -> Vec<u32> {
         let mark = |pixel: &[u8]| u32::from_le_bytes(pixel[..4].try_into().expect("a word"));
         (texels.chunks(16 * 8).enumerate())
             .map(|(row, pixels)| {
@@ -588,7 +599,7 @@ mod on_device {
     }
 
     /// The marks of rows whose commands in `drawn` drew, 0 where they did not.
-    fn want(drawn: &[u32]) -> Vec<u32> {
+    pub(crate) fn want(drawn: &[u32]) -> Vec<u32> {
         (0..2 * N)
             .map(|row| {
                 let i = row / 2;

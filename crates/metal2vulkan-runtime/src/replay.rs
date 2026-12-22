@@ -23,9 +23,13 @@ use crate::memory::BlockCaptureInfo;
 /// ([`crate::memory::ALLOCATION_LEN`], [`crate::memory::GRANULE`]), the usage and flags of the
 /// buffer and the memory ([`crate::floor::BUFFER_USAGE`], [`POOL_BUFFER`], [`POOL_MEMORY`],
 /// `crate::import::sparse_flags`), and the rule that chooses each class's memory type
-/// (`crate::floor::choose`). Bump it with any of them, and with nothing else: a test pins them
-/// beside it (`crate::tests::capture_replay`). No other version of the runtime's is in the
-/// identity.
+/// (`crate::floor::choose`). And it covers the bytes the runtime itself writes into a block the
+/// consumer named, which come back with the block's: an indirect command buffer's records
+/// (`metal2vulkan::pipeline::IndirectDrawLayout`, with [`crate::pipeline::address_word`] and the
+/// zeros they name, [`crate::indirect::ZEROS`]) and a visible function table's words
+/// (`metal2vulkan::bind::function_table_header`). Bump it with any of them, and with nothing else:
+/// a test pins them beside it (`crate::tests::capture_replay`). No other version of the runtime's
+/// is in the identity.
 pub(crate) const CAPTURE_VERSION: u32 = 1;
 
 /// The flags of the pool's `VkBuffer`s on a device with capture and replay.

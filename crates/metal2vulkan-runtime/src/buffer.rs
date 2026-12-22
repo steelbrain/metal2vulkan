@@ -46,7 +46,8 @@ pub const WHOLE_COPY_IN: u64 = 1 << 16;
 /// it (`encoder::view`).
 const HEAP_BUFFER_ALIGNMENT: u64 = 256;
 
-/// [`Device::heap_buffer_size_and_align`]'s answer for `length` bytes.
+/// [`Device::heap_buffer_size_and_align`]'s answer for `length` bytes, which is the answer for
+/// every object placed as a buffer is ([`Core::object_place`]).
 pub(crate) fn heap_buffer_size_and_align(length: u64) -> SizeAndAlign {
     SizeAndAlign {
         size: length,
@@ -101,7 +102,8 @@ pub(crate) struct DeviceCopy {
     block: Arc<Block>,
     offset: u64,
     len: u64,
-    /// Whether a command recorded so far may write it ([`written`](Self::written)): it may then
+    /// Whether a command recorded so far may write it ([`written`](Self::written)), or did before
+    /// it was made again ([`Device::restore_managed_buffer`]): it may then
     /// hold bytes the consumer's block does not. Set once, for the buffer's life.
     written: AtomicBool,
 }
@@ -311,7 +313,7 @@ impl Device {
                 max: MAX_BUFFER_LENGTH,
             }));
         }
-        let block = self.placed(block, offset, length)?;
+        let block = self.core().placed(block, offset, length)?;
         // A block the host does not map (Private, or an imported dma-buf) is zeroed by a GPU fill.
         if block.memory.mapping.is_none() && zero_from.is_some_and(|from| from < length) {
             crate::command::not_in_scheduled_handler()?;
@@ -423,9 +425,11 @@ impl Device {
     /// both blocks, and gives both their bytes back on the second, before this call or after it,
     /// ahead of the first commit that names the buffer.
     ///
-    /// The device copy may hold bytes the consumer's block does not, a GPU write's never
-    /// synchronized, so the buffer starts as one the GPU wrote: a copy-in takes the ranges
-    /// [`Buffer::did_modify_range`] names and never the whole buffer in their place.
+    /// `written` is what [`Buffer::device_copy_written`] answered of the buffer it stands for: true,
+    /// its device copy may hold bytes the consumer's block does not, a GPU write's never
+    /// synchronized, and a copy-in takes the ranges [`Buffer::did_modify_range`] names alone; false,
+    /// a copy-in may take the whole buffer in their place, as before the save. A consumer that does
+    /// not know gives true, which loses no byte of the GPU's.
     ///
     /// Err: as [`Device::new_managed_buffer`]'s of its arguments and of the moment. It submits and
     /// records nothing.
@@ -434,9 +438,10 @@ impl Device {
         bytes: (BlockId, u64),
         copy: Option<(BlockId, u64)>,
         length: u64,
+        written: bool,
     ) -> Result<Buffer, Error> {
         let buffer = self.placed_managed_buffer(bytes, copy, length)?;
-        if let Some(copy) = buffer.held().1 {
+        if let Some(copy) = buffer.held().1.filter(|_| written) {
             copy.note_written();
         }
         Ok(buffer)
@@ -519,7 +524,7 @@ impl Device {
             }));
         }
         let (block, offset) = bytes;
-        let block = self.placed(block, offset, length)?;
+        let block = self.core().placed(block, offset, length)?;
         if block.memory.class == MemoryClass::Private {
             return Err(Error::Refused(Refusal::ManagedBlockPrivate {
                 block: block.memory.id,
@@ -531,7 +536,7 @@ impl Device {
             (true, Some(_)) => return Err(Error::Refused(Refusal::ManagedCopyOnUnified)),
             (false, None) => return Err(Error::Refused(Refusal::ManagedCopyMissing)),
             (false, Some((copy_block, copy_offset))) => {
-                let copy_block = self.placed(copy_block, copy_offset, length)?;
+                let copy_block = self.core().placed(copy_block, copy_offset, length)?;
                 if copy_block.memory.class != MemoryClass::Private {
                     return Err(Error::Refused(Refusal::ManagedCopyNotPrivate {
                         block: copy_block.memory.id,
@@ -614,23 +619,6 @@ impl Device {
         Ok(())
     }
 
-    /// The block `block`, which the consumer holds, where `length` bytes at `offset` lie in it.
-    ///
-    /// Err: [`Error::NoSuchBlock`]; [`Refusal::BufferPastBlock`].
-    fn placed(&self, block: BlockId, offset: u64, length: u64) -> Result<Arc<Block>, Error> {
-        let block = self.block(block)?;
-        let block_len = block.memory.len;
-        offset
-            .checked_add(length)
-            .filter(|&end| end <= block_len)
-            .ok_or(Error::Refused(Refusal::BufferPastBlock {
-                offset,
-                length,
-                block_len,
-            }))?;
-        Ok(block)
-    }
-
     /// A new buffer's handle, counted in [`Gauges::buffers`](crate::Gauges::buffers), placed in
     /// `heap` where it has one: a heap's, or an exported surface's ([`crate::Surface::buffer`]).
     /// `managed` is `Some` for a Managed buffer, holding its device copy where it has one.
@@ -647,6 +635,52 @@ impl Device {
             inner: BufferInner::new(self.core(), block, offset, length, contents, managed, heap),
             device: self.clone(),
         }
+    }
+}
+
+impl Core {
+    /// The block of the pool `block` of `class`, which the consumer holds, where an object of
+    /// `length` bytes that is no `MTLBuffer` lies at `offset` in it, a multiple of
+    /// [`HEAP_BUFFER_ALIGNMENT`]: an indirect command buffer's records or a visible function
+    /// table's words.
+    ///
+    /// Err: [`Error::NoSuchBlock`]; [`Refusal::PlacedBlock`]; [`Refusal::PlacedAlignment`];
+    /// [`Refusal::BufferPastBlock`].
+    pub(crate) fn object_place(
+        &self,
+        class: MemoryClass,
+        block: BlockId,
+        offset: u64,
+        length: u64,
+    ) -> Result<Arc<Block>, Error> {
+        let held = self.claimed(block)?;
+        if held.memory.class != class || !held.memory.pooled() {
+            return Err(Error::Refused(Refusal::PlacedBlock { block, class }));
+        }
+        if !offset.is_multiple_of(HEAP_BUFFER_ALIGNMENT) {
+            return Err(Error::Refused(Refusal::PlacedAlignment {
+                offset,
+                align: HEAP_BUFFER_ALIGNMENT,
+            }));
+        }
+        self.placed(block, offset, length)
+    }
+
+    /// The block `block`, which the consumer holds, where `length` bytes at `offset` lie in it.
+    ///
+    /// Err: [`Error::NoSuchBlock`]; [`Refusal::BufferPastBlock`].
+    fn placed(&self, block: BlockId, offset: u64, length: u64) -> Result<Arc<Block>, Error> {
+        let block = self.claimed(block)?;
+        let block_len = block.memory.len;
+        offset
+            .checked_add(length)
+            .filter(|&end| end <= block_len)
+            .ok_or(Error::Refused(Refusal::BufferPastBlock {
+                offset,
+                length,
+                block_len,
+            }))?;
+        Ok(block)
     }
 }
 
@@ -788,6 +822,19 @@ impl Buffer {
             named: (start, end),
             whole: start < end && inner.whole(),
         })
+    }
+
+    /// No Metal counterpart: whether a command recorded so far may have written a Managed buffer's
+    /// device copy, which may then hold bytes the consumer's block does not: from then on
+    /// [`did_modify_range`](Self::did_modify_range) takes the range named alone (its documentation
+    /// lists the commands). False for any other buffer, and on a device that keeps one copy.
+    ///
+    /// For a consumer that saves the device copy's bytes and makes the buffer again in a later
+    /// process: it reads this beside the bytes, once every command buffer that uses the buffer is
+    /// committed, as some writes are known at the commit alone, and gives it to
+    /// [`Device::restore_managed_buffer`].
+    pub fn device_copy_written(&self) -> bool {
+        (self.inner.copy.as_ref()).is_some_and(|copy| copy.written())
     }
 
     /// `length`.

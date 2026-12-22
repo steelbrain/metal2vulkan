@@ -680,6 +680,11 @@ impl Memory {
         }
     }
 
+    /// Whether it is a block of the pool, not an allocation of its own (an import, an export).
+    pub(crate) fn pooled(&self) -> bool {
+        self.own.is_none()
+    }
+
     /// Whether it is a dedicated allocation the consumer shares with another API ([`export`],
     /// [`export_surface`]), Private and never mapped.
     pub(crate) fn exported(&self) -> bool {
@@ -2682,6 +2687,12 @@ impl Pool {
                 (None, due) => Rule::KeepUntil(Wake::of(due)),
             },
         }
+    }
+
+    /// The bytes of a block taken for `len` bytes, whatever the device's longest: `len` rounded up
+    /// to the pool's granule.
+    pub(crate) fn block_len(&self, len: u64) -> u64 {
+        len.next_multiple_of(self.granule)
     }
 
     /// What a replay of block `memory` needs ([`BlockCaptureInfo`]).
