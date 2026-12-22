@@ -2751,8 +2751,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - The image's usage is the descriptor's plus transfer source and destination, and, for a colour
   render target, sampled, with the feedback usage where it has
   the attachment feedback loop (Render encoders). Its home layout is general where it has a storage
-  element, shader-read-only where shaders only read it, and the attachment layout where only render
-  passes use it; on a device with unified image layouts (Floor: Image layouts) it is general
+  element, shader-read-only where shaders only read it (depth and stencil read-only for a depth or
+  stencil render target, a layout a pass attaches it in while its draws read it), and the attachment
+  layout where only render passes use it; on a device with unified image layouts (Floor: Image layouts) it is general
   whatever its usage, except an alpha plane that is at home in the feedback layout on a device
   with the attachment feedback loop (Render encoders).
   Its elements of set 1 are written before the call returns, with that layout, and
@@ -7893,7 +7894,7 @@ cache is answered compile-required on both.
   there (Known gaps of render encoders).
 - A pass orders itself as a blit's copy does, with two barriers. The first runs it after every
   earlier command, makes their writes visible to it, and moves each attachment whose home layout
-  is shader-read-only to the attachment layout; one whose home is general or the attachment layout
+  is read-only to the attachment layout; one whose home is general or the attachment layout
   renders there. On a device with unified image layouts every attachment's home is general
   (Floor: Image layouts), so no attachment moves for the pass, and a blit's or copy's image is
   copied at home with no move either; only a read through the feedback loop moves an image, to
@@ -8313,6 +8314,21 @@ cache is answered compile-required on both.
   the same pipeline. No texture slot reads in place on such a device: a slot that reads an
   attachment of its pass takes the feedback loop, as do a colour from 4 on and an
   `RGB10A8_2P_XR10` alpha plane.
+- A draw that reads, through a texture, the depth or the stencil its own pass attaches, under a
+  depth and stencil state that does not write that aspect, reads the attachment itself, from any
+  function and on every device, with nothing copied: the pass attaches the aspect read-only, in
+  the general layout under unified image layouts, else in the layout read-only in that aspect
+  alone, loads it and stores nothing of it (`VK_ATTACHMENT_STORE_OP_NONE`), so the stencil may be
+  written beside a depth that is read, and the depth beside a stencil. A pass that loads the
+  aspect and never writes it begins so, and its rendering never ends for its reads. Where the load
+  clears the aspect or an earlier draw of the pass wrote it, the rendering ends before the first
+  draw that reads it, one barrier orders every earlier command before every later one, and the
+  rendering begins again, read-only; so it does before the next draw that writes it, counted each
+  in `Metrics::rendering_interrupts`. So a read sees what the load and the earlier draws of the
+  pass wrote, where Metal leaves open which of the two it sees. A pass whose draws read neither
+  records what it did. A draw that reads the depth or the stencil through an argument buffer
+  (`use_resource`), and no slot, changes nothing: it reads the image as the pass holds it
+  (`Metrics::unslotted_attachment_reads`).
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -8531,9 +8547,12 @@ cache is answered compile-required on both.
   state whose formats are not the pass's attachments' (but for colours past the pass's last colour
   attachment, above), a draw that binds a texture whose image the pass renders, where
   neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
-  naming why): on every device, with the attachment feedback loop or without it, a read from a
+  naming why): on every device, with the attachment feedback loop or without it, a read of a colour
+  attachment from a
   mesh draw's object or mesh function at the rendered level and layer (`ObjectRead`, `MeshRead`),
-  a written one, one of a depth or stencil attachment,
+  a written one, one of the depth or the stencil of the pass's attachment by a draw whose own depth
+  and stencil state writes it (`DepthStencil`; a draw that does not write it reads it, Render
+  encoders),
   one of an image two attachments of the pass render, one of a surface plane the pass renders in
   its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
   device whose format query takes neither the feedback usage nor a shadow for the image (its
@@ -8909,7 +8928,7 @@ cache is answered compile-required on both.
   "ending a render pass instance performs any multisample resolve operations on the final subpass",
   with or without a draw, so by reading the driver drops them.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
-  Floor: Image layouts), an attachment whose home layout is shader-read-only (a texture of
+  Floor: Image layouts), an attachment whose home layout is read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that
   renders into it, and a blit, a copy or a staging write moves each image it reads or writes to a
   transfer layout and home (`Metrics::home_moves` counts those moves). Of the lab's drivers, RADV on
@@ -9980,7 +9999,7 @@ creation enables the extension and that feature, never `unifiedImageLayoutsVideo
 attachment feedback loop (Render encoders): a pass, a blit, a copy and a staging write use an image
 in its home, with no move out and back (Textures). A device
 without either enables neither, and each image's home is its use's own layout (shader-read-only,
-the attachment layout or general), with those moves (`Metrics::home_moves` counts them). On both,
+depth and stencil read-only, the attachment layout or general), with those moves (`Metrics::home_moves` counts them). On both,
 a read through the attachment feedback loop moves the image to the feedback layout, never through
 `VkAttachmentFeedbackLoopInfoEXT`, a drawable moves to the present layout, and an image moves from
 the undefined layout at its first use and where its contents are discarded. The barriers that order

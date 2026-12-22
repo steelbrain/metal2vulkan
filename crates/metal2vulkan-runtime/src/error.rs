@@ -2569,12 +2569,12 @@ pub enum DrawKind {
     /// A draw that binds a texture whose image the pass renders, where neither the attachment
     /// feedback loop nor a copy into the image's shadow reads it, `cause` naming why: from a mesh
     /// draw's object or mesh function at the rendered level and layer, written, of a depth or
-    /// stencil attachment, of an image the device takes neither the feedback usage nor a shadow
-    /// for, of an image two attachments of the pass render, through a shadow that cannot hold what
-    /// it reads, and of a plane the pass renders in its stand-in or stores as it ends, among the
-    /// rest [`AttachmentReadCause`] lists. A slot a function only queries (its width, height,
-    /// depth, array length, level count or sample count) reads no texel and is never refused so.
-    /// Metal reads a render target through a texture.
+    /// stencil the draw itself writes, of an image the device takes neither the feedback usage nor
+    /// a shadow for, of an image two attachments of the pass render, through a shadow that cannot
+    /// hold what it reads, and of a plane the pass renders in its stand-in or stores as it ends,
+    /// among the rest [`AttachmentReadCause`] lists. A slot a function only queries (its width,
+    /// height, depth, array length, level count or sample count) reads no texel and is never
+    /// refused so. Metal reads a render target through a texture.
     AttachmentRead {
         /// Why the draw cannot read the attachment, named where the render encoder found it.
         cause: AttachmentReadCause,
@@ -2672,8 +2672,10 @@ pub enum AttachmentReadCause {
     /// image of floats: the pass's end stores that image into the planes. Metal's counterpart is a
     /// texture of the two-plane format that the pass renders.
     StoredPlane,
-    /// A depth or stencil attachment's image: a draw reads only a colour attachment through a
-    /// texture. Metal's counterpart is a depth or stencil render target bound as a texture.
+    /// The depth or the stencil of the pass's attachment, read by a draw whose own depth and
+    /// stencil state writes it. A draw that does not write it reads it on every device, from any
+    /// function. Metal's counterpart is a depth or stencil render target bound as a texture under a
+    /// state that writes it, where Metal orders no read of a texel against the draw's writes of it.
     DepthStencil,
     /// A colour attachment's image that takes neither the attachment feedback usage nor a shadow:
     /// the device's image format query does not make the image with the feedback usage or the

@@ -887,6 +887,8 @@ pub(crate) struct Target {
     pub(crate) layout: vk::ImageLayout,
     pub(crate) load: vk::AttachmentLoadOp,
     pub(crate) store: vk::AttachmentStoreOp,
+    /// The pass renders its aspect read-only now ([`Pass::set_still`]).
+    pub(crate) still: bool,
     pub(crate) clear: vk::ClearValue,
     /// Where its store action resolves, its resolve, boxed: a pass that resolves nothing moves
     /// no resolve's room.
@@ -929,6 +931,21 @@ impl Target {
         Some(unsafe { self.clear.color })
     }
 
+    /// Its load and store operations; `resumed`, for a rendering the pass begins again. A
+    /// read-only aspect is loaded and never stored: an attachment that the load or the store
+    /// writes takes no other access in its rendering (`VUID-vkCmdDraw-None-09003`).
+    pub(crate) fn ops(&self, resumed: bool) -> (vk::AttachmentLoadOp, vk::AttachmentStoreOp) {
+        let load = match resumed || self.still {
+            true => vk::AttachmentLoadOp::LOAD,
+            false => self.load,
+        };
+        let store = match self.still {
+            true => vk::AttachmentStoreOp::NONE,
+            false => self.store,
+        };
+        (load, store)
+    }
+
     /// Its `VkRenderingAttachmentInfo`; `resumed`, for a rendering the pass begins again, which
     /// loads what the pass stored.
     /// Where it resolves, the rendering resolves it as it ends, each time it begins.
@@ -937,14 +954,12 @@ impl Target {
             Some(s) => (s.view, s.layout),
             None => (self.attachment.view, self.layout),
         };
+        let (load, store) = self.ops(resumed);
         let info = vk::RenderingAttachmentInfo::default()
             .image_view(view)
             .image_layout(layout)
-            .load_op(match resumed {
-                true => vk::AttachmentLoadOp::LOAD,
-                false => self.load,
-            })
-            .store_op(self.store)
+            .load_op(load)
+            .store_op(store)
             .clear_value(self.clear);
         match &self.resolve {
             Some(r) => {
@@ -1024,6 +1039,8 @@ pub(crate) struct Pass {
     /// (`Pass::check`), each with its own load, store and clear.
     pub(crate) depth: Option<Target>,
     pub(crate) stencil: Option<Target>,
+    /// The aspects of their image the pass renders read-only now ([`Pass::set_still`]).
+    still: vk::ImageAspectFlags,
     /// Metal's area: the smallest attachment's level, cut to `renderTargetWidth` and
     /// `renderTargetHeight` where they are set. Every scissor, the default viewport and scissor,
     /// the areas a draw fetches and the shadows are cut to it.
@@ -1150,6 +1167,36 @@ impl Pass {
     /// Whether its rendering's load writes an attachment: one it clears or does not care for.
     pub(crate) fn loads_write(&self) -> bool {
         (self.each_target()).any(|t| t.load != vk::AttachmentLoadOp::LOAD)
+    }
+
+    /// The aspects of its depth and stencil attachment the pass renders read-only now
+    /// ([`set_still`](Self::set_still)).
+    pub(crate) fn still(&self) -> vk::ImageAspectFlags {
+        self.still
+    }
+
+    /// Has the pass render `still` of its depth and stencil attachment's image read-only from its
+    /// next begin, so its draws may read them through textures while they write neither: the image
+    /// in the layout read-only in those aspects, each such aspect loaded and not stored. An aspect
+    /// the image holds and the pass does not attach may be among them.
+    pub(crate) fn set_still(&mut self, still: vk::ImageAspectFlags) {
+        self.still = still;
+        let depth = (self.depth.iter_mut()).map(|t| (t, vk::ImageAspectFlags::DEPTH));
+        let stencil = (self.stencil.iter_mut()).map(|t| (t, vk::ImageAspectFlags::STENCIL));
+        for (t, aspect) in depth.chain(stencil) {
+            t.still = still.contains(aspect);
+            t.layout = still_in(t.attachment.home, t.attachment.aspects, still);
+        }
+    }
+
+    /// Whether its rendering's load clears `aspects` of its depth or stencil attachment.
+    pub(crate) fn clears_aspects(&self, aspects: vk::ImageAspectFlags) -> bool {
+        let clears = |t: &Option<Target>, aspect| {
+            aspects.contains(aspect)
+                && (t.as_ref()).is_some_and(|t| t.load == vk::AttachmentLoadOp::CLEAR)
+        };
+        clears(&self.depth, vk::ImageAspectFlags::DEPTH)
+            || clears(&self.stencil, vk::ImageAspectFlags::STENCIL)
     }
 
     /// Whether its rendering's load clears an attachment of `image`, the depth's and the
@@ -1707,6 +1754,7 @@ impl Pass {
             resolving: any_resolve,
             boxes_draws,
             positions: None,
+            still: vk::ImageAspectFlags::empty(),
             objects: None,
         };
         let colors = pass.colors.iter().flatten();
@@ -1932,10 +1980,8 @@ fn resolve(
     }
     // A resolve image's home is the layout its copy reads it in.
     let layout = match view.home {
-        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL | vk::ImageLayout::TRANSFER_SRC_OPTIMAL => {
-            vk::ImageLayout::ATTACHMENT_OPTIMAL
-        }
-        home => home,
+        vk::ImageLayout::TRANSFER_SRC_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+        home => rendered_in(home),
     };
     Ok(Resolve {
         texture: into.texture.clone(),
@@ -2061,11 +2107,34 @@ fn planes(colors: &[Option<Target>], d: &RenderPassDescriptor) -> Result<Vec<Tar
 }
 
 /// The layout a pass renders an attachment at home in `home` in: its home, or the attachment
-/// layout for one whose home is shader-read-only, which the pass moves there and back.
+/// layout for one whose home is read-only, which the pass moves there and back.
 pub(crate) fn rendered_in(home: vk::ImageLayout) -> vk::ImageLayout {
     match home {
-        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
+        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+        | vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL => vk::ImageLayout::ATTACHMENT_OPTIMAL,
         home => home,
+    }
+}
+
+/// The layout a pass renders a depth and stencil image of `aspects`, at home in `home`, in while
+/// it renders `still` of them read-only ([`Pass::set_still`]): the general layout for one at home
+/// there, else the layout read-only in those aspects alone, whose read-only aspects a sampled view
+/// at home reads (vkspec 1.4.366, 12.5.1, Image Layout Matching Rules).
+fn still_in(
+    home: vk::ImageLayout,
+    aspects: vk::ImageAspectFlags,
+    still: vk::ImageAspectFlags,
+) -> vk::ImageLayout {
+    let still = still & aspects;
+    if home == vk::ImageLayout::GENERAL || still.is_empty() {
+        return rendered_in(home);
+    }
+    if still == aspects {
+        return vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    }
+    match still.contains(vk::ImageAspectFlags::DEPTH) {
+        true => vk::ImageLayout::DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL,
+        false => vk::ImageLayout::DEPTH_ATTACHMENT_STENCIL_READ_ONLY_OPTIMAL,
     }
 }
 
@@ -2089,6 +2158,7 @@ fn target(
         layout,
         load,
         store,
+        still: false,
         clear,
         resolve,
         stand_in: None,

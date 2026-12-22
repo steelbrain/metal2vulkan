@@ -570,6 +570,9 @@ struct AttachmentReads {
     /// fragment function fetches other than in place. Its draw sets the loop's enable to the
     /// colour aspect, and any other draw to none.
     looped: bool,
+    /// The aspects of the pass's depth and stencil attachment the draw reads through a texture, in
+    /// a rendering that attaches them read-only (`crate::pass::Pass::set_still`).
+    still: vk::ImageAspectFlags,
     /// The images the draw moves to the feedback layout first.
     moves: Vec<Move>,
     /// Without the feedback loop: each texture that reads a shadow, and what the draw reads
@@ -3411,7 +3414,7 @@ impl RenderCommandEncoder {
         self.shadows_written();
         let took = !copies.back.is_empty() || !backs.is_empty();
         let loaded = self.copies_load(&copies, &backs);
-        self.interrupt(loaded, |building, _| {
+        self.interrupt(loaded, |building, _, _| {
             building.record_overs(copies)?;
             building.managed_backs(backs)
         })?;
@@ -3854,7 +3857,7 @@ impl RenderCommandEncoder {
     fn ordered(&mut self) -> Result<(), Error> {
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, _| {
+        self.interrupt(false, |building, _, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
             Ok(())
@@ -3904,7 +3907,7 @@ impl RenderCommandEncoder {
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, core| {
+        self.interrupt(false, |building, core, _| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             // SAFETY: the command buffer records outside any rendering; each range is in the
@@ -3916,6 +3919,102 @@ impl RenderCommandEncoder {
                     &vk::DependencyInfo::default()
                         .memory_barriers(&memory)
                         .image_memory_barriers(&images),
+                )
+            };
+            building.count(Metric::OtherBarriers);
+            Ok(())
+        })?;
+        self.opens_pass = true;
+        Ok(())
+    }
+
+    /// The aspects of the pass's depth and stencil attachment the next draw may write.
+    fn written_aspects(&self) -> vk::ImageAspectFlags {
+        let mut attached = vk::ImageAspectFlags::empty();
+        if self.pass.depth.is_some() {
+            attached |= vk::ImageAspectFlags::DEPTH;
+        }
+        if self.pass.stencil.is_some() {
+            attached |= vk::ImageAspectFlags::STENCIL;
+        }
+        self.tests.writes() & attached
+    }
+
+    /// Has the rendering attach each aspect of the depth and stencil attachment the next draw
+    /// reads (`reads`) read-only, and each it writes to be written; an aspect the draw does
+    /// neither with stays as it is. Nothing where it is so already. Before the rendering began the
+    /// pass begins so, unless its load clears an aspect the draw reads, for which the rendering
+    /// begins first; else the rendering ends, storing what its draws wrote, one barrier orders
+    /// every earlier command before every later one and moves the image between the two layouts,
+    /// and the rendering begins again. So a pass whose draws write the depth, then read it, ends
+    /// its rendering once, and a pass that only reads it never does.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record or, on a device without the
+    /// feedback loop, where the render pass objects cannot be made.
+    fn render_still(&mut self, reads: vk::ImageAspectFlags) -> Result<(), Error> {
+        let was = self.pass.still();
+        if reads.is_empty() && was.is_empty() {
+            return Ok(());
+        }
+        let still = was & !self.written_aspects() | reads;
+        if still == was {
+            return Ok(());
+        }
+        if self.pass.clears_aspects(still & !was) {
+            self.rendering();
+        }
+        let place = |pass: &Pass| {
+            let target = (pass.depth.as_ref()).or(pass.stencil.as_ref());
+            let t = target.expect("a draw reads or writes an aspect the pass attaches");
+            (t.layout, t.at_home, t.attachment.image, t.range())
+        };
+        let (from, at_home, image, range) = place(&self.pass);
+        // What the pass begins with from here, made before anything is recorded, so a failed make
+        // leaves the pass as it was.
+        self.pass.set_still(still);
+        let (to, ..) = place(&self.pass);
+        let objects = (self.pass.objects.is_some())
+            .then(|| crate::render_pass::begun(&self.core, &self.pass));
+        self.pass.set_still(was);
+        let objects = objects.transpose()?;
+        if let Some(objects) = &objects {
+            objects.resume(&self.core)?;
+            self.building().keep_render_pass(objects.held());
+        }
+        let changed = |pass: &mut Pass| {
+            pass.set_still(still);
+            if objects.is_some() {
+                pass.objects = objects;
+            }
+        };
+        if !self.begun && (at_home || from == to) {
+            // The pass's first barrier, where it is still to come, moves the image to the layout
+            // the pass names then.
+            changed(&mut self.pass);
+            for t in (self.pass.depth.iter_mut()).chain(&mut self.pass.stencil) {
+                t.at_home &= t.moves();
+            }
+            return Ok(());
+        }
+        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        (self.read_alone, self.sampled_alone) = (0, 0);
+        self.interrupt(false, |building, core, pass| {
+            let command = building.ordered_command()?;
+            changed(pass);
+            let memory = [memory_barrier(Reach::Commands)];
+            let moves = [layout_barrier(image, range, from, to)];
+            let moves = match from == to {
+                true => &moves[..0],
+                false => &moves[..],
+            };
+            // SAFETY: the command buffer records outside any rendering, and the attachment's level
+            // and layers are in the layout the pass rendered them in.
+            unsafe {
+                core.device.cmd_pipeline_barrier2(
+                    command,
+                    &vk::DependencyInfo::default()
+                        .memory_barriers(&memory)
+                        .image_memory_barriers(moves),
                 )
             };
             building.count(Metric::OtherBarriers);
@@ -4122,7 +4221,7 @@ impl RenderCommandEncoder {
         }
         // The barrier below orders every earlier read before a later draw's writes too.
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(loaded, |building, core| {
+        self.interrupt(loaded, |building, core, _| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             let device = &core.device;
@@ -5137,6 +5236,7 @@ impl RenderCommandEncoder {
             true => Some(self.attachment_reads(draws)?),
             false => None,
         };
+        let still = (reads.as_ref()).map_or(vk::ImageAspectFlags::empty(), |reads| reads.still);
         // Whether the draw reads an attachment through the feedback loop, which sets the loop's
         // enable to the colour aspect, and every other draw to none.
         let looped = reads.as_ref().is_some_and(|reads| reads.looped);
@@ -5331,6 +5431,7 @@ impl RenderCommandEncoder {
                 self.overs_after(commands);
             }
         }
+        self.render_still(still)?;
         self.writes_ordered(written)?;
         self.read_alone |= fetched;
         self.sampled_alone |= sampled;
@@ -6143,7 +6244,7 @@ impl RenderCommandEncoder {
         // The kernel records no barrier before it: before the rendering began, the pass's first
         // barrier orders its read of the range after every earlier command.
         self.flush_away();
-        self.interrupt(false, |building, core| {
+        self.interrupt(false, |building, core, _| {
             let placed = building.write_ring_placed(&block)?;
             counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
             let command = building.ordered_command()?;
@@ -6165,17 +6266,18 @@ impl RenderCommandEncoder {
         Ok(counts)
     }
 
-    /// What a draw of `draws` reads of its pass's attachments through textures. A texture whose
-    /// image the pass renders and that reaches the level and layer of one of the image's
-    /// attachments reads the attachment: from the vertex or the fragment function, never written,
-    /// of an image a draw may read so that one attachment of the pass renders. Through the
-    /// feedback loop, one that reaches none reads its image at home, or, once the pass moved the
-    /// image, in the feedback layout, never written, and the pass's first draw that reads an
-    /// attachment moves its image. Without the loop, one that reaches the attachment reads the
-    /// image's shadow, into which the draw copies what it reads first, and one that reaches none
-    /// reads its image at home. A slot the function only queries (`Draws::queried`) reads no
-    /// texel and is none of these, in every stage: its element is the one a slot that reaches none
-    /// names.
+    /// What a draw of `draws` reads of its pass's attachments through textures. A texture of the
+    /// pass's depth or stencil attachment reads it in a rendering that attaches the aspect
+    /// read-only ([`render_still`](Self::render_still)). Of a colour one, a texture whose image the
+    /// pass renders and that reaches the level and layer of one of the image's attachments reads
+    /// the attachment: from the vertex or the fragment function, never written, of an image a draw
+    /// may read so that one attachment of the pass renders. Through the feedback loop, one that
+    /// reaches none reads its image at home, or, once the pass moved the image, in the feedback
+    /// layout, never written, and the pass's first draw that reads an attachment moves its image.
+    /// Without the loop, one that reaches the attachment reads the image's shadow, into which the
+    /// draw copies what it reads first, and one that reaches none reads its image at home. A slot
+    /// the function only queries (`Draws::queried`) reads no texel and is none of these, in every
+    /// stage: its element is the one a slot that reaches none names.
     ///
     /// A colour attachment the fragment function reads (`Draws::fetched`) is read so through its
     /// texture or its input attachment at the fragment's own pixel. An `RGB10A8_2P_XR10`
@@ -6191,6 +6293,7 @@ impl RenderCommandEncoder {
         let mut found = AttachmentReads {
             reads: false,
             looped: false,
+            still: vk::ImageAspectFlags::empty(),
             moves: Vec::new(),
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
@@ -6251,6 +6354,15 @@ impl RenderCommandEncoder {
             // One whose element names another layout than the image's home, in which the pass
             // renders it, is read through the loop whatever it reaches (`crate::away`).
             if !reaches && !moved && texture.read_elsewhere().is_none() {
+                continue;
+            }
+            // A depth or stencil attachment is read from any function where the pass attaches the
+            // aspect read-only, which every draw that writes neither lets it.
+            if let Some(aspect) = texture.depth_stencil_read() {
+                if self.written_aspects().intersects(aspect) {
+                    return Err(attachment_read(AttachmentReadCause::DepthStencil));
+                }
+                found.still |= aspect;
                 continue;
             }
             if let Some(color) = self.in_place_color(draws, (table, slot, access), texture) {
@@ -6666,7 +6778,7 @@ impl RenderCommandEncoder {
             self.shadows_written();
             let took = !copies.back.is_empty() || !backs.is_empty();
             let loaded = self.copies_load(&copies, &backs);
-            self.interrupt(loaded, |building, _| {
+            self.interrupt(loaded, |building, _, _| {
                 building.record_overs(copies)?;
                 building.managed_backs(backs)
             })?;
@@ -6714,7 +6826,7 @@ impl RenderCommandEncoder {
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        self.interrupt(false, |building, _| building.move_images(moves))?;
+        self.interrupt(false, |building, _, _| building.move_images(moves))?;
         self.opens_pass = true;
         Ok(())
     }
@@ -6778,7 +6890,7 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         self.shadows_written();
-        self.interrupt(false, |building, core| {
+        self.interrupt(false, |building, core, _| {
             let command = building.current_command()?;
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
             // until it retires.
@@ -7131,12 +7243,12 @@ impl RenderCommandEncoder {
     fn interrupt(
         &mut self,
         loaded: bool,
-        record: impl FnOnce(&mut Building, &Core) -> Result<(), Error>,
+        record: impl FnOnce(&mut Building, &Core, &mut Pass) -> Result<(), Error>,
     ) -> Result<(), Error> {
         if !self.begun && !loaded {
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
-            return record(building, &self.core);
+            return record(building, &self.core, &mut self.pass);
         }
         // Without the loop, the begin again names the twin that loads every attachment, made
         // before the rendering begins or ends here, so a failed make leaves the pass as it was.
@@ -7173,7 +7285,7 @@ impl RenderCommandEncoder {
         if !self.pass_drew {
             building.count(Metric::RenderingsBeforeFirstDraw);
         }
-        let recorded = record(building, core);
+        let recorded = record(building, core, &mut self.pass);
         // SAFETY: the command buffer records outside any rendering and keeps each attachment's
         // texture until it retires; each attachment stays in the layout the pass renders it in,
         // and what `record` recorded orders itself after the rendering and before the next by

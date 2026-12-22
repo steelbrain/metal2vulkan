@@ -7,6 +7,7 @@ mod alpha_test;
 mod argument_sampling;
 mod argument_tier;
 mod arrays;
+mod attached_depth_reads;
 mod attachment_views;
 mod away_layout;
 mod away_ranges;

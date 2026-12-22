@@ -5606,8 +5606,12 @@ fn form(
     if aspects == both && d.sample_count > 1 {
         image_usage |= vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT & supported;
     }
+    let depth_stencil = image_usage.contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT);
     let home = match (storage, read, render) {
         (true, _, _) => vk::ImageLayout::GENERAL,
+        // A layout an attachment takes too, so a pass that leaves its depth and stencil as they
+        // are renders it at home while its draws read it (`crate::pass::Pass::set_still`).
+        (false, true, _) if depth_stencil => vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL,
         (false, true, _) => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
         (false, false, true) => vk::ImageLayout::ATTACHMENT_OPTIMAL,
         (false, false, false) => vk::ImageLayout::GENERAL,
@@ -9456,7 +9460,8 @@ pub(crate) trait TextureObject {
     /// Why a draw may not read an attachment of its own pass through it, where
     /// [`attachment_reads`](Self::attachment_reads) says it may not; `None` where it may. An image
     /// that takes neither the feedback usage nor a shadow is a depth or stencil attachment's, by
-    /// its aspects, or a colour one's ([`AttachmentReadCause::DepthStencil`],
+    /// its aspects, which a draw reads otherwise ([`depth_stencil_read`](Self::depth_stencil_read)),
+    /// or a colour one's ([`AttachmentReadCause::DepthStencil`],
     /// [`AttachmentReadCause::ImageWithoutReads`]), and a texture buffer, which has no image, is
     /// the latter; an image read through its shadow needs the texture's view of it
     /// ([`AttachmentReadCause::NoShadowView`]).
@@ -9473,6 +9478,23 @@ pub(crate) trait TextureObject {
         }
         (!image.looped() && self.object().shadow.is_none())
             .then_some(AttachmentReadCause::NoShadowView)
+    }
+
+    /// The aspect a function reads through it where its image is a depth or stencil one, which its
+    /// home layout lets a pass attach read-only (`crate::pass::Pass::set_still`); `None` for a
+    /// colour's.
+    fn depth_stencil_read(&self) -> Option<vk::ImageAspectFlags> {
+        let depth_stencil = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+        let image = self.object().image_of()?;
+        if !image.aspects.intersects(depth_stencil) {
+            return None;
+        }
+        let aspects = formats::aspects(self.object().descriptor.pixel_format)?;
+        let aspects = vk::ImageAspectFlags::from(aspects);
+        Some(match aspects.contains(vk::ImageAspectFlags::DEPTH) {
+            true => vk::ImageAspectFlags::DEPTH,
+            false => vk::ImageAspectFlags::STENCIL,
+        })
     }
 
     /// Whether a draw reads an attachment of its own pass through it in the feedback layout

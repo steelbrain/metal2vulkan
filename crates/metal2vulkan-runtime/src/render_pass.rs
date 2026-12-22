@@ -1010,7 +1010,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
             let t = depth.as_ref().or(stencil.as_ref()).expect("one is set");
             let a = &t.attachment;
             let aspect = |target: &Option<Target>, flag| match target {
-                Some(t) => (t.load, t.store),
+                Some(t) => t.ops(false),
                 None if a.aspects.contains(flag) => kept_ops,
                 None => unused,
             };
