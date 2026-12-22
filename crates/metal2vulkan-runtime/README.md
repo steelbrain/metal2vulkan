@@ -8783,16 +8783,18 @@ cache is answered compile-required on both.
   80,906 passes over 1,115 frames, 7.9%, and 4,886 of 73,212 over 1,036 frames, 6.7%); each of
   those passes stores one colour attachment and does not care about a second one or its stencil
   attachment. The secondary command buffer above (Render encoders) is confined to transient colour
-  resolves, with or without transient depth and stencil. Its contributor measured colour alone
-  on an Adreno 840. We have not repeated those measurements. A pass that resolves one
-  `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x 2532
+  resolves, with or without transient depth and stencil. Its contributor measured it on an Adreno
+  840; those figures are theirs, and we have not repeated them. A pass that resolves one
+  `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x 2532, with no depth or stencil,
   took 1.687 ms of GPU time against 2.986 ms with the samples stored for one draw, and 1.838
   ms against 3.127 ms for 100. At 128 x 192 one draw took 0.299 ms against 0.317 ms, and its
   encoding 47.2 us against 41.6 us. Resolved over a Private buffer through the resolve image and its
   copy, the 1170 x 2532 pass took 3.405 ms against 4.772 ms for one draw and 3.459 ms against 4.842
   ms for 100, its encoding 14 us and 45 us longer; at 127 x 192 the two forms took the same time
-  within their runs' spread. They measured no guest program, and none of those mixed passes
-  takes the secondary. No driver in the lab takes this path by its own queries: each has the
+  within their runs' spread. With a `Memoryless` `Depth32Float` beside the colour, discarded too,
+  the 1170 x 2532 pass took 2.454 ms against 5.035 ms for one draw and 2.250 ms against 4.821 ms
+  for 100, and its encoding 161 us against 102 us and 450 us against 372 us. They measured no guest
+  program, and none of those mixed passes takes the secondary. No driver in the lab takes this path by its own queries: each has the
   feedback loop or lists no lazily allocated memory type, so there the device tests reach it by a
   test option, with other device memory in the transient memory's place. Through a resolve image it
   ran so on lavapipe, the RX 550, the RX 7900 XTX, the Iris Xe and the RTX 2080, and through a
