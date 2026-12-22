@@ -1266,7 +1266,8 @@ impl CommandBuffer {
     /// [`CommandBufferError::DeviceLost`].
     ///
     /// Its commands end before it takes the device's work lock. A commit refused after their end
-    /// ([`Error::Quiesced`], or what making its copy-in returns) leaves it refusing encoder calls
+    /// ([`Error::Quiesced`], or what making its copy-in or its upload of the commands the CPU encoded
+    /// ([`IndirectRenderCommand`](crate::IndirectRenderCommand)) returns) leaves it refusing encoder calls
     /// as a committed command buffer does, and a commit again submits it as it is.
     ///
     /// Err: [`Refusal::Committed`]; [`Refusal::InScheduledHandler`] in a scheduled handler;
@@ -1297,6 +1298,16 @@ impl CommandBuffer {
         // can complete it, so a handler that drops the consumer's last handle ends the device on
         // the reaper, never in this call.
         let core = Arc::clone(building.device.core());
+        // What the CPU set of indirect command buffers' commands goes in this commit's upload.
+        if let Some(indirect) = &core.indirect {
+            match indirect.encoded.upload(&core) {
+                Ok(()) | Err(Error::Quiesced) => {}
+                Err(error) => {
+                    self.seal(building);
+                    return Err(error);
+                }
+            }
+        }
         let began = crate::host_time();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.work.counting).store(true, std::sync::atomic::Ordering::SeqCst);

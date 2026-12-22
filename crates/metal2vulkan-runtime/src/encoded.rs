@@ -1,0 +1,526 @@
+//! Commands of an indirect command buffer the CPU encodes
+//! (`-[MTLIndirectCommandBuffer indirectRenderCommandAtIndex:]`, `resetWithRange:`).
+//!
+//! The commands' records lie in a Private block (`crate::indirect`), which only the GPU writes. A
+//! call here writes the fields it sets into bytes the device holds for the buffer, and the next
+//! commit, whichever command buffer's, writes them into the records in its upload, ahead of every
+//! command buffer committed after the call: one `vkCmdUpdateBuffer` for each run of bytes set, at
+//! most 65,536 bytes each. A field no call set keeps what the records hold, so a kernel's
+//! encoding of a command's draw and the CPU's of its buffers are both there. Each field is
+//! written as a kernel's encoding writes it (the translator's `lower/access/icb.rs`).
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
+
+use metal2vulkan::metal::{IndexType, PrimitiveType};
+use metal2vulkan::pipeline::IndirectDrawLayout;
+
+use crate::buffer::{Buffer, BufferObject};
+use crate::device::{lock, Core};
+use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
+use crate::indirect::IndirectCommandBuffer;
+use crate::memory::Block;
+use crate::pipeline::address_word;
+use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
+use crate::submit::Held;
+
+/// The words the largest command holds (`IndirectDrawLayout::stride`).
+const WORDS: usize = 140;
+
+/// The most bytes one `vkCmdUpdateBuffer` takes.
+const UPDATE_BYTES: usize = 65_536;
+
+/// The bytes the CPU set of one command, and which of its 4-byte words they are.
+struct Record {
+    bytes: Vec<u8>,
+    set: [bool; WORDS],
+}
+
+/// What the CPU set of a buffer's commands since the last commit.
+struct Pending {
+    /// The block the buffer's records lie in, which the buffer and each command buffer that uses
+    /// it keep, and the records' first byte there.
+    block: Weak<Block>,
+    offset: u64,
+    layout: IndirectDrawLayout,
+    /// By the command's index.
+    records: BTreeMap<u32, Record>,
+}
+
+/// A device's buffers whose commands the CPU set since the last commit, each by its records'
+/// device address.
+#[derive(Default)]
+pub(crate) struct Encoded {
+    /// Whether `buffers` holds one, which a commit looks at without the lock.
+    any: AtomicBool,
+    buffers: Mutex<BTreeMap<u64, Pending>>,
+}
+
+impl Encoded {
+    /// Writes `fields`, each its offset in a command and its bytes (whole words), into commands
+    /// `range` of `buffer`.
+    fn write(&self, buffer: &IndirectCommandBuffer, range: Range<u32>, fields: &[(u32, &[u8])]) {
+        let layout = buffer.layout();
+        let mut buffers = lock(&self.buffers);
+        let pending = buffers
+            .entry(buffer.gpu_resource_id())
+            .or_insert_with(|| Pending {
+                block: Arc::downgrade(buffer.block()),
+                offset: buffer.offset(),
+                layout,
+                records: BTreeMap::new(),
+            });
+        for command in range {
+            let record = pending.records.entry(command).or_insert_with(|| Record {
+                bytes: vec![0; layout.stride() as usize],
+                set: [false; WORDS],
+            });
+            for &(at, bytes) in fields {
+                let at = at as usize;
+                record.bytes[at..at + bytes.len()].copy_from_slice(bytes);
+                record.set[at / 4..(at + bytes.len()) / 4].fill(true);
+            }
+        }
+        self.any.store(true, Ordering::Release);
+    }
+
+    /// Forgets what was set of a buffer whose records lay at `address`, where another is made.
+    pub(crate) fn forget(&self, address: u64) {
+        if self.any.load(Ordering::Acquire) {
+            lock(&self.buffers).remove(&address);
+        }
+    }
+
+    /// Writes what the CPU set of each buffer's commands into its records, in the upload of the
+    /// commit that calls it, ordered after the upload's earlier writes of them.
+    ///
+    /// Err: as [`Work::write`](crate::submit::Work::write): what was set of the buffer it was
+    /// recording is lost.
+    pub(crate) fn upload(&self, core: &Core) -> Result<(), Error> {
+        // Past a loss the command buffer ends as it is committed, and nothing executes.
+        if !self.any.load(Ordering::Acquire) || core.work.lock().lost() {
+            return Ok(());
+        }
+        loop {
+            // Off the lock while it records, which may wait for the GPU.
+            let pending = {
+                let mut buffers = lock(&self.buffers);
+                let Some((_, pending)) = buffers.pop_first() else {
+                    self.any.store(false, Ordering::Release);
+                    return Ok(());
+                };
+                pending
+            };
+            pending.record(core)?;
+        }
+    }
+}
+
+impl Pending {
+    /// The runs of bytes set, in order: each its first byte's offset in the block and its bytes.
+    fn runs(&self) -> Vec<(u64, Vec<u8>)> {
+        let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
+        for (&command, record) in &self.records {
+            let first = self.offset + self.layout.command(command);
+            let words = record.bytes.as_chunks::<4>().0;
+            let words = words.iter().zip(&record.set).enumerate();
+            for (word, (bytes, _)) in words.filter(|(_, (_, &set))| set) {
+                let at = first + 4 * word as u64;
+                match runs.last_mut() {
+                    Some((start, run)) if *start + run.len() as u64 == at => {
+                        run.extend_from_slice(bytes);
+                    }
+                    _ => runs.push((at, bytes.to_vec())),
+                }
+            }
+        }
+        runs
+    }
+
+    /// Records the runs into the upload, where anything still keeps the records.
+    ///
+    /// Err: as [`Work::write`](crate::submit::Work::write).
+    fn record(&self, core: &Core) -> Result<(), Error> {
+        let Some(block) = self.block.upgrade() else {
+            return Ok(());
+        };
+        let runs = self.runs();
+        let (Some((start, _)), Some((last, run))) = (runs.first(), runs.last()) else {
+            return Ok(());
+        };
+        let written = (&*block, *start, last + run.len() as u64);
+        let held = [Held::Block(Arc::clone(&block))];
+        let (buffer, base) = block.memory.range(0);
+        core.work.write(core, written, held, |device, upload| {
+            for (start, run) in &runs {
+                for (n, bytes) in run.chunks(UPDATE_BYTES).enumerate() {
+                    let at = base + start + (n * UPDATE_BYTES) as u64;
+                    // SAFETY: the upload is recording and keeps the block, which holds the
+                    // buffer's records and so every run of them, each of whole 4-byte words.
+                    unsafe { device.cmd_update_buffer(upload, buffer, at, bytes) };
+                }
+            }
+        })
+    }
+}
+
+impl IndirectCommandBuffer {
+    /// `indirectRenderCommandAtIndex:`: command `index`, which the CPU encodes.
+    ///
+    /// Err: [`Refusal::CommandRange`] for an index past the buffer's commands.
+    pub fn indirect_render_command(&self, index: u32) -> Result<IndirectRenderCommand, Error> {
+        if index >= self.size() {
+            return Err(Error::Refused(Refusal::CommandRange));
+        }
+        Ok(IndirectRenderCommand {
+            buffer: self.clone(),
+            index,
+        })
+    }
+
+    /// `resetWithRange:`: commands `range` reset, each drawing nothing with every slot bound to
+    /// nothing, for every command buffer committed after the call.
+    ///
+    /// Err: [`Refusal::CommandRange`] for a range past the buffer's commands.
+    pub fn reset(&self, range: Range<u32>) -> Result<(), Error> {
+        if range.start > range.end || range.end > self.size() {
+            return Err(Error::Refused(Refusal::CommandRange));
+        }
+        let nil = self.nil();
+        let command = self.layout().reset_command(address_word(nil), nil);
+        self.encoded().write(self, range, &[(0, &command)]);
+        Ok(())
+    }
+}
+
+/// `MTLIndirectRenderCommand`: one command of an [`IndirectCommandBuffer`], which the CPU encodes
+/// ([`IndirectCommandBuffer::indirect_render_command`]).
+///
+/// Each call sets its fields for every command buffer committed after it, and leaves the rest of
+/// the command as the CPU or the GPU encoded it, as Metal's writes of a command do. The handle
+/// keeps the indirect command buffer. As with Metal, nothing keeps the buffers a command names:
+/// the program does, until every command buffer that executes the command has completed. Commands
+/// a command buffer in flight executes are the program's to leave alone.
+///
+/// Metal's setters of a pipeline state (`setRenderPipelineState:`) and of render states
+/// (`setDepthStencilState:` and the others) have no counterpart: a command draws with the
+/// executing encoder's.
+#[derive(Clone)]
+pub struct IndirectRenderCommand {
+    buffer: IndirectCommandBuffer,
+    index: u32,
+}
+
+/// The patches of a command's patch draw: the counts Metal's calls take as arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandPatches {
+    /// The call's first argument, the control points per patch, which is the pipeline state's own
+    /// count, as [`RenderCommandEncoder::draw_patches`](crate::RenderCommandEncoder::draw_patches)
+    /// has it.
+    pub number_of_patch_control_points: u32,
+    /// `patchStart`.
+    pub patch_start: u32,
+    /// `patchCount`.
+    pub patch_count: u32,
+    /// `instanceCount`.
+    pub instance_count: u32,
+    /// `baseInstance`.
+    pub base_instance: u32,
+}
+
+/// The tessellation factors a command's patch draw reads: `tessellationFactorBuffer`,
+/// `tessellationFactorBufferOffset` and `tessellationFactorBufferInstanceStride`.
+#[derive(Clone, Copy)]
+pub struct CommandFactors<'a> {
+    /// `tessellationFactorBuffer`.
+    pub buffer: &'a Buffer,
+    /// `tessellationFactorBufferOffset`.
+    pub offset: u64,
+    /// `tessellationFactorBufferInstanceStride`, which Metal reads only under a per-instance
+    /// factor step function, and an execution does not read.
+    pub instance_stride: u64,
+}
+
+impl IndirectRenderCommand {
+    /// Writes `fields` into the command.
+    fn write(&self, fields: &[(u32, &[u8])]) {
+        let encoded = self.buffer.encoded();
+        encoded.write(&self.buffer, self.index..self.index + 1, fields);
+    }
+
+    /// The device address `offset` bytes into `buffer`.
+    ///
+    /// Err: [`Refusal::OtherDevice`].
+    fn address(&self, buffer: &Buffer, offset: u64) -> Result<u64, Error> {
+        if !buffer.is_of(self.buffer.core()) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        Ok(BufferObject::gpu_address(buffer).wrapping_add(offset))
+    }
+
+    /// The address of indices of `size` bytes each, `offset` bytes into `buffer`, `count` of them
+    /// inside it.
+    ///
+    /// Err: [`Refusal::OtherDevice`], [`Refusal::IndexBufferOffset`].
+    fn indices(&self, buffer: &Buffer, offset: u64, size: u64, count: u32) -> Result<u64, Error> {
+        let address = self.address(buffer, offset)?;
+        let end = (u64::from(count).checked_mul(size)).and_then(|bytes| offset.checked_add(bytes));
+        if !offset.is_multiple_of(size) || end.is_none_or(|end| end > buffer.length()) {
+            return Err(Error::Refused(Refusal::IndexBufferOffset {
+                offset,
+                length: buffer.length(),
+            }));
+        }
+        Ok(address)
+    }
+
+    /// Writes `buffer` at the word `at` of a slot, one of `count` a command holds, or the nil
+    /// buffer.
+    ///
+    /// Err: [`Refusal::OtherDevice`], [`Refusal::BufferIndex`].
+    fn set_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        (index, count): (u32, u32),
+        at: fn(IndirectDrawLayout, u32) -> u32,
+    ) -> Result<(), Error> {
+        if index >= count {
+            return Err(Error::Refused(Refusal::BufferIndex { index }));
+        }
+        let address = match buffer {
+            Some(buffer) => self.address(buffer, offset)?,
+            None => self.buffer.nil(),
+        };
+        let word = address_word(address).to_le_bytes();
+        self.write(&[(at(self.buffer.layout(), index), &word)]);
+        Ok(())
+    }
+
+    /// `setVertexBuffer:offset:atIndex:`. `None` unbinds the slot, which then reads zeros, as an
+    /// address of a nil buffer a kernel's encoding writes does.
+    ///
+    /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
+    /// `maxVertexBufferBindCount`; [`Refusal::OtherDevice`] for another device's buffer.
+    pub fn set_vertex_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        let count = self.buffer.layout().vertex_slots();
+        self.set_buffer(
+            buffer,
+            offset,
+            (index, count),
+            IndirectDrawLayout::vertex_slot,
+        )
+    }
+
+    /// `setFragmentBuffer:offset:atIndex:`, as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    ///
+    /// Err: [`Refusal::BufferIndex`] for an index at or past the descriptor's
+    /// `maxFragmentBufferBindCount`; [`Refusal::OtherDevice`] for another device's buffer.
+    pub fn set_fragment_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        let count = self.buffer.layout().fragment_slots();
+        self.set_buffer(
+            buffer,
+            offset,
+            (index, count),
+            IndirectDrawLayout::fragment_slot,
+        )
+    }
+
+    /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` of triangles, which an
+    /// execution of a buffer whose types hold
+    /// [`IndirectCommandType::DRAW`](crate::IndirectCommandType::DRAW) draws.
+    ///
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`] for another
+    /// primitive type.
+    pub fn draw_primitives(
+        &self,
+        primitive_type: PrimitiveType,
+        vertex_start: u32,
+        vertex_count: u32,
+        instance_count: u32,
+        base_instance: u32,
+    ) -> Result<(), Error> {
+        triangles(primitive_type)?;
+        let layout = self.buffer.layout();
+        let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
+        let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
+        self.write(&[
+            (layout.index(), &index),
+            (layout.draw(), &[0; 4]),
+            (layout.plain_draw(), &draw),
+        ]);
+        Ok(())
+    }
+
+    /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`
+    /// of triangles, which an execution of a buffer whose types hold
+    /// [`IndirectCommandType::DRAW_INDEXED`](crate::IndirectCommandType::DRAW_INDEXED) draws.
+    ///
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`] for another
+    /// primitive type; [`Refusal::IndexBufferOffset`] for an offset that is not a multiple of the
+    /// index size, or indices past the buffer's end; [`Refusal::OtherDevice`] for another
+    /// device's buffer.
+    pub fn draw_indexed_primitives(
+        &self,
+        primitive_type: PrimitiveType,
+        index_count: u32,
+        indices: IndexBuffer<'_>,
+        instance_count: u32,
+        base_vertex: i32,
+        base_instance: u32,
+    ) -> Result<(), Error> {
+        triangles(primitive_type)?;
+        let (size, ty) = match indices.index_type {
+            IndexType::UInt16 => (2, IndirectDrawLayout::INDEX_UINT16),
+            IndexType::UInt32 => (4, IndirectDrawLayout::INDEX_UINT32),
+        };
+        let address = self.indices(indices.buffer, indices.offset, size, index_count)?;
+        let layout = self.buffer.layout();
+        let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
+        let draw = words([
+            index_count,
+            instance_count,
+            0,
+            base_vertex as u32,
+            base_instance,
+        ]);
+        self.write(&[
+            (layout.index(), &index),
+            (layout.draw(), &draw),
+            (layout.plain_draw(), &[0; 4]),
+        ]);
+        Ok(())
+    }
+
+    /// `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:`,
+    /// which an execution of a buffer whose types hold
+    /// [`IndirectCommandType::DRAW_PATCHES`](crate::IndirectCommandType::DRAW_PATCHES) draws.
+    ///
+    /// Err: [`Refusal::PatchIndexBufferOffset`] for patch indices off a multiple of 4;
+    /// [`Refusal::TessellationFactorOffset`] for factors at an odd byte;
+    /// [`Refusal::OtherDevice`] for another device's buffer.
+    pub fn draw_patches(
+        &self,
+        patches: CommandPatches,
+        patch_index_buffer: Option<(&Buffer, u64)>,
+        factors: CommandFactors<'_>,
+    ) -> Result<(), Error> {
+        self.patches(patches, [patch_index_buffer, None], factors)
+    }
+
+    /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:`,
+    /// which an execution of a buffer whose types hold
+    /// [`IndirectCommandType::DRAW_INDEXED_PATCHES`](crate::IndirectCommandType::DRAW_INDEXED_PATCHES)
+    /// draws, as [`draw_patches`](Self::draw_patches). The control-point indices are of the
+    /// executing pipeline state's type.
+    ///
+    /// Err: as [`draw_patches`](Self::draw_patches);
+    /// [`Refusal::ControlPointIndexBufferOffset`] for control-point indices at an odd byte.
+    pub fn draw_indexed_patches(
+        &self,
+        patches: CommandPatches,
+        indices: PatchIndexBuffers<'_>,
+        factors: CommandFactors<'_>,
+    ) -> Result<(), Error> {
+        let indices = [indices.patches, Some(indices.control_points)];
+        self.patches(patches, indices, factors)
+    }
+
+    /// A patch draw of either kind.
+    fn patches(
+        &self,
+        patches: CommandPatches,
+        [patch_indices, control_points]: [Option<(&Buffer, u64)>; 2],
+        factors: CommandFactors<'_>,
+    ) -> Result<(), Error> {
+        let factors_at = self.address(factors.buffer, factors.offset)?;
+        if factors_at % 2 != 0 {
+            return Err(Error::Refused(Refusal::TessellationFactorOffset {
+                offset: factors.offset,
+            }));
+        }
+        let patch_indices = match patch_indices {
+            Some((_, offset)) if offset % 4 != 0 => {
+                return Err(Error::Refused(Refusal::PatchIndexBufferOffset { offset }));
+            }
+            Some((buffer, offset)) => self.address(buffer, offset)?,
+            None => 0,
+        };
+        let control_points = match control_points {
+            Some((_, offset)) if offset % 2 != 0 => {
+                return Err(Error::Refused(Refusal::ControlPointIndexBufferOffset {
+                    offset,
+                    index_size: 2,
+                }));
+            }
+            Some((buffer, offset)) => Some(self.address(buffer, offset)?.to_le_bytes()),
+            None => None,
+        };
+        let layout = self.buffer.layout();
+        let factors_at = factors_at.to_le_bytes();
+        let patch_indices = patch_indices.to_le_bytes();
+        let draw = words([
+            patches.patch_count,
+            patches.instance_count,
+            patches.patch_start,
+            patches.base_instance,
+        ]);
+        let mut fields: Vec<(u32, &[u8])> = vec![
+            (layout.factors(), &factors_at),
+            (layout.patch_indices(), &patch_indices),
+            (layout.draw(), &draw),
+            (layout.plain_draw(), &[0; 4]),
+        ];
+        if let Some(control_points) = &control_points {
+            fields.push((layout.control_point_indices(), control_points));
+        }
+        self.write(&fields);
+        Ok(())
+    }
+
+    /// `reset`: the command draws nothing, with every slot bound to nothing.
+    pub fn reset(&self) {
+        let nil = self.buffer.nil();
+        let command = self.buffer.layout().reset_command(address_word(nil), nil);
+        self.write(&[(0, &command)]);
+    }
+}
+
+/// Whether `primitive_type` is a triangle list, the one an execution draws.
+///
+/// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`].
+fn triangles(primitive_type: PrimitiveType) -> Result<(), Error> {
+    match primitive_type {
+        PrimitiveType::Triangle => Ok(()),
+        primitive_type => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+            kind: IndirectCommandsKind::Primitives { primitive_type },
+        })),
+    }
+}
+
+/// `words`, as a record holds them.
+fn words<const N: usize>(words: [u32; N]) -> Vec<u8> {
+    words.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+/// The index buffer token's data: `bytes` bytes of indices of type `ty` at `address`
+/// (`VkBindIndexBufferIndirectCommandEXT`).
+fn index_token(address: u64, bytes: u32, ty: u32) -> [u8; 16] {
+    let mut token = [0; 16];
+    token[..8].copy_from_slice(&address.to_le_bytes());
+    token[8..12].copy_from_slice(&bytes.to_le_bytes());
+    token[12..].copy_from_slice(&ty.to_le_bytes());
+    token
+}

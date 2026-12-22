@@ -251,9 +251,10 @@ pub enum ToolingRequirement {
     /// `IndirectCommandsKind::CommandPipelines`), a known gap its README states, which is its guard.
     IndirectCommandInheritance,
     /// A command the host encodes into an indirect command buffer before its producer runs
-    /// (`executor_contract::case_requirements`, the command buffer's `commands`). The runtime has
-    /// no `indirectRenderCommandAtIndex:` or `indirectComputeCommandAtIndex:`: the CPU encodes no
-    /// command into its Private records, a known gap its README states, which is its guard.
+    /// (`executor_contract::case_requirements`, the command buffer's `commands`). The engine's
+    /// candidate maps none. The runtime encodes a render command on the CPU
+    /// (`metal2vulkan_runtime::IndirectRenderCommand`) and has no
+    /// `indirectComputeCommandAtIndex:`, a known gap its README states, which is its guard.
     HostEncodedIndirectCommands,
     /// A render or compute pipeline state an argument buffer holds
     /// (`executor_contract::case_requirements`, the case's `pipeline_states`). The runtime's

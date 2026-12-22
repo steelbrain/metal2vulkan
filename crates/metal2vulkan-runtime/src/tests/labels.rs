@@ -612,6 +612,7 @@ labels! {
     HostLimitSpill = "host_limit_spill",
     HostMake = "host_make",
     IcbCaches = "icb_caches",
+    IcbCpuEncoded = "icb_cpu_encoded",
     IcbEmptiesNoIndices = "icb_empties_no_indices",
     IcbEmptiesNoInstances = "icb_empties_no_instances",
     IcbEmptiesNone = "icb_empties_none",

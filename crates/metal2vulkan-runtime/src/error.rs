@@ -9,8 +9,8 @@ use crate::memory::{BlockId, MemoryClass};
 use crate::{OverCause, StorageMode};
 use ash::vk;
 use metal2vulkan::metal::{
-    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureSwizzleChannels,
-    TextureType, TextureUsage,
+    PixelFormat, PrimitiveTopologyClass, PrimitiveType, TessellationControlPointIndexType,
+    TextureSwizzleChannels, TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
@@ -2282,7 +2282,7 @@ pub enum IndirectCommandsKind {
     /// `MTLIndirectCommandTypeDrawIndexedPatches`, one or several), or none: mesh draws
     /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
     /// which wait on commands that set their own pipeline state
-    /// ([`CommandPipelines`](Self::CommandPipelines)) and commands the CPU encodes, and then take a
+    /// ([`CommandPipelines`](Self::CommandPipelines)), and then take a
     /// command layout of their own; and dispatches, which take another command layout.
     CommandTypes {
         /// The descriptor's `commandTypes`, Metal's bits.
@@ -2298,6 +2298,15 @@ pub enum IndirectCommandsKind {
     /// draws through an indirect execution set: a set of graphics pipelines is offered on none of
     /// the AMD cards, and its pipelines must share every state.
     CommandPipelines,
+    /// A command the CPU encodes that draws another primitive type than triangles
+    /// (`-[MTLIndirectRenderCommand drawPrimitives:...]`,
+    /// `drawIndexedPrimitives:...`): an execution draws one topology, a triangle list. A
+    /// function's encoding of one is the translator's refusal
+    /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
+    Primitives {
+        /// The draw's `primitiveType`.
+        primitive_type: PrimitiveType,
+    },
     /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
     /// `maxFragmentBufferBindCount`).
     BindCount,

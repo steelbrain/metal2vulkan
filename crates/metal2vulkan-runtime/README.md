@@ -8937,7 +8937,7 @@ cache is answered compile-required on both.
 `Device::new_indirect_command_buffer` (`newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`)
 makes a buffer of draw commands on a device that enables `VK_EXT_device_generated_commands` and
 `VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions). The runtime builds
-the commands a kernel or a render pipeline state's function encodes: plain triangle draws
+the commands a kernel, a render pipeline state's function or the CPU encodes: plain triangle draws
 (`MTLIndirectCommandTypeDraw`), indexed triangle draws (`MTLIndirectCommandTypeDrawIndexed`),
 patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 (`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that inherit the
@@ -8997,6 +8997,14 @@ pass's end orders its writes before every later command.
   between each and the next. A function's `render_command::copy_command` copies one command's
   record the same way, and writes nothing where the two buffers' slots differ or either index is
   past its buffer.
+- The CPU encodes a command through `IndirectCommandBuffer::indirect_render_command`
+  (`indirectRenderCommandAtIndex:`), whose calls write the fields a kernel's do and leave the rest
+  of the command as it was; `IndirectCommandBuffer::reset` is `resetWithRange:`. The records are
+  Private, so the bytes wait on the device, at most one record a command, and the next commit of
+  any command buffer writes them into the records in its upload, ahead of every command buffer
+  committed after the call: one `vkCmdUpdateBuffer` for each run of bytes set, at most 64 KiB each.
+  A command named by an execution encoded before the call and committed after it draws what the
+  call set, as with Metal's writes. A buffer nothing keeps by then takes none.
 - Commands of a buffer made with `inheritBuffers` draw with the buffers the encoder has bound at the
   execution, each checked as a direct draw's are, and with the strides its binds stated. A buffer
   an encoding binds goes into the command's record, as the bind counts say, and no execution reads
@@ -9283,16 +9291,17 @@ pass's end orders its writes before every later command.
   vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states whatever the descriptor's other
-  `inherit*` properties say. Not built: commands the CPU encodes (`indirectRenderCommandAtIndex:`), compute commands and a
-  function's copies of them, and a function's draws other than plain or indexed triangles and plain or indexed patch draws, which
-  the translator refuses (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
+  `inherit*` properties say. Not built: compute commands and a function's copies of
+  them, and draws of points, lines and strips, plain or indexed, since an execution draws one
+  topology: a function's encoding of one is the translator's refusal
+  (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
+  command is, and the CPU's is `Gap::IndirectCommandBuffers` of `Primitives`.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
-  `CommandTypes`. Two general gaps come before them: the conformance suite's three mesh command
-  cases each set their own pipeline state (`CommandPipelines`) and are encoded by the CPU, which is
-  not built. With both of those built, the mesh types take a command layout of their own (the
-  `VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT` token), with each draw's group counts and
-  threadgroup sizes, as a direct mesh draw pushes them.
+  `CommandTypes`. A general gap comes before them: the conformance suite's three mesh command cases
+  each set their own pipeline state (`CommandPipelines`). With that built, the mesh types take a
+  command layout of their own (the `VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT` token),
+  with each draw's group counts and threadgroup sizes, as a direct mesh draw pushes them.
 
 ## Presenting
 

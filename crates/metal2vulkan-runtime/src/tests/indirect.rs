@@ -27,6 +27,12 @@
 //!     a mark bound again between two executions; a frame bound at a multiple of 4 below its
 //!     alignment; positions whose buffer ends before the last command's, which reads zeros past
 //!     it, its slot checked; and the range a buffer holds.
+//!   - a thousand commands the CPU encodes, more bytes than one `vkCmdUpdateBuffer` takes, draw as
+//!     their draws direct: whole, and commands 1 and 2; after a reset of one, of a range, an
+//!     encoding of one of these again and a draw set over another's whose buffers stay; and in an
+//!     execution encoded before the CPU's calls and committed after them, the buffer's last handle
+//!     dropped between. A command, a slot or a range past the buffer's, and a draw of points, are
+//!     refused.
 //!   - four plain triangle draws a kernel encodes (`engine/icb_merged_draws.ll`: three vertex
 //!     buffers, vertex starts, one or two instances and base instances of their own) draw what
 //!     the same draws direct draw, in the same four executions.
@@ -838,6 +844,127 @@ pub(crate) mod on_device {
             println!(
                 "{name}: commands that inherit the encoder's buffers draw as their draws direct"
             );
+        });
+    }
+
+    /// The scene's command `i` encoded by the CPU: what [`encode`]'s kernel encodes, or its draw
+    /// alone.
+    fn encode_on_cpu(name: &str, commands: &IndirectCommandBuffer, s: &Scene, i: u32, bind: bool) {
+        let command = ok(name, commands.indirect_render_command(i));
+        let own = 4 * u64::from(i);
+        if bind {
+            ok(name, command.set_vertex_buffer(Some(&s.marks), own, 0));
+            ok(name, command.set_vertex_buffer(Some(&s.frame), 0, 1));
+            ok(name, command.set_vertex_buffer(Some(&s.xy), 0, 2));
+            ok(name, command.set_fragment_buffer(Some(&s.tints), own, 0));
+        }
+        let indices = IndexBuffer {
+            buffer: &s.indices,
+            offset: 2 * u64::from(first(i)),
+            index_type: IndexType::UInt16,
+        };
+        let base = 4 * i as i32;
+        ok(
+            name,
+            command.draw_indexed_primitives(PrimitiveType::Triangle, 6, indices, 1, base, i),
+        );
+    }
+
+    #[test]
+    fn every_device_draws_commands_the_cpu_encodes() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::IcbCpuEncoded, |name, _, device| {
+            // More commands than one `vkCmdUpdateBuffer` holds the bytes of.
+            const MANY: u32 = 1000;
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), MANY) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::of(&device, &mut buffers, &commands, MANY);
+            let at = (&s, &s.xy, 0);
+            let direct_of = |of: &[u32]| {
+                drawn(name, &device, &state, |e| {
+                    for &i in of {
+                        direct(name, e, at, i, 4 * i as i32);
+                    }
+                })
+            };
+            let executed = |range: std::ops::Range<u32>| {
+                drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&commands, range))
+                })
+            };
+            assert_eq!(executed(0..MANY), direct_of(&[]), "{name}: none encoded");
+            for i in 0..MANY {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            let last: Vec<u32> = (MANY - 4..MANY).collect();
+            assert_eq!(executed(0..MANY), direct_of(&last), "{name}: every command");
+            assert_eq!(executed(1..3), direct_of(&[1, 2]), "{name}: two of them");
+            // One reset, a range reset and one of its commands bound and encoded again, and a
+            // draw set over another whose buffers stay.
+            ok(name, commands.indirect_render_command(0)).reset();
+            ok(name, commands.reset(2..4));
+            encode_on_cpu(name, &commands, &s, 3, true);
+            encode_on_cpu(name, &commands, &s, 1, false);
+            assert_eq!(executed(0..4), direct_of(&[1, 3]), "{name}: after resets");
+            // An execution encoded before the CPU's calls and committed after them draws what
+            // they set, and the command buffer alone keeps the records by then.
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_cull_mode(CullMode::None);
+            ok(name, e.execute_commands_in_buffer(&commands, 0..4));
+            e.end_encoding();
+            encode_on_cpu(name, &commands, &s, 0, true);
+            encode_on_cpu(name, &commands, &s, 2, true);
+            let refused = |result: Result<(), Error>, what: &str| match result {
+                Err(Error::Refused(_) | Error::Unsupported(Gap::IndirectCommandBuffers { .. })) => {
+                }
+                other => panic!("{name}: {what}: {other:?}"),
+            };
+            refused(
+                commands.indirect_render_command(MANY).map(drop),
+                "a command past the buffer's",
+            );
+            refused(
+                commands.reset(MANY - 1..MANY + 1),
+                "a range past the buffer's",
+            );
+            let command = ok(name, commands.indirect_render_command(4));
+            refused(
+                command.set_vertex_buffer(None, 0, 3),
+                "a fourth vertex buffer",
+            );
+            refused(
+                command.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0),
+                "a draw of points",
+            );
+            drop((command, commands));
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 16),
+                direct_of(&[0, 1, 2, 3]),
+                "{name}: encoded after the execution"
+            );
+            println!("{name}: {MANY} commands the CPU encodes draw as their draws direct");
         });
     }
 

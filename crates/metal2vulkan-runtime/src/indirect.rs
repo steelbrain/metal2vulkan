@@ -41,6 +41,7 @@ use crate::buffer::heap_buffer_size_and_align;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
 use crate::dgc::{self, Dgc};
+use crate::encoded::Encoded;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal, ZerosRefused};
 use crate::fault::RangeKind;
 use crate::floor::IndirectCommandLimits;
@@ -187,6 +188,8 @@ struct IcbInner {
     records: Arc<Block>,
     /// The records' first byte in `records`.
     offset: u64,
+    /// The device's zeros, which a nil buffer's address names.
+    nil: u64,
     commands: Commands,
     draws: CommandDraws,
     capacity: u32,
@@ -370,6 +373,28 @@ impl IndirectCommandBuffer {
         Arc::ptr_eq(&self.inner.core, core)
     }
 
+    /// The device it was made on.
+    pub(crate) fn core(&self) -> &Arc<Core> {
+        &self.inner.core
+    }
+
+    /// What the CPU set of the device's buffers' commands since the last commit.
+    pub(crate) fn encoded(&self) -> &Encoded {
+        let indirect = (self.inner.core.indirect.as_ref())
+            .expect("a device that made an indirect command buffer enabled the extension");
+        &indirect.encoded
+    }
+
+    /// The nil buffer's address (`IndirectDrawLayout::NIL_AT`).
+    pub(crate) fn nil(&self) -> u64 {
+        self.inner.nil
+    }
+
+    /// The records' first byte in their block.
+    pub(crate) fn offset(&self) -> u64 {
+        self.inner.offset
+    }
+
     /// The block its records lie in, which what uses them keeps.
     pub(crate) fn block(&self) -> &Arc<Block> {
         &self.inner.records
@@ -412,6 +437,8 @@ pub(crate) struct Indirect {
     templates: Mutex<Lru<IndirectDrawLayout, Arc<Template>>>,
     layouts: Mutex<Lru<Tokens, Arc<CommandsLayout>>>,
     shapes: Mutex<Lru<ShapeKey, Shape>>,
+    /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
+    pub(crate) encoded: Encoded,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
@@ -627,6 +654,7 @@ impl Indirect {
             templates: Mutex::new(Lru::new(TEMPLATES)),
             layouts: Mutex::new(Lru::new(LAYOUTS)),
             shapes: Mutex::new(Lru::new(SHAPES)),
+            encoded: Encoded::default(),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),
         }
@@ -1303,8 +1331,8 @@ impl Device {
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`: a buffer of
     /// `max_command_count` plain, indexed, patch or indexed patch draw commands, of the kinds the
     /// descriptor's types name, one or several, its
-    /// records in a Private block the runtime takes (the options' storage mode is not read: the
-    /// CPU encodes no command). Its commands are
+    /// records in a Private block the runtime takes (the options' storage mode is not read: what
+    /// the CPU encodes goes through an upload, [`IndirectRenderCommand`](crate::IndirectRenderCommand)). Its commands are
     /// reset, each drawing nothing, by copies from the device's template of its layout in the
     /// upload of the next commit, ahead of every command buffer committed after the call; its
     /// header is written there too.
@@ -1546,11 +1574,13 @@ fn command_buffer(
             core: Arc::clone(core),
             records,
             offset,
+            nil: zeros,
             commands,
             draws,
             capacity,
         }),
     };
+    indirect.encoded.forget(buffer.gpu_resource_id());
     let (source, destination, regions) = reset_regions(&template, &buffer, 0..capacity);
     let (_, base) = buffer.records();
     let end = offset + layout.bytes(capacity);

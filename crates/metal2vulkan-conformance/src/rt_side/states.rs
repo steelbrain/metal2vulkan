@@ -7,8 +7,9 @@
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
     Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
-    Handle, RangeWrite, Side, StageInput,
+    Handle, HostCall, RangeWrite, Side, StageInput,
 };
+use crate::indirect_commands::RenderCommandStep;
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
 use crate::transcript::{Negative, Value};
@@ -247,10 +248,18 @@ impl RtSide<'_> {
         let icb = (on.device)
             .new_indirect_command_buffer(&descriptor, run.commands)
             .map_err(of_rt)?;
-        if !run.host.is_empty() {
-            return Err(crate::case::Failure::unavailable(
-                "indirectRenderCommandAtIndex:",
-            ));
+        for call in run.host {
+            match call {
+                HostCall::Command { command, steps } => {
+                    let encoded = icb.indirect_render_command(*command).map_err(of_rt)?;
+                    for step in steps {
+                        self.encode_render_command(&encoded, step)?;
+                    }
+                }
+                HostCall::Reset { first, count } => {
+                    icb.reset(*first..first + count).map_err(of_rt)?;
+                }
+            }
         }
         let arguments = self.buffer(&icb.gpu_resource_id().to_le_bytes())?;
         let arguments = self.held(arguments)?.clone();
@@ -461,6 +470,132 @@ impl RtSide<'_> {
         let bytes = self.read_level(&target, run.size, run.row_pitch)?;
         keep(&mut self.textures, target);
         Ok(FragmentFilled { status, bytes })
+    }
+
+    /// One call on `encoder`, a command the CPU encodes; a call the runtime's command does not have
+    /// answers `Unavailable` with its Metal selector.
+    fn encode_render_command(
+        &self,
+        encoder: &rt::IndirectRenderCommand,
+        step: &RenderCommandStep,
+    ) -> Answer<()> {
+        let encoded = match step {
+            RenderCommandStep::VertexBuffer {
+                buffer,
+                offset,
+                index,
+            } => encoder.set_vertex_buffer(Some(self.held(*buffer)?), *offset, *index),
+            RenderCommandStep::FragmentBuffer {
+                buffer,
+                offset,
+                index,
+            } => encoder.set_fragment_buffer(Some(self.held(*buffer)?), *offset, *index),
+            RenderCommandStep::Draw {
+                primitive,
+                first,
+                count,
+                instances,
+                base_instance,
+            } => encoder.draw_primitives(*primitive, *first, *count, *instances, *base_instance),
+            RenderCommandStep::DrawIndexed {
+                primitive,
+                count,
+                index_type,
+                indices,
+                offset,
+                instances,
+                base_vertex,
+                base_instance,
+            } => {
+                let indices = rt::IndexBuffer {
+                    buffer: self.held(*indices)?,
+                    offset: *offset,
+                    index_type: *index_type,
+                };
+                encoder.draw_indexed_primitives(
+                    *primitive,
+                    *count,
+                    indices,
+                    *instances,
+                    *base_vertex,
+                    *base_instance,
+                )
+            }
+            RenderCommandStep::DrawPatches {
+                control_points,
+                first,
+                count,
+                patch_indices,
+                patch_index_offset,
+                instances,
+                base_instance,
+                factors,
+                factor_offset,
+                factor_instance_stride,
+            } => {
+                let patch_indices = match patch_indices {
+                    Some(buffer) => Some((self.held(*buffer)?, *patch_index_offset)),
+                    None => None,
+                };
+                let factors = rt::CommandFactors {
+                    buffer: self.held(*factors)?,
+                    offset: *factor_offset,
+                    instance_stride: *factor_instance_stride,
+                };
+                let patches = rt::CommandPatches {
+                    number_of_patch_control_points: *control_points,
+                    patch_start: *first,
+                    patch_count: *count,
+                    instance_count: *instances,
+                    base_instance: *base_instance,
+                };
+                encoder.draw_patches(patches, patch_indices, factors)
+            }
+            RenderCommandStep::DrawIndexedPatches {
+                control_points,
+                first,
+                count,
+                patch_indices,
+                patch_index_offset,
+                control_point_indices,
+                control_point_index_offset,
+                instances,
+                base_instance,
+                factors,
+                factor_offset,
+                factor_instance_stride,
+            } => {
+                let indices = rt::PatchIndexBuffers {
+                    patches: match patch_indices {
+                        Some(buffer) => Some((self.held(*buffer)?, *patch_index_offset)),
+                        None => None,
+                    },
+                    control_points: (
+                        self.held(*control_point_indices)?,
+                        *control_point_index_offset,
+                    ),
+                };
+                let factors = rt::CommandFactors {
+                    buffer: self.held(*factors)?,
+                    offset: *factor_offset,
+                    instance_stride: *factor_instance_stride,
+                };
+                let patches = rt::CommandPatches {
+                    number_of_patch_control_points: *control_points,
+                    patch_start: *first,
+                    patch_count: *count,
+                    instance_count: *instances,
+                    base_instance: *base_instance,
+                };
+                encoder.draw_indexed_patches(patches, indices, factors)
+            }
+            RenderCommandStep::Reset => {
+                encoder.reset();
+                Ok(())
+            }
+            step => return Err(crate::case::Failure::unavailable(step.call())),
+        };
+        encoded.map_err(of_rt)
     }
 
     /// Level 0 of `texture`, `size` texels, blitted into a Shared buffer at `row_pitch` bytes a

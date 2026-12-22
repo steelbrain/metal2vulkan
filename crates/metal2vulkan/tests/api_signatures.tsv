@@ -1392,6 +1392,14 @@ field	metal2vulkan-runtime::ColorAttachmentDescriptor.rgb_blend_operation	pub rg
 field	metal2vulkan-runtime::ColorAttachmentDescriptor.source_alpha_blend_factor	pub source_alpha_blend_factor: metal::BlendFactor
 field	metal2vulkan-runtime::ColorAttachmentDescriptor.source_rgb_blend_factor	pub source_rgb_blend_factor: metal::BlendFactor
 field	metal2vulkan-runtime::ColorAttachmentDescriptor.write_mask	pub write_mask: metal::ColorWriteMask
+field	metal2vulkan-runtime::CommandFactors.buffer	pub buffer: &'a Buffer
+field	metal2vulkan-runtime::CommandFactors.instance_stride	pub instance_stride: u64
+field	metal2vulkan-runtime::CommandFactors.offset	pub offset: u64
+field	metal2vulkan-runtime::CommandPatches.base_instance	pub base_instance: u32
+field	metal2vulkan-runtime::CommandPatches.instance_count	pub instance_count: u32
+field	metal2vulkan-runtime::CommandPatches.number_of_patch_control_points	pub number_of_patch_control_points: u32
+field	metal2vulkan-runtime::CommandPatches.patch_count	pub patch_count: u32
+field	metal2vulkan-runtime::CommandPatches.patch_start	pub patch_start: u32
 field	metal2vulkan-runtime::ComputePipelineDescriptor.buffers	pub buffers: BTreeMap<u32, metal::Mutability>
 field	metal2vulkan-runtime::ComputePipelineDescriptor.kernel	pub kernel: StageSource
 field	metal2vulkan-runtime::ComputePipelineDescriptor.max_call_stack_depth	pub max_call_stack_depth: u32
@@ -6502,10 +6510,19 @@ method	metal2vulkan-runtime::HostBytes::is_empty	pub fn is_empty(&self) -> bool
 method	metal2vulkan-runtime::HostBytes::len	pub fn len(&self) -> usize
 method	metal2vulkan-runtime::IndexClass::range	pub fn range(self) -> Range<u32>
 method	metal2vulkan-runtime::IndirectCommandBuffer::gpu_resource_id	pub fn gpu_resource_id(&self) -> u64
+method	metal2vulkan-runtime::IndirectCommandBuffer::indirect_render_command	pub fn indirect_render_command(&self, index: u32) -> Result<IndirectRenderCommand, Error>
+method	metal2vulkan-runtime::IndirectCommandBuffer::reset	pub fn reset(&self, range: Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectCommandBuffer::size	pub fn size(&self) -> u32
 method	metal2vulkan-runtime::IndirectCommandBufferDescriptor::new	pub fn new() -> IndirectCommandBufferDescriptor
 method	metal2vulkan-runtime::IndirectCommandType::bits	pub const fn bits(self) -> u64
 method	metal2vulkan-runtime::IndirectCommandType::from_bits	pub const fn from_bits(bits: u64) -> IndirectCommandType
+method	metal2vulkan-runtime::IndirectRenderCommand::draw_indexed_patches	pub fn draw_indexed_patches(&self, patches: CommandPatches, indices: PatchIndexBuffers<'_>, factors: CommandFactors<'_>) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::draw_indexed_primitives	pub fn draw_indexed_primitives(&self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::draw_patches	pub fn draw_patches(&self, patches: CommandPatches, patch_index_buffer: Option<(&Buffer, u64)>, factors: CommandFactors<'_>) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::draw_primitives	pub fn draw_primitives(&self, primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::reset	pub fn reset(&self)
+method	metal2vulkan-runtime::IndirectRenderCommand::set_fragment_buffer	pub fn set_fragment_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::set_vertex_buffer	pub fn set_vertex_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::Instance::extensions	pub fn extensions(&self) -> &[CString]
 method	metal2vulkan-runtime::Instance::new	pub fn new(extensions: &[&CStr]) -> Result<Instance, Error>
 method	metal2vulkan-runtime::Instance::physical_devices	pub fn physical_devices(&self) -> Result<Vec<PhysicalDevice>, Error>
@@ -7345,6 +7362,8 @@ struct	metal2vulkan-runtime::BufferLayout	#[derive(Clone, Copy, Debug, Default, 
 struct	metal2vulkan-runtime::ClearColor	#[derive(Clone, Copy, Debug, PartialEq)] pub struct ClearColor
 struct	metal2vulkan-runtime::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
 struct	metal2vulkan-runtime::CommandBuffer	#[derive(Clone)] pub struct CommandBuffer
+struct	metal2vulkan-runtime::CommandFactors	#[derive(Clone, Copy)] pub struct CommandFactors<'a>
+struct	metal2vulkan-runtime::CommandPatches	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct CommandPatches
 struct	metal2vulkan-runtime::CommandQueue	#[derive(Clone)] pub struct CommandQueue
 struct	metal2vulkan-runtime::ComputeCommandEncoder	pub struct ComputeCommandEncoder
 struct	metal2vulkan-runtime::ComputePipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipelineDescriptor
@@ -7376,6 +7395,7 @@ struct	metal2vulkan-runtime::IndexGrant	#[derive(Clone, Copy, Debug, PartialEq, 
 struct	metal2vulkan-runtime::IndirectCommandBuffer	#[derive(Clone)] pub struct IndirectCommandBuffer
 struct	metal2vulkan-runtime::IndirectCommandBufferDescriptor	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IndirectCommandBufferDescriptor
 struct	metal2vulkan-runtime::IndirectCommandType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct IndirectCommandType(u64)
+struct	metal2vulkan-runtime::IndirectRenderCommand	#[derive(Clone)] pub struct IndirectRenderCommand
 struct	metal2vulkan-runtime::Instance	#[derive(Clone)] pub struct Instance
 struct	metal2vulkan-runtime::LenMakes	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LenMakes
 struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
@@ -9018,6 +9038,7 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { 
 variant	metal2vulkan-runtime::IndirectCommandsKind::ComputeCommands	ComputeCommands
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
+variant	metal2vulkan-runtime::IndirectCommandsKind::Primitives	Primitives { primitive_type: PrimitiveType }
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
