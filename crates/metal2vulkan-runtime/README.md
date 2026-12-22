@@ -3996,8 +3996,10 @@ same colour with the larger mantissas.
   the card's. A kernel that does nothing but read an `R8Unorm` texture buffer of 2^24 texels so,
   16 texels a thread, over four processes a side (harness row `texel_buffer_heap_r8_read`), took
   132% more GPU time than its plain pipeline on an RTX 2080 (183.7 us, 182.2 to 190.2, against
-  79.0 us, 78.8 to 92.5) and 2.15% more on a Radeon 780M (299.8 us, 299.6 to 299.9, against
-  293.5 us, 293.4 to 293.6). No other card was measured. A draw or dispatch of any other function
+  79.0 us, 78.8 to 92.5). On a Radeon 780M it took 2.15% more while nothing else ran on the machine
+  (299.8 us, 299.6 to 299.9, against 293.5 us, 293.4 to 293.6) and 35% more while other programs
+  kept all of its processor's threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to
+  348.4). No other card was measured. A draw or dispatch of any other function
   pays nothing, nor does one whose encoder declares its resources with `use_resource`, which runs
   the plain pipeline (`texel_buffer_handle_r8_read`: 0.06% less on the RTX 2080, 0.05% less on the
   Radeon 780M). Metal reads a texture
