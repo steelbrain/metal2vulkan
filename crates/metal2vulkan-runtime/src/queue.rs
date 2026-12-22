@@ -48,9 +48,14 @@ pub(crate) struct QueueInner {
     pub(crate) recent: Recent,
 }
 
+/// The most records of retired command buffers a queue keeps for its next ones, whatever its
+/// maximum: as many as `newCommandQueue` lets live at once, so such a queue makes one a place.
+const RECORDS_KEPT: usize = 64;
+
 /// A queue's live command buffers: those made and not yet retired, and the records of retired
-/// ones, emptied with their lists' room, each in the allocation it came in ([`Gpu`]): together at
-/// most the queue's maximum, since each record is a live command buffer's or one retired since.
+/// ones, emptied with their lists' room, each in the allocation it came in ([`Gpu`]): at most
+/// [`RECORDS_KEPT`], and with the live ones at most the queue's maximum, since a command buffer
+/// made takes one where there is one.
 struct Live {
     count: u32,
     records: Vec<Emptied>,
@@ -219,15 +224,23 @@ impl QueueInner {
     }
 
     /// A command buffer of the queue retired, or was dropped uncommitted: its place goes back,
-    /// and `record`, emptied, for the next command buffer made. Its gauge falls first, so a command
+    /// and `record`, emptied, for the next command buffer made, or is freed, outside the lock, where
+    /// the queue keeps [`RECORDS_KEPT`] already. Its gauge falls first, so a command
     /// buffer made in the freed place never reads one more live than the queue holds.
     pub(crate) fn release(&self, record: Box<Gpu>) {
         self.counters.fall(Gauge::CommandBuffers);
         let mut live = lock(&self.live);
         live.count -= 1;
-        live.records.push(Emptied(record));
+        let spare = match live.records.len() < RECORDS_KEPT {
+            true => {
+                live.records.push(Emptied(record));
+                None
+            }
+            false => Some(record),
+        };
         drop(live);
         self.room.notify_one();
+        drop(spare);
     }
 }
 

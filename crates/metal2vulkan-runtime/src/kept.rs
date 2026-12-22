@@ -139,14 +139,14 @@ impl<T> Deref for Uncounted<T> {
 /// game streams (at most 128, of textures), and a cap on memory, not a fit to them: a smaller
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
-/// At most, then, a queue keeps for each command buffer it holds at once (`crate::command::Gpu`)
+/// At most, then, a queue keeps in each record of a retired command buffer (`crate::command::Gpu`)
 /// eight lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), the
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of memory
 /// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 29 KiB; however many render
 /// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB) and checked
 /// pass with its lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
-/// (`crate::command::Gpu::clear`, at most 12 KiB): 61 KiB, so 3.8 MiB for a queue of 64 command
-/// buffers.
+/// (`crate::command::Gpu::clear`, at most 12 KiB): 61 KiB, so 3.8 MiB for the 64 records a queue
+/// keeps at most (`crate::queue`).
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// A set of numbers other than 0, addresses of objects or numbers of blocks, asked at every binding

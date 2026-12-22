@@ -4717,7 +4717,8 @@ same colour with the larger mantissas.
 - `Device::new_command_queue(max)` is `newCommandQueueWithMaxCommandBufferCount:`
   (`newCommandQueue` is 64). Every queue submits to the device's one `VkQueue`.
   `CommandQueue::command_buffer` waits, as Metal does, while `max` of the queue's command buffers
-  are made and not yet completed.
+  are made and not yet completed. Whatever `max` is, a queue keeps the emptied lists of at most 64
+  retired command buffers for its next ones.
 - A `CommandBuffer` records at once, with no replay log. Event waits and signals split it into
   segments, one `VkCommandBuffer` each where it has commands. Each ends with one global memory
   barrier: its writes are visible to every later command, and later commands run after its own,
