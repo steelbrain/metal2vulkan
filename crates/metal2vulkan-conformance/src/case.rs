@@ -3312,6 +3312,51 @@ pub struct EncodedRange<'a> {
     pub offset: u64,
     /// How the GPU writes the range before the execution reads it.
     pub written: RangeWrite<'a>,
+    /// The copies of the encoded commands the GPU makes before the execution; `None` executes the
+    /// buffer the kernel encoded.
+    pub copied: Option<CommandCopies<'a>>,
+}
+
+/// Copies of [`EncodedRange`]'s commands, made after the kernel encoded them and before the
+/// range's write, in the command buffer of the execution.
+#[derive(Clone, Copy, Debug)]
+pub struct CommandCopies<'a> {
+    /// Whether the copies land in the encoded buffer itself; else they land in a second buffer of
+    /// the same descriptor and count, its commands fresh, which the pass executes in its place.
+    pub within: bool,
+    pub by: CommandCopier<'a>,
+}
+
+/// What makes [`CommandCopies`].
+#[derive(Clone, Copy, Debug)]
+pub enum CommandCopier<'a> {
+    /// `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` of `count` commands
+    /// from `first`, to `to` and up.
+    Blit { first: u32, count: u32, to: u32 },
+    /// The kernel `function` of `library` over `count` threads: buffer 0 an argument buffer of two
+    /// `command_buffer`s, the copies' destination and their source, and buffer 1 `copies`.
+    Kernel {
+        library: Handle,
+        function: &'a str,
+        copies: Handle,
+        count: u32,
+    },
+    /// The `vertex void` function `function` of `library` in a rasterization-disabled pipeline
+    /// over a pass of its own, the same buffers at its vertex buffers 0 and 1, `drawPrimitives:` of
+    /// `count` points.
+    Vertex {
+        library: Handle,
+        function: &'a str,
+        copies: Handle,
+        count: u32,
+    },
+}
+
+/// A side's state of the function that makes [`CommandCopies`].
+#[derive(Clone, Debug)]
+pub enum CopyState<K, V> {
+    Kernel(K),
+    Vertex(V),
 }
 
 /// How [`EncodedRange`]'s range is written by the GPU, in the command buffer of the execution.

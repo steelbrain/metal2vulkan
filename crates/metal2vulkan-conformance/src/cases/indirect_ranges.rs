@@ -37,6 +37,19 @@
 //! | [`PATCHES`] | patches | commands 1 to 5, a blit's copy before the pass |
 //! | [`INDEXED_PATCHES`] | indexed patches | commands 1 to 5, a blit's copy before the pass |
 //!
+//! Nine rows execute commands the GPU copied after the kernel encoded them, each over the range a
+//! blit writes, which holds the commands copied and, where they lie beside the copies, one the copy
+//! left alone, so a copy that landed elsewhere, or carried other state than the command's own,
+//! draws other rows or other words:
+//!
+//! | Row | The draws | The copies |
+//! |---|---|---|
+//! | [`BLIT_COPIES`], [`BLIT_COPIES_PLAIN`], [`BLIT_COPIES_INDEXED_PATCHES`] | indexed, plain, indexed patches | `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` of commands 1 to 5 to a second buffer's 2 to 6; the range runs its 3 to 5 |
+//! | [`BLIT_COPIES_WITHIN`] | indexed | the same call of commands 0 to 2 to the buffer's own 5 to 7; the range runs 4 to 7 |
+//! | [`BLIT_COPIES_UP`], [`BLIT_COPIES_DOWN`] | indexed | the same call of six commands onto commands it reads, from 0 to 1 and from 2 to 0; the range runs all eight |
+//! | [`KERNEL_COPIES`], [`KERNEL_COPIES_PLAIN`] | indexed, plain | [`COPIER`]'s kernel (`render_command::copy_command`) of four commands to a second buffer, in another order; the range runs commands of the second buffer copied and not |
+//! | [`VERTEX_COPIES`] | indexed | the same copies by [`COPIER`]'s vertex function |
+//!
 //! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
 //! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
 //! 8 by 16, one kernel thread a command, and no function holds a loop.
@@ -44,6 +57,7 @@
 use super::indirect_commands::{fixture_inputs, shaders_of};
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, EncodedRange, Failure, Input, MetalSource, RangeWrite};
+use crate::case::{CommandCopier, CommandCopies};
 use crate::case::{Side, TARGET_TEXEL};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
@@ -86,6 +100,40 @@ pub const DRAWN: &str = "indirect-range-written-by-an-earlier-draw";
 pub const PLAIN: &str = "indirect-range-gpu-written-plain-draws";
 pub const PATCHES: &str = "indirect-range-gpu-written-patch-draws";
 pub const INDEXED_PATCHES: &str = "indirect-range-gpu-written-indexed-patch-draws";
+
+/// The rows that execute copied commands.
+pub const BLIT_COPIES: &str = "indirect-commands-copied-by-a-blit";
+pub const BLIT_COPIES_PLAIN: &str = "indirect-commands-copied-by-a-blit-plain-draws";
+pub const BLIT_COPIES_INDEXED_PATCHES: &str =
+    "indirect-commands-copied-by-a-blit-indexed-patch-draws";
+pub const BLIT_COPIES_WITHIN: &str = "indirect-commands-copied-by-a-blit-within-a-buffer";
+pub const BLIT_COPIES_UP: &str = "indirect-commands-copied-by-a-blit-up-over-their-source";
+pub const BLIT_COPIES_DOWN: &str = "indirect-commands-copied-by-a-blit-down-over-their-source";
+pub const KERNEL_COPIES: &str = "indirect-commands-copied-by-a-kernel";
+pub const KERNEL_COPIES_PLAIN: &str = "indirect-commands-copied-by-a-kernel-plain-draws";
+pub const VERTEX_COPIES: &str = "indirect-commands-copied-by-a-vertex-function";
+
+/// The owned fixture whose shaders copy commands.
+const COPIER: &str = "icb_command_copies";
+
+/// The copies the fixture's shaders make: each the destination's command, then the source's.
+const COPIES: [[u32; 2]; 4] = [[4, 0], [1, 6], [2, 3], [6, 1]];
+
+/// How a row's commands are copied before their execution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Copied {
+    /// A blit's copy of `count` commands from `first`, to `to` and up of the buffer itself
+    /// (`within`) or of a second one.
+    Blit {
+        within: bool,
+        first: u32,
+        count: u32,
+        to: u32,
+    },
+    /// [`COPIES`] into a second buffer, by the named function of [`COPIER`].
+    Kernel(&'static str),
+    Vertex(&'static str),
+}
 
 /// The indexed patches' control point: a `float2` at attribute 0 of vertex buffer 2.
 const CORNER: [VertexAttribute; 1] = [VertexAttribute::new(0, VertexFormat::Float2, 0, 2)];
@@ -322,6 +370,7 @@ pub struct GpuRange {
     draws: Draws,
     range: [u32; 2],
     drawn: bool,
+    copied: Option<Copied>,
 }
 
 fn words(values: &[u32]) -> Vec<u8> {
@@ -431,6 +480,9 @@ impl Case for GpuRange {
         if self.drawn {
             shaders.extend(shaders_of(WRITER, WRITER)?);
         }
+        if let Some(Copied::Kernel(entry) | Copied::Vertex(entry)) = self.copied {
+            shaders.extend(shaders_of(COPIER, entry)?);
+        }
         Ok(shaders)
     }
 
@@ -462,6 +514,16 @@ impl Case for GpuRange {
             )
             .as_bytes(),
         ));
+        if let Some(copied) = self.copied {
+            if let Copied::Kernel(_) | Copied::Vertex(_) = copied {
+                for mut input in fixture_inputs(COPIER)? {
+                    input.name = format!("copier-{}", input.name);
+                    inputs.push(input);
+                }
+                inputs.push(Input::bytes("buffer:copies", &words(&COPIES.concat())));
+            }
+            inputs.push(Input::bytes("copies", format!("{copied:?}").as_bytes()));
+        }
         Ok(inputs)
     }
 
@@ -485,6 +547,41 @@ impl Case for GpuRange {
             },
             None => RangeWrite::Copied { from: source },
         };
+        let copied = match self.copied {
+            None => None,
+            Some(Copied::Blit {
+                within,
+                first,
+                count,
+                to,
+            }) => Some(CommandCopies {
+                within,
+                by: CommandCopier::Blit { first, count, to },
+            }),
+            Some(Copied::Kernel(function) | Copied::Vertex(function)) => {
+                let library = library(side, sites, COPIER, "copier-library")?;
+                let bytes = words(&COPIES.concat());
+                let copies = made(sites, "buffer:copies", side.buffer(&bytes))?;
+                let count = COPIES.len() as u32;
+                Some(CommandCopies {
+                    within: false,
+                    by: match self.copied {
+                        Some(Copied::Vertex(_)) => CommandCopier::Vertex {
+                            library,
+                            function,
+                            copies,
+                            count,
+                        },
+                        _ => CommandCopier::Kernel {
+                            library,
+                            function,
+                            copies,
+                            count,
+                        },
+                    },
+                })
+            }
+        };
         // The commands read every buffer after the draws through their bindings; the draws only
         // the kernel reads.
         let [kernel, vertex, fragment] = self.draws.functions();
@@ -507,6 +604,7 @@ impl Case for GpuRange {
             range,
             offset: OFFSET,
             written,
+            copied,
         };
         let filled = call(sites, "execution", side.encoded_range(&run), |filled| {
             filled.status.clone()
@@ -521,22 +619,66 @@ impl Case for GpuRange {
 
 /// The family's rows, in the order the report lists them.
 pub fn boxed() -> Vec<Box<dyn Case>> {
-    [
+    let ranges = [
         (AT_ZERO, Draws::Indexed, [0, 3], false),
         (PAST_ZERO, Draws::Indexed, [5, 2], false),
         (DRAWN, Draws::Indexed, [2, 4], true),
         (PLAIN, Draws::Plain, [1, 5], false),
         (PATCHES, Draws::Patches, [1, 5], false),
         (INDEXED_PATCHES, Draws::IndexedPatches, [1, 5], false),
-    ]
-    .into_iter()
-    .map(|(name, draws, range, drawn)| {
-        Box::new(GpuRange {
-            name,
-            draws,
-            range,
-            drawn,
-        }) as Box<dyn Case>
-    })
-    .collect()
+    ];
+    let into_another = Copied::Blit {
+        within: false,
+        first: 1,
+        count: 5,
+        to: 2,
+    };
+    let within = Copied::Blit {
+        within: true,
+        first: 0,
+        count: 3,
+        to: 5,
+    };
+    // Six commands from `first` to `to` of the same buffer, onto commands the copy reads.
+    let over = |first, to| Copied::Blit {
+        within: true,
+        first,
+        count: 6,
+        to,
+    };
+    let kernel = Copied::Kernel("icb_copies_render");
+    let vertex = Copied::Vertex("icb_copies_render_vertex");
+    let copies = [
+        (BLIT_COPIES, Draws::Indexed, [3, 3], into_another),
+        (BLIT_COPIES_PLAIN, Draws::Plain, [3, 3], into_another),
+        (
+            BLIT_COPIES_INDEXED_PATCHES,
+            Draws::IndexedPatches,
+            [3, 3],
+            into_another,
+        ),
+        (BLIT_COPIES_WITHIN, Draws::Indexed, [4, 4], within),
+        (BLIT_COPIES_UP, Draws::Indexed, [0, 8], over(0, 1)),
+        (BLIT_COPIES_DOWN, Draws::Indexed, [0, 8], over(2, 0)),
+        (KERNEL_COPIES, Draws::Indexed, [1, 5], kernel),
+        (KERNEL_COPIES_PLAIN, Draws::Plain, [1, 5], kernel),
+        (VERTEX_COPIES, Draws::Indexed, [1, 5], vertex),
+    ];
+    let ranges = (ranges.into_iter()).map(|(name, draws, range, drawn)| GpuRange {
+        name,
+        draws,
+        range,
+        drawn,
+        copied: None,
+    });
+    let copies = (copies.into_iter()).map(|(name, draws, range, copied)| GpuRange {
+        name,
+        draws,
+        range,
+        drawn: false,
+        copied: Some(copied),
+    });
+    (ranges.chain(copies))
+        .map(|row| Box::new(row) as Box<dyn Case>)
+        .collect()
 }

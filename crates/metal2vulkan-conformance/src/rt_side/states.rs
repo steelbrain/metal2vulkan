@@ -6,7 +6,8 @@
 
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
-    Answer, EncodedRange, FragmentFill, FragmentFilled, Handle, RangeWrite, Side, StageInput,
+    Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
+    Handle, RangeWrite, Side, StageInput,
 };
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
@@ -242,6 +243,50 @@ impl RtSide<'_> {
             .map_err(of_rt)?;
         let arguments = self.buffer(&icb.gpu_resource_id().to_le_bytes())?;
         let arguments = self.held(arguments)?.clone();
+        // The buffer the pass executes: the encoded one, or the one its commands are copied into.
+        let executed = match run.copied {
+            Some(CommandCopies { within: false, .. }) => (on.device)
+                .new_indirect_command_buffer(&descriptor, run.commands)
+                .map_err(of_rt)?,
+            Some(CommandCopies { within: true, .. }) | None => icb.clone(),
+        };
+        let copier = match run.copied.map(|copied| copied.by) {
+            None | Some(CommandCopier::Blit { .. }) => None,
+            Some(
+                CommandCopier::Kernel {
+                    library,
+                    function: name,
+                    copies,
+                    count,
+                }
+                | CommandCopier::Vertex {
+                    library,
+                    function: name,
+                    copies,
+                    count,
+                },
+            ) => {
+                let mut ids = executed.gpu_resource_id().to_le_bytes().to_vec();
+                ids.extend(icb.gpu_resource_id().to_le_bytes());
+                let ids = self.buffer(&ids)?;
+                let stage = function(self, library, name)?;
+                let state = match run.copied.map(|copied| copied.by) {
+                    Some(CommandCopier::Vertex { .. }) => {
+                        CopyState::Vertex(render_state(stage, None)?)
+                    }
+                    _ => CopyState::Kernel(
+                        (on.device)
+                            .new_compute_pipeline_state(
+                                &rt::ComputePipelineDescriptor::new(stage),
+                                |samplers| Ok(on.sampler_ids(samplers)),
+                            )
+                            .map_err(|error| on.failure(&error))?,
+                    ),
+                };
+                let buffers = [self.held(ids)?.clone(), self.held(copies)?.clone()];
+                Some((state, buffers, count))
+            }
+        };
         let cloned = |side: &Self, handles: &[Handle]| {
             (handles.iter())
                 .map(|&handle| side.held(handle).cloned())
@@ -276,6 +321,58 @@ impl RtSide<'_> {
         compute.end_encoding();
         encoded?;
 
+        if let Some(CommandCopier::Blit { .. }) = run.copied.map(|copied| copied.by) {
+            return Err(Failure::unavailable(
+                "copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:",
+            ));
+        }
+        let copy_uses = [
+            (&icb, rt::ResourceUsage::READ),
+            (&executed, rt::ResourceUsage::WRITE),
+        ];
+        match &copier {
+            None => {}
+            Some((CopyState::Kernel(kernel), buffers, count)) => {
+                let mut compute = (command_buffer
+                    .compute_command_encoder(rt::DispatchType::Serial))
+                .map_err(of_rt)?;
+                let encoded = (|| {
+                    compute.set_compute_pipeline_state(kernel).map_err(of_rt)?;
+                    for (index, buffer) in (0..).zip(buffers) {
+                        (compute.set_buffer(Some(buffer), 0, index)).map_err(of_rt)?;
+                    }
+                    for (commands, usage) in copy_uses {
+                        let used = rt::Resource::IndirectCommandBuffer(commands);
+                        compute.use_resource(used, usage).map_err(of_rt)?;
+                    }
+                    (compute.dispatch_threads([*count, 1, 1], [(*count).min(64), 1, 1]))
+                        .map_err(of_rt)
+                })();
+                compute.end_encoding();
+                encoded?;
+            }
+            Some((CopyState::Vertex(state), buffers, count)) => {
+                let mut pass = rt::RenderPassDescriptor::default();
+                pass.color_attachments[0].texture = Some(target.clone());
+                let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(of_rt)?;
+                self.encoder_notes.extend(pass.precision_notes());
+                let encoded = (|| {
+                    for (commands, usage) in copy_uses {
+                        let used = rt::Resource::IndirectCommandBuffer(commands);
+                        encoder.use_resource(used, usage).map_err(of_rt)?;
+                    }
+                    encoder.set_render_pipeline_state(state).map_err(of_rt)?;
+                    for (index, buffer) in (0..).zip(buffers) {
+                        (encoder.set_vertex_buffer(Some(buffer), 0, index)).map_err(of_rt)?;
+                    }
+                    (encoder.draw_primitives(rt::PrimitiveType::Point, 0, *count, 1, 0))
+                        .map_err(of_rt)
+                })();
+                encoder.end_encoding();
+                encoded?;
+            }
+        }
+
         if let Some(from) = &from {
             let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
             let copied = blit.copy_from_buffer_to_buffer(from, 0, &range, run.offset, 8);
@@ -309,16 +406,24 @@ impl RtSide<'_> {
                 encoder.memory_barrier().map_err(of_rt)?;
             }
             encoder.set_render_pipeline_state(&state).map_err(of_rt)?;
-            (encoder.execute_commands_in_buffer_with_range(&icb, &range, run.offset)).map_err(of_rt)
+            (encoder.execute_commands_in_buffer_with_range(&executed, &range, run.offset))
+                .map_err(of_rt)
         })();
         encoder.end_encoding();
         encoded?;
         command_buffer.commit().map_err(of_rt)?;
         let status = waited_for(&command_buffer, WAIT)
             .map_or(Value::Nothing(Negative::NeverReturned), Value::unit_variant);
-        let at = keep(&mut self.pipelines, kernel);
-        self.dispatched.insert(at.0 as usize);
-        for state in std::iter::once(state).chain(writer) {
+        let (copy_kernel, copy_state) = match copier {
+            Some((CopyState::Kernel(kernel), ..)) => (Some(kernel), None),
+            Some((CopyState::Vertex(state), ..)) => (None, Some(state)),
+            None => (None, None),
+        };
+        for kernel in std::iter::once(kernel).chain(copy_kernel) {
+            let at = keep(&mut self.pipelines, kernel);
+            self.dispatched.insert(at.0 as usize);
+        }
+        for state in std::iter::once(state).chain(writer).chain(copy_state) {
             let at = keep(&mut self.render_pipelines, state);
             self.drawn.insert(at.0 as usize);
         }

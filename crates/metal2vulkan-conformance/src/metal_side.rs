@@ -16,11 +16,12 @@ use crate::archives::{
 };
 use crate::argument_encoders::{ArgumentDescriptorSpec, ArgumentWrite, EncoderFacts};
 use crate::case::{
-    Answer, ArgumentSlot, Bindings, CommandDraw, CoordinateProbe, EncodedRange, Failure,
-    FragmentFill, FragmentFilled, Handle, MappedCoordinates, MeshCommand, MeshFunctions,
-    MeshReflectionSpec, MeshStep, PassOutcome, RangeWrite, RateMapFacts, RateMapForm, RateMapLayer,
-    RateMapRequest, SamplerSpec, ShaderSource, Side, StageInRegion, StageInput, TextureRole,
-    TextureSpec, TileFacts, TilePipelineSpec, TileStep, Venue,
+    Answer, ArgumentSlot, Bindings, CommandCopier, CommandCopies, CommandDraw, CoordinateProbe,
+    CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, MappedCoordinates,
+    MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep, PassOutcome, RangeWrite,
+    RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest, SamplerSpec, ShaderSource, Side,
+    StageInRegion, StageInput, TextureRole, TextureSpec, TileFacts, TilePipelineSpec, TileStep,
+    Venue,
 };
 use crate::command_buffer_facts::CommandBufferFacts;
 use crate::compute_descriptors::{
@@ -4735,23 +4736,72 @@ impl Side for MetalSide {
         descriptor.setInheritBuffers(false);
         descriptor.setMaxVertexBufferBindCount(run.bind_counts[0] as usize);
         descriptor.setMaxFragmentBufferBindCount(run.bind_counts[1] as usize);
-        // SAFETY: the kernel's threads encode exactly `commands` commands, each inside the count.
-        let icb = unsafe {
-            self.device
-                .newIndirectCommandBufferWithDescriptor_maxCommandCount_options(
-                    &descriptor,
-                    run.commands as usize,
-                    MTLResourceOptions::StorageModeShared,
+        let commands = || {
+            // SAFETY: the kernels' threads encode or copy commands inside the count alone.
+            unsafe {
+                self.device
+                    .newIndirectCommandBufferWithDescriptor_maxCommandCount_options(
+                        &descriptor,
+                        run.commands as usize,
+                        MTLResourceOptions::StorageModeShared,
+                    )
+            }
+            .ok_or_else(|| {
+                Failure::named(
+                    "NewIndirectCommandBuffer",
+                    format!("{} commands returned nil", run.commands),
                 )
-        }
-        .ok_or_else(|| {
-            Failure::named(
-                "NewIndirectCommandBuffer",
-                format!("{} commands returned nil", run.commands),
-            )
-        })?;
+            })
+        };
+        let icb = commands()?;
+        // The buffer the pass executes: the encoded one, or the one its commands are copied into.
+        let executed = match run.copied {
+            Some(CommandCopies { within: false, .. }) => commands()?,
+            Some(CommandCopies { within: true, .. }) | None => icb.clone(),
+        };
+        let copier = match run.copied.map(|copied| copied.by) {
+            None | Some(CommandCopier::Blit { .. }) => None,
+            Some(CommandCopier::Kernel {
+                library,
+                function: name,
+                copies,
+                count,
+            }) => {
+                let copying = function(self, library, name)?;
+                let state = self
+                    .device
+                    .newComputePipelineStateWithFunction_error(&copying)
+                    .map_err(|error| {
+                        Failure::named("NewComputePipelineState", error.to_string())
+                    })?;
+                Some((CopyState::Kernel(state), copies, count))
+            }
+            Some(CommandCopier::Vertex {
+                library,
+                function: name,
+                copies,
+                count,
+            }) => {
+                let copying = function(self, library, name)?;
+                let state = render_state(&copying, None)?;
+                Some((CopyState::Vertex(state), copies, count))
+            }
+        };
         let arguments = self.buffer(&icb.gpuResourceID().to_raw().to_le_bytes())?;
         let arguments = Retained::from(self.held(arguments)?);
+        let copier = match copier {
+            None => None,
+            Some((state, copies, count)) => {
+                let mut ids = executed.gpuResourceID().to_raw().to_le_bytes().to_vec();
+                ids.extend(icb.gpuResourceID().to_raw().to_le_bytes());
+                let ids = self.buffer(&ids)?;
+                let buffers = [
+                    Retained::from(self.held(ids)?),
+                    Retained::from(self.held(copies)?),
+                ];
+                Some((state, buffers, count as usize))
+            }
+        };
         let retained = |side: &Self, handles: &[Handle]| {
             (handles.iter())
                 .map(|handle| side.held(*handle).map(Retained::from))
@@ -4814,6 +4864,92 @@ impl Side for MetalSide {
         );
         compute.endEncoding();
 
+        if let Some(CommandCopies {
+            by: CommandCopier::Blit { first, count, to },
+            ..
+        }) = run.copied
+        {
+            let blit = command_buffer
+                .blitCommandEncoder()
+                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+            // SAFETY: the case's ranges lie in both buffers' commands.
+            unsafe {
+                blit.copyIndirectCommandBuffer_sourceRange_destination_destinationIndex(
+                    &icb,
+                    NSRange::new(first as usize, count as usize),
+                    &executed,
+                    to as usize,
+                );
+            }
+            blit.endEncoding();
+        }
+        let copy_uses = [
+            (&icb, MTLResourceUsage::Read),
+            (&executed, MTLResourceUsage::Write),
+        ];
+        match &copier {
+            None => {}
+            Some((CopyState::Kernel(kernel), buffers, count)) => {
+                let compute = command_buffer.computeCommandEncoder().ok_or_else(|| {
+                    Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
+                })?;
+                compute.setComputePipelineState(kernel);
+                for (index, buffer) in buffers.iter().enumerate() {
+                    // SAFETY: each buffer is at least as long as the kernel's binding reads, and
+                    // the encoder outlives the call.
+                    unsafe { compute.setBuffer_offset_atIndex(Some(buffer), 0, index) };
+                }
+                for (commands, usage) in copy_uses {
+                    compute.useResource_usage(ProtocolObject::from_ref(&**commands), usage);
+                }
+                compute.dispatchThreads_threadsPerThreadgroup(
+                    MTLSize {
+                        width: *count,
+                        height: 1,
+                        depth: 1,
+                    },
+                    MTLSize {
+                        width: (*count).min(64),
+                        height: 1,
+                        depth: 1,
+                    },
+                );
+                compute.endEncoding();
+            }
+            Some((CopyState::Vertex(state), buffers, count)) => {
+                let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+                // SAFETY: attachment 0 is inside the eight every Metal pass holds.
+                let color = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+                color.setTexture(Some(&target));
+                let encoder = command_buffer
+                    .renderCommandEncoderWithDescriptor(&pass)
+                    .ok_or_else(|| {
+                        Failure::named("RenderCommandEncoder", "returned nil".to_owned())
+                    })?;
+                for (commands, usage) in copy_uses {
+                    encoder.useResource_usage_stages(
+                        ProtocolObject::from_ref(&**commands),
+                        usage,
+                        MTLRenderStages::Vertex,
+                    );
+                }
+                encoder.setRenderPipelineState(state);
+                // SAFETY: each buffer is at least as long as the function's binding reads, and the
+                // encoder outlives the calls.
+                unsafe {
+                    for (index, buffer) in buffers.iter().enumerate() {
+                        encoder.setVertexBuffer_offset_atIndex(Some(buffer), 0, index);
+                    }
+                    encoder.drawPrimitives_vertexStart_vertexCount(
+                        MTLPrimitiveType::Point,
+                        0,
+                        *count,
+                    );
+                }
+                encoder.endEncoding();
+            }
+        }
+
         if let RangeWrite::Copied { from } = run.written {
             let from = self.held(from)?;
             let blit = command_buffer
@@ -4875,7 +5011,7 @@ impl Side for MetalSide {
         // commands' state inherits the pipeline set just above.
         unsafe {
             encoder.executeCommandsInBuffer_indirectBuffer_indirectBufferOffset(
-                &icb,
+                &executed,
                 &range,
                 run.offset as usize,
             );
