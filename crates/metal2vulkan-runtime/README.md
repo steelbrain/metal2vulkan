@@ -3223,9 +3223,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   device's map of contents keeps it.
 - A `BGR10_XR_sRGB` shader blend decodes any required destination, clamps it and the source to
   `[-0.7529, 1.2510]` in linear light as Metal does, blends in `float`
-  and stores the encoded result at each draw. Metal rounds the sum to `half` and keeps `half`
-  values through the pass
-  (`PrecisionNote::ExtendedRangeBlend`). The destination uses the colour input path,
+  and stores the encoded result at each draw. Metal rounds the terms and the sum to `half` and keeps
+  `half` values through the pass (`PrecisionNote::ExtendedRangeBlend`, docs/API.md, has the
+  bound). A shader that rounds the source, the terms and the sum so stores Metal's code on every
+  texel of the recorded blends over a stored image, but a blend that reads its destination then
+  took 9 to 11% more GPU time on the Iris Xe and 7 to 8% on the RTX 3090 (20 full-target draws of
+  1280×720), so the shader does not. The destination uses the colour input path,
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
   An RGB equation that needs a blend constant or second source is refused

@@ -2152,8 +2152,11 @@ pub enum PrecisionNote {
     /// (`LoweringInputs::extended_unorm_colors`). For `BGR10_XR_sRGB`, and for `BGR10_XR` under a
     /// color destination factor of the source's color or one minus it on a device without
     /// `dualSrcBlend`, it blends linear values in `float`, decoding the destination when needed
-    /// (`ExtendedRangeFetch`; always, on `BGR10_XR`). Each draw encodes the result, so later draws
-    /// see quantized codes where Metal's tile keeps `half` values. A fetch also carries its own
+    /// (`ExtendedRangeFetch`; always, on `BGR10_XR`). On `BGR10_XR_sRGB` Metal rounds the decoded
+    /// destination to its table's step and to `half`, a factor of one minus the source's alpha to
+    /// `half` and the sum to `half`; the shader rounds the destination alone, to `half`, so a
+    /// draw's code can differ from Metal's: at most 741 of the 8,192 texels of a recorded blend do,
+    /// by at most 4 codes of red. Each draw encodes the result, so later draws see quantized codes where Metal's tile keeps `half` values. A fetch also carries its own
     /// ordering note.
     ///
     /// Otherwise for `BGR10_XR`, and for `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the

@@ -2769,10 +2769,13 @@ category, and says what makes an operation carry the note and what may differ. E
   `dualSrcBlend`, the shader blends in `float`,
   source and destination each clamped to `[-0.7529, 1.2510]` in linear light,
   and encodes the result at each draw. A destination read decodes those quantized codes
-  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Metal rounds the sum to `half`
-  before it encodes, which the shader does not: of the 8,192 texels of the conformance cases
-  `xr-blend-bgr10xr-srgb-add` and `-premul`, 584 and 713 differ on lavapipe, the largest
-  differences 3 and 4 codes of red. Overlapping fragments
+  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. On `BGR10_XR_sRGB` Metal rounds
+  the decoded destination to its table's step (`1 / 8192`) and then to `half`, ties away from zero,
+  a factor of one minus the source's alpha to `half`, and the sum to `half`, which together give
+  every texel an Apple M3 Max recorded; the shader rounds the destination alone, to `half` by the
+  device's narrowing. Of the 8,192 texels of the conformance cases `xr-blend-bgr10xr-srgb-add` and
+  `-premul`, 584 and 713 differ on lavapipe, the AMD and Intel GPUs and KosmicKrisp, the largest
+  differences 3 and 4 codes of red, and 682 and 741 on the NVIDIA GPUs. Overlapping fragments
   in a draw can see different results without ordered attachment reads.
   Otherwise on `BGR10_XR`, and on `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the image's
   UNORM codes, with a source term the function corrects so the blend
