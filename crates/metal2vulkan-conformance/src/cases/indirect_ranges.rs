@@ -6,8 +6,8 @@
 //! draw every command: a side that read the range before the GPU wrote it draws all eight. The
 //! commands are the one shape both sides build ([`EncodedRange`]): triangle draws that inherit the
 //! pipeline state and bind their own buffers, encoded by an owned fixture's kernel through the
-//! buffer's `gpuResourceID`. Command `i` draws rows `2i` and `2i + 1` of an 8 by 16 `RGBA32Uint`
-//! target, so the target names exactly which commands drew:
+//! buffer's `gpuResourceID` where no row below says otherwise. Command `i` draws rows `2i` and
+//! `2i + 1` of an 8 by 16 `RGBA32Uint` target, so the target names exactly which commands drew:
 //!
 //! - indexed draws (`MTLIndirectCommandTypeDrawIndexed`) of `icb_merged_indexed`'s
 //!   `icb_indexed_16`, each texel its mark, the provoking vertex's `vid`, its `iid` and its tint;
@@ -62,6 +62,15 @@
 //! | [`INHERIT_OVER_OWN`] | indexed | buffers of their own, which the execution reads none of |
 //! | [`INHERIT_INDEXED_PATCHES`] | indexed patches | buffers of their own, which the execution reads none of |
 //!
+//! Six rows execute commands the CPU encoded (`indirectRenderCommandAtIndex:`) before the command
+//! buffer was made, the same draws the kernels encode:
+//!
+//! | Row | The draws | What encodes them |
+//! |---|---|---|
+//! | [`CPU`], [`CPU_PLAIN`], [`CPU_PATCHES`], [`CPU_INDEXED_PATCHES`] | indexed, plain, patches, indexed patches | the CPU alone; the range runs commands 1 to 5 |
+//! | [`CPU_RESETS`] | indexed | the CPU, which then resets command 2 (`reset`) and commands 4 to 6 (`resetWithRange:`) and encodes command 5 again; the range runs all eight |
+//! | [`CPU_BUFFERS`] | indexed draws of `icb_inherited_draws` | the CPU the buffers, and the kernel, in the command buffer, the draws, so each command holds what both wrote |
+//!
 //! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
 //! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
 //! 8 by 16, one kernel thread a command, and no function holds a loop.
@@ -69,17 +78,18 @@
 use super::indirect_commands::{fixture_inputs, shaders_of};
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, EncodedRange, Failure, Input, MetalSource, RangeWrite};
-use crate::case::{CommandCopier, CommandCopies, Handle, InheritedBuffer};
+use crate::case::{CommandCopier, CommandCopies, Handle, HostCall, InheritedBuffer};
 use crate::case::{Side, TARGET_TEXEL};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
+use crate::indirect_commands::RenderCommandStep;
 use crate::recording::ShaderRef;
 use crate::render::VertexStride;
 use crate::render::{TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout};
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
 use metal2vulkan::metal::{
-    IndirectCommandType, PixelFormat, TessellationControlPointIndexType, VertexFormat,
-    VertexStepFunction,
+    IndexType, IndirectCommandType, PixelFormat, PrimitiveType, TessellationControlPointIndexType,
+    VertexFormat, VertexStepFunction,
 };
 
 /// The owned fixture whose rasterization-disabled vertex function writes
@@ -130,6 +140,28 @@ pub const INHERIT: &str = "indirect-commands-inherit-buffers";
 pub const INHERIT_INDEXED: &str = "indirect-commands-inherit-buffers-indexed-draws";
 pub const INHERIT_OVER_OWN: &str = "indirect-commands-inherit-buffers-over-their-own";
 pub const INHERIT_INDEXED_PATCHES: &str = "indirect-commands-inherit-buffers-indexed-patch-draws";
+
+/// The rows whose commands the CPU encodes.
+pub const CPU: &str = "indirect-commands-encoded-by-the-cpu";
+pub const CPU_PLAIN: &str = "indirect-commands-encoded-by-the-cpu-plain-draws";
+pub const CPU_PATCHES: &str = "indirect-commands-encoded-by-the-cpu-patch-draws";
+pub const CPU_INDEXED_PATCHES: &str = "indirect-commands-encoded-by-the-cpu-indexed-patch-draws";
+pub const CPU_RESETS: &str = "indirect-commands-encoded-by-the-cpu-reset-and-encoded-again";
+pub const CPU_BUFFERS: &str = "indirect-commands-encoded-by-the-cpu-and-a-kernel";
+
+/// What encodes a row's commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum By {
+    /// The fixture's kernel alone.
+    Kernel,
+    /// The CPU alone.
+    Cpu,
+    /// The CPU alone, which then resets command 2, resets commands 4 to 6 and encodes command 5
+    /// again.
+    CpuThenResets,
+    /// The CPU each command's buffers, then the kernel each command's draw.
+    CpuBuffers,
+}
 
 /// The command whose mark the encoder binds for commands that inherit its buffers, and the one
 /// whose tint.
@@ -286,6 +318,72 @@ impl Draws {
             inherited.push(bound(true, 4, tint, 0));
         }
         inherited
+    }
+
+    /// The calls that encode command `i` on the CPU, of the kernel's `buffers`: the buffers the
+    /// kernel's thread `i` binds and, where `draws`, its draw.
+    fn host_steps(self, buffers: &[Handle], i: u32, draws: bool) -> Vec<RenderCommandStep> {
+        let vertex = |at: usize, offset, index| RenderCommandStep::VertexBuffer {
+            buffer: buffers[at],
+            offset,
+            index,
+        };
+        let own = 4 * u64::from(i);
+        let mut steps = vec![vertex(1, own, 0), vertex(2, 0, 1), vertex(3, 0, 2)];
+        if let Draws::Indexed | Draws::Inherited | Draws::InheritedIndexed = self {
+            steps.push(RenderCommandStep::FragmentBuffer {
+                buffer: buffers[4],
+                offset: own,
+                index: 0,
+            });
+        }
+        let draw = match self {
+            Draws::Indexed | Draws::InheritedIndexed => RenderCommandStep::DrawIndexed {
+                primitive: PrimitiveType::Triangle,
+                count: 6,
+                index_type: IndexType::UInt16,
+                indices: buffers[5],
+                offset: 12 * u64::from(i % 2),
+                instances: 1,
+                base_vertex: 4 * i as i32,
+                base_instance: i,
+            },
+            Draws::Plain | Draws::Inherited => RenderCommandStep::Draw {
+                primitive: PrimitiveType::Triangle,
+                first: 6 * i,
+                count: 6,
+                instances: 1 + i % 2,
+                base_instance: i,
+            },
+            Draws::Patches => RenderCommandStep::DrawPatches {
+                control_points: 1,
+                first: i,
+                count: 1,
+                patch_indices: None,
+                patch_index_offset: 0,
+                instances: 1 + i % 2,
+                base_instance: i,
+                factors: buffers[4],
+                factor_offset: 0,
+                factor_instance_stride: 0,
+            },
+            Draws::IndexedPatches => RenderCommandStep::DrawIndexedPatches {
+                control_points: 4,
+                first: i,
+                count: 1,
+                patch_indices: None,
+                patch_index_offset: 0,
+                control_point_indices: buffers[4],
+                control_point_index_offset: 0,
+                instances: 1 + i % 2,
+                base_instance: i,
+                factors: buffers[5],
+                factor_offset: 0,
+                factor_instance_stride: 0,
+            },
+        };
+        steps.extend(draws.then_some(draw));
+        steps
     }
 
     /// The kernel's buffers 1 and up, by name, and how many of them, from the second, the
@@ -452,6 +550,8 @@ pub struct GpuRange {
     copied: Option<Copied>,
     /// Whether the commands inherit the encoder's buffers.
     inherits: bool,
+    /// What encodes the commands.
+    by: By,
 }
 
 fn words(values: &[u32]) -> Vec<u8> {
@@ -475,6 +575,41 @@ impl GpuRange {
                 (2 * location).wrapping_sub(length),
             ]),
         }
+    }
+
+    /// Whether a kernel encodes any of the commands.
+    fn kernel(&self) -> bool {
+        matches!(self.by, By::Kernel | By::CpuBuffers)
+    }
+
+    /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`: the draws' own, or, where the
+    /// CPU binds the buffers of a kernel that binds none, those it binds.
+    fn bind_counts(&self) -> [u32; 2] {
+        match self.by {
+            By::CpuBuffers => [3, 1],
+            By::Kernel | By::Cpu | By::CpuThenResets => self.draws.bind_counts(),
+        }
+    }
+
+    /// What the CPU encodes, of the kernel's `buffers`.
+    fn host(&self, buffers: &[Handle]) -> Vec<HostCall> {
+        let command = |i| HostCall::Command {
+            command: i,
+            steps: (self.draws).host_steps(buffers, i, self.by != By::CpuBuffers),
+        };
+        let mut calls: Vec<HostCall> = match self.by {
+            By::Kernel => return Vec::new(),
+            By::Cpu | By::CpuThenResets | By::CpuBuffers => (0..COMMANDS).map(command).collect(),
+        };
+        if self.by == By::CpuThenResets {
+            calls.push(HostCall::Command {
+                command: 2,
+                steps: vec![RenderCommandStep::Reset],
+            });
+            calls.push(HostCall::Reset { first: 4, count: 3 });
+            calls.push(command(5));
+        }
+        calls
     }
 
     fn source_name(&self) -> &'static str {
@@ -555,7 +690,8 @@ impl Case for GpuRange {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
-        for entry in self.draws.functions() {
+        let kernel = usize::from(!self.kernel());
+        for &entry in &self.draws.functions()[kernel..] {
             shaders.extend(shaders_of(self.draws.fixture(), entry)?);
         }
         if self.drawn {
@@ -598,6 +734,11 @@ impl Case for GpuRange {
         if self.inherits {
             let bound = self.draws.inherited(&[0, 1, 2, 3, 4].map(Handle));
             inputs.push(Input::bytes("inherited", format!("{bound:?}").as_bytes()));
+        }
+        if self.by != By::Kernel {
+            let calls = self.host(&[0, 1, 2, 3, 4, 5].map(Handle));
+            let calls = format!("{:?}, {calls:?}", self.bind_counts());
+            inputs.push(Input::bytes("host-calls", calls.as_bytes()));
         }
         if let Some(copied) = self.copied {
             if let Copied::Kernel(_) | Copied::Vertex(_) = copied {
@@ -672,13 +813,15 @@ impl Case for GpuRange {
         let [kernel, vertex, fragment] = self.draws.functions();
         let (vertex_layout, tessellation) = self.draws.control_points();
         let inherited = self.inherits.then(|| self.draws.inherited(&buffers));
+        let host = self.host(&buffers);
         let run = EncodedRange {
             library: library_handle,
-            kernel,
+            host: &host,
+            kernel: self.kernel().then_some(kernel),
             buffers: &buffers,
             commands: COMMANDS,
             command_types: self.draws.command_types(),
-            bind_counts: self.draws.bind_counts(),
+            bind_counts: self.bind_counts(),
             inherited: inherited.as_deref(),
             vertex,
             fragment,
@@ -758,6 +901,7 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         drawn,
         copied: None,
         inherits: false,
+        by: By::Kernel,
     });
     let inherited = [
         (INHERIT, Draws::Inherited),
@@ -772,6 +916,24 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         drawn: false,
         copied: None,
         inherits: true,
+        by: By::Kernel,
+    });
+    let encoded = [
+        (CPU, Draws::Indexed, [1, 5], By::Cpu),
+        (CPU_PLAIN, Draws::Plain, [1, 5], By::Cpu),
+        (CPU_PATCHES, Draws::Patches, [1, 5], By::Cpu),
+        (CPU_INDEXED_PATCHES, Draws::IndexedPatches, [1, 5], By::Cpu),
+        (CPU_RESETS, Draws::Indexed, [0, 8], By::CpuThenResets),
+        (CPU_BUFFERS, Draws::InheritedIndexed, [1, 5], By::CpuBuffers),
+    ];
+    let encoded = (encoded.into_iter()).map(|(name, draws, range, by)| GpuRange {
+        name,
+        draws,
+        range,
+        drawn: false,
+        copied: None,
+        inherits: false,
+        by,
     });
     let copies = (copies.into_iter()).map(|(name, draws, range, copied)| GpuRange {
         name,
@@ -780,8 +942,9 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         drawn: false,
         copied: Some(copied),
         inherits: false,
+        by: By::Kernel,
     });
-    (ranges.chain(copies).chain(inherited))
+    (ranges.chain(copies).chain(inherited).chain(encoded))
         .map(|row| Box::new(row) as Box<dyn Case>)
         .collect()
 }

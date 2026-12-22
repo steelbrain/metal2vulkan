@@ -17,11 +17,11 @@ use crate::archives::{
 use crate::argument_encoders::{ArgumentDescriptorSpec, ArgumentWrite, EncoderFacts};
 use crate::case::{
     Answer, ArgumentSlot, Bindings, CommandCopier, CommandCopies, CommandDraw, CoordinateProbe,
-    CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, MappedCoordinates,
-    MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep, PassOutcome, RangeWrite,
-    RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest, SamplerSpec, ShaderSource, Side,
-    StageInRegion, StageInput, TextureRole, TextureSpec, TileFacts, TilePipelineSpec, TileStep,
-    Venue,
+    CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall,
+    MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep, PassOutcome,
+    RangeWrite, RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest, SamplerSpec, ShaderSource,
+    Side, StageInRegion, StageInput, TextureRole, TextureSpec, TileFacts, TilePipelineSpec,
+    TileStep, Venue,
 };
 use crate::command_buffer_facts::CommandBufferFacts;
 use crate::compute_descriptors::{
@@ -4709,13 +4709,18 @@ impl Side for MetalSide {
                     .newRenderPipelineStateWithDescriptor_error(&descriptor)
                     .map_err(|error| Failure::named("NewRenderPipelineState", error.to_string()))
             };
-        let kernel_function = function(self, run.library, run.kernel)?;
         let vertex_function = function(self, run.library, run.vertex)?;
         let fragment_function = function(self, run.library, run.fragment)?;
-        let kernel = self
-            .device
-            .newComputePipelineStateWithFunction_error(&kernel_function)
-            .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
+        let kernel = match run.kernel {
+            None => None,
+            Some(name) => {
+                let function = function(self, run.library, name)?;
+                let state = (self.device).newComputePipelineStateWithFunction_error(&function);
+                Some(state.map_err(|error| {
+                    Failure::named("NewComputePipelineState", error.to_string())
+                })?)
+            }
+        };
         let state = render_state(&vertex_function, Some(&*fragment_function))?;
         let writer = match run.written {
             RangeWrite::Copied { .. } => None,
@@ -4754,6 +4759,21 @@ impl Side for MetalSide {
             })
         };
         let icb = commands()?;
+        for call in run.host {
+            // SAFETY: the case's commands and ranges lie in the buffer's.
+            match call {
+                HostCall::Command { command, steps } => {
+                    let encoded: Retained<ProtocolObject<dyn MTLIndirectRenderCommand>> =
+                        unsafe { icb.indirectRenderCommandAtIndex(*command as usize) };
+                    for step in steps {
+                        self.encode_render_command(&encoded, step)?;
+                    }
+                }
+                HostCall::Reset { first, count } => unsafe {
+                    icb.resetWithRange(NSRange::new(*first as usize, *count as usize));
+                },
+            }
+        }
         // The buffer the pass executes: the encoded one, or the one its commands are copied into.
         let executed = match run.copied {
             Some(CommandCopies { within: false, .. }) => commands()?,
@@ -4836,33 +4856,35 @@ impl Side for MetalSide {
             .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
 
         // The kernel encodes the commands, one thread a command.
-        let compute = command_buffer
-            .computeCommandEncoder()
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil".to_owned()))?;
-        compute.setComputePipelineState(&kernel);
-        // SAFETY: each buffer is at least as long as the kernel's binding reads, and the encoder
-        // outlives the calls.
-        unsafe {
-            compute.setBuffer_offset_atIndex(Some(&arguments), 0, 0);
-            for (index, buffer) in buffers.iter().enumerate() {
-                compute.setBuffer_offset_atIndex(Some(buffer), 0, index + 1);
+        if let Some(kernel) = &kernel {
+            let compute = command_buffer.computeCommandEncoder().ok_or_else(|| {
+                Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
+            })?;
+            compute.setComputePipelineState(kernel);
+            // SAFETY: each buffer is at least as long as the kernel's binding reads, and the
+            // encoder outlives the calls.
+            unsafe {
+                compute.setBuffer_offset_atIndex(Some(&arguments), 0, 0);
+                for (index, buffer) in buffers.iter().enumerate() {
+                    compute.setBuffer_offset_atIndex(Some(buffer), 0, index + 1);
+                }
             }
+            compute.useResource_usage(ProtocolObject::from_ref(&*icb), MTLResourceUsage::Write);
+            let threads = run.commands as usize;
+            compute.dispatchThreads_threadsPerThreadgroup(
+                MTLSize {
+                    width: threads,
+                    height: 1,
+                    depth: 1,
+                },
+                MTLSize {
+                    width: threads.min(64),
+                    height: 1,
+                    depth: 1,
+                },
+            );
+            compute.endEncoding();
         }
-        compute.useResource_usage(ProtocolObject::from_ref(&*icb), MTLResourceUsage::Write);
-        let threads = run.commands as usize;
-        compute.dispatchThreads_threadsPerThreadgroup(
-            MTLSize {
-                width: threads,
-                height: 1,
-                depth: 1,
-            },
-            MTLSize {
-                width: threads.min(64),
-                height: 1,
-                depth: 1,
-            },
-        );
-        compute.endEncoding();
 
         if let Some(CommandCopies {
             by: CommandCopier::Blit { first, count, to },

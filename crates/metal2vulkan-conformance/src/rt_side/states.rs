@@ -1,8 +1,8 @@
 //! The rt side's state and target calls that the runtime has the counterpart of: a compute state's
 //! limit under its descriptor, a compute state for indirect commands (the runtime's typed refusal),
 //! a compute state of a whole descriptor, a command queue's slots, a fragment fill, an execution
-//! of a kernel-encoded indirect command buffer over a range the GPU writes, and a render target of
-//! the mesh family's format.
+//! of an indirect command buffer over a range the GPU writes, and a render target of the mesh
+//! family's format.
 
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
@@ -212,10 +212,15 @@ impl RtSide<'_> {
                 .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
                 .map_err(|error| on.failure(&error))
         };
-        let kernel = rt::ComputePipelineDescriptor::new(function(self, run.library, run.kernel)?);
-        let kernel = (on.device)
-            .new_compute_pipeline_state(&kernel, |samplers| Ok(on.sampler_ids(samplers)))
-            .map_err(|error| on.failure(&error))?;
+        let kernel = match run.kernel {
+            None => None,
+            Some(name) => {
+                let kernel = rt::ComputePipelineDescriptor::new(function(self, run.library, name)?);
+                let state = (on.device)
+                    .new_compute_pipeline_state(&kernel, |samplers| Ok(on.sampler_ids(samplers)));
+                Some(state.map_err(|error| on.failure(&error))?)
+            }
+        };
         let state = render_state(
             function(self, run.library, run.vertex)?,
             Some(function(self, run.library, run.fragment)?),
@@ -242,6 +247,11 @@ impl RtSide<'_> {
         let icb = (on.device)
             .new_indirect_command_buffer(&descriptor, run.commands)
             .map_err(of_rt)?;
+        if !run.host.is_empty() {
+            return Err(crate::case::Failure::unavailable(
+                "indirectRenderCommandAtIndex:",
+            ));
+        }
         let arguments = self.buffer(&icb.gpu_resource_id().to_le_bytes())?;
         let arguments = self.held(arguments)?.clone();
         // The buffer the pass executes: the encoded one, or the one its commands are copied into.
@@ -310,21 +320,23 @@ impl RtSide<'_> {
         let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;
 
         // The kernel encodes the commands, one thread a command.
-        let mut compute =
-            (command_buffer.compute_command_encoder(rt::DispatchType::Serial)).map_err(of_rt)?;
-        let encoded = (|| {
-            compute.set_compute_pipeline_state(&kernel).map_err(of_rt)?;
-            (compute.set_buffer(Some(&arguments), 0, 0)).map_err(of_rt)?;
-            for (index, buffer) in (1..).zip(&buffers) {
-                (compute.set_buffer(Some(buffer), 0, index)).map_err(of_rt)?;
-            }
-            let written = rt::Resource::IndirectCommandBuffer(&icb);
-            (compute.use_resource(written, rt::ResourceUsage::WRITE)).map_err(of_rt)?;
-            let threads = [run.commands, 1, 1];
-            (compute.dispatch_threads(threads, [run.commands.min(64), 1, 1])).map_err(of_rt)
-        })();
-        compute.end_encoding();
-        encoded?;
+        if let Some(kernel) = &kernel {
+            let mut compute = (command_buffer.compute_command_encoder(rt::DispatchType::Serial))
+                .map_err(of_rt)?;
+            let encoded = (|| {
+                compute.set_compute_pipeline_state(kernel).map_err(of_rt)?;
+                (compute.set_buffer(Some(&arguments), 0, 0)).map_err(of_rt)?;
+                for (index, buffer) in (1..).zip(&buffers) {
+                    (compute.set_buffer(Some(buffer), 0, index)).map_err(of_rt)?;
+                }
+                let written = rt::Resource::IndirectCommandBuffer(&icb);
+                (compute.use_resource(written, rt::ResourceUsage::WRITE)).map_err(of_rt)?;
+                let threads = [run.commands, 1, 1];
+                (compute.dispatch_threads(threads, [run.commands.min(64), 1, 1])).map_err(of_rt)
+            })();
+            compute.end_encoding();
+            encoded?;
+        }
 
         if let Some(CommandCopies {
             by: CommandCopier::Blit { first, count, to },
@@ -438,7 +450,7 @@ impl RtSide<'_> {
             Some((CopyState::Vertex(state), ..)) => (None, Some(state)),
             None => (None, None),
         };
-        for kernel in std::iter::once(kernel).chain(copy_kernel) {
+        for kernel in kernel.into_iter().chain(copy_kernel) {
             let at = keep(&mut self.pipelines, kernel);
             self.dispatched.insert(at.0 as usize);
         }
