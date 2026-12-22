@@ -3,6 +3,7 @@
 # `lavapipe-image replay` each case named here, and says so in the log. Measured by a run without
 # the node: each of these fails there, and passes with it.
 test metal2vulkan-validation replay::rt_replay::a_video_surface_is_waited_for_at_its_ready_point_once
+test metal2vulkan-validation replay::rt_replay::the_play_s_own_textures_take_its_video_and_exported_surface_planes
 case surface-textures-420v-luma-r8
 case surface-textures-420v-chroma-rg8
 case surface-textures-x420-luma-r16
