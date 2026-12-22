@@ -212,7 +212,9 @@ mod on_device {
             let class = MemoryClass::Shared;
             let len = class.block_len();
             let at = 1u64 << 40;
-            let made = counters.metrics().blocks_made;
+            // The allocations of takes and replays alone: the block-maker thread's, which it may
+            // make at any time of a new device, are not among them.
+            let made = counters.metrics().shared_take_allocations.count;
             for (what, offset, bytes, alloc_len, gpu_address) in [
                 ("of no bytes", 0, 0, len, at),
                 (
@@ -243,7 +245,7 @@ mod on_device {
                 }
             }
             assert_eq!(
-                counters.metrics().blocks_made,
+                counters.metrics().shared_take_allocations.count,
                 made,
                 "{name}: an allocation made for a refused capture"
             );
