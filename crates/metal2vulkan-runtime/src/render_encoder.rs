@@ -370,7 +370,11 @@ impl Shadowed {
 /// alignments again.
 ///
 /// A change is the encoder's own call: a pipeline state set, or a buffer, an offset, bytes or a
-/// texture bound. Nothing outside the encoder changes what a fact holds: each is of the objects
+/// texture bound. A buffer slot that takes another offset, buffer or copy of bytes at the same
+/// stride leaves the facts held, where the draw writes none of them, but for its vertex buffer,
+/// which the draw patches ([`update_offsets`]), and for `managed`, which its bind raises: a
+/// `managed` that no buffer bound explains any more has each draw look at its buffers again, no
+/// more. Nothing outside the encoder changes what a fact holds: each is of the objects
 /// bound (a buffer's device copy, storage and length, a texture's image, storage and pixel
 /// format) and of the pass, which do not change. What can change outside it between two draws, a
 /// Managed buffer's textures over its device copy and the textures over a buffer in images of
@@ -826,26 +830,32 @@ fn update_offsets(
         while slots != 0 {
             let slot = slots.trailing_zeros();
             slots &= slots - 1;
-            let Bound::Buffer { buffer, offset, .. } = &table.buffers[slot as usize] else {
-                return false;
-            };
+            let held = &table.buffers[slot as usize];
             for &used in layout.uses(stage, slot) {
                 match used {
                     OffsetUse::Address { at, mask } => {
-                        if check_alignment(slot, mask, buffer, *offset).is_err() {
-                            return false;
+                        if let Bound::Buffer { buffer, offset, .. } = held {
+                            if check_alignment(slot, mask, buffer, *offset).is_err() {
+                                return false;
+                            }
                         }
                         write_buffer_address(push, at, table, slot, 0);
                         last.pushes(at, 8);
                     }
                     OffsetUse::Bounds(at) => {
-                        // The second word is the buffer length, which did not change.
-                        push[at..at + 4].copy_from_slice(&table.bounds(slot)[..4]);
-                        last.pushes(at, 4);
+                        push[at..at + 8].copy_from_slice(&table.bounds(slot));
+                        last.pushes(at, 8);
                     }
                     OffsetUse::Vertex(binding) => {
-                        let Ok((buffer, at)) = vertex_range(slot, buffer, *offset) else {
-                            return false;
+                        let (buffer, at) = match held {
+                            Bound::Buffer { buffer, offset, .. } => {
+                                match vertex_range(slot, buffer, *offset) {
+                                    Ok(range) => range,
+                                    Err(_) => return false,
+                                }
+                            }
+                            Bound::Bytes(placed, ..) => (placed.buffer, placed.offset),
+                            Bound::Empty => return false,
                         };
                         (vertex[binding].1, vertex[binding].2) = (buffer, at);
                         last.vertex = None;
@@ -1281,7 +1291,8 @@ pub struct RenderCommandEncoder {
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
-    /// Buffer slots whose object stayed bound but whose offset changed, by stage.
+    /// Buffer slots whose offset changed, or that hold another buffer or copy of bytes in place of
+    /// one with the same stride ([`rebind`](Self::rebind)), by stage.
     dirty_offsets: [u32; TABLES],
 }
 
@@ -2355,9 +2366,30 @@ impl RenderCommandEncoder {
             }
             None => Bound::Empty,
         };
-        self.tables[table].buffers[slot] = bound;
-        self.changed();
+        self.rebind(table, slot, bound);
         Ok(())
+    }
+
+    /// Binds `bound` at buffer slot `slot` of `table`. In place of another buffer or copy of bytes
+    /// bound with the same stride, it changes what the slot's address, bounds and vertex range
+    /// are, which the next draw patches as it patches a moved offset, and whether a buffer the
+    /// draw reaches has a device copy. A slot that was empty, or is now, and another stride change
+    /// what a draw reads beside those.
+    fn rebind(&mut self, table: usize, slot: usize, bound: Bound) {
+        let stride = |bound: &Bound| match bound {
+            Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride) => Some(*stride),
+            Bound::Empty => None,
+        };
+        let held = &mut self.tables[table].buffers[slot];
+        let patched = stride(&bound).is_some() && stride(held) == stride(&bound);
+        if let Bound::Buffer { buffer, .. } = &bound {
+            self.facts.managed |= buffer.held().1.is_some();
+        }
+        *held = bound;
+        match patched {
+            true => self.dirty_offsets[table] |= 1 << slot,
+            false => self.changed(),
+        }
     }
 
     /// `setVertexBufferOffset:atIndex:`. A layout of `MTLBufferLayoutStrideDynamic` at the slot
@@ -2468,8 +2500,7 @@ impl RenderCommandEncoder {
         let slot = slot(index)?;
         let length = crate::encoder::bytes_length(bytes)?;
         let placed = self.building().write_ring_placed(bytes)?;
-        self.tables[table].buffers[slot] = Bound::Bytes(placed, length, stride);
-        self.changed();
+        self.rebind(table, slot, Bound::Bytes(placed, length, stride));
         Ok(())
     }
 
@@ -4746,11 +4777,12 @@ impl RenderCommandEncoder {
                 .invalid_resource();
             return Ok(());
         }
-        // Offsets moved since the last draw change the push bytes and the vertex buffers alone. The
-        // facts are of the buffers, whole: a Managed one's device copy, what the commit names of
-        // it and of a Shared one, and the copies its textures owe reach every offset, and what a
-        // draw looks at again it looks at below. A slot the draw writes, and a draw that reads an
-        // attachment, whose push bytes each draw fills, find theirs again.
+        // Offsets moved and buffers replaced since the last draw change the push bytes and the
+        // vertex buffers alone. The facts are of the buffers, whole: a Managed one's device copy,
+        // what the commit names of it and of a Shared one, and the copies its textures owe reach
+        // every offset, a buffer bound was kept at its bind, and what a draw looks at again it
+        // looks at below. A slot the draw writes, and a draw that reads an attachment, whose push
+        // bytes each draw fills, find theirs again.
         if self.dirty_offsets != [0; TABLES] {
             let last = (self.building.as_deref_mut())
                 .map(|building| &mut building.last_draw)
