@@ -14,6 +14,8 @@
 //! - **A handler's signal.** A command buffer whose completed handler sets the value a later
 //!   command buffer of its queue waits for completes, its handler runs, and the later one, held
 //!   on the host until then, completes.
+//! - **A handler beside later work.** A command buffer's completed handler runs while a later one
+//!   of another queue, submitted behind it, still runs on the GPU.
 //! - **Handlers before recycling.** A command buffer's completed handlers begin before its command
 //!   pool is reset, and a later command buffer's of its round after the earlier ones' were.
 //! - **A wait before a later command buffer's handlers.** A wait for one of a round's command
@@ -511,6 +513,94 @@ fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_
         assert_eq!(event.signaled_value(), 1, "{name}");
         assert_eq!(holds() - held_before, 1, "{name}: B held once");
         drop((a, b, buffer, block, event, queue, device));
+    });
+}
+
+/// The fills of the short command buffer of [`a_handler_runs_while_later_work_does`]'s rounds:
+/// enough that it still runs as the long one behind it is submitted.
+#[cfg(m2v_gpu)]
+const SHORT_FILLS: u32 = 64;
+
+/// The fills of the long one, which begins as the short one ends.
+#[cfg(m2v_gpu)]
+const LONG_FILLS: u32 = 16 * SHORT_FILLS;
+
+/// The rounds of [`a_handler_runs_while_later_work_does`].
+#[cfg(m2v_gpu)]
+const LATER_ROUNDS: u32 = 10;
+
+/// A command buffer's completed handler runs once its own work ended, while a later command buffer
+/// of another queue, submitted behind it, still runs on the GPU: Metal reports a command buffer at
+/// its own end, whatever the device does after it. The completion thread reads a command buffer's
+/// timestamps before its handlers, so a driver whose read of query results waits for the device to
+/// idle would hold the handler for the later work's length (lavapipe's does, a known gap of the
+/// runtime's README, so this runs on GPUs alone).
+///
+/// Each of [`LATER_ROUNDS`] rounds commits a short command buffer on one queue and one of 16 times
+/// its fills on another, and reads in the short one's handler how the long one stands. A round
+/// whose long one was not yet submitted then (`Scheduled`) says nothing; one at least must have
+/// been. Of the others, the long one is not completed, and its own handler runs later.
+#[cfg(m2v_gpu)]
+#[test]
+fn a_handler_runs_while_later_work_does() {
+    each_device(Label::HandlerBeforeLaterWork, |name, _, device| {
+        let (block, buffer) = private(&device, FILL);
+        let (first, second) = (queue(&device), queue(&device));
+        let mut behind = Vec::new();
+        for round in 0..LATER_ROUNDS {
+            let short = first.command_buffer().expect("a command buffer");
+            let long = second.command_buffer().expect("a command buffer");
+            for (command_buffer, fills) in [(&short, SHORT_FILLS), (&long, LONG_FILLS)] {
+                for fill in 0..fills {
+                    blit_fill(command_buffer, &buffer, (round + fill) as u8);
+                }
+            }
+            let (ended, ends) = mpsc::channel();
+            let (seen, of) = (ended.clone(), long.clone());
+            short
+                .add_completed_handler(move |_| {
+                    let _ = seen.send(('a', of.status(), Instant::now()));
+                })
+                .expect("a completed handler");
+            long.add_completed_handler(move |cb| {
+                let _ = ended.send(('b', cb.status(), Instant::now()));
+            })
+            .expect("a completed handler");
+            let committed = Instant::now();
+            short.commit().expect("a commit");
+            long.commit().expect("a commit");
+            let next = || ends.recv_timeout(PATIENCE).expect("a completed handler");
+            let ((who, status, short_at), (_, _, long_at)) = (next(), next());
+            finished(name, &short);
+            finished(name, &long);
+            assert_eq!(
+                who, 'a',
+                "{name}: round {round}: the long one's handler ran first"
+            );
+            let run = |cb: &CommandBuffer| (cb.gpu_end_time() - cb.gpu_start_time()) as f64 / 1e6;
+            println!(
+                "{name}: HANDLER-LATE round {round}: the short one ran {:.2} ms and the long one \
+                 {:.2} ms on the GPU; their handlers ran {:.2} and {:.2} ms after the first commit, \
+                 the long one {status:?} in the short one's",
+                run(&short),
+                run(&long),
+                (short_at - committed).as_secs_f64() * 1e3,
+                (long_at - committed).as_secs_f64() * 1e3,
+            );
+            match status {
+                CommandBufferStatus::Committed => {}
+                _ => behind.push(status),
+            }
+        }
+        assert!(
+            !behind.is_empty(),
+            "{name}: no round had the long command buffer submitted as the short one's handler ran"
+        );
+        assert!(
+            (behind.iter()).all(|&status| status == CommandBufferStatus::Scheduled),
+            "{name}: the short command buffer's handler ran with the long one behind it {behind:?}"
+        );
+        drop((buffer, block, first, second, device));
     });
 }
 

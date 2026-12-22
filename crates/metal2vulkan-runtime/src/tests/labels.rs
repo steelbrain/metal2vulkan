@@ -576,6 +576,7 @@ labels! {
     HalfSimdReductions = "half_simd_reductions",
     HandlerOrders = "handler_orders",
     HandlerSetsLaterWait = "handler_sets_later_wait",
+    HandlerBeforeLaterWork = "handler_before_later_work",
     Heap = "heap",
     HeapAliasAcross = "heap_alias_across",
     HeapAliasArraysAcross = "heap_alias_arrays_across",
