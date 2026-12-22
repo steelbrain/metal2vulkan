@@ -323,4 +323,65 @@ mod on_device {
             println!("{name}: each vertex at its bind's stride, fixed-function and pulled");
         });
     }
+
+    /// Strides Vulkan's vertex input fetches at none of: 1, 2 and 6, off the attribute's four
+    /// bytes, 3 at a bind offset of 4, and `MTLAttributeStrideStatic`, past every device's limit.
+    /// Each vertex reads the four bytes its stride reaches, zeros past the buffer, as an Apple M3
+    /// Max does (`vertex-stride-buffers-misaligned`, `vertex-stride-buffers-static`), and draws at
+    /// 8 before, between and after them read theirs.
+    #[test]
+    fn every_device_draws_at_strides_vertex_input_does_not_fetch_at() {
+        let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
+            return;
+        };
+        const DRAWS: [(u64, u64); 8] = [
+            (0, 8),
+            (0, 1),
+            (0, 2),
+            (0, 8),
+            (4, 3),
+            (0, 6),
+            (8, u64::MAX),
+            (0, 8),
+        ];
+        let bytes = attribute_bytes();
+        let mut want = Vec::new();
+        for (offset, stride) in DRAWS {
+            for v in 0..VERTICES {
+                // The shader's displacement: the vertex times the stride's low 32 bits.
+                let at = offset + u64::from(v) * u64::from(stride as u32);
+                let element = usize::try_from(at)
+                    .ok()
+                    .and_then(|at| bytes.get(at..at + 4))
+                    .map_or(0, |word| {
+                        u32::from_le_bytes(word.try_into().expect("a word"))
+                    });
+                want.extend([element, v]);
+            }
+        }
+        each_device(Label::VertexStridesUnfetched, |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let attributes = buffers.of(&device, &bytes);
+            let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
+            drawn(name, &device, &descriptor(&library, ENTRY, false), |e| {
+                for (at, (offset, stride)) in (0..).zip(DRAWS) {
+                    ok(name, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
+                    let bound = e.set_vertex_buffer_with_attribute_stride(
+                        Some(&attributes),
+                        offset,
+                        stride,
+                        ATTRIBUTES,
+                    );
+                    ok(name, bound);
+                    ok(
+                        name,
+                        e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
+                    );
+                }
+            });
+            let got = words(&out, want.len());
+            assert_eq!(got, want, "{name}: each vertex's element and id");
+            println!("{name}: each vertex at a stride vertex input does not fetch at");
+        });
+    }
 }

@@ -1270,6 +1270,7 @@ labels! {
     VertexStaticReach = "vertex_static_reach",
     VertexStaticStrides = "vertex_static_strides",
     VertexStrides = "vertex_strides",
+    VertexStridesUnfetched = "vertex_strides_unfetched",
     ViewLoopReads = "view_loop_reads",
     ViewRetention = "view_retention",
     ViewStorage = "view_storage",

@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1622 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9772 |
+| ledger rows (a case whose gap is recorded) | 9762 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2351,16 +2351,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `attribute-stride-buffer-offset` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `attribute-stride-inline-bytes` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `attribute-stride-plural-buffers` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
-| `attribute-stride-vertex-buffer` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `attribute-stride-vertex-bytes` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffer-misaligned` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffer-static` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffers-misaligned` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffers-static` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffer-offset-misaligned` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-buffer-offset-static` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-bytes-misaligned` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
-| `vertex-stride-bytes-static` | refused: no stream binds a stride per bind (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline … |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to border … |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to zero on… |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to zero on… |
