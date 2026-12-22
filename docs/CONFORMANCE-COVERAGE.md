@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1574 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9792 |
+| ledger rows (a case whose gap is recorded) | 9798 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5988,6 +5988,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md): the blend reads the source's alpha from the first output, and … |
 | `xr-blend-bgr10xr-premul` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
 | `xr-blend-bgr10xr-premul` | The padding written as documented (`PrecisionNote::ExtendedRangeDocumentedPadding`, docs/API.md), as the case's llvmpipe row records: every device writes 0. |
@@ -6003,6 +6006,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): screen, one and one minus the … |
+| `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-screen` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
