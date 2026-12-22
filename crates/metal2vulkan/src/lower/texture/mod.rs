@@ -385,6 +385,9 @@ pub struct Read {
     pub texel: TexelForm,
     /// The result is `{T, i8}`, with this lowered type.
     pub result: DemoteTy,
+    /// The function reads a depth texture, whose value the device's texel is: a heap element's
+    /// image is declared one of any `float` format.
+    pub depth: bool,
     /// How an out-of-bounds read returns Metal's texel.
     pub check: ReadCheck,
     /// Where the shader selects the out-of-bounds texel (under [`ReadCheck::Shader`], or past a
@@ -437,8 +440,8 @@ fn read_words(r: &Read) -> u32 {
             _ => 0,
         }
         + match r.texel.conv {
-            // A `float` sampled image's decode of an extended-range texture's codes.
-            TexelConv::F16 | TexelConv::F32 => extended_unorm::ARM_WORDS,
+            // A `float` sampled colour image's decode of an extended-range texture's codes.
+            TexelConv::F16 | TexelConv::F32 if !r.depth => extended_unorm::ARM_WORDS,
             _ => 0,
         }
         + if r.srgb_codes {
@@ -2217,6 +2220,7 @@ fn select_read(
         sample,
         texel,
         result,
+        depth: shape.depth,
         check,
         alpha,
         through,

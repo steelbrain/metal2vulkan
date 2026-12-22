@@ -2135,6 +2135,9 @@ fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
                 assert_eq!(lookups(&a, "access.handle.lookup"), 2, "{stem}");
                 assert_eq!(uses(&a, heap_read(&p)), 1, "{stem}");
                 assert_eq!(uses(&a, "texture.write.heap"), 1, "{stem}");
+                // A depth texel is the device's: no map of an extended-range texture's codes, whose
+                // first product is by this word (`extended_unorm`'s `KH`).
+                assert!(!a.module.words.contains(&0x3b00_8000), "{stem}");
                 assert_eq!(bindings_of(&t, is_heap).len(), 2, "{stem}");
                 let classes: Vec<_> = a
                     .interface
