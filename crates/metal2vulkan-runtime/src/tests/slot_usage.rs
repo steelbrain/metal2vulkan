@@ -2,9 +2,9 @@
 //! there asks: `ShaderRead` to sample, read or ask the size, `ShaderWrite` to write.
 //!
 //! Under a device cfg, on every device of the cfg's kind. Metal binds such a texture, plain Metal
-//! reads and writes its texels, and Metal's validation stops the dispatch or the draw (measured on
-//! an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422). Without the usage a slot
-//! reaches no element of the texture's, so it would read nil's null descriptor, element 0 of set
+//! reads its texels, and Metal's validation stops the dispatch or the draw (measured on an Apple
+//! M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422). But for a colour render target's
+//! reads (`crate::tests::usage_reads`), without the usage a slot reaches no element of the texture's, so it would read nil's null descriptor, element 0 of set
 //! 1, as zeros and drop its writes. Element 0 holds no texture (index 0 is nil's,
 //! `docs/RESOURCE-ID.md`), so every texture here takes an index of its own where it has one, and
 //! a read of element 0 answers zero where the bound texture's texels are not.
@@ -19,11 +19,11 @@
 //!   usage as `ShaderRead` and `PixelFormatView` alone and its validation stops the write). A
 //!   destination of `ShaderRead | RenderTarget | BlockWritesOnly` (`0x10005`) is written too:
 //!   Metal's validation takes the private bit `0x10000` as granting a kernel's write, and plain
-//!   Metal's write lands (an Apple M3 Max, macOS 27.0.1, job m3-max-83917). A
-//!   source made for render-target use alone (a colour target, which has an index and null
-//!   elements) and a destination made for shader reads alone (which has no storage element) each
-//!   refuse the dispatch, `Refusal::TextureUsageAtSlot` with the kernel's stage, the slot and the
-//!   usage, and the texture the write would reach keeps its bytes.
+//!   Metal's write lands (an Apple M3 Max, macOS 27.0.1, job m3-max-83917). So is one
+//!   from a source made for render-target use alone, a colour target, whose element reads it all
+//!   the same (`crate::away`). A destination made for shader reads alone (which has no storage
+//!   element) refuses the dispatch, `Refusal::TextureUsageAtSlot` with the kernel's stage, the slot
+//!   and the usage, and keeps its bytes.
 //! - The engine's `depth_fill_read` reads a `Depth32Float` texture made for render-target use
 //!   alone, which has no index, its depths filled by a blit: the dispatch is refused, and its
 //!   output keeps its bytes.
@@ -232,7 +232,7 @@ pub(crate) mod on_device {
                     "a render-target source",
                     source(target_usage, Some(8)),
                     plain(shader_write, Some(9)),
-                    refused(Stage::Kernel, 0, target_usage),
+                    None,
                 ),
                 (
                     "a read-only destination",
@@ -432,12 +432,12 @@ pub(crate) mod on_device {
             let both = ResourceUsage::READ | ResourceUsage::WRITE;
             // What, the texture, the declared usage and whether it counts.
             let cases = [
-                ("a colour target", made(target_usage, Some(1)), both, 1),
+                ("a colour target", made(target_usage, Some(1)), both, 0),
                 (
                     "a colour target's read",
                     made(target_usage, Some(2)),
                     ResourceUsage::READ,
-                    1,
+                    0,
                 ),
                 ("a depth target's sample", depth, ResourceUsage::SAMPLE, 1),
                 (

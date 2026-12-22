@@ -204,10 +204,10 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, CommandBuffer, Device, DispatchType, Error, Gap, IndexClass, Library,
-        LoadAction, PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region,
-        RenderPassDescriptor, RenderPassKind, ScissorRect, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport,
+        AttachmentUsageCause, ClearColor, CommandBuffer, Device, DispatchType, Error, Gap,
+        IndexClass, Library, LoadAction, PixelFormat, PrecisionNote, PrimitiveType, Refusal,
+        Region, RenderPassDescriptor, RenderPassKind, ScissorRect, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
 
     fn texture(
@@ -910,7 +910,7 @@ mod on_device {
             );
             let sampled = texture(
                 &device,
-                TextureType::Type2D,
+                TextureType::Type3D,
                 PixelFormat::RGBA8Unorm,
                 [4, 4],
                 1,
@@ -985,6 +985,7 @@ mod on_device {
                     color(&sampled, 0),
                     Error::Refused(Refusal::AttachmentUsage {
                         pixel_format: PixelFormat::RGBA8Unorm,
+                        cause: AttachmentUsageCause::Image,
                     }),
                 ),
                 (

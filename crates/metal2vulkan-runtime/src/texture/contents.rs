@@ -727,6 +727,7 @@ impl Plan {
             resolves: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_samples: false,
             linear_inputs: false,
             plane_loop: false,
             plane_inputs: false,

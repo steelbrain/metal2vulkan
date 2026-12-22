@@ -98,7 +98,7 @@ impl Refusal {
             Refusal::DrawableSemaphoreRepeated => RefusalBasis::Ours,
             Refusal::BufferCopyRange { .. } => RefusalBasis::MetalDocumented,
             Refusal::BufferCopyOverlap { .. } => RefusalBasis::MetalDocumented,
-            Refusal::AttachmentUsage { .. } => RefusalBasis::MetalDocumented,
+            Refusal::AttachmentUsage { .. } => RefusalBasis::MetalMeasured,
             Refusal::ResolveTexture => RefusalBasis::MetalDocumented,
             Refusal::ResolveFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::AttachmentPlace { .. } => RefusalBasis::MetalMeasured,

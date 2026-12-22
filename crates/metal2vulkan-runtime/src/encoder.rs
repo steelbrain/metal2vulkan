@@ -2,6 +2,7 @@
 
 use crate::alias::Placement;
 use crate::arena;
+use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
@@ -26,7 +27,7 @@ use crate::pipeline::{
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::texture::{live_padded_plane, Region, StorageGap, Texture, TextureObject};
+use crate::texture::{live_padded_plane, Region, StorageGap, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
@@ -135,22 +136,23 @@ fn attribute_stride(stride: u64) -> u32 {
     stride as u32
 }
 
-/// [`Refusal::TextureUsageAtSlot`] where a texture of `usage` (its usage as Metal answers it) is
-/// bound at texture slot `index`, which a function of `stage` uses, and lacks the usage `asked`
-/// that the function's access there asks (`crate::pipeline::slot_usage`). A dispatch and a draw
+/// [`Refusal::TextureUsageAtSlot`] where `texture` is bound at texture slot `index`, which a
+/// function of `stage` uses, and lacks the usage `asked` that the function's access there asks
+/// (`crate::pipeline::slot_usage`), a read of a render target it has an element for aside
+/// (`TextureObject::uses`). A dispatch and a draw
 /// check each texture their functions' slots reach before they record anything.
 pub(crate) fn check_usage(
     stage: Stage,
     index: u32,
     asked: TextureUsage,
-    usage: TextureUsage,
+    texture: &Arc<TextureInner>,
 ) -> Result<(), Error> {
-    match usage.contains(asked) {
+    match texture.uses().contains(asked) {
         true => Ok(()),
         false => Err(Error::Refused(Refusal::TextureUsageAtSlot {
             stage,
             index,
-            usage,
+            usage: texture.metal_usage(),
         })),
     }
 }
@@ -295,6 +297,11 @@ pub struct ComputeCommandEncoder {
     /// The textures bound or declared that are over a buffer in an image of their own
     /// (`crate::over`).
     copied: u32,
+    /// The textures bound or declared whose images a dispatch that samples them moves from home
+    /// first (`crate::away`).
+    samples_away: u32,
+    /// The images the encoder's dispatches moved so, which its end moves home.
+    away: Away,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a
     /// dispatch whose kernel uses one fails its command buffer, as plain Metal's does.
     memoryless: u128,
@@ -569,6 +576,8 @@ impl CommandBuffer {
             slots: vec![Slot::Empty; BUFFER_SLOTS as usize],
             textures: vec![None; TEXTURE_SLOTS as usize],
             copied: 0,
+            samples_away: 0,
+            away: Away::default(),
             memoryless: 0,
             samplers: vec![None; SAMPLER_SLOTS as usize],
             threadgroup_lengths: Vec::new(),
@@ -761,6 +770,8 @@ impl ComputeCommandEncoder {
         };
         let held = &mut self.textures[index as usize];
         self.copied = self.copied - over::copied(held.as_deref()) + over::copied(lent.as_deref());
+        self.samples_away =
+            self.samples_away - away::moves(held.as_deref()) + away::moves(lent.as_deref());
         let bit = 1u128 << index;
         self.memoryless = match lent.as_deref().is_some_and(|t| t.memoryless()) {
             true => self.memoryless | bit,
@@ -1165,6 +1176,7 @@ impl ComputeCommandEncoder {
             Some((_, declared, ..)) => *declared = merge(*declared, access),
             None => {
                 self.copied += over::copied(texture.as_deref());
+                self.samples_away += away::moves(texture.as_deref());
                 self.declared.push((id, access, texture, span, place));
             }
         }
@@ -1348,6 +1360,11 @@ impl ComputeCommandEncoder {
             if self.wrote {
                 building.owe(Owed::EncoderEnd);
             }
+            // The images its dispatches sampled go home. The segment that moved them records
+            // still, but where a later dispatch began another and the device had no memory for it:
+            // that dispatch answered the error, and nothing can record here either.
+            let back: Vec<_> = self.away.back().collect();
+            let _ = building.move_images(&back);
             self.command_buffer.close_encoder(building);
         }
     }
@@ -1412,7 +1429,7 @@ impl ComputeCommandEncoder {
             // Each texture the kernel's slots reach, of the usage its access there asks.
             for &(slot, asked) in &inner.whole.interface.usages {
                 if let Some(Some(texture)) = self.textures.get(slot as usize) {
-                    check_usage(Stage::Kernel, slot, asked, texture.metal_usage())?;
+                    check_usage(Stage::Kernel, slot, asked, texture)?;
                 }
             }
             let interface = &inner.whole.interface;
@@ -1800,6 +1817,7 @@ impl ComputeCommandEncoder {
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).
             if building.aliased() {
+                building.move_images(&self.away.met())?;
                 building.places(accesses.places(interface))?;
             }
             // Textures over a buffer in an image of their own take their copies first
@@ -1854,6 +1872,19 @@ impl ComputeCommandEncoder {
                         }
                     }
                 }
+            }
+            // The images it samples out of their home layout move first (`crate::away`).
+            if self.samples_away > 0 {
+                let sampled = accesses
+                    .overs(interface, false, false)
+                    .filter(|(_, access)| access.reads());
+                let sampled = sampled.filter_map(|(reached, _)| match reached {
+                    Reached::Texture(texture) => Some(texture),
+                    _ => None,
+                });
+                let owed = self.away.owed(sampled);
+                building.move_images(&away::barriers(&owed))?;
+                self.away.moved(owed);
             }
             building.again.views &= self.facts.filled;
             let wrote = building.dispatch_hazards(self.serial, interface, &accesses)?;

@@ -11,6 +11,7 @@
 mod alias;
 mod arena;
 mod arrays;
+mod away;
 mod blit;
 mod block;
 mod bound;
@@ -96,12 +97,13 @@ pub use depth_stencil::DepthStencilState;
 pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
-    AttachmentReadCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule, DrawInputCause,
-    DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit, PartialThreadgroupsCause,
-    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
-    ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
-    TextureBacking, TextureBytesCause, TextureContentsCause, TextureContentsDiffers,
-    TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
+    AttachmentReadCause, AttachmentUsageCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule,
+    DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
+    PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind,
+    RenderPipelineKind, ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind,
+    StorageElementCase, TextureBacking, TextureBytesCause, TextureContentsCause,
+    TextureContentsDiffers, TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable,
+    WorkGroupLimit, YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

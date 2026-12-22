@@ -136,6 +136,7 @@
 //! carries [`PrecisionNote::DepthDenormals`].
 
 use crate::alias;
+use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, Unbound};
 use crate::counters::{home_moves, Gauge, Metric};
@@ -459,7 +460,7 @@ impl Facts {
                     MESH => Stage::Mesh,
                     _ => Stage::Fragment,
                 };
-                check_usage(stage, slot, asked, texture.metal_usage())?;
+                check_usage(stage, slot, asked, texture)?;
             }
         }
         // A bicubic sample's texture, of a format the filter's treatment is known for; a content
@@ -694,6 +695,9 @@ pub(crate) struct Tables {
     pub(crate) samplers: Box<[Option<Lent<SamplerState>>]>,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     pub(crate) copied: u32,
+    /// The textures bound whose images a draw that samples them moves from home first
+    /// (`crate::away`).
+    samples_away: u32,
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
     /// whose function uses one fails its command buffer, as plain Metal's does.
     pub(crate) memoryless: u128,
@@ -706,6 +710,7 @@ impl Tables {
             textures: vec![None; TEXTURE_SLOTS as usize].into_boxed_slice(),
             samplers: vec![None; SAMPLER_SLOTS as usize].into_boxed_slice(),
             copied: 0,
+            samples_away: 0,
             memoryless: 0,
         }
     }
@@ -728,6 +733,7 @@ impl Tables {
             }
         }
         self.copied = 0;
+        self.samples_away = 0;
         self.memoryless = 0;
     }
 
@@ -737,6 +743,8 @@ impl Tables {
         let held = &mut self.textures[slot as usize];
         self.copied =
             self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
+        self.samples_away =
+            self.samples_away - away::moves(held.as_deref()) + away::moves(texture.as_deref());
         let bit = 1u128 << slot;
         self.memoryless = match texture.as_deref().is_some_and(|t| t.memoryless()) {
             true => self.memoryless | bit,
@@ -1011,6 +1019,9 @@ struct Declarations {
     each: Vec<Declared>,
     /// The textures declared that are over a buffer in an image of their own (`crate::over`).
     copied: u32,
+    /// The textures declared whose images a draw that samples them moves from home first
+    /// (`crate::away`).
+    samples_away: u32,
     /// A declaration writes a Shared buffer or a texture the host reads through a copy of its own
     /// making (`Texture::host_reads`).
     host_write: bool,
@@ -1211,6 +1222,9 @@ pub struct RenderCommandEncoder {
     owed: bool,
     /// The images the pass moved to the feedback layout.
     moved: Vec<Moved>,
+    /// The images, none of them an attachment of the pass, that its draws moved from home to
+    /// sample them, which its second barrier moves home (`crate::away`).
+    away: Away,
     /// The images the pass's draws read through their shadows, without the feedback loop.
     shadowed: Vec<Shadowed>,
     /// The texture slots of the draw being recorded that read a shadow: function and slot.
@@ -1345,6 +1359,7 @@ impl CommandBuffer {
                     took_back: false,
                     owed: false,
                     moved: Vec::new(),
+                    away: Away::default(),
                     shadowed: Vec::new(),
                     shadow_slots: Vec::new(),
                     in_place: InPlace::default(),
@@ -3968,6 +3983,7 @@ impl RenderCommandEncoder {
             Some((_, each, ..)) => *each = merge(*each, access),
             None => {
                 declared.copied += over::copied(texture.as_deref());
+                declared.samples_away += away::moves(texture.as_deref());
                 declared.each.push((id, access, texture, span, place));
             }
         }
@@ -4934,6 +4950,7 @@ impl RenderCommandEncoder {
             || (patch_buffers.iter().flatten()).any(|buffer| buffer.managed_overs().is_some())
             || overs;
         self.draw_aliases()?;
+        self.sampled_away()?;
         match each {
             true => {
                 let [patch_indices, control_points] = patch_buffers;
@@ -5809,7 +5826,9 @@ impl RenderCommandEncoder {
             let a = &target.attachment;
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
-            if !reaches && !moved {
+            // One whose element names another layout than the image's home, in which the pass
+            // renders it, is read through the loop whatever it reaches (`crate::away`).
+            if !reaches && !moved && texture.read_elsewhere().is_none() {
                 continue;
             }
             if let Some(color) = self.in_place_color(draws, (table, slot, access), texture) {
@@ -6190,6 +6209,52 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// The images the draw samples out of their home layout, through its slots or a read
+    /// declaration, move first, between the rendering's end and its new beginning, or before it
+    /// (`crate::away`). One that is an attachment of the pass is the feedback loop's to move
+    /// ([`attachment_reads`](Self::attachment_reads)), and one the pass resolves into stays.
+    fn sampled_away(&mut self) -> Result<(), Error> {
+        let bound = self.tables.iter().any(|tables| tables.samples_away > 0);
+        if !bound && self.declared.samples_away == 0 {
+            return Ok(());
+        }
+        let Some(state) = &self.pipeline else {
+            return Ok(());
+        };
+        let tables = &self.tables;
+        let slots = (state.inner.compiled.draws.textures.iter())
+            .filter(|(.., access)| access.reads())
+            .filter_map(|&(table, slot, _)| tables[table].texture(slot));
+        let declared = (self.declared.each.iter())
+            .filter(|(_, access, ..)| access.reads())
+            .filter_map(|(_, _, texture, ..)| texture.as_deref());
+        let pass = &self.pass;
+        let sampled = slots.chain(declared).filter(|texture| {
+            let hazard = texture.hazard_id();
+            let attached = (pass.targets().map(|t| &t.texture))
+                .chain(pass.resolves().map(|r| &r.texture))
+                .any(|attached| attached.hazard_id() == hazard);
+            !attached
+        });
+        let owed = self.away.owed(sampled);
+        self.move_images(&away::barriers(&owed))?;
+        self.away.moved(owed);
+        Ok(())
+    }
+
+    /// Records `moves`, layout changes of images that are no attachment of the pass, before the
+    /// next draw: between the rendering's end and its new beginning, or before it. Nothing where
+    /// there are none.
+    fn move_images(&mut self, moves: &[vk::ImageMemoryBarrier2<'_>]) -> Result<(), Error> {
+        if moves.is_empty() {
+            return Ok(());
+        }
+        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        self.interrupt(false, |building, _| building.move_images(moves))?;
+        self.opens_pass = true;
+        Ok(())
+    }
+
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, and the moves of
     /// the heap textures it writes that an alias's write left stale, recorded between the
     /// rendering's end and its new beginning.
@@ -6197,6 +6262,8 @@ impl RenderCommandEncoder {
         if !self.core.heap_ids.any_linked() {
             return Ok(());
         }
+        let met = self.away.met();
+        self.move_images(&met)?;
         let Some(state) = &self.pipeline else {
             return Ok(());
         };
@@ -6679,7 +6746,8 @@ impl RenderCommandEncoder {
                     moved
                         .iter()
                         .map(|m| layout_barrier(m.image, m.whole, looped, m.home)),
-                ),
+                )
+                .chain(self.away.back()),
         );
         if self.pass.resolving {
             back.extend(

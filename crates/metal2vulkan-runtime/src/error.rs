@@ -672,15 +672,20 @@ pub enum Refusal {
     /// Metal's unknown usage takes every use, the private bit `BlockWritesOnly` (`0x10000`) takes
     /// a write as `ShaderWrite` does (Metal's validation passes the write, an Apple M3 Max, macOS
     /// 27.0.1), and a view's is its texture's, a view made with a swizzle included (the runtime's
-    /// known gap: its write runs, where Metal's validation stops it). The bind takes the texture,
-    /// as Metal's does; the command binds and records nothing. Without the usage a slot reaches no
-    /// element of the texture's (a texture no shader reaches has no index, a colour render target
-    /// made for neither shader reads nor writes has null elements, a texture not made for shader
-    /// writes has no storage element), so its reads would answer zeros and its writes would be
-    /// dropped.
+    /// known gap: its write runs, where Metal's validation stops it). A `sample` or `read` slot
+    /// reads a colour render target of one sample made without `ShaderRead` usage, as plain Metal
+    /// does, where the texture has a sampled element all the same (docs/RESOURCE-ID.md), and is not
+    /// refused. The bind takes the texture, as Metal's does; the command binds and records nothing.
+    /// Else, without the usage a slot reaches no element of the texture's (a texture no shader
+    /// reaches has no index, one not made for shader reads has a null sampled element, one not made
+    /// for shader writes no storage element), so its reads would answer zeros and its writes would
+    /// be dropped.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: `setTexture:atIndex:` binds the
-    /// texture and plain Metal reads and writes its texels; Metal's validation asserts at the
+    /// texture and plain Metal reads its texels; a kernel's writes to a texture made without
+    /// `ShaderWrite` land in some and not in others: none in a Private `BGRA8Unorm`, `RGBA16Float`
+    /// or `R32Float` one of `ShaderRead` or of `RenderTarget` usage, all in a Shared `BGRA8Unorm`
+    /// one of either; Metal's validation asserts at the
     /// dispatch "Compute Function(k_read): reads texture (`t[0]`) whose usage (0x04) doesn't
     /// specify MTLTextureUsageShaderRead (0x01)", "writes texture (`t[0]`) whose usage (0x01)
     /// doesn't specify MTLTextureUsageShaderWrite (0x02)" for an `access::write` argument the
@@ -1268,13 +1273,23 @@ pub enum Refusal {
     },
     /// A render pass attachment
     /// ([`CommandBuffer::render_command_encoder`](crate::CommandBuffer::render_command_encoder))
-    /// whose texture was made without `RenderTarget` usage.
+    /// whose texture was made without `RenderTarget` usage, where its image has no usage a pass
+    /// renders with. Plain Metal renders into it all the same, and so does the runtime where the
+    /// image can be rendered into as it is: a colour texture of one sample, 2D, a 2D array, a cube
+    /// or a cube array, whose format the device renders and its image holds as itself, which has
+    /// the attachment usage for the passes that resolve into it
+    /// ([`RenderPassKind::ResolveUsage`]). Another would need more memory on some devices, and is
+    /// refused with the first cause that holds.
     ///
-    /// Basis: metal-documented (a texture a render pass renders into needs
-    /// `MTLTextureUsageRenderTarget`; Metal's validation stops the descriptor).
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal clears, loads, draws into
+    /// and stores such a texture as one of the usage; Metal's validation stops the descriptor:
+    /// "Texture at colorAttachment\[0\] has usage (0x01) which doesn't specify
+    /// MTLTextureUsageRenderTarget (0x04)").
     AttachmentUsage {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
+        /// Why its image is not rendered into.
+        cause: AttachmentUsageCause,
     },
     /// A store action that resolves (`MultisampleResolve` or `StoreAndMultisampleResolve`), on a
     /// render pass attachment or set by its encoder, for an attachment with no resolve texture.
@@ -2501,6 +2516,23 @@ pub enum DrawKind {
     /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and a state made for indirect
     /// command buffers, which fetches every attribute in the shader, draws at them too.
     VertexStride,
+}
+
+/// Why a pass does not render into a texture made without `RenderTarget` usage
+/// ([`Refusal::AttachmentUsage`]): the first that holds. Metal renders into it in each case.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AttachmentUsageCause {
+    /// A depth or stencil texture: its image takes the attachment usage only where Metal's usage
+    /// asks it, as the usage adds the device's depth compression to its memory.
+    DepthStencil,
+    /// A multisample texture: its image takes the attachment usage only where Metal's usage asks
+    /// it.
+    Samples,
+    /// A colour texture whose image has no attachment usage or holds another format than its own:
+    /// one of a type but 2D, a 2D array, a cube or a cube array, a format the device does not
+    /// render, or an image over a buffer whose linear tiling does not render it.
+    Image,
 }
 
 /// Why a draw cannot read an attachment of its own pass through a texture it binds
@@ -3996,9 +4028,17 @@ impl fmt::Display for Refusal {
                 f,
                 "a copy of {size} bytes from {source_offset} to {destination_offset} reads bytes it writes"
             ),
-            Refusal::AttachmentUsage { pixel_format } => write!(
+            Refusal::AttachmentUsage {
+                pixel_format,
+                cause,
+            } => write!(
                 f,
-                "an attachment's texture of {pixel_format:?} was made without RenderTarget usage"
+                "an attachment's texture of {pixel_format:?} was made without RenderTarget usage, and {}",
+                match cause {
+                    AttachmentUsageCause::DepthStencil => "is of depth or stencil",
+                    AttachmentUsageCause::Samples => "is multisample",
+                    AttachmentUsageCause::Image => "its image has no attachment usage",
+                }
             ),
             Refusal::AttachmentPlace { level, slice } => write!(
                 f,

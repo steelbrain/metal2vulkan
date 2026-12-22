@@ -3321,9 +3321,22 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's does; a dispatch or a draw whose function uses a slot whose texture lacks the usage is
   `Refusal::TextureUsageAtSlot` (the stage, the slot and the usage), found when the pipeline state
   or a binding changes, and records nothing. Without the usage the slot reaches no element of the
-  texture's: a texture no shader reaches has no index, a colour target made for neither shader reads
-  nor writes has null elements, and one not made for shader writes has no storage element. Plain
-  Metal reads and writes such a texture all the same; its validation asserts (M3 Max, macOS 27.0.1).
+  texture's: a texture no shader reaches has no index, one not made for shader reads has a null
+  sampled element, and one not made for shader writes has no storage element. Plain Metal reads such
+  a texture all the same, and a kernel's writes to one land in some and not in others (none in a
+  Private `BGRA8Unorm`, `RGBA16Float` or `R32Float` texture of `ShaderRead` or of `RenderTarget`
+  usage, all in a Shared `BGRA8Unorm` one); its validation asserts (M3 Max, macOS 27.0.1).
+- A colour render target made without `ShaderRead` usage is read as plain Metal reads it, at a slot
+  and through its resource ID, where it has one sample and its image holds its format as itself: its
+  image has the sampled usage already, for the draws that read an attachment of their own pass. A
+  device without unified image layouts keeps such an image in the attachment layout, which no
+  sampled element may name, so the encoder that samples it (a function's slot, or a `use_resource`
+  that declares a read) moves the image to the shader-read-only layout first and home at its end
+  (`Metrics::home_moves`); a draw that finds it in the middle of a pass ends the rendering and
+  begins it again. A target nothing samples pays nothing. So too a pass renders into a colour
+  texture made without `RenderTarget` usage whose image has the attachment usage, which it takes for
+  the passes that resolve into it (Metal's validation stops both; `Refusal::AttachmentUsage` names
+  why another is refused).
 
 ### A texture's contents, saved and restored
 
@@ -4097,11 +4110,21 @@ same colour with the larger mantissas.
   views of a multiple of six are built; a non-square array's image is not. A view of a pixel
   format Metal does not
   view the texture as is `Refusal::TextureViewFormat`.
-- A texture made without `ShaderRead` usage has a null sampled element, or no index at all, so a
-  function that reads it through an argument buffer or a resource ID reads zeros and nothing
-  refuses it, where plain Metal reads its texels. A slot that reads one is refused
+- A texture made without `ShaderRead` usage has a null sampled element, or no index at all, but for
+  the colour render targets above (Textures): a depth or stencil texture, a multisample or
+  memoryless one, one held in another format than its own (an extended-range format, two planes),
+  one that is no render target, and a render target whose image the device does not make with the
+  sampled usage. A function that reads it through an argument buffer or a resource ID reads zeros
+  and nothing refuses it, where plain Metal reads its texels. A slot that reads one is refused
   (`Refusal::TextureUsageAtSlot`). `Metrics::unread_texture_declarations` counts the
   `use_resource` calls that declare such a read; a read no call declares is not seen.
+- On a device without unified image layouts (the RX 550 and the Iris Xe), a colour render target
+  made without `ShaderRead` usage that lies in a heap where another resource's bytes meet its, in an
+  image of its own over a buffer or over an import, or is tiled, reads so too, as other uses of its
+  bytes may come between an encoder's commands. Of any other, a function that reads it through a resource ID no `use_resource` of the
+  encoder declares, or through a `use_heap`, finds the image in the attachment layout where its
+  element names the shader-read-only one, which Vulkan leaves undefined; Metal asks for the
+  declaration too.
 - A swizzle reaches a texture's sampled element alone, as Apple defines it for reads and
   samples. A swizzled texture, or a view made with a swizzle or of a swizzled texture, has a
   storage element and attachment views that map each channel to itself, as Vulkan requires of
@@ -7562,7 +7585,8 @@ cache is answered compile-required on both.
   attachments render at home has one barrier, its end's, one pass in `Metrics::passes`, and
   copies nothing.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
-  usage (`Refusal::AttachmentUsage`), a level or slice past its texture's
+  usage, but a colour texture of one sample whose image has the attachment usage
+  (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's
   (`Refusal::AttachmentPlace`), a color attachment of a block-compressed, depth or stencil format, a
   depth attachment of a format without depth or a stencil attachment of a format without stencil
   (`Refusal::AttachmentFormat`). A refused descriptor leaves the command buffer open for another

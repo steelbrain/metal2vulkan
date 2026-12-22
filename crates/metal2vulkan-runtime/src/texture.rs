@@ -47,9 +47,9 @@ use crate::counters::{
 };
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    AttachmentReadCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule, Error, Gap, Limit,
-    Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureBytesCause,
-    TextureFormatCause, TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
+    AttachmentReadCause, AttachmentUsageCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule,
+    Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking,
+    TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap, YCbCrPlanesGap,
 };
 use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
@@ -281,6 +281,10 @@ pub(crate) struct TextureInner {
     view: Option<View>,
     /// How the image holds the pixel format, which a pass's clear value follows.
     emulation: FormatEmulation,
+    /// The layout its sampled element names, where it has one though its usage has no `ShaderRead`
+    /// ([`unasked`], `crate::away`): a function that samples or reads it reads its texels, as plain
+    /// Metal's does. `None` where its usage has it, and where the element is null.
+    unasked: Option<vk::ImageLayout>,
     /// The image views render passes rendered into, one for each level, first layer and layer
     /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
     /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
@@ -2740,6 +2744,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
+            unasked: None,
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
@@ -3240,11 +3245,20 @@ impl Device {
             (Some(named), Some(_)) if answered.is_none() => TexelRows::of(core, &d, usage, named)?,
             _ => None,
         };
+        // Its image is an encoder's to move and move home where nothing else uses it between the
+        // encoder's commands. A texture with no index has none for its views.
+        let own = !image.copied_over
+            && image.imported.is_none()
+            && (named.as_ref()).is_none_or(|named| named.owed.is_none());
+        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, own));
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops, and the rows' view here.
         let index = match index {
             Some(index) => {
-                let element = sampled.filter(|_| plan.read).map(|view| (view, home));
+                let element = match plan.read {
+                    true => sampled.map(|view| (view, home)),
+                    false => sampled.zip(unasked),
+                };
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image, and a chroma plane's or its
                 // second plane's, are in their home layouts whenever work uses them, the upload
@@ -3315,6 +3329,7 @@ impl Device {
             named,
             view: None,
             emulation: plan.emulation,
+            unasked,
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
@@ -3525,6 +3540,13 @@ pub(crate) struct Plan {
     /// ([`check_over`]). Where the image with them does not lie as the texture's bytes do, it is
     /// made without them, in place, and a draw reads it through its shadow.
     linear_loop: bool,
+    /// The linear image of a colour render target in place over a buffer, one shaders are not made
+    /// to read, takes the sampled usage too, so that a function that reads it all the same reads
+    /// its texels (`crate::away`), as its optimal image does: where the plan samples it, its linear
+    /// tiling's features sample the format and its image format query makes the linear image with
+    /// it at the texture's extent ([`check_over`]). Where the image with it does not lie as the
+    /// texture's bytes do, it is made without it, in place, and such a read is refused.
+    linear_samples: bool,
     /// The linear image of a texture in place over a buffer takes the input attachment usage too,
     /// so that a render pass object's subpass of the own inputs form takes it as its own input
     /// attachment (`crate::render_pass`), as it takes an optimal image that has it: on a device
@@ -3561,8 +3583,9 @@ impl Plan {
 
     /// The usage of a linear image of the plan, over a buffer in place: without the feedback
     /// usage, and without the sampled usage where shaders do not read the texture, as a colour
-    /// render target takes it for attachment reads alone, but where a draw reads it through the
-    /// attachment feedback loop (`linear_loop`), which takes both; with the colour attachment
+    /// render target takes it for attachment reads alone, but where the device makes the linear
+    /// image with it (`linear_samples`) or a draw reads it through the attachment feedback loop
+    /// (`linear_loop`), which takes both; with the colour attachment
     /// usage where a pass resolves into it (`linear_resolves`); with the input attachment usage
     /// where its query takes it (`linear_inputs`), else a pass that attaches it takes the no
     /// inputs form (`crate::render_pass`).
@@ -3570,7 +3593,7 @@ impl Plan {
         let mut usage = self.usage
             & !(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT
                 | vk::ImageUsageFlags::INPUT_ATTACHMENT);
-        if !self.read {
+        if !self.read && !self.linear_samples {
             usage &= !vk::ImageUsageFlags::SAMPLED;
         }
         if self.linear_resolves {
@@ -3624,6 +3647,7 @@ impl Plan {
             resolves: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_samples: false,
             linear_inputs: false,
             plane_loop: false,
             plane_inputs: false,
@@ -3642,6 +3666,7 @@ impl Plan {
             attachment_reads: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_samples: false,
             linear_inputs: false,
             plane_loop: false,
             plane_inputs: false,
@@ -3703,6 +3728,7 @@ impl Plan {
             resolves: false,
             linear_resolves: false,
             linear_loop: false,
+            linear_samples: false,
             linear_inputs: false,
             plane_loop: false,
             plane_inputs: false,
@@ -3863,6 +3889,7 @@ impl Plan {
             resolves,
             linear_resolves,
             linear_loop,
+            linear_samples,
             linear_inputs,
             plane_loop,
             plane_inputs,
@@ -3899,6 +3926,7 @@ impl Plan {
             ("resolves", *resolves == asked.resolves),
             ("linear_resolves", *linear_resolves == asked.linear_resolves),
             ("linear_loop", *linear_loop == asked.linear_loop),
+            ("linear_samples", *linear_samples == asked.linear_samples),
             ("linear_inputs", *linear_inputs == asked.linear_inputs),
             ("plane_loop", *plane_loop == asked.plane_loop),
             ("plane_inputs", *plane_inputs == asked.plane_inputs),
@@ -4081,6 +4109,12 @@ fn check_over(
     if !spilled && extent && features && plan.attachment_reads && core.feedback_loop && sampled {
         plan.linear_loop = true;
         plan.linear_loop = fits(laid_extent(core, shape, plan, laid));
+    }
+    // In place, the linear image of a colour render target that shaders are not made to read takes
+    // the sampled usage where the query makes the image with it (`Plan::linear_samples`).
+    if !spilled && extent && features && !plan.read && plan.sampled.is_some() && sampled {
+        plan.linear_samples = true;
+        plan.linear_samples = fits(laid_extent(core, shape, plan, laid));
     }
     // In place, on a device without the loop, its linear image takes the input attachment usage
     // where it renders a colour format, its tiling's features hold the colour attachment and the
@@ -5272,6 +5306,34 @@ fn reached(pf: PixelFormat, usage: TextureUsage) -> bool {
         || (usage.contains(TextureUsage::RENDER_TARGET) && !formats::is_depth_stencil(pf))
 }
 
+/// The layout the sampled element of a texture of `plan` and `d` names where its usage has no
+/// `ShaderRead` and it has a sampled view all the same, for the draws that read an attachment of
+/// their own pass (`crate::away`): a colour texture of one sample whose image, at home in `home`,
+/// holds its format as itself. Home, but where that is the attachment layout, which no element may
+/// name: the shader-read-only layout, where an encoder that samples the texture may move the image
+/// there and back (`own`: no other use of the image comes between an encoder's commands, as a
+/// copy over a buffer's or a tiled texture's fill may).
+fn unasked(
+    plan: &Plan,
+    d: &TextureDescriptor,
+    home: vk::ImageLayout,
+    own: bool,
+) -> Option<vk::ImageLayout> {
+    let held = !plan.read
+        && plan.aspects == vk::ImageAspectFlags::COLOR
+        && plan.emulation == FormatEmulation::Direct
+        && plan.attachment_word.is_none()
+        && d.sample_count == 1
+        && d.storage_mode != StorageMode::Memoryless;
+    match home {
+        _ if !held => None,
+        vk::ImageLayout::ATTACHMENT_OPTIMAL => {
+            own.then_some(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+        }
+        home => Some(home),
+    }
+}
+
 /// The uses a texture of `d` (a 4:2:2 format) and `usage` asks that the runtime does not build
 /// ([`Gap::ChromaPairsUse`]): shader writes, render-target usage and a swizzle. Its image holds
 /// the bytes, which only the functions lowered for it read as Metal's texels.
@@ -5468,6 +5530,7 @@ fn form(
         resolves: false,
         linear_resolves: false,
         linear_loop: false,
+        linear_samples: false,
         linear_inputs: false,
         plane_loop: false,
         plane_inputs: false,
@@ -5973,6 +6036,10 @@ fn fit_linear<T>(
     if matches!(made, Err(Unmade::Unfit(_))) && (plan.linear_loop || plan.linear_inputs) {
         plan.linear_loop = false;
         plan.linear_inputs = false;
+        made = attempt(plan, bind);
+    }
+    if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_samples {
+        plan.linear_samples = false;
         made = attempt(plan, bind);
     }
     if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_resolves {
@@ -8449,9 +8516,16 @@ impl Texture {
         made?;
         let image = inner.imaged();
         let shadow = ShadowView::of(image, &plan, index, shape.view_type, range);
+        // Its image is an encoder's to move where its parent's is.
+        let root = (inner.view.as_ref()).map_or(inner, |view| &view.parent);
+        let unasked =
+            (sampled.and(root.unasked)).and_then(|_| self::unasked(&plan, &d, image.home, true));
         let index = match index {
             Some(index) => {
-                let element = (sampled.filter(|_| plan.read)).map(|view| (view, image.home));
+                let element = match plan.read {
+                    true => sampled.map(|view| (view, image.home)),
+                    false => sampled.zip(unasked),
+                };
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the view's image views are live; the image, and its second plane, are in
                 // their home layouts whenever work uses them; a second plane is made only where
@@ -8515,6 +8589,7 @@ impl Texture {
                 extended,
             }),
             emulation: plan.emulation,
+            unasked,
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
@@ -8694,7 +8769,8 @@ impl Texture {
     /// of a texture reached through its views alone to a function's texture slot is refused
     /// ([`Refusal::TextureWithoutIndex`]); a texture no shader reaches binds, and a dispatch or
     /// draw whose function uses its slot is [`Refusal::TextureUsageAtSlot`]; nothing refuses its
-    /// ID written into bytes.
+    /// ID written into bytes, whose read answers zeros, as does one of a texture made without
+    /// `ShaderRead` usage but a colour render target of one sample.
     pub fn gpu_resource_id(&self) -> ResourceId {
         TextureObject::gpu_resource_id(self)
     }
@@ -9424,7 +9500,8 @@ pub(crate) trait TextureObject {
     /// `attachment_word`) is viewed as the word's unsigned integer format, the format the
     /// translator gives a pipeline's attachment of it on the device, so the two agree.
     ///
-    /// Err: [`Refusal::AttachmentUsage`] for a texture made without `RenderTarget` usage;
+    /// Err: [`Refusal::AttachmentUsage`] for a texture made without `RenderTarget` usage whose
+    /// image no pass renders into ([`unrendered`](Self::unrendered));
     /// [`Gap::RenderPass`] of [`RenderPassKind::TextureType`] for one but a 2D texture, a 2D
     /// array, a cube, a cube array, a 2D multisample texture or array, or a 3D texture where the
     /// attachment takes a depth plane;
@@ -9440,11 +9517,36 @@ pub(crate) trait TextureObject {
     ) -> Result<Attachment, Error> {
         let d = &self.object().descriptor;
         if !d.usage.is_empty() && !d.usage.contains(TextureUsage::RENDER_TARGET) {
-            return Err(Error::Refused(Refusal::AttachmentUsage {
-                pixel_format: d.pixel_format,
-            }));
+            if let Some(cause) = self.unrendered() {
+                return Err(Error::Refused(Refusal::AttachmentUsage {
+                    pixel_format: d.pixel_format,
+                    cause,
+                }));
+            }
         }
         self.attachment_view(level, slice, plane, layers)
+    }
+
+    /// Why no pass renders into it where its usage has no `RenderTarget`; `None` where one does,
+    /// as plain Metal's does: a colour texture of one sample whose image holds its format as
+    /// itself and has the attachment usage, which it takes for the passes that resolve into it
+    /// ([`resolve_attachment`](Self::resolve_attachment)).
+    fn unrendered(&self) -> Option<AttachmentUsageCause> {
+        let object = self.object();
+        let Some(image) = object.image_of() else {
+            return Some(AttachmentUsageCause::Image);
+        };
+        if image.aspects != vk::ImageAspectFlags::COLOR {
+            Some(AttachmentUsageCause::DepthStencil)
+        } else if object.descriptor.sample_count != 1 {
+            Some(AttachmentUsageCause::Samples)
+        } else if object.emulation != FormatEmulation::Direct
+            || !(image.usage).contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
+        {
+            Some(AttachmentUsageCause::Image)
+        } else {
+            None
+        }
     }
 
     /// The texture's one level and slice as a converted texture's store reaches its plane
@@ -10197,11 +10299,46 @@ pub(crate) trait TextureObject {
         usage_taken(&self.object().descriptor)
     }
 
+    /// The uses a function's slot may make of it ([`metal_usage`](Self::metal_usage)), a read
+    /// among them where its element reads it though its usage does not ask it (`crate::away`).
+    fn uses(&self) -> TextureUsage {
+        let read = || {
+            self.read_elsewhere()
+                .is_none_or(|sampled| !sampled.linked())
+        };
+        match self.object().unasked {
+            Some(_) if read() => self.metal_usage() | TextureUsage::SHADER_READ,
+            _ => self.metal_usage(),
+        }
+    }
+
+    /// Its image, where its element names another layout than its home ([`unasked`]).
+    fn read_elsewhere(&self) -> Option<crate::away::Sampled> {
+        let object = self.object();
+        let read = object.unasked?;
+        let image = object.image_of()?;
+        (read != image.home).then(|| crate::away::Sampled {
+            image: image.image,
+            whole: self.whole(),
+            home: image.home,
+            read,
+            place: object.place.clone(),
+        })
+    }
+
+    /// The same, where an encoder that samples it moves the image from home first
+    /// (`crate::away`): not in a heap where another placement's bytes meet its, whose write leaves
+    /// the image in no layout.
+    fn sampled_away(&self) -> Option<crate::away::Sampled> {
+        self.read_elsewhere().filter(|sampled| !sampled.linked())
+    }
+
     /// Whether a `use_resource` declaration of `access` declares a read of it that finds its
     /// sampled element null ([`Metrics::unread_texture_declarations`](crate::Metrics)): it was made
-    /// without `ShaderRead` usage, and the declaration is not of a write it was made for.
+    /// without `ShaderRead` usage and has none all the same, and the declaration is not of a write
+    /// it was made for.
     fn declared_unread(&self, access: Access) -> bool {
-        let usage = self.metal_usage();
+        let usage = self.uses();
         access.reads()
             && !usage.contains(TextureUsage::SHADER_READ)
             && !(access.writes() && usage.contains(TextureUsage::SHADER_WRITE))
@@ -11849,6 +11986,7 @@ impl Device {
             named: Some(named),
             view: None,
             emulation: FormatEmulation::Direct,
+            unasked: None,
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
@@ -12126,11 +12264,15 @@ impl Device {
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
+        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, false));
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
             Some(index) => {
-                let element = sampled.filter(|_| plan.read).map(|view| (view, home));
+                let element = match plan.read {
+                    true => sampled.map(|view| (view, home)),
+                    false => sampled.zip(unasked),
+                };
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it: its making's command buffer moves it ahead of that work, or its
@@ -12171,6 +12313,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
+            unasked,
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),

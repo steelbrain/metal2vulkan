@@ -26,21 +26,22 @@ A texture of any usage may be placed at any index of the texture class. A textur
 element (shader-write or unknown usage, of a format the device stores through a storage image
 declared without a format) writes the element of both image arrays at its index; any other
 texture writes its sampled-image element and leaves its storage-image element null. A colour
-render target made for neither shader reads nor writes leaves both null; a draw that reads it as an
-attachment of its own pass (`[[color(n)]]`) reads the runtime's second element at its index plus
-65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
+render target made without shader reads writes its sampled-image element too where it has one
+sample and its image holds its format as itself, as Metal reads it all the same; any other leaves
+it null. A draw that reads a target as an attachment of its own pass (`[[color(n)]]`) reads the
+runtime's second element at its index plus 65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
 for neither, has no index. A texture view takes its own index of the texture class, and so does
 a texture buffer, whose elements are the texel-buffer arrays' (below).
 
 A slot reaches its texture's elements only where the texture's usage holds what the function's
-access there asks: `ShaderRead` for a `sample` or `read` slot, a size query alone included,
-`ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot the function
+access there asks: `ShaderRead` for a `sample` or `read` slot, a size query alone included (or a
+colour render target with a sampled-image element, above), `ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot the function
 reads (Metal's unknown usage takes every access; a view's usage is its texture's). Metal's
 validation asks the same, but asks both at every `read_write` slot, by the declared access, one
 the function only writes included. A runtime refuses a dispatch or draw
 whose function uses a slot whose texture lacks it (the runtime's
 `Refusal::TextureUsageAtSlot`): such a slot would read element 0's or a null element's zeros and
-drop its writes, where plain Metal reads and writes the texture.
+drop its writes, where plain Metal reads the texture, and writes it in some cases and not in others.
 
 An index has one owner, the object placed there last, as Metal's later texture at a resource ID
 takes the ID. A texture or a sampler placed at an index another object holds, a live one or one

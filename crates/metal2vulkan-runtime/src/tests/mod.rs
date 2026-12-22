@@ -269,6 +269,7 @@ mod unattached_colors;
 mod unfreed;
 mod unsubmitted;
 mod upload;
+mod usage_reads;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod validation;
 mod vertex_attachment_reads;

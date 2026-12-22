@@ -676,6 +676,7 @@ enum	metal2vulkan-air::tensor_ops::OperandForm	#[derive(Clone, Copy, Debug, Part
 enum	metal2vulkan-air::tensor_ops::OperandIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum OperandIndex
 enum	metal2vulkan-air::tensor_ops::TensorSpace	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum TensorSpace
 enum	metal2vulkan-runtime::AttachmentReadCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentReadCause
+enum	metal2vulkan-runtime::AttachmentUsageCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AttachmentUsageCause
 enum	metal2vulkan-runtime::BlitOption	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum BlitOption
 enum	metal2vulkan-runtime::BoundState	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum BoundState
 enum	metal2vulkan-runtime::BufferTextureClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BufferTextureClass
@@ -8864,6 +8865,9 @@ variant	metal2vulkan-runtime::AttachmentReadCause::SharedImage	SharedImage
 variant	metal2vulkan-runtime::AttachmentReadCause::StandIn	StandIn
 variant	metal2vulkan-runtime::AttachmentReadCause::StoredPlane	StoredPlane
 variant	metal2vulkan-runtime::AttachmentReadCause::Written	Written
+variant	metal2vulkan-runtime::AttachmentUsageCause::DepthStencil	DepthStencil
+variant	metal2vulkan-runtime::AttachmentUsageCause::Image	Image
+variant	metal2vulkan-runtime::AttachmentUsageCause::Samples	Samples
 variant	metal2vulkan-runtime::BlitOption::DepthFromDepthStencil	DepthFromDepthStencil
 variant	metal2vulkan-runtime::BlitOption::None	None
 variant	metal2vulkan-runtime::BlitOption::StencilFromDepthStencil	StencilFromDepthStencil
@@ -9169,7 +9173,7 @@ variant	metal2vulkan-runtime::Refusal::AliasingCopy	AliasingCopy { pixel_format:
 variant	metal2vulkan-runtime::Refusal::ArgumentPlace	ArgumentPlace { place: u64, alignment: u64 }
 variant	metal2vulkan-runtime::Refusal::AttachmentFormat	AttachmentFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::AttachmentPlace	AttachmentPlace { level: u32, slice: u32 }
-variant	metal2vulkan-runtime::Refusal::AttachmentUsage	AttachmentUsage { pixel_format: PixelFormat }
+variant	metal2vulkan-runtime::Refusal::AttachmentUsage	AttachmentUsage { pixel_format: PixelFormat, cause: AttachmentUsageCause }
 variant	metal2vulkan-runtime::Refusal::BufferCopyLayout	BufferCopyLayout { offset: u64, bytes_per_row: u64, bytes_per_image: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferCopyOverlap	BufferCopyOverlap { source_offset: u64, destination_offset: u64, size: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferCopyRange	BufferCopyRange { offset: u64, size: u64, len: u64 }

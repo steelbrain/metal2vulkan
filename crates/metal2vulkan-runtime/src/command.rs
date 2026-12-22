@@ -6,7 +6,7 @@ use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
 use crate::coherence::{self, Ranges};
 use crate::complete::Completion;
-use crate::counters::{Metric, Stage, Tally};
+use crate::counters::{home_moves, Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
@@ -2152,6 +2152,32 @@ impl Building {
                 &mut |metric| tally.count(metric),
             )
         };
+        Ok(())
+    }
+
+    /// Records `moves`, layout changes of images outside a rendering, before the next command, in
+    /// one barrier that orders every earlier command before them and every later one after, which
+    /// pays what is owed. Nothing where there are none.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn move_images(
+        &mut self,
+        moves: &[vk::ImageMemoryBarrier2<'_>],
+    ) -> Result<(), Error> {
+        if moves.is_empty() {
+            return Ok(());
+        }
+        let command = self.ordered_command()?;
+        let memory = [record::memory_barrier(Reach::Commands)];
+        let dependency = vk::DependencyInfo::default()
+            .memory_barriers(&memory)
+            .image_memory_barriers(moves);
+        // SAFETY: the command buffer records outside any rendering (the caller's word) and keeps
+        // each texture its encoders use until it retires; each image is in the layout its move
+        // leaves.
+        unsafe { (self.device.core().device).cmd_pipeline_barrier2(command, &dependency) };
+        self.count(Metric::OtherBarriers);
+        self.count_by(Metric::HomeMoves, home_moves(moves));
         Ok(())
     }
 
