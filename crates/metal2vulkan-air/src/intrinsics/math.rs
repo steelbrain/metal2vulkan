@@ -37,6 +37,10 @@
 //! and [`MathFn::Mad24`], which canonicalization replaces by that product in plain AIR. A width
 //! other than 32 bits stays undecoded.
 //!
+//! `nextafter` (Metal 3.1 and later) is `air.nextafter.<T>(T, T)` of `half` and `float` shapes, the
+//! same name for `fast::nextafter` and `precise::nextafter`: [`MathFn::NextAfter`], which
+//! canonicalization writes as integer AIR on the operands' bits (`air::canon::routine`).
+//!
 //! Two functions reach AIR as calls to Metal runtime routines instead, declarations Apple's
 //! compiler emits and its backend defines at pipeline creation: `frexp` as
 //! `___metal_frexp_<T>_pthread<I>(T, thread I*)` (AIR 2.9 spells the same operation
@@ -181,6 +185,8 @@ pub enum MathFn {
     Powr,
     /// `air.fmod`: `x - y * trunc(x / y)`.
     Fmod,
+    /// `air.nextafter` of `half` and `float`: the value next to `x` toward `y`.
+    NextAfter,
     /// `air.atan2`: the arc tangent of `y / x` (operands `y`, `x`) by quadrant, in radians.
     Atan2,
     // Float, three operands.
@@ -409,14 +415,22 @@ pub(super) const TABLE: &[(&str, Domain, Shape)] = {
 
 impl Math {
     /// Parse the part of a name after `air.`: `[fast_]stem.[s|u.]type`,
-    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type, or
-    /// `mad.type` of a type [`MAD_TYPES`] lists. `None` is not a math name (another family's, or an
-    /// unknown one).
+    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type, `mad.type` of
+    /// a type [`MAD_TYPES`] lists, or `nextafter.type` of a `half` or `float` one. `None` is not a
+    /// math name (another family's, or an unknown one).
     pub(super) fn parse(rest: &str) -> Option<Math> {
         if let Some(ty) = rest.strip_prefix("mad.") {
             let ty = NumTy::parse(ty)?;
             return MAD_TYPES.contains(&ty).then_some(Math {
                 f: MathFn::Mad,
+                precision: Precision::Precise,
+                ty,
+            });
+        }
+        if let Some(ty) = rest.strip_prefix("nextafter.") {
+            let ty = NumTy::parse(ty)?;
+            return matches!(ty.elem, Elem::F16 | Elem::F32).then_some(Math {
+                f: MathFn::NextAfter,
                 precision: Precision::Precise,
                 ty,
             });
@@ -555,6 +569,7 @@ impl Math {
             MathFn::Frexp => return Shape::Frexp,
             MathFn::Ilogb => return Shape::Ilogb,
             MathFn::Mad => return Shape::Same(3),
+            MathFn::NextAfter => return Shape::Same(2),
             _ => {}
         }
         TABLE

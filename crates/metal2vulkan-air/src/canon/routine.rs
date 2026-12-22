@@ -1,4 +1,4 @@
-//! Metal runtime routines, OpenCL C's `mad`, and `mul24` and `mad24`, as plain AIR.
+//! Metal runtime routines, `nextafter`, OpenCL C's `mad`, and `mul24` and `mad24`, as plain AIR.
 //!
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
@@ -31,6 +31,20 @@
 //! Runtime-compiled source keeps `float` denormals (`frexp(0x1p-149) = (0.5, -148)`): what it
 //! compiles to is not this routine, which AIR the translator receives calls by name.
 //!
+//! **`nextafter`.** [`expand`] replaces each `air.nextafter` call ([`MathFn::NextAfter`]) by
+//! integer operations on the operands' bits (a `half`'s 16 widened to 32), with no float operation
+//! a device could flush or fold. The M3 Max (macOS 27.0.1) answers for `half` and `float`, scalars
+//! and vectors alike (validation cases
+//! `nextafter-{half,float}-between-every-pair-of-sixteen-edges`):
+//!
+//! | `x`, `y` | `nextafter(x, y)` |
+//! | --- | --- |
+//! | either a NaN | the quiet NaN `0x7fc00000` (`0x7e00`) |
+//! | equal, `+0` and `-0` too | `y` |
+//! | `x` a zero | the least denormal of `y`'s sign |
+//! | `y` farther from zero on `x`'s side | `x`'s bits plus one, past the largest finite value `±inf` |
+//! | otherwise | `x`'s bits minus one, past the least denormal the zero of `x`'s sign |
+//!
 //! **OpenCL C's `mad`.** [`expand`] also replaces each `air.mad` call ([`MathFn::Mad`]) by its
 //! product, an `fmul` of `a` and `b`, and the `fadd` of that product and `c`, in `T`'s shape and
 //! with no fast-math flags, whatever the call's own: each is rounded on its own and neither is
@@ -61,6 +75,7 @@ use super::rewrite::invariant;
 enum Kind {
     Frexp,
     Ilogb,
+    NextAfter,
     Mad,
     /// `mul24`, `signed` for `s`.
     Mul24 {
@@ -76,7 +91,7 @@ impl Kind {
     /// The call's operand count.
     fn arity(self) -> usize {
         match self {
-            Kind::Frexp | Kind::Ilogb | Kind::Mul24 { .. } => 2,
+            Kind::Frexp | Kind::Ilogb | Kind::NextAfter | Kind::Mul24 { .. } => 2,
             Kind::Mad | Kind::Mad24 { .. } => 3,
         }
     }
@@ -105,6 +120,7 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
     let kind = match f {
         MathFn::Frexp => Kind::Frexp,
         MathFn::Ilogb => Kind::Ilogb,
+        MathFn::NextAfter => Kind::NextAfter,
         MathFn::Mad => Kind::Mad,
         MathFn::Mul24(s) => Kind::Mul24 {
             signed: s == Sign::Signed,
@@ -202,15 +218,20 @@ impl Sink<'_> {
         self.bin(op, a, k, m)
     }
 
-    fn eq_k(&mut self, a: Value, k: u32, m: &mut Meter) -> Result<Value, Error> {
+    fn compare(
+        &mut self,
+        pred: IntPredicate,
+        a: Value,
+        b: Value,
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
         let ty = self.shaped(Type::Int(1), m)?;
+        self.push(ty, InstKind::ICmp { pred, a, b }, m)
+    }
+
+    fn eq_k(&mut self, a: Value, k: u32, m: &mut Meter) -> Result<Value, Error> {
         let b = self.int(k, m)?;
-        let kind = InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a,
-            b,
-        };
-        self.push(ty, kind, m)
+        self.compare(IntPredicate::Eq, a, b, m)
     }
 
     fn select(
@@ -317,6 +338,58 @@ impl Sink<'_> {
         Ok(())
     }
 
+    /// `nextafter(x, y)`; the last instruction is the result.
+    fn next_after(&mut self, r: Routine, x: Value, y: Value, m: &mut Meter) -> Result<(), Error> {
+        use IntPredicate::{Eq, Ugt};
+        let i32t = self.shaped(Type::Int(32), m)?;
+        // A `half`'s bits are the low 16 of the 32 computed with.
+        let (narrow, sign, inf, quiet) = match r.half {
+            true => (Some(Type::Int(16)), 0x8000, 0x7c00, 0x7e00),
+            false => (None, 0x8000_0000, 0x7f80_0000, 0x7fc0_0000),
+        };
+        let narrow = narrow.map(|t| self.shaped(t, m)).transpose()?;
+        let mut bits = |s: &mut Self, v| match narrow {
+            Some(i16t) => {
+                let v = s.cast(CastOp::Bitcast, v, i16t, m)?;
+                s.cast(CastOp::ZExt, v, i32t, m)
+            }
+            None => s.cast(CastOp::Bitcast, v, i32t, m),
+        };
+        let (x, y) = (bits(self, x)?, bits(self, y)?);
+        let ax = self.bin_k(BinOp::And, x, sign - 1, m)?;
+        let ay = self.bin_k(BinOp::And, y, sign - 1, m)?;
+        // `far`: `y` is farther from zero than `x`, on `x`'s side. Where the signs differ, `bound`
+        // has the sign bit, above every magnitude.
+        let differ = self.bin(BinOp::Xor, x, y, m)?;
+        let across = self.bin_k(BinOp::And, differ, sign, m)?;
+        let bound = self.bin(BinOp::Or, ax, across, m)?;
+        let far = self.compare(Ugt, ay, bound, m)?;
+        let up = self.bin_k(BinOp::Add, x, 1, m)?;
+        let down = self.bin_k(BinOp::Add, x, u32::MAX, m)?;
+        let step = self.select(i32t, far, up, down, m)?;
+        let toward = self.bin_k(BinOp::And, y, sign, m)?;
+        let least = self.bin_k(BinOp::Or, toward, 1, m)?;
+        let zero = self.eq_k(ax, 0, m)?;
+        let step = self.select(i32t, zero, least, step, m)?;
+        let same = self.compare(Eq, x, y, m)?;
+        let step = self.select(i32t, same, y, step, m)?;
+        let either = self.bin(BinOp::Or, ax, ay, m)?;
+        let zeros = self.eq_k(either, 0, m)?;
+        let step = self.select(i32t, zeros, y, step, m)?;
+        let (inf, quiet) = (self.int(inf, m)?, self.int(quiet, m)?);
+        let nan = self.compare(Ugt, ax, inf, m)?;
+        let step = self.select(i32t, nan, quiet, step, m)?;
+        let nan = self.compare(Ugt, ay, inf, m)?;
+        let step = self.select(i32t, nan, quiet, step, m)?;
+        let step = match narrow {
+            Some(i16t) => self.cast(CastOp::Trunc, step, i16t, m)?,
+            None => step,
+        };
+        let ty = self.shaped(if r.half { Type::Half } else { Type::Float }, m)?;
+        self.cast(CastOp::Bitcast, step, ty, m)?;
+        Ok(())
+    }
+
     /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags; the last
     /// instruction is the sum.
     fn mad(&mut self, r: Routine, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
@@ -379,6 +452,7 @@ impl Sink<'_> {
         match (r.kind, args) {
             (Kind::Frexp, [x, p]) => self.frexp(r, *x, *p, m),
             (Kind::Ilogb, [x, _mode]) => self.ilogb(r, *x, m),
+            (Kind::NextAfter, [x, y]) => self.next_after(r, *x, *y, m),
             (Kind::Mad, [a, b, c]) => self.mad(r, [*a, *b, *c], m),
             (Kind::Mul24 { signed }, [a, b]) => self.int24(signed, [*a, *b], None, m),
             (Kind::Mad24 { signed }, [a, b, c]) => self.int24(signed, [*a, *b], Some(*c), m),
@@ -405,8 +479,8 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
     u32::try_from(len).map_err(|_| invariant("routine length"))
 }
 
-/// Replace every `frexp` and `ilogb` routine call and every `mad`, `mul24` and `mad24` call of
-/// `body` by its answer (the module docs).
+/// Replace every `frexp` and `ilogb` routine call and every `nextafter`, `mad`, `mul24` and
+/// `mad24` call of `body` by its answer (the module docs).
 pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Result<Body, Error> {
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);

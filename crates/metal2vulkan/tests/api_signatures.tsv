@@ -8532,6 +8532,7 @@ variant	metal2vulkan-air::intrinsics::MathFn::Min	Min
 variant	metal2vulkan-air::intrinsics::MathFn::Mix	Mix
 variant	metal2vulkan-air::intrinsics::MathFn::Mul24	Mul24(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::MulHi	MulHi(Sign)
+variant	metal2vulkan-air::intrinsics::MathFn::NextAfter	NextAfter
 variant	metal2vulkan-air::intrinsics::MathFn::Popcount	Popcount
 variant	metal2vulkan-air::intrinsics::MathFn::Pow	Pow
 variant	metal2vulkan-air::intrinsics::MathFn::Powr	Powr
