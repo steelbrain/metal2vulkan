@@ -281,6 +281,7 @@ labels! {
     ComputeDispatchVariant = "compute_dispatch_variant",
     ComputeFenceLast = "compute_fence_last",
     ComputeFinishAndPrepare = "compute_finish_and_prepare",
+    ComputeFirstDispatchInstructions = "compute_first_dispatch_instructions",
     ComputeFloatArenaAtTheLimit = "compute_float_arena_at_the_limit",
     ComputeFloatArenaReader = "compute_float_arena_reader",
     ComputeHeapIds = "compute_heap_ids",

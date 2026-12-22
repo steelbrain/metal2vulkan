@@ -1851,48 +1851,39 @@ impl ComputeCommandEncoder {
                     }
                 };
                 let mut first = true;
-                let starts = |axis: usize| {
-                    std::iter::successors(Some(0u32), move |at| {
-                        at.checked_add(limit[axis]).filter(|&at| at < groups[axis])
-                    })
-                };
-                for z in starts(2) {
-                    for y in starts(1) {
-                        for x in starts(0) {
-                            let base = [x, y, z];
-                            let count = std::array::from_fn(|axis| {
-                                limit[axis].min(groups[axis] - base[axis])
-                            });
-                            let region = region(base, threads, ragged)?;
-                            let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
-                            let address = arena.map_or(0, |(address, _)| address);
-                            let regions = (&region, self.stage_in_region.as_ref(), address);
-                            self.parameters.fill(
-                                (interface, self.facts.filled),
-                                (bound, self.facts.nil, align, self.facts.rows),
-                                ids,
-                                regions,
-                            );
-                            self.facts.filled = true;
-                            let building = recording(&mut self.building);
-                            // The piece reuses the slots the commands before it may have used:
-                            // all but the first in a block the dispatch took new, which nothing
-                            // reached before.
-                            if let Some((_, fresh)) = arena {
-                                if !(first && fresh) {
-                                    building.owe(Owed::ArenaPiece);
-                                }
-                                building.count(Metric::PrivateArenaPieces);
-                            }
-                            first = false;
-                            building.record_dispatch(
-                                core,
-                                (vk_pipeline, interface.planes),
-                                &mut self.parameters,
-                                &Launch::Direct(count),
-                            )?;
+                let mut at = Some([0u32; 3]);
+                while let Some(base) = at {
+                    let count =
+                        std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
+                    let region = region(base, threads, ragged)?;
+                    let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
+                    let address = arena.map_or(0, |(address, _)| address);
+                    let regions = (&region, self.stage_in_region.as_ref(), address);
+                    self.parameters.fill(
+                        (interface, self.facts.filled),
+                        (bound, self.facts.nil, align, self.facts.rows),
+                        ids,
+                        regions,
+                    );
+                    self.facts.filled = true;
+                    let building = recording(&mut self.building);
+                    // The piece reuses the slots the commands before it may have used:
+                    // all but the first in a block the dispatch took new, which nothing
+                    // reached before.
+                    if let Some((_, fresh)) = arena {
+                        if !(first && fresh) {
+                            building.owe(Owed::ArenaPiece);
                         }
+                        building.count(Metric::PrivateArenaPieces);
                     }
+                    first = false;
+                    building.record_dispatch(
+                        core,
+                        (vk_pipeline, interface.planes),
+                        &mut self.parameters,
+                        &Launch::Direct(count),
+                    )?;
+                    at = next_piece(base, limit, groups);
                 }
                 // The barriers before its pieces started the hazard sets again, and its later
                 // pieces come after them: what the dispatch touches goes back in the sets.
@@ -2289,6 +2280,25 @@ pub(crate) fn bounds(length: u64, offset: u64) -> [u8; 8] {
     bytes[..4].copy_from_slice(&word(offset));
     bytes[4..].copy_from_slice(&word(length));
     bytes
+}
+
+/// The first threadgroup of the piece after the one at `base` of a grid of `groups` split into
+/// pieces of at most `limit`, along x, then y, then z; None after the last.
+#[inline]
+pub(crate) fn next_piece(
+    mut base: [u32; 3],
+    limit: [u32; 3],
+    groups: [u32; 3],
+) -> Option<[u32; 3]> {
+    for axis in 0..3 {
+        // No sum: a start and a limit may pass 32 bits together.
+        if groups[axis] - base[axis] > limit[axis] {
+            base[axis] += limit[axis];
+            return Some(base);
+        }
+        base[axis] = 0;
+    }
+    None
 }
 
 /// A compute encoder's argument tables: buffer slots, textures and samplers.
@@ -2933,20 +2943,22 @@ impl Building {
         }
         let mut depends = Depends::default();
         let mut writes = false;
-        let each = ordered.then(|| accesses.each(interface));
-        for ([tracked, own], access) in each.into_iter().flatten() {
-            writes |= access.writes();
-            let Some(on) = hazards.dependency(tracked, access) else {
-                continue;
-            };
-            let on = match own == tracked {
-                true => Some(on),
-                false => hazards.own_dependency(own, access),
-            };
-            match on {
-                Some(Dependency::Write) => depends.write = true,
-                Some(Dependency::Read) => depends.read = true,
-                None => depends.shared = true,
+        // Sets nothing was marked in since their last barrier hold nothing to depend on.
+        if ordered && hazards.touched() {
+            for ([tracked, own], access) in accesses.each(interface) {
+                writes |= access.writes();
+                let Some(on) = hazards.dependency(tracked, access) else {
+                    continue;
+                };
+                let on = match own == tracked {
+                    true => Some(on),
+                    false => hazards.own_dependency(own, access),
+                };
+                match on {
+                    Some(Dependency::Write) => depends.write = true,
+                    Some(Dependency::Read) => depends.read = true,
+                    None => depends.shared = true,
+                }
             }
         }
         // A read through an address outside every resource may have been of anything: it orders

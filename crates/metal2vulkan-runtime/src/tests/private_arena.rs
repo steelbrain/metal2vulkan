@@ -19,7 +19,35 @@
 //! A third test takes a new arena block while the consumer's map hook (`BlockMappings::map`)
 //! holds the dispatching thread, and checks that a dispatch on another thread goes on.
 //!
+//! On the host alone: the starts of a split grid's pieces (`encoder::next_piece`).
+//!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
+
+/// The pieces of a grid start where three nested loops over its axes, x innermost, step to, each
+/// once, for grids and limits up to 5 an axis, and at the end of 32 bits.
+#[test]
+fn a_split_grid_s_pieces_start_a_limit_apart_along_x_then_y_then_z() {
+    let starts = |limit, groups| {
+        std::iter::successors(Some([0; 3]), move |&base| {
+            crate::encoder::next_piece(base, limit, groups)
+        })
+    };
+    let shapes = || (0..125u32).map(|k| [k % 5 + 1, k / 5 % 5 + 1, k / 25 + 1]);
+    for groups in shapes() {
+        for limit in shapes() {
+            let along = |axis: usize| (0..groups[axis]).step_by(limit[axis] as usize);
+            let nested: Vec<[u32; 3]> = along(2)
+                .flat_map(|z| along(1).flat_map(move |y| along(0).map(move |x| [x, y, z])))
+                .collect();
+            assert!(
+                starts(limit, groups).eq(nested),
+                "{groups:?} in pieces of {limit:?}"
+            );
+        }
+    }
+    let half = 1 << 31;
+    assert!(starts([half; 3], [u32::MAX, 1, 1]).eq([[0; 3], [half, 0, 0]]));
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

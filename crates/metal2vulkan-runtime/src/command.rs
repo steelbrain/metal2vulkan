@@ -3033,16 +3033,16 @@ impl Building {
     /// where [`Again::overs`] holds, the encoder's last command wrote the same, and no command
     /// since looked at what the segment wrote or added to it: the writes are there already and
     /// nothing walks them.
+    #[inline]
     pub(crate) fn overs_after_again<'a, R>(&mut self, reached: impl FnOnce() -> R, unbound: bool)
     where
         R: IntoIterator<Item = (Reached<'a>, Access)>,
     {
-        let segment = self.gpu.segments.len();
-        let (tracked, left) = (self.copies_over(), self.again.overs);
-        let overs = &mut self.last().overs;
-        if !tracked {
-            return overs.untracked();
+        if !self.copies_over() {
+            return self.last().overs.untracked();
         }
+        let (segment, left) = (self.gpu.segments.len(), self.again.overs);
+        let overs = &mut self.last().overs;
         if left == Some((segment, overs.changes())) {
             #[cfg(debug_assertions)]
             assert!(

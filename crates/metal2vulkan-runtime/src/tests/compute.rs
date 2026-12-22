@@ -11,7 +11,8 @@
 //! dispatches (`crate::tests::locks`), a dispatch's instructions unchanged under a stage-in region
 //! its kernel does not read, a dispatch of four textures and eight buffers within its instruction
 //! budget and, past a dispatch of one buffer, within its buffer form's bar, a dispatch with its own
-//! `set_bytes` before it within the address form's instruction budget, and Metal's refusals.
+//! `set_bytes` before it within the address form's instruction budget, a command buffer's
+//! first dispatch in a serial encoder at what it costs in a concurrent one, and Metal's refusals.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
@@ -833,29 +834,29 @@ entry:
     /// The most user-space instructions a dispatch of [`slots_kernel`]'s four textures and eight
     /// buffers may retire on the encoding thread, its slots set once before the dispatches, on a
     /// device opened without the validation layer, its count the runtime's and the driver's, in an
-    /// optimised build: the most measured, an RTX 3090's 4 492 (NVIDIA 620.70.06), plus a tenth
+    /// optimised build: the most measured, an RTX 3090's 4 342 (NVIDIA 620.85.02), plus a tenth
     /// (`copy_over`'s bound of a draw past kept textures), rounded up. The rest measured fewer: an
-    /// RTX 5080 Laptop GPU 4 334 (NVIDIA 615.71.09), an RTX 2080 3 884 (NVIDIA 620.70.06), an Iris
-    /// Xe 2 557 (ANV), a Radeon 780M and an RX 7900 XTX 1 840 each (RADV) and lavapipe 1 468 (in
+    /// RTX 5080 Laptop GPU 4 185 (NVIDIA 615.71.09), an RTX 2080 3 734 (NVIDIA 620.85.02), an Iris
+    /// Xe 2 408 (ANV), a Radeon 780M and an RX 7900 XTX 1 690 each (RADV) and lavapipe 1 326 (in
     /// the lavapipe image: llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4). It is the bar on the
     /// work every dispatch pays whatever its slots, which the difference the next two hold
     /// cancels.
-    const DISPATCH_INSTRUCTIONS: u64 = 4_942;
+    const DISPATCH_INSTRUCTIONS: u64 = 4_777;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
     /// past a dispatch of one buffer, each with its slots set once, on a device that binds a
     /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), in an optimised build: the most
-    /// measured, an RTX 2080's 230 (3 884 less 3 654, NVIDIA 620.70.06), and the 81 its driver's
+    /// measured, an RTX 2080's 230 (3 734 less 3 504, NVIDIA 620.85.02), and the 81 its driver's
     /// count moved from one run to another, plus a tenth, rounded up. The rest of the form
-    /// measured less: an RTX 3090 228 (4 492 less 4 264), the RTX 5080 Laptop GPU 132 (4 334 less
-    /// 4 202), an Iris Xe 27 (2 557 less 2 530), and a Radeon 780M and an RX 7900 XTX 13 each
-    /// (1 840 less 1 827). A dispatch that finds the last one's slots walks none of them: what is
+    /// measured less: an RTX 3090 229 (4 342 less 4 113), the RTX 5080 Laptop GPU 133 (4 185 less
+    /// 4 052), an Iris Xe 28 (2 408 less 2 380), and a Radeon 780M and an RX 7900 XTX 13 each
+    /// (1 690 less 1 677). A dispatch that finds the last one's slots walks none of them: what is
     /// left is the comparison of its push bytes, and the driver's.
     const BOUND_SLOTS_INSTRUCTIONS: u64 = 343;
 
     /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
     /// build: lavapipe's 18 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
-    /// Zen 4; 1 468 less 1 450), rounded up to 32, fewer than three for each of the eleven slots.
+    /// Zen 4; 1 326 less 1 308), rounded up to 32, fewer than three for each of the eleven slots.
     const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 32;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
@@ -1021,10 +1022,10 @@ entry:
     /// The most user-space instructions a dispatch of [`LCG_STEP`] with its own `set_bytes` of
     /// the four-byte increment before it may retire on the encoding thread, the call's and the
     /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
-    /// without the validation layer, in an optimised build: lavapipe's 2 357 in the lavapipe
+    /// without the validation layer, in an optimised build: lavapipe's 2 206 in the lavapipe
     /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. The cards measured each bind a kernel's buffers, the
     /// form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
-    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_593;
+    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_427;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`):
     /// the most measured, an Iris Xe's 14 955 (ANV on Mesa 26.2.6, Linux), measured at the runtime
@@ -1119,6 +1120,90 @@ entry:
                 "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over the \
                  {form} form's {bar}"
             );
+        });
+    }
+
+    /// The most user-space instructions the first dispatch of a command buffer may retire in a
+    /// serial encoder past the same in a concurrent one, eight buffers bound, in an optimised
+    /// build: fewer than a walk of the eight for what they depend on, which a serial encoder's
+    /// dispatch takes once something was marked, and a concurrent one's never.
+    const FIRST_DISPATCH_ORDER_INSTRUCTIONS: u64 = 32;
+
+    /// The user-space instructions a command buffer of one dispatch of eight buffers retires on
+    /// the encoding thread from its making to its encoder's end, the least of 64 after 16
+    /// uncounted, with a serial encoder and with a concurrent one: the hazard sets hold nothing
+    /// the first dispatch could depend on, so its accesses are walked once in either, to mark
+    /// them, and the serial one retires at most [`FIRST_DISPATCH_ORDER_INSTRUCTIONS`] more. The
+    /// device is opened without the validation layer. Printed, and held, in an optimised build
+    /// where the kernel offers the counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_orders_a_command_buffer_s_first_dispatch_at_no_cost() {
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        let library = match llvm_assemble_text(&slots_kernel(0, 8)) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("eight buffers: {error:?}"),
+        };
+        let test = Label::ComputeFirstDispatchInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let block = (device.take_block(MemoryClass::Shared, 8 * 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..8)
+                .map(|k| (device.new_buffer(block.id, k * 256, 256, Some(0))).expect("a buffer"))
+                .collect();
+            let function = library.function("slots").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let [serial, concurrent] =
+                [DispatchType::Serial, DispatchType::Concurrent].map(|kind| {
+                    let mut least = u64::MAX;
+                    for round in 0..80 {
+                        let (command_buffer, counted) = (counter.measure(|| {
+                            let command_buffer = queue.command_buffer().expect("a command buffer");
+                            let mut encoder =
+                                (command_buffer.compute_command_encoder(kind)).expect("an encoder");
+                            encoder.set_compute_pipeline_state(&state).expect("a state");
+                            for (slot, buffer) in (0..).zip(&buffers) {
+                                (encoder.set_buffer(Some(buffer), 0, slot)).expect("a buffer");
+                            }
+                            (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
+                                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                            encoder.end_encoding();
+                            command_buffer
+                        }))
+                        .expect("a count");
+                        run(name, &command_buffer);
+                        if round >= 16 {
+                            least = least.min(counted);
+                        }
+                    }
+                    least
+                });
+            println!(
+                "{name}: user-space instructions a command buffer of one dispatch of eight \
+                 buffers, encoded: {serial} in a serial encoder, {concurrent} in a concurrent one"
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                serial <= concurrent + FIRST_DISPATCH_ORDER_INSTRUCTIONS,
+                "{name}: a serial encoder's first dispatch {serial} instructions, a concurrent \
+                 one's {concurrent}"
+            );
+            drop((queue, buffers));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

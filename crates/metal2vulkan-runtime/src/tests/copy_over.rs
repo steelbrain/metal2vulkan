@@ -1845,14 +1845,15 @@ entry:
 
     /// The most user-space instructions a draw or a dispatch that writes two buffers may retire
     /// while a texture over a buffer in an image of its own lives past what the same command
-    /// retires while none lives: lavapipe's 45 for the draw (6 for the dispatch) in the lavapipe
-    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. The work
-    /// it holds is the runtime's own, a look at what the command's last run left in its segment
+    /// retires while none lives: the most measured, 47 for the draw on an RTX 3090, an RTX 2080 and
+    /// an RTX 5080 Laptop GPU, plus a tenth, rounded up. Lavapipe measured 44 in the lavapipe image
+    /// (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), and no device more than 7 for the
+    /// dispatch. The work it holds is the runtime's own, a look at what the command's last run left in its segment
     /// (`Building::overs_after_again`), which walks none of its written slots: both arms make the
     /// same Vulkan calls, though a driver's own instructions on the encoding thread for them may
     /// differ between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms
     /// under 615.71.09 once: 8,651 and 8,564), which the test allows as the untracked arms' spread.
-    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 50;
+    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 52;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
     /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
