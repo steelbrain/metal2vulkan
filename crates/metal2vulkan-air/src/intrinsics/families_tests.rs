@@ -762,6 +762,11 @@ const OBSERVED: &[(&str, &str)] = &[
     // Apple's spelling (`xcrun metal` 32023.883): a quad ballot and a simdgroup's active mask.
     ("air.quad_ballot", "i16 (i1)"),
     ("air.simd_active_threads_mask.i64", "i64 ()"),
+    // `simd_vote` and `quad_vote`'s `all()` and `any()` (`xcrun metal` 32023.928, Metal 2.1).
+    ("air.simd_vote_all.i64", "i1 (i64)"),
+    ("air.simd_vote_any.i64", "i1 (i64)"),
+    ("air.quad_vote_all", "i1 (i16)"),
+    ("air.quad_vote_any", "i1 (i16)"),
     ("air.is_uniform.v2i16", "i1 (v2i16)"),
     ("air.is_uniform.i1", "i1 (i1)"),
     // `uniform<half>`, `uniform<float4>`, and `uniform<bfloat2>` (`xcrun metal` 32023.921).

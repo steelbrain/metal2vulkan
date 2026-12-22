@@ -1,6 +1,7 @@
 //! Functions of Metal's library on the CPU SPIR-V interpreter, each owned fixture's entry against
 //! the answers the M3 Max gives, computed here: `nextafter` of `half` and `float`
-//! (`nextafter_steps`). `llvm-as` assembles each fixture; without it the tests skip visibly.
+//! (`nextafter_steps`), and `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no
+//! ballot (`simd_votes`). `llvm-as` assembles each fixture; without it the tests skip visibly.
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
@@ -147,4 +148,40 @@ fn nextafter_steps_the_bits_toward_the_other_value() {
         }
         .check(1, 4, &want);
     }
+}
+
+/// A vote of a mask that is no ballot is of the mask's low 32 bits, or a quad's of its low 4,
+/// whichever threads ask.
+#[test]
+fn a_masks_vote_is_of_its_groups_bits_alone() {
+    let masks: [u64; 8] = [
+        0,
+        1,
+        0x1_0000_0010,
+        0xffff_ffff,
+        u64::MAX,
+        0xff,
+        0xffff_fffe,
+        0xffff_ffff_0000_0000,
+    ];
+    let threads = 64;
+    let flags: Vec<u32> = (0..threads)
+        .map(|i| u32::from(i < 8 || [33, 35, 36].contains(&i)))
+        .collect();
+    let answer = (0..).zip(masks).fold(0, |word, (k, mask)| {
+        let (simd, quad) = (mask as u32, mask as u32 & 0xf);
+        let votes = [simd == u32::MAX, simd != 0, quad == 0xf, quad != 0];
+        let bits = (0..).zip(votes).map(|(n, v)| u32::from(v) << (8 * n + k));
+        word | bits.sum::<u32>()
+    });
+    let want: Vec<u32> = flags.iter().flat_map(|&f| [answer, f * answer]).collect();
+    let words = masks.iter().flat_map(|&m| [m as u32, (m >> 32) as u32]);
+    Dispatch {
+        fixture: "simd_votes",
+        entry: "simd_votes",
+        threads,
+        buffers: &[words.collect(), flags, vec![0; want.len()]],
+        threadgroup: None,
+    }
+    .check(2, 2, &want);
 }
