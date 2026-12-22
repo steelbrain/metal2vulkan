@@ -958,6 +958,11 @@ mod on_device {
             );
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
             assert_eq!(twins, ran, "{name}: dispatches that ran the words twin");
+            let by_heap = counters.metrics().heap_word_runs;
+            assert_eq!(
+                by_heap, ran,
+                "{name}: those a declared heap alone asked for"
+            );
             drop((state, data, values, reads, widths, args));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
@@ -1019,9 +1024,9 @@ mod on_device {
             ok(encoder.use_heap(block.id));
             ok(encoder.set_render_pipeline_state(&state));
             ok(encoder.set_fragment_buffer(Some(&args), 0, 0));
-            let twins = device.core().counters.twin_runs();
+            let before = device.core().counters.twin_runs();
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-            let twins = device.core().counters.twin_runs() - twins;
+            let twins = device.core().counters.twin_runs() - before;
             encoder.end_encoding();
             let mut td = TextureDescriptor::new(TextureType::TextureBuffer, format, 5, 1);
             td.usage = usage;
@@ -1043,6 +1048,24 @@ mod on_device {
             println!("{name}: {format:?} made after the draw: {differ:?}, {twins} twin runs");
             assert_eq!(differ, None, "{name}: {format:?}");
             assert_eq!(twins, 1, "{name}: draws that ran the words twin");
+            let by_heap = || device.counters().metrics().heap_word_runs;
+            assert_eq!(by_heap(), 1, "{name}: the heap alone asked for it");
+            // The same draw while the texture buffer lives: the twin runs for that.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(encoder.use_heap(block.id));
+            ok(encoder.set_render_pipeline_state(&state));
+            ok(encoder.set_fragment_buffer(Some(&args), 0, 0));
+            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let twins = device.core().counters.twin_runs() - before;
+            assert_eq!(
+                (twins, by_heap()),
+                (2, 1),
+                "{name}: the live texture asked for it"
+            );
         });
     }
 
@@ -1749,7 +1772,7 @@ mod on_device {
                 let state = state(name, &device, d);
                 let compiled = &state.inner.compiled;
                 // A content has a words twin where the device holds some format as words.
-                if !compiled.binds_words(false, |_, _| true) {
+                if !compiled.binds_words(false, |_, _| true).twin() {
                     println!("texture buffer words shapes: {name}: {what}: no words twin");
                     continue;
                 }

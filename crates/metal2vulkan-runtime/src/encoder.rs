@@ -22,7 +22,7 @@ use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
-    Place, VariantRefusal, Which, PUSH_STAGES, SQUARE,
+    Place, VariantRefusal, Which, WordsRun, PUSH_STAGES, SQUARE,
 };
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
@@ -1736,11 +1736,12 @@ impl ComputeCommandEncoder {
         // The module's words twin where a texture buffer held as words is bound where it reaches
         // one.
         let textures = &self.textures;
-        let words = kernel.binds_words(
+        let run = kernel.binds_words(
             core,
             self.heaps,
             |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
         );
+        let words = run.twin();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
             core.counters.ran_twin();
@@ -1768,6 +1769,9 @@ impl ComputeCommandEncoder {
                 })?
             }
         };
+        if run == WordsRun::Heap {
+            recording(&mut self.building).count(Metric::HeapWordRuns);
+        }
         self.last = Some(Last {
             content: inner.id,
             module,

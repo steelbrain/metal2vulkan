@@ -3694,6 +3694,7 @@ impl Backend for NewRuntime {
             ("pipelines_linked", metrics.pipelines_linked),
             ("libraries_made", metrics.libraries_made),
             ("word_contents", metrics.word_contents),
+            ("heap_word_runs", metrics.heap_word_runs),
             ("word_pipelines_created", metrics.word_pipelines_created),
             ("word_pipeline_nanos", metrics.word_pipeline_nanos),
             ("first_use_waits", metrics.first_use_waits),

@@ -613,6 +613,39 @@ pub(crate) struct Listed {
     pipeline: Twins,
 }
 
+/// The `VkPipeline` a draw or dispatch runs where its function reaches a texture buffer: its plain
+/// one or its words twin, and what asks for the twin.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WordsRun {
+    /// The plain one.
+    Plain,
+    /// The twin: a texture buffer held as words is bound, or lives where a handle may name it.
+    Held,
+    /// The twin, for a heap the encoder declared alone ([`Metrics::heap_word_runs`]).
+    ///
+    /// [`Metrics::heap_word_runs`]: crate::Metrics::heap_word_runs
+    Heap,
+}
+
+impl WordsRun {
+    /// Of a function a texture buffer held as words is bound to (`bound`), or that reaches one
+    /// through a handle (`handles`), in an encoder that declared a heap (`heaps`).
+    pub(crate) fn of(core: &Core, bound: bool, handles: bool, heaps: bool) -> WordsRun {
+        if bound || handles && core.counters.live(Gauge::WordTextureBuffers) > 0 {
+            WordsRun::Held
+        } else if handles && heaps {
+            WordsRun::Heap
+        } else {
+            WordsRun::Plain
+        }
+    }
+
+    /// Whether it is the twin.
+    pub(crate) fn twin(self) -> bool {
+        self != WordsRun::Plain
+    }
+}
+
 /// A variant's `VkPipeline`s: its module's specialized with `SpecKey::TexelBufferWords` false,
 /// and, where the module declares that constant ([`Interface::words`]), its words twin, the same
 /// module specialized with it true, made in the same make; null where the module declares none.
@@ -3508,7 +3541,7 @@ impl Kernel {
         Ok(pipeline)
     }
 
-    /// Whether a dispatch runs the words twin, `held` answering whether a texture slot holds a
+    /// Whether a dispatch runs the words twin, and why, `held` answering whether a texture slot holds a
     /// texture buffer held as words: where the kernel declares `SpecKey::TexelBufferWords`
     /// ([`Interface::words`]), such a texture at a texture buffer slot it declares, or, where it
     /// reaches a texture buffer through a handle, a live texture buffer held as words on the
@@ -3516,12 +3549,17 @@ impl Kernel {
     /// encoder declared (`heaps`): the handle is read as the dispatch runs, and may name one made in
     /// the heap's memory after the dispatch was encoded. A texture `use_resource` declares lives
     /// already, and the gauge counts it.
-    pub(crate) fn binds_words(&self, core: &Core, heaps: bool, held: impl Fn(u32) -> bool) -> bool {
+    pub(crate) fn binds_words(
+        &self,
+        core: &Core,
+        heaps: bool,
+        held: impl Fn(u32) -> bool,
+    ) -> WordsRun {
         let Some(reach) = &self.interface.words else {
-            return false;
+            return WordsRun::Plain;
         };
-        reach.slots.iter().any(|&slot| held(slot))
-            || reach.handles && (heaps || core.counters.live(Gauge::WordTextureBuffers) > 0)
+        let bound = reach.slots.iter().any(|&slot| held(slot));
+        WordsRun::of(core, bound, reach.handles, heaps)
     }
 
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes

@@ -322,6 +322,8 @@ pub(crate) enum Metric {
     RenderRecordsStale,
     /// [`Metrics::word_contents`].
     WordContents,
+    /// [`Metrics::heap_word_runs`].
+    HeapWordRuns,
     /// [`Metrics::depth_range_twins`].
     DepthRangeTwins,
     /// [`Metrics::creations_before_seed`].
@@ -545,6 +547,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::RenderRecordsRead,
     Metric::RenderRecordsStale,
     Metric::WordContents,
+    Metric::HeapWordRuns,
     Metric::DepthRangeTwins,
     Metric::CreationsBeforeSeed,
     Metric::CacheWritesDropped,
@@ -1235,6 +1238,7 @@ struct Atomics {
     render_records_read: AtomicU64,
     render_records_stale: AtomicU64,
     word_contents: AtomicU64,
+    heap_word_runs: AtomicU64,
     depth_range_twins: AtomicU64,
     creations_before_seed: AtomicU64,
     pipeline_cache_looks_skipped: AtomicU64,
@@ -1614,6 +1618,7 @@ impl Counters {
             Metric::RenderRecordsRead => &a.render_records_read,
             Metric::RenderRecordsStale => &a.render_records_stale,
             Metric::WordContents => &a.word_contents,
+            Metric::HeapWordRuns => &a.heap_word_runs,
             Metric::DepthRangeTwins => &a.depth_range_twins,
             Metric::CreationsBeforeSeed => &a.creations_before_seed,
             Metric::CacheWritesDropped => &a.cache_writes_dropped,
@@ -3055,6 +3060,7 @@ impl Counters {
             render_records_read: a.render_records_read.load(Relaxed),
             render_records_stale: a.render_records_stale.load(Relaxed),
             word_contents: a.word_contents.load(Relaxed),
+            heap_word_runs: a.heap_word_runs.load(Relaxed),
             depth_range_twins: a.depth_range_twins.load(Relaxed),
             creations_before_seed: a.creations_before_seed.load(Relaxed),
             pipeline_cache_looks_skipped: a.pipeline_cache_looks_skipped.load(Relaxed),
@@ -4268,6 +4274,12 @@ pub struct Metrics {
     /// ([`Gauges::word_pipelines`]). Only a device that holds some format's texture buffer as words
     /// makes them.
     pub word_contents: u64,
+    /// Draws and dispatches that ran their words twin ([`Gauges::word_pipelines`]) only because
+    /// their encoder had declared a heap (`use_heap`): no texture buffer held as words was bound
+    /// where they reach one, and none lived on the device
+    /// ([`Gauges::word_texture_buffers`]). An execution of an indirect command buffer counts as
+    /// one. Added once the encoder ends.
+    pub heap_word_runs: u64,
     /// Depth range twins made: render contents lowered again with the vertex function folding
     /// the viewport's depth range into its position, for draws under a range past `[0, 1]` that
     /// reads the depth (`RenderCommandEncoder::set_viewport`), each at the first such draw of

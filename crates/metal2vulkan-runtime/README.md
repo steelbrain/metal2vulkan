@@ -3081,7 +3081,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
   for a function that reaches a texture buffer through an argument buffer, while any texture
   buffer held as words lives on the device (`Gauges::word_texture_buffers`) or where its encoder
-  declared a heap with `use_heap`, in which one may be made before the draw or dispatch runs; every
+  declared a heap with `use_heap`, in which one may be made before the draw or dispatch runs
+  (`Metrics::heap_word_runs` counts those the heap alone asked for); every
   other draw or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
@@ -3987,7 +3988,11 @@ same colour with the larger mantissas.
   16 texels a thread, took 2.15% more GPU time than its plain pipeline on a Radeon 780M (299.8 us,
   299.6 to 299.9 over four processes, against 293.5 us, 293.4 to 293.6; harness row
   `texel_buffer_heap_r8_read`); with `use_resource` in place of `use_heap` it runs the plain
-  pipeline (`texel_buffer_handle_r8_read`). No other card was measured.
+  pipeline (`texel_buffer_handle_r8_read`). No other card was measured. Metal reads a texture
+  buffer made in the heap after the draw or dispatch is encoded, and its shader validation takes
+  the texture as resident where it was made before the commit; one made after the commit, behind a
+  shared event, Metal reads too, and its validation reports as not resident (probe
+  `texture_buffer_made_after_use_heap.m` in the conformance crate, an Apple M3 Max).
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one

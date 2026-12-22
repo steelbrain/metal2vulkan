@@ -169,7 +169,7 @@ use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StandIn, StoreAction,
     Target, VisibilityResultType, YCbCrTarget,
 };
-use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
+use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
     BindingStride, DrawBinding, DrawPlace, Draws, OffsetLayout, OffsetUse, Raster,
@@ -5139,11 +5139,12 @@ impl RenderCommandEncoder {
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
-        let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
+        let run = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
             tables[table]
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
+        let words = run.twin();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
             self.core.counters.ran_twin();
@@ -5152,9 +5153,9 @@ impl RenderCommandEncoder {
         // inputs form binds no set 3, its pipeline reading every attachment by the copy form.
         let own_inputs = self.own_inputs();
         let taken = (topology, self.raster, words, own_inputs);
-        let last = (self.building.as_deref_mut())
-            .map(|building| &mut building.last_draw)
+        let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
+        let last = &mut building.last_draw;
         let pipeline = match last.pipeline {
             Some((of, pipeline)) if of == taken => pipeline,
             _ => {
@@ -5163,6 +5164,9 @@ impl RenderCommandEncoder {
                 made
             }
         };
+        if run == WordsRun::Heap {
+            building.count(Metric::HeapWordRuns);
+        }
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;
@@ -6024,7 +6028,7 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
-        let pipeline = compiled.pipeline(topology, self.raster, words, self.own_inputs())?;
+        let pipeline = compiled.pipeline(topology, self.raster, words.twin(), self.own_inputs())?;
         let shapes = indirect.shapes(
             &self.core,
             (&**compiled, pipeline),

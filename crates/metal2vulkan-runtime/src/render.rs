@@ -116,7 +116,7 @@ use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
     number_samplers, of_the_device, reads_input_attachments, reads_second_planes, slot_usage,
-    texture_access, translating, FieldValue, Numbered,
+    texture_access, translating, FieldValue, Numbered, WordsRun,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -3041,19 +3041,19 @@ impl RenderCompiled {
         }
     }
 
-    /// Whether a draw with `tables` bound runs the words twin: where a stage declares
+    /// Whether a draw with `tables` bound runs the words twin, and why: where a stage declares
     /// `SpecKey::TexelBufferWords`, a texture buffer held as words bound at a texture buffer slot
     /// a function declares, or, where one reaches a texture buffer through a handle, a live texture
     /// buffer held as words on the device
     /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)) or a heap the encoder
     /// declared (`heaps`), in whose memory one may be made before the draw runs, as for a dispatch
     /// (`Kernel::binds_words`). `held` answers whether a function's slot holds such a texture.
-    pub(crate) fn binds_words(&self, heaps: bool, held: impl Fn(usize, u32) -> bool) -> bool {
+    pub(crate) fn binds_words(&self, heaps: bool, held: impl Fn(usize, u32) -> bool) -> WordsRun {
         let Some(twin) = &self.words else {
-            return false;
+            return WordsRun::Plain;
         };
-        (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot))
-            || twin.handles && (heaps || self.core.counters.live(Gauge::WordTextureBuffers) > 0)
+        let bound = (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot));
+        WordsRun::of(&self.core, bound, twin.handles, heaps)
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not, by
