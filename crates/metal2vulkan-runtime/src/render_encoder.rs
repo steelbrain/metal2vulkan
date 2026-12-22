@@ -145,7 +145,7 @@ use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, Unbound};
-use crate::counters::{home_moves, Metric};
+use crate::counters::{home_moves, Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
@@ -5013,12 +5013,16 @@ impl RenderCommandEncoder {
                 || self.tables.iter().any(|tables| tables.copied > 0)
                 || self.declared.copied > 0
                 || building.overs_ahead());
+        // While no texture over a Managed buffer's device copy in an image of its own lives, no
+        // Managed buffer a draw reaches has one to look at.
         let each = reads.is_some()
-            || self.facts.managed
-            || index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
-            || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
-            || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
-            || (patch_buffers.iter().flatten()).any(|buffer| buffer.managed_overs().is_some())
+            || (self.core.counters.live(Gauge::ManagedOvers) > 0
+                && (self.facts.managed
+                    || index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
+                    || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
+                    || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
+                    || (patch_buffers.iter().flatten())
+                        .any(|buffer| buffer.managed_overs().is_some())))
             || overs;
         // The colours the draw writes, where a draw that wrote none read them before it. An
         // execution's commands may each set a pipeline of their own: it may write every colour,

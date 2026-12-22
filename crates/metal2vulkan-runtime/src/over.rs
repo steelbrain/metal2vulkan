@@ -929,6 +929,8 @@ impl Drop for ManagedOvers {
     fn drop(&mut self) {
         let released = *self.released.get_mut() as u64;
         self.counters.fall_by(Gauge::ManagedOversReleased, released);
+        let count = *self.count.get_mut() as u64;
+        self.counters.fall_by(Gauge::ManagedOvers, count);
     }
 }
 
@@ -969,16 +971,20 @@ impl ManagedOvers {
         self.count.load(Relaxed) > 0
     }
 
-    /// Notes `entries` as they now stand: their count, and the released ones' in the device's
-    /// gauge. Under the entries' lock, so the gauge moves in the order the entries change.
+    /// Notes `entries` as they now stand: their count, and it and the released ones' in the
+    /// device's gauges. Under the entries' lock, so the gauges move in the order the entries
+    /// change.
     fn counted(&self, entries: &[Entry]) {
-        self.count.store(entries.len(), Relaxed);
         let released = entries.iter().filter(|entry| entry.released).count();
-        let was = self.released.swap(released, Relaxed);
-        let gauge = Gauge::ManagedOversReleased;
-        match released > was {
-            true => self.counters.rise_by(gauge, (released - was) as u64),
-            false => self.counters.fall_by(gauge, (was - released) as u64),
+        for (held, now, gauge) in [
+            (&self.count, entries.len(), Gauge::ManagedOvers),
+            (&self.released, released, Gauge::ManagedOversReleased),
+        ] {
+            let was = held.swap(now, Relaxed);
+            match now > was {
+                true => self.counters.rise_by(gauge, (now - was) as u64),
+                false => self.counters.fall_by(gauge, (was - now) as u64),
+            }
         }
     }
 

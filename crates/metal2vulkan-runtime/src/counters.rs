@@ -742,6 +742,10 @@ pub(crate) enum Gauge {
     /// alone: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
     /// through a handle runs such a content (`Kinds::maps`).
     CodedTextures,
+    /// The textures over Managed buffers' device copies in images of their own, live or released
+    /// with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the crate alone:
+    /// while there are none, a draw that reaches a Managed buffer looks at no buffer for one.
+    ManagedOvers,
     /// The `R10UnormX6` textures and views that shaders may reach through an index of their own,
     /// read inside the crate alone (`crate::texture::live_padded_plane`): while any lives, a draw
     /// or dispatch of a stage that reads or writes a plain 2D `float` texture through a handle
@@ -1414,6 +1418,7 @@ struct Atomics {
     two_plane_textures: AtomicU64,
     xr_srgb_textures: AtomicU64,
     coded_textures: AtomicU64,
+    managed_overs: AtomicU64,
     r10_x6_textures: AtomicU64,
     rg10_x12_textures: AtomicU64,
     kernel_entries: AtomicU64,
@@ -2723,6 +2728,7 @@ impl Counters {
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::XrSrgbTextures => &a.xr_srgb_textures,
             Gauge::CodedTextures => &a.coded_textures,
+            Gauge::ManagedOvers => &a.managed_overs,
             Gauge::R10X6Textures => &a.r10_x6_textures,
             Gauge::Rg10X12Textures => &a.rg10_x12_textures,
             Gauge::KernelEntries => &a.kernel_entries,

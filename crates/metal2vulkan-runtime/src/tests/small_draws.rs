@@ -431,17 +431,17 @@ mod on_device {
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
-    /// buffers Shared, then Managed. Each is lavapipe's count (Mesa 26.2.4, LLVM 23.1.1, 256 bits)
+    /// buffers Shared, then Managed. Each is lavapipe's count (Mesa 26.3.2, LLVM 23.1.7, 256 bits)
     /// plus a tenth, rounded up.
     const CHANGES: [(Change, [u64; 2]); 8] = [
-        (Change::Nothing, [2_189, 2_588]),
-        (Change::Upload, [2_732, 3_124]),
-        (Change::Aliased, [2_991, 3_384]),
-        (Change::Offsets, [2_760, 3_155]),
-        (Change::Bytes, [4_726, 5_093]),
-        (Change::Buffer, [4_704, 5_065]),
-        (Change::Streams, [5_410, 5_771]),
-        (Change::Texture, [4_959, 5_320]),
+        (Change::Nothing, [2_142, 2_142]),
+        (Change::Upload, [2_679, 2_680]),
+        (Change::Aliased, [2_938, 2_940]),
+        (Change::Offsets, [2_710, 2_714]),
+        (Change::Bytes, [4_648, 4_628]),
+        (Change::Buffer, [4_638, 4_601]),
+        (Change::Streams, [5_304, 5_266]),
+        (Change::Texture, [4_920, 4_882]),
     ];
 
     impl Change {
