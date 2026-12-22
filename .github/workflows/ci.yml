@@ -295,7 +295,10 @@ jobs:
       # The runtime's device tests again, the step above's archive, with llvmpipe at 128-bit vectors
       # (LP_NATIVE_VECTOR_WIDTH=128): the width arm64 lavapipe runs at, where a fragment or compute
       # subgroup is 4 lanes. GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 takes AVX away from llvmpipe, so 128
-      # bits is its default width too. Without it, each shader compile stores the default (256) and
+      # bits is its default width too. It takes F16C away as well, so lavapipe offers no
+      # shaderFloat16 here and these tests run the forms a device without it takes; and Mesa 26.2.4
+      # then answers a NaN test of an unpacked half wrongly, or crashes on it, which is Mesa's fault
+      # and not theirs. Without the override, each shader compile stores the default (256) and
       # then the asked width in one global variable with no lock (Mesa 26.2.4,
       # lp_build_init_native_width), and a shader another thread builds at that moment can mix both:
       # it reads wrong texels, or LLVM crashes on it. One test runs on its own without the override,
