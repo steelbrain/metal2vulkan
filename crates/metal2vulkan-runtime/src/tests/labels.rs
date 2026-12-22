@@ -554,6 +554,8 @@ labels! {
     FormedMakes = "formed_makes",
     FragmentSimdFills = "fragment_simd_fills",
     FragmentSubgroupSize = "fragment_subgroup_size",
+    FrameCounts = "frame_counts",
+    FrameCountsWithoutTheLoop = "frame_counts_without_the_loop",
     FramebuffersFreedHandles = "framebuffers_freed_handles",
     FramebuffersKept = "framebuffers_kept",
     FramebuffersPastBound = "framebuffers_past_bound",

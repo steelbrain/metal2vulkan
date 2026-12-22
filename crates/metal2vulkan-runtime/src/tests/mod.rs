@@ -77,6 +77,7 @@ mod flat_center;
 mod float_depth;
 mod floor;
 mod formed_makes;
+mod frame_counts;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod free_windows;
 mod function_tables;
