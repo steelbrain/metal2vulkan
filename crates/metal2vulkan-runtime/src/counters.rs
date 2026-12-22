@@ -651,18 +651,16 @@ const _: () = {
 /// counter the device's threads share.
 pub(crate) struct Tally {
     counts: [u64; METRICS],
-    /// The metrics counted since the tally was last added, a bit each at its index.
-    counted: u128,
+    /// The metrics counted since the tally was last added, a bit each: metric `m`'s bit `m % 64`
+    /// of word `m / 64`.
+    counted: [u64; METRICS.div_ceil(64)],
 }
-
-// Each metric has its bit in a tally's `counted`.
-const _: () = assert!(METRICS <= u128::BITS as usize);
 
 impl Default for Tally {
     fn default() -> Self {
         Tally {
             counts: [0; METRICS],
-            counted: 0,
+            counted: [0; METRICS.div_ceil(64)],
         }
     }
 }
@@ -675,8 +673,9 @@ impl Tally {
 
     /// Counts `n` more of `metric`.
     pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
-        self.counts[metric as usize] += n;
-        self.counted |= 1 << metric as usize;
+        let at = metric as usize;
+        self.counts[at] += n;
+        self.counted[at / 64] |= 1 << (at % 64);
     }
 }
 
@@ -1564,12 +1563,14 @@ impl Counters {
     /// Adds what `tally` counted, and leaves it at zero: one atomic add for each metric it
     /// counted, and none where it counted nothing.
     pub(crate) fn add(&self, tally: &mut Tally) {
-        while tally.counted != 0 {
-            let at = tally.counted.trailing_zeros() as usize;
-            tally.counted &= tally.counted - 1;
-            let count = tally.counts[at];
-            tally.counts[at] = 0;
-            self.metric(METRIC_ORDER[at]).fetch_add(count, Relaxed);
+        for (word, counted) in tally.counted.iter_mut().enumerate() {
+            while *counted != 0 {
+                let at = 64 * word + counted.trailing_zeros() as usize;
+                *counted &= *counted - 1;
+                let count = tally.counts[at];
+                tally.counts[at] = 0;
+                self.metric(METRIC_ORDER[at]).fetch_add(count, Relaxed);
+            }
         }
     }
 
