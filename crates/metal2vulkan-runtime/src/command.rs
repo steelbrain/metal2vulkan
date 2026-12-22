@@ -1467,9 +1467,10 @@ impl CommandBuffer {
     /// it pairs by the completion: the latest end timestamp of the command buffers the runtime saw
     /// complete together, at the host time it saw them, taken at the first completion and again at
     /// a completion once 100 ms have passed. Where Metal reports the moment the GPU began, such a
-    /// device reports one later by up to the time the runtime took to see a completion, and two
-    /// command buffers of one queue can be reported overlapping, or a later one starting before an
-    /// earlier one's end, by up to the difference of two completions' latencies (the runtime's
+    /// device reports one later by up to the time the runtime took to see a completion. On either,
+    /// two command buffers of one queue can be reported overlapping, or a later one starting before
+    /// an earlier one's end or start, by up to the difference of two completions' latencies
+    /// without clock calibration, and by up to the calibration's error with it (the runtime's
     /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
     /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
     /// was read (the device lost, out of memory, or it ended before its work was submitted). One

@@ -1840,8 +1840,8 @@ pub(crate) mod on_device {
     /// start and kernel end, as Metal's do; one with commands spans its two timestamps' own span,
     /// one without is one time; through pairs of timestamp queries its command buffers reuse.
     /// The device's form shows in its counts: calibrations with clock calibration, pairings at
-    /// completions without. (Each command buffer of one submission starting no earlier than the
-    /// one before ends is the group test's.)
+    /// completions without. (Each command buffer of one submission starting on the GPU no earlier
+    /// than the one before ends is the group test's.)
     #[test]
     fn every_device_times_command_buffers_on_the_host_clock() {
         each_device_in_both_time_forms(Label::CommandTimes, |name, _, device| {
@@ -3819,8 +3819,11 @@ pub(crate) mod on_device {
     /// and GPU times: a group held behind three running submissions takes three command buffers,
     /// then one ended by an abandon while enqueued and committed after them, which sends it; they
     /// complete in that order, the ended one `NotRun` with no times. The other three, each the
-    /// same work, run back to back: each starts no earlier than the one before ends, where one
-    /// shared end less each one's duration would overlap them.
+    /// same work, run back to back: on the GPU's own counter each starts no earlier than the one
+    /// before ends ([`starts_after`](crate::tests::gpu_span::starts_after)), where one shared end
+    /// less each one's duration would overlap them, and its times are its own two timestamps'
+    /// span apart. The placed times of two command buffers are not compared: a placement that
+    /// moves the pairing of the clocks may overlap them (`Calibration::place`).
     #[test]
     fn every_device_retires_a_group_in_commit_order_each_with_its_own_times() {
         each_device(Label::CommandGroupOrder, |name, _, device| {
@@ -3909,10 +3912,20 @@ pub(crate) mod on_device {
                     // Apple-GPU driver does, outside a render pass).
                     assert!(0 < start && start <= end, "{name}: {times:?}");
                 }
-                for pair in times.windows(2) {
+                // The last three command buffers retired with timestamps: the ended one has none.
+                let core = device.core();
+                let stamped = lock(&core.stamped).clone();
+                let pairs: Vec<_> = stamped.into_iter().filter(|pair| !pair.own).collect();
+                let pairs = &pairs[pairs.len() - times.len()..];
+                for (pair, &(start, end)) in pairs.iter().zip(&times) {
+                    let span = core.ticks.span(pair.start, pair.end);
+                    assert_eq!(end - start, span, "{name}: {times:?}, {pairs:?}");
+                }
+                for pair in pairs.windows(2) {
                     assert!(
-                        pair[0].1 <= pair[1].0,
-                        "{name}: each starts no earlier than the one before ends: {times:?}"
+                        crate::tests::gpu_span::starts_after(&core.ticks, pair[0], pair[1]),
+                        "{name}: each starts no earlier than the one before ends: {pairs:?}, placed \
+                         {times:?}"
                     );
                 }
                 let after = device.counters().metrics().submissions - before;

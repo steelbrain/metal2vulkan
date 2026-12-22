@@ -4625,6 +4625,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   no more than the clocks' drift over 100 ms, never before the command buffer's `kernel_start_time`. Two command buffers of one queue can then be reported overlapping, or a later one starting
   before an earlier one's end, by up to the difference of two completions' latencies; each span is
   exact (`gpu_end_time - gpu_start_time`).
+- With clock calibration, too, two command buffers of one queue can be reported overlapping, or a
+  later one starting before an earlier one's end or start, by up to the error of the pairing that
+  placed the earlier one: a completion that shows the pairing late moves it for the command buffers
+  placed from then on alone. On a Radeon 780M (Mesa 26.3.2) one of three command buffers of one
+  submission was reported starting 114.9 µs before the one ahead of it ended. On the GPU's own
+  counter each starts no earlier than the one before it ends. Metal's headers state no order between
+  two command buffers' `GPUStartTime` and `GPUEndTime`, and an Apple M3 Max (macOS 27.0.1) ran a
+  queue's later command buffer, which shared nothing with the 64 before it, ahead of 34 of them
+  (probe `cross_queue_burst_turns.m` in the conformance crate, `same-queue`); what it reports for
+  two that share a resource is not measured.
 - A command buffer that ends with `CommandBufferError::InvalidResource` and has nothing for the
   GPU (its commands are those the runtime records nothing for, with no event wait and no event
   signal) reports the GPU times of a command buffer that does no work: its start and end one time,

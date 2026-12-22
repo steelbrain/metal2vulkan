@@ -5,10 +5,11 @@
 
 use crate::times::{Stamped, Ticks};
 
-/// Whether `command_buffer`'s pair starts at or after `copy_in`'s ends, on the GPU's counter and
-/// across its wrap ([`Ticks::nanos`]): equal stamps count as after.
-pub(crate) fn starts_after(ticks: &Ticks, copy_in: Stamped, command_buffer: Stamped) -> bool {
-    ticks.nanos(copy_in.end, command_buffer.start) >= 0.0
+/// Whether the pair of `later`, a command buffer, starts at or after that of `earlier`, a copy-in
+/// or another command buffer, ends, on the GPU's counter and across its wrap ([`Ticks::nanos`]):
+/// equal stamps count as after.
+pub(crate) fn starts_after(ticks: &Ticks, earlier: Stamped, later: Stamped) -> bool {
+    ticks.nanos(earlier.end, later.start) >= 0.0
 }
 
 /// [`starts_after`] holds for a start after the copy-in's end, at it, and past the counter's wrap,
@@ -178,9 +179,10 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A command buffer's GPU start is not before the end of the one committed before it on its
-    /// queue: a long command buffer (about 60 ms of dispatches) and a short one committed at once
-    /// after it.
+    /// A command buffer starts on the GPU no earlier than the one committed before it on its queue
+    /// ends, on the GPU's own counter ([`starts_after`](super::starts_after)): a long command
+    /// buffer (about 60 ms of dispatches) and a short one committed at once after it. Their placed
+    /// times may overlap where a placement moves the pairing of the clocks (`Calibration::place`).
     #[test]
     fn every_device_starts_a_command_buffer_after_the_one_before_it_ends() {
         each_device(Label::StartAfterTheOneBefore, |name, _, device| {
@@ -196,16 +198,25 @@ pub(crate) mod on_device {
             second.commit().expect("a commit");
             finished(name, &first);
             finished(name, &second);
-            let (end, start) = (first.gpu_end_time(), second.gpu_start_time());
+            let core = device.core();
+            let stamped = lock(&core.stamped).clone();
+            let pairs: Vec<_> = stamped.into_iter().filter(|pair| !pair.own).collect();
+            let &[.., earlier, later] = pairs.as_slice() else {
+                panic!("{name}: two command buffers' timestamps: {pairs:?}");
+            };
+            let after = core.ticks.nanos(earlier.end, later.start);
             println!(
-                "start after the one before: {name}: first {}..{end}, second {start}..{} ({count} dispatches)",
+                "start after the one before: {name}: first {}..{}, second {}..{}, its start {after} \
+                 ns after the first's end ({count} dispatches)",
                 first.gpu_start_time(),
+                first.gpu_end_time(),
+                second.gpu_start_time(),
                 second.gpu_end_time()
             );
             assert!(
-                start >= end,
-                "{name}: the second's GPU start is {} us before the first's GPU end",
-                (end - start) / 1000
+                super::starts_after(&core.ticks, earlier, later),
+                "{name}: the second starts {} ns before the first ends",
+                -after
             );
             drop((first, second, small, arena, buffer, queue));
         });
