@@ -3239,8 +3239,8 @@ pub enum Limit {
     /// `access::read_write`, where no run of set 1's level elements holds the texture's levels:
     /// each such texture holds one run of 16, a single-level storage view of each of its levels,
     /// from its first such bind until it is released and its work retired, and every run is held;
-    /// or the texture has more than 16 levels, past any texture Metal makes (16,384 texels a side,
-    /// 15 levels). Nothing is recorded.
+    /// or the texture has more than 15 levels, past the 16,384 texels a side every device answers
+    /// (`MetalDeviceProperties::max_texture_dimension_2d`). Nothing is recorded.
     ///
     /// Basis: ours (the runtime's 65,536 level elements, 4,096 runs of 16).
     LevelElements {

@@ -23,10 +23,6 @@
 //! - nothing bound: a null descriptor (the floor's `nullDescriptor`), which reads zero and drops
 //!   every write.
 //!
-//! A set's one `vkUpdateDescriptorSets` call writes the bindings that name a buffer before the
-//! null ones, as set 1's placements write their views before their nulls (the runtime's README,
-//! Known gaps of textures).
-//!
 //! A storage view's descriptor of a buffer depends on the buffer alone, so a changed bind offset
 //! changes only the pushed word. A uniform view's (`DeviceProfile::binds_constant_buffers`) starts
 //! at the slot's address and pushes no word, so a changed bind offset changes its descriptor.
@@ -437,10 +433,9 @@ impl Held {
 
     /// Binds a set whose first bindings hold `descriptors` into `command` at set 0 of the
     /// device's layout: the held set where its descriptors begin with them (bound again where
-    /// `command` does not hold it), else the next of `sets`, written in one call, the bindings
-    /// that name a buffer before the null ones, which end with a null at each binding the set's
-    /// last write named a buffer at and this one does not write ([`Pooled::named`]): the set then
-    /// names a buffer only where `descriptors` do. Whether a set was written.
+    /// `command` does not hold it), else the next of `sets`, written in one call, which ends
+    /// with a null at each binding the set's last write named a buffer at and this one does not
+    /// write ([`Pooled::named`]): the set then names a buffer only where `descriptors` do. Whether a set was written.
     /// Where `same`, the held set begins with `descriptors`: they are those of the last bind.
     ///
     /// # Safety
@@ -475,10 +470,7 @@ impl Held {
                 }
                 // One write for each run of places of one kind, each naming a buffer or each
                 // null: a storage run at its places, a uniform run at theirs past the storage
-                // bindings; a kernel has at most one binding a slot. The runs that name a buffer
-                // go first, then the null ones: one driver miscounts occlusion samples after a
-                // call that writes a null image element before one that names a view (the
-                // runtime's README, Known gaps of textures), and set 0 keeps the same order.
+                // bindings; a kernel has at most one binding a slot.
                 let null = |descriptor: &Descriptor| descriptor.0 == vk::Buffer::null();
                 let mut writes =
                     [vk::WriteDescriptorSet::default(); KERNEL_BUFFER_BINDINGS as usize];
@@ -487,46 +479,42 @@ impl Held {
                 let (mut writing, mut naming) = (0, 0);
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 let mut recorded = Vec::new();
-                for nulls in [false, true] {
-                    let mut at = 0;
-                    while at < descriptors.len() {
-                        let (uniform, first) = (descriptors[at].3, null(&descriptors[at]));
-                        let run = (descriptors[at..].iter())
-                            .take_while(|&descriptor| {
-                                descriptor.3 == uniform && null(descriptor) == first
-                            })
-                            .count();
-                        if first == nulls {
-                            let (binding, ty) = match uniform {
-                                true => (
-                                    at as u32 + KERNEL_BUFFER_BINDINGS,
-                                    vk::DescriptorType::UNIFORM_BUFFER,
-                                ),
-                                false => (at as u32, vk::DescriptorType::STORAGE_BUFFER),
-                            };
-                            writes[count] = vk::WriteDescriptorSet::default()
-                                .dst_set(set)
-                                .dst_binding(binding)
-                                .descriptor_type(ty)
-                                .buffer_info(&infos[at..at + run]);
-                            count += 1;
-                            writing |= bindings(binding, run as u32);
-                            if !first {
-                                naming |= bindings(binding, run as u32);
-                            }
-                            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                            for (k, descriptor) in descriptors[at..at + run].iter().enumerate() {
-                                recorded.push((binding + k as u32, uniform, null(descriptor)));
-                            }
-                        }
-                        at += run;
+                let mut at = 0;
+                while at < descriptors.len() {
+                    let (uniform, first) = (descriptors[at].3, null(&descriptors[at]));
+                    let run = (descriptors[at..].iter())
+                        .take_while(|&descriptor| {
+                            descriptor.3 == uniform && null(descriptor) == first
+                        })
+                        .count();
+                    let (binding, ty) = match uniform {
+                        true => (
+                            at as u32 + KERNEL_BUFFER_BINDINGS,
+                            vk::DescriptorType::UNIFORM_BUFFER,
+                        ),
+                        false => (at as u32, vk::DescriptorType::STORAGE_BUFFER),
+                    };
+                    writes[count] = vk::WriteDescriptorSet::default()
+                        .dst_set(set)
+                        .dst_binding(binding)
+                        .descriptor_type(ty)
+                        .buffer_info(&infos[at..at + run]);
+                    count += 1;
+                    writing |= bindings(binding, run as u32);
+                    if !first {
+                        naming |= bindings(binding, run as u32);
                     }
+                    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                    for (k, descriptor) in descriptors[at..at + run].iter().enumerate() {
+                        recorded.push((binding + k as u32, uniform, null(descriptor)));
+                    }
+                    at += run;
                 }
                 // The bindings the set's last write, an earlier command buffer's, named a buffer at
                 // and this one does not write: buffers this command buffer does not keep, which
                 // Vulkan counts as used by it once it binds the set, as set 0's bindings are not
                 // partially bound, so their destruction before it retires would leave it invalid
-                // (section 6.1). Each gets a null after this write's own null runs, one run for
+                // (section 6.1). Each gets a null after this write's own runs, one run for
                 // each run of them of one type, in a call that also holds this write's runs: at
                 // most one run a binding in all.
                 let mut stale = named.load(Relaxed) & !writing;

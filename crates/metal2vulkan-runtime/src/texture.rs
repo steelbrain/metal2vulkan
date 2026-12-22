@@ -10562,7 +10562,8 @@ pub(crate) trait TextureObject {
     /// that binds it to a slot written or read at a level other than the constant 0, or through
     /// its alias, and given back as it goes; a later bind takes its lock and makes nothing.
     ///
-    /// Err: [`Limit::LevelElements`] where every run is held, or it has more levels than a run;
+    /// Err: [`Limit::LevelElements`] where every run is held, or it has as many levels as a run,
+    /// whose last element stays null (`crate::arrays::STORAGE_NULL`);
     /// [`Error::Vulkan`] where a view cannot be made.
     fn hold_levels(&self) -> Result<(), Error> {
         let inner = self.object();
@@ -10575,7 +10576,7 @@ pub(crate) trait TextureObject {
         if run.is_some() {
             return Ok(());
         }
-        if levels > crate::floor::LEVEL_RUN {
+        if levels >= crate::floor::LEVEL_RUN {
             return Err(Error::Limit(Limit::LevelElements {
                 max: crate::floor::LEVEL_ELEMENTS / crate::floor::LEVEL_RUN,
             }));

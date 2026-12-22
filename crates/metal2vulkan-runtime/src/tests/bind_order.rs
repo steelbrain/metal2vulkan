@@ -1,7 +1,7 @@
-//! The order of a set-0 write (`crate::bound`): under a device cfg, on every device of the cfg's
+//! What a set-0 write holds (`crate::bound`): under a device cfg, on every device of the cfg's
 //! kind that binds a kernel's buffer arguments through set 0 under the test's options, each
-//! `vkUpdateDescriptorSets` call that writes a set writes the bindings that name a buffer before
-//! the null ones (`SetPools::calls`: each call's elements in its order, each null or not).
+//! `vkUpdateDescriptorSets` call that writes a set writes the kernel's bindings, null exactly
+//! where nothing is bound (`SetPools::calls`: each call's elements, each null or not).
 //!
 //! The kernel `bind_order_words` reads `a`, `b` and `c` (slots 0 to 2: constant, device and
 //! constant space) at offset 0 and writes the three words to `out` (slot 3). One command buffer
@@ -11,8 +11,7 @@
 //! views, a null uniform buffer before a real storage buffer, a null storage buffer before a real
 //! uniform buffer, and a null and a real uniform buffer in one write. The test asserts the eight
 //! calls, that each writes the kernel's four bindings of their types, null exactly where nothing
-//! is bound, with no null element before a real one in its call, and that each dispatch writes
-//! the words of its bound arguments.
+//! is bound, and that each dispatch writes the words of its bound arguments.
 //!
 //! Two forms, each a liberty, a device described so that it binds a kernel's buffers
 //! (`DeviceOptions::described`): storage views alone, and uniform views of the constant-space
@@ -88,8 +87,8 @@ entry:
         buffer
     }
 
-    /// The eight dispatches on `device`, and the order of each set-0 write they made.
-    fn order_case(name: &str, device: &Device, library: &Library) {
+    /// The eight dispatches on `device`, and what each set-0 write they made holds.
+    fn subsets_case(name: &str, device: &Device, library: &Library) {
         let function = library.function("bind_order_words").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -149,17 +148,6 @@ entry:
                  is bound; every call: {calls:?}"
             );
         }
-        let null_first: Vec<_> = (calls.iter().enumerate())
-            .filter(|(_, call)| {
-                !(call.iter())
-                    .skip_while(|&&(_, _, null)| !null)
-                    .all(|&(_, _, null)| null)
-            })
-            .collect();
-        assert!(
-            null_first.is_empty(),
-            "{name}: calls that write a null element before a buffer, by subset: {null_first:?}"
-        );
         let contents = (out.contents()).expect("a Shared buffer").cast::<u32>();
         for subset in 0..SUBSETS {
             for (slot, &word) in ARGUMENTS.iter().enumerate() {
@@ -177,17 +165,16 @@ entry:
             false => "storage views",
         };
         println!(
-            "{name}: {form}: buffers before nulls in each of {} calls: {calls:?}",
+            "{name}: {form}: null where nothing is bound in each of {} calls: {calls:?}",
             calls.len()
         );
     }
 
     /// The eight dispatches on a device described so that it binds a kernel's buffer arguments
-    /// through storage views alone (a liberty, `storage_views_alone`): each call writes its
-    /// storage buffers before its null ones. A device that binds none under those options is
+    /// through storage views alone (a liberty, `storage_views_alone`). A device that binds none under those options is
     /// skipped, visibly.
     #[test]
-    fn every_device_writes_a_set_s_buffers_before_its_nulls() {
+    fn every_device_writes_a_set_null_where_nothing_is_bound() {
         let Some(library) = words_library() else {
             return;
         };
@@ -198,16 +185,15 @@ entry:
                 );
                 return;
             }
-            order_case(name, &device, &library);
+            subsets_case(name, &device, &library);
         });
     }
 
-    /// [`every_device_writes_a_set_s_buffers_before_its_nulls`] on a device described so that it
-    /// reads constant-space arguments through uniform views (a liberty, `storage_range_raised`):
-    /// each call writes its storage and uniform buffers before its null ones of either type. A
+    /// [`every_device_writes_a_set_null_where_nothing_is_bound`] on a device described so that it
+    /// reads constant-space arguments through uniform views (a liberty, `storage_range_raised`). A
     /// device that reads no constant-space argument so is skipped, visibly.
     #[test]
-    fn every_device_writes_a_set_s_buffers_before_its_nulls_through_uniform_views() {
+    fn every_device_writes_a_set_null_where_nothing_is_bound_through_uniform_views() {
         let Some(library) = words_library() else {
             return;
         };
@@ -221,7 +207,7 @@ entry:
                     );
                     return;
                 }
-                order_case(name, &device, &library);
+                subsets_case(name, &device, &library);
             },
         );
     }

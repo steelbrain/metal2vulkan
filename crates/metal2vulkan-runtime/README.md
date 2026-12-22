@@ -2623,6 +2623,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   over a buffer); on a device without the loop it is the texture's view of its image's
   shadow (Render encoders), written at the first draw that reads through it where the texture
   still owns index `i`. It is a null descriptor otherwise, and no grant reaches it.
+- Three elements hold no object and stay null, and no shader reads them: element 65,536 of binding
+  0, element 131,071 of binding 1 (a texture takes at most 15 of its run's 16 level elements,
+  below) and element 0 of set 2. A write that names a view in one of those arrays ends with a null
+  at its array's (Known gaps of textures).
 - Binding 1's elements 65,536 to 131,071 are level elements, in 4,096 runs of 16. A function that
   writes or reads a storage texture at a level other than the constant 0 (MSL
   `write(color, coord, lod)` or `read(coord, lod)` at a level it computes or reads) indexes a
@@ -2640,9 +2644,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   dropped. A later bind of the texture makes nothing: it takes the texture's lock and
   pushes the same two words. The run goes back once the texture is released and its work has
   retired: its views are destroyed and its elements are null again
-  (`Gauges::level_elements`). A texture bound so when every run is held, or one of more than 16
-  levels, past any texture Metal makes, is `Limit::LevelElements`, and the dispatch or draw
-  does not run. No grant and no resource ID reaches the level elements.
+  (`Gauges::level_elements`). A texture bound so when every run is held, or one of more than 15
+  levels, past the 16,384 texels a side every device answers, is `Limit::LevelElements`, and the
+  dispatch or draw does not run. No grant and no resource ID reaches the level elements.
   `Metrics::level_field_commands` counts the dispatches and draws that push a texture's level
   count, these and those of a function that asks `get_num_mip_levels` of a storage texture.
 - A `get_num_mip_levels` of a `read_write` texture a function loads from an argument buffer is the
@@ -4552,21 +4556,17 @@ same colour with the larger mantissas.
   to Normalized Fixed-Point"): KosmicKrisp (Mesa 26.3.1, on an Apple M3 Max) clears a `Depth16Unorm`
   texture to 0.25 as code 16383, where rounding to nearest gives 16384. No static note covers a
   clear's conversion.
-- A texture's placement and its vacating write, in their one `vkUpdateDescriptorSets` call, the
-  elements that name a view before the null ones, the second element first among each: on an RTX
-  2080 (NVIDIA 620.85.02, Linux), after calls that wrote an index's null sampled element before
-  its second element's view, precise occlusion queries counted one of two back-to-back draws, in
-  bursts, and with the view first they counted both. A test program ran a colour render target's
-  placement and vacating in both orders; a displacing placement, a placement of a texture shaders
-  only write and a displacing texture buffer's placement follow the same rule and were not run in
-  it. A dispatch's write of a set of set 0 ([Bound kernel buffers](#bound-kernel-buffers)), also
-  one call, writes the bindings that name a buffer, storage or uniform, before the null ones, as
-  the same precaution: the fault was measured only on set 1, an update-after-bind sampled-image
-  binding, and set 0's buffers, in a set not updated after bind, were not run in the program. The
-  order is a workaround, held by the tests
-  `every_device_writes_an_index_s_views_before_its_nulls_in_its_call` (`tests::arrays`) and
-  `every_device_writes_a_set_s_buffers_before_its_nulls` with its uniform-view twin
-  (`tests::bind_order`), until the driver is fixed.
+- A null write ends every `vkUpdateDescriptorSets` call of set 1 or set 2 that leaves a view the
+  last write of an image array: the sampled textures', the storage textures' or the second
+  planes', each at an element of its own that no shader reads (Set 1 and index grants), at one
+  descriptor write for each such array of a call. On NVIDIA (an RTX 2080 at 620.85.02 and an RTX
+  5080 Laptop at 615.71.09, Linux) a precise occlusion query over several draws counts the samples
+  of its last draw alone in a command buffer that binds a set whose image array was last written
+  with a view since the command buffer before, in bursts of about 0.2 s every 2 to 2.5 s of the
+  device's first 10 s; with a null last it counts them all. The texel-buffer and sampler arrays do
+  not matter. The null is a workaround, on every device, held by the test
+  `no_call_leaves_a_view_an_image_array_s_last_write` (`tests::arrays`), until the driver is
+  fixed.
 
 ## Sampler states
 
