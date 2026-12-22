@@ -1215,6 +1215,7 @@ mod on_device {
                 ("icb_indexed_vertex", "icb_indexed_fragment"),
             );
             let Some(commands) = commands(name, &device, &descriptor(3, 1), 1) else {
+                crate::tests::budget::not_offered(test.name(), name, "indirect command buffers");
                 return;
             };
             let color = target(

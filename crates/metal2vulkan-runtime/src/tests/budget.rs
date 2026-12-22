@@ -7,8 +7,10 @@
 //! the test compiles, by `debug_assertions`, which an optimised profile leaves off.
 //!
 //! Having measured, a budget test prints `INSTRUCTIONS-MEASURED <test> <device>: optimised build`
-//! ([`measured`]). `scripts/instruction-budgets` runs the budget tests in a release build and fails
-//! unless every test it ran printed that line and none printed `INSTRUCTIONS-NOT-MEASURED`.
+//! ([`measured`]). Where the device lacks what the test runs, by the runtime's own typed refusal, it
+//! prints `INSTRUCTIONS-NOT-OFFERED <test> <device>: <what>` ([`not_offered`]).
+//! `scripts/instruction-budgets` runs the budget tests in a release build and fails unless every test
+//! it ran printed one of those two lines and none printed `INSTRUCTIONS-NOT-MEASURED`.
 //!
 //! A budget whose count moves from process to process, one process keeping one of a few values
 //! through its rounds, measures in child processes ([`counts_in_children`]) and holds the least of
@@ -47,6 +49,12 @@ pub(crate) fn open(name: &str) -> Option<InstructionCounter> {
 /// Prints the line saying budget test `test` measured on device `name` in an optimised build.
 pub(crate) fn measured(test: &str, name: &str) {
     println!("{MEASURED} {test} {name}: optimised build");
+}
+
+/// Prints the line saying device `name` lacks `what`, which budget test `test` runs, so there is
+/// nothing to count.
+pub(crate) fn not_offered(test: &str, name: &str, what: &str) {
+    println!("INSTRUCTIONS-NOT-OFFERED {test} {name}: {what}");
 }
 
 /// The processes a budget whose count moves from process to process measures in

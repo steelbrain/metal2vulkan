@@ -16,10 +16,12 @@
 #
 # A budget test measures only in an optimised build, with its counter open: otherwise it prints
 # `INSTRUCTIONS-NOT-MEASURED <name>: <why>` and passes. Having measured, it prints
-# `INSTRUCTIONS-MEASURED <test> <name>: optimised build` and holds its bar. The gate passes only
-# when nextest passes, no line says not measured or SKIPPED, and every test it ran printed a
-# measured line (nextest indents a test's output, so the lines are read past leading blanks). Its
-# last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
+# `INSTRUCTIONS-MEASURED <test> <name>: optimised build` and holds its bar. Where the device lacks
+# what a test runs, by the runtime's typed refusal, it prints
+# `INSTRUCTIONS-NOT-OFFERED <test> <name>: <what>` instead. The gate passes only when nextest passes,
+# at least one test measured, no line says not measured or SKIPPED, and every test it ran printed a
+# measured or a not-offered line (nextest indents a test's output, so the lines are read past leading
+# blanks). Its last line is `INSTRUCTIONS-GATE PASS: ...` or `INSTRUCTIONS-GATE FAIL: ...`, with the counts,
 # and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
 set -uo pipefail
 
@@ -58,13 +60,17 @@ status=${PIPESTATUS[0]}
 ran=$(sed -n 's/^ *Summary .* \([0-9][0-9]*\) tests\{0,1\} run.*/\1/p' "$out" | tail -n 1)
 ran=${ran:-0}
 measured=$(sed -n 's/^[[:space:]]*INSTRUCTIONS-MEASURED \([^[:space:]]*\) .*/\1/p' "$out" | sort -u | wc -l)
+# A test may measure on one device of the machine and print the other line on another: it counts once.
+covered=$(sed -nE 's/^[[:space:]]*INSTRUCTIONS-(MEASURED|NOT-OFFERED) ([^[:space:]]*) .*/\2/p' "$out" | sort -u | wc -l)
+absent=$((covered - measured))
 unmeasured=$(grep -ac '^[[:space:]]*INSTRUCTIONS-NOT-MEASURED ' "$out")
 skipped=$(grep -ac '^[[:space:]]*SKIPPED' "$out")
 verdict=PASS
-if [ "$status" -ne 0 ] || [ "$ran" -eq 0 ] || [ "$measured" -ne "$ran" ] \
+if [ "$status" -ne 0 ] || [ "$measured" -eq 0 ] \
+  || [ "$covered" -ne "$ran" ] \
   || [ "$unmeasured" -ne 0 ] || [ "$skipped" -ne 0 ]; then
   verdict=FAIL
 fi
-echo "INSTRUCTIONS-GATE $verdict: $measured of $ran tests measured, $unmeasured not-measured" \
-  "lines, $skipped skipped, nextest exit $status"
+echo "INSTRUCTIONS-GATE $verdict: $measured of $ran tests measured, $absent not offered by the" \
+  "device, $unmeasured not-measured lines, $skipped skipped, nextest exit $status"
 [ "$verdict" = PASS ]
