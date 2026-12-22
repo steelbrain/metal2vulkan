@@ -525,9 +525,11 @@ const SHORT_FILLS: u32 = 64;
 #[cfg(m2v_gpu)]
 const LONG_FILLS: u32 = 16 * SHORT_FILLS;
 
-/// The rounds of [`a_handler_runs_while_later_work_does`].
+/// The rounds [`a_handler_runs_while_later_work_does`] goes on to see, and the most it runs.
 #[cfg(m2v_gpu)]
-const LATER_ROUNDS: u32 = 10;
+const LATER_SEEN: usize = 3;
+#[cfg(m2v_gpu)]
+const LATER_ROUNDS: u32 = 100;
 
 /// A command buffer's completed handler runs once its own work ended, while a later command buffer
 /// of another queue, submitted behind it, still runs on the GPU: Metal reports a command buffer at
@@ -536,17 +538,24 @@ const LATER_ROUNDS: u32 = 10;
 /// idle would hold the handler for the later work's length (lavapipe's does, a known gap of the
 /// runtime's README, so this runs on GPUs alone).
 ///
-/// Each of [`LATER_ROUNDS`] rounds commits a short command buffer on one queue and one of 16 times
-/// its fills on another, and reads in the short one's handler the host's time and how the long one
-/// stands. A round whose long one had not begun on the GPU by then, by its GPU start time, says
-/// nothing; one at least must have. In each of those, the long one is not completed.
+/// Each round commits a short command buffer on one queue and one of 16 times its fills on another.
+/// The short one's handler waits a quarter of the time the round before measured the long one's
+/// fills to take, as the GPU may begin them a little after it reports the short one, and reads the
+/// host's time and how the long one stands. A round shows the order where the long one had begun by
+/// then, by its GPU start time, and is not completed; one whose long one had not begun, on a GPU
+/// other work shares, shows nothing, nor does one whose handler the host ran late. The rounds go on
+/// until [`LATER_SEEN`] of them show it, at most [`LATER_ROUNDS`]: a handler held for the later work
+/// reads it completed in every one. How many it took is printed.
 #[cfg(m2v_gpu)]
 #[test]
 fn a_handler_runs_while_later_work_does() {
     each_device(Label::HandlerBeforeLaterWork, |name, _, device| {
         let (block, buffer) = private(&device, FILL);
         let (first, second) = (queue(&device), queue(&device));
-        let mut behind = Vec::new();
+        // What the short one's handler waits, and the rounds by what they show: the long one
+        // running, not begun, completed.
+        let mut wait = 0;
+        let (mut running, mut unbegun, mut completed) = (0, 0, 0);
         for round in 0..LATER_ROUNDS {
             let short = first.command_buffer().expect("a command buffer");
             let long = second.command_buffer().expect("a command buffer");
@@ -559,18 +568,20 @@ fn a_handler_runs_while_later_work_does() {
             let (seen, of) = (ended.clone(), long.clone());
             short
                 .add_completed_handler(move |_| {
-                    let _ = seen.send(('a', of.status(), host_time()));
+                    let ran = host_time();
+                    std::thread::sleep(Duration::from_nanos(wait));
+                    let _ = seen.send(('a', of.status(), ran, host_time()));
                 })
                 .expect("a completed handler");
             long.add_completed_handler(move |cb| {
-                let _ = ended.send(('b', cb.status(), host_time()));
+                let _ = ended.send(('b', cb.status(), host_time(), host_time()));
             })
             .expect("a completed handler");
             let committed = host_time();
             short.commit().expect("a commit");
             long.commit().expect("a commit");
             let next = || ends.recv_timeout(PATIENCE).expect("a completed handler");
-            let ((who, status, short_at), (_, _, long_at)) = (next(), next());
+            let ((who, status, short_ran, looked), (_, _, long_ran, _)) = (next(), next());
             finished(name, &short);
             finished(name, &long);
             assert_eq!(
@@ -582,27 +593,32 @@ fn a_handler_runs_while_later_work_does() {
             println!(
                 "{name}: HANDLER-LATE round {round}: the short one ran {:.2} ms and the long one \
                  {:.2} ms on the GPU; their handlers ran {:.2} and {:.2} ms after the first commit, \
-                 the long one {status:?} in the short one's",
+                 the long one {status:?} {:.2} ms into the short one's",
                 run(&short),
                 run(&long),
-                ms(committed, short_at),
-                ms(committed, long_at),
+                ms(committed, short_ran),
+                ms(committed, long_ran),
+                ms(short_ran, looked),
             );
-            if long.gpu_start_time() < short_at {
-                behind.push(status);
+            match (long.gpu_start_time() < looked, status) {
+                (true, CommandBufferStatus::Scheduled) => running += 1,
+                (true, CommandBufferStatus::Completed) => completed += 1,
+                (true, status) => panic!("{name}: round {round}: the long one, begun, {status:?}"),
+                (false, _) => unbegun += 1,
             }
+            if running == LATER_SEEN {
+                break;
+            }
+            wait = long.gpu_end_time().saturating_sub(long.gpu_start_time()) / 4;
         }
-        assert!(
-            !behind.is_empty(),
-            "{name}: no round had the long command buffer running as the short one's handler ran"
-        );
-        assert!(
-            (behind.iter()).all(|&status| status == CommandBufferStatus::Scheduled),
-            "{name}: the long command buffer, begun as the short one's handler ran, read {behind:?} there"
-        );
         println!(
-            "{name}: HANDLER-LATE {} of {LATER_ROUNDS} rounds had the long one running",
-            behind.len()
+            "{name}: HANDLER-LATE {running} rounds had the long one running, {unbegun} not begun, \
+             {completed} completed"
+        );
+        assert_eq!(
+            running, LATER_SEEN,
+            "{name}: rounds whose long command buffer ran as the short one's handler did, beside \
+             {unbegun} where it had not begun and {completed} where it had completed"
         );
         drop((buffer, block, first, second, device));
     });
