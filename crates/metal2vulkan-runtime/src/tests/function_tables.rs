@@ -17,6 +17,10 @@
 //!   block held, calls as one of its own block does, and writes no byte outside the size its size
 //!   call answers; its bytes put back over a table made anew there call the same. A block or an
 //!   offset it does not take is refused by name.
+//! - A function pointer, and the table bound at a slot, that a linked visible function returns
+//!   inside a struct are the ones called, with the struct's integer beside them, and the table a
+//!   default constructor makes there is the null one (the owned fixtures `struct_call_caller` and
+//!   `struct_call_functions`): the words Metal writes on an Apple M3 Max.
 //! - An entry past the table's size is `Refusal::FunctionTableIndex` and writes nothing; two
 //!   tables answer two non-zero resource IDs.
 //!
@@ -469,6 +473,87 @@ mod on_device {
                 "{name}: past the block"
             );
             println!("{name}: a placed table called the functions its entries hold");
+        });
+    }
+
+    /// What `held_call_dispatch`, `held_table_dispatch` and `no_table_dispatch` write for thread
+    /// `tid`, the table `[add, mul]`: the function's word with the struct's integer above it, the
+    /// table's size between them; and the third struct's integer, inverted.
+    fn returned(tid: u32) -> [u32; 3] {
+        let (add, mul) = (tid + 5, tid * 5);
+        let (pointer, table) = match tid % 2 {
+            1 => (add + (tid << 16), mul),
+            _ => (mul + ((tid * 3) << 16), add),
+        };
+        [pointer, table + (2 << 12) + ((tid * 3) << 16), !(tid * 7)]
+    }
+
+    #[test]
+    fn every_device_calls_what_a_visible_function_returns_inside_a_struct() {
+        let (Some(caller), Some(functions)) = (
+            library("struct_call_caller"),
+            library("struct_call_functions"),
+        ) else {
+            return;
+        };
+        let function = |name: &str| functions.function(name).expect(name);
+        let names = [
+            "struct_add",
+            "struct_mul",
+            "held_call",
+            "held_table",
+            "no_table",
+        ];
+        each_device(Label::FunctionTablesReturned, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let kernels = [
+                "held_call_dispatch",
+                "held_table_dispatch",
+                "no_table_dispatch",
+            ];
+            // Each kernel's state, a table of the state's own, and what the kernel writes.
+            let made = kernels.map(|kernel| {
+                let linked = names.iter().fold(LinkedFunctions::new(), |linked, name| {
+                    linked.with_function(function(name))
+                });
+                let caller = caller.function(kernel).expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(caller).with_linked(linked),
+                ));
+                let state = (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+                let table = (state
+                    .new_visible_function_table(&VisibleFunctionTableDescriptor::new(2)))
+                .unwrap_or_else(|error| panic!("{name}: a table: {error}"));
+                let entries = ["struct_add", "struct_mul"]
+                    .map(|f| state.function_handle(&LinkedFunction::new(function(f))));
+                table.set_functions(&entries, 0).expect("the range");
+                (state, table, arena.buffer())
+            });
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            for (state, table, out) in &made {
+                encoder
+                    .set_compute_pipeline_state(state)
+                    .expect("the state");
+                encoder.set_buffer(Some(out), 0, 0).expect("out");
+                encoder
+                    .set_visible_function_table(Some(table), 1)
+                    .expect("the table");
+                (encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])).expect("a dispatch");
+            }
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            for (at, (_, _, out)) in made.iter().enumerate() {
+                let expect: Vec<u32> = (0..THREADS).map(|tid| returned(tid)[at]).collect();
+                assert_eq!(words(out), expect, "{name}: {}", kernels[at]);
+            }
+            println!("{name}: called what the struct held");
         });
     }
 }

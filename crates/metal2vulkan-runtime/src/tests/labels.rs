@@ -577,6 +577,7 @@ labels! {
     FunctionTables = "function_tables",
     FunctionTablesDrawn = "function_tables_drawn",
     FunctionTablesPlaced = "function_tables_placed",
+    FunctionTablesReturned = "function_tables_returned",
     HalfSimdReductions = "half_simd_reductions",
     HandlerOrders = "handler_orders",
     HandlerSetsLaterWait = "handler_sets_later_wait",
