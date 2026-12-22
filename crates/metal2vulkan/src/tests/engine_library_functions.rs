@@ -1,7 +1,9 @@
 //! Functions of Metal's library on the CPU SPIR-V interpreter, each owned fixture's entry against
 //! the answers the M3 Max gives, computed here: `nextafter` of `half` and `float`
-//! (`nextafter_steps`), and `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no
-//! ballot (`simd_votes`). `llvm-as` assembles each fixture; without it the tests skip visibly.
+//! (`nextafter_steps`), `simd_vote` and `quad_vote`'s `all()` and `any()` of a mask that is no
+//! ballot (`simd_votes`), and the weak compare-exchange of an `atomic<float>` in device,
+//! threadgroup and thread memory (`float_compare_exchange`). `llvm-as` assembles each fixture;
+//! without it the tests skip visibly.
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
@@ -184,4 +186,44 @@ fn a_masks_vote_is_of_its_groups_bits_alone() {
         threadgroup: None,
     }
     .check(2, 2, &want);
+}
+
+/// A weak compare-exchange of an `atomic<float>` compares the bits: `-0` is not `+0`, and a NaN is
+/// itself. The expected value then holds what the atomic held.
+#[test]
+fn a_float_compare_exchange_compares_the_bits() {
+    let values: [u32; 8] = [
+        0,
+        0x8000_0000,
+        1,
+        0x3f80_0000,
+        0x3f80_0001,
+        0x7f80_0000,
+        0x7fc0_0000,
+        0x7fc0_0001,
+    ];
+    let desired = 0x4049_0fdb;
+    let pairs = values.iter().flat_map(|&x| values.map(|y| [x, y]));
+    let pairs: Vec<[u32; 2]> = pairs.collect();
+    let rows: Vec<u32> = pairs.iter().flat_map(|&[x, y]| [x, y, desired]).collect();
+    let answer = |&[x, y]: &[u32; 2]| match x == y {
+        true => [1, x, desired],
+        false => [0, x, x],
+    };
+    let want: Vec<u32> = pairs.iter().flat_map(answer).collect();
+    let (atomics, out) = (vec![0; pairs.len()], vec![0; want.len()]);
+    let threads = pairs.len() as u32;
+    let dispatch = |entry, buffers, threadgroup| Dispatch {
+        fixture: "float_compare_exchange",
+        entry,
+        threads,
+        buffers,
+        threadgroup,
+    };
+    let device = [rows.clone(), atomics, out.clone()];
+    dispatch("float_compare_exchange_device", &device, None).check(2, 3, &want);
+    let bytes = Some(u64::from(4 * threads));
+    let own = [rows, out];
+    dispatch("float_compare_exchange_threadgroup", &own, bytes).check(1, 3, &want);
+    dispatch("float_compare_exchange_thread", &own, None).check(1, 3, &want);
 }

@@ -640,6 +640,24 @@ const OBSERVED: &[(&str, &str)] = &[
         "air.atomic.local.store.i32",
         "void (p3, i32, i32, i32, i32, i1)",
     ),
+    // The weak compare-exchange of an `atomic<float>` (`xcrun metal` 32023.928), before and at
+    // AIR 2.9.
+    (
+        "air.atomic.global.cmpxchg.weak.f32",
+        "f32 (p1, p0, f32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.global.cmpxchg.weak.f32",
+        "f32 (p1, p0, f32, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.local.cmpxchg.weak.f32",
+        "f32 (p3, p0, f32, i32, i32, i32, i32, i1)",
+    ),
+    (
+        "air.atomic.private.cmpxchg.weak.f32",
+        "f32 (p0, p0, f32, i32, i32, i32, i32, i1)",
+    ),
     // MSL 4.1's atomics on thread memory (AIR 2.9 only).
     (
         "air.atomic.private.store.i32",
@@ -2946,8 +2964,8 @@ fn thread_atomics_have_the_air_2_9_form_alone() {
     ] {
         assert_eq!(declared(name, decl), DeclClass::Mismatch, "{name} {decl}");
     }
-    // Nor the operations Metal's headers have no thread atomic of: 64-bit integers, a `float`
-    // minimum, maximum, or compare-exchange.
+    // Nor the operations Metal's headers have no thread atomic of: 64-bit integers, and a `float`
+    // minimum or maximum.
     for (name, decl) in [
         (
             "air.atomic.private.max.u.i64",
@@ -2960,10 +2978,6 @@ fn thread_atomics_have_the_air_2_9_form_alone() {
         (
             "air.atomic.private.max.f32",
             "f32 (p0, f32, i32, i32, i32, i1)",
-        ),
-        (
-            "air.atomic.private.cmpxchg.weak.f32",
-            "f32 (p0, p0, f32, i32, i32, i32, i32, i1)",
         ),
     ] {
         assert_eq!(declared(name, decl), DeclClass::Unknown, "{name}");
