@@ -931,7 +931,11 @@ impl<'m> Cx<'m, '_> {
             Key::QuadgroupIndexInThreadgroup => {
                 builtin(self.meter, Builtin::QuadgroupIndexInThreadgroup)?
             }
-            Key::ThreadsPerSimdgroup => builtin(self.meter, Builtin::ThreadsPerSimdgroup)?,
+            // One value under two names: a compile for a Metal language version up to 2.4 states
+            // `[[thread_execution_width]]` under a key of its own, a later one as the other.
+            Key::ThreadsPerSimdgroup | Key::ThreadExecutionWidth => {
+                builtin(self.meter, Builtin::ThreadsPerSimdgroup)?
+            }
             Key::SimdgroupsPerThreadgroup => {
                 builtin(self.meter, Builtin::SimdgroupsPerThreadgroup)?
             }
