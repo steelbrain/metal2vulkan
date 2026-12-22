@@ -3229,6 +3229,68 @@ fn closed_module_level_sets() {
     );
 }
 
+/// The versions a module Metal links at run time merges from its modules repeat like its compile
+/// options, and so does a signature: a repeat states nothing new. A list of two values, or of
+/// none, is refused naming the list.
+#[test]
+fn a_repeated_version_states_it_once() {
+    type Nodes = fn(&mut ModuleBuilder) -> Vec<MdId>;
+    let of = |name: &str, nodes: Nodes| {
+        module_with(|b| {
+            let nodes = nodes(b);
+            b.named_md(name, &nodes);
+        })
+    };
+    let metal = |b: &mut ModuleBuilder, minor| node(b, &[S("Metal"), I(2), I(minor), I(0)]);
+    let once: [(&str, Nodes); 3] = [
+        ("air.version", |b| vec![node(b, &[I(2), I(3), I(0)])]),
+        ("air.language_version", |b| {
+            vec![node(b, &[S("Metal"), I(2), I(3), I(0)])]
+        }),
+        ("air.signature", |b| {
+            vec![node(b, &[S("air.linked_constants_signature"), I(1)])]
+        }),
+    ];
+    let merged: [Nodes; 3] = [
+        |b| (0..3).map(|_| node(b, &[I(2), I(3), I(0)])).collect(),
+        |b| {
+            let of = |b: &mut _| node(b, &[S("Metal"), I(2), I(3), I(0)]);
+            vec![of(b), of(b)]
+        },
+        |b| {
+            let of = |b: &mut _| node(b, &[S("air.linked_constants_signature"), I(1)]);
+            vec![of(b), of(b)]
+        },
+    ];
+    for ((name, nodes), merged) in once.into_iter().zip(merged) {
+        assert_eq!(of(name, merged), of(name, nodes), "{name}");
+        assert!(of(name, nodes).is_ok(), "{name}");
+    }
+    let refused = |name: &'static str, r: Result<AirAbi, Error>| {
+        let Err(Error::InvalidInput(e)) = r else {
+            panic!("{name}: {r:?}");
+        };
+        assert_eq!(e.kind, InputErrorKind::Abi(AbiError::BadValue), "{name}");
+        assert_eq!(e.at.in_metadata(), Some((None, None, Some(name))));
+    };
+    refused(
+        "air.version",
+        of("air.version", |b| {
+            vec![node(b, &[I(2), I(3), I(0)]), node(b, &[I(2), I(4), I(0)])]
+        }),
+    );
+    refused(
+        "air.language_version",
+        module_with(|b| {
+            let nodes = [metal(b, 3), metal(b, 4)];
+            b.named_md("air.language_version", &nodes);
+        }),
+    );
+    for (name, _) in once {
+        refused(name, of(name, |_| Vec::new()));
+    }
+}
+
 /// What `-gline-tables-only` and `-frecord-sources` add to a module (Xcode's
 /// `MTL_ENABLE_DEBUG_INFO`): the compile units, the two debug-info module flags and, in an unlinked
 /// `.air`, the command line, the working directory and the recorded sources. The module decodes to
@@ -3980,6 +4042,61 @@ fn visible_function_grammar_is_strict() {
             let inputs = visible_inputs(b);
             let info = node(b, &[S("air.stitching_info"), Z]);
             vec![node(b, &[F(f), N(outputs), N(inputs), N(info), N(info)])]
+        }),
+        AbiError::UnknownKey,
+    );
+}
+
+/// AIR 2.3's stitching type: the value's size and alignment, then `helpers`.
+fn sized_stitching_type(b: &mut ModuleBuilder, helpers: [O; 3]) -> MdId {
+    let [x, y, z] = helpers;
+    node(b, &[S("air.stitching_type"), I(4), I(4), x, y, z])
+}
+
+/// A module of AIR 2.3 gives a stitching type as a size, an alignment and three helpers, and lists
+/// the arguments' types themselves, without an argument node around each.
+#[test]
+fn sized_stitching_types_decode() {
+    let abi = visible_module(|b, f, h| {
+        let outputs = visible_output(b);
+        let inputs = visible_inputs(b);
+        let result = sized_stitching_type(b, [F(h[0]), F(h[1]), Z]);
+        let arg = sized_stitching_type(b, [F(h[2]), Z, F(h[0])]);
+        let info = node(b, &[S("air.stitching_info"), N(result), N(arg), N(arg)]);
+        vec![node(b, &[F(f), N(outputs), N(inputs), N(info)])]
+    })
+    .unwrap();
+    let info = abi.visible_functions[0].stitching.as_ref().expect("info");
+    let given = |t: &StitchingType| t.helpers.map(|h| h.is_some());
+    assert_eq!(given(&info.result.unwrap()), [true, true, false, false]);
+    assert_eq!(info.arguments.len(), 2);
+    for a in &info.arguments {
+        assert_eq!(given(&a.ty), [true, false, true, false]);
+        assert_eq!(a.name, None);
+    }
+
+    // A size without an alignment, with two helpers, and with four.
+    let with_type = |ty: fn(&mut ModuleBuilder, [FuncId; 3]) -> MdId| {
+        visible_module(move |b, f, h| {
+            let outputs = visible_output(b);
+            let inputs = visible_inputs(b);
+            let ty = ty(b, h);
+            let info = node(b, &[S("air.stitching_info"), Z, N(ty)]);
+            vec![node(b, &[F(f), N(outputs), N(inputs), N(info)])]
+        })
+    };
+    expect_abi(
+        with_type(|b, h| node(b, &[S("air.stitching_type"), I(4), F(h[0]), Z, Z])),
+        AbiError::BadValue,
+    );
+    expect_abi(
+        with_type(|b, h| node(b, &[S("air.stitching_type"), I(4), I(4), F(h[0]), Z])),
+        AbiError::MissingKey,
+    );
+    expect_abi(
+        with_type(|b, h| {
+            let ops = &[S("air.stitching_type"), I(4), I(4), F(h[0]), Z, Z, Z];
+            node(b, ops)
         }),
         AbiError::UnknownKey,
     );
