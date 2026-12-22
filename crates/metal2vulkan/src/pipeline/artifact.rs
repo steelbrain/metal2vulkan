@@ -1630,7 +1630,10 @@ pub enum PrecisionNote {
     /// `2^-13` before its table, a step there spanning 1.6 codes), an sRGB twin's decoded value
     /// within half a `2^-13` step of Metal's table (`R10Unorm_X6_sRGB`'s and
     /// `RGB10A2Unorm_sRGB`'s colour within 1.64 steps) beyond the `Pow`'s bound, a `half` result
-    /// within one `half` ulp. A texture buffer held as
+    /// within one `half` ulp. An extended-range or padded write takes a NaN lane as 0, as Metal
+    /// does, by `OpIsNan`. In an entry that declares no `SignedZeroInfNanPreserve` for 32 bits
+    /// Vulkan lets a device assume that no lane is a NaN, so there a NaN lane's code may be any of
+    /// the lane's. A texture buffer held as
     /// words (`metal::format::texel_buffer_form`) converts its extended-range texels the same way,
     /// and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and
     /// write record the note where the profile holds an extended-range format's texture buffers as

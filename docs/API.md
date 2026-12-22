@@ -3267,7 +3267,10 @@ category, and says what makes an operation carry the note and what may differ. E
   two below `0.0031308`, where Metal rounds the value to `2^-13` before its table, a step there
   spanning 1.6 codes), an sRGB twin's decoded value within half a `2^-13` step of Metal's table
   (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour 1.64 steps) beyond the `Pow`'s bound, a
-  `half` result within one `half` ulp. A texture buffer held as words converts its
+  `half` result within one `half` ulp. An extended-range or padded write takes a NaN lane as 0,
+  as Metal does, by `OpIsNan`; in an entry that declares no `SignedZeroInfNanPreserve` for 32 bits
+  Vulkan lets a device assume that no lane is a NaN, so there a NaN lane's code may be any of the
+  lane's. A texture buffer held as words converts its
   extended-range texels the same way, and encodes a write's 8-bit sRGB colour by
   `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at 32 of the
   16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code beside

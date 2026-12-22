@@ -302,7 +302,11 @@ pub fn encode(fb: &mut FunctionBuilder<'_>, form: ExtendedRange, v: Value) -> BR
     pack(fb, form, code)
 }
 
-/// `v` (a `vec4` of `f32`) with a NaN lane 0.
+/// `v` (a `vec4` of `f32`) with a NaN lane 0, by `OpIsNan` whatever modes the entry declares: a
+/// device may assume no NaN in an entry without `SignedZeroInfNanPreserve`
+/// (`PrecisionNote::DevicePackConversion`). The bits' test of `super::nan`, which no device can
+/// fold, made a full-screen draw's stores 1.45% slower on an Iris Xe (`BGRA10_XR`, a `float`
+/// output) and 2.5% to 2.8% on an RTX 2080 (that one, and `BGR10_XR` from a `half` output).
 fn clean(fb: &mut FunctionBuilder<'_>, v: Value) -> BResult<Value> {
     let zero = fsplat(fb, floats(), 0.0)?;
     let nan = fb.unary(UnOp::IsNan, v)?;
