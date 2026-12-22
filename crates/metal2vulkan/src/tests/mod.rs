@@ -34,6 +34,7 @@ mod engine_atomics;
 mod engine_bias_reach;
 mod engine_bicubic;
 mod engine_bit_manipulation;
+mod engine_bits_routines;
 mod engine_bound_buffers;
 mod engine_buffer_table;
 mod engine_center_flat_varying;

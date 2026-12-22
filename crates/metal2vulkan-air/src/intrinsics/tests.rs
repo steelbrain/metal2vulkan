@@ -660,6 +660,46 @@ fn metal_frexp_and_ilogb_routines_decode() {
     }
 }
 
+/// Metal 1.2 and 2.0 name the bit-field functions as runtime routines. Each spelling at each
+/// integer type of up to 32 bits and 4 lanes is the function its `air.` spelling is, with the same
+/// signature; another width, a half-named or a mismatched type stays an ordinary function.
+#[test]
+fn metal_bit_field_routines_are_the_air_functions() {
+    for (function, args, signs) in [
+        ("extract_bits", 1, ["s.", "u."]),
+        ("insert_bits", 2, ["s.", "u."]),
+        ("reverse_bits", 1, ["", ""]),
+    ] {
+        for width in [8, 16, 32] {
+            for lanes in 1..=4 {
+                for (sign, prefix) in signs.into_iter().zip(["", "u"]) {
+                    let vector = (lanes > 1).then(|| format!("v{lanes}")).unwrap_or_default();
+                    let ty = format!("_{vector}{prefix}int{width}");
+                    let name = format!("___metal_{function}{}", ty.repeat(args));
+                    let twin = air(&format!("air.{function}.{sign}{vector}i{width}"));
+                    let mut t = TypeTable::new();
+                    let decl = fn_ty(&mut t, &twin.signature());
+                    let got = classify(name.as_bytes(), sym(), decl, &t);
+                    assert_eq!(got, Some(DeclClass::Air(twin)), "{name}");
+                    assert!(is_intrinsic_name(name.as_bytes()), "{name}");
+                }
+            }
+        }
+    }
+    for name in [
+        "___metal_extract_bits_int64",
+        "___metal_extract_bits_float",
+        "___metal_extract_bits_",
+        "___metal_insert_bits_int32",
+        "___metal_insert_bits_int32_uint32",
+        "___metal_insert_bits_int32_int32_int32",
+        "___metal_reverse_bits_v1int32",
+        "___metal_reverse_bits_uuint32",
+    ] {
+        assert!(!is_intrinsic_name(name.as_bytes()), "{name}");
+    }
+}
+
 #[test]
 fn declarations_must_match_their_signature() {
     let mut t = TypeTable::new();
