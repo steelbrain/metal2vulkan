@@ -1,6 +1,6 @@
 //! `Decoded` assembly: a verified module, its AIR metadata ABI, and the decode-only pointee table.
 
-use super::{decode_module, EnumAttrTable, ModuleTables};
+use super::{decode_module, sampler_literals, EnumAttrTable, ModuleTables};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{Const, FuncId, Idx, Module, TypeId};
@@ -153,8 +153,11 @@ pub fn decode_with(bitcode: &[u8], opts: DecodeOptions, m: &mut Meter) -> Result
     let tables = decode_module(stream, opts, m)?;
     let pointees = PointeeTable::build(&tables, m)?;
     let ModuleTables {
-        parts, enum_attrs, ..
+        mut parts,
+        enum_attrs,
+        ..
     } = tables;
+    sampler_literals::name(&mut parts, m)?;
     let module = Module::new(parts, m)?;
     let abi = abi::decode(&module, &pointees, m)?;
     Ok(Decoded {

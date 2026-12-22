@@ -208,6 +208,17 @@ impl ConstTable {
         Ok(id)
     }
 
+    /// Makes the constant at `id` `value`, of its type and naming no constant: whatever names `id`
+    /// then names `value`.
+    pub(crate) fn redefine(&mut self, id: ConstId, value: Const) {
+        debug_assert!(value.children().is_empty(), "a constant of no other");
+        if let Some(c) = self.consts.get_mut(id) {
+            self.index.remove(c);
+            c.value = value;
+            self.index.insert(c.clone(), id);
+        }
+    }
+
     /// The id of `c` if it is interned.
     #[cfg(test)]
     pub fn lookup(&self, c: &Constant) -> Option<ConstId> {
