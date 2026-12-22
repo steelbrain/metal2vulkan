@@ -6,6 +6,8 @@
 //! | `usage-flags-renders` | a pass that clears a texture of `ShaderRead`, of `ShaderWrite` and of `PixelFormatView` usage alone and draws its left half, then a second pass that loads it and draws a corner, in `BGRA8Unorm`, `RGBA16Float` and `R32Float`; the same into a slice of a 2D array and a face of a cube of `ShaderRead` usage |
 //! | `usage-flags-reads-slots` | a texture of `RenderTarget` usage alone, cleared and drawn, then read and sampled at a fragment function's texture slot and read at a kernel's, rendered again over what it held, and read again |
 //! | `usage-flags-reads-handles` | the same texture sampled by a fragment function through an argument buffer, after each of the two renderings |
+//! | `usage-flags-extended-slots` | such a texture of each extended-range format, `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `RGB10A8_2P_XR10`, read (all four channels) and sampled at a fragment function's texture slots |
+//! | `usage-flags-extended-handles` | the same, sampled through an argument buffer |
 //!
 //! Metal's validation layer stops the passes and the reads at slots; plain Metal carries every one
 //! out. The reads' targets are `BGRA8Unorm` of `ShaderRead` usage alone, the texture a layer's
@@ -13,7 +15,8 @@
 //!
 //! Every channel written is 0 or 1, exact in each format, so nothing here rounds. The functions
 //! are the owned fixtures `psb_reads` (`psb_read` and `psb_sample` answer a texel's channels as
-//! `(b, r, g)`, opaque), `fpv_swizzled_reads` (`fpv_swz_read`) and `pph_accesses`
+//! `(b, r, g)`, opaque, and `psb_masked` with the alpha of the texel of the texture at slot 3, here
+//! the same one), `fpv_swizzled_reads` (`fpv_swz_read`) and `pph_accesses`
 //! (`pph_fragment`). One draw or one small dispatch at a time over 8 by 8 textures, no loop:
 //! nothing here can fault a GPU.
 
@@ -43,6 +46,7 @@ const RECT: &str = "psb_rect";
 const SOLID: &str = "psb_solid";
 const READ: &str = "psb_read";
 const SAMPLE: &str = "psb_sample";
+const MASKED: &str = "psb_masked";
 const KERNELS: &str = "fpv_swizzled_reads";
 const KERNEL: &str = "fpv_swz_read";
 const HANDLES: &str = "pph_accesses";
@@ -57,6 +61,14 @@ const FORMATS: [(PixelFormat, u32); 3] = [
     (PixelFormat::BGRA8Unorm, 4),
     (PixelFormat::RGBA16Float, 8),
     (PixelFormat::R32Float, 4),
+];
+
+/// The extended-range formats, and the bytes of a texel's colour word.
+const EXTENDED: [(PixelFormat, u32); 4] = [
+    (PixelFormat::BGR10XR, 4),
+    (PixelFormat::BGR10XRSRGB, 4),
+    (PixelFormat::BGRA10XR, 8),
+    (PixelFormat::RGB10A82PXR10, 4),
 ];
 
 /// What the reads draw into, and the bytes of a texel.
@@ -141,6 +153,8 @@ enum Row {
     Renders,
     Slots,
     Handles,
+    ExtendedSlots,
+    ExtendedHandles,
 }
 
 /// One case of this module.
@@ -148,10 +162,16 @@ pub struct UsageFlags(Row);
 
 /// Every case of this module.
 pub fn all() -> Vec<Box<dyn Case>> {
-    [Row::Renders, Row::Slots, Row::Handles]
-        .into_iter()
-        .map(|row| Box::new(UsageFlags(row)) as Box<dyn Case>)
-        .collect()
+    [
+        Row::Renders,
+        Row::Slots,
+        Row::Handles,
+        Row::ExtendedSlots,
+        Row::ExtendedHandles,
+    ]
+    .into_iter()
+    .map(|row| Box::new(UsageFlags(row)) as Box<dyn Case>)
+    .collect()
 }
 
 /// What a sampler in an argument buffer announces.
@@ -229,22 +249,25 @@ fn copied(texture: Handle, slice: u32, texel: u32, into: Handle) -> RenderWork {
     }
 }
 
-/// A pass that clears `target` and draws it whole from `source` at texture slot 0.
-fn drawn_from(pipeline: Handle, source: Handle, target: Handle) -> RenderWork {
-    RenderWork::Pass(
-        RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
-            RenderStep::Pipeline(pipeline),
-            RenderStep::VertexBytes {
-                bytes: corners([SIDE; 2], WHOLE),
-                index: 0,
-            },
-            RenderStep::FragmentTexture {
-                texture: source,
-                index: 0,
-            },
-            RECT_DRAW,
-        ]),
-    )
+/// A pass that clears `target` and draws it whole from `source` at texture slots 0 and, for
+/// `psb_masked`, 3.
+fn drawn_from((pipeline, masked): (Handle, bool), source: Handle, target: Handle) -> RenderWork {
+    let at = |index| RenderStep::FragmentTexture {
+        texture: source,
+        index,
+    };
+    let mut steps = vec![
+        RenderStep::Pipeline(pipeline),
+        RenderStep::VertexBytes {
+            bytes: corners([SIDE; 2], WHOLE),
+            index: 0,
+        },
+        at(0),
+    ];
+    steps.extend(masked.then(|| at(3)));
+    steps.push(RECT_DRAW);
+    let color = PassColor::cleared(target, [0.0; 4]);
+    RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps))
 }
 
 /// The kernel's positions, one a texel, row by row.
@@ -322,15 +345,16 @@ fn colors(format: PixelFormat) -> [Option<ColorState>; 1] {
     [Some(ColorState::new(format))]
 }
 
-/// The pipelines of `library`'s `vertex` and `fragment`, one a format of [`FORMATS`].
-fn pipelines(
+/// The pipelines of `library`'s [`RECT`] and [`SOLID`], one a format of `formats`.
+fn solids(
     side: &mut dyn Side,
     sites: &mut Sites,
     library: Handle,
-    [vertex, fragment]: [&str; 2],
+    formats: &[(PixelFormat, u32)],
 ) -> Result<Vec<Handle>, Abort> {
+    let [vertex, fragment] = [RECT, SOLID];
     let mut each = Vec::new();
-    for (format, _) in FORMATS {
+    for &(format, _) in formats {
         let colors = colors(format);
         let spec = RenderPipelineSpec::new(vertex, fragment, &colors);
         each.push(made(
@@ -343,13 +367,22 @@ fn pipelines(
 }
 
 impl UsageFlags {
+    /// The formats of the textures it renders.
+    fn formats(&self) -> &'static [(PixelFormat, u32)] {
+        match self.0 {
+            Row::ExtendedSlots | Row::ExtendedHandles => &EXTENDED,
+            _ => &FORMATS,
+        }
+    }
+
     /// The fixtures the case reads and the functions of each.
     fn fixtures(&self) -> Vec<(&'static str, Vec<&'static str>)> {
         let targets = |rest: &[&'static str]| (TARGETS, [&[RECT, SOLID][..], rest].concat());
         match self.0 {
             Row::Renders => vec![targets(&[])],
             Row::Slots => vec![targets(&[READ, SAMPLE]), (KERNELS, vec![KERNEL])],
-            Row::Handles => vec![
+            Row::ExtendedSlots => vec![targets(&[MASKED, SAMPLE])],
+            Row::Handles | Row::ExtendedHandles => vec![
                 targets(&[]),
                 (HANDLES, vec![HANDLE_VERTEX, HANDLE_FRAGMENT]),
             ],
@@ -358,7 +391,7 @@ impl UsageFlags {
 
     fn renders(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let library = library(side, sites, TARGETS)?;
-        let solid = pipelines(side, sites, library, [RECT, SOLID])?;
+        let solid = solids(side, sites, library, self.formats())?;
         for row in targets() {
             let name = row.name;
             let texel = FORMATS[row.format].1;
@@ -381,7 +414,7 @@ impl UsageFlags {
 
     fn reads(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let targets = library(side, sites, TARGETS)?;
-        let solid = pipelines(side, sites, targets, [RECT, SOLID])?;
+        let solid = solids(side, sites, targets, self.formats())?;
         let out = colors(OUT.0);
         let drawer =
             |side: &mut dyn Side, sites: &mut Sites, library, [vertex, fragment]: [&str; 2]| {
@@ -391,7 +424,13 @@ impl UsageFlags {
             };
         // The functions of the row, by their sites' names.
         let (readers, kernel, handle) = match self.0 {
-            Row::Handles => {
+            Row::ExtendedSlots => {
+                let read = drawer(side, sites, targets, [RECT, MASKED])?;
+                let sample = drawer(side, sites, targets, [RECT, SAMPLE])?;
+                let readers = vec![("read", (read, true)), ("sample", (sample, false))];
+                (readers, None, None)
+            }
+            Row::Handles | Row::ExtendedHandles => {
                 let handles = library(side, sites, HANDLES)?;
                 let pipeline = drawer(side, sites, handles, [HANDLE_VERTEX, HANDLE_FRAGMENT])?;
                 let sampler = made(sites, "sampler", side.sampler(&sampler()))?;
@@ -405,11 +444,11 @@ impl UsageFlags {
                 let kernel = side.compute_pipeline(kernels, KERNEL);
                 let kernel = made(sites, "pipeline:kernel", kernel)?;
                 let positions = made(sites, "positions", side.buffer(&positions()))?;
-                let readers = vec![("read", read), ("sample", sample)];
+                let readers = vec![("read", (read, false)), ("sample", (sample, false))];
                 (readers, Some((kernel, positions)), None)
             }
         };
-        for (at, (format, _)) in FORMATS.into_iter().enumerate() {
+        for (at, &(format, _)) in self.formats().iter().enumerate() {
             let name = format!("{format:?}").to_lowercase();
             let source = side.texture(&texture(format, TextureUsage::RENDER_TARGET));
             let source = made(sites, &format!("{name}-source"), source)?;
@@ -485,6 +524,8 @@ impl Case for UsageFlags {
             Row::Renders => "usage-flags-renders",
             Row::Slots => "usage-flags-reads-slots",
             Row::Handles => "usage-flags-reads-handles",
+            Row::ExtendedSlots => "usage-flags-extended-slots",
+            Row::ExtendedHandles => "usage-flags-extended-handles",
         }
     }
 
@@ -494,7 +535,7 @@ impl Case for UsageFlags {
 
     fn allowances(&self) -> Vec<Allowance> {
         match self.0 {
-            Row::Handles => (HANDLE_NOTICES.iter())
+            Row::Handles | Row::ExtendedHandles => (HANDLE_NOTICES.iter())
                 .map(|kind| crate::replay::notice_allowance(kind.code()))
                 .collect(),
             _ => Vec::new(),
@@ -526,7 +567,7 @@ impl Case for UsageFlags {
                 Input::bytes(format!("target:{}", row.name), &words)
             })),
             _ => {
-                for (format, _) in FORMATS {
+                for &(format, _) in self.formats() {
                     let source = texture(format, TextureUsage::RENDER_TARGET);
                     inputs.push(Input::bytes(format!("source:{format:?}"), &source.words()));
                 }
@@ -535,9 +576,9 @@ impl Case for UsageFlags {
             }
         }
         match self.0 {
-            Row::Renders => {}
+            Row::Renders | Row::ExtendedSlots => {}
             Row::Slots => inputs.push(Input::bytes("positions", &positions())),
-            Row::Handles => inputs.extend([
+            Row::Handles | Row::ExtendedHandles => inputs.extend([
                 Input::bytes("step", &step()),
                 Input::bytes("sampler", &sampler().words()),
             ]),
