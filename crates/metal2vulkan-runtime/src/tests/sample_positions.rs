@@ -27,9 +27,10 @@
 //!
 //! - On every device: `get_sample_position()` answers where each of the pass's samples lies, by an
 //!   index only the draw knows and by a constant: the default positions at each count the device
-//!   renders, and a pass's own where the device answers yes, one state drawing in four passes of a
-//!   command buffer whose positions differ. The answers are plain Metal's on an Apple M3 Max, 1.0
-//!   for a coordinate nearest the pixel's far edge among them.
+//!   renders, and a pass's own where the device answers yes, one state drawing in four passes
+//!   whose positions differ, each cut in two (`RenderCommandEncoder::continue_in`), the second
+//!   piece recorded before the next pass in one command buffer. The answers are plain Metal's on an
+//!   Apple M3 Max, 1.0 for a coordinate nearest the pixel's far edge among them.
 //!
 //! With no device, on every build:
 //! - The answer's gates (`Locations::offered`): a device answers yes only where its
@@ -405,9 +406,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, DrawKind, Error, FunctionDescriptor, Gap,
-        PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind, RenderPipelineDescriptor,
-        SamplePosition, SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        PassCut, PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind,
+        RenderPipelineDescriptor, SamplePosition, SamplePositionsKind, ScissorRect, StageSource,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -744,7 +745,8 @@ mod on_device {
             ),
         ];
         each_device(Label::SamplePositionsRead, |name, _, device| {
-            let queue = device.new_command_queue(1).expect("a queue");
+            // A pass's two command buffers are open at once.
+            let queue = device.new_command_queue(2).expect("a queue");
             let mut buffers = Buffers::new(&device);
             for (count, defaults) in super::placed::METAL_DEFAULTS {
                 if !device.supports_texture_sample_count(count) {
@@ -768,10 +770,10 @@ mod on_device {
                 let mut passes: Vec<(Pairs, Pairs)> = vec![(&[], defaults)];
                 passes.extend(own);
                 passes.push((&[], defaults));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut command_buffer = queue.command_buffer().expect("a command buffer");
                 let written: Vec<_> = (passes.iter())
                     .map(|&(positions, _)| {
-                        let answers = buffers.of(&device, &[0xee; 72]);
+                        let answers = [0; 2].map(|_| buffers.of(&device, &[0xee; 72]));
                         let mut p = pass(&samples, None);
                         p.sample_positions = (positions.iter())
                             .map(|&[x, y]| SamplePosition::new(x, y))
@@ -788,16 +790,26 @@ mod on_device {
                             width: 1,
                             height: 1,
                         });
-                        ok(encoder.set_fragment_buffer(Some(&answers), 0, 0));
+                        ok(encoder.set_fragment_buffer(Some(&answers[0]), 0, 0));
                         ok(encoder.set_fragment_buffer(Some(&asked), 0, 1));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        // The rest of the pass in another command buffer, at the same positions.
+                        let next = queue.command_buffer().expect("a command buffer");
+                        let cut = encoder.continue_in(&next);
+                        assert_eq!(cut.map_err(|e| e.to_string()), Ok(PassCut::Cut), "{name}");
+                        ok(command_buffer.commit());
+                        command_buffer = next;
+                        ok(encoder.set_fragment_buffer(Some(&answers[1]), 0, 0));
                         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                         encoder.end_encoding();
                         answers
                     })
                     .collect();
                 run(name, &command_buffer);
-                for ((positions, want), answers) in passes.into_iter().zip(&written) {
-                    let what = format!("{name}: {count} samples at {positions:?}");
+                let pieces = (passes.into_iter().zip(&written))
+                    .flat_map(|(pass, answers)| answers.iter().enumerate().map(move |a| (pass, a)));
+                for ((positions, want), (piece, answers)) in pieces {
+                    let what = format!("{name}: {count} samples at {positions:?}, piece {piece}");
                     let contents = answers.contents().expect("a Shared buffer");
                     let mut got = [[0.0f32; 2]; 9];
                     // SAFETY: the buffer holds 72 bytes and the GPU work on it is complete.
