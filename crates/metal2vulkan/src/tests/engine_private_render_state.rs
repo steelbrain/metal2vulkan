@@ -829,7 +829,7 @@ fn notes_own_nan_test(p: &RenderPipeline) -> bool {
     p.stages.iter().any(|s| {
         s.stage == crate::vk::ShaderStage::FRAGMENT
             && s.precision_notes
-                .contains(&PrecisionNote::DevicePackConversion)
+                .contains(&crate::pipeline::PrecisionNote::DevicePackConversion)
     })
 }
 
