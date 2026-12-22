@@ -520,7 +520,9 @@ pub(crate) fn emit(
     let f = match cx.sampling.get(&shape, &tys) {
         Some(f) => f,
         None => {
-            let Shape::Extended(r) = &shape;
+            let Shape::Extended(r) = &shape else {
+                return Err(cx.fail("missing extended-range sampler shape"));
+            };
             let mut rcx = cx.for_new_function();
             let made = define(&mut rcx, fb.module(), r, &tys);
             cx.adopt(rcx);
@@ -1161,6 +1163,20 @@ fn quad_taps(
         level: at.level,
     };
     let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
+    quad(cx, fb, t, &fp, |fb, _, site| {
+        texel(fb, &fp, tex, site, false)
+    })
+}
+
+/// Both the raw-code path and the UNORM path use this tap order, including
+/// the zero fraction on an axis that has collapsed to a single texel.
+pub(super) fn quad<'a>(
+    cx: &mut EmitCx<'a>,
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    fp: &Footprint,
+    tap: impl Fn(&mut FunctionBuilder<'_>, &mut EmitCx<'a>, &[Tap]) -> BResult<SValue>,
+) -> BResult<[SValue; 6]> {
     let [(kx, xs), (ky, ys)] = &fp.axes[..] else {
         return Err(cx.fail("an extended-range linear sample without two plane axes"));
     };
@@ -1170,7 +1186,7 @@ fn quad_taps(
     let (kx, ky) = (*kx, *ky);
     let mut out = Vec::with_capacity(6);
     for site in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
-        out.push(texel(fb, &fp, tex, &site, false)?);
+        out.push(tap(fb, cx, &site)?);
     }
     out.push(super::linear::merged(fb, t, kx, [x0, x1])?);
     out.push(super::linear::merged(fb, t, ky, [y0, y1])?);

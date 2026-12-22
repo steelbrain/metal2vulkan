@@ -143,6 +143,7 @@ pub mod position;
 pub mod routine;
 mod select;
 mod shared;
+mod xr;
 
 pub use constexpr::{address_modes, constexpr_desc, state_of, state_words};
 pub(crate) use emit::sampler_word;
@@ -616,6 +617,8 @@ pub struct Sampling {
     pub pixel: Pixel,
     /// What the device is handed of the coordinate where it is in pixels.
     pub position: PixelPosition,
+    /// A direct 2D `BGR10_XR_sRGB` slot that may filter in linear light.
+    pub xr_linear: Option<routine::XrLinear>,
     /// It reads a cube by a direction, handed to the device as given: its face is the device's.
     pub cube: bool,
     /// A fragment function's depth comparison whose reference the pipeline's private
@@ -870,6 +873,11 @@ impl Sampling {
             }
             + half
             + centre
+            + if self.xr_linear.is_some() {
+                routine::CALL_WORDS
+            } else {
+                0
+            }
             + word
             + match (self.pixel, self.position) {
                 (Pixel::None, _) => 0,

@@ -22,8 +22,10 @@
 //! word names 555 ([`transfer`]), with no branch around the image operation. Everywhere else a site
 //! holds no transfer and its word test does not reach 555, so a texture of it bound there would
 //! read as its raw UNORM fields; the runtime binds one only to a function lowered for it. The
-//! transfer follows the device's filter, so a sample that mixes texels differs from Metal's filter
-//! of the decoded values (`PrecisionNote::SrgbTexelDecode`). Its attachment reads and blends, which
+//! transfer precedes the linear filter at a single-level 2D slot with both filters linear and isotropic
+//! (`lower::sampler::xr`). Where the transfer follows the device's filter,
+//! a sample mixing texels differs from Metal's filter of the decoded values
+//! (`PrecisionNote::SrgbTexelDecode`). Its attachment reads and blends, which
 //! the pipeline knows when it is made, are below.
 //!
 //! - **The code space.** `w = u · m`, where `m` is the field's maximum over the code's step:
@@ -426,6 +428,16 @@ fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue, srgb: bool) -> BResult<Tes
         planes,
         srgb,
     })
+}
+
+/// Whether the resource word of a slot compiled with the signed transfer
+/// names BGR10_XR_sRGB. Other formats keep the ordinary sampler result.
+pub(crate) fn srgb_slot(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
+    let u = u32_ty(fb)?;
+    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+    let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+    let srgb = scalar(fb, u, u64::from(PixelFormat::BGR10XRSRGB.as_raw()))?;
+    fb.binary(BinOp::IEqual, format, srgb)
 }
 
 /// A heap handle `h`'s test: whether it carries [`HANDLE_EXTENDED`], the word bits it carries, and

@@ -2540,7 +2540,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of it that shaders may read at a slot its functions read, or, while one lives on the device, that
   runs a function that may reach a `float` colour texture through a handle, runs the state's content
   lowered for it (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB
-  transfer after the device's sample, gather or read. The state's own content, which every other
+  transfer. At a single-level 2D texture slot, with both filters linear and isotropic,
+  the shader decodes each of the four taps before filtering. It applies the view's swizzle to
+  the border colour too. Other samples take the transfer after the device's sample.
+  The state's own content, which every other
   draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
   the same transfer (docs/API.md), and a pass that resolves one is refused
   (`RenderPassKind::Resolve`), as averaging the codes would mix nonlinear values.
@@ -3202,8 +3205,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
-  sample across the edge blends toward it; a `BGR10_XR_sRGB` texture's reads the sRGB decode of
-  `BGR10_XR`'s two values, `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel whose fields'
+  sample across the edge blends toward it. A `BGR10_XR_sRGB` sample or gather on the device
+  sampler reads the sRGB decode of those values, `1.6749` and `-0.5271`. The four-tap filter at
+  a single-level 2D slot uses the linear border colour. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
@@ -3218,11 +3222,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   undecoded, as its image's raw UNORM fields. A texture bound at a slot is bound when the work is
   encoded, so a slot meets no such edge. Trigger: a guest's walk or kept stream that makes such a
   texture after encoding the work that reads it.
-- A linear sample of a `BGR10_XR_sRGB` texture decodes the device's filter of the codes, where
-  Metal filters the decoded values. Between texels of unlike codes the two lie far apart, up to
-  0.45 and of unlike sign in the conformance case `extended-swizzles-bgr10xr-srgb`, whose texels
-  are random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather and a nearest
-  sample inside the texture mix no texels.
+- For `BGR10_XR_sRGB`, samples through a handle, of a mip chain or another texture shape, or
+  with anisotropy or mixed filters, take the signed transfer after the
+  device filters the codes. Mixing unlike codes this way can change the sign of the result
+  (`PrecisionNote::SrgbTexelDecode`). A single-level 2D slot with both filters linear and isotropic uses four
+  fetches and the device's transfer (`PrecisionNote::BicubicFilterArithmetic`). It rounds to
+  `half` with ties away from zero. The device sample stays unconditional for implicit derivatives.
+  Its result is unused on the four-tap path.
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
   content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`); the
   device's map of contents keeps it.

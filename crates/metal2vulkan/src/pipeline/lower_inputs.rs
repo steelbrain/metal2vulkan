@@ -793,8 +793,9 @@ pub struct LoweringInputs {
     /// (`metal::format::FormatEmulation::ExtendedRangeUnorm`): under the identity domains each read,
     /// sample and gather of a `float` or `half` sampled colour image at such a slot takes its mapped
     /// colours through the signed sRGB transfer where the slot's resource ID's word names the format
-    /// (`lower::texture::extended_unorm`), after the device's filter
-    /// (`PrecisionNote::SrgbTexelDecode`). A function lowered without the slot holds no transfer and
+    /// (`lower::texture::extended_unorm`). An isotropic linear sampler at a single-level
+    /// 2D slot filters the decoded values. Other samples take the transfer after the device's
+    /// filter (`PrecisionNote::SrgbTexelDecode`). A function lowered without the slot holds no transfer and
     /// reads such a texture's raw UNORM fields. A slot of another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_slots: BTreeSet<SlotRef>,
@@ -802,7 +803,8 @@ pub struct LoweringInputs {
     /// texture, a resource ID), as [`xr_srgb_slots`](Self::xr_srgb_slots) names one at a slot: under
     /// the identity domains each texture handle it loads carries whether its texture is of the
     /// format, and each such read, sample and gather through a handle takes the transfer where it
-    /// is. A function that reaches no such image through a handle
+    /// is. A sample through a handle takes it after the device's filter. A function that reaches no
+    /// such image through a handle
     /// (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_handles: bool,

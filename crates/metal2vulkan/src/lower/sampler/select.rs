@@ -2013,6 +2013,48 @@ fn select_one(
         cx.tangled.insert(value);
         cx.derivatives.insert(value);
     }
+    // The same function may reach a mip chain or a point sampler. Their
+    // reads stay on the device sampler. Only this slot needs a footprint.
+    let xr_linear = match source {
+        Source::Combined(key)
+            if plane
+                && !integer
+                && matches!(op, SampleOp::Sample { dref: None, .. })
+                && cx
+                    .families
+                    .texture
+                    .slots
+                    .get(&key.texture)
+                    .is_some_and(|s| s.xr_srgb) =>
+        {
+            let linear = match key.sampler {
+                SamplerRef::Slot(_) => true,
+                SamplerRef::Constexpr(words) => {
+                    let state = super::state_of(words)?;
+                    use crate::air::abi::Filter;
+                    state.max_anisotropy <= 1
+                        && state.min_filter == Filter::Linear
+                        && state.mag_filter == Filter::Linear
+                }
+            };
+            linear.then_some(super::routine::XrLinear {
+                key,
+                half: form.is_some_and(|v| v.conv == TexelConv::F16),
+                offset: matches!(
+                    &op,
+                    SampleOp::Sample {
+                        offset: Some(_),
+                        ..
+                    }
+                ),
+            })
+        }
+        _ => None,
+    };
+    if let Some(r) = xr_linear {
+        cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
+        super::routine::note(&mut cx.families.sampler, super::routine::Shape::XrLinear(r));
+    }
     let clamp_reference = clamps_reference(cx, comparison, sampler)?;
     let sampling = Sampling {
         source,
@@ -2026,6 +2068,7 @@ fn select_one(
         result,
         pixel,
         position,
+        xr_linear,
         cube,
         clamp_reference,
     };

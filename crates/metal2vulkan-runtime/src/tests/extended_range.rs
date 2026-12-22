@@ -11,10 +11,11 @@
 //!   and a sample of a `BGRA10_XR` texel whose low bits hold ones within `63/64` of a code step
 //!   (the runtime's known gaps);
 //! - `BGR10_XR_sRGB` decodes RGB with the signed sRGB transfer, within one step of Metal's
-//!   decode table, and leaves alpha at one. A linear sample decodes the filtered code.
+//!   decode table, and leaves alpha at one. A single-level 2D slot's linear sample filters the
+//!   decoded values, including through a swizzle and at an opaque white border.
 //! - a gather of each component answers its four texels' values, and through the swizzled view
 //!   the component the swizzle names, a `Zero` or `One` lane its constant;
-//! - a linear sample between four texels answers the value of their codes' mean, within the
+//! - the linear formats sample four texels at the value of their codes' mean, within the
 //!   device's filter;
 //! - through an argument buffer (`examples/heap_samples`' `hs_sample`, a 2 by 2 `BGRA10_XR` texture
 //!   at its `half` member and a `BGR10_XR` one at its `float` member), a nearest sample at each
@@ -197,8 +198,19 @@ mod on_device {
     /// `sampler`: each thread's `float4`.
     fn run(
         device: &Device,
+        bindings: (&ComputePipelineState, &Texture, &SamplerState),
+        positions: &[[u8; 8]],
+    ) -> Vec<[f32; 4]> {
+        run_as(device, bindings, positions, false)
+    }
+
+    /// The swizzle kernels write float4s to buffer 0. xr_sample_runtime_half
+    /// writes half4s to buffer 1, taking its positions from buffer 0.
+    fn run_as(
+        device: &Device,
         (state, texture, sampler): (&ComputePipelineState, &Texture, &SamplerState),
         positions: &[[u8; 8]],
+        half: bool,
     ) -> Vec<[f32; 4]> {
         assert!((1..=16).contains(&positions.len()));
         let mut arena = Arena::new(device);
@@ -217,8 +229,13 @@ mod on_device {
             .expect("the state");
         encoder.set_texture(Some(texture), 0).expect("the texture");
         (encoder.set_sampler_state(Some(sampler), 0)).expect("the sampler");
-        encoder.set_buffer(Some(&out), 0, 0).expect("the output");
-        encoder.set_buffer(Some(&at), 0, 1).expect("the positions");
+        let result = u32::from(half);
+        encoder
+            .set_buffer(Some(&out), 0, result)
+            .expect("the output");
+        encoder
+            .set_buffer(Some(&at), 0, 1 - result)
+            .expect("the positions");
         let n = positions.len() as u32;
         (encoder.dispatch_threads([n, 1, 1], [n, 1, 1])).expect("the dispatch");
         encoder.end_encoding();
@@ -228,6 +245,18 @@ mod on_device {
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds 256 bytes, at most 16 threads write 256.
+        if half {
+            let words = unsafe {
+                std::slice::from_raw_parts(contents.as_ptr().cast::<u16>(), 4 * n as usize)
+            };
+            return words
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| c.map(half_value))
+                .collect();
+        }
+        // SAFETY: as above, one float4 per thread.
         let floats =
             unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * n as usize) };
         (floats.chunks(4))
@@ -1119,10 +1148,14 @@ mod on_device {
         let Some(library) = library() else {
             return;
         };
+        let Some(samples) = library_at(&engine_dir().join("xr_samples.ll")) else {
+            return;
+        };
         each_device(Label::ExtendedRangeKernels, |name, _, device| {
+            let half = state(&device, &samples, "xr_sample_runtime_half");
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1131,6 +1164,13 @@ mod on_device {
             d.mag_filter = SamplerMinMagFilter::Linear;
             let linear =
                 (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            d.s_address_mode = SamplerAddressMode::ClampToBorderColor;
+            d.border_color = SamplerBorderColor::OpaqueWhite;
+            let white = device.new_sampler_state(&d, 3).unwrap();
+            d.s_address_mode = SamplerAddressMode::ClampToEdge;
+            d.mip_filter = metal2vulkan::metal::SamplerMipFilter::Nearest;
+            d.lod_min_clamp = 1.0;
+            let upper = device.new_sampler_state(&d, 4).unwrap();
             let read = state(&device, &library, "fpv_swz_read");
             let sample = state(&device, &library, "fpv_swz_sample");
             // Lavapipe's conversion of a field (`lavapipe_sample`), the copy_cause tests' cfg.
@@ -1223,24 +1263,18 @@ mod on_device {
                     );
                 }
                 let got = run(&device, (&sample, &texture, &linear), &between)[0];
-                let codes = |x: usize, y: usize| CODES[y * W as usize + x];
-                for c in 0..3 {
-                    let mean = [(1, 0), (2, 0), (1, 1), (2, 1)]
-                        .iter()
-                        .map(|&(x, y)| f64::from(codes(x, y)[c]))
-                        .sum::<f64>()
-                        / 4.0;
-                    let w = (mean - 384.0) / 510.0;
-                    let w = match format {
-                        SRGB if w.abs() <= 0.04045 => w / 12.92,
-                        SRGB => ((w.abs() + 0.055) / 1.055).powf(2.4).copysign(w),
-                        _ => w,
-                    };
-                    let diff = (f64::from(got[c]) - w).abs();
-                    // The device's filter, and the low bits of two `BGRA10_XR` texels.
+                let mean: [f32; 4] =
+                    std::array::from_fn(|c| quad.iter().map(|v| v[c]).sum::<f32>() * 0.25);
+                if format == SRGB {
                     assert!(
-                        diff < 1e-3 + f64::from(LOW_BITS) / 2.0,
-                        "{name}: {format:?}: linear {c}: {got:?} for {w}"
+                        agrees(format, got, mean),
+                        "{name}: sRGB linear {got:?} for {mean:?}"
+                    );
+                } else {
+                    // The device's filter and the low bits of two BGRA10_XR texels.
+                    assert!(
+                        (0..3).all(|c| (got[c] - mean[c]).abs() < 1e-3 + LOW_BITS / 2.0),
+                        "{name}: {format:?}: linear {got:?} for {mean:?}"
                     );
                 }
 
@@ -1278,7 +1312,104 @@ mod on_device {
                         "{name}: {format:?}: view gather {c}: {got:?} for {w:?}"
                     );
                 }
+                if format == SRGB {
+                    // Horizontal and four-tap footprints, partly and fully outside the
+                    // left edge too. A swizzle moves red to the alpha lane.
+                    let positions = [
+                        point(1.75 / W as f32, 0.5 / H as f32),
+                        point(2.25 / W as f32, 0.5 / H as f32),
+                        between[0],
+                        point(0.0, 0.5 / H as f32),
+                        point(-0.5 / W as f32, 0.5 / H as f32),
+                        point(
+                            (1.5 + 169.0 / 256.0) / W as f32,
+                            (0.5 + 101.0 / 256.0) / H as f32,
+                        ),
+                        point(
+                            (1.5 + 155.0 / 256.0) / W as f32,
+                            (0.5 + 27.0 / 256.0) / H as f32,
+                        ),
+                        point(
+                            (1.5 + 212.0 / 256.0) / W as f32,
+                            (0.5 + 20.0 / 256.0) / H as f32,
+                        ),
+                        point((1.5 + 8.0 / 256.0) / W as f32, 0.5 / H as f32),
+                        point((1.5 + 214.0 / 256.0) / W as f32, 0.5 / H as f32),
+                    ];
+                    let samples = run(&device, (&sample, &view, &white), &positions);
+                    // Use the device's own decoded texels. For the last two
+                    // 2D positions, rounding just the sum would move the red
+                    // channel a step on Metal (637 for 636, -1902 for -1903).
+                    let weighted = |x: f64, y: f64| {
+                        std::array::from_fn(|c| {
+                            let term = |i: usize, w: f64| {
+                                (f64::from(got[i][c]) * 8192.0 * 512.0 * w).floor()
+                            };
+                            let sum = term(1, (1.0 - x) * (1.0 - y))
+                                + term(2, x * (1.0 - y))
+                                + term(5, (1.0 - x) * y)
+                                + term(6, x * y);
+                            (sum / 512.0 + 0.5).floor() as f32 / 8192.0
+                        })
+                    };
+                    let border = swizzled([1.0; 4], swizzle);
+                    let edge = std::array::from_fn(|c| {
+                        ((border[c] + got[0][c]) * 4096.0 + 0.5).floor() / 8192.0
+                    });
+                    let expected = [
+                        weighted(0.25, 0.0),
+                        weighted(0.75, 0.0),
+                        weighted(0.5, 0.5),
+                        edge,
+                        border,
+                        weighted(169.0 / 256.0, 101.0 / 256.0),
+                        weighted(155.0 / 256.0, 27.0 / 256.0),
+                        weighted(212.0 / 256.0, 20.0 / 256.0),
+                        weighted(8.0 / 256.0, 0.0),
+                        weighted(214.0 / 256.0, 0.0),
+                    ];
+                    // On an M4 Pro the last two samples' red lanes round from
+                    // 7802 and -2245 steps to 7804 and -2246, ties away from zero.
+                    let halves = run_as(&device, (&half, &view, &white), &positions, true);
+                    let narrow = |v: f32| {
+                        if v == 0.0 {
+                            return v;
+                        }
+                        let step = 2f32.powi(v.abs().log2().floor() as i32 - 10);
+                        (v / step).round() * step
+                    };
+                    for (i, (v, w)) in samples.into_iter().zip(expected).enumerate() {
+                        assert_eq!(v, w, "{name}: sRGB view sample {i}");
+                        assert_eq!(halves[i], w.map(narrow), "{name}: half view sample {i}");
+                    }
+                }
                 drop((view, texture));
+                if format == SRGB {
+                    // The same kernel and slot can next take a mip chain. The
+                    // sampler clamps past the black base to the white level.
+                    d.mipmap_level_count = 2;
+                    let chain = device.new_texture(&d, Some(1)).unwrap();
+                    for (level, w, h, code) in [(0, W, H, 384), (1, W / 2, H / 2, 894)] {
+                        let data = bytes_of(SRGB, &vec![[code; 4]; (w * h) as usize]);
+                        let region = Region {
+                            origin: [0; 3],
+                            size: [w, h, 1],
+                        };
+                        let pitch = u64::from(w) * 4;
+                        chain
+                            .replace_region(
+                                region,
+                                level,
+                                0,
+                                HostBytes::from(&data[..]),
+                                pitch,
+                                pitch * u64::from(h),
+                            )
+                            .unwrap();
+                    }
+                    let v = run(&device, (&sample, &chain, &upper), &between)[0];
+                    assert!(agrees(SRGB, v, [1.0; 4]), "{name}: sRGB mip level {v:?}");
+                }
             }
             println!(
                 "{name}: extended-range textures read, sampled and gathered as Metal's values"
