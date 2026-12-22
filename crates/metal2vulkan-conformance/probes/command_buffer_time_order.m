@@ -25,6 +25,22 @@
 //   xcrun clang -fobjc-arc -framework Metal -framework Foundation -framework QuartzCore \
 //       -o command_buffer_time_order command_buffer_time_order.m
 //   ./command_buffer_time_order
+//
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job 106077; every command buffer completed, every
+// drawable came):
+//   Each command buffer, 7,840 of them: kernelStart <= kernelEnd <= GPUEnd and kernelStart <=
+//     GPUStart <= GPUEnd, never broken. kernelEnd <= GPUStart, never broken but by event-wait: each
+//     of its 40 was scheduled after its first dispatch began, by up to 7.5 ms. The 80 that present
+//     keep the order of the rest.
+//   Neighbours that write one buffer (fill, short-shared, mixed-shared: 2,760 pairs), and empty
+//     ones (920): the next one's GPUStart is never before this one's GPUEnd.
+//   Neighbours that share nothing overlap: 675 of 920 (short-alone), 580 of 920 (mixed-alone, by
+//     up to 3.4 ms), and start and end out of commit order (388 and 390 of mixed-alone).
+//   render-shared: every pair overlaps (the next one's vertex work runs beside this one's fragment
+//     work), but none starts or ends out of order. render-dispatch: 440 of 920 overlap and start out
+//     of order, and none ends so.
+//   The kernel times of a queue follow one another in every case: kernelEnd <= the next one's
+//     kernelStart.
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
