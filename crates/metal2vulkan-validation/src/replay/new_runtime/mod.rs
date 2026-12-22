@@ -81,7 +81,6 @@ mod states;
 mod surfaces;
 #[cfg(test)]
 mod tests;
-mod tiled;
 pub(super) mod unwritten;
 mod videos;
 
@@ -729,9 +728,6 @@ pub struct NewRuntime {
     /// The host's copies between buffers and the guest's RAM, in the host's one-copy form
     /// (`guest_ram`).
     guest_ram: guest_ram::GuestRam,
-    /// The tiled textures over a buffer of more than one level, and the copies they take at use
-    /// (`tiled`).
-    tiled: tiled::Tiled,
     /// The buffers in a place of the play's own that an encoder of each command buffer not yet
     /// committed named: a release of a buffer waits for those command buffers (`Places::give`).
     /// The textures and sampler states they name go to `Indices::named`.
@@ -776,6 +772,8 @@ pub struct NewRuntime {
     /// The textures over buffers made (not substituted): in place, and held in an image of their
     /// own (`rt::Gauges::textures_copied_over` rose across the making).
     textures_over: [u64; 2],
+    /// The tiled textures over buffers made (not substituted).
+    tiled_textures: u64,
     /// Of those in an image of their own, how many of each pixel format and usage.
     copied_over_kinds: BTreeMap<String, u64>,
     /// The over copies by frame, and the textures in an image of their own each frame's calls
@@ -1191,6 +1189,7 @@ impl NewRuntime {
             host_alignment: imports::host_alignment(&device),
             no_copies: imports::NoCopies::default(),
             textures_over: [0; 2],
+            tiled_textures: 0,
             copied_over_kinds: BTreeMap::new(),
             over_frames: over_frames::OverFrames::default(),
             surfaces: surfaces::Surfaces::default(),
@@ -1225,7 +1224,6 @@ impl NewRuntime {
             identity: false,
             unwritten: unwritten::Unwritten::default(),
             guest_ram: guest_ram::GuestRam::default(),
-            tiled: tiled::Tiled::default(),
             users: HashMap::new(),
             seconds: second::Seconds::default(),
             asides: aside::Asides::default(),
@@ -2767,17 +2765,8 @@ impl NewRuntime {
                 Ok(None)
             }
             "newTextureWithDescriptor:offset:bytesPerRow:"
-            | "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:"
-            | "newTiledTextureWithDescriptor:offset:bytesPerRow:" => {
+            | "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:" => {
                 let descriptor = self.texture_descriptor(call, 0)?;
-                // A tiled texture of more than one level takes the buffer's bytes at use
-                // (`tiled`); one of one level is the texture over the buffer the first form
-                // makes.
-                if call.selector.starts_with("newTiled") && descriptor.mipmap_level_count > 1 {
-                    let made = self.tiled_texture(call, buffer, &descriptor)?;
-                    self.seconds.over(call.receiver, call.result);
-                    return Ok(made);
-                }
                 // The linear form of a 2D texture is the public one. Of another type (an array,
                 // whose slices Metal lays out itself) the runtime answers the typed gap of a
                 // texture over a buffer other than 2D: an ordinary texture in its place, counted,
@@ -2797,6 +2786,28 @@ impl NewRuntime {
                         *self.copied_over_kinds.entry(kind).or_default() += 1;
                         self.over_frames.made(call.result);
                     }
+                }
+                Ok(made)
+            }
+            // The runtime's tiled texture, whose image takes the buffer's bytes as Metal's does:
+            // at its first use, and at the first after its `didModifyData` or `replaceRegion`.
+            "newTiledTextureWithDescriptor:offset:bytesPerRow:" => {
+                let descriptor = self.texture_descriptor(call, 0)?;
+                let (offset, bytes_per_row) = (uint(call, 1)?, uint(call, 2)?);
+                let make =
+                    |index| buffer.new_tiled_texture(&descriptor, index, offset, bytes_per_row);
+                // Metal's refusal, which the recording's run got nil for.
+                if call.result == 0 {
+                    if let Err(rt::Error::Refused(refusal)) = make(None) {
+                        let refused = &mut self.skips.textures_refused;
+                        Skips::note(refused, format!("{refusal:?}"), self.at);
+                        return Ok(None);
+                    }
+                }
+                let made = self.texture_or_substitute(call, descriptor.usage, &descriptor, make)?;
+                if matches!(made, Some((Object::Texture(_), _))) {
+                    self.seconds.over(call.receiver, call.result);
+                    self.tiled_textures += 1;
                 }
                 Ok(made)
             }
@@ -2989,7 +3000,6 @@ impl Backend for NewRuntime {
             self.videos.released(call.receiver);
             self.exported.released(call.receiver);
             self.substitutes.live.remove(&call.receiver);
-            self.tiled.released(call.receiver);
             self.over_frames.released(call.receiver);
             self.unrecorded_tessellation.released(call.receiver);
             self.skips.roots.remove(&call.receiver);
@@ -3058,10 +3068,6 @@ impl Backend for NewRuntime {
             }
         }
         self.over_named(call);
-        if !self.tiled.is_empty() {
-            // Skipped encoders too: the copy is taken at their use.
-            self.tiled_named(call)?;
-        }
         if let Some(&command_buffer) = self.owners.get(&call.receiver) {
             // Skipped encoders too: what the program's GPU passes reach is the stream's.
             let compute = matches!(self.objects.get(&call.receiver), Some(Object::Compute(_)));
@@ -3539,6 +3545,8 @@ impl Backend for NewRuntime {
                 "sample_interpolating_states",
                 metrics.sample_interpolating_states,
             ),
+            ("tiled_fills", metrics.tiled_fills),
+            ("tiled_fill_bytes", metrics.tiled_fill_bytes),
             ("over_copies", metrics.over_copies),
             ("over_copy_batches", metrics.over_copy_batches),
             (
@@ -3883,7 +3891,6 @@ impl Backend for NewRuntime {
         read.extend(self.videos.counted());
         read.extend(self.exported.counted());
         read.extend(self.guest_ram.counted());
-        read.extend(self.tiled.counted());
     }
 
     /// The runtime's gauges, and the bytes of the blocks the backend holds by class: the stream's
@@ -4083,12 +4090,16 @@ impl Backend for NewRuntime {
         }
         lines.extend(self.no_copies.lines());
         lines.push(self.guest_ram.line());
-        lines.push(self.tiled.line());
         let [in_place, copied] = self.textures_over;
         lines.push(format!(
             "textures over buffers {}: {in_place} in place, {copied} in an image of their own, \
              copied at use (the runtime's gauge rose across the making)",
             in_place + copied
+        ));
+        lines.push(format!(
+            "tiled textures over buffers {}: {} fills of {} bytes, each at a first use or the \
+             first after an announcement, as Metal's",
+            self.tiled_textures, metrics.tiled_fills, metrics.tiled_fill_bytes
         ));
         if !self.copied_over_kinds.is_empty() {
             let mut kinds: Vec<(&String, &u64)> = self.copied_over_kinds.iter().collect();

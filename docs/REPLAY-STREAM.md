@@ -990,21 +990,17 @@ contract (below) where the surface is made, and each check matches where the sta
   frame's `gpu_busy`. A command buffer released uncommitted makes none of its copies.
 
   Textures over a buffer play as the runtime's (`Buffer::new_texture`) and texture views as its
-  views (`Texture::new_texture_view`). A tiled texture over a buffer of one level plays as the
-  first form's texture over the buffer, and one of more than one level, which the runtime takes no
-  form of, plays as an ordinary texture of the descriptor that takes, at its first use, a copy of the buffer's bytes from the
-  offset, rows `bytesPerRow` apart, into its first level and makes its later levels from the first
-  as `generateMipmapsForTexture:` makes them (a format whose mipmaps the runtime refuses or cannot
-  filter keeps them). The take is a blit encoder of a command buffer of the backend's own,
-  committed on the queue of the command buffer whose encoder (a command, or a render pass's
-  attachment) named the texture or a view of it first since its making, just before it and after
-  its copies from the guest's RAM, so what an earlier encoder of that command buffer writes into
-  the bytes or the texture lands after the take. A `replaceRegion` of such a texture's first level, which writes
-  the bytes and asks for another take, is refused. The stand-in is counted apart from the stream's
-  work: `tiled_textures`, `tiled_takes`, `tiled_take_bytes` (the first level's bytes),
-  `tiled_mipmap_generations`, `tiled_levels_kept`, and its GPU time `tiled_gpu_nanos`, in no
-  frame's `gpu_busy`, as the guest RAM's is; the report's `tiled textures over a buffer` line
-  gives them. Where the runtime cannot make a texture the program made, the backend makes an
+  views (`Texture::new_texture_view`). A tiled texture over a buffer, of one level or more, plays
+  as the runtime's (`Buffer::new_tiled_texture`): an image that takes the buffer's bytes, and makes
+  its later levels from the first, at its first use and at the first after each `didModifyData` or
+  `replaceRegion` of it, as Metal's does. Those takes are the stream's own work: they count in
+  `tiled_fills` and `tiled_fill_bytes`, in `bytes_copied` and in the frames' `gpu_busy`, and never
+  in `over_copies`; the report's `tiled textures over buffers` line gives them. A stream recorded
+  by a program that made such a texture by the public call plays the public texture, copied at each
+  use where the device's linear image does not take its rows. A tiled texture Metal refuses (over a
+  Private buffer, or a Managed one with a GPU copy of its own), whose make answered nil in the
+  recording, is none here, counted (`textures_refused_as_recorded`).
+  Where the runtime cannot make a texture the program made, the backend makes an
   ordinary texture of the same descriptor in its place, so that the IDs and addresses the program
   wrote name a live texture, and counts it: a texture over a buffer or a view the runtime answers
   with a typed gap (`substituted_gap_textures`), but one the recording's run refused, which has
