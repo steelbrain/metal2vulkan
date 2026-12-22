@@ -1073,6 +1073,7 @@ labels! {
     SampleInterpolation = "sample_interpolation",
     SamplePositions = "sample_positions",
     SamplePositionsAtSample = "sample_positions_at_sample",
+    SamplePositionsRead = "sample_positions_read",
     SamplePositionsRefused = "sample_positions_refused",
     SamplingAnyUsageAtAnyIndex = "sampling_any_usage_at_any_index",
     SamplingConstexprIndexPlacedLast = "sampling_constexpr_index_placed_last",

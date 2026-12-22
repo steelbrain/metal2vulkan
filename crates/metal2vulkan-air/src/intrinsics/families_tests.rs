@@ -905,6 +905,8 @@ const OBSERVED: &[(&str, &str)] = &[
     ),
     ("air.get_num_samples.i32", "i32 (i32)"),
     ("air.get_num_samples.i32", "i32 ()"),
+    // `get_sample_position` (`xcrun metal` 32023.928, Metal 3.0).
+    ("air.get_sample_position.v2f32", "v2f32 (i32, i32)"),
     ("air.quad_is_helper_thread", "i1 ()"),
     ("air.simd_is_helper_thread", "i1 ()"),
     // Pull-model interpolation (`pull_model_interpolants`).

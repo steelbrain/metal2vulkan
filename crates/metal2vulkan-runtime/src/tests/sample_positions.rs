@@ -25,6 +25,12 @@
 //!   the device renders and refuses every other count, where plain Metal ends the process; a pass
 //!   that sets the answered positions resolves to the same bytes as one that sets none.
 //!
+//! - On every device: `get_sample_position()` answers where each of the pass's samples lies, by an
+//!   index only the draw knows and by a constant: the default positions at each count the device
+//!   renders, and a pass's own where the device answers yes, one state drawing in four passes of a
+//!   command buffer whose positions differ. The answers are plain Metal's on an Apple M3 Max, 1.0
+//!   for a coordinate nearest the pixel's far edge among them.
+//!
 //! With no device, on every build:
 //! - The answer's gates (`Locations::offered`): a device answers yes only where its
 //!   `sampleLocationSampleCounts` hold every count above 1 it renders, each alone, its grid is 1 x
@@ -400,8 +406,8 @@ mod on_device {
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, DrawKind, Error, FunctionDescriptor, Gap,
         PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind, RenderPipelineDescriptor,
-        SamplePosition, SamplePositionsKind, StageSource, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        SamplePosition, SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -699,6 +705,114 @@ mod on_device {
                     got[5..].iter().all(|&r| r == 0),
                     "{what}: right of it {got:?}"
                 );
+            }
+        });
+    }
+
+    /// `get_sample_position()` in a pass of each count, at the default positions and at a pass's
+    /// own, against Metal's answers (the module's docs).
+    #[test]
+    fn every_device_answers_a_fragment_where_its_pass_s_samples_lie() {
+        let Some(library) = library(&engine_dir().join("sample_position_reads.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("sample_position_vertex"));
+        d.fragment = Some(function("sample_position_reads"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        // What the M3 Max answers for positions off Metal's grid, set in a pass of 2 and of 4.
+        type Pairs = &'static [[f32; 2]];
+        let two: [(Pairs, Pairs); 2] = [
+            (&[[0.53, 0.97], [0.55, 0.99]], &[[0.5, 1.0], [0.5625, 1.0]]),
+            (
+                &[[0.99, 0.97], [0.01, 0.53125]],
+                &[[1.0, 1.0], [0.0, 0.5625]],
+            ),
+        ];
+        let four: [(Pairs, Pairs); 2] = [
+            (
+                &[[0.53, 0.97], [0.55, 0.99], [0.53125, 0.01], [0.97, 0.03125]],
+                &[[0.5, 1.0], [0.5625, 1.0], [0.5625, 0.0], [1.0, 0.0625]],
+            ),
+            (
+                &[[0.99, 0.97], [0.01, 0.53125], [0.03125, 0.55], [0.3, 0.53]],
+                &[[1.0, 1.0], [0.0, 0.5625], [0.0625, 0.5625], [0.3125, 0.5]],
+            ),
+        ];
+        each_device(Label::SamplePositionsRead, |name, _, device| {
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            for (count, defaults) in super::placed::METAL_DEFAULTS {
+                if !device.supports_texture_sample_count(count) {
+                    println!("{name}: {count} samples not rendered");
+                    continue;
+                }
+                let own = match count {
+                    2 => &two[..],
+                    4 => &four[..],
+                    _ => &[],
+                };
+                let own = match device.programmable_sample_positions_supported() {
+                    true => own,
+                    false => &[],
+                };
+                let mut d = d.clone();
+                d.raster_sample_count = count;
+                let state = state(name, &device, &d);
+                let samples = color(&device, count);
+                let asked = buffers.of(&device, &count.to_le_bytes());
+                let mut passes: Vec<(Pairs, Pairs)> = vec![(&[], defaults)];
+                passes.extend(own);
+                passes.push((&[], defaults));
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let written: Vec<_> = (passes.iter())
+                    .map(|&(positions, _)| {
+                        let answers = buffers.of(&device, &[0xee; 72]);
+                        let mut p = pass(&samples, None);
+                        p.sample_positions = (positions.iter())
+                            .map(|&[x, y]| SamplePosition::new(x, y))
+                            .collect();
+                        let mut encoder = (command_buffer.render_command_encoder(&p))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                        ok(encoder.set_render_pipeline_state(&state));
+                        encoder.set_cull_mode(CullMode::None);
+                        // One pixel of the target, so one fragment writes.
+                        encoder.set_scissor_rect(ScissorRect {
+                            x: 0,
+                            y: 0,
+                            width: 1,
+                            height: 1,
+                        });
+                        ok(encoder.set_fragment_buffer(Some(&answers), 0, 0));
+                        ok(encoder.set_fragment_buffer(Some(&asked), 0, 1));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        encoder.end_encoding();
+                        answers
+                    })
+                    .collect();
+                run(name, &command_buffer);
+                for ((positions, want), answers) in passes.into_iter().zip(&written) {
+                    let what = format!("{name}: {count} samples at {positions:?}");
+                    let contents = answers.contents().expect("a Shared buffer");
+                    let mut got = [[0.0f32; 2]; 9];
+                    // SAFETY: the buffer holds 72 bytes and the GPU work on it is complete.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            contents.as_ptr(),
+                            got.as_mut_ptr().cast::<u8>(),
+                            72,
+                        );
+                    }
+                    assert_eq!(&got[..want.len()], want, "{what}");
+                    if count > 1 {
+                        assert_eq!(got[8], want[1], "{what}: sample 1 by a constant");
+                    }
+                }
             }
         });
     }
