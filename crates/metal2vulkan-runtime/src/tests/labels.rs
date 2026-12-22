@@ -710,6 +710,7 @@ labels! {
     LargeBuffer = "large_buffer",
     LargeBufferReleased = "large_buffer_released",
     LateQuiesceDrop = "late_quiesce_drop",
+    LaterAttachmentCleared = "later_attachment_cleared",
     LaterAttachmentReads = "later_attachment_reads",
     LaterCellsLines = "later_cells_lines",
     LaterCellsPoints = "later_cells_points",
