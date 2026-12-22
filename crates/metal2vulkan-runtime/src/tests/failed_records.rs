@@ -161,7 +161,7 @@ fn owe_nothing(name: &str, device: &Device) {
 }
 
 /// The first handle the device exports. None where it exports none, said visibly.
-fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
+pub(crate) fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
     let core = device.core();
     let offered = |handle: ExportHandle| {
         core.exports.offers(handle) && (!handle.foreign() || core.exports.foreign)

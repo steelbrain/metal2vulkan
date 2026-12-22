@@ -4,19 +4,22 @@
 //! back while the driver still runs it. The completion thread's idle wait at the loss, whose first
 //! call fails (the tests' stand-in, `Core::fail_waits`), is made again, and a command buffer in
 //! flight ends only once the driver is done with it; a host wait for an upload in flight, a
-//! texture's `get_bytes`, returns only once its copy is done. (A block over several dma-bufs
-//! whose bind waits in the driver is `dma_bufs`'s.)
+//! texture's `get_bytes`, returns only once its copy is done; and the hand-overs of memory another
+//! API shares that a submission in flight carries, its acquire and its release, keep that memory
+//! and their recorder until then, as do those of a submission whose own calls lose the device.
+//! (A block over several dma-bufs whose bind waits in the driver is `dma_bufs`'s.)
 //!
 //! The GPU work stays pending while the test looks: a [`Busy`] gate submitted ahead of it holds
 //! every later command of the device's one `VkQueue` until the test opens it.
 
 use crate::tests::command::on_device::{
-    each_device, fill, finished, within, Arena, Busy, PATIENCE,
+    each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
+use crate::tests::failed_records::exported;
 use crate::tests::labels::Label;
 use crate::{
-    CommandBuffer, CommandBufferError, CommandBufferStatus, DeviceLoss, IndexClass, PixelFormat,
-    Region, StorageMode, TextureDescriptor, TextureType,
+    Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device,
+    DeviceLoss, IndexClass, PixelFormat, Region, StorageMode, TextureDescriptor, TextureType,
 };
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
@@ -134,5 +137,169 @@ fn a_wait_for_an_upload_after_a_reported_loss_waits_for_the_upload() {
         reader.join().expect("the reader");
         println!("reported loss: {name}: the read waited for its copy, then answered {answer:?}");
         drop((busy, device));
+    });
+}
+
+/// A command buffer of `queue` that fills `buffer`, by a blit, so its submission hands over the
+/// memory another API shares under it.
+fn filled(name: &str, queue: &CommandQueue, buffer: &Buffer) -> CommandBuffer {
+    let command_buffer = queue.command_buffer().expect("a command buffer");
+    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+    (encoder.fill_buffer(buffer, 0..buffer.length(), 0x3c))
+        .unwrap_or_else(|error| panic!("{name}: a fill: {error}"));
+    encoder.end_encoding();
+    command_buffer
+}
+
+/// A buffer over the whole of an exported block, made and ready, its handles dropped, so the
+/// buffer alone holds it, or None where the device exports none; with what the runtime had
+/// pending gone and complete, so every recorder taken is back.
+fn shared_with_another_api(name: &str, device: &Device) -> Option<Buffer> {
+    const LEN: u64 = 1 << 16;
+    let handle = exported(name, device)?;
+    let (block, _export) = (device.new_exported_block(handle, LEN))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    (block.wait_until_ready())
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: the making: {error}"));
+    let buffer = (device.new_buffer(block.id, 0, LEN, None))
+        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
+    let recorders = &device.core().recorders;
+    within("every recorder to come back", || {
+        recorders.taken() == recorders.resets()
+    });
+    Some(buffer)
+}
+
+/// The acquires and the releases of memory another API shares, as counted.
+fn hand_overs(device: &Device) -> [u64; 2] {
+    let metrics = device.counters().metrics();
+    [metrics.external_acquires, metrics.external_releases]
+}
+
+/// A fill of an exported block in flight behind the gate, its acquire and its release pending
+/// around it, then the consumer's report of a loss, the last handle of the block dropped, and the
+/// completion thread in its idle wait: while the gate holds them, the fill does not end, no
+/// recorder goes back to have its command pool reset under the command buffers pending in it, and
+/// the export lives. A second fill of the block, held at an event's value that never comes, is
+/// handed over by nothing. Once the gate opens, the fill ends DeviceLost in flight and the held
+/// one not in flight, every recorder comes back, the hand-overs' one among them, and the export
+/// goes.
+#[test]
+fn a_reported_loss_keeps_what_pending_hand_overs_use_until_they_are_done() {
+    each_device(Label::ReportedLossHandOver, |name, _, device| {
+        let Some(buffer) = shared_with_another_api(name, &device) else {
+            return;
+        };
+        let core = device.core();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let event = shared_event(&device);
+        let busy = Busy::new(&device);
+        let before = hand_overs(&device);
+        let submissions = device.counters().metrics().submissions;
+        let in_flight = filled(name, &queue, &buffer);
+        in_flight.commit().expect("a commit");
+        within("the fill's submission", || {
+            device.counters().metrics().submissions > submissions
+        });
+        let held = queue.command_buffer().expect("a command buffer");
+        (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+        let mut encoder = held.blit_command_encoder().expect("an encoder");
+        (encoder.fill_buffer(&buffer, 0..buffer.length(), 0x5a))
+            .unwrap_or_else(|error| panic!("{name}: a fill: {error}"));
+        encoder.end_encoding();
+        held.commit().expect("a commit");
+        drop(buffer);
+        let handed = || {
+            let now = hand_overs(&device);
+            [now[0] - before[0], now[1] - before[1]]
+        };
+        assert_eq!(handed(), [1, 1], "{name}: the fill's acquire and release");
+        let resets = core.recorders.resets();
+        core.fail_waits.store(1, Relaxed);
+        device.report_loss(loss());
+        within("the idle wait's failed call", || {
+            core.fail_waits.load(Relaxed) == 0
+        });
+        std::thread::sleep(QUIET);
+        let kept = (
+            done(&in_flight),
+            core.recorders.resets() - resets,
+            device.counters().gauges().exports,
+        );
+        if kept != (false, 0, 1) {
+            std::mem::forget(busy);
+            panic!(
+                "{name}: at the reported loss, while the gate holds the hand-overs: (the fill \
+                 ended, recorders back, exports) {kept:?}"
+            );
+        }
+        busy.open();
+        finished(name, &in_flight);
+        finished(name, &held);
+        for (command_buffer, in_flight) in [(&in_flight, true), (&held, false)] {
+            assert_eq!(
+                command_buffer.error(),
+                Some(CommandBufferError::DeviceLost { in_flight }),
+                "{name}"
+            );
+        }
+        within("every recorder to come back", || {
+            core.recorders.taken() == core.recorders.resets()
+        });
+        assert_eq!(handed(), [1, 1], "{name}: nothing handed over since");
+        let counters = device.counters();
+        drop((in_flight, held));
+        within("the export to go", || counters.gauges().exports == 0);
+        println!("reported loss: {name}: two hand-overs pending kept their block and recorder");
+        drop((busy, event, queue, device));
+    });
+}
+
+/// A fill of an exported block whose submission's calls all fail out of memory
+/// (`Core::fail_submits`), which loses the device: its acquire and its release, recorded and never
+/// submitted, give back their recorder and what they hold, and the export goes.
+#[test]
+fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
+    each_device(Label::ReportedLossHandOverSubmission, |name, _, device| {
+        let Some(buffer) = shared_with_another_api(name, &device) else {
+            return;
+        };
+        let core = device.core();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let before = hand_overs(&device);
+        let command_buffer = filled(name, &queue, &buffer);
+        drop(buffer);
+        // The first call, the retry's and the one of the runtime's work alone.
+        core.fail_submits.store(3, Relaxed);
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert!(
+            matches!(
+                command_buffer.error(),
+                Some(CommandBufferError::DeviceLost { .. })
+            ),
+            "{name}: {:?}",
+            command_buffer.error()
+        );
+        let lost = device.loss().map(|loss| (loss.call, loss.result));
+        assert_eq!(
+            lost,
+            Some(("vkQueueSubmit2", vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)),
+            "{name}: the loss"
+        );
+        let now = hand_overs(&device);
+        assert_eq!(
+            [now[0] - before[0], now[1] - before[1]],
+            [1, 1],
+            "{name}: the fill's acquire and release, recorded"
+        );
+        within("every recorder to come back", || {
+            core.recorders.taken() == core.recorders.resets()
+        });
+        let counters = device.counters();
+        drop(command_buffer);
+        within("the export to go", || counters.gauges().exports == 0);
+        println!("reported loss: {name}: two hand-overs never submitted gave back what they held");
+        drop((queue, device));
     });
 }
