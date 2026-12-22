@@ -1203,7 +1203,23 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `BGRA10_XR`'s source alpha, from a second output, which needs dual-source blending at attachment
   0; or a constant (`BGR10_XR`'s destination alpha, 1). It carries
   `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where `X` can
-  leave `[0, 1]` for a source in Metal's range. `BGR10_XR`'s two top bits are padding whose value
+  leave `[0, 1]` for a source in Metal's range.
+  On a device without dual-source blending (`dualSrcBlend`, the one query between the two forms),
+  a `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
+  (screen: `One` and `OneMinusSourceColor`), added or subtracted under a source factor the
+  function folds, is the function's own instead, with Vulkan's blend off: it reads the destination
+  as a read of the attachment does (above), blends the clamped output with it in `float` (alpha to
+  one folded into the factors, as on `BGR10_XR_sRGB`), and stores the result's code, clamped to
+  codes 0 to 1023, its two top bits ones. The read goes through the attachment feedback loop where
+  the device has it; else in place through the colour's input attachment of a subpass that orders
+  input reads within a draw (`VK_EXT_rasterization_order_attachment_access`, which the module
+  then requires, as a 32-bit float target's shader blend does, so the consumer makes no variant
+  without input attachments; `NeedsInput(OrderedColorInput)` where the variant gives the colour no such
+  input). A device with neither, and a colour from `IN_PLACE_COLORS` on without the loop, refuses
+  it (`Unsupported{FramebufferFetch}` at the attachment, needing either feature). It carries
+  `PrecisionNote::ExtendedRangeBlend`, `PrecisionNote::ExtendedRangeFetch` and the read's ordering
+  note, and no `ExtendedRangeBlendWindow`: no Vulkan clamp touches its terms. A device with
+  `dualSrcBlend` takes the blend of the codes above. `BGR10_XR`'s two top bits are padding whose value
   is 0 by Apple's documentation of the format (`MTLPixelFormat.bgr10_xr`), and Metal's store on the
   measured device writes them as ones under every color mask, full or partial: a blend that reads
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
@@ -2739,7 +2755,9 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
   fragment function blends an XR color attachment by more than storing its source as it is
-  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB` the shader blends in `float`,
+  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB`, and on `BGR10_XR` under a
+  colour destination factor of the source's colour or one minus it on a device without
+  `dualSrcBlend`, the shader blends in `float`,
   source and destination each clamped to `[-0.7529, 1.2510]` in linear light,
   and encodes the result at each draw. A destination read decodes those quantized codes
   (`ExtendedRangeFetch`) and carries the usual fetch ordering note. Metal rounds the sum to `half`
@@ -2747,8 +2765,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `xr-blend-bgr10xr-srgb-add` and `-premul`, 584 and 713 differ on lavapipe, the largest
   differences 3 and 4 codes of red. Overlapping fragments
   in a draw can see different results without ordered attachment reads.
-  On `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM
-  codes, with a source term the function corrects so the blend
+  Otherwise on `BGR10_XR`, and on `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the image's
+  UNORM codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every
   draw, where Metal blends `half` values and its tile keeps them through the pass;
   `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at every

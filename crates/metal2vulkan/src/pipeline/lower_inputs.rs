@@ -910,8 +910,8 @@ impl ExtendedUnormColor {
 
 /// Metal's blend at an extended UNORM color attachment
 /// ([`ExtendedUnormColor::blend`]): its factors and operations with Metal's placeholders
-/// resolved. For a `BGR10_XR_sRGB` shader blend on attachment zero, the pipeline folds
-/// alpha to one into the RGB factors before the function plans its destination read.
+/// resolved. For a shader blend of either `BGR10_XR` format on attachment zero, the pipeline
+/// folds alpha to one into the RGB factors before the function plans its destination read.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

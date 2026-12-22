@@ -28,6 +28,15 @@
 //! (`lower::texture::extended_unorm::fetched`), each below code 947 after the sRGB encode, but
 //! the blend's result can reach code 1023 at the signed sRGB store.
 //!
+//! `BGR10_XR` blends the same way where its color's destination factor is the source's color or one
+//! minus it, on a device without `dualSrcBlend` (`pipeline::extended_blend::takes_shader_blend`; a
+//! device with it blends them through a second output, below), the destination always fetched and
+//! decoded, and its result stored as the code of its value, clamped to codes 0 to 1023, as Metal's
+//! blend stores it. Its read is the ordinary color fetch's ([`blend_read`]): through the attachment
+//! feedback loop where the device has it, else in place through the colour's input attachment of a
+//! subpass that orders input reads within a draw, which the module requires
+//! (`VkFeature::RasterizationOrderColorAttachmentAccess`); a device with neither refuses it.
+//!
 //! Where the pipeline blends there, the output is first clamped as Metal's blend clamps its source
 //! (measured, an Apple M3 Max under macOS 27.0.1): each color channel to the values of codes 0 and
 //! 1022, a NaN to code 0's, and alpha to `[0, 1]`, a NaN to 0. Under a blend that stores the
@@ -42,7 +51,10 @@
 //! (`pipeline::extended_blend::lane_alpha`), which holds the clamped output's alpha there, and the
 //! blend's alpha factors of zero store its two alpha bits as zeros.
 
-use crate::error::{Error, Feature, FormatCause, Unsupported};
+use crate::device::requirements::VkFeature;
+use crate::error::{
+    Attachment, Capability, Error, Feature, FormatCause, RuntimeInput, Unsupported,
+};
 use crate::lower::arith::extended_range::{per_lane_f, write_codes};
 use crate::lower::arith::{FloatFmt, Form};
 use crate::lower::select::SelectCx;
@@ -50,11 +62,11 @@ use crate::metal::format::{extended_unorm_field, ExtendedRange};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::extended_blend::{
-    covered, lane_alpha, notes, plane_multiply, shader_blend, ShaderBlend,
+    covered, lane_alpha, notes, plane_multiply, shader_blend, takes_shader_blend, ShaderBlend,
 };
 use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor};
 use crate::pipeline::stage_io::{IoNumeric, IoType};
-use crate::pipeline::sym::Stage;
+use crate::pipeline::sym::{SampledType, Stage};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
@@ -91,8 +103,12 @@ pub(super) fn plan(
         cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     if let Some(b) = e.blend {
-        if let Some(blend) = shader_blend(e.pixel_format, &b) {
+        if let Some(blend) = takes_shader_blend(e.pixel_format, &b, cx.profile) {
+            cx.families.stage_io.shader_blends.insert(color);
             if blend == ShaderBlend::Fetch {
+                if e.pixel_format == PixelFormat::BGR10XR {
+                    blend_read(cx, color)?;
+                }
                 crate::lower::fragment::plan_fetch(cx, color, f, None)?;
                 cx.precision.insert(PrecisionNote::ExtendedRangeFetch);
             }
@@ -116,6 +132,49 @@ pub(super) fn plan(
         source_bits: 32,
         bfloat: false,
     }))
+}
+
+/// Plan how `BGR10_XR`'s shader blend at attachment `color` reads its destination (the module
+/// docs): through the attachment feedback loop where the profile enables it, which needs nothing
+/// more; else in place through the colour's input attachment, ordered within a draw, where the
+/// profile enables `rasterizationOrderColorAttachmentAccess`: the colour joins
+/// `FragmentPlan::ordered_colors`, whose module requires that feature, so a consumer renders it
+/// only in a subpass that orders its input reads. `NeedsInput(OrderedColorInput)` where the inputs
+/// give the colour no input attachment of its numeric class to read in place (tile images, which
+/// only the loop's devices take, and an arrayed fetch, whose element alone reads an array, among
+/// them). Refused (`FramebufferFetch`, at the attachment) on a profile with neither, naming the
+/// loop and the ordering, and without the loop for a colour from `IN_PLACE_COLORS` on, which no
+/// subpass takes as its input, naming the loop alone.
+fn blend_read(cx: &mut SelectCx<'_>, color: u32) -> Result<(), Error> {
+    let enabled = &cx.profile.fields().enabled.features;
+    let looped = VkFeature::AttachmentFeedbackLoopLayout;
+    if enabled.contains(&looped) {
+        return Ok(());
+    }
+    if color >= crate::pipeline::IN_PLACE_COLORS {
+        let refused = Unsupported::needs(Feature::FramebufferFetch, Capability::Feature(looped));
+        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
+    if !enabled.contains(&VkFeature::RasterizationOrderColorAttachmentAccess) {
+        let refused = Unsupported::needs_any_of(
+            Feature::FramebufferFetch,
+            vec![
+                vec![Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout)],
+                vec![Capability::Feature(
+                    VkFeature::RasterizationOrderColorAttachmentAccess,
+                )],
+            ],
+        );
+        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
+    if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
+        || cx.inputs.tile_image_attachments
+        || cx.inputs.arrayed_fetches.contains(&color)
+    {
+        return Err(Error::NeedsInput(RuntimeInput::OrderedColorInput));
+    }
+    cx.families.fragment.ordered_colors.insert(color);
+    Ok(())
 }
 
 /// The four `float`s the function stores for output `x` (form `f`, `float` or `half` lanes) to
@@ -144,15 +203,21 @@ pub(super) fn encode(
         let black = per_lane_f(fb, [(384.0 / m) as f32; 4])?;
         return fb.vector_shuffle(inv, black, &[0, 1, 2, 7]);
     }
-    let shader = e.blend.and_then(|b| shader_blend(e.pixel_format, &b));
+    // The blend the function computes, where the plan took it (`StageIoPlan::shader_blends`).
+    let shader = (e.blend)
+        .filter(|_| cx.plan.families.stage_io.shader_blends.contains(&color))
+        .and_then(|b| shader_blend(e.pixel_format, &b));
     let v = match (e.blend, shader) {
         (Some(b), Some(blend)) => {
             let dst = match blend {
                 ShaderBlend::Source => per_lane_f(fb, [0.0; 4])?,
                 ShaderBlend::Fetch => {
                     use crate::lower::texture::extended_unorm::{fetched, Fields};
+                    let Some(fields) = Fields::of(e.pixel_format) else {
+                        return Err(cx.fail("a shader blend of no extended UNORM fields"));
+                    };
                     let texel = crate::lower::fragment::input_texel(cx, fb, color)?;
-                    fetched(fb, Fields::TenSrgb, texel)?
+                    fetched(fb, fields, texel)?
                 }
             };
             // `write_codes` clamps the stored result to the full ten-bit range.

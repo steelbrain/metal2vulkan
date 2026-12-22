@@ -407,8 +407,10 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         E::ExtShaderImageAtomicInt64 => fact(false, None, &[]),
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
-        // Only the colour feature, where an ordered input can implement 32-bit float shader
-        // blending (`closed`). A consumer may also enable it for its own framebuffer fetches.
+        // Only the colour feature, where an ordered input can implement a blend in the fragment
+        // function (`closed`): a 32-bit float target's, or `BGR10_XR`'s of the source's color on a
+        // device without `dualSrcBlend`. A consumer may also enable it for its own framebuffer
+        // fetches.
         E::ExtRasterizationOrderAttachmentAccess => fact(false, None, &[]),
         E::KhrDynamicRendering => fact(false, Some(3), &[]),
         // Object and mesh functions. `VK_KHR_spirv_1_4` is core at the 1.2 floor.
@@ -568,10 +570,12 @@ fn closed(
     extensions: &BTreeSet<VkExtension>,
     unblendable_float32: bool,
 ) -> EnableSet {
-    // Use only the colour member, only when a renderable 32-bit float format lacks
-    // native blending, on the path that renders through input attachments.
-    let ordered_blend =
-        !features.contains(&VkFeature::AttachmentFeedbackLoopLayout) && unblendable_float32;
+    // Use only the colour member, on the path that renders through input attachments, only for a
+    // blend the fragment function computes over its ordered read there: where a renderable 32-bit
+    // float format lacks native blending, and `BGR10_XR`'s blend of the source's color on a device
+    // without `dualSrcBlend`.
+    let ordered_blend = !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
+        && (unblendable_float32 || !features.contains(&VkFeature::DualSrcBlend));
     let requirements_available = |e: VkExtension| {
         let mut need = BTreeSet::from([e]);
         close_requirements(&mut need, api);

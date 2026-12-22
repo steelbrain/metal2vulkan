@@ -2111,13 +2111,15 @@ pub enum PrecisionNote {
     /// difference: a difference is noted, which the note explains.
     RoundedSampleDepthCopy,
     /// A fragment function blends an XR attachment by more than storing the source
-    /// (`LoweringInputs::extended_unorm_colors`). For `BGR10_XR_sRGB` it blends linear
-    /// values in `float`, decoding the destination when needed (`ExtendedRangeFetch`).
-    /// Each draw encodes the result, so later draws see quantized codes where Metal's
-    /// tile keeps `half` values. A fetch also carries its own ordering note.
+    /// (`LoweringInputs::extended_unorm_colors`). For `BGR10_XR_sRGB`, and for `BGR10_XR` under a
+    /// color destination factor of the source's color or one minus it on a device without
+    /// `dualSrcBlend`, it blends linear values in `float`, decoding the destination when needed
+    /// (`ExtendedRangeFetch`; always, on `BGR10_XR`). Each draw encodes the result, so later draws
+    /// see quantized codes where Metal's tile keeps `half` values. A fetch also carries its own
+    /// ordering note.
     ///
-    /// For `BGR10_XR`, `BGRA10_XR` and `RGB10A8_2P_XR10` the device blends the image's UNORM codes, with a
-    /// source term the function corrects so the blend is Metal's blend of the values
+    /// Otherwise for `BGR10_XR`, and for `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the
+    /// image's UNORM codes, with a source term the function corrects so the blend is Metal's blend of the values
     /// (`pipeline::extended_blend`), in its own precision, and rounds the result to the field at
     /// every draw, where Metal blends `half` values and its tile keeps them through the pass;
     /// `RGB10A8_2P_XR10`'s alpha plane blends its byte so, uncorrected, rounded to the byte at

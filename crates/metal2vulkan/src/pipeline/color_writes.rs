@@ -536,7 +536,7 @@ pub(crate) fn check(
         (alpha_to_coverage, r.alpha_to_one, rounding),
         p,
     ) && wanted_extended_range(fragment, colors, rounding) == io.extended_range_colors
-        && wanted_extended_unorm(fragment, colors, r.alpha_to_one) == io.extended_unorm_colors
+        && wanted_extended_unorm(fragment, colors, r.alpha_to_one, p) == io.extended_unorm_colors
         && wanted_word_colors(fragment, colors, alpha_to_coverage, p) == io.word_colors
         && wanted_rotated(fragment, colors, p) == io.rotated_colors
         && wanted_alpha_in_red(fragment, colors, p) == io.alpha_in_red_colors
@@ -572,24 +572,35 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// A shader blend must not add an attachment read for a masked-out write.
-/// `BGR10_XR_sRGB` has no alpha to write. A specialization bit keeps every
-/// channel, as in `metal::state::color_write_mask`.
-fn extended_unorm_blend(c: &ColorAttachmentDescriptor) -> Option<ExtendedUnormBlend> {
+/// Whether the fragment function computes the blend `b` of an attachment of `pf` on `p`, one it
+/// takes at all: every `BGR10_XR_sRGB` blend, and `BGR10_XR`'s of the source's color on a device
+/// without `dualSrcBlend` (`pipeline::extended_blend::takes_shader_blend`).
+fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &DeviceProfile) -> bool {
+    pf == metal::PixelFormat::BGR10XRSRGB
+        || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
+}
+
+/// The blend of extended UNORM attachment `c` on `p`. A blend the function computes
+/// ([`blends_in_function`]) must not add an attachment read for a masked-out write: neither
+/// `BGR10_XR` format has alpha to write. A specialization bit keeps every channel, as in
+/// `metal::state::color_write_mask`.
+fn extended_unorm_blend(
+    c: &ColorAttachmentDescriptor,
+    p: &DeviceProfile,
+) -> Option<ExtendedUnormBlend> {
     use metal::ColorWriteMask as M;
     let rgb = M::RED
         .union(M::GREEN)
         .union(M::BLUE)
         .union(M::UNSPECIALIZED);
-    if c.pixel_format == metal::PixelFormat::BGR10XRSRGB && (c.write_mask & rgb).is_empty() {
-        return None;
-    }
-    c.blending_enabled.then(|| ExtendedUnormBlend::of(c))
+    let blend = c.blending_enabled.then(|| ExtendedUnormBlend::of(c))?;
+    let masked = (c.write_mask & rgb).is_empty();
+    (!masked || !blends_in_function(c.pixel_format, &blend, p)).then_some(blend)
 }
 
-/// Whether this attachment blends by more than storing its source as it is.
-pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
-    extended_unorm_blend(c).is_some_and(|b| !b.stores_source(c.pixel_format))
+/// Whether this attachment blends by more than storing its source as it is, on `p`.
+pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {
+    extended_unorm_blend(c, p).is_some_and(|b| !b.stores_source(c.pixel_format))
 }
 
 /// The extended UNORM color attachments of a render pipeline
@@ -599,6 +610,7 @@ pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
 pub(crate) fn extended_unorm_colors(
     colors: &[Option<ColorAttachmentDescriptor>],
     alpha_to_one: bool,
+    p: &DeviceProfile,
 ) -> BTreeMap<u32, ExtendedUnormColor> {
     let formats: Vec<Option<metal::PixelFormat>> =
         colors.iter().map(|c| c.map(|c| c.pixel_format)).collect();
@@ -614,12 +626,14 @@ pub(crate) fn extended_unorm_colors(
                 return None;
             }
             let write = ExtendedUnormColor::new(c.pixel_format);
-            let write = match extended_unorm_blend(c) {
+            let write = match extended_unorm_blend(c, p) {
                 Some(mut blend) => {
                     // Vulkan applies alpha to one after the fragment function. The
                     // sRGB blend runs inside it, so fold both RGB factors first, before
                     // deciding whether to fetch the destination. Only color 0 takes it.
-                    if alpha_to_one && i == 0 && c.pixel_format == metal::PixelFormat::BGR10XRSRGB {
+                    // `BGR10_XR`'s shader blend, on a device that takes it, runs inside it
+                    // too; the fold keeps it one, its destination factor untouched.
+                    if alpha_to_one && i == 0 && blends_in_function(c.pixel_format, &blend, p) {
                         use metal::BlendFactor as F;
                         let opaque = |f| match f {
                             F::SourceAlpha => F::One,
@@ -651,9 +665,10 @@ pub(crate) fn wanted_extended_unorm(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
     alpha_to_one: bool,
+    p: &DeviceProfile,
 ) -> BTreeMap<u32, ExtendedUnormColor> {
     let used: BTreeSet<u32> = written(fragment).chain(fetched(fragment)).collect();
-    let mut out = extended_unorm_colors(colors, alpha_to_one);
+    let mut out = extended_unorm_colors(colors, alpha_to_one, p);
     out.retain(|a, _| used.contains(a));
     out
 }
@@ -944,7 +959,7 @@ pub(crate) fn rotated_factors(
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
             if metal::format::extended_unorm(c.pixel_format) {
-                if !extended_unorm_blended(c) {
+                if !extended_unorm_blended(c, p) {
                     return None;
                 }
                 let blend = crate::pipeline::extended_blend::extended_blend(c, p).ok()??;

@@ -412,7 +412,8 @@ pub fn graphics_state(
                     if metal::format::extended_unorm(a.pixel_format) {
                         use vk::ColorComponentFlags as C;
                         let written_here = written.contains(&(index as u32));
-                        let blend = match written_here && color_writes::extended_unorm_blended(a) {
+                        let blend = match written_here && color_writes::extended_unorm_blended(a, p)
+                        {
                             true => crate::pipeline::extended_blend::extended_blend(a, p)?,
                             false => None,
                         };

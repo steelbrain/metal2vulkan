@@ -2729,8 +2729,11 @@ pub(crate) fn fragment_inputs(
         d.color_attachments,
         d.texture_write_rounding_mode,
     );
-    out.extended_unorm_colors =
-        crate::pipeline::color_writes::extended_unorm_colors(d.color_attachments, d.alpha_to_one);
+    out.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(
+        d.color_attachments,
+        d.alpha_to_one,
+        p,
+    );
     out.word_colors =
         crate::pipeline::color_writes::word_colors(d.color_attachments, d.alpha_to_coverage, p);
     if v.input_attachments || v.tile_image_attachments {
@@ -3442,15 +3445,19 @@ fn lower_bounded<K>(
         unbound,
     );
     let mut requirements = module.requirements.clone();
-    if !plan.families.fragment.tile_image_inputs
-        && plan.families.fragment.in_place_colors.keys().any(|c| {
-            interface.io.float_colors.contains_key(c)
-                && interface
-                    .io
-                    .color_writes
-                    .get(c)
-                    .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend()))
-        })
+    // A blend the fragment function computes over its own read of the attachment, in place and
+    // ordered within a draw: a 32-bit float target's, and `BGR10_XR`'s blend of the source's color
+    // on a device without `dualSrcBlend` and without the attachment feedback loop.
+    if !plan.families.fragment.ordered_colors.is_empty()
+        || !plan.families.fragment.tile_image_inputs
+            && plan.families.fragment.in_place_colors.keys().any(|c| {
+                interface.io.float_colors.contains_key(c)
+                    && interface
+                        .io
+                        .color_writes
+                        .get(c)
+                        .is_some_and(|rs| rs.iter().flatten().any(|r| r.is_float_blend()))
+            })
     {
         requirements
             .features

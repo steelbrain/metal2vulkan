@@ -427,6 +427,10 @@ pub struct StageIoPlan {
     /// stores as the codes' fractions, or the corrected source of their blend
     /// (`extended_unorm_color::encode`).
     pub extended_unorm: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedUnormColor>,
+    /// The attachments of `extended_unorm` whose blend the function computes on the profile
+    /// (`pipeline::extended_blend::takes_shader_blend`), which `extended_unorm_color::encode`
+    /// stores as the code of the blend's result.
+    pub shader_blends: BTreeSet<u32>,
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,
