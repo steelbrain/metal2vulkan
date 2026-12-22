@@ -3607,6 +3607,10 @@ engine/vertex_amplification.ll	amp_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/vertex_amplification.ll	amp_fragment_layer	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/vertex_fetch_reach.air.ll	vertex_fetch_reach	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/vertex_fetch_reach.ll	vertex_fetch_reach	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/vft_fragment_caller.air.ll	vft_fragment_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/vft_fragment_caller.air.ll	vft_fragment_dispatch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/vft_fragment_caller.ll	vft_fragment_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/vft_fragment_caller.ll	vft_fragment_dispatch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/vft_tile_caller.air.ll	vft_tile_dispatch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/vft_tile_caller.ll	vft_tile_dispatch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/vft_vertex_caller.air.ll	vft_vertex_dispatch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
