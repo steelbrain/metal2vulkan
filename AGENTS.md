@@ -371,7 +371,7 @@ When chasing a hang, read the whole nextest output; do not pipe it through `head
   and 200, and a fill-past-capacity test for every cache.
 - Every fixed regression adds a test that runs on a GPU, red before the fix and green after. Where
   no such test can hold it, it adds its replay snippet or its budget, and the commit says why.
-- Lanes are cut by feature, never by vendor; at most six agents.
+- Lanes are cut by feature, never by vendor; at most fifteen agents.
 
 ## Code style
 
