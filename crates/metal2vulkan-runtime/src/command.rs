@@ -14,7 +14,7 @@ use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::{HandedList, Noted, Taken};
 use crate::hazard::{Access, Hazards, Marked};
-use crate::kept::{Handle, Lent, Objects, Uncounted};
+use crate::kept::{ByKind, Handle, Lent, Objects, Uncounted};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
@@ -411,8 +411,6 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
-    /// Recycled render-encoder binding tables kept across render passes in one command buffer.
-    render_tables: Option<[crate::render_encoder::Tables; crate::render::TABLES]>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -824,7 +822,6 @@ impl CommandBuffer {
                         presents: Vec::new(),
                         shadow_levels: None,
                         marks: None,
-                        render_tables: None,
                     })),
                     ended: None,
                     times: Times::default(),
@@ -2417,23 +2414,9 @@ impl Building {
         (self.gpu.input_sets.take(core, &core.input_sets)).map(|(set, _)| set)
     }
 
-    /// Takes recycled render binding tables if a prior render pass returned them, else allocates
-    /// a fresh set once for the rest of this command buffer.
-    pub(crate) fn take_render_tables(
-        &mut self,
-    ) -> [crate::render_encoder::Tables; crate::render::TABLES] {
-        self.render_tables
-            .take()
-            .unwrap_or_else(|| std::array::from_fn(|_| crate::render_encoder::Tables::new()))
-    }
-
-    /// Returns cleared render binding tables for reuse by the next render pass in this command
-    /// buffer.
-    pub(crate) fn put_render_tables(
-        &mut self,
-        tables: [crate::render_encoder::Tables; crate::render::TABLES],
-    ) {
-        self.render_tables = Some(tables);
+    /// The lists of what the recording keeps, and what its render encoders take in turn.
+    pub(crate) fn gpu_kept(&mut self) -> &mut ByKind {
+        &mut self.gpu.kept
     }
 
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current

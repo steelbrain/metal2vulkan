@@ -1,26 +1,103 @@
-//! A render encoder's argument tables (`crate::render_encoder`): clearing them keeps each table's
-//! slots and allocation and resets the count of copied textures and the memoryless slots; default
-//! tables hold no slots.
+//! A render encoder's argument tables (`crate::render_encoder`): clearing them empties every slot
+//! a binding filled, the first and the last of each kind, and every count; on every device an
+//! encoder opens with nothing bound, its tables those a whole one before it filled, in its own
+//! command buffer and in one made after that one retired, which allocates none.
 
 use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
-use crate::render_encoder::Tables;
+use crate::render_encoder::{Bound, Tables};
+use crate::ring::Placed;
 
 #[test]
-fn clear_preserves_backing_allocations_and_resets_flags() {
-    let mut table = Tables::new();
-    let b_ptr = table.buffers.as_ptr();
-    let t_ptr = table.textures.as_ptr();
-    let s_ptr = table.samplers.as_ptr();
+fn clear_empties_every_buffer_slot_and_count() {
+    let mut table = Box::<Tables>::default();
+    let placed = Placed {
+        address: 1,
+        buffer: ash::vk::Buffer::null(),
+        offset: 0,
+    };
+    for slot in 0..BUFFER_SLOTS as usize {
+        table.set_buffer(slot, Bound::Bytes(placed, 4, 0));
+    }
+    for slot in 0..TEXTURE_SLOTS {
+        table.set_texture(slot, None);
+    }
+    for slot in 0..SAMPLER_SLOTS {
+        table.set_sampler(slot, None);
+    }
     table.copied = 3;
     table.memoryless = 0b101;
     table.clear();
-    assert_eq!(table.buffers.len(), BUFFER_SLOTS as usize);
-    assert_eq!(table.textures.len(), TEXTURE_SLOTS as usize);
-    assert_eq!(table.samplers.len(), SAMPLER_SLOTS as usize);
-    assert_eq!(table.buffers.as_ptr(), b_ptr);
-    assert_eq!(table.textures.as_ptr(), t_ptr);
-    assert_eq!(table.samplers.as_ptr(), s_ptr);
-    assert_eq!(table.copied, 0);
-    assert_eq!(table.memoryless, 0);
-    assert!(Tables::default().buffers.is_empty());
+    assert_eq!(table.bound(), 0);
+    assert_eq!((table.copied, table.memoryless), (0, 0));
+}
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use super::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::{pass, run, target, Buffers};
+    use crate::tests::labels::Label;
+    use crate::{
+        IndexClass, PixelFormat, RenderCommandEncoder, SamplerDescriptor, TextureDescriptor,
+        TextureType, TextureUsage,
+    };
+
+    #[test]
+    fn every_device_opens_an_encoder_with_nothing_bound() {
+        each_device(Label::RenderTables, |name, _, device| {
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                (device.grant_indices(class, first, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            let mut t = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+            t.usage = TextureUsage::SHADER_READ;
+            let texture = device.new_texture(&t, Some(4096)).expect("a texture");
+            let sampler =
+                (device.new_sampler_state(&SamplerDescriptor::new(), 1)).expect("a sampler");
+            let buffer = Buffers::new(&device).of(&device, &[0; 16]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let slots = (BUFFER_SLOTS + TEXTURE_SLOTS + SAMPLER_SLOTS) as usize;
+            let fill = |encoder: &mut RenderCommandEncoder| -> Result<(), crate::Error> {
+                for slot in 0..BUFFER_SLOTS {
+                    encoder.set_vertex_buffer(Some(&buffer), 0, slot)?;
+                    encoder.set_fragment_bytes(&[1; 4], slot)?;
+                }
+                for slot in 0..TEXTURE_SLOTS {
+                    encoder.set_vertex_texture(Some(&texture), slot)?;
+                    encoder.set_fragment_texture(Some(&texture), slot)?;
+                }
+                for slot in 0..SAMPLER_SLOTS {
+                    encoder.set_vertex_sampler_state(Some(&sampler), slot)?;
+                    encoder.set_fragment_sampler_state(Some(&sampler), slot)?;
+                }
+                Ok(())
+            };
+            let queue = device.new_command_queue(1).expect("a queue");
+            let mut held = None;
+            for of in 0..3 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                for encoder in 0..3 {
+                    let what = format!("{name}: command buffer {of}, encoder {encoder}");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let (bound, at) = encoder.tables_for_test();
+                    assert_eq!(bound, 0, "{what}: bound as it opens");
+                    assert_eq!(
+                        *held.get_or_insert(at),
+                        at,
+                        "{what}: the tables' allocation"
+                    );
+                    fill(&mut encoder).unwrap_or_else(|error| panic!("{what}: {error}"));
+                    assert_eq!(encoder.tables_for_test().0, 2 * slots, "{what}: filled");
+                    encoder.end_encoding();
+                }
+                run(name, &command_buffer);
+            }
+            println!("{name}: nine encoders of three command buffers opened with nothing bound");
+        });
+    }
 }

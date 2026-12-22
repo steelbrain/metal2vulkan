@@ -19,6 +19,7 @@ use crate::handed::Noted;
 use crate::memory::BlockId;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
+use crate::render_encoder::ArgumentTables;
 use crate::sampler::SamplerState;
 use crate::texture::{AttachmentView, Texture};
 use std::collections::HashSet;
@@ -147,7 +148,9 @@ impl<T> Deref for Uncounted<T> {
 /// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB), and the
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 buckets of 4-byte numbers (1.3 KiB),
 /// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
-/// 30.4 KiB, so 1.9 MiB for a queue of 64 command buffers.
+/// 30.4 KiB; and, however many render encoders it had, one's argument tables
+/// ([`ByKind::render_tables`], at most 12 KiB): 42.4 KiB, so 2.7 MiB for a queue of 64 command
+/// buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
@@ -257,6 +260,40 @@ impl DerefMut for Objects {
     }
 }
 
+/// An allocation an encoder holds from its making to its end, where it goes back to the lists its
+/// command buffer keeps for the next encoder ([`ByKind::render_tables`]).
+pub(crate) struct Loan<T>(ManuallyDrop<Box<T>>);
+
+impl<T> Loan<T> {
+    pub(crate) fn new(held: Box<T>) -> Loan<T> {
+        Loan(ManuallyDrop::new(held))
+    }
+
+    /// The allocation, given back.
+    ///
+    /// # Safety
+    ///
+    /// Called at most once, and nothing uses the loan after it.
+    pub(crate) unsafe fn give_back(&mut self) -> Box<T> {
+        // SAFETY: the caller's contract.
+        unsafe { ManuallyDrop::take(&mut self.0) }
+    }
+}
+
+impl<T> Deref for Loan<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T> DerefMut for Loan<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
+}
+
 /// The lists of each kind a recording keeps.
 #[derive(Default)]
 pub(crate) struct ByKind {
@@ -290,6 +327,9 @@ pub(crate) struct ByKind {
     /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
     /// a list past the bound is.
     pub(crate) handed: Vec<(Noted, usize)>,
+    /// The argument tables the recording's render encoders took in turn, binding nothing while
+    /// they lie here; `None` before the first and while one holds them.
+    pub(crate) render_tables: Option<ArgumentTables>,
 }
 
 impl ByKind {

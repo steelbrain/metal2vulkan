@@ -159,7 +159,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
-use crate::kept::{Handle, Lent, Uncounted};
+use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
@@ -703,11 +703,13 @@ pub(crate) enum Bound {
 
 /// One function's argument tables: their objects borrowed from what the command buffer keeps
 /// (`crate::kept`). A binding only replaces a slot.
-#[derive(Default)]
 pub(crate) struct Tables {
-    pub(crate) buffers: Box<[Bound]>,
-    pub(crate) textures: Box<[Option<Lent<Texture>>]>,
-    pub(crate) samplers: Box<[Option<Lent<SamplerState>>]>,
+    pub(crate) buffers: [Bound; BUFFER_SLOTS as usize],
+    pub(crate) textures: [Option<Lent<Texture>>; TEXTURE_SLOTS as usize],
+    pub(crate) samplers: [Option<Lent<SamplerState>>; SAMPLER_SLOTS as usize],
+    /// The slots of each kind that may hold something, bit `i` slot `i`: every slot a binding
+    /// filled since the last [`clear`](Self::clear), one unbound since among them.
+    filled: Filled,
     /// The textures bound that are over a buffer in an image of their own (`crate::over`).
     pub(crate) copied: u32,
     /// The textures bound whose images a draw that samples them moves from home first
@@ -718,43 +720,91 @@ pub(crate) struct Tables {
     pub(crate) memoryless: u128,
 }
 
-impl Tables {
-    pub(crate) fn new() -> Tables {
+/// The slots of a function's [`Tables`] that may hold something.
+#[derive(Clone, Copy, Default)]
+struct Filled {
+    buffers: u32,
+    textures: u128,
+    samplers: u16,
+}
+
+const _: () =
+    assert!(BUFFER_SLOTS <= u32::BITS && TEXTURE_SLOTS <= u128::BITS && SAMPLER_SLOTS <= u16::BITS);
+
+impl Default for Tables {
+    /// Tables that bind nothing.
+    fn default() -> Tables {
         Tables {
-            buffers: vec![Bound::Empty; BUFFER_SLOTS as usize].into_boxed_slice(),
-            textures: vec![None; TEXTURE_SLOTS as usize].into_boxed_slice(),
-            samplers: vec![None; SAMPLER_SLOTS as usize].into_boxed_slice(),
+            buffers: [const { Bound::Empty }; BUFFER_SLOTS as usize],
+            textures: [const { None }; TEXTURE_SLOTS as usize],
+            samplers: [const { None }; SAMPLER_SLOTS as usize],
+            filled: Filled::default(),
             copied: 0,
             samples_away: 0,
             memoryless: 0,
         }
     }
+}
 
-    /// Drops every bound resource while keeping the backing allocations for the next pass.
+/// The argument tables of a render encoder's functions, by function, in one allocation: from an
+/// encoder of a command buffer to its next, and from a retired command buffer to the queue's next
+/// (`crate::kept::ByKind::render_tables`), binding nothing between two encoders.
+pub(crate) type ArgumentTables = Box<[Tables; TABLES]>;
+
+/// What [`crate::kept::KEPT_BOUND`] counts of them.
+const _: () = assert!(size_of::<[Tables; TABLES]>() <= 12 << 10);
+
+impl Tables {
+    /// Drops every binding, visiting the slots a binding filled alone.
     pub(crate) fn clear(&mut self) {
-        for slot in &mut self.buffers {
-            if !matches!(slot, Bound::Empty) {
-                *slot = Bound::Empty;
-            }
+        let Filled {
+            mut buffers,
+            mut textures,
+            mut samplers,
+        } = self.filled;
+        self.filled = Filled::default();
+        while buffers != 0 {
+            self.buffers[buffers.trailing_zeros() as usize] = Bound::Empty;
+            buffers &= buffers - 1;
         }
-        for slot in &mut self.textures {
-            if slot.is_some() {
-                *slot = None;
-            }
+        while textures != 0 {
+            self.textures[textures.trailing_zeros() as usize] = None;
+            textures &= textures - 1;
         }
-        for slot in &mut self.samplers {
-            if slot.is_some() {
-                *slot = None;
-            }
+        while samplers != 0 {
+            self.samplers[samplers.trailing_zeros() as usize] = None;
+            samplers &= samplers - 1;
         }
         self.copied = 0;
         self.samples_away = 0;
         self.memoryless = 0;
     }
 
+    /// For the tests: the slots that hold something.
+    #[cfg(test)]
+    pub(crate) fn bound(&self) -> usize {
+        let buffers = (self.buffers.iter()).filter(|slot| !matches!(slot, Bound::Empty));
+        buffers.count()
+            + self.textures.iter().flatten().count()
+            + self.samplers.iter().flatten().count()
+    }
+
+    /// Fills buffer slot `slot` with `bound`.
+    pub(crate) fn set_buffer(&mut self, slot: usize, bound: Bound) {
+        self.filled.buffers |= 1 << slot;
+        self.buffers[slot] = bound;
+    }
+
+    /// Binds `sampler` at `slot`.
+    pub(crate) fn set_sampler(&mut self, slot: u32, sampler: Option<Lent<SamplerState>>) {
+        self.filled.samplers |= 1 << slot;
+        self.samplers[slot as usize] = sampler;
+    }
+
     /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
     /// and marking the slot where it is of `Memoryless` storage.
-    fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
+    pub(crate) fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
+        self.filled.textures |= 1 << slot;
         let held = &mut self.textures[slot as usize];
         self.copied =
             self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
@@ -1135,7 +1185,7 @@ pub struct RenderCommandEncoder {
     secondary: bool,
     /// The vertex function's argument tables, then the fragment function's, then a mesh state's
     /// object function's and mesh function's ([`crate::render::OBJECT`], [`crate::render::MESH`]).
-    tables: [Tables; TABLES],
+    tables: Loan<[Tables; TABLES]>,
     /// Whether any table's texture slot holds a texture of `Memoryless` storage
     /// ([`Tables`]'s `memoryless`): a draw tests it alone where none does.
     memoryless: bool,
@@ -1335,7 +1385,8 @@ impl CommandBuffer {
                     positions: pass.positions.is_some(),
                     ..Raster::default()
                 };
-                let tables = building.take_render_tables();
+                let tables =
+                    Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
                 Ok(RenderCommandEncoder {
                     command_buffer: self.clone(),
                     core,
@@ -2380,12 +2431,12 @@ impl RenderCommandEncoder {
             Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride) => Some(*stride),
             Bound::Empty => None,
         };
-        let held = &mut self.tables[table].buffers[slot];
+        let held = &self.tables[table].buffers[slot];
         let patched = stride(&bound).is_some() && stride(held) == stride(&bound);
         if let Bound::Buffer { buffer, .. } = &bound {
             self.facts.managed |= buffer.held().1.is_some();
         }
-        *held = bound;
+        self.tables[table].set_buffer(slot, bound);
         match patched {
             true => self.dirty_offsets[table] |= 1 << slot,
             false => self.changed(),
@@ -2822,7 +2873,7 @@ impl RenderCommandEncoder {
         if held.as_ref().map(Lent::address) == lent.as_ref().map(Lent::address) {
             return Ok(());
         }
-        self.tables[table].samplers[index as usize] = lent;
+        self.tables[table].set_sampler(index, lent);
         self.push_filled = false;
         Ok(())
     }
@@ -6896,6 +6947,17 @@ impl RenderCommandEncoder {
         recorded
     }
 
+    /// For the device tests: the slots of the encoder's argument tables that hold something, and
+    /// where the tables lie.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn tables_for_test(&self) -> (usize, usize) {
+        let tables: &[Tables; TABLES] = &self.tables;
+        (
+            tables.iter().map(Tables::bound).sum(),
+            std::ptr::from_ref(tables) as usize,
+        )
+    }
+
     /// `endEncoding`: ends the pass, one `vkCmdEndRendering`, the writes of its visibility
     /// results, and the pass's second barrier, owed where no attachment moves home. A pass that
     /// drew nothing begins its rendering here where its load clears an attachment, it resolves, or
@@ -7147,11 +7209,9 @@ impl RenderCommandEncoder {
                 building.owe_pass();
             }
         }
-        let mut tables = std::mem::take(&mut self.tables);
-        for table in &mut tables {
-            table.clear();
-        }
-        building.put_render_tables(tables);
+        self.tables.iter_mut().for_each(Tables::clear);
+        // SAFETY: an encoder ends once, `building` taken above, and uses no table after it.
+        building.gpu_kept().render_tables = Some(unsafe { self.tables.give_back() });
         building.shadow_levels = match self.shadowed.as_slice() {
             [s] if s.held.pyramid => Some((s.shadow, s.rendered.0)),
             _ => None,

@@ -995,6 +995,7 @@ labels! {
     RenderRefused = "render_refused",
     RenderSampleId = "render_sample_id",
     RenderShared = "render_shared",
+    RenderTables = "render_tables",
     RepeatedDepthFrames = "repeated_depth_frames",
     RepeatedDepthFramesLong = "repeated_depth_frames_long",
     RepeatedHeapFrames = "repeated_heap_frames",
