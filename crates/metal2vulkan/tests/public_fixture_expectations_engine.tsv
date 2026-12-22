@@ -333,7 +333,7 @@ engine/a8r_targets.air.ll	a8r_read_write	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/a8r_targets.air.ll	a8r_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.air.ll	a8r_half_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.air.ll	a8r_fill	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/a8r_targets.air.ll	a8r_dual	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/a8r_targets.air.ll	a8r_dual	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/a8r_targets.air.ll	a8r_fetch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.ll	a8r_write	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.ll	a8r_write_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -343,7 +343,7 @@ engine/a8r_targets.ll	a8r_read_write	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	U
 engine/a8r_targets.ll	a8r_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.ll	a8r_half_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a8r_targets.ll	a8r_fill	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/a8r_targets.ll	a8r_dual	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/a8r_targets.ll	a8r_dual	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/a8r_targets.ll	a8r_fetch	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ab_pointers.air.ll	ab_sum	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ab_pointers.air.ll	ab_address	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -892,11 +892,11 @@ engine/fbl_fetch_blend8_safe.ll	fbl8_safe_loaded	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/fbl_fetch_blend8_safe.ll	fbl8_safe_loaded_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fbl_fetch_blend8_safe.ll	fbl8_safe_product	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fbl_fetch_dual.air.ll	fbd_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/fbl_fetch_dual.air.ll	fbd_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/fbl_fetch_dual.air.ll	fbd_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fbl_fetch_dual.air.ll	fbd_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
+engine/fbl_fetch_dual.air.ll	fbd_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/fbl_fetch_dual.ll	fbd_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/fbl_fetch_dual.ll	fbd_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/fbl_fetch_dual.ll	fbd_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fbl_fetch_dual.ll	fbd_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
+engine/fbl_fetch_dual.ll	fbd_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/fc_float_gate.air.ll	fcf_gated_argument	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fc_float_gate.air.ll	fcf_gated_sample_mask	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fc_float_gate.ll	fcf_gated_argument	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3181,7 +3181,7 @@ engine/stage_io.air.ll	stage_io_vertex_invariant	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/stage_io.air.ll	stage_io_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.air.ll	stage_io_fragment_point	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.air.ll	stage_io_fragment_primitive	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/stage_io.air.ll	stage_io_fragment_dual_source	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/stage_io.air.ll	stage_io_fragment_dual_source	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/stage_io.ll	stage_io_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.ll	stage_io_vertex_position	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.ll	stage_io_vertex_clip	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3190,7 +3190,7 @@ engine/stage_io.ll	stage_io_vertex_invariant	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.ll	stage_io_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.ll	stage_io_fragment_point	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io.ll	stage_io_fragment_primitive	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/stage_io.ll	stage_io_fragment_dual_source	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/stage_io.ll	stage_io_fragment_dual_source	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/stage_io_gated.air.ll	stage_io_vertex_gated	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io_gated.ll	stage_io_vertex_gated	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/stage_io_tail.air.ll	tail_vertex_bool	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3714,11 +3714,11 @@ engine/xrb_computed.air.ll	xrb_computed_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/xrb_computed.ll	xrb_computed_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/xrb_computed.ll	xrb_computed_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/xrb_dual.air.ll	xrb_dual_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/xrb_dual.air.ll	xrb_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/xrb_dual.air.ll	xrb_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/xrb_dual.air.ll	xrb_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
+engine/xrb_dual.air.ll	xrb_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/xrb_dual.ll	xrb_dual_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/xrb_dual.ll	xrb_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/xrb_dual.ll	xrb_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/xrb_dual.ll	xrb_dual_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
+engine/xrb_dual.ll	xrb_dual_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{DualSourceBlending; AnyOf[[Feature(DualSrcBlend)]]}
 engine/xrf_fetch.air.ll	xrf_fetch_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/xrf_fetch.air.ll	xrf_fetch_fill	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/xrf_fetch.air.ll	xrf_fetch_read_rgb	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
