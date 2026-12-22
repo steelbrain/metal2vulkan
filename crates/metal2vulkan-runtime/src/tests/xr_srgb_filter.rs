@@ -415,6 +415,48 @@ mod on_device {
         });
     }
 
+    /// Between the texels of one footprint, red at white and green at black stay exact as
+    /// blue varies above white. Both the constexpr sampler and the bound one weigh the texels.
+    #[test]
+    fn a_white_channel_stays_white_between_extended_range_texels() {
+        let Some(library) = library(&engine_dir().join("msf_runtime_samplers.ll")) else {
+            return;
+        };
+        each_device(Label::ExtendedRangeSrgbWhite, |name, _, device| {
+            let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
+            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
+            let mut d = SamplerDescriptor::new();
+            d.min_filter = SamplerMinMagFilter::Linear;
+            d.mag_filter = SamplerMinMagFilter::Linear;
+            let sampler = device.new_sampler_state(&d, 1).expect("a sampler");
+            let state = kernel(name, &device, &library, "msf_slot2d_linear_edge");
+            let slices = [vec![Level {
+                size: [2, 2, 1],
+                codes: [895, 1023, 960, 928].map(|b| [894, 384, b]).to_vec(),
+            }]];
+            let texture = texture(name, &device, TextureType::Type2D, &slices, 1);
+            // Start 5/256 of a texel past the first centre, where folding the weight into the
+            // decode can put white one ulp high. The grid is exact in both coordinate spaces.
+            let coords: Vec<f32> = (0..LANES)
+                .flat_map(|i| {
+                    let x = 0.5 + 5.0 / 256.0 + (i % 8) as f32 / 8.0;
+                    let y = 0.5 + (i / 8) as f32 / 8.0;
+                    [x / 2.0, y / 2.0]
+                })
+                .collect();
+            let bound = (&state, &texture, Some(&sampler));
+            let got = dispatch(name, &device, bound, (&floats(&coords), 2));
+            for (lane, uv) in got.iter().zip(coords.as_chunks::<2>().0) {
+                let x = [2.0 * f64::from(uv[0]), 2.0 * f64::from(uv[1]), 0.5];
+                let want = slices[0][0].metal(x, true, Address::Edge);
+                for v in lane {
+                    assert_eq!([v[0], v[1]], [1.0, 0.0], "{name}: {x:?}");
+                    assert!(agrees(*v, want), "{name}: {x:?}: {v:?} for {want:?}");
+                }
+            }
+        });
+    }
+
     /// `msf_lvlarray`'s samples at explicit levels of the centre of a 2D array's second slice,
     /// through each pair of a nearest or linear filter and mip filter.
     #[test]

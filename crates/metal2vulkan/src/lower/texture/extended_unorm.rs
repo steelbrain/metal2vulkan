@@ -642,7 +642,10 @@ pub(crate) fn srgb_near(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SVal
     let p = polynomial(fb, &NEAR, m)?;
     let line = splat_f32(fb, n, 1.0 / 12.92 / 510.0)?;
     let p = fb.glsl(GlslOp::FMax, &[p, line])?;
-    fb.binary(BinOp::FMul, d, p)
+    // Round the decoded texel before the dot product weighs it. At white (code 894),
+    // 510 * p rounds to 1. Folding the weight into that product can put a footprint
+    // of white texels one ulp above 1.
+    fb.binary_no_contraction(BinOp::FMul, d, p)
 }
 
 /// The linear value of each lane of `x`, the normalized fields of a texel of a `BGR10_XR_sRGB`

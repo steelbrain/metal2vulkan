@@ -67,6 +67,35 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     assert!(ran > 0);
 }
 
+/// The number of gathers whose decoded texels are rounded before the dot product weighs them.
+/// Without that rounding a white footprint can filter to one step above 1.
+fn rounded_gathers(words: &[u32]) -> usize {
+    use crate::spirv_binary::{parse_bytes, Operand};
+    use crate::spv::Decoration;
+    let bytes: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let module = parse_bytes(&bytes).expect("parse");
+    let mut rounded = Vec::new();
+    let mut products = Vec::new();
+    let mut count = 0;
+    for i in &module.instructions {
+        match (i.opcode, i.result_id, i.operands.as_slice()) {
+            (Op::Decorate, _, [Operand::IdRef(id), Operand::Word(d)])
+                if *d == Decoration::NoContraction as u32 =>
+            {
+                rounded.push(*id)
+            }
+            (Op::FMul, Some(id), _) if rounded.contains(&id) => products.push(id),
+            (Op::Dot, _, [Operand::IdRef(a), Operand::IdRef(b)])
+                if products.contains(a) || products.contains(b) =>
+            {
+                count += 1
+            }
+            _ => {}
+        }
+    }
+    count
+}
+
 /// `fpv_swz_sample`, whose sampler is bound at a slot, holds the filter its
 /// `LoweringInputs::xr_srgb_state` asks: none where no bound sampler filters, one of the common state
 /// that gathers its footprint, or one of any state, which loops over the texels and gathers none.
@@ -98,6 +127,7 @@ fn a_function_holds_the_filter_its_bound_state_asks() {
             let count = |op: Op| ops.iter().filter(|&&o| o == op as u16).count();
             let holds = (count(Op::ImageGather), count(Op::LoopMerge));
             assert_eq!(holds, want, "{what}");
+            assert_eq!(rounded_gathers(&a.module.words), want.0, "{what}");
             assert_eq!(pow_calls(&a.module.words), (1, 1), "{what}");
         }
     }
