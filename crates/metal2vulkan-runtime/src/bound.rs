@@ -534,7 +534,7 @@ fn write(core: &Core, (set, named): (vk::DescriptorSet, &AtomicU64), descriptors
     }
 }
 
-/// [`write`]'s call: `descriptors`, at most `N`, at the bindings `writing`, each at its place among
+/// [`write()`]'s call: `descriptors`, at most `N`, at the bindings `writing`, each at its place among
 /// its type's, and a null at each binding of `stale`, in at most `N` runs of bindings of one type.
 fn write_runs<const N: usize>(
     core: &Core,

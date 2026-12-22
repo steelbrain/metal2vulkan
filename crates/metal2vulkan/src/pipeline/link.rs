@@ -1208,7 +1208,7 @@ fn heap_layout_lacks(p: &DeviceProfile, ty: vk::DescriptorType) -> Option<Vec<Vk
 ///
 /// It is the heap capacity (the module docs) of a pipeline whose heap is one sampler array and
 /// whose set 0 counts no sampler, which no pipeline's exceeds: the least of
-/// [`IDENTITY_TEXTURES`] (65536), `maxDescriptorSetUpdateAfterBindSamplers`
+/// `IDENTITY_TEXTURES` (65536), `maxDescriptorSetUpdateAfterBindSamplers`
 /// and `maxPerStageDescriptorUpdateAfterBindSamplers`, by the same limits and arithmetic link
 /// sizes every heap array with. A pipeline whose heap has more arrays of a kind, or whose set 0
 /// counts descriptors of a kind its heap has, has fewer elements. 0 where `p` lacks a feature a
