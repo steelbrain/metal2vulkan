@@ -474,6 +474,7 @@ labels! {
     EventSignalsCounted = "event_signals_counted",
     EventValueConfirmedOnce = "event_value_confirmed_once",
     EventWaitScheduled = "event_wait_scheduled",
+    ExecutionWidth = "execution_width",
     Export = "export",
     ExportImage = "export_image",
     ExportSubmits = "export_submits",

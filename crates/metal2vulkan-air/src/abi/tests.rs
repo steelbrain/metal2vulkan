@@ -1748,6 +1748,25 @@ fn roles_belong_to_their_stage() {
     }
 }
 
+/// `[[thread_execution_width]]` and `[[threads_per_simdgroup]]` are one value. Apple's compiler
+/// states the first under a key of its own for a Metal language version up to 2.4, and as the
+/// second's from 3.0 on (`xcrun metal -std=macos-metal1.1` to `-std=metal4.1`, a kernel of each
+/// attribute); both keys decode to one builtin, in a kernel.
+#[test]
+fn the_older_width_key_is_the_simdgroup_s_width() {
+    for key in ["air.thread_execution_width", "air.threads_per_simdgroup"] {
+        let abi = single_io("air.kernel", &[I(0), S(key)], None).expect(key);
+        let roles: Vec<_> = (abi.entries.iter().flat_map(|e| &e.params))
+            .map(|p| p.role.clone())
+            .collect();
+        assert_eq!(
+            roles,
+            [ParamRole::Builtin(Builtin::ThreadsPerSimdgroup)],
+            "{key}"
+        );
+    }
+}
+
 /// `[[base_vertex]]` and `[[base_instance]]` are a vertex function's builtins, as Apple's compiler
 /// allows them: both in a vertex function, `[[base_instance]]` alone after tessellation, neither
 /// in a kernel or fragment function.

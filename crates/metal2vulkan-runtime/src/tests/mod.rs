@@ -58,6 +58,7 @@ pub(crate) mod draw;
 mod driver_bugs;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
+mod execution_width;
 mod export;
 pub(crate) mod exported_overs;
 mod extended_contents;
