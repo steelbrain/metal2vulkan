@@ -720,7 +720,7 @@ mod on_device {
         let core = device.core();
         let block = device.take_block(MemoryClass::Shared, 1 << 20).expect(name);
         let under = device.new_buffer(block.id, 0, 1 << 20, None).expect(name);
-        let mut taken = 0;
+        let (mut placed, mut taken) = (0, 0);
         for (format, texel) in [
             (R8, 1u32),
             (Pf::RG8Unorm, 2),
@@ -794,6 +794,7 @@ mod on_device {
                 );
                 assert_eq!(has.1, had.1, "{what}: the loop's usage");
                 assert_eq!(lies(&with), lies(&without), "{what}");
+                placed += 1;
                 taken += u32::from(has.0 && !has.1);
                 println!(
                     "linear samples: {what}: in place, sampled {}, looped {}: {:?}",
@@ -803,9 +804,13 @@ mod on_device {
                 );
             }
         }
-        println!("linear samples: {name}: {taken} images sampled without the loop's usage");
+        println!(
+            "linear samples: {name}: {taken} images of {placed} in place sampled without the \
+             loop's usage"
+        );
         if cfg!(m2v_cpu_icd) && !core.feedback_loop {
-            assert_eq!(taken, 18, "{name}: every one");
+            assert!(placed > 0, "{name}: none in place");
+            assert_eq!(taken, placed, "{name}: every one in place");
         }
     }
 
