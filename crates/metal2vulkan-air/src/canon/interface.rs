@@ -1295,6 +1295,7 @@ fn value_only(kind: &InstKind) -> bool {
                     | AirIntrinsic::Convert(_)
                     | AirIntrinsic::Pack(_)
                     | AirIntrinsic::BoolReduce(_)
+                    | AirIntrinsic::MaskVote(_)
             ) && !op
                 .signature()
                 .params()

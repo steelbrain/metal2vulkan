@@ -1223,6 +1223,8 @@ field	metal2vulkan-air::intrinsics::IntersectTags.triangle_data	pub triangle_dat
 field	metal2vulkan-air::intrinsics::IntersectTags.user_data	pub user_data: bool
 field	metal2vulkan-air::intrinsics::IntersectTags.world_space_data	pub world_space_data: bool
 field	metal2vulkan-air::intrinsics::IsUniform.ty	pub ty: NumTy
+field	metal2vulkan-air::intrinsics::MaskVote.all	pub all: bool
+field	metal2vulkan-air::intrinsics::MaskVote.scope	pub scope: GroupScope
 field	metal2vulkan-air::intrinsics::Math.f	pub f: MathFn
 field	metal2vulkan-air::intrinsics::Math.precision	pub precision: Precision
 field	metal2vulkan-air::intrinsics::Math.ty	pub ty: NumTy
@@ -6136,6 +6138,7 @@ method	metal2vulkan-air::intrinsics::Layout::push	pub fn push(&mut self, role: R
 method	metal2vulkan-air::intrinsics::Layout::push_if	pub fn push_if(&mut self, cond: bool, role: R, op: Operand)
 method	metal2vulkan-air::intrinsics::Layout::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::LlvmIntrinsic::signature	pub fn signature(&self) -> Option<Signature>
+method	metal2vulkan-air::intrinsics::MaskVote::signature	pub fn signature(&self) -> Signature
 method	metal2vulkan-air::intrinsics::MatElem::carrier	pub const fn carrier(self) -> Elem
 method	metal2vulkan-air::intrinsics::Math::float_stems	pub fn float_stems() -> impl Iterator<Item = &'static str>
 method	metal2vulkan-air::intrinsics::Math::signature	pub fn signature(&self) -> Signature
@@ -7323,6 +7326,7 @@ struct	metal2vulkan-air::intrinsics::Intersect	#[derive(Clone, Copy, Debug, Part
 struct	metal2vulkan-air::intrinsics::IntersectTags	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct IntersectTags
 struct	metal2vulkan-air::intrinsics::IsUniform	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct IsUniform
 struct	metal2vulkan-air::intrinsics::Layout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Layout<R: Copy>
+struct	metal2vulkan-air::intrinsics::MaskVote	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct MaskVote
 struct	metal2vulkan-air::intrinsics::Math	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Math
 struct	metal2vulkan-air::intrinsics::MemFlags	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct MemFlags
 struct	metal2vulkan-air::intrinsics::NumTy	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct NumTy
@@ -8218,6 +8222,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::IndirectCommand	IndirectComm
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Interpolate	Interpolate(Interpolate)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Intersect	Intersect(Intersect)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::IsUniform	IsUniform(IsUniform)
+variant	metal2vulkan-air::intrinsics::AirIntrinsic::MaskVote	MaskVote(MaskVote)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Math	Math(Math)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Mesh	Mesh(Mesh)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Pack	Pack(Pack)

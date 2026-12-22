@@ -78,7 +78,7 @@ pub use objects::{
 #[cfg(test)]
 pub use sig::ImmKind;
 pub use sig::{HandleKind, ImageDim, ImageShape, Immediates, Operand, Signature};
-pub use simd::{Group, GroupOp, GroupScope, IsUniform, SimdgroupSize};
+pub use simd::{Group, GroupOp, GroupScope, IsUniform, MaskVote, SimdgroupSize};
 pub use stage::Imageblock;
 pub use stage::{AbsentAccess, BoolReduce, Derivative, DerivativeOp, Fragment, FunctionConstant};
 pub use stage::{GlobalBuiltin, GlobalVar, WorkItem};
@@ -121,6 +121,9 @@ pub enum AirIntrinsic {
     Sync(Sync),
     /// A simdgroup or quad operation: `air.{simd,quad}_<op>[.<s|u>].<type>`.
     Group(Group),
+    /// `air.simd_vote_{all,any}.i64` and `air.quad_vote_{all,any}`: whether a vote mask names
+    /// every thread, or any, of its group.
+    MaskVote(MaskVote),
     /// `air.is_uniform.<type>`: whether a value is the same across the simdgroup.
     IsUniform(IsUniform),
     /// `air.get_simdgroup_size.<i16|i32>`: the simdgroup's execution width.
@@ -204,6 +207,7 @@ impl AirIntrinsic {
             .or_else(|| Derivative::parse(rest).map(A::Derivative))
             .or_else(|| BoolReduce::parse(rest).map(A::BoolReduce))
             .or_else(|| Group::parse(rest).map(A::Group))
+            .or_else(|| MaskVote::parse(rest).map(A::MaskVote))
             .or_else(|| IsUniform::parse(rest).map(A::IsUniform))
             .or_else(|| SimdgroupSize::parse(rest).map(A::SimdgroupSize))
             .or_else(|| GlobalBuiltin::parse(rest).map(A::GlobalBuiltin))
@@ -258,6 +262,7 @@ impl AirIntrinsic {
             AirIntrinsic::Sampler(s) => s.signature(),
             AirIntrinsic::Sync(s) => s.signature(),
             AirIntrinsic::Group(g) => g.signature(),
+            AirIntrinsic::MaskVote(v) => v.signature(),
             AirIntrinsic::IsUniform(u) => u.signature(),
             AirIntrinsic::SimdgroupSize(s) => s.signature(),
             AirIntrinsic::GlobalBuiltin(g) => g.signature(),

@@ -1,4 +1,5 @@
-//! Metal runtime routines, `nextafter`, OpenCL C's `mad`, and `mul24` and `mad24`, as plain AIR.
+//! Metal runtime routines, `nextafter`, OpenCL C's `mad`, `mul24` and `mad24`, and a vote mask's
+//! `all` and `any`, as plain AIR.
 //!
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
@@ -45,6 +46,9 @@
 //! | `y` farther from zero on `x`'s side | `x`'s bits plus one, past the largest finite value `±inf` |
 //! | otherwise | `x`'s bits minus one, past the least denormal the zero of `x`'s sign |
 //!
+//! **Votes of a mask.** [`expand`] replaces `air.{simd,quad}_vote_{all,any}` ([`MaskVote`]) by the
+//! comparison of the mask's low 32 bits (a quad's low 4) with all of them set, or with none.
+//!
 //! **OpenCL C's `mad`.** [`expand`] also replaces each `air.mad` call ([`MathFn::Mad`]) by its
 //! product, an `fmul` of `a` and `b`, and the `fadd` of that product and `c`, in `T`'s shape and
 //! with no fast-math flags, whatever the call's own: each is rounded on its own and neither is
@@ -62,7 +66,7 @@
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::intrinsics::{AirIntrinsic, Elem, Math, MathFn, Sign};
+use crate::intrinsics::{AirIntrinsic, Elem, GroupScope, MaskVote, Math, MathFn, Sign};
 use crate::ir::{
     BinOp, Block, Body, Call, Callee, CastOp, Const, FastMath, Idx, Inst, InstId, InstKind,
     IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
@@ -76,6 +80,8 @@ enum Kind {
     Frexp,
     Ilogb,
     NextAfter,
+    /// A mask's vote, of one lane whatever the mask's width.
+    Vote(MaskVote),
     Mad,
     /// `mul24`, `signed` for `s`.
     Mul24 {
@@ -91,6 +97,7 @@ impl Kind {
     /// The call's operand count.
     fn arity(self) -> usize {
         match self {
+            Kind::Vote(_) => 1,
             Kind::Frexp | Kind::Ilogb | Kind::NextAfter | Kind::Mul24 { .. } => 2,
             Kind::Mad | Kind::Mad24 { .. } => 3,
         }
@@ -110,12 +117,20 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
     let InstKind::Call(call) = kind else {
         return None;
     };
-    let Callee::Air {
-        op: AirIntrinsic::Math(Math { f, ty, .. }),
-        ..
-    } = call.callee
-    else {
+    let Callee::Air { op, .. } = call.callee else {
         return None;
+    };
+    let (f, ty) = match op {
+        AirIntrinsic::Math(Math { f, ty, .. }) => (f, ty),
+        AirIntrinsic::MaskVote(vote) => {
+            let vote = Routine {
+                kind: Kind::Vote(vote),
+                half: false,
+                lanes: 1,
+            };
+            return Some((vote, call));
+        }
+        _ => return None,
     };
     let kind = match f {
         MathFn::Frexp => Kind::Frexp,
@@ -390,6 +405,25 @@ impl Sink<'_> {
         Ok(())
     }
 
+    /// `vote` of `mask`; the last instruction is the result.
+    fn vote(&mut self, vote: MaskVote, mask: Value, m: &mut Meter) -> Result<(), Error> {
+        let i32t = self.shaped(Type::Int(32), m)?;
+        let (bits, every) = match vote.scope {
+            GroupScope::Simdgroup => (self.cast(CastOp::Trunc, mask, i32t, m)?, u32::MAX),
+            GroupScope::Quad => {
+                let mask = self.cast(CastOp::ZExt, mask, i32t, m)?;
+                (self.bin_k(BinOp::And, mask, 0xf, m)?, 0xf)
+            }
+        };
+        let (pred, k) = match vote.all {
+            true => (IntPredicate::Eq, every),
+            false => (IntPredicate::Ne, 0),
+        };
+        let k = self.int(k, m)?;
+        self.compare(pred, bits, k, m)?;
+        Ok(())
+    }
+
     /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags; the last
     /// instruction is the sum.
     fn mad(&mut self, r: Routine, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
@@ -453,6 +487,7 @@ impl Sink<'_> {
             (Kind::Frexp, [x, p]) => self.frexp(r, *x, *p, m),
             (Kind::Ilogb, [x, _mode]) => self.ilogb(r, *x, m),
             (Kind::NextAfter, [x, y]) => self.next_after(r, *x, *y, m),
+            (Kind::Vote(vote), [mask]) => self.vote(vote, *mask, m),
             (Kind::Mad, [a, b, c]) => self.mad(r, [*a, *b, *c], m),
             (Kind::Mul24 { signed }, [a, b]) => self.int24(signed, [*a, *b], None, m),
             (Kind::Mad24 { signed }, [a, b, c]) => self.int24(signed, [*a, *b], Some(*c), m),
@@ -479,8 +514,8 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
     u32::try_from(len).map_err(|_| invariant("routine length"))
 }
 
-/// Replace every `frexp` and `ilogb` routine call and every `nextafter`, `mad`, `mul24` and
-/// `mad24` call of `body` by its answer (the module docs).
+/// Replace every `frexp` and `ilogb` routine call, every `nextafter`, `mad`, `mul24` and `mad24`
+/// call and every vote of a mask of `body` by its answer (the module docs).
 pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Result<Body, Error> {
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);

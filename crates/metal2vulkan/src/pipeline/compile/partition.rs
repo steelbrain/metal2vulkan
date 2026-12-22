@@ -195,8 +195,9 @@ fn observes(callee: &Callee) -> Partition {
         | AirIntrinsic::AccelerationStructure(_)
         | AirIntrinsic::Intersect(_)
         | AirIntrinsic::Mesh(_) => Partition::Observed,
-        // A reduction of a thread's own boolean vector.
+        // A reduction of a thread's own boolean vector, or of its own vote mask.
         AirIntrinsic::BoolReduce(_)
+        | AirIntrinsic::MaskVote(_)
         | AirIntrinsic::Fragment(Fragment::IsHelperThread)
         | AirIntrinsic::Interpolate(_)
         | AirIntrinsic::Math(_)

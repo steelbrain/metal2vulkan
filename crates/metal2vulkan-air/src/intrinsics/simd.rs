@@ -1,5 +1,6 @@
 //! Simdgroup and quad operations: `air.{simd,quad}_<op>[.<s|u>].<type>`, plus `air.is_uniform`,
-//! `air.get_simdgroup_size`, and the ballot, `is_first`, and active-mask queries.
+//! `air.get_simdgroup_size`, the ballot, `is_first`, and active-mask queries, and
+//! `air.{simd,quad}_vote_{all,any}`, which read a mask and no other thread.
 //!
 //! A value operand of integer type spells its sign (`.s.`/`.u.`); a float one spells none. Lane
 //! indices, deltas, masks, and widths are `i16` operands. One declarative table ([`OPS`]) lists
@@ -313,6 +314,42 @@ impl Group {
             Shape::Mask => Signature::new(i16s, &[]),
             Shape::SimdMask => Signature::new(t, &[]),
         }
+    }
+}
+
+/// `air.simd_vote_{all,any}.i64`: `i1 (i64)`, and `air.quad_vote_{all,any}`: `i1 (i16)`:
+/// `simd_vote` and `quad_vote`'s `all()` and `any()`, whether every bit, or some bit, of a mask's
+/// low 32 (a simdgroup's) or 4 (a quad's) is set. The answer is the mask's alone: the M3 Max gives
+/// the same one in a simdgroup of 8 threads, and in a branch a few threads take, as in a whole
+/// simdgroup, and ignores the bits above. Canonicalization writes the call as integer arithmetic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MaskVote {
+    /// The group whose mask the vote reads.
+    pub scope: GroupScope,
+    /// `all` rather than `any`.
+    pub all: bool,
+}
+
+impl MaskVote {
+    pub(super) fn parse(rest: &str) -> Option<MaskVote> {
+        let (scope, all) = match rest {
+            "simd_vote_all.i64" => (GroupScope::Simdgroup, true),
+            "simd_vote_any.i64" => (GroupScope::Simdgroup, false),
+            "quad_vote_all" => (GroupScope::Quad, true),
+            "quad_vote_any" => (GroupScope::Quad, false),
+            _ => return None,
+        };
+        Some(MaskVote { scope, all })
+    }
+
+    /// The typed signature.
+    pub fn signature(&self) -> Signature {
+        let mask = match self.scope {
+            GroupScope::Simdgroup => Elem::I64,
+            GroupScope::Quad => Elem::I16,
+        };
+        let num = |elem| Operand::Num(NumTy::scalar(elem));
+        Signature::new(num(Elem::I1), &[num(mask)])
     }
 }
 

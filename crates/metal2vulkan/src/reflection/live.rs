@@ -626,6 +626,7 @@ impl<'a> Engine<'a> {
                 | AirIntrinsic::BoolReduce(_)
                 | AirIntrinsic::Sampler(_)
                 | AirIntrinsic::Group(_)
+                | AirIntrinsic::MaskVote(_)
                 | AirIntrinsic::IsUniform(_)
                 | AirIntrinsic::SimdgroupSize(_)
                 | AirIntrinsic::GlobalBuiltin(_)
