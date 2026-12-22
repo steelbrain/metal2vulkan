@@ -477,7 +477,7 @@ pub(crate) fn copy_in(
     number: u64,
 ) -> Result<CopyIn, Box<(Error, Vec<Modified>)>> {
     let device = &core.device;
-    let mut recorder = match core.recorders.take_primary(device) {
+    let mut recorder = match core.recorders.take(device) {
         Ok(recorder) => recorder,
         Err(error) => return Err(Box::new((error, named))),
     };

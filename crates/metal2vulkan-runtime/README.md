@@ -444,19 +444,17 @@ in its memory.
   and a ring in steady use frees no block it would make again. Once the device is quiet (below),
   every idle block past the first goes.
 - A Metal command buffer, and an upload, records with a recorder: a command pool and its command
-  buffers, with the hazard table of what the command buffer's work touched. A submission's
+  buffers, with the hazard table of what the command buffer's work touched, and, from its first
+  secondary command buffer (a transient resolve's), a second pool that holds those alone and is
+  reset only where one was recorded or where the first pool's reset releases memory. A submission's
   hand-overs of memory another API shares (its making's release, each part's acquire and release)
   record in one recorder for them all, taken at the first and reset once the submission
   completes, each still a command buffer of its own with its own pair of timestamps. A recorder
   whose work completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
-  past them. While fewer than 48 idle recorders kept their pools' memory, or the returning recorder
-  holds no secondary command buffers while none of the 48 warm ones is primary-only (evicting one
-  secondary-bearing warm pool to the reaper), the reset that idles
+  past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
   one keeps its pool's memory and its table for its next use; past them the reset releases both,
   so those recorders hold neither while idle (what memory the driver gets back is not measured).
-  A take takes one that kept its memory first: primary-only recordings (uploads, hand-overs,
-  alias moves, tiled fills and copy-ins) take only pools with no cached secondary command buffers,
-  while Metal command buffers prefer pools that already hold secondaries. The 48 is the most recorders measured idle at once
+  A take takes one that kept its memory first. The 48 is the most recorders measured idle at once
   in a steady play, 36, plus a third: 36 on an RTX 5080, 31 on a Radeon RX 7900 XTX and 28 on an
   Iris Xe, so in those plays no recorder of steady use took the releasing reset. Its CPU cost per
   frame is not resolved: on the Iris Xe the instructions per frame moved less than the plays' own

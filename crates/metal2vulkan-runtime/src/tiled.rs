@@ -348,7 +348,7 @@ pub(crate) fn stage(
     };
     let recorder = match recorder {
         Some(recorder) => recorder,
-        None => recorder.insert(core.recorders.take_primary(&core.device).map_err(lost)?),
+        None => recorder.insert(core.recorders.take(&core.device).map_err(lost)?),
     };
     let command = next_own(core, recorder).map_err(lost)?;
     // SAFETY: the command buffer is recording, and only the submit thread has it; the command

@@ -18,22 +18,97 @@ use std::time::Instant;
 pub(crate) const IDLE_MAX: usize = 64;
 
 /// The most idle pools that keep their memory through the reset that idles them; past them, the
-/// reset releases it (except that a primary-only pool keeps its memory and replaces one
-/// secondary-bearing warm pool when none of the warm pools is primary-only). The most recorders
-/// idle at once in steady play of three recorded streams
+/// reset releases it. The most recorders idle at once in steady play of three recorded streams
 /// were 36 (every one the play on an RTX 5080 made, idle at each frame's end), 31 (RX 7900 XTX) and
 /// 28 (Iris Xe), outside the moments a play's work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
 
-/// A command pool, its primary and secondary command buffers and the hazard sets of the Metal
-/// command buffer recording with it. The first `used` primaries and `secondary_used` secondaries
-/// are recording, recorded or spent by a failed begin. The pool reset recycles both kinds.
-pub(crate) struct Recorder {
+/// A command pool and the command buffers of it, one level's. The first `used` are recording,
+/// recorded or spent by a failed begin; the pool's reset recycles them all.
+struct Buffers {
     pool: vk::CommandPool,
     buffers: Vec<vk::CommandBuffer>,
     used: usize,
-    secondary: Vec<vk::CommandBuffer>,
-    secondary_used: usize,
+}
+
+impl Buffers {
+    /// A pool of queue family `family`, whose command buffers live from one reset to the next.
+    fn new(device: &ash::Device, family: u32) -> Result<Buffers, Error> {
+        let info = vk::CommandPoolCreateInfo::default()
+            .flags(vk::CommandPoolCreateFlags::TRANSIENT)
+            .queue_family_index(family);
+        // SAFETY: the device is live.
+        let pool = unsafe { device.create_command_pool(&info, None) }
+            .map_err(Error::vulkan("vkCreateCommandPool"))?;
+        Ok(Buffers {
+            pool,
+            buffers: Vec::new(),
+            used: 0,
+        })
+    }
+
+    /// The next command buffer, of `level`, begun as `begin` says.
+    fn start(
+        &mut self,
+        device: &ash::Device,
+        level: vk::CommandBufferLevel,
+        begin: &vk::CommandBufferBeginInfo<'_>,
+    ) -> Result<vk::CommandBuffer, Error> {
+        if self.used == self.buffers.len() {
+            let info = vk::CommandBufferAllocateInfo::default()
+                .command_pool(self.pool)
+                .level(level)
+                .command_buffer_count(1);
+            // SAFETY: the pool is one recorder's, used by one thread at a time.
+            let buffer = unsafe { device.allocate_command_buffers(&info) }
+                .map_err(Error::vulkan("vkAllocateCommandBuffers"))?[0];
+            self.buffers.push(buffer);
+        }
+        let buffer = self.buffers[self.used];
+        // A failed begin must not reuse an invalid buffer before the pool is reset.
+        self.used += 1;
+        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool.
+        unsafe { device.begin_command_buffer(buffer, begin) }
+            .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
+        Ok(buffer)
+    }
+
+    /// Resets the pool. After a failed reset (a lost device) the pool is only to be destroyed.
+    ///
+    /// # Safety
+    ///
+    /// No command buffer of the pool is pending.
+    unsafe fn reset(
+        &mut self,
+        device: &ash::Device,
+        flags: vk::CommandPoolResetFlags,
+    ) -> Result<(), vk::Result> {
+        self.used = 0;
+        // SAFETY: the caller's.
+        unsafe { device.reset_command_pool(self.pool, flags) }
+    }
+
+    /// Frees the command buffers past the first `keep`.
+    ///
+    /// # Safety
+    ///
+    /// The pool has just been reset.
+    unsafe fn keep(&mut self, device: &ash::Device, keep: usize) {
+        if self.buffers.len() > keep {
+            // SAFETY: the caller's: no recording refers to these.
+            unsafe { device.free_command_buffers(self.pool, &self.buffers[keep..]) };
+            self.buffers.truncate(keep);
+        }
+    }
+}
+
+/// The command buffers of the Metal command buffer recording with it, and its hazard sets. The
+/// secondaries lie in a pool of their own, made with the first of them: a driver's reset of a pool
+/// may walk every command buffer allocated from it, and an upload that takes the recorder next
+/// records no secondary. The box keeps a recorder small, which each take and give-back moves.
+pub(crate) struct Recorder {
+    primaries: Buffers,
+    secondaries: Option<Box<Buffers>>,
     pub(crate) hazards: Hazards,
 }
 
@@ -45,58 +120,34 @@ impl Recorder {
     pub(crate) fn next(&mut self, device: &ash::Device) -> Result<vk::CommandBuffer, Error> {
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        self.start(device, vk::CommandBufferLevel::PRIMARY, &begin)
+        (self.primaries).start(device, vk::CommandBufferLevel::PRIMARY, &begin)
     }
 
-    /// A drawing subpass, allocated and reset with its primary.
+    /// A drawing subpass, of the recorder's pool of secondaries, made of queue family `family`
+    /// where the recorder has none yet.
     pub(crate) fn secondary(
         &mut self,
         device: &ash::Device,
+        family: u32,
         inheritance: &vk::CommandBufferInheritanceInfo<'_>,
     ) -> Result<vk::CommandBuffer, Error> {
+        let secondaries = match &mut self.secondaries {
+            Some(secondaries) => secondaries,
+            none => none.insert(Box::new(Buffers::new(device, family)?)),
+        };
         let begin = vk::CommandBufferBeginInfo::default()
             .flags(
                 vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT
                     | vk::CommandBufferUsageFlags::RENDER_PASS_CONTINUE,
             )
             .inheritance_info(inheritance);
-        self.start(device, vk::CommandBufferLevel::SECONDARY, &begin)
+        secondaries.start(device, vk::CommandBufferLevel::SECONDARY, &begin)
     }
 
-    fn start(
-        &mut self,
-        device: &ash::Device,
-        level: vk::CommandBufferLevel,
-        begin: &vk::CommandBufferBeginInfo<'_>,
-    ) -> Result<vk::CommandBuffer, Error> {
-        let (buffers, used) = if level == vk::CommandBufferLevel::PRIMARY {
-            (&mut self.buffers, &mut self.used)
-        } else {
-            (&mut self.secondary, &mut self.secondary_used)
-        };
-        if *used == buffers.len() {
-            let info = vk::CommandBufferAllocateInfo::default()
-                .command_pool(self.pool)
-                .level(level)
-                .command_buffer_count(1);
-            // SAFETY: the pool is this recorder's, used by one thread at a time.
-            let buffer = unsafe { device.allocate_command_buffers(&info) }
-                .map_err(Error::vulkan("vkAllocateCommandBuffers"))?[0];
-            buffers.push(buffer);
-        }
-        let buffer = buffers[*used];
-        // A failed begin must not reuse an invalid buffer before the pool is reset.
-        *used += 1;
-        // SAFETY: the buffer is in its initial state: allocated now or reset with its pool.
-        unsafe { device.begin_command_buffer(buffer, begin) }
-            .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
-        Ok(buffer)
-    }
-
-    /// For the device tests: how many secondary command buffers this recorder currently holds.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn secondary_len(&self) -> usize {
-        self.secondary.len()
+    /// Its command pools: the primaries', and the secondaries' where it has one.
+    fn pools(&self) -> impl Iterator<Item = vk::CommandPool> + '_ {
+        (std::iter::once(&self.primaries).chain(self.secondaries.as_deref()))
+            .map(|buffers| buffers.pool)
     }
 }
 
@@ -144,7 +195,7 @@ pub(crate) fn next_secondary(
             result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
         });
     }
-    recorder.secondary(&core.device, inheritance)
+    recorder.secondary(&core.device, core.recorders.family, inheritance)
 }
 
 /// Ends `secondary`, recording ([`next_secondary`]). For the device tests, the end fails out of
@@ -324,6 +375,10 @@ pub(crate) struct Recorders {
     /// For the device tests: the command pool resets begun ([`resets`](Self::resets)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     resets: std::sync::atomic::AtomicU64,
+    /// For the device tests: the resets of a recorder's pool of secondaries
+    /// ([`secondary_resets`](Self::secondary_resets)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    secondary_resets: std::sync::atomic::AtomicU64,
     /// For the device tests: the recorders made ([`made`](Self::made)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     made: std::sync::atomic::AtomicU64,
@@ -347,63 +402,31 @@ impl Recorders {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             resets: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            secondary_resets: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             made: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             taken: std::sync::atomic::AtomicU64::new(0),
         }
     }
 
-    /// An idle recorder, one whose pool kept its memory first, or a new one. Prefers a pool that
-    /// already holds secondary command buffers so primary-only pools stay available for
-    /// [`take_primary`](Self::take_primary).
+    /// An idle recorder, one whose pool kept its memory first, or a new one.
     pub(crate) fn take(&self, device: &ash::Device) -> Result<Recorder, Error> {
-        self.take_matching(device, false)
-    }
-
-    /// An idle recorder for primary-only recordings (uploads, hand-overs, alias moves, tiled
-    /// fills, copy-ins) that never allocate secondary command buffers: takes only a pool with no
-    /// cached secondaries so resetting it does not walk secondary buffers left by render command
-    /// buffers.
-    pub(crate) fn take_primary(&self, device: &ash::Device) -> Result<Recorder, Error> {
-        self.take_matching(device, true)
-    }
-
-    fn take_matching(&self, device: &ash::Device, primary_only: bool) -> Result<Recorder, Error> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.taken).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let pop_matching = |list: &mut Vec<Recorder>, want_plain: bool| {
-            list.iter()
-                .rposition(|r| r.secondary.is_empty() == want_plain)
-                .map(|i| list.remove(i))
-        };
         let popped = {
             let mut idle = lock(&self.idle);
-            if primary_only {
-                pop_matching(&mut idle.warm, true).or_else(|| pop_matching(&mut idle.cold, true))
-            } else {
-                pop_matching(&mut idle.warm, false)
-                    .or_else(|| idle.warm.pop())
-                    .or_else(|| pop_matching(&mut idle.cold, false))
-                    .or_else(|| idle.cold.pop())
-            }
+            idle.warm.pop().or_else(|| idle.cold.pop())
         };
         if let Some(recorder) = popped {
             return Ok(recorder);
         }
-        let info = vk::CommandPoolCreateInfo::default()
-            .flags(vk::CommandPoolCreateFlags::TRANSIENT)
-            .queue_family_index(self.family);
-        // SAFETY: the device is live.
-        let pool = unsafe { device.create_command_pool(&info, None) }
-            .map_err(Error::vulkan("vkCreateCommandPool"))?;
+        let primaries = Buffers::new(device, self.family)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.made).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(Recorder {
-            pool,
-            buffers: Vec::new(),
-            used: 0,
-            secondary: Vec::new(),
-            secondary_used: 0,
+            primaries,
+            secondaries: None,
             hazards: Hazards::default(),
         })
     }
@@ -411,12 +434,11 @@ impl Recorders {
     /// Takes back a recorder whose work has completed, or that never submitted: its pool is reset
     /// for the next one, or, past [`IDLE_MAX`], given to the reaper to destroy.
     ///
-    /// While fewer than [`WARM`] idle recorders kept their memory (or the returning recorder holds
-    /// no secondary command buffers and none of the warm idle recorders is primary-only), the reset
-    /// keeps the pool's memory for its next command buffer, and the recorder its hazard table:
-    /// releasing the memory at every reset made the UHD Graphics 630's Windows driver take about
-    /// 170 us more per command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms).
-    /// Past them, which only a burst reaches, the reset releases the pool's memory to the driver
+    /// While fewer than [`WARM`] idle recorders kept their memory, the reset keeps the pool's
+    /// memory for its next command buffer, and the recorder its hazard table: releasing the
+    /// memory at every reset made the UHD Graphics 630's Windows driver take about 170 us more per
+    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms). Past them, which
+    /// only a burst reaches, the reset releases the pool's memory to the driver
     /// (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its hazard table, so
     /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
     /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
@@ -424,62 +446,44 @@ impl Recorders {
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let plain = recorder.secondary.is_empty();
-        let warm = {
-            let idle = lock(&self.idle);
-            idle.warm.len() < WARM || (plain && !idle.warm.iter().any(|r| r.secondary.is_empty()))
-        };
+        let warm = lock(&self.idle).warm.len() < WARM;
         let flags = match warm {
             true => vk::CommandPoolResetFlags::empty(),
             false => vk::CommandPoolResetFlags::RELEASE_RESOURCES,
         };
-        // SAFETY: no command buffer of the pool is pending. A failed reset (a lost device) leaves
-        // the pool to be destroyed.
-        let reset = unsafe { core.device.reset_command_pool(recorder.pool, flags) };
-        recorder.used = 0;
-        recorder.secondary_used = 0;
-        // Reuse at most one secondary per cached primary. A single command buffer can
-        // contain arbitrarily many render encoders. Its burst need not stay in an idle pool.
-        let keep = recorder.buffers.len();
-        if reset.is_ok() && recorder.secondary.len() > keep {
-            // SAFETY: the pool has just been reset and no recording refers to these buffers.
-            unsafe {
-                core.device
-                    .free_command_buffers(recorder.pool, &recorder.secondary[keep..])
-            };
-            recorder.secondary.truncate(keep);
+        // SAFETY: no command buffer of the recorder is pending.
+        let mut reset = unsafe { recorder.primaries.reset(&core.device, flags) };
+        // The secondaries' pool where one was recorded, or where it is to release its memory.
+        if let Some(secondaries) = &mut recorder.secondaries {
+            if reset.is_ok() && (secondaries.used > 0 || !warm) {
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                (self.secondary_resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                // SAFETY: as above.
+                reset = unsafe { secondaries.reset(&core.device, flags) };
+                if reset.is_ok() {
+                    // Reuse at most one secondary per cached primary. A single command buffer can
+                    // contain arbitrarily many render encoders. Its burst need not stay in an idle
+                    // pool.
+                    // SAFETY: the pool has just been reset.
+                    unsafe { secondaries.keep(&core.device, recorder.primaries.buffers.len()) };
+                }
+            }
         }
         match warm {
             true => recorder.hazards.clear(),
             false => recorder.hazards = Hazards::default(),
         }
         let mut idle = lock(&self.idle);
-        if reset.is_err() {
+        if reset.is_err() || idle.warm.len() + idle.cold.len() >= IDLE_MAX {
             drop(idle);
-            core.reaper
-                .give(Job::Free(Free::CommandPool(recorder.pool)));
+            for pool in recorder.pools() {
+                core.reaper.give(Job::Free(Free::CommandPool(pool)));
+            }
             return;
         }
-        let full = idle.warm.len() + idle.cold.len() >= IDLE_MAX;
-        if warm && idle.warm.len() < WARM && !full {
-            idle.warm.push(recorder);
-        } else if warm
-            && plain
-            && !idle.warm.is_empty()
-            && !idle.warm.iter().any(|r| r.secondary.is_empty())
-        {
-            // Keep at least one warm primary-only pool so `take_primary()` does not thrash
-            // creating and reaping pools when secondary-bearing pools fill the warm cache.
-            let evicted = idle.warm.remove(0);
-            idle.warm.push(recorder);
-            drop(idle);
-            core.reaper.give(Job::Free(Free::CommandPool(evicted.pool)));
-        } else if full {
-            drop(idle);
-            core.reaper
-                .give(Job::Free(Free::CommandPool(recorder.pool)));
-        } else {
-            idle.cold.push(recorder);
+        match warm && idle.warm.len() < WARM {
+            true => idle.warm.push(recorder),
+            false => idle.cold.push(recorder),
         }
     }
 
@@ -487,6 +491,13 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn resets(&self) -> u64 {
         (self.resets).load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// For the device tests: how many times [`give_back`](Self::give_back) reset a recorder's pool
+    /// of secondaries.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn secondary_resets(&self) -> u64 {
+        (self.secondary_resets).load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// For the device tests: how many recorders [`take`](Self::take) made.
@@ -520,7 +531,10 @@ impl Recorders {
     pub(crate) fn idle_buffers(&self) -> Vec<[usize; 2]> {
         let idle = lock(&self.idle);
         (idle.warm.iter().chain(&idle.cold))
-            .map(|recorder| [recorder.buffers.len(), recorder.secondary.len()])
+            .map(|recorder| {
+                let secondaries = (recorder.secondaries.as_ref()).map_or(0, |s| s.buffers.len());
+                [recorder.primaries.buffers.len(), secondaries]
+            })
             .collect()
     }
 
@@ -531,8 +545,10 @@ impl Recorders {
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for recorder in idle.warm.drain(..).chain(idle.cold.drain(..)) {
-            // SAFETY: the device is idle; destroying the pool frees its command buffers.
-            unsafe { device.destroy_command_pool(recorder.pool, None) };
+            for pool in recorder.pools() {
+                // SAFETY: the device is idle; destroying the pool frees its command buffers.
+                unsafe { device.destroy_command_pool(pool, None) };
+            }
         }
     }
 }
