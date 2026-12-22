@@ -3996,8 +3996,15 @@ same colour with the larger mantissas.
   texture, a resource ID) after the compute or render encoder's `use_resource` declared a write of
   such a texture in its encoder: `StorageElementCase::SlotAlias` for one written through its
   alias, whose views no resource ID reaches. A write through a resource ID with no such
-  declaration is outside documented Metal (`useHeap:` declares its heap's resources read only) and
-  is dropped, an 8-bit sRGB texture's among them, and a storage read there answers zeros.
+  declaration is dropped, an 8-bit sRGB texture's among them, and a storage read there answers
+  zeros. Where the program declares nothing, or calls `useHeap:` alone, that write is outside
+  documented Metal: Apple's page for `useHeap:` says it ignores a texture with render target or
+  shader write usage, and that a write needs `useResource:usage:`. Where the texture is in a
+  residency set of the command buffer or its queue, Metal documents the write: its article on
+  residency sets says an allocation of such a set needs neither call. The runtime has no residency
+  set and no other sign of the texture as it records or commits, so it drops that write too, with
+  no refusal. Metal's feature set tables give residency sets to the Apple6 family and later alone.
+  Trigger: a guest whose device answers such a family.
 - The storage alias's costs: each variant's compile at its first dispatch or draw; the
   conversion's, an `RGB9E5Float` write 45% slower than a store of the same words on an RTX 2080 (a
   kernel that only writes, so the encode is all of its work); and the mutable image's cost: on an
@@ -4061,7 +4068,8 @@ same colour with the larger mantissas.
   refusal is the draw's or dispatch's, per texture buffer it binds. A nil texture at the slot
   reads a texel-buffer element no object owns, a null descriptor (the floor's `nullDescriptor`),
   which is no view and asks no format's bit. A write through an argument buffer or a resource ID with no
-  such declaration is outside documented Metal and is not refused: where they lack the write bit
+  such declaration is outside documented Metal, but for a texture buffer in a residency set (above),
+  and is not refused: where they lack the write bit
   it writes the texture buffer's storage element without a format, outside Vulkan's valid usage
   (`VUID-vkCmdDispatch-OpTypeImage-07029`), as such a read is (`-07030`), and Vulkan does not
   define what it does. The UHD Graphics 630's Windows
