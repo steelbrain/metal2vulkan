@@ -3717,17 +3717,13 @@ impl RenderCommandEncoder {
     /// ([`AttachmentReadCause::NoShadowView`]); [`Error::Vulkan`] where a shadow or a view cannot
     /// be made or the command buffer cannot record; [`Error::Quiesced`].
     fn shadow_copies(&mut self, reads: &[ShadowRead]) -> Result<(), Error> {
-        // The kept levels are those of the one level the pass renders (`Shadowed::rendered`, its
-        // texture's first attachment): a texture the pass attaches twice renders a second level
-        // the next pass would not copy again.
+        // The kept levels are those of the one level the pass renders (`Shadowed::rendered`): a read
+        // of a texture the pass renders through two attachments was refused
+        // (`AttachmentReadCause::SharedImage`).
         let pyramid = !self.pass_drew
             && self.shadowed.is_empty()
             && !self.pass.resolving
-            && matches!(reads, [read] if read.pyramid()
-                && (self.pass.targets())
-                    .filter(|t| t.texture.hazard_id() == read.texture.hazard_id())
-                    .count()
-                    == 1);
+            && matches!(reads, [read] if read.pyramid());
         // Every shadow first: a failure leaves what each holds as it was.
         let mut places = Vec::with_capacity(reads.len());
         for ShadowRead { texture, .. } in reads {
