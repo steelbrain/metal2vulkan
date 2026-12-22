@@ -47,8 +47,8 @@
 //! | [`BLIT_COPIES`], [`BLIT_COPIES_PLAIN`], [`BLIT_COPIES_INDEXED_PATCHES`] | indexed, plain, indexed patches | `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` of commands 1 to 5 to a second buffer's 2 to 6; the range runs its 3 to 5 |
 //! | [`BLIT_COPIES_WITHIN`] | indexed | the same call of commands 0 to 2 to the buffer's own 5 to 7; the range runs 4 to 7 |
 //! | [`BLIT_COPIES_UP`], [`BLIT_COPIES_DOWN`] | indexed | the same call of six commands onto commands it reads, from 0 to 1 and from 2 to 0, each command copied as it stood before the copy; the range runs all eight |
-//! | [`KERNEL_COPIES`], [`KERNEL_COPIES_PLAIN`] | indexed, plain | [`COPIER`]'s kernel (`render_command::copy_command`) of four commands to a second buffer, in another order; the range runs commands of the second buffer copied and not |
-//! | [`VERTEX_COPIES`] | indexed | the same copies by [`COPIER`]'s vertex function |
+//! | [`KERNEL_COPIES`], [`KERNEL_COPIES_PLAIN`] | indexed, plain | `COPIER`'s kernel (`render_command::copy_command`) of four commands to a second buffer, in another order; the range runs commands of the second buffer copied and not |
+//! | [`VERTEX_COPIES`] | indexed | the same copies by `COPIER`'s vertex function |
 //!
 //! Four rows execute commands that inherit the encoder's buffers (`inheritBuffers`), each over the
 //! commands 1 to 5 a blit's range names. The encoder binds one mark and one tint, neither the
