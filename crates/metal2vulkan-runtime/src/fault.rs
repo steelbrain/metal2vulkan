@@ -713,6 +713,14 @@ impl Spans {
             .collect()
     }
 
+    /// For the device tests: the ranges not freed, the first made first.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn live(&self) -> Vec<FaultRange> {
+        let mut live: Vec<FaultRange> = lock(&self.0).live.values().copied().collect();
+        live.sort_by_key(|span| span.made);
+        live
+    }
+
     /// For the tests: the freed ranges kept, oldest first.
     #[cfg(test)]
     pub(crate) fn freed_kept(&self) -> Vec<FaultRange> {

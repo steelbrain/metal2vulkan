@@ -1792,36 +1792,43 @@ impl Device {
     }
 
     /// No Metal counterpart: the bytes that name what a block's capture ([`Block::capture_info`])
-    /// means something to: this build of the runtime, this physical device and its driver. The
-    /// consumer keeps them once beside the captures it keeps, and
+    /// means something to: the version of what a capture means, this physical device and its
+    /// driver. The consumer keeps them once beside the captures it keeps, and
     /// [`Device::take_block_replayed`] refuses a capture whose identity is another. Opaque bytes,
-    /// the same in every run of one build on one card and driver version, so a consumer may compare
-    /// them itself: on a device whose
-    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is true,
-    /// `take_block_replayed` refuses with [`Refusal::ReplayIdentity`] exactly where they differ from
-    /// the device's own. Equal bytes do not promise that the driver gives every address back: a
-    /// replay may still fail with [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) or
-    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`.
+    /// the same in every run on one card and driver version, of every build of the runtime whose
+    /// captures mean the same, so a guest suspended before an update of the runtime resumes after
+    /// it; and a consumer may compare them itself: on a device whose
+    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
+    /// true,
+    /// `take_block_replayed` refuses with [`Refusal::ReplayIdentity`] exactly where they differ
+    /// from the device's own. Equal bytes do not promise that the driver gives every address back:
+    /// a replay may still fail with [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) or the
+    /// device's own refusal ([`Device::take_block_replayed`]).
     pub fn replay_identity(&self) -> Vec<u8> {
         crate::replay::identity(&self.shared.core)
     }
 
     /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a
-    /// block's [`Block::capture_info`] on an earlier device of the same physical device, driver and
-    /// build, whose [`Device::replay_identity`] is `identity`, as [`Device::take_block`] takes one.
-    /// The allocation the block is a range of is made again with Vulkan's capture-replay addresses
+    /// block's [`Block::capture_info`] on an earlier device of the same physical device and driver,
+    /// whose [`Device::replay_identity`] is `identity`, as [`Device::take_block`] takes one. The
+    /// allocation the block is a range of is made again with Vulkan's capture-replay addresses
     /// (`VkBufferOpaqueCaptureAddressCreateInfo`, `VkMemoryOpaqueCaptureAddressAllocateInfo`) where
     /// no allocation of this device holds it. The block it answers has the capture's device
     /// address, or the call fails. Its bytes are undefined, as a taken block's are.
     ///
+    /// A consumer takes every block it kept again, and every import, before it makes, takes,
+    /// encodes or commits anything else on the device. What the runtime itself made since the
+    /// device's making is given up where it is in a replay's way, and nothing in use is.
+    ///
     /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
     /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
-    /// false; [`Refusal::ReplayIdentity`] where `identity` is another build's, device's or
-    /// driver's, naming which; [`Refusal::Unreplayable`] where the capture holds no opaque
+    /// false; [`Refusal::ReplayIdentity`] where `identity` is another capture version's, device's
+    /// or driver's, naming which; [`Refusal::Unreplayable`] where the capture holds no opaque
     /// address of its memory; [`Refusal::ReplayKind`] for an import's capture, which
     /// `Device::import_dma_bufs_replayed` (on Unix) takes; [`Refusal::ReplayRange`] where the
     /// capture's block is no block of the pool; [`Error::Vulkan`] with
-    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device cannot make the allocation at
+    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, or from Mesa's Intel driver
+    /// `VK_ERROR_OUT_OF_DEVICE_MEMORY`, where the device cannot make the allocation at
     /// the capture's addresses (another allocation of the device holds them), and
     /// [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it elsewhere; what
     /// [`Device::take_block`] returns besides; [`Error::Quiesced`].

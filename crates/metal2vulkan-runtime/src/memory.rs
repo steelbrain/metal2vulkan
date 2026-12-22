@@ -1429,6 +1429,10 @@ struct State {
     /// The replays ([`Pool::take_replayed`]) past their first look for their allocation: the
     /// block-maker thread makes no allocation ahead of need while one runs ([`Replaying`]).
     replays: usize,
+    /// The device's events counted ([`Pool::event`]) as the last replay began: while no event
+    /// follows, more replays may, so the block-maker thread makes nothing with a device address
+    /// ([`replaying`](Self::replaying)).
+    replayed_at: Option<u64>,
     /// The block-maker thread is making an allocation ahead of need, off the lock: a replay waits
     /// for it to end.
     making_ahead: bool,
@@ -1645,6 +1649,7 @@ impl Pool {
                 asked: [true; INTERNALS],
                 making: None,
                 replays: 0,
+                replayed_at: None,
                 making_ahead: false,
                 stop: false,
                 wakes: 0,
@@ -2714,9 +2719,10 @@ impl Pool {
     }
 
     /// Before an import's buffer is made again at the device address `wanted`, `len` bytes long
-    /// (`crate::Device::import_dma_bufs_replayed`, on Unix): the idle allocations of the pool there
-    /// are freed ([`clear`](Self::clear)), and the block-maker thread makes nothing ahead of need
-    /// until what this answers drops.
+    /// (`crate::Device::import_dma_bufs_replayed`, on Unix): what the runtime holds there and
+    /// nothing uses is freed ([`clear`](Self::clear)), and the block-maker thread makes nothing
+    /// with a device address until what this answers drops and the device's next event
+    /// ([`State::replaying`]).
     ///
     /// Err: [`Error::Quiesced`].
     #[cfg(unix)]
@@ -2731,21 +2737,30 @@ impl Pool {
             if state.stop {
                 return Err(Error::Quiesced);
             }
+            self.replay_begins(&mut state);
             state.replays += 1;
         }
         let replaying = Replaying(self);
         self.await_maker();
         let met = self.idle_at(&self.lock(), wanted, len);
-        self.clear(core, met);
+        self.clear(core, met, wanted, len);
         Ok(replaying)
     }
 
+    /// A replay begins, under `state`: until the device's next event the block-maker thread makes
+    /// nothing with a device address ([`State::replaying`]), as the consumer's next call may be
+    /// another replay, at an address the make could take.
+    fn replay_begins(&self, state: &mut State) {
+        state.replayed_at = Some(self.events.load(Ordering::SeqCst));
+    }
+
     /// Waits out what the block-maker thread began before the calling replay ([`Replaying`]): a
-    /// make ahead of need may have landed at the capture's address, and a free still holds its
-    /// range until it ends.
+    /// make ahead of need, or of a parameter ring block, may have landed at the capture's address,
+    /// and a free still holds its range until it ends. A ring block asked and not taken up waits
+    /// for the replays' end instead ([`State::replaying`]).
     fn await_maker(&self) {
         let mut state = self.lock();
-        while state.making_ahead {
+        while state.making_ahead || state.making == Some(Internal::RingBlock) {
             state = self.wait(state);
         }
         drop(state);
@@ -2765,10 +2780,18 @@ impl Pool {
     /// Frees the idle allocations `met` ([`idle_at`](Self::idle_at)) on this thread, each after the
     /// consumer's unmap of it and once the work committed before it went idle has completed, as
     /// the idle rule frees one ([`idle_step`]): one still reachable by that work stays, as does one
-    /// a take landed in since.
-    fn clear(&self, core: &Core, met: Vec<Met>) {
+    /// a take landed in since. And the parameter ring's blocks among the `len` bytes at `wanted`
+    /// with every chunk free ([`Ring::clear`](crate::ring::Ring::clear)), the first included, which
+    /// the block-maker thread makes again after the replays.
+    fn clear(&self, core: &Core, met: Vec<Met>, wanted: u64, len: u64) {
         {
             let _paced = Paced::here(core);
+            for block in core.ring.clear(core, wanted, len) {
+                let free = Freeing::begin(self, &mut self.lock());
+                // SAFETY: every chunk of the block is free, so no pending work reads it.
+                unsafe { free_loose(core, block) };
+                free.ended();
+            }
             for (class, memory, since, mut wait) in met {
                 // Off the lock, as the idle rule learns it: the work lock is taken under it.
                 if !wait.over(core) {
@@ -2795,17 +2818,19 @@ impl Pool {
 
     /// Takes block `capture` of the pool again at its device address: a free range of the
     /// allocation of its class and length that this device holds at that address, where there is
-    /// one; else of an allocation made with its opaque capture addresses, counted at `site`. From
-    /// the miss on, the block-maker thread makes nothing ahead of need until the replay ends,
-    /// however it ends ([`Replaying`]).
+    /// one; else of an allocation made with its opaque capture addresses, counted at `site`. The
+    /// block-maker thread makes nothing with a device address until the replay ends, however it
+    /// ends ([`Replaying`]), and then until the device's next event, which no replay is
+    /// ([`State::replaying`]).
     ///
-    /// Before the make, the idle allocations whose device addresses the new allocation takes are
-    /// freed, on this thread, each after the consumer's unmap of it and once the work committed
-    /// before it went idle has completed, as the idle rule frees one ([`idle_step`]): an
-    /// allocation still reachable by that work stays, and the replay meets it as the device's
-    /// refusal. Vulkan leaves the capture's addresses opaque, so the ranges compared are the
-    /// device addresses alone: where a device's own rule for its capture-replay addresses collides
-    /// with an allocation they do not show, the make fails with that device's
+    /// Before the make, what the runtime holds at the device addresses the new allocation takes and
+    /// nothing uses is freed, on this thread: the parameter ring's blocks with every chunk free
+    /// ([`clear`](Self::clear)), and the idle allocations, each after the consumer's unmap of it
+    /// and once the work committed before it went idle has completed, as the idle rule frees one
+    /// ([`idle_step`]): an allocation still reachable by that work stays, and the replay meets it
+    /// as the device's refusal. Vulkan leaves the capture's addresses opaque, so the ranges
+    /// compared are the device addresses alone: where a device's own rule for its capture-replay
+    /// addresses collides with an allocation they do not show, the make fails with that device's
     /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, and nothing wider is freed.
     ///
     /// Err: [`Refusal::ReplayRange`] where `capture` is no block the pool makes;
@@ -2854,6 +2879,7 @@ impl Pool {
             if state.stop {
                 return Err(Error::Quiesced);
             }
+            self.replay_begins(&mut state);
             // A take is a pool event: the block-maker thread tries a failed allocation again.
             state.failed[index] = false;
             state.limited[index] = None;
@@ -2878,7 +2904,7 @@ impl Pool {
             }
             self.idle_at(&state, wanted, alloc_len)
         };
-        self.clear(core, met);
+        self.clear(core, met, wanted, alloc_len);
         let (number, freed_at) = {
             let mut state = self.lock();
             (allocation_number(&mut state), state.freed_at[index])
@@ -3144,6 +3170,15 @@ impl State {
     /// Whether `internal` is asked of the block-maker thread or being made there.
     fn pending(&self, internal: Internal) -> bool {
         self.asked[internal.index()] || self.making == Some(internal)
+    }
+
+    /// Whether a replay runs, or began last with none of the device's events since, `events`
+    /// counted now ([`Pool::event`]): a consumer replays its captures before anything else, so the
+    /// next may ask for any address, and the block-maker thread makes nothing that has one, neither
+    /// an allocation ahead of need nor a parameter ring block. The next take that is no replay,
+    /// copy through staging or commit ends it, or a chunk asked of a ring a replay left no block.
+    fn replaying(&self, events: u64) -> bool {
+        self.replays > 0 || self.replayed_at == Some(events)
     }
 
     /// The block-maker thread's make ahead of need of `class` was not made ([`ahead`]): where the
@@ -3512,16 +3547,22 @@ pub(crate) fn run(core: Arc<Core>) {
             (pool.last_event.load(Ordering::SeqCst)).max(pool.last_end.load(Ordering::SeqCst));
         let quiet_at = (pool.in_flight() == 0).then(|| calm.saturating_add(QUIET_NANOS));
         let quiet = quiet_at.is_some_and(|at| clock >= at);
-        if quiet != pool.quiet.load(Ordering::SeqCst) {
-            pool.quiet.store(quiet, Ordering::SeqCst);
+        // Between a consumer's replays the thread makes nothing with a device address, and the
+        // next event ends that as it ends a quiet time: it wakes the thread.
+        let replaying = state.replaying(events);
+        let still = quiet || replaying;
+        if still != pool.quiet.load(Ordering::SeqCst) {
+            pool.quiet.store(still, Ordering::SeqCst);
             // An event counted before the store read the device in use and woke no one: this
             // thread reads it here, and looks again.
-            if quiet && pool.events.load(Ordering::SeqCst) != events {
+            if still && pool.events.load(Ordering::SeqCst) != events {
                 pool.quiet.store(false, Ordering::SeqCst);
                 continue;
             }
         }
-        if let Some(internal) = (Internal::ALL.into_iter()).find(|i| state.asked[i.index()]) {
+        if let Some(internal) = (Internal::ALL.into_iter())
+            .find(|&i| state.asked[i.index()] && !(replaying && i == Internal::RingBlock))
+        {
             // Taken up before the make: an ask made while it runs (the ring asks again once it has
             // this make's block) is a new one, made next.
             state.asked[internal.index()] = false;
@@ -3613,15 +3654,14 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             false
         };
-        // Quiet, the device keeps nothing ahead of need until its next event; and while a replay
-        // runs it makes nothing, which could land at the addresses the replay asks for. A class whose last
-        // make the consumer's host-memory limit refused waits for the charge to fall below what
-        // that make met.
+        // Quiet, the device keeps nothing ahead of need until its next event; and while its
+        // consumer replays it makes nothing, which could land at the addresses a replay asks for. A
+        // class whose last make the consumer's host-memory limit refused waits for the charge to
+        // fall below what that make met.
         let charge = core.counters.live(Gauge::HostBytes);
         let wanted = (MemoryClass::ALL.into_iter()).find(|&class| {
             let index = class.index();
-            !quiet
-                && state.replays == 0
+            !still
                 && !state.failed[index]
                 && state.limited[index].is_none_or(|held| charge < held)
                 && !state.whole(class)
@@ -3721,7 +3761,7 @@ pub(crate) fn run(core: Arc<Core>) {
 /// A replay past its first look for its allocation ([`Pool::take_replayed`]), counted in
 /// [`State::replays`] as it began: its drop, at every exit of the replay, a `?` or a panic
 /// among them, takes it out again and wakes the block-maker thread, which makes ahead of need
-/// again once no replay runs.
+/// again once no replay runs and the device's next event came ([`State::replaying`]).
 pub(crate) struct Replaying<'a>(&'a Pool);
 
 /// An idle allocation a replay frees ([`Pool::clear`]): its class, its memory, when it went idle,
@@ -4276,10 +4316,7 @@ fn make_allocation(
     let mut memory_at =
         vk::MemoryOpaqueCaptureAddressAllocateInfo::default().opaque_capture_address(asked.memory);
     let (create, allocate) = match core.capture_replay.is_ok() {
-        true => (
-            vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY,
-            vk::MemoryAllocateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY,
-        ),
+        true => (crate::replay::POOL_BUFFER, crate::replay::POOL_MEMORY),
         false => Default::default(),
     };
     let mut info = vk::BufferCreateInfo::default()

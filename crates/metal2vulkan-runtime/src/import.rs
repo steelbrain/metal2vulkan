@@ -1011,7 +1011,7 @@ impl Device {
 
     /// No Metal counterpart: an import of dma-bufs at the device address of `capture`, the
     /// [`Block::capture_info`] of an import of dma-bufs on an earlier device of the same physical
-    /// device, driver and build, whose [`Device::replay_identity`] is `identity`. The block is
+    /// device and driver, whose [`Device::replay_identity`] is `identity`. The block is
     /// [`Device::import_dma_buf`]'s where `chunks` is one dma-buf, and
     /// [`Device::import_dma_bufs`]'s where it is several, of the capture's length
     /// ([`BlockCaptureInfo::len`](crate::BlockCaptureInfo::len)): its sparse `VkBuffer` is made
@@ -1023,19 +1023,20 @@ impl Device {
     /// ([`BlockCaptureInfo::alloc_len`](crate::BlockCaptureInfo::alloc_len)) together. The block
     /// it answers has the capture's device address, or the call fails, with nothing imported.
     ///
-    /// It is made before the consumer takes or imports anything else, with the blocks
-    /// ([`Device::take_block_replayed`]): the pool's idle allocations at the capture's address are
-    /// freed for it, and nothing in use is.
+    /// It is made before the consumer makes, takes or imports anything else, with the blocks
+    /// ([`Device::take_block_replayed`]): what the runtime holds at the capture's address and
+    /// nothing uses is freed for it, and nothing in use is.
     ///
     /// Err: [`Limit::NoCaptureReplay`] on a device whose
     /// [`Device::buffer_device_address_capture_replay`] is false; [`Refusal::ReplayIdentity`] where
-    /// `identity` is another build's, device's or driver's, naming which; [`Refusal::ReplayKind`]
-    /// for the capture of a block of the pool; [`Refusal::Unreplayable`] where the capture holds no
-    /// opaque address; [`Refusal::ReplayLength`] where the chunks are not the capture's allocation
-    /// length together; [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the
-    /// device cannot make the buffer at the capture's address (something of the device holds it),
-    /// and [`Limit::ReplayAddress`] where it made it elsewhere; what [`Device::import_dma_bufs`]
-    /// returns besides; [`Error::Quiesced`].
+    /// `identity` is another capture version's, device's or driver's, naming which;
+    /// [`Refusal::ReplayKind`] for the capture of a block of the pool; [`Refusal::Unreplayable`]
+    /// where the capture holds no opaque address; [`Refusal::ReplayLength`] where the chunks are
+    /// not the capture's allocation length together; [`Error::Vulkan`] with
+    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, or another of `vkCreateBuffer`'s results, where
+    /// the device cannot make the buffer at the capture's address (something of the device holds
+    /// it), and [`Limit::ReplayAddress`] where it made it elsewhere; what
+    /// [`Device::import_dma_bufs`] returns besides; [`Error::Quiesced`].
     #[cfg(unix)]
     pub fn import_dma_bufs_replayed(
         &self,

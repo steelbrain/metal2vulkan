@@ -418,29 +418,29 @@ in its memory.
   its handle).
 - The runtime's fixed-size internals but the staging regions are made by the block-maker thread,
   never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
-  starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a
-  fill off whole words copies) and the parameter ring's first block (2 MiB). The staging
-  regions (16 MiB each) are made by the copies that need them, on their threads (below). The ring's next
-  block is made one ahead: when a take leaves fewer free chunks than a block holds
-  (32 of 64 KiB), the block-maker thread makes the next, so the ring holds at most one block more
-  than the most chunks in use at once need. A ring take that finds no chunk free while the
-  block-maker thread has not yet taken up a take's ask for the next block (it is freeing, or
-  making something else) makes the block itself, on its own thread, counted at its site; it waits
-  only where that thread is already making the block. A call that needs the zero source or the
-  ring's first block before it is made waits for the make. `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the
-  longest. Where the block-maker thread's make failed, or the thread had stopped, the call makes
-  it on its own thread with the same function, counted at its site. Every device holds the zero
-  source and the ring's first block from its start, used or not, and the ring's second block of
-  2 MiB from its first take of a chunk (a parameter write, or a buffer argument bound to nothing).
-  A take takes a chunk of the oldest block with one free, so the newest blocks fall idle first. A
-  ring block past the first goes on the block-maker thread once every chunk of it has been free
-  for the idle rule's 250 ms and 1,024 events (below), where the ring, at its fewest free chunks
-  since, kept more than a block's chunks free without it, so no take would have asked for a
-  block; the first block stays, and so does a block that holds the nil buffer, the zero range or
-  the whole execution range. So a burst's blocks go once the device's parameter writes fall back,
-  down to what the writes since need and a block's chunks ahead of them, and a ring in steady use
-  frees no block it would make again. Once the device is quiet (below), every idle block past the
-  first goes.
+  starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a fill
+  off whole words copies) and the parameter ring's first block (2 MiB). The staging regions (16 MiB
+  each) are made by the copies that need them, on their threads (below). The ring's next block is
+  made one ahead: when a take leaves fewer free chunks than a block holds (32 of 64 KiB), the
+  block-maker thread makes the next, so the ring holds at most one block more than the most chunks
+  in use at once need. A ring take that finds no chunk free while the block-maker thread has not yet
+  taken up a take's ask for the next block (it is freeing, or making something else) makes the block
+  itself, on its own thread, counted at its site; it waits only where that thread is already making
+  the block. A call that needs the zero source or the ring's first block before it is made waits for
+  the make. `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the longest. Where
+  the block-maker thread's make failed, or the thread had stopped, the call makes it on its own
+  thread with the same function, counted at its site. Every device holds the zero source and the
+  ring's first block from its start, used or not (but a replay may give the ring's up: Replaying a
+  block's address), and the ring's second block of 2 MiB from its first take of a chunk (a parameter
+  write, or a buffer argument bound to nothing). A take takes a chunk of the oldest block with one
+  free, so the newest blocks fall idle first. A ring block past the first goes on the block-maker
+  thread once every chunk of it has been free for the idle rule's 250 ms and 1,024 events (below),
+  where the ring, at its fewest free chunks since, kept more than a block's chunks free without it,
+  so no take would have asked for a block; the first block stays, and so does a block that holds the
+  nil buffer, the zero range or the whole execution range. So a burst's blocks go once the device's
+  parameter writes fall back, down to what the writes since need and a block's chunks ahead of them,
+  and a ring in steady use frees no block it would make again. Once the device is quiet (below),
+  every idle block past the first goes.
 - A Metal command buffer, and an upload, records with a recorder: a command pool and its command
   buffers, with the hazard table of what the command buffer's work touched. A submission's
   hand-overs of memory another API shares (its making's release, each part's acquire and release)
@@ -808,35 +808,48 @@ enables it (Chosen by a query, "Capture and replay"):
   space full (`Unreplayable::AddressSpace`), and any other import (`Unreplayable::Imported`). So a
   consumer learns that one lives while the guest still runs. Every block's is refused on a device
   without capture and replay (`Limit::NoCaptureReplay`).
-- `Device::replay_identity` answers opaque bytes that name this build of the runtime
-  (`RUNTIME_VERSION`, `SEMANTICS_VERSION`, `ARTIFACT_FORMAT_VERSION`), the physical device (its
-  `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and `driverVersion`).
-  The consumer keeps them once, beside its captures. They are the same bytes in every run of one
-  build on one card and driver version, and on a device with capture and replay
-  `Device::take_block_replayed` refuses with `Refusal::ReplayIdentity` exactly where they differ from
-  the device's own, so a consumer may compare them itself before it ends a process. Equal bytes do
-  not promise that the driver gives every address back.
+- `Device::replay_identity` answers opaque bytes that name the version of what a capture means, the
+  physical device (its `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and
+  `driverVersion`). That version is apart from the runtime's others and moves only where a capture's
+  fields change, or what a replay makes from them: so a guest suspended before the runtime was
+  updated resumes after it, unless the update says so by name (`ReplayDiffers::Version`), and one
+  suspended before its driver was updated does not (`ReplayDiffers::Driver`). The consumer keeps
+  them once, beside its captures. They are the same bytes in every run of one build on one card and
+  driver version, and on a device with capture and replay `Device::take_block_replayed` refuses with
+  `Refusal::ReplayIdentity` exactly where they differ from the device's own, so a consumer may
+  compare them itself before it ends a process. Equal bytes do not promise that the driver gives
+  every address back.
 - `Device::take_block_replayed(capture, identity)` takes a block of the capture's class and length
   at the capture's offset in an allocation of the capture's length: in an allocation of this device
   already at that device address, or in one it makes with the capture's opaque addresses
   (`VkMemoryOpaqueCaptureAddressAllocateInfo`, `VkBufferOpaqueCaptureAddressCreateInfo`), having
-  freed the idle allocations whose device addresses that one takes. An identity of another build,
-  device or driver is refused naming which (`Refusal::ReplayIdentity`), a capture with no opaque
-  address of its memory (0) is refused (`Refusal::Unreplayable`), a device without capture
-  and replay refuses every call saying why (`Limit::NoCaptureReplay`), and a block is answered at
-  the capture's device address or not at all (`Limit::ReplayAddress`, or the device's
-  `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`).
+  given up what the runtime holds at the device addresses that one takes and nothing uses. An
+  identity of another version, device or driver is refused naming which (`Refusal::ReplayIdentity`),
+  a capture with no opaque address of its memory (0) is refused (`Refusal::Unreplayable`), a device
+  without capture and replay refuses every call saying why (`Limit::NoCaptureReplay`), and a block
+  is answered at the capture's device address or not at all (`Limit::ReplayAddress`, or the device's
+  `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`; Mesa's Intel driver answers a taken address with
+  `VK_ERROR_OUT_OF_DEVICE_MEMORY`).
 - `Device::import_dma_bufs_replayed(chunks, capture, identity, release)` (unix) imports dma-bufs at
   the device address of an import's capture, into a sparse buffer made with its opaque address,
-  having freed the idle allocations there. The dma-bufs are the consumer's to make again over the
-  guest's pages. They are the capture's allocation length together (`Refusal::ReplayLength`), each a
-  multiple of the granule, and may be cut elsewhere than the first import's were; the block has the
-  capture's length. The identity, the opaque address and the block's address are checked as a taken
-  block's are, a pool block's capture is refused (`Refusal::ReplayKind`), as `take_block_replayed`
-  refuses an import's, and a failed call imports nothing and closes every fd as
-  `import_dma_bufs` does.
-- A consumer takes its captured blocks and imports again, in any order among themselves, before it
-  takes or imports anything else.
+  having given up what the runtime holds there and nothing uses. The dma-bufs are the consumer's to
+  make again over the guest's pages. They are the capture's allocation length together
+  (`Refusal::ReplayLength`), each a multiple of the granule, and may be cut elsewhere than the first
+  import's were; the block has the capture's length. The identity, the opaque address and the
+  block's address are checked as a taken block's are, a pool block's capture is refused
+  (`Refusal::ReplayKind`), as `take_block_replayed` refuses an import's, and a failed call imports
+  nothing and closes every fd as `import_dma_bufs` does.
+- A consumer takes all its captured blocks and imports again first, in any order among themselves:
+  before any other take or import, any texture, any copy or fill, any encoder and any commit on the
+  device. A driver may place captured memory among all other memory with a device address (Mesa's
+  Intel driver does), so what the consumer makes first may lie at a captured address, and that
+  replay fails as above. What the runtime itself made since the device's making is never in the way:
+  an allocation of the pool that holds no block, and the parameter ring's first block, are freed
+  where a replay needs their addresses; and from a replay on, the block-maker thread makes nothing
+  with a device address until the consumer's first take that is no replay, copy through the staging
+  regions or commit, or its first encoder that needs a ring block a replay gave up. After that it
+  makes the ring's block and the pool's allocations again, off the consumer's threads. No replay
+  depends on the order in which either device made its memory.
 - A block's bytes are not kept: the consumer copies them out before the process ends and back
   in after the replay, but an import's, which are its own pages. Nor is anything but these blocks: a
   texture's image, a sampler state and every other object is made again by the consumer, and its

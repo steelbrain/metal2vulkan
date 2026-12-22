@@ -346,7 +346,7 @@ pub enum Refusal {
     /// device's: nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
     ///
     /// Basis: ours (Vulkan's opaque capture addresses mean something to the same implementation
-    /// alone, and the rest of what the consumer kept to the same build).
+    /// alone, and a capture's fields to builds that read them alike).
     ReplayIdentity {
         /// What the capture was made by that this device is not of.
         differs: ReplayDiffers,
@@ -3456,8 +3456,9 @@ pub enum Limit {
     /// the device made at another device address than the capture's: the runtime freed it, and
     /// hands out no block of it. Vulkan's capture-replay addresses are opaque, and a device that
     /// takes them gives the buffer the address it had where it returns success; one that cannot
-    /// returns `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` instead ([`Error::Vulkan`]). Metal has no
-    /// counterpart: Metal takes no buffer at an address.
+    /// returns `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` instead ([`Error::Vulkan`]), or, Mesa's
+    /// Intel driver, `VK_ERROR_OUT_OF_DEVICE_MEMORY`. Metal has no counterpart: Metal takes no
+    /// buffer at an address.
     ///
     /// Basis: device (the address `vkGetBufferDeviceAddress` gives the replayed allocation's
     /// buffer, or the import's).
@@ -3473,8 +3474,9 @@ pub enum Limit {
 /// ([`Refusal::ReplayIdentity`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayDiffers {
-    /// Another build of the runtime, or bytes that are no identity.
-    Build,
+    /// A build of the runtime that reads or makes captures otherwise, or bytes that are no
+    /// identity. A build that does both alike is not another, whatever else changed in it.
+    Version,
     /// Another physical device: its model, or the `deviceUUID` its driver gives it.
     Device,
     /// Another driver, or another version of it.
@@ -3724,7 +3726,7 @@ impl fmt::Display for Refusal {
                 f,
                 "the block was captured {}",
                 match differs {
-                    ReplayDiffers::Build => "by another build of the runtime",
+                    ReplayDiffers::Version => "by a build whose captures mean something else",
                     ReplayDiffers::Device => "on another physical device",
                     ReplayDiffers::Driver => "on another driver or another version of it",
                 }

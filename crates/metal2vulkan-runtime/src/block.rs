@@ -59,11 +59,12 @@ impl Block {
         Block { claim }
     }
 
-    /// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
-    /// on a later device of the same physical device, driver and build needs, with
-    /// [`Device::replay_identity`](crate::Device::replay_identity), to take this block again at
-    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)); for an import of
-    /// dma-bufs, what `Device::import_dma_bufs_replayed` (on Unix) needs.
+    /// No Metal counterpart: what
+    /// [`Device::take_block_replayed`](crate::Device::take_block_replayed) on a later device of the
+    /// same physical device and driver needs, with
+    /// [`Device::replay_identity`](crate::Device::replay_identity), to take this block again at its
+    /// device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)); for an import of dma-bufs,
+    /// what `Device::import_dma_bufs_replayed` (on Unix) needs.
     ///
     /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
     /// [`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)

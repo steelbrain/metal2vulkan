@@ -1,26 +1,50 @@
 //! What a block's capture is checked against before it is taken again
-//! ([`Device::take_block_replayed`](crate::Device::take_block_replayed)): the identity of the build,
-//! the physical device and the driver that made it, as opaque bytes the consumer keeps beside its
-//! captures ([`Device::replay_identity`](crate::Device::replay_identity)). A capture's opaque
-//! addresses mean something to the same Vulkan implementation alone. The identity is compared,
-//! whole part by whole part, and nothing else is decided by it.
+//! ([`Device::take_block_replayed`](crate::Device::take_block_replayed)): the identity of what a
+//! capture means ([`CAPTURE_VERSION`]), the physical device and the driver that made it, as opaque
+//! bytes the consumer keeps beside its captures
+//! ([`Device::replay_identity`](crate::Device::replay_identity)). A capture's opaque addresses mean
+//! something to the same Vulkan implementation alone. The identity is compared, whole part by whole
+//! part, and nothing else is decided by it.
 
 use ash::vk;
-use metal2vulkan::cache::{ARTIFACT_FORMAT_VERSION, RUNTIME_VERSION, SEMANTICS_VERSION};
 
 use crate::device::Core;
 use crate::error::{Error, Limit, Refusal, ReplayDiffers, Unreplayable};
 use crate::memory::BlockCaptureInfo;
 
-/// The lengths of an identity's parts, in their order: the build's three versions, the device's
+/// The version of what a capture means: the fields of a [`BlockCaptureInfo`], and what a replay
+/// makes from them. Two builds of one version take each other's captures again, so a guest
+/// suspended before the runtime was updated resumes after it; a capture of another version is
+/// refused ([`ReplayDiffers::Version`]).
+///
+/// Vulkan takes an opaque capture address for an object created identically to the one it was read
+/// from, so the version covers everything a replay's create infos hold that the capture does not
+/// say: the length of the pool's unit allocations and the granule of its blocks
+/// ([`crate::memory::ALLOCATION_LEN`], [`crate::memory::GRANULE`]), the usage and flags of the
+/// buffer and the memory ([`crate::floor::BUFFER_USAGE`], [`POOL_BUFFER`], [`POOL_MEMORY`],
+/// `crate::import::sparse_flags`), and the rule that chooses each class's memory type
+/// (`crate::floor::choose`). Bump it with any of them, and with nothing else: a test pins them
+/// beside it (`crate::tests::capture_replay`). No other version of the runtime's is in the
+/// identity.
+pub(crate) const CAPTURE_VERSION: u32 = 1;
+
+/// The flags of the pool's `VkBuffer`s on a device with capture and replay.
+pub(crate) const POOL_BUFFER: vk::BufferCreateFlags =
+    vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
+
+/// The flags of the pool's memory there, beside the device address's.
+pub(crate) const POOL_MEMORY: vk::MemoryAllocateFlags =
+    vk::MemoryAllocateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY;
+
+/// The lengths of an identity's parts, in their order: [`CAPTURE_VERSION`], the device's
 /// `deviceUUID` with its two IDs, and the driver's `driverUUID` with its version.
 const PARTS: [(ReplayDiffers, usize); 3] = [
-    (ReplayDiffers::Build, 12),
+    (ReplayDiffers::Version, 4),
     (ReplayDiffers::Device, 24),
     (ReplayDiffers::Driver, 20),
 ];
 
-/// The identity of `core`'s build, physical device and driver ([`PARTS`]).
+/// The identity of `core`'s captures: their version, its physical device and driver ([`PARTS`]).
 pub(crate) fn identity(core: &Core) -> Vec<u8> {
     let instance = core.instance.raw().1;
     let [device, driver] = crate::stage::uuids(instance, core.physical);
@@ -29,8 +53,9 @@ pub(crate) fn identity(core: &Core) -> Vec<u8> {
     of_parts(device, driver, &of)
 }
 
-/// The identity of this build, of the device and the driver of the UUIDs `device` and `driver` and
-/// the properties `of`. A driver may name a device by its place on the bus alone in its
+/// The identity of this version's captures, of the device and the driver of the UUIDs `device` and
+/// `driver` and the properties `of`. A driver may name a device by its place on the bus alone in
+/// its
 /// `deviceUUID`, and itself by a constant in its `driverUUID`, so the device's IDs and the driver's
 /// version stand beside them.
 pub(crate) fn of_parts(
@@ -38,10 +63,7 @@ pub(crate) fn of_parts(
     driver: [u8; 16],
     of: &vk::PhysicalDeviceProperties,
 ) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    for version in [RUNTIME_VERSION, SEMANTICS_VERSION, ARTIFACT_FORMAT_VERSION] {
-        bytes.extend(version.to_le_bytes());
-    }
+    let mut bytes = CAPTURE_VERSION.to_le_bytes().to_vec();
     bytes.extend(device);
     bytes.extend([of.vendor_id, of.device_id].map(u32::to_le_bytes).concat());
     bytes.extend(driver);
@@ -50,10 +72,10 @@ pub(crate) fn of_parts(
 }
 
 /// The first part of `identity` that is not `own`'s, `None` where every one is. Bytes of another
-/// length are another build's.
+/// length are another version's.
 pub(crate) fn differs(own: &[u8], identity: &[u8]) -> Option<ReplayDiffers> {
     if own.len() != identity.len() {
-        return Some(ReplayDiffers::Build);
+        return Some(ReplayDiffers::Version);
     }
     let mut at = 0;
     PARTS.into_iter().find_map(|(part, len)| {

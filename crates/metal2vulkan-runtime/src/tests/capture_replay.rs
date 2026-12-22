@@ -1,27 +1,37 @@
 //! A block's address taken again on a later device ([`Device::take_block_replayed`],
 //! [`Block::capture_info`](crate::Block::capture_info)), and the identity a replay checks
-//! ([`Device::replay_identity`]): each part of it is compared, and a capture of another build,
+//! ([`Device::replay_identity`]): each part of it is compared, and a capture of another version,
 //! device or driver is refused naming which.
 //!
 //! Under a device cfg, on every device of the cfg's kind: on a device with capture and replay,
-//! blocks of both classes captured on one device are taken again at their device addresses on
-//! the next device of the same physical device, after the first is torn down, in the same
-//! process and in a new one, and used there, by buffers and by a texture in place over one; a
-//! replay that cannot land at its capture's address fails with `Limit::ReplayAddress`, leaves
-//! the block-maker thread making allocations ahead of need again and frees what it made; a
-//! replay frees the idle allocations whose device addresses its own takes, of either class, and
-//! no other; a capture whose block is no block of the pool is refused (`Refusal::ReplayRange`),
-//! as one of another identity is (`Refusal::ReplayIdentity`), with nothing made; and a device
-//! without capture and replay answers no capture and refuses every replay, saying whether it
-//! lacks the feature or its driver has the fault (`Limit::NoCaptureReplay`).
+//! blocks of both classes captured on one device are taken again at their device addresses on the
+//! next device of the same physical device, after the first is torn down, in the same process and
+//! in a new one, and used there, by buffers and by a texture in place over one; a replay that
+//! cannot land at its capture's address fails with `Limit::ReplayAddress`, leaves the block-maker
+//! thread making allocations ahead of need again and frees what it made; a replay frees the idle
+//! allocations whose device addresses its own takes, of either class, and no other, and the
+//! parameter ring's block where it lies there; between replays the block-maker thread makes nothing
+//! with a device address, so up to the last of them every range of the runtime's that a replay
+//! could meet is one it gives up; a capture whose block is no block of the pool is refused
+//! (`Refusal::ReplayRange`), as one of another identity is (`Refusal::ReplayIdentity`), with
+//! nothing made; and a device without capture and replay answers no capture and refuses every
+//! replay, saying whether it lacks the feature or its driver has the fault
+//! (`Limit::NoCaptureReplay`).
 
 use crate::replay::{differs, of_parts};
 use crate::ReplayDiffers;
+#[cfg(unix)]
+use crate::{
+    floor,
+    memory::{ALLOCATION_LEN, GRANULE},
+    replay::{CAPTURE_VERSION, POOL_BUFFER, POOL_MEMORY},
+    BlockCaptureInfo, MemoryClass,
+};
 use ash::vk;
 
-/// An identity is another's where any byte of it differs, and names the build before the device
+/// An identity is another's where any byte of it differs, and names the version before the device
 /// before the driver: each of the device's UUID and IDs, and of the driver's UUID and version,
-/// alone; and bytes of another length are another build's.
+/// alone; and bytes of another length are another version's.
 #[test]
 fn an_identity_names_the_part_that_differs() {
     let of = |vendor, device, version| {
@@ -37,14 +47,14 @@ fn an_identity_names_the_part_that_differs() {
         let mut other = own.clone();
         other[at] ^= 1;
         let want = match at {
-            0..12 => ReplayDiffers::Build,
-            12..36 => ReplayDiffers::Device,
+            0..4 => ReplayDiffers::Version,
+            4..28 => ReplayDiffers::Device,
             _ => ReplayDiffers::Driver,
         };
         assert_eq!(differs(&own, &other), Some(want), "byte {at}");
         covered += 1;
     }
-    assert_eq!(covered, 56, "the identity's bytes");
+    assert_eq!(covered, 48, "the identity's bytes");
     for (other, want) in [
         (
             of_parts([9; 16], [2; 16], &of(3, 4, 5)),
@@ -70,18 +80,89 @@ fn an_identity_names_the_part_that_differs() {
             of_parts([9; 16], [9; 16], &of(9, 9, 9)),
             ReplayDiffers::Device,
         ),
-        (Vec::new(), ReplayDiffers::Build),
-        (own[1..].to_vec(), ReplayDiffers::Build),
+        (Vec::new(), ReplayDiffers::Version),
+        (own[1..].to_vec(), ReplayDiffers::Version),
     ] {
         assert_eq!(differs(&own, &other), Some(want), "{other:?}");
+    }
+}
+
+/// What each version of a capture means ([`CAPTURE_VERSION`]), the last this build's: the fields of
+/// a capture, and what a replay makes from them that the fields do not say. A change of any of it
+/// is another version: add a line, and never edit one a build was released with.
+#[cfg(unix)]
+const MEANT: [(u32, &str); 1] = [(
+    1,
+    "BlockCaptureInfo { class: Private, alloc_len: 1, offset: 2, len: 3, gpu_address: 4, \
+     opaque_buffer_address: 5, opaque_memory_address: 6, imported: true }; unit 0x1000000, granule \
+     0x10000; pool buffer 0x201ff flags 0x10, memory flags 0x6; import buffer 0x201ff flags 0x11; \
+     types 0 and 2, 1 and 3",
+)];
+
+/// [`CAPTURE_VERSION`] moves with what a capture means and with nothing else: the last line of
+/// [`MEANT`] is this build's, under its version, and no two versions mean the same. A build that
+/// changed a constant of it and kept the version would make other objects from an earlier build's
+/// captures than the ones their addresses were read from.
+#[cfg(unix)]
+#[test]
+fn a_capture_s_version_moves_with_what_it_means() {
+    let fields = BlockCaptureInfo {
+        class: MemoryClass::Private,
+        alloc_len: 1,
+        offset: 2,
+        len: 3,
+        gpu_address: 4,
+        opaque_buffer_address: 5,
+        opaque_memory_address: 6,
+        imported: true,
+    };
+    // The rule that chooses each class's memory type, on a device with one type of each kind and
+    // on one whose first cached type is not coherent.
+    use vk::MemoryPropertyFlags as Flags;
+    let types = |kinds: &[Flags]| {
+        let mut memory = vk::PhysicalDeviceMemoryProperties {
+            memory_type_count: kinds.len() as u32,
+            ..Default::default()
+        };
+        for (kind, flags) in memory.memory_types.iter_mut().zip(kinds) {
+            kind.property_flags = *flags;
+        }
+        let chosen = floor::choose(&memory, u32::MAX).expect("every type");
+        format!("{} and {}", chosen.private, chosen.shared)
+    };
+    let ring = Flags::DEVICE_LOCAL | Flags::HOST_VISIBLE | Flags::HOST_COHERENT;
+    let cached = Flags::HOST_VISIBLE | Flags::HOST_CACHED;
+    let meant = format!(
+        "{fields:?}; unit {ALLOCATION_LEN:#x}, granule {GRANULE:#x}; pool buffer {usage:#x} flags \
+         {:#x}, memory flags {:#x}; import buffer {usage:#x} flags {:#x}; types {}, {}",
+        POOL_BUFFER.as_raw(),
+        (vk::MemoryAllocateFlags::DEVICE_ADDRESS | POOL_MEMORY).as_raw(),
+        crate::import::sparse_flags(true).as_raw(),
+        types(&[Flags::DEVICE_LOCAL, ring, cached | Flags::HOST_COHERENT]),
+        types(&[Flags::empty(), ring, cached, cached | Flags::HOST_COHERENT]),
+        usage = floor::BUFFER_USAGE.as_raw(),
+    );
+    assert_eq!(
+        MEANT.last(),
+        Some(&(CAPTURE_VERSION, meant.as_str())),
+        "what a capture means changed: bump CAPTURE_VERSION and add its line to MEANT"
+    );
+    for (at, (version, meant)) in MEANT.iter().enumerate() {
+        for (later, other) in &MEANT[at + 1..] {
+            assert!(
+                version < later && meant != other,
+                "versions {version}, {later}"
+            );
+        }
     }
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::Site;
+    use crate::fault::RangeKind;
     use crate::floor::DriverBug;
-    use crate::memory::Memory;
+    use crate::memory::{MakerTest, Memory};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
     use crate::{
@@ -90,6 +171,7 @@ mod on_device {
         TextureDescriptor, TexturePlace, TextureType, Unreplayable,
     };
     use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -256,7 +338,7 @@ mod on_device {
             let identity = device.replay_identity();
             let second = Device::new(physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: a second device: {error}"));
-            assert_eq!(identity.len(), 56, "{name}: the identity's bytes");
+            assert_eq!(identity.len(), 48, "{name}: the identity's bytes");
             assert_eq!(
                 identity,
                 second.replay_identity(),
@@ -282,8 +364,8 @@ mod on_device {
                     );
                     for at in 0..identity.len() {
                         let want = match at {
-                            0..12 => ReplayDiffers::Build,
-                            12..36 => ReplayDiffers::Device,
+                            0..4 => ReplayDiffers::Version,
+                            4..28 => ReplayDiffers::Device,
                             _ => ReplayDiffers::Driver,
                         };
                         let mut other = identity.clone();
@@ -621,6 +703,16 @@ mod on_device {
                 block
             })
             .collect();
+        // Nothing of the runtime's is in a replay's way once they are over but what holds a block
+        // of the consumer's, and what the making left elsewhere.
+        {
+            let core = device.core();
+            // Never quiet meanwhile, and the zero source made: the thread allocates and frees
+            // nothing.
+            let _clock = core.pool.hold_idle_clock();
+            wait_until(name, "the zero source", || core.filler.get().is_some());
+            own_memory(name, &device, &replayed);
+        }
         let after = (device.take_block(MemoryClass::Shared, 1))
             .unwrap_or_else(|error| panic!("{name}: a take after the replays: {error}"));
         wait_until(name, "a Shared unit made ahead after the replays", || {
@@ -656,6 +748,191 @@ mod on_device {
             if let Some((captures, identity)) = captured(name, physical) {
                 taken_again(name, physical, &captures, &identity, "on a second device");
             }
+        }
+    }
+
+    /// The runtime's own memory on `device` while its consumer holds blocks of the pool alone: the
+    /// pool's allocations that hold no block, and the parameter ring's blocks, which a replay gives
+    /// up where they are in its way. Fails on any other range with a device address (every kind is
+    /// named here, so a new one does not compile until it is given its place), and where the live
+    /// `vkAllocateMemory` calls are more than those ranges and the zero source, which has no device
+    /// address: a kind of allocation this does not know.
+    fn own_memory(name: &str, device: &Device, held: &[crate::Block]) -> (usize, usize) {
+        let core = device.core();
+        let live = core.spans.live();
+        let (mut idle, mut rings) = (0, 0);
+        for span in &live {
+            let holds = |block: &crate::Block| {
+                (block.gpu_address).is_some_and(|at| at.wrapping_sub(span.address) < span.len)
+            };
+            match span.kind {
+                RangeKind::Allocation(..) => idle += usize::from(!held.iter().any(holds)),
+                RangeKind::RingBlock => rings += 1,
+                RangeKind::Import
+                | RangeKind::Export(_)
+                | RangeKind::Surface
+                | RangeKind::Sparse
+                | RangeKind::Preprocess => {
+                    panic!("{name}: memory a replay could meet and not give up: {span:?}")
+                }
+            }
+        }
+        let zero_source = usize::from(core.filler.get().is_some());
+        assert_eq!(
+            device.counters().gauges().blocks as usize,
+            live.len() + zero_source,
+            "{name}: live allocations of a kind not named here, beside {live:?}"
+        );
+        (idle, rings)
+    }
+
+    /// Between a device's making and the consumer's first call that is no replay, the runtime's own
+    /// memory is only what a replay gives up ([`own_memory`]), and nothing is added to it: each
+    /// replay asks for the address of what is there. The first lands at an allocation the making
+    /// stocked, of the other class, and the next at the parameter ring's block, each on a device of
+    /// its own that the block-maker thread settled on; the one in the way is freed, whether or not
+    /// the replay then gets its address; and with time to make more, the thread makes nothing. The
+    /// first take ends that: the ring has its block again, and each class a unit made ahead.
+    ///
+    /// On a device without capture and replay the same call is Vulkan's plain allocation, which
+    /// lands anywhere, so the thread's side of it is held on every device.
+    #[test]
+    fn every_device_s_own_memory_between_replays_is_what_a_replay_gives_up() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            for ring in [false, true] {
+                let device = Device::new(physical, DeviceOptions::default())
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let core = device.core();
+                // Never quiet by the clock, so what the thread does not make is the replays' doing.
+                let clock = core.pool.hold_idle_clock();
+                core.pool.await_internals();
+                assert_eq!(
+                    own_memory(name, &device, &[]),
+                    (2, 1),
+                    "{name}: at the making"
+                );
+                let live = core.spans.live();
+                let target = (live.iter())
+                    .find(|span| match span.kind {
+                        RangeKind::RingBlock => ring,
+                        RangeKind::Allocation(_, class) => !ring && class == MemoryClass::Shared,
+                        _ => false,
+                    })
+                    .expect("what the making made");
+                let capture = BlockCaptureInfo {
+                    class: MemoryClass::Private,
+                    alloc_len: 16 << 20,
+                    offset: 0,
+                    len: 16 << 20,
+                    gpu_address: target.address,
+                    opaque_buffer_address: target.address,
+                    opaque_memory_address: target.address,
+                    imported: false,
+                };
+                let capture = match core.capture_replay {
+                    Ok(()) => capture,
+                    Err(_) => BlockCaptureInfo {
+                        opaque_buffer_address: 0,
+                        opaque_memory_address: 0,
+                        ..capture
+                    },
+                };
+                let replayed = replay(&device, capture);
+                let landed = replayed.as_ref().map(|memory| memory.address);
+                let gave = |live: &[crate::FaultRange]| {
+                    !(live.iter()).any(|span| (span.kind, span.made) == (target.kind, target.made))
+                };
+                assert!(gave(&core.spans.live()), "{name}: {target:?} kept");
+                let before = counted(&core.spans.live());
+                // The thread, awake and with an ask for the ring's block where it was given up.
+                for _ in 0..3 {
+                    core.pool.await_pass();
+                }
+                assert_eq!(
+                    counted(&core.spans.live()),
+                    before,
+                    "{name}: made between the replays"
+                );
+                assert_eq!(before.1, usize::from(!ring), "{name}: the ring's blocks");
+                println!(
+                    "capture_replay: {name}: a replay at the {:?} there, answered {landed:?}, gave \
+                     it up; nothing made after it before a take",
+                    target.kind
+                );
+                if let Ok(memory) = replayed {
+                    core.pool.give_back(memory);
+                }
+                let take = (device.take_block(MemoryClass::Shared, 1))
+                    .unwrap_or_else(|error| panic!("{name}: a take: {error}"));
+                wait_until(name, "the ring's block and a unit of each class", || {
+                    [MemoryClass::Private, MemoryClass::Shared].map(|c| core.pool.stocked(c))
+                        == [true; 2]
+                        && counted(&core.spans.live()).1 == 1
+                });
+                own_memory(name, &device, &[]);
+                drop(take);
+                drop(clock);
+            }
+        }
+    }
+
+    /// The pool's allocations and the ring's blocks among `live`.
+    fn counted(live: &[crate::FaultRange]) -> (usize, usize) {
+        let rings = (live.iter()).filter(|span| span.kind == RangeKind::RingBlock);
+        let rings = rings.count();
+        (live.len() - rings, rings)
+    }
+
+    /// A long block taken before the block-maker thread did anything (parked before its first work)
+    /// is taken again on a later device whose thread did all of its first work. A driver that
+    /// places captured memory among the rest from the lowest address up (Mesa's Intel driver) gives
+    /// the block the place the later device's ring has, which the replay gives up; it refused the
+    /// replay with `VK_ERROR_OUT_OF_DEVICE_MEMORY` where the ring kept it.
+    #[test]
+    fn every_device_takes_again_a_block_taken_before_the_block_maker_thread_s_first_work() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let park = Arc::new(Barrier::new(2));
+            let options = DeviceOptions {
+                maker: MakerTest::Park(Arc::clone(&park)),
+                ..DeviceOptions::default()
+            };
+            let device =
+                Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
+            park.wait();
+            let captured = device.buffer_device_address_capture_replay().then(|| {
+                let block = (device.take_block(MemoryClass::Shared, 20 << 20))
+                    .unwrap_or_else(|error| panic!("{name}: a long block: {error}"));
+                (block.capture_info()).unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let identity = device.replay_identity();
+            park.wait();
+            drop(device);
+            let Some(capture) = captured else {
+                println!("capture_replay: {name}: no capture and replay, nothing taken again");
+                continue;
+            };
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: the later device: {error}"));
+            device.core().pool.await_internals();
+            let end = capture.gpu_address + capture.alloc_len;
+            let met = (device.core().spans.live().iter()).any(|span| {
+                span.kind == RangeKind::RingBlock
+                    && (capture.gpu_address..end).contains(&span.address)
+            });
+            let block = (device.take_block_replayed(capture, &identity))
+                .unwrap_or_else(|error| panic!("{name}: the replay of {capture:?}: {error}"));
+            assert_eq!(block.gpu_address, Some(capture.gpu_address), "{name}");
+            println!(
+                "capture_replay: {name}: a block taken before the block-maker thread's first work \
+                 taken again at {:#x}; the later device's ring lay there: {met}",
+                capture.gpu_address
+            );
         }
     }
 

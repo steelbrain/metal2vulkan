@@ -9312,9 +9312,9 @@ variant	metal2vulkan-runtime::RenderPipelineKind::Specialization	Specialization
 variant	metal2vulkan-runtime::RenderPipelineKind::SynthesizedStages	SynthesizedStages
 variant	metal2vulkan-runtime::RenderPipelineKind::Tessellation	Tessellation
 variant	metal2vulkan-runtime::RenderPipelineKind::VertexAmplification	VertexAmplification
-variant	metal2vulkan-runtime::ReplayDiffers::Build	Build
 variant	metal2vulkan-runtime::ReplayDiffers::Device	Device
 variant	metal2vulkan-runtime::ReplayDiffers::Driver	Driver
+variant	metal2vulkan-runtime::ReplayDiffers::Version	Version
 variant	metal2vulkan-runtime::ReplayGap::DriverBug	DriverBug
 variant	metal2vulkan-runtime::ReplayGap::Feature	Feature
 variant	metal2vulkan-runtime::Resource::Buffer	Buffer(&'a Buffer)

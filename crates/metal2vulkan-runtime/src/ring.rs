@@ -38,12 +38,12 @@
 //! chunk of it has been free for the runtime's idle age and idle events since
 //! (`crate::memory::idle_due`), where the ring, at its fewest free chunks since the block fell
 //! idle, kept more than a block's chunks free without it, so neither a take in that time nor the
-//! next would have asked for a block. The first block is kept for the device's life, and so is a
-//! block that holds a chunk kept for it (below). So the blocks a burst made go once the takes fall
-//! back, down to what the takes since need and a block's chunks ahead of them; a ring in steady
-//! use frees no block it would make again. Once the device is quiet (`crate::memory::QUIET_NANOS`)
-//! every idle block past the first goes, and the ring keeps its first block alone until its next
-//! take asks for the next.
+//! next would have asked for a block. The first block is kept for the device's life, but where a
+//! replay of a captured block needs its address ([`Ring::clear`]), and so is a block that holds a
+//! chunk kept for it (below). So the blocks a burst made go once the takes fall back, down to what
+//! the takes since need and a block's chunks ahead of them; a ring in steady use frees no block it
+//! would make again. Once the device is quiet (`crate::memory::QUIET_NANOS`) every idle block past
+//! the first goes, and the ring keeps its first block alone until its next take asks for the next.
 //!
 //! One chunk, taken at the first ask and kept for the device's life, is the nil buffer
 //! ([`Ring::nil`]): 64 KiB of zeros, at a multiple of 16 like every chunk, so it meets any buffer
@@ -140,6 +140,7 @@ enum Next {
 struct RingBlock {
     buffer: vk::Buffer,
     memory: vk::DeviceMemory,
+    address: u64,
     /// Its free chunks.
     free: Vec<Chunk>,
     /// Its chunks ([`chunk_starts`]).
@@ -267,12 +268,17 @@ impl Ring {
             match state.next {
                 Next::Unasked => break,
                 // The ask of a take, for the next block: the first block, the device's own ask,
-                // is the block-maker thread's first work. Without the ring's lock, which is never
-                // held while the pool's is taken.
-                Next::Maker if !tried && !state.blocks.is_empty() => {
+                // is the block-maker thread's first work, or, where a replay gave the last block
+                // up ([`clear`](Self::clear)), its first after this event, which ends the replays.
+                // Without the ring's lock, which is never held while the pool's is taken.
+                Next::Maker if !tried => {
                     tried = true;
+                    let first = state.blocks.is_empty();
                     drop(state);
-                    let claimed = core.pool.claim(Internal::RingBlock);
+                    let claimed = !first && core.pool.claim(Internal::RingBlock);
+                    if first {
+                        core.pool.event(crate::host_time());
+                    }
                     state = lock(&self.state);
                     if claimed {
                         break;
@@ -433,6 +439,38 @@ impl Ring {
         }
     }
 
+    /// Before a replay makes memory at `len` bytes at device address `wanted`
+    /// ([`Pool::take_replayed`](crate::memory::Pool::take_replayed)): takes the blocks that lie
+    /// among them and have every chunk free out of the ring, for the caller to free. Where that
+    /// leaves the ring none, the block-maker thread is asked for its first again, which it makes
+    /// once the replays are over. A block with a chunk taken stays: the consumer encoded before it
+    /// replayed.
+    pub(crate) fn clear(&self, core: &Core, wanted: u64, len: u64) -> Vec<memory::Loose> {
+        let end = wanted.saturating_add(len);
+        let mut state = lock(&self.state);
+        let gone: Vec<memory::Loose> = (0..state.blocks.len())
+            .rev()
+            .filter_map(|index| {
+                let block = &state.blocks[index];
+                (block.idle.is_some() && block.address < end && wanted < block.address + BLOCK)
+                    .then(|| state.remove(index))
+            })
+            .collect();
+        let ask = !gone.is_empty() && state.blocks.is_empty() && state.next == Next::Unasked;
+        if ask {
+            state.next = Next::Maker;
+        }
+        drop(state);
+        for _ in &gone {
+            // Out of the ring: its gauge falls with the ring's blocks, before the free.
+            core.counters.fall(Gauge::RingBlocks);
+        }
+        if ask && !core.pool.ask(Internal::RingBlock) {
+            self.unasked();
+        }
+        gone
+    }
+
     /// For the device tests: the ring's blocks and free chunks where its lock is free now, else
     /// None.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -504,6 +542,7 @@ impl State {
         self.blocks.push(RingBlock {
             buffer,
             memory: made.memory,
+            address,
             free,
             chunks: chunks as usize,
             idle: None,
