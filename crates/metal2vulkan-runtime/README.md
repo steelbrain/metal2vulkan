@@ -8545,8 +8545,24 @@ cache is answered compile-required on both.
   repeated them. A pass that resolves one `Memoryless` 4-sample `BGRA8Unorm_sRGB` colour of 1170 x
   2532 took 1.687 ms of GPU time against 2.986 ms with the samples stored for one draw, and 1.838
   ms against 3.127 ms for 100. At 128 x 192 one draw took 0.299 ms against 0.317 ms, and its
-  encoding 47.2 us against 41.6 us. They measured no guest program, and none of those mixed passes
-  takes the secondary. A late change of whether to resolve still gets `RenderPassKind::LateStore`.
+  encoding 47.2 us against 41.6 us. Resolved over a Private buffer through the resolve image and its
+  copy, the 1170 x 2532 pass took 3.405 ms against 4.772 ms for one draw and 3.459 ms against 4.842
+  ms for 100, its encoding 14 us and 45 us longer; at 127 x 192 the two forms took the same time
+  within their runs' spread. They measured no guest program, and none of those mixed passes
+  takes the secondary. No driver in the lab takes this path by its own queries: each has the
+  feedback loop or lists no lazily allocated memory type, so there the device tests reach it by a
+  test option, with other device memory in the transient memory's place. Through a resolve image it
+  ran so on lavapipe, the RX 550, the RX 7900 XTX, the Iris Xe and the RTX 2080, and through a
+  plane's stand-in, which only NVIDIA's driver makes a pass take, on the RTX 2080. A late change of
+  whether to resolve still gets `RenderPassKind::LateStore`.
+- On an Adreno 840 a pass whose every load is `Load`, that draws nothing and that resolves its
+  4-sample colour leaves the resolve texture as it was, by a contributor's report (driver version
+  not given): the tests
+  `every_device_resolves_a_loaded_pass_beside_depth_and_stencil_into_a_shader_read_texture` and
+  `every_device_resolves_a_loaded_pass_into_a_shader_read_texture_over_a_buffer` fail there. We have
+  no such device and have not repeated it. The runtime begins that pass and ends it, and in Vulkan
+  "ending a render pass instance performs any multisample resolve operations on the final subpass",
+  with or without a draw, so by reading the driver drops them.
 - On a device without unified image layouts (`unifiedImageLayouts`, `VK_KHR_unified_image_layouts`;
   Floor: Image layouts), an attachment whose home layout is shader-read-only (a texture of
   shader-read and render-target usage) is moved to the attachment layout and back by every pass that
