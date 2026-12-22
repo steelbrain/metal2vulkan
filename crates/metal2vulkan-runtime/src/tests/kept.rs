@@ -116,8 +116,10 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
             .all(|probe| Arc::strong_count(&probe.inner) == 1),
         "the freed list released every object"
     );
-    assert!(kept.hold(&probes[0]), "the next recording keeps an object");
-    assert!(kept.capacity() < KEPT_BOUND, "from no room");
+    for probe in &probes {
+        assert!(kept.hold(probe), "the next recording keeps each object");
+        assert!(!kept.hold(probe), "once");
+    }
 }
 
 /// The set of blocks a recording writes (`ByKind::wrote_blocks`) holds each block once however
@@ -126,28 +128,56 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
 #[test]
 fn the_written_blocks_set_grown_past_the_bound_is_freed_at_its_clear() {
     use crate::kept::ByKind;
-    use crate::memory::BlockId;
     let bound = u64::try_from(KEPT_BOUND).expect("a small bound");
     let mut kept = ByKind::default();
     for _ in 0..3 {
         for id in 1..=bound {
-            kept.wrote_blocks.insert(BlockId(id));
+            kept.wrote_blocks.insert(id);
         }
     }
     assert_eq!(kept.wrote_blocks.len(), KEPT_BOUND, "each block once");
     let room = kept.wrote_blocks.capacity();
     kept.clear();
-    assert!(kept.wrote_blocks.is_empty(), "cleared");
+    assert_eq!(kept.wrote_blocks.len(), 0, "cleared");
     assert_eq!(
         kept.wrote_blocks.capacity(),
         room,
         "room kept within the bound"
     );
     for id in 1..=bound + 1 {
-        kept.wrote_blocks.insert(BlockId(id));
+        kept.wrote_blocks.insert(id);
     }
     kept.clear();
     assert_eq!(kept.wrote_blocks.capacity(), 0, "freed past the bound");
+}
+
+/// A set of numbers (`kept::Numbers`) answers each insert as the standard library's set does, over
+/// numbers that all pick one place of the least table, as a run of an allocator's addresses and as
+/// blocks' numbers, through its growth and past a clear and past a clear that frees it: a number it
+/// held before is new again, as an object made where a freed one was is.
+#[test]
+fn a_set_of_numbers_answers_as_the_standard_library_s() {
+    use crate::kept::Numbers;
+    use std::collections::HashSet;
+    // Multiples of 2^60 share the low 28 bits of the product's upper half, which are 0.
+    let one_place = (1..16u64).map(|n| n << 60);
+    let addresses = (0..300u64).map(|n| 0x7f3a_1c00_0010 + n * 240);
+    let numbers: Vec<u64> = one_place.chain(addresses).chain(1..300).collect();
+    let mut set = Numbers::default();
+    for (round, freed) in [(0, false), (1, false), (2, true), (3, false)] {
+        let mut model = HashSet::new();
+        assert!(!set.contains(numbers[0]), "round {round}: none held");
+        for &number in numbers.iter().chain(numbers.iter().rev()) {
+            assert_eq!(set.contains(number), model.contains(&number), "{number:#x}");
+            assert_eq!(set.insert(number), model.insert(number), "{number:#x}");
+            assert_eq!(set.len(), model.len());
+        }
+        assert!(set.capacity() >= set.len(), "at most half its places taken");
+        match freed {
+            true => set = Numbers::default(),
+            false => set.clear(),
+        }
+    }
 }
 
 /// The address hasher (`kept::AddressHasher`) spreads integer keys over a set's buckets, which

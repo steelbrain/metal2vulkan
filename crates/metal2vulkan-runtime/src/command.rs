@@ -1237,7 +1237,7 @@ impl CommandBuffer {
         if building.gpu.blocks.iter().any(|b| b.memory.id == id) {
             return true;
         }
-        building.gpu.kept.wrote_blocks.contains(&id)
+        building.gpu.kept.wrote_blocks.contains(id.0)
     }
 
     /// No Metal counterpart: declares that the command buffer's commands may read block `heap`
@@ -2706,7 +2706,9 @@ impl Building {
 
     /// Keeps `buffer`, with its block and its device copy where it has one, until the command
     /// buffer retires. A block another API shares is handed over by the current segment's
-    /// submission part too ([`Segment::handed`]).
+    /// submission part too ([`Segment::handed`]). A call of its own: a draw makes it once for its
+    /// index buffer, and inlined there it costs each later draw a few instructions.
+    #[inline(never)]
     pub(crate) fn keep(&mut self, buffer: &Buffer) {
         if self.gpu.kept.buffers.hold(buffer) {
             self.name_managed(BufferObject::object(buffer));
@@ -2842,7 +2844,7 @@ impl Building {
     /// ([`ByKind::wrote_blocks`](crate::kept::ByKind::wrote_blocks)).
     pub(crate) fn note_wrote_shared(&mut self, block: Option<BlockId>) {
         if let Some(id) = block {
-            self.gpu.kept.wrote_blocks.insert(id);
+            self.gpu.kept.wrote_blocks.insert(id.0);
         }
     }
 
@@ -2858,7 +2860,7 @@ impl Building {
         let Some(id) = buffer.shared_block() else {
             return;
         };
-        self.gpu.kept.wrote_blocks.insert(id);
+        self.gpu.kept.wrote_blocks.insert(id.0);
         if let Some(held) = self.coherence() {
             held.wrote(buffer.shared_range(held.atom));
         }
@@ -2876,7 +2878,7 @@ impl Building {
         let Some(id) = texture.shared_block() else {
             return;
         };
-        self.gpu.kept.wrote_blocks.insert(id);
+        self.gpu.kept.wrote_blocks.insert(id.0);
         if let Some(held) = self.coherence() {
             held.wrote(texture.shared_range(held.atom));
         }

@@ -16,14 +16,12 @@
 
 use crate::buffer::Buffer;
 use crate::handed::Noted;
-use crate::memory::BlockId;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
 use crate::render_encoder::ArgumentTables;
 use crate::sampler::SamplerState;
 use crate::texture::{AttachmentView, Texture};
-use std::collections::HashSet;
-use std::hash::{BuildHasherDefault, Hasher};
+use std::hash::Hasher;
 use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
@@ -145,25 +143,106 @@ impl<T> Deref for Uncounted<T> {
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
 /// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
-/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB), and the
-/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 buckets of 4-byte numbers (1.3 KiB),
+/// at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), and the
+/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB),
 /// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
-/// 30.4 KiB; and, however many render encoders it had, one's argument tables
-/// ([`ByKind::render_tables`], at most 12 KiB): 42.4 KiB, so 2.7 MiB for a queue of 64 command
+/// 29 KiB; and, however many render encoders it had, one's argument tables
+/// ([`ByKind::render_tables`], at most 12 KiB): 41 KiB, so 2.6 MiB for a queue of 64 command
 /// buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
+
+/// A set of numbers other than 0, addresses of objects or numbers of blocks, asked at every binding
+/// for one it mostly holds: a power of two of places, at most half of them taken, each number at the
+/// first place not taken from the one its hash picks.
+#[derive(Default)]
+pub(crate) struct Numbers {
+    places: Vec<u64>,
+    len: usize,
+}
+
+impl Numbers {
+    /// The fewest places of a set that holds a number.
+    const LEAST: usize = 32;
+
+    /// The place `number`'s hash picks of `places`, whose upper half's bits depend on more of the
+    /// number than the low bits an allocation's alignment leaves zero; past the end where there
+    /// are none.
+    #[inline]
+    fn first(places: &[u64], number: u64) -> usize {
+        let mixed = number.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        ((mixed >> 32) ^ (mixed >> 47)) as usize & places.len().wrapping_sub(1)
+    }
+
+    /// Where `number` is among `places`, or the place it takes; `places` has one not taken.
+    fn find(places: &[u64], number: u64) -> usize {
+        let mut at = Self::first(places, number);
+        while places[at] != 0 && places[at] != number {
+            at = (at + 1) & (places.len() - 1);
+        }
+        at
+    }
+
+    /// Adds `number`: whether the set did not hold it.
+    #[inline]
+    pub(crate) fn insert(&mut self, number: u64) -> bool {
+        debug_assert_ne!(number, 0, "no address and no block's number");
+        self.places.get(Self::first(&self.places, number)) != Some(&number) && self.add(number)
+    }
+
+    /// [`insert`](Self::insert) of a number that is not at the place its hash picks.
+    fn add(&mut self, number: u64) -> bool {
+        if self.contains(number) {
+            return false;
+        }
+        if 2 * (self.len + 1) > self.places.len() {
+            let mut places = vec![0; (2 * self.places.len()).max(Self::LEAST)];
+            for &held in self.places.iter().filter(|&&held| held != 0) {
+                let at = Self::find(&places, held);
+                places[at] = held;
+            }
+            self.places = places;
+        }
+        let at = Self::find(&self.places, number);
+        self.places[at] = number;
+        self.len += 1;
+        true
+    }
+
+    /// Whether the set holds `number`.
+    pub(crate) fn contains(&self, number: u64) -> bool {
+        !self.places.is_empty() && self.places[Self::find(&self.places, number)] == number
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The numbers the set has room for.
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.places.len() / 2
+    }
+
+    /// Takes every number out and keeps the room.
+    pub(crate) fn clear(&mut self) {
+        if self.len != 0 {
+            self.places.fill(0);
+            self.len = 0;
+        }
+    }
+}
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
 pub(crate) struct Kept<T: Handle> {
     list: Vec<T::Kept>,
-    addresses: HashSet<usize, BuildHasherDefault<AddressHasher>>,
+    addresses: Numbers,
 }
 
 impl<T: Handle> Default for Kept<T> {
     fn default() -> Kept<T> {
         Kept {
             list: Vec::new(),
-            addresses: HashSet::default(),
+            addresses: Numbers::default(),
         }
     }
 }
@@ -187,7 +266,7 @@ impl<T: Handle> Kept<T> {
     ///
     /// As [`keep`](Self::keep).
     pub(crate) unsafe fn keep_object(&mut self, object: &T::Kept) -> Lent<T> {
-        if self.addresses.insert(T::address_of(object)) {
+        if self.addresses.insert(T::address_of(object) as u64) {
             self.list.push(object.clone());
         }
         // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
@@ -209,7 +288,7 @@ impl<T: Handle> Kept<T> {
 
     /// Keeps `object` where it is not kept yet: whether it was not.
     pub(crate) fn hold(&mut self, object: &T) -> bool {
-        let first = self.addresses.insert(object.address());
+        let first = self.addresses.insert(object.address() as u64);
         if first {
             self.list.push(object.kept());
         }
@@ -315,11 +394,12 @@ pub(crate) struct ByKind {
     /// the buffers and textures kept. What its commit looks up among the ranges named
     /// (`crate::capture::Names`): only such a buffer can have a range named.
     pub(crate) managed: Vec<usize>,
-    /// The blocks of the Shared memory the recording's commands write as they name it, each once,
-    /// on every device: what `CommandBuffer::wrote_block` answers (`crate::command`). A set, so a
-    /// write costs one lookup however many blocks the recording wrote; past [`KEPT_BOUND`] blocks
-    /// it is freed at the command buffer's retirement, as a list past the bound is.
-    pub(crate) wrote_blocks: HashSet<BlockId, BuildHasherDefault<AddressHasher>>,
+    /// The numbers of the blocks of the Shared memory the recording's commands write as they name
+    /// it, each once, on every device: what `CommandBuffer::wrote_block` answers
+    /// (`crate::command`). A set, so a write costs one lookup however many blocks the recording
+    /// wrote; past [`KEPT_BOUND`] blocks it is freed at the command buffer's retirement, as a list
+    /// past the bound is.
+    pub(crate) wrote_blocks: Numbers,
     /// What of memory another API shares the recording's encoder calls noted for their segments'
     /// hand-overs (`crate::handed::Noted`), each with its segment's index, each resource once a
     /// segment, in the order noted: pointers that take no count, to resources the recording keeps
@@ -351,7 +431,7 @@ impl ByKind {
             self.managed.clear();
         }
         if self.wrote_blocks.len() > KEPT_BOUND {
-            self.wrote_blocks = HashSet::default();
+            self.wrote_blocks = Numbers::default();
         } else {
             self.wrote_blocks.clear();
         }
