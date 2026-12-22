@@ -179,14 +179,28 @@ fn hand_overs(device: &Device) -> [u64; 2] {
 /// A fill of an exported block in flight behind the gate, its acquire and its release pending
 /// around it, then the consumer's report of a loss, the last handle of the block dropped, and the
 /// completion thread in its idle wait: while the gate holds them, the fill does not end, no
-/// recorder goes back to have its command pool reset under the command buffers pending in it, and
-/// the export lives. A second fill of the block, held at an event's value that never comes, is
-/// handed over by nothing. Once the gate opens, the fill ends DeviceLost in flight and the held
-/// one not in flight, every recorder comes back, the hand-overs' one among them, and the export
-/// goes.
+/// recorder of theirs goes back to have its command pool reset under the command buffers pending in
+/// it, and the export lives. A second fill of the block, held at an event's value that never comes,
+/// is handed over by nothing: the submit thread ends it, and it retires before the idle wait, its
+/// own recorder with it, where the completion thread takes it before it learns of the loss, or
+/// after that wait. Once the gate opens, the fill ends DeviceLost in flight and the held one not in
+/// flight, every recorder comes back, the hand-overs' one among them, and the export goes.
 #[test]
 fn a_reported_loss_keeps_what_pending_hand_overs_use_until_they_are_done() {
-    each_device(Label::ReportedLossHandOver, |name, _, device| {
+    pending_hand_overs_at_a_loss(Label::ReportedLossHandOver, false);
+}
+
+/// The same where the held fill retires before the completion thread learns of the loss, the order
+/// a completion thread that wakes late at a report leaves to chance.
+#[test]
+fn a_held_command_buffer_ended_ahead_of_the_idle_wait_leaves_pending_hand_overs_whole() {
+    pending_hand_overs_at_a_loss(Label::ReportedLossHeldFirst, true);
+}
+
+/// Where `held_first`, the submit thread learns of the loss, and the held fill retires, before the
+/// report reaches the completion thread.
+fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
+    each_device(label, |name, _, device| {
         let Some(buffer) = shared_with_another_api(name, &device) else {
             return;
         };
@@ -215,22 +229,32 @@ fn a_reported_loss_keeps_what_pending_hand_overs_use_until_they_are_done() {
         };
         assert_eq!(handed(), [1, 1], "{name}: the fill's acquire and release");
         let resets = core.recorders.resets();
+        if held_first {
+            core.work.lose(loss());
+            // Once it returns, what the held fill used went back.
+            finished(name, &held);
+        }
         core.fail_waits.store(1, Relaxed);
         device.report_loss(loss());
         within("the idle wait's failed call", || {
             core.fail_waits.load(Relaxed) == 0
         });
         std::thread::sleep(QUIET);
+        // The held fill's recorder, of command buffers never submitted, comes back with it.
+        let held_ended = done(&held);
+        if held_ended {
+            finished(name, &held);
+        }
         let kept = (
             done(&in_flight),
             core.recorders.resets() - resets,
             device.counters().gauges().exports,
         );
-        if kept != (false, 0, 1) {
+        if kept != (false, u64::from(held_ended), 1) || (held_first && !held_ended) {
             std::mem::forget(busy);
             panic!(
-                "{name}: at the reported loss, while the gate holds the hand-overs: (the fill \
-                 ended, recorders back, exports) {kept:?}"
+                "{name}: at the reported loss, while the gate holds the hand-overs, the held fill \
+                 ended {held_ended}: (the fill in flight ended, recorders back, exports) {kept:?}"
             );
         }
         busy.open();
@@ -250,7 +274,10 @@ fn a_reported_loss_keeps_what_pending_hand_overs_use_until_they_are_done() {
         let counters = device.counters();
         drop((in_flight, held));
         within("the export to go", || counters.gauges().exports == 0);
-        println!("reported loss: {name}: two hand-overs pending kept their block and recorder");
+        println!(
+            "reported loss: {name}: two hand-overs pending kept their block and recorder, the held \
+             fill ended ahead of the idle wait: {held_ended}"
+        );
         drop((busy, event, queue, device));
     });
 }

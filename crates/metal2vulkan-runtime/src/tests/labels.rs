@@ -975,6 +975,7 @@ labels! {
     ReportedLossAsGiven = "reported_loss_as_given",
     ReportedLossHandOver = "reported_loss_hand_over",
     ReportedLossHandOverSubmission = "reported_loss_hand_over_submission",
+    ReportedLossHeldFirst = "reported_loss_held_first",
     ReportedLossIdleWait = "reported_loss_idle_wait",
     ReportedLossUploadWait = "reported_loss_upload_wait",
     ResolveColor = "resolve_color",
