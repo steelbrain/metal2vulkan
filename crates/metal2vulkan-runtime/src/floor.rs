@@ -1455,6 +1455,8 @@ pub struct Capabilities {
     /// renders through a render pass object and draws can read through input attachments or
     /// a copy of the image.
     pub feedback_loop: bool,
+    /// Whether `bufferDeviceAddressCaptureReplay` is enabled for checkpoint/restore.
+    pub buffer_device_address_capture_replay: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
     /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
@@ -1953,6 +1955,14 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
+    // Capture/replay can be opted out per process: drivers that mis-handle
+    // the capture-replay allocation mode (measured: texture corruption on
+    // Turing/Ampere with 620.70.06) are excluded without a rebuild.
+    let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE
+        && std::env::var_os("METAL2VULKAN_CAPTURE_REPLAY").is_none_or(|v| v != "0");
+    if capture_replay {
+        features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
+    }
     for feature in (OPTIONAL.iter().chain(PORTABILITY_STATED))
         .chain(STEP_RATES)
         .chain(MIN_LOD_CLAMPS)
@@ -2074,6 +2084,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         dual_source_blend: features.core.dual_src_blend == vk::TRUE,
         attachment_reads,
         feedback_loop,
+        buffer_device_address_capture_replay: capture_replay,
         tile_image_color_read,
         unified_layouts,
         pipeline_libraries,
