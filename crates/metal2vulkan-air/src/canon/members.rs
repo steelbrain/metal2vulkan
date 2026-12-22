@@ -38,6 +38,12 @@ use crate::ir::{InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
 use super::fold::Folder;
 use super::rewrite::{filled, invariant, scoped};
 
+#[cfg(test)]
+std::thread_local! {
+    /// Tests only: the bodies [`rebuild`] has made on this thread.
+    pub(super) static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What a member is read as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
@@ -474,6 +480,8 @@ fn rebuild(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Body, Error> {
+    #[cfg(test)]
+    REBUILDS.with(|n| n.set(n.get() + 1));
     let dead = unread(body, types, p, m, held)?;
     let mut beside: BTreeMap<InstId, Vec<usize>> = BTreeMap::new();
     charge::<(InstId, Vec<usize>, usize)>(p.made.len(), m, held)?;

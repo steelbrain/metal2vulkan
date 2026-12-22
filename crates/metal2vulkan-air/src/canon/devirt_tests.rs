@@ -2008,6 +2008,49 @@ fn a_bound_table_returned_inside_a_struct_is_its_parameter() {
     assert!(!text.contains("value "), "a struct value is left: {text}");
 }
 
+/// The bodies the members of struct values were read out of, made again, in this thread's tests.
+fn rebuilds() -> usize {
+    super::members::REBUILDS.with(std::cell::Cell::get)
+}
+
+/// A body is made again to read its structs' members only where devirtualization may carry a
+/// pointer they hold: a kernel that calls through a table and keeps a buffer's address in a struct
+/// is not, in any round, and keeps its struct; one that keeps a table's entry in the struct is,
+/// once.
+#[test]
+fn a_body_whose_structs_hold_data_pointers_is_not_made_again() {
+    for entry in [false, true] {
+        let mut m = ModuleBuilder::new();
+        let void = m.void();
+        let i32t = m.int(32);
+        let dev = m.ptr(AddrSpace::Device);
+        let thread = m.ptr(AddrSpace::Thread);
+        let ptr = if entry { thread } else { dev };
+        let ty = held_ty(&mut m, ptr);
+        let decl = lookup_decl(&mut m);
+        let kty = m.fn_ty(void, &[dev, dev, i32t]);
+        let mut k = m.define("k", kty);
+        let fp = lookup(&mut k, decl, arg(1), arg(2));
+        let v = held(&mut k, ty, if entry { fp } else { arg(0) }, arg(2));
+        let kept = member(&mut k, ptr, v, &[0, 0]);
+        let (fp, place) = if entry { (kept, arg(0)) } else { (fp, kept) };
+        let r = call_through(&mut k, fp, arg(2));
+        store(&mut k, r, place);
+        k.ret(None);
+        let kf = k.finish();
+        let module = m.finish().unwrap();
+        let mut abi = abi();
+        abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
+        let before = rebuilds();
+        let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert_eq!(rebuilds() - before, usize::from(entry), "{entry}");
+        let text = print(&e.module);
+        assert!(text.contains("switch "), "{entry}: {text}");
+        assert_eq!(text.contains("value "), !entry, "{entry}: {text}");
+    }
+}
+
 /// A default-constructed table is the null table: joined with a table of an argument buffer, it is
 /// the id 0 of the `select` that chooses between them. On its own it reads no table: it is null
 /// (the kernel stores 1). No call that makes one is left.
