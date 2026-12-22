@@ -67,23 +67,40 @@ pub(crate) fn plan(
         && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half))
     {
         use crate::device::VkFeature as VF;
-        use crate::error::{Error, Feature, RuntimeInput, Unsupported};
+        use crate::error::{Attachment, Capability, Error, Feature, RuntimeInput, Unsupported};
         use crate::pipeline::sym::SampledType;
 
         if !rules.iter().flatten().all(|&r| computes(r)) {
             return Err(Unsupported::not_implemented(Feature::Format).into());
         }
+        // The device orders the read within a draw through the attachment's coherent tile image, or
+        // through its input attachment where the device has no feedback loop.
         let feats = &cx.profile.fields().enabled.features;
-        let ordered = if cx.inputs.tile_image_attachments {
-            feats.contains(&VF::ShaderTileImageColorReadAccess)
-        } else {
-            feats.contains(&VF::RasterizationOrderColorAttachmentAccess)
-                && !feats.contains(&VF::AttachmentFeedbackLoopLayout)
-        };
-        if !(1..=4).contains(&f.lanes) || !ordered || cx.inputs.arrayed_fetches.contains(&color) {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
+        let tile = feats.contains(&VF::ShaderTileImageColorReadAccess);
+        let input = feats.contains(&VF::RasterizationOrderColorAttachmentAccess)
+            && !feats.contains(&VF::AttachmentFeedbackLoopLayout);
+        if !tile && !input {
+            let refused = Unsupported::needs_any_of(
+                Feature::FramebufferFetch,
+                vec![
+                    vec![Capability::Feature(VF::ShaderTileImageColorReadAccess)],
+                    vec![Capability::Feature(
+                        VF::RasterizationOrderColorAttachmentAccess,
+                    )],
+                ],
+            );
+            return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        if cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float) {
+        // The inputs give the color no such read: the other kind of input, none of its numeric
+        // class, or an arrayed fetch, whose element alone reads a layered target.
+        let given = match cx.inputs.tile_image_attachments {
+            true => tile,
+            false => input,
+        };
+        if !given
+            || cx.inputs.arrayed_fetches.contains(&color)
+            || cx.inputs.input_attachments.get(&color) != Some(&SampledType::Float)
+        {
             return Err(Error::NeedsInput(RuntimeInput::OrderedColorInput));
         }
         cx.families

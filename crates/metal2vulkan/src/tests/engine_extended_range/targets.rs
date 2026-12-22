@@ -1601,6 +1601,8 @@ fn ordered_r32_add_is_limited_to_red_addition_and_the_input_slots() {
 
 #[test]
 fn ordered_r32_add_requires_a_single_sample_float_input() {
+    use crate::device::VkFeature;
+    use crate::error::Capability;
     use crate::pipeline::sym::SampledType;
     let Some(bc) = fixture() else { return };
     let device = r32_device(false, true, false);
@@ -1623,11 +1625,26 @@ fn ordered_r32_add_requires_a_single_sample_float_input() {
     let mut array = inputs;
     array.arrayed_fetches.insert(0);
     for wrong in [tile, array] {
-        assert!(matches!(
-            compile_with(&bc, "rt6_fill_r32float", p, &wrong),
-            Err(Error::Unsupported(u)) if u.feature == Feature::Format
-        ));
+        assert_eq!(
+            compile_with(&bc, "rt6_fill_r32float", p, &wrong).unwrap_err(),
+            Error::NeedsInput(RuntimeInput::OrderedColorInput)
+        );
     }
+    // A device that orders neither read refuses the rule, naming both reads' features.
+    let unordered = r32_device(false, false, false);
+    let mut given = fragment_inputs(&r, p);
+    given.input_attachments.insert(0, SampledType::Float);
+    let e = compile_with(&bc, "rt6_fill_r32float", unordered.profile(), &given).unwrap_err();
+    let wanted = [
+        VkFeature::ShaderTileImageColorReadAccess,
+        VkFeature::RasterizationOrderColorAttachmentAccess,
+    ]
+    .map(|f| vec![Capability::Feature(f)]);
+    assert!(
+        matches!(&e, Error::Unsupported(u) if u.feature == Feature::FramebufferFetch
+            && u.needs == Needs::AnyOf(wanted.to_vec())),
+        "{e:?}"
+    );
     // Without a fragment output, the descriptor alone must not request an input.
     let linked = link(&[&v], &render(&r), p).unwrap();
     let attachment = linked.graphics.as_ref().unwrap().color_attachments[0].unwrap();
@@ -1732,7 +1749,7 @@ fn float_32_bit_targets_compile_and_link_shader_blend_without_native_blend() {
             inp.input_attachments = in_atts(&r.color_attachments, false, p);
             if tile && sh {
                 inp.tile_image_attachments = false;
-                assert_unsup(compile_with(&bc, frag, p, &inp));
+                assert_eq!(compile_with(&bc, frag, p, &inp).unwrap_err(), need_ord);
                 inp.tile_image_attachments = true;
             }
             let f = compile_with(&bc, frag, p, &inp).unwrap();
