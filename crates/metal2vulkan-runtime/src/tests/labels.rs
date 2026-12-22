@@ -716,6 +716,7 @@ labels! {
     Layouts = "layouts",
     LineBytes = "line_bytes",
     LineBytesHeap = "line_bytes_heap",
+    LineBytesImage = "line_bytes_image",
     LineFirstDraw = "line_first_draw",
     LineWidth = "line_width",
     LinearPitch = "linear_pitch",

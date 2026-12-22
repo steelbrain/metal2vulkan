@@ -433,16 +433,12 @@ mod on_device {
         );
     }
 
-    /// Two resources of one Shared heap, placed one after the other by the heap's own answers,
-    /// lie in no line together: 64 pairs of texture buffers of nine texels, `R32Uint`, each at the
-    /// first multiple of `Device::heap_texture_size_and_align`'s alignment past the one before it.
-    /// A blit writes the first of every pair, command buffer after command buffer, while a thread
-    /// stores into the bytes of the second, and no byte the thread stored is put back. And the
-    /// answer for an image, of every kind asked, is a multiple of the device's
-    /// `nonCoherentAtomSize`, so no image starts in a line of the buffer before it.
+    /// `Device::heap_texture_size_and_align`'s alignment of an image, of every kind asked, is a
+    /// multiple of the device's `nonCoherentAtomSize`, so no image placed by it starts in a line
+    /// of the buffer before it (the Iris Xe's own alignment of a 1D `R8Unorm` image is 1).
     #[test]
-    fn every_device_places_no_two_heap_resources_in_one_line() {
-        each_device(Label::LineBytesHeap, |name, _, device| {
+    fn every_device_starts_a_heap_s_image_on_a_line_of_its_own() {
+        each_device(Label::LineBytesImage, |name, _, device| {
             let atom = device.core().atom;
             let kinds = [
                 TextureType::Type1D,
@@ -465,7 +461,17 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {kind:?} {format:?}: {error}"));
                 assert_eq!(fit.align % atom, 0, "{name}: {kind:?} {format:?}: {fit:?}");
             }
+        });
+    }
 
+    /// Two resources of one Shared heap, placed one after the other by the heap's own answers,
+    /// lie in no line together: 64 pairs of texture buffers of nine texels, `R32Uint`, each at the
+    /// first multiple of `Device::heap_texture_size_and_align`'s alignment past the one before it.
+    /// A blit writes the first of every pair, command buffer after command buffer, while a thread
+    /// stores into the bytes of the second, and no byte the thread stored is put back.
+    #[test]
+    fn every_device_places_no_two_heap_resources_in_one_line() {
+        each_device(Label::LineBytesHeap, |name, _, device| {
             const TEXELS: u32 = 9;
             let mut d =
                 TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, TEXELS, 1);

@@ -1935,7 +1935,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   accesses of host-coherent memory apart by the byte ("If the device memory was allocated without
   the `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` set, these guarantees must be made for an extended
   range"), so the loss is the driver's, and since a kernel's plain store has it, no form of the
-  runtime's avoids it. The RTX 2080, RTX 5080, RX 550, Radeon 780M and lavapipe lost no byte
+  runtime's avoids it. The RTX 2080, RTX 5080, Radeon 780M and lavapipe lost no byte
   (`tests::line_bytes`). Metal promises the bytes to no program: "Ensure that all changes you
   schedule on either the CPU or GPU for a resource that uses shared memory complete before
   accessing that resource on the other processor" (`MTLStorageMode.shared`); an Intel UHD Graphics
@@ -4193,7 +4193,10 @@ same colour with the larger mantissas.
   image's memory alignment, takes them: NVIDIA lays a linear image's rows at the row
   rounded to 128 bytes, AMD to 256, so a pitch rounded to 256 is copied on NVIDIA; the Iris Xe
   lays them at the row itself (the answer is the texel's bytes), so a pitch rounded past the row
-  is copied there. In a recorded play of a compute workload on the RTX 5080 Laptop, 80 textures of
+  is copied there. An image at any pitch in place takes an explicit `DRM_FORMAT_MOD_LINEAR` layout
+  over exportable memory, which the Iris Xe's driver (ANV, Mesa 26.2.6) maps uncached: the CPU's
+  loads of 3800 by 2160 `RGBA8Unorm` texels took 146.4 ms there against 6.1 ms from Shared memory,
+  so the runtime does not build it. In a recorded play of a compute workload on the RTX 5080 Laptop, 80 textures of
   2448x3264 RGBA8 at 9,984 bytes a row, against the device's linear row of 9,856, took 206 copies
   of 3,835,938,720 bytes in three frames, 95.2% of the play's pitch-copy bytes; their cost on those
   frames was not resolved: the means read 0.9% more GPU busy time and 2.2% more wall time, with
