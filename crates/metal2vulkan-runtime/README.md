@@ -3353,6 +3353,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   reaches it through a handle was encoded, with none alive then, is read through a `float` view of
   its unsigned image, which Vulkan leaves undefined. Trigger: a guest's walk or kept stream that
   makes its first such plane after encoding the work that reads it.
+- While a padded 10-bit plane lives, a function that may reach a `float` texture through a handle
+  tests each such texture's word, and its first draw or dispatch makes the content for the planes
+  and waits for it (`Metrics::translations_at_encode`), where Metal makes none. The GPU time of one
+  linear sample a pixel of a 1920 by 1080 `RGBA8Unorm` texture went from 2.01 to 2.05 ms on an Iris
+  Xe (Mesa 26.2.6), and stayed within 1% on an RTX 3090 (NVIDIA 620.85.02) and a Radeon 780M
+  (RADV, Mesa 26.3.2); a sample of a plane itself takes 1.9 to 2.6 times as long, its four texels
+  fetched and filtered in the function. With none alive the function runs its own content.
 - A filtered sample of a `BGR10_XR_sRGB` texture through a handle, of a 1D, 3D or cube one,
   through an anisotropic sampler, or in a function of more than four samples that may filter
   such textures at slots, decodes the device's filter of the codes, where Metal filters the
