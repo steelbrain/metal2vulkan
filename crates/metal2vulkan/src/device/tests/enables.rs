@@ -111,10 +111,13 @@ fn recommendations_are_closed_fixed_points_on_every_committed_profile() {
     assert!(m.extensions.contains(&VkExtension::KhrPortabilitySubset));
 }
 
-/// Only an ordered subpass reading a 32-bit float destination of a shader blend
-/// needs raster order. None of the committed profiles requires this path.
+/// Only the path that renders through input attachments, a device without the attachment
+/// feedback loop, enables raster order, its colour member alone, and there only where a shader
+/// blend reads its destination in order: a 32-bit float format's where it does not blend, and
+/// `BGR10_XR`'s blend of the source's color where the device has no `dualSrcBlend`. None of the
+/// committed profiles requires this path.
 #[test]
-fn only_unblendable_r32_on_the_input_path_enables_colour_order() {
+fn only_shader_blends_on_the_input_path_enable_colour_order() {
     let d = profile("lavapipe");
     let order = VkFeature::RasterizationOrderColorAttachmentAccess;
     let ext = VkExtension::ExtRasterizationOrderAttachmentAccess;
@@ -122,17 +125,23 @@ fn only_unblendable_r32_on_the_input_path_enables_colour_order() {
     assert!(d
         .features
         .contains(&VkFeature::AttachmentFeedbackLoopLayout));
+    assert!(d.features.contains(&VkFeature::DualSrcBlend));
     for fmt in [
         vk::Format::R32_SFLOAT,
         vk::Format::R32G32_SFLOAT,
         vk::Format::R32G32B32A32_SFLOAT,
     ] {
         assert!(d.formats.supports(fmt, FormatUsage::ColorAttachmentBlend));
-        for (feedback, blend) in [(true, true), (true, false), (false, true), (false, false)] {
+        for view in 0..8u32 {
+            let (feedback, blend, dual) = (view & 1 != 0, view & 2 != 0, view & 4 != 0);
+            let what = format!("{fmt:?} feedback {feedback} blend {blend} dual {dual}");
             let mut desc = d.clone();
             if !feedback {
                 desc.features
                     .remove(&VkFeature::AttachmentFeedbackLoopLayout);
+            }
+            if !dual {
+                desc.features.remove(&VkFeature::DualSrcBlend);
             }
             if !blend {
                 let properties = desc.formats.formats.get_mut(&fmt).unwrap();
@@ -141,16 +150,9 @@ fn only_unblendable_r32_on_the_input_path_enables_colour_order() {
                     .difference(vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
             }
             let rec = desc.recommended_enables();
-            assert_eq!(
-                rec.features.contains(&order),
-                !feedback && !blend,
-                "{fmt:?}"
-            );
-            assert_eq!(
-                rec.extensions.contains(&ext),
-                !feedback && !blend,
-                "{fmt:?}"
-            );
+            let ordered = !feedback && (!blend || !dual);
+            assert_eq!(rec.features.contains(&order), ordered, "{what}");
+            assert_eq!(rec.extensions.contains(&ext), ordered, "{what}");
             assert!(!rec
                 .features
                 .contains(&VkFeature::RasterizationOrderDepthAttachmentAccess));
@@ -164,7 +166,7 @@ fn only_unblendable_r32_on_the_input_path_enables_colour_order() {
                         .unwrap()
                         .required_enables(),
                     rec,
-                    "{fmt:?}"
+                    "{what}"
                 );
             }
         }

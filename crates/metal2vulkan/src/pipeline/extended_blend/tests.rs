@@ -230,16 +230,94 @@ fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
                 };
                 assert_eq!(shader_blend(pf, &b), want, "{b:?}");
                 assert_eq!(covered(pf, &b), replace, "{b:?}");
-                for linear in [
-                    PixelFormat::BGR10XR,
-                    PixelFormat::BGRA10XR,
-                    PixelFormat::RGB10A82PXR10,
-                ] {
+                for linear in [PixelFormat::BGRA10XR, PixelFormat::RGB10A82PXR10] {
                     assert_eq!(shader_blend(linear, &b), None, "{linear:?} {b:?}");
                 }
             }
         }
     }
+}
+
+/// `BGR10_XR`'s blends whose color's destination factor is the source's color or one minus it,
+/// added or subtracted under a source factor the function folds, take one of two forms by the
+/// device's `dualSrcBlend` alone, whatever their alpha
+/// factors: with it, Vulkan's blend of the codes, which covers each of them and reads the
+/// destination factor from a second output (`SRC1_COLOR` or its complement, with the second
+/// output's lanes); without it, the function's ([`shader_blend`]: a fetch of the destination),
+/// with no Vulkan blend. Every other `BGR10_XR` blend is the same on both: Vulkan's, or refused.
+#[test]
+fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
+    use vk::BlendFactor as V;
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let pf = PixelFormat::BGR10XR;
+    let dual = crate::pipeline::testing::profile("lavapipe").expect("profile");
+    let single = crate::pipeline::testing::profile_without("lavapipe", &[VkFeature::DualSrcBlend])
+        .expect("profile");
+    assert!(dual.fields().fragment.dual_src_blend);
+    assert!(!single.fields().fragment.dual_src_blend);
+    let mut candidates = 0;
+    for &src in F::ALL {
+        for &dst in F::ALL {
+            for &op in O::ALL {
+                let mut b = blend(src, dst, op);
+                b.source_alpha = F::BlendAlpha;
+                b.destination_alpha = F::OneMinusSourceColor;
+                // Metal's placeholders resolved to their defaults: one, zero, added.
+                let (src, dst, op) = (b.source_rgb, b.destination_rgb, b.rgb_operation);
+                let what = format!("{src:?} {dst:?} {op:?}");
+                let want = matches!(op, O::Add | O::Subtract)
+                    && matches!(dst, F::SourceColor | F::OneMinusSourceColor)
+                    && folds(pf, src);
+                assert_eq!(
+                    shader_blend(pf, &b),
+                    want.then_some(ShaderBlend::Fetch),
+                    "{what}"
+                );
+                let mut c = ColorAttachmentDescriptor::new(pf);
+                c.blending_enabled = true;
+                c.source_rgb_blend_factor = src;
+                c.destination_rgb_blend_factor = dst;
+                c.rgb_blend_operation = op;
+                let (on_dual, on_single) = (extended_blend(&c, &dual), extended_blend(&c, &single));
+                if !want {
+                    assert_eq!(on_dual.is_ok(), on_single.is_ok(), "{what}");
+                    assert_eq!(
+                        on_dual.ok().flatten().map(|x| x.state),
+                        on_single.ok().flatten().map(|x| x.state),
+                        "{what}"
+                    );
+                    continue;
+                }
+                candidates += 1;
+                assert!(covered(pf, &b), "{what}: covered");
+                let (from, _) = reads(pf, &b).expect("Vulkan's reads");
+                assert!(
+                    matches!(from[0], Read::Synthesized(false, _)),
+                    "{what}: a second output"
+                );
+                let x = (on_dual.unwrap_or_else(|e| panic!("{what}: {e}")))
+                    .unwrap_or_else(|| panic!("{what}: Vulkan's blend"));
+                let factor = match dst {
+                    F::SourceColor => V::SRC1_COLOR,
+                    _ => V::ONE_MINUS_SRC1_COLOR,
+                };
+                assert_eq!(
+                    (x.state.src_color, x.state.dst_color),
+                    (V::ONE, factor),
+                    "{what}"
+                );
+                assert!(x.lanes.is_some(), "{what}: the second output's lanes");
+                assert!(
+                    matches!(on_single, Ok(None)),
+                    "{what}: the function's blend"
+                );
+            }
+        }
+    }
+    // Ten source factors (the nine the function folds, and the placeholder's one), two destination
+    // factors, three operations (added, subtracted, and the placeholder's added).
+    assert_eq!(candidates, 10 * 2 * 3);
 }
 
 /// The blends the notes name: straight alpha-over, a source factor of zero, a minimum and a maximum

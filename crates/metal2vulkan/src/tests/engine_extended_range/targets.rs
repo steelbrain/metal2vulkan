@@ -1917,3 +1917,369 @@ define <4 x float> @cov_f4(i32 %0, i32 %1) {
     assert_eq!(f_c01.interface.io.coverage_loop, CoverageLoop::Looped);
     check_ok(&f_c01, &lnk(&[&tv, &f_c01], &r_c01, tp).unwrap().table, tp);
 }
+
+/// The view of lavapipe with its dual-source blending, its attachment feedback loop and its
+/// rasterization-order colour reads each kept or removed.
+fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device {
+    use crate::device::VkFeature;
+    let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+    for (kept, feature) in [
+        (dual, VkFeature::DualSrcBlend),
+        (feedback, VkFeature::AttachmentFeedbackLoopLayout),
+        (ordered, VkFeature::RasterizationOrderColorAttachmentAccess),
+    ] {
+        if !kept {
+            assert!(desc.features.remove(&feature), "lavapipe's {feature:?}");
+        }
+    }
+    crate::device::Device::from_queries(desc).unwrap()
+}
+
+/// The blends of [`bgr10_xr_source_color_blends_are_dual_source_or_the_functions`]: screen,
+/// modulate, and the subtraction the window note measured worst.
+const SOURCE_COLOR_BLENDS: [(
+    &str,
+    crate::metal::BlendFactor,
+    crate::metal::BlendFactor,
+    crate::metal::BlendOperation,
+); 3] = {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    [
+        ("screen", F::One, F::OneMinusSourceColor, O::Add),
+        ("modulate", F::Zero, F::SourceColor, O::Add),
+        (
+            "subtracted",
+            F::OneMinusSourceAlpha,
+            F::SourceColor,
+            O::Subtract,
+        ),
+    ]
+};
+
+/// The fragment function `entry` of `bc` and its link with `v` into one `BGR10_XR` attachment
+/// under the blend `(src, dst, op)` on `p`, given the colour's input attachment where `input`.
+fn source_color_pipeline(
+    bc: &[u8],
+    (entry, v): (&str, &crate::library::FunctionArtifact),
+    (src, dst, op): (
+        crate::metal::BlendFactor,
+        crate::metal::BlendFactor,
+        crate::metal::BlendOperation,
+    ),
+    p: &crate::device::DeviceProfile,
+    input: bool,
+) -> Result<
+    (
+        std::sync::Arc<crate::library::FunctionArtifact>,
+        crate::pipeline::link::Linked,
+    ),
+    Error,
+> {
+    let mut r = pipeline_of(PixelFormat::BGR10XR, ColorWriteMask::ALL, true);
+    let c = r.color_attachments[0].as_mut().expect("attachment");
+    c.source_rgb_blend_factor = src;
+    c.destination_rgb_blend_factor = dst;
+    c.rgb_blend_operation = op;
+    let mut inputs = fragment_inputs(&r, p);
+    if input {
+        inputs.input_attachments =
+            crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+    }
+    let f = compile_with(bc, entry, p, &inputs)?;
+    let l = link(&[v, &*f], &render(&r), p)?;
+    for s in [v, &*f] {
+        let w = relocate(s, &l.table).expect("relocate");
+        check_words_valid(&w, &s.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
+    }
+    Ok((f, l))
+}
+
+/// `BGR10_XR` under a blend whose color's destination factor is the source's color or one minus it
+/// takes one of two forms, chosen by the device's `dualSrcBlend` alone:
+///
+/// - With `dualSrcBlend`, whatever else the device has (the attachment feedback loop, ordered
+///   colour reads, both or neither: MoltenVK's committed M3 profile has neither), Vulkan's blend of
+///   the codes as before: the function reads no destination (no `PushField::FetchedColor`), writes
+///   the second output whose lanes `rotated_factors` names, and link gives the attachment Vulkan's
+///   source factor one and its destination factor read from the second output (`SRC1_COLOR` or its
+///   complement), whose pipeline needs `dualSrcBlend`, with `ExtendedRangeBlend` and no
+///   `ExtendedRangeFetch`.
+/// - Without it, the fragment function's blend: it fetches the destination and writes no second
+///   output, and link gives the attachment no Vulkan blend, a mask of every channel and a pipeline
+///   that needs no `dualSrcBlend`. With the loop it reads the pushed element and requires nothing
+///   more; without it, it needs the colour's input attachment (`NeedsInput(OrderedColorInput)`
+///   without one) and requires `rasterizationOrderColorAttachmentAccess`, reading it in place. It
+///   records `ExtendedRangeBlend` and `ExtendedRangeFetch`, and no window note: Vulkan clamps no
+///   source term or factor of it.
+/// - Without it and with neither the loop nor ordered reads, refused `FramebufferFetch` at the
+///   attachment, naming both. Before this form such a device refused it `DualSourceBlending`
+///   (issue 64).
+///
+/// Every module passes L3.
+#[test]
+fn bgr10_xr_source_color_blends_are_dual_source_or_the_functions() {
+    use crate::device::VkFeature;
+    use crate::error::Capability;
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::artifact::PrecisionNote;
+    use vk::ColorComponentFlags as C;
+    let Some(bc) = fixture() else { return };
+    let mut devices: Vec<(String, crate::device::DeviceProfile)> = Vec::new();
+    for dual in [true, false] {
+        for feedback in [true, false] {
+            for ordered in [true, false] {
+                let p = xr_device(dual, feedback, ordered).profile().clone();
+                devices.push((
+                    format!("lavapipe dual {dual} feedback {feedback} ordered {ordered}"),
+                    p,
+                ));
+            }
+        }
+    }
+    let moltenvk = crate::pipeline::testing::profile("moltenvk-m3").expect("profile");
+    assert!(
+        moltenvk.fields().fragment.dual_src_blend,
+        "moltenvk-m3's dualSrcBlend"
+    );
+    devices.push(("moltenvk-m3".to_string(), moltenvk));
+    let (mut dual_made, mut shader_made, mut refused) = (0, 0, 0);
+    for (device, p) in &devices {
+        let enabled = &p.fields().enabled.features;
+        let feedback = enabled.contains(&VkFeature::AttachmentFeedbackLoopLayout);
+        let ordered = enabled.contains(&VkFeature::RasterizationOrderColorAttachmentAccess);
+        let dual = p.fields().fragment.dual_src_blend;
+        let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+        for (name, src, dst, op) in SOURCE_COLOR_BLENDS {
+            for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
+                let what = format!("{device} {name} {entry}");
+                let made = source_color_pipeline(&bc, (entry, &*v), (src, dst, op), p, false);
+                if dual {
+                    let (f, l) = made.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    assert!(
+                        !f.interface
+                            .push
+                            .fields
+                            .iter()
+                            .any(|e| matches!(e.field, PushField::FetchedColor { .. })),
+                        "{what}: a fetch of the destination"
+                    );
+                    assert!(
+                        f.interface.io.rotated_factors.contains_key(&0),
+                        "{what}: the second output's lanes"
+                    );
+                    assert!(
+                        f.precision.contains(&PrecisionNote::ExtendedRangeBlend),
+                        "{what}"
+                    );
+                    assert!(
+                        !f.precision.contains(&PrecisionNote::ExtendedRangeFetch),
+                        "{what}"
+                    );
+                    let g = l.graphics.as_ref().expect("graphics");
+                    assert!(
+                        g.color_blend_features().contains(&VkFeature::DualSrcBlend),
+                        "{what}: dualSrcBlend"
+                    );
+                    let a = g.color_attachments[0].expect("attachment");
+                    let b = a.blend.expect("a blend");
+                    let from = match dst {
+                        F::SourceColor => vk::BlendFactor::SRC1_COLOR,
+                        _ => vk::BlendFactor::ONE_MINUS_SRC1_COLOR,
+                    };
+                    assert_eq!(
+                        (b.src_color, b.dst_color),
+                        (vk::BlendFactor::ONE, from),
+                        "{what}"
+                    );
+                    dual_made += 1;
+                    continue;
+                }
+                if !feedback && !ordered {
+                    let wanted = Needs::AnyOf(vec![
+                        vec![Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout)],
+                        vec![Capability::Feature(
+                            VkFeature::RasterizationOrderColorAttachmentAccess,
+                        )],
+                    ]);
+                    match made {
+                        Err(Error::Unsupported(u))
+                            if u.feature == Feature::FramebufferFetch && u.needs == wanted =>
+                        {
+                            assert!(
+                                u.location
+                                    .as_ref()
+                                    .is_some_and(|at| at.attachment().is_some()),
+                                "{what}: {u:?}"
+                            );
+                        }
+                        other => panic!("{what}: {:?}", other.map(|_| ())),
+                    }
+                    refused += 1;
+                    continue;
+                }
+                let (f, l) = match feedback {
+                    true => made.unwrap_or_else(|e| panic!("{what}: {e}")),
+                    false => {
+                        assert!(
+                            matches!(
+                                made,
+                                Err(Error::NeedsInput(RuntimeInput::OrderedColorInput))
+                            ),
+                            "{what}: {:?}",
+                            made.map(|_| ())
+                        );
+                        source_color_pipeline(&bc, (entry, &*v), (src, dst, op), p, true)
+                            .unwrap_or_else(|e| panic!("{what}: with the input: {e}"))
+                    }
+                };
+                assert!(
+                    f.interface
+                        .push
+                        .fields
+                        .iter()
+                        .any(|e| matches!(e.field, PushField::FetchedColor { color: 0, .. })),
+                    "{what}: the destination's fetch"
+                );
+                assert!(
+                    f.interface.io.rotated_factors.is_empty(),
+                    "{what}: a second output's lanes"
+                );
+                assert!(
+                    !f.interface
+                        .io
+                        .outputs
+                        .iter()
+                        .any(|o| matches!(o.role, IoRole::Color { index: 1, .. })),
+                    "{what}: a second output"
+                );
+                assert!(
+                    !f.requirements.features.contains(&VkFeature::DualSrcBlend),
+                    "{what}: dualSrcBlend"
+                );
+                assert_eq!(
+                    f.requirements
+                        .features
+                        .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+                    !feedback,
+                    "{what}: the ordering"
+                );
+                assert_eq!(
+                    f.interface.in_place_colors,
+                    match feedback {
+                        true => Vec::new(),
+                        false => vec![0],
+                    },
+                    "{what}: in place"
+                );
+                for note in [
+                    PrecisionNote::ExtendedRangeBlend,
+                    PrecisionNote::ExtendedRangeFetch,
+                ] {
+                    assert!(f.precision.contains(&note), "{what}: {note:?}");
+                }
+                assert!(
+                    !f.precision
+                        .contains(&PrecisionNote::ExtendedRangeBlendWindow),
+                    "{what}: the window note"
+                );
+                let g = l.graphics.as_ref().expect("graphics");
+                assert!(
+                    !g.color_blend_features().contains(&VkFeature::DualSrcBlend),
+                    "{what}: the pipeline's dualSrcBlend"
+                );
+                let a = g.color_attachments[0].expect("attachment");
+                assert!(a.blend.is_none(), "{what}: a Vulkan blend");
+                assert_eq!(a.write_mask, C::R | C::G | C::B | C::A, "{what}");
+                shader_made += 1;
+            }
+        }
+    }
+    // Each blend from both fills: four lavapipe views and MoltenVK's with dual-source blending,
+    // three without it that read in order, one with neither.
+    let each = SOURCE_COLOR_BLENDS.len() * 2;
+    assert_eq!(
+        (dual_made, shader_made, refused),
+        (5 * each, 3 * each, each)
+    );
+}
+
+/// Where the function takes the blend of [`SOURCE_COLOR_BLENDS`] (no `dualSrcBlend`), a mask of no
+/// color channel leaves it none, so it reads no destination and no device refuses it; where the
+/// device has `dualSrcBlend`, the mask changes nothing of the function's inputs. Alpha to one folds
+/// into the function's factors at color 0 alone. Without the loop, a color past the input
+/// attachments' names the loop alone.
+#[test]
+fn bgr10_xr_source_color_blends_in_the_function_follow_the_pipeline_state() {
+    use crate::device::VkFeature;
+    use crate::error::Capability;
+    use crate::metal::{BlendFactor as F, ColorWriteMask as M};
+    use crate::pipeline::artifact::PrecisionNote;
+    let Some(bc) = fixture() else { return };
+    let state = |mask: M, color: usize| {
+        let mut r = pipeline_of(PixelFormat::BGR10XR, mask, true);
+        let c = r.color_attachments[0].as_mut().expect("attachment");
+        c.source_rgb_blend_factor = F::OneMinusSourceAlpha;
+        c.destination_rgb_blend_factor = F::SourceColor;
+        r.color_attachments.swap(0, color);
+        r
+    };
+    for dual in [true, false] {
+        let device = xr_device(dual, false, false);
+        let p = device.profile();
+        let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+        for mask in [M::NONE, M::ALPHA] {
+            let r = state(mask, 0);
+            let inputs = fragment_inputs(&r, p);
+            let kept = inputs.extended_unorm_colors[&0].blend.is_some();
+            assert_eq!(kept, dual, "{mask:?}");
+            let f = compile_with(&bc, "rt6_fill_rgba32float", p, &inputs).expect("fragment");
+            assert_eq!(
+                f.precision.contains(&PrecisionNote::ExtendedRangeBlend),
+                dual,
+                "{mask:?}"
+            );
+            let l = link(&[&v, &f], &render(&r), p).expect("link");
+            let a = l.graphics.as_ref().expect("graphics").color_attachments[0].expect("color");
+            assert_eq!(a.blend.is_some(), dual, "{mask:?}");
+            assert!(a.write_mask.is_empty(), "{mask:?}");
+        }
+        let mut r = state(M::ALL, 0);
+        r.color_attachments[1] = r.color_attachments[0];
+        r.alpha_to_one = true;
+        let inputs = fragment_inputs(&r, p);
+        for (color, source) in [
+            (
+                0,
+                if dual {
+                    F::OneMinusSourceAlpha
+                } else {
+                    F::Zero
+                },
+            ),
+            (1, F::OneMinusSourceAlpha),
+        ] {
+            let b = inputs.extended_unorm_colors[&color].blend.expect("blend");
+            assert_eq!(
+                (b.source_rgb, b.destination_rgb),
+                (source, F::SourceColor),
+                "dual {dual} color {color}"
+            );
+        }
+    }
+    let ordered = xr_device(false, false, true);
+    let p = ordered.profile();
+    let past = crate::pipeline::IN_PLACE_COLORS;
+    let text = std::fs::read_to_string(engine_dir().join("rt6_samples.ll")).expect("fixture");
+    let zero = "!25 = !{!\"air.render_target\", i32 0,";
+    assert_eq!(text.matches(zero).count(), 1, "the float4 output's color");
+    let text = text.replace(zero, &zero.replace("i32 0", &format!("i32 {past}")));
+    let bc = metal2vulkan_devtools::llvm_assemble_text(&text).expect("the edited fixture");
+    let r = state(M::ALL, past as usize);
+    let e = compile_with(&bc, "rt6_fill_rgba32float", p, &fragment_inputs(&r, p)).unwrap_err();
+    let looped = Capability::Feature(VkFeature::AttachmentFeedbackLoopLayout);
+    assert!(
+        matches!(&e, Error::Unsupported(u) if u.feature == Feature::FramebufferFetch
+            && u.needs == Needs::AnyOf(vec![vec![looped]])),
+        "{e:?}"
+    );
+}
