@@ -2496,6 +2496,51 @@ pub(crate) mod on_device {
         });
     }
 
+    /// `command_buffer::size` in a kernel (`engine/icb_command_buffer_size.ll`): the commands each
+    /// of two buffers of one descriptor was made to hold.
+    #[test]
+    fn every_device_reads_how_many_commands_a_buffer_holds() {
+        let Some(shaders) = library(&engine_dir().join("icb_command_buffer_size.ll")) else {
+            return;
+        };
+        each_device(Label::IcbSizes, |name, _, device| {
+            let d = descriptor(3, 1);
+            let Some(few) = commands(name, &device, &d, 1) else {
+                return;
+            };
+            let many = ok(name, device.new_indirect_command_buffer(&d, 1000));
+            let sizes = kernel(name, &device, &shaders, "icb_sizes");
+            let mut buffers = Buffers::new(&device);
+            let mut ids = few.gpu_resource_id().to_le_bytes().to_vec();
+            ids.extend(many.gpu_resource_id().to_le_bytes());
+            let arguments = buffers.of(&device, &ids);
+            let read = buffers.of(&device, &[0xAA; 8]);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            ok(name, e.set_compute_pipeline_state(&sizes));
+            ok(name, e.set_buffer(Some(&arguments), 0, 0));
+            ok(name, e.set_buffer(Some(&read), 0, 1));
+            for commands in [&few, &many] {
+                ok(
+                    name,
+                    e.use_resource(
+                        Resource::IndirectCommandBuffer(commands),
+                        ResourceUsage::READ,
+                    ),
+                );
+            }
+            ok(name, e.dispatch_threads([1, 1, 1], [1, 1, 1]));
+            e.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(bytes(&read, 8), words(&[1, 1000]), "{name}: the sizes");
+            println!("{name}: a kernel read the sizes of two command buffers");
+        });
+    }
+
     /// A GPU hazard (`m2v_gpu_hazards`, docs/VALIDATION.md; a CPU device runs it always): a
     /// kernel's reset of commands of a nil command buffer, whose `gpuResourceID` its encoder holds
     /// as 0, as a guest's encoder does once the runtime refused to make its command buffer. The

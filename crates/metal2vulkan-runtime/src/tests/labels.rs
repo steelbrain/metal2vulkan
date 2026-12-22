@@ -647,6 +647,7 @@ labels! {
     IcbResets = "icb_resets",
     IcbCopies = "icb_copies",
     IcbShaderCopies = "icb_shader_copies",
+    IcbSizes = "icb_sizes",
     IcbStageIn = "icb_stage_in",
     IcbTokens = "icb_tokens",
     IcbTokens128 = "icb_tokens_128",

@@ -50,6 +50,16 @@
 //! | [`KERNEL_COPIES`], [`KERNEL_COPIES_PLAIN`] | indexed, plain | `COPIER`'s kernel (`render_command::copy_command`) of four commands to a second buffer, in another order; the range runs commands of the second buffer copied and not |
 //! | [`VERTEX_COPIES`] | indexed | the same copies by `COPIER`'s vertex function |
 //!
+//! Three more rows make copies whose commands are counted down from each buffer's last, which the
+//! function finds by `command_buffer::size()`, so a size other than the buffer's eight commands
+//! copies other commands, or none ([`SIZED_COPIER`]):
+//!
+//! | Row | The draws | The copies |
+//! |---|---|---|
+//! | [`KERNEL_SIZES`] | indexed | by a kernel that reads the command buffers through a `device` argument buffer |
+//! | [`KERNEL_SIZES_CONSTANT`] | indexed | by a kernel that reads them through a `constant` one |
+//! | [`VERTEX_SIZES`] | indexed | by a vertex function that reads them as the first |
+//!
 //! Four rows execute commands that inherit the encoder's buffers (`inheritBuffers`), each over the
 //! commands 1 to 5 a blit's range names. The encoder binds one mark and one tint, neither the
 //! first of its buffer, so every command draws with the same two words, and the texel's vertex
@@ -170,6 +180,22 @@ const INHERITED: [u32; 2] = [3, 5];
 /// The owned fixture whose shaders copy commands.
 const COPIER: &str = "icb_command_copies";
 
+pub const KERNEL_SIZES: &str = "indirect-commands-copied-by-a-kernel-from-the-size";
+pub const KERNEL_SIZES_CONSTANT: &str =
+    "indirect-commands-copied-by-a-kernel-from-the-size-constant-arguments";
+pub const VERTEX_SIZES: &str = "indirect-commands-copied-by-a-vertex-function-from-the-size";
+
+/// The owned fixture whose shaders copy commands counted down from each buffer's last.
+const SIZED_COPIER: &str = "icb_command_buffer_size";
+
+/// The fixture that holds `function`, a shader that copies commands.
+fn copier_of(function: &str) -> &'static str {
+    match function {
+        "icb_copies_render" | "icb_copies_render_vertex" => COPIER,
+        _ => SIZED_COPIER,
+    }
+}
+
 /// The copies the fixture's shaders make: each the destination's command, then the source's.
 const COPIES: [[u32; 2]; 4] = [[4, 0], [1, 6], [2, 3], [6, 1]];
 
@@ -184,7 +210,8 @@ enum Copied {
         count: u32,
         to: u32,
     },
-    /// [`COPIES`] into a second buffer, by the named function of [`COPIER`].
+    /// [`COPIES`] into a second buffer, by the named function of [`COPIER`] or of
+    /// [`SIZED_COPIER`], which counts each copy's commands down from the buffers' last.
     Kernel(&'static str),
     Vertex(&'static str),
 }
@@ -698,7 +725,7 @@ impl Case for GpuRange {
             shaders.extend(shaders_of(WRITER, WRITER)?);
         }
         if let Some(Copied::Kernel(entry) | Copied::Vertex(entry)) = self.copied {
-            shaders.extend(shaders_of(COPIER, entry)?);
+            shaders.extend(shaders_of(copier_of(entry), entry)?);
         }
         Ok(shaders)
     }
@@ -741,8 +768,8 @@ impl Case for GpuRange {
             inputs.push(Input::bytes("host-calls", calls.as_bytes()));
         }
         if let Some(copied) = self.copied {
-            if let Copied::Kernel(_) | Copied::Vertex(_) = copied {
-                for mut input in fixture_inputs(COPIER)? {
+            if let Copied::Kernel(entry) | Copied::Vertex(entry) = copied {
+                for mut input in fixture_inputs(copier_of(entry))? {
                     input.name = format!("copier-{}", input.name);
                     inputs.push(input);
                 }
@@ -785,7 +812,7 @@ impl Case for GpuRange {
                 by: CommandCopier::Blit { first, count, to },
             }),
             Some(Copied::Kernel(function) | Copied::Vertex(function)) => {
-                let library = library(side, sites, COPIER, "copier-library")?;
+                let library = library(side, sites, copier_of(function), "copier-library")?;
                 let bytes = words(&COPIES.concat());
                 let copies = made(sites, "buffer:copies", side.buffer(&bytes))?;
                 let count = COPIES.len() as u32;
@@ -893,6 +920,24 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         (KERNEL_COPIES, Draws::Indexed, [1, 5], kernel),
         (KERNEL_COPIES_PLAIN, Draws::Plain, [1, 5], kernel),
         (VERTEX_COPIES, Draws::Indexed, [1, 5], vertex),
+        (
+            KERNEL_SIZES,
+            Draws::Indexed,
+            [1, 5],
+            Copied::Kernel("icb_sized_copies"),
+        ),
+        (
+            KERNEL_SIZES_CONSTANT,
+            Draws::Indexed,
+            [1, 5],
+            Copied::Kernel("icb_sized_copies_constant"),
+        ),
+        (
+            VERTEX_SIZES,
+            Draws::Indexed,
+            [1, 5],
+            Copied::Vertex("icb_sized_copies_vertex"),
+        ),
     ];
     let ranges = (ranges.into_iter()).map(|(name, draws, range, drawn)| GpuRange {
         name,

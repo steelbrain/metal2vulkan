@@ -18,6 +18,9 @@
 //!   compile and validate on the same profiles; a kernel's copy of compute commands is refused.
 //!   Run on the CPU interpreter, a copy writes the whole of one command and no other byte, and a
 //!   copy past either buffer's commands, or of a command buffer word of 0, writes nothing.
+//! - A kernel's and a vertex function's reads of a command buffer's size
+//!   (`engine/icb_command_buffer_size.ll`) compile and validate on the same profiles. Run on the
+//!   CPU interpreter, the size is the commands the buffer was made to hold, and 0 for a word of 0.
 //! - An access past an argument buffer whose first member is a command buffer, by a signed
 //!   run-time index that may reach the command buffer's field (`engine/icb_encoder_tail.ll`), is a
 //!   plain access of the field's word: it compiles and validates.
@@ -72,7 +75,8 @@ fn assemble(name: &str) -> Option<Vec<u8>> {
 }
 
 /// Kernels that bind each command's buffers, draw indexed triangles of either index size, reset
-/// commands or copy them, and a vertex function that copies them, compile and validate under the identity domains on every profile.
+/// commands or copy them, and a vertex function that copies them, compile and validate under the
+/// identity domains on every profile; so do functions that read a command buffer's size.
 #[test]
 fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains() {
     let kernels = [
@@ -81,6 +85,10 @@ fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains()
         ("icb_indexed_extras", "icb_extras_reset"),
         ("icb_command_copies", "icb_copies_render"),
         ("icb_command_copies", "icb_copies_render_vertex"),
+        ("icb_command_buffer_size", "icb_sized_copies"),
+        ("icb_command_buffer_size", "icb_sized_copies_constant"),
+        ("icb_command_buffer_size", "icb_sized_copies_vertex"),
+        ("icb_command_buffer_size", "icb_sizes"),
     ];
     for (fixture, entry) in kernels {
         let Some(bc) = assemble(fixture) else {
@@ -468,6 +476,38 @@ fn a_kernels_copy_of_a_command_writes_the_whole_command_alone() {
                 out.buffers[2] == *after,
                 "{stem}: {of} of {from:#x} over {to} of {into:#x}"
             );
+        }
+    }
+}
+
+/// `command_buffer::size`, run on the CPU interpreter: the commands the buffer was made to hold,
+/// and 0 for a command buffer whose word is 0, whose header is not read (the interpreter traps on
+/// an address no buffer holds, address 0 among them).
+#[test]
+fn a_command_buffers_size_is_the_commands_it_holds() {
+    let Some(bc) = assemble("icb_command_buffer_size") else {
+        return;
+    };
+    let layout = Records::new(3, 1).expect("a layout");
+    let mut records = vec![0xAAu8; layout.bytes(5) as usize];
+    let header = layout.header(5, ZERO, NIL);
+    records[..header.len()].copy_from_slice(&header);
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        let (plan, m) =
+            typed_module(&bc, "icb_sizes", &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        for (into, from, want) in [(RECORDS, 0, [5u32, 0]), (0, RECORDS, [0, 5])] {
+            let ids = [into, from].iter().flat_map(|w| w.to_le_bytes()).collect();
+            let slots = [Some(ids), Some(vec![0xAA; 8])];
+            let out = run(
+                &m,
+                &Config::default(),
+                thread_resources(&plan, &slots, &records),
+            )
+            .unwrap_or_else(|e| panic!("{stem}: {into:#x} and {from:#x}: {e}"));
+            let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
+            assert_eq!(out.buffers[1], want, "{stem}: {into:#x} and {from:#x}");
+            assert_eq!(out.buffers[2], records, "{stem}: a read of a size wrote");
         }
     }
 }
