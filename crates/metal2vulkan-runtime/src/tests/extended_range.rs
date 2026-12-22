@@ -600,9 +600,10 @@ pub(crate) mod on_device {
                 // A driver's own conversion of the field (`lavapipe_sample`) is within this.
                 [plain, round(&linear, linear_texel, 1.0 / 1024.0, what)]
             };
-            // The two at a slot make their contents that map `BGR10_XR`'s codes at their first
-            // reads of the device's first such texture (`Metrics::extended_contents`).
-            assert_eq!(others("no texture of the format"), [0, 2], "{name}");
+            // The contents that map `BGR10_XR`'s codes (`Metrics::extended_contents`): those that
+            // reach a texture through a handle make theirs at their first reads while the device's
+            // first such texture lives, the two at a slot at their first reads of it.
+            assert_eq!(others("no texture of the format"), [2, 2], "{name}");
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
             d.usage = TextureUsage::RENDER_TARGET;
             let rendered = (device.new_texture(&d, Some(3)))

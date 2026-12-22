@@ -1470,15 +1470,15 @@ impl crate::Device {
 /// `LoweringInputs::chroma_handles`), reads those held in two planes
 /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`) and decodes those of
 /// `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), its other
-/// slots without the map of extended-range textures where `chroma` leaves it out
-/// (`LoweringInputs::no_extended_slots`). The device's map of contents keeps each under the
-/// descriptor's key with them, and the cache directory neither reads nor keeps such a content's
-/// record: a record is a state's own content's, one with that map and one without. Where
-/// `asked` is an encoder's, the lookup counts in
+/// slots and handles without the map of extended-range textures where `chroma` leaves it out
+/// (`LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`). The device's map
+/// of contents keeps each under the descriptor's key with them, and the cache directory neither
+/// reads nor keeps such a content's record: a record is a state's own content's, one with that map
+/// and one without. Where `asked` is an encoder's, the lookup counts in
 /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
-/// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures
-/// in [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes
-/// in [`Metrics::two_plane_contents`](crate::Metrics).
+/// [`Metrics::translations_at_encode`](crate::Metrics), and one for `chroma`'s 4:2:2 textures in
+/// [`Metrics::chroma_contents`](crate::Metrics) too, and for its textures held in two planes in
+/// [`Metrics::two_plane_contents`](crate::Metrics).
 fn render_pipeline_state(
     core: &Arc<Core>,
     descriptor: &RenderPipelineDescriptor,
@@ -2379,6 +2379,7 @@ fn lowered_content(
         inputs.xr_srgb_handles = chroma.kinds.srgb();
         inputs.padded_handles = chroma.kinds.padded();
         inputs.no_extended_slots = !chroma.kinds.maps();
+        inputs.no_extended_handles = !chroma.kinds.maps();
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -2399,6 +2400,7 @@ fn lowered_content(
         inputs.xr_srgb_handles = chroma.kinds.srgb();
         inputs.padded_handles = chroma.kinds.padded();
         inputs.no_extended_slots = !chroma.kinds.maps();
+        inputs.no_extended_handles = !chroma.kinds.maps();
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
@@ -3902,12 +3904,12 @@ impl RenderPipelineState {
     /// (`LoweringInputs::chroma_pairs`, `LoweringInputs::chroma_handles`), of those held in two
     /// planes (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`), and of those
     /// of `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), its
-    /// other slots mapping an extended-range texture's codes where `chroma` holds the map
-    /// (`LoweringInputs::no_extended_slots`; the content of that map alone is the state's
-    /// [`extended_content`](Self::extended_content)). A content
-    /// of its own, which this state keeps among the last two it took (`taken`), taking it again
-    /// with no key of the descriptor and no lookup; else the device's map of contents holds it as
-    /// any content, and the calling thread makes it where the device holds none. Its samplers are
+    /// other slots and handles mapping an extended-range texture's codes where `chroma` holds the
+    /// map (`LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`; the content
+    /// of that map alone is the state's [`extended_content`](Self::extended_content)). A content of
+    /// its own, which this state keeps among the last two it took (`taken`), taking it again with
+    /// no key of the descriptor and no lookup; else the device's map of contents holds it as any
+    /// content, and the calling thread makes it where the device holds none. Its samplers are
     /// numbered at this state's indices; its `VkPipeline` is made by its first draw (a first-use
     /// wait, `Metrics::first_use_unfinished_waits`).
     ///
@@ -3934,9 +3936,9 @@ impl RenderPipelineState {
         Ok(state)
     }
 
-    /// Whether the state's own content maps an extended-range texture's codes at its functions'
-    /// `float` texture slots (`Kinds::maps`): it was made after the device's first such
-    /// texture, or cannot be lowered again for one ([`Core::extended`]).
+    /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
+    /// was made after the device's first such texture, or cannot be lowered again for one
+    /// ([`Core::extended`]).
     pub(crate) fn extended(&self) -> bool {
         self.inner.compiled.content.3.kinds.maps()
     }
@@ -4006,18 +4008,19 @@ impl RenderPipelineState {
     /// is made where it is neither made nor being made, so a second call makes none of them again.
     ///
     /// A later call has one thing more to make. A state's content does not read a texture of
-    /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, at a
-    /// slot, until the device's first such texture or view that shaders may read is made: every
-    /// state made after it has a content that does, while a state made before it gets a second
-    /// one, once, at its first draw that binds one, whose thread waits for the translation and the
-    /// driver. A call made after that first texture makes the second content and its main
-    /// pipelines ahead of that draw, of a state made before the texture whose functions sample or
-    /// read a `float` texture at a slot, and returns at once for every other state and for one
-    /// that has it. So a consumer that calls this again for its live states when it makes the
-    /// first such texture spares their draws the wait. It may be called from any thread while
-    /// draws use the state: they keep the content they have, a draw that needs the second one
-    /// while this makes it waits for it, and a call that finds a draw or another call making it
-    /// waits for that one. Counted as
+    /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, until
+    /// the device's first such texture or view that shaders may read is made: every state made
+    /// after it has a content that does, while a state made before it gets a second one, once, at
+    /// its first draw that binds one, or, where its functions may reach a `float` colour texture
+    /// through a handle, at its first draw while one lives; that draw's thread waits for the
+    /// translation and the driver. A call made after that first texture makes the second content
+    /// and its main pipelines ahead of that draw, of a state made before the texture whose
+    /// functions sample or read a `float` texture at a slot or through a handle, and returns at
+    /// once for every other state and for one that has it. So a consumer that calls this again for
+    /// its live states when it makes the first such texture spares their draws the wait. It may be
+    /// called from any thread while draws use the state: they keep the content they have, a draw
+    /// that needs the second one while this makes it waits for it, and a call that finds a draw or
+    /// another call making it waits for that one. Counted as
     /// [`Metrics::extended_contents`](crate::Metrics::extended_contents), with its time.
     ///
     /// A draw that needs a main pipeline first waits for the make in flight, or makes it itself
@@ -4038,12 +4041,9 @@ impl RenderPipelineState {
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         let compiled = &self.inner.compiled;
         compiled.finish()?;
-        let reads = (compiled
-            .draws
-            .extended_slots
-            .iter()
-            .zip(self.lowered_stages()))
-        .any(|(&slots, lowered)| lowered && slots != 0);
+        let slots = compiled.draws.extended_slots.iter();
+        let reads = compiled.draws.handle_float_images
+            || (slots.zip(self.lowered_stages())).any(|(&slots, lowered)| lowered && slots != 0);
         if self.extended() || !reads || !compiled.core.extended(true) {
             return Ok(());
         }

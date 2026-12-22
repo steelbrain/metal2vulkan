@@ -1,13 +1,14 @@
 //! A state's own content holds no map of extended-range textures (`Kinds::maps`,
-//! `LoweringInputs::no_extended_slots`) until the device's first texture whose codes a slot maps,
-//! under a device cfg on every device of the cfg's kind:
+//! `LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`) until the device's
+//! first texture whose codes need the map, under a device cfg on every device of the cfg's kind:
 //!
 //! - what sets it: a texture or view of `BGRA10_XR` or `BGR10_XR` that shaders may read through an
 //!   index, and none of render-target usage alone, with no index, of `BGR10_XR_sRGB` or held in
 //!   two planes;
 //! - a state made before it takes its second content at its first draw or dispatch that binds one
-//!   at a slot, or in a `finish_pipeline` after the texture's making, once, whichever thread comes
-//!   first, and one made after it takes none;
+//!   at a slot, or that may reach one through a handle while one lives, or in a `finish_pipeline`
+//!   after the texture's making, once, whichever thread comes first, and one made after it takes
+//!   none;
 //! - every route reads Metal's values: a kernel's slot, a fragment and a vertex function's, a
 //!   texture bound between two draws of an encoder, an argument buffer, functions the consumer
 //!   compiled, a state for indirect command buffers and a pass that lacks one of the state's
@@ -17,6 +18,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::Gauge;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
@@ -90,7 +92,7 @@ mod on_device {
                     made(&of(two, reads), Some(3)),
                     made(&of(PixelFormat::RGBA8Unorm, reads), Some(4)),
                 ];
-                assert!(!holds(), "{what}: no texture whose codes a slot maps");
+                assert!(!holds(), "{what}: no texture whose codes need the map");
                 let base = match case {
                     "BGRA10_XR" => made(&of(PixelFormat::BGRA10XR, reads), Some(5)),
                     "BGR10_XR" => made(&of(LINEAR, reads), Some(5)),
@@ -115,9 +117,10 @@ mod on_device {
         }
     }
 
-    /// Readers made before the first `BGR10_XR` texture: the two at a slot make their second
-    /// contents at their first reads of it, and never again; the two through an argument buffer
-    /// make none; readers made after it make none.
+    /// Readers made before the first `BGR10_XR` texture: the two through an argument buffer make
+    /// their second contents at their first reads of any texture while it lives, the two at a slot
+    /// at their first reads of it, and none again; those through a buffer draw through their own
+    /// contents once more when none lives. Readers made after it make none.
     #[test]
     fn a_state_made_before_the_first_such_texture_takes_its_second_content_at_its_first_draw() {
         let Some(libraries) = Readers::libraries() else {
@@ -140,7 +143,8 @@ mod on_device {
             assert_eq!(read(&readers, "none lives", &plain, PLAIN), none, "{name}");
             let linear = filled(name, &device, LINEAR, 2, LANES_TEXEL);
             let want = texel(LINEAR, LANES);
-            assert_eq!(read(&readers, "one lives", &plain, PLAIN), none, "{name}");
+            let first = read(&readers, "one lives", &plain, PLAIN);
+            assert_eq!(first, [2, 2], "{name}: the two through a buffer");
             let first = read(&readers, "the first reads", &linear, want);
             assert_eq!(first, [2, 2], "{name}: the two at a slot");
             assert!(metrics().extended_content_nanos > 0, "{name}: their time");
@@ -157,7 +161,13 @@ mod on_device {
             assert_eq!(read(&later, "later states", &linear, want), none, "{name}");
             assert_eq!(read(&later, "later states", &plain, PLAIN), none, "{name}");
             assert_eq!(metrics().content_lookups_at_encode, lookups, "{name}");
-            println!("{name}: 2 second contents, at the first reads at a slot");
+            drop(linear);
+            let live = device.core().counters.live(Gauge::CodedTextures);
+            assert_eq!(live, 0, "{name}: none lives again");
+            assert_eq!(read(&readers, "none again", &plain, PLAIN), none, "{name}");
+            println!(
+                "{name}: 4 second contents: 2 while one lives, 2 at the first reads at a slot"
+            );
         });
     }
 
@@ -208,7 +218,10 @@ mod on_device {
                 finishing.join().expect("the finishing thread");
             });
             let finished = metrics();
-            assert_eq!(made(&before, &finished), [2, 0], "{name}: the finish's");
+            // A reader through a buffer may need its content before the finish comes to it.
+            let [contents, encoded] = made(&before, &finished);
+            assert_eq!(contents, 4, "{name}: the finish's and the reads'");
+            assert!(encoded <= 2, "{name}: {encoded} made by the reads");
             finish(&readers);
             let again = metrics();
             assert_eq!(made(&finished, &again), [0, 0], "{name}: a third call");
@@ -223,7 +236,7 @@ mod on_device {
                 (again.pipelines_created, again.first_use_waits),
                 "{name}: the reads made and waited for no pipeline"
             );
-            println!("{name}: 2 second contents, in a finish on another thread");
+            println!("{name}: 4 second contents, {encoded} of them at a read before the finish");
         });
     }
 
@@ -254,11 +267,11 @@ mod on_device {
                 }
             });
             let after = device.counters().metrics();
-            assert_eq!(made(&before, &after), [2, 2], "{name}: one a state");
+            assert_eq!(made(&before, &after), [4, 4], "{name}: one a state");
             for got in readers.read(name, &device, &linear) {
                 near(name, got, texel(LINEAR, LANES));
             }
-            println!("{name}: 2 threads, 2 states, 2 second contents");
+            println!("{name}: 2 threads, 4 states, 4 second contents");
         });
     }
 

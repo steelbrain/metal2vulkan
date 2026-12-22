@@ -1931,6 +1931,9 @@ impl Drop for TextureInner {
         if self.holds_xr_srgb() {
             core.counters.fall(Gauge::XrSrgbTextures);
         }
+        if self.holds_codes() {
+            core.counters.fall(Gauge::CodedTextures);
+        }
         if let Some(gauge) = self.padded_gauge() {
             core.counters.fall(gauge);
         }
@@ -7797,10 +7800,11 @@ impl TextureInner {
     }
 
     /// Whether it is an image held as an extended-range format's UNORM codes in one plane that
-    /// shaders may read through its index, whose codes a function's slot maps to Metal's values
-    /// only in a content with that map (`Kinds::maps`, `LoweringInputs::no_extended_slots`):
-    /// one of `BGRA10_XR`, `BGR10_XR` or, viewed without its second plane, `RGB10A8_2P_XR10`. One
-    /// of `BGR10_XR_sRGB` or held in two planes is read by a content lowered for its slot.
+    /// shaders may read through its index, whose codes a function maps to Metal's values only in a
+    /// content with that map (`Kinds::maps`, `LoweringInputs::no_extended_slots`,
+    /// `LoweringInputs::no_extended_handles`): one of `BGRA10_XR`, `BGR10_XR` or, viewed without
+    /// its second plane, `RGB10A8_2P_XR10`. One of `BGR10_XR_sRGB` or held in two planes is read by
+    /// a content lowered for it.
     fn holds_codes(&self) -> bool {
         self.emulation == FormatEmulation::ExtendedRangeUnorm
             && !self.two_plane
@@ -7811,14 +7815,16 @@ impl TextureInner {
     }
 
     /// Notes at its making that shaders may read it as an extended-range texture: counts it live
-    /// while it lives where it is of `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]; its drop ends the
-    /// count), and where its codes need a slot's map, has the device make its states' contents
-    /// with that map from here on (`Core::extended`).
+    /// while it lives, its drop ending the count, where it is of `BGR10_XR_sRGB`
+    /// ([`Gauge::XrSrgbTextures`]) and where its codes need the map
+    /// ([`Gauge::CodedTextures`]), and there has the device make its states' contents with that map
+    /// from here on (`Core::extended`).
     fn note_extended(&self) {
         if self.holds_xr_srgb() {
             self.core.counters.rise(Gauge::XrSrgbTextures);
         }
         if self.holds_codes() {
+            self.core.counters.rise(Gauge::CodedTextures);
             self.core.extended_textures.store(true, Ordering::Relaxed);
         }
     }
@@ -10212,7 +10218,7 @@ pub(crate) trait TextureObject {
         self.object().holds_xr_srgb()
     }
 
-    /// Whether it is an extended-range texture whose codes a slot's map takes to Metal's values
+    /// Whether it is an extended-range texture whose codes the map takes to Metal's values
     /// ([`TextureInner::holds_codes`]).
     fn codes(&self) -> bool {
         self.object().holds_codes()

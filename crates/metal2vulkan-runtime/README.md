@@ -2770,22 +2770,23 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `BGRA10_XR` use the UNORM format of their bits (`A2B10G10R10_UNORM_PACK32` and
   `R16G16B16A16_UNORM`). Their views exchange red and blue, keeping blue in the low field
   for raw storage accesses. An identity function maps the codes of a `float` sample, gather
-  or read to Metal's values where the texture's word names them: at a handle in every content, and
-  at a slot in a content that holds the slots' map (`LoweringInputs::no_extended_slots` off). A
-  state's own content holds it from the device's first texture whose codes a slot maps on: one of
-  `BGR10_XR` or `BGRA10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, that shaders
-  may read through its index. A draw or dispatch that binds such a texture at a slot its functions
-  read as `float` runs a content that holds the map whatever the state's own holds (Known gaps of
-  textures, below). A mesh state, a state for indirect command buffers and a function compiled
-  outside the runtime hold it from the start. A fragment function writes the codes and a pass clears
-  to them. For linear XR a pass can resolve the codes, and a blend whose source the function can
-  correct is Vulkan's blend of the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM
-  image. A draw or dispatch that binds a texture or view of it that shaders may read at a slot its
-  functions read, or, while one lives on the device, that runs a function that may reach a `float`
-  colour texture through a handle, runs the state's content lowered for it
-  (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB transfer after
-  the device's sample, gather or read, or filters the decoded texels itself (Known gaps of textures
-  says at which samples). What is bound at that draw or dispatch picks the filter its content holds
+  or read to Metal's values where the texture's word names them, in a content that holds the map
+  (`LoweringInputs::no_extended_slots` and `no_extended_handles` off). A state's own content holds
+  it from the device's first texture that needs it on: one of `BGR10_XR` or `BGRA10_XR`, or a view
+  of `RGB10A8_2P_XR10` without its second plane, that shaders may read through its index. A draw or
+  dispatch that binds such a texture at a slot its functions read as `float`, or, while one lives on
+  the device, that runs a function that may reach a `float` colour texture through a handle, runs a
+  content that holds the map whatever the state's own holds (Known gaps of textures, below). A mesh
+  state, a state for indirect command buffers and a function compiled outside the runtime hold it
+  from the start. A fragment function writes the codes and a pass clears to them. For linear XR a
+  pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of
+  the codes (docs/API.md). `BGR10_XR_sRGB` shares `BGR10_XR`'s UNORM image. A draw or dispatch that
+  binds a texture or view of it that shaders may read at a slot its functions read, or, while one
+  lives on the device, that runs a function that may reach a `float` colour texture through a
+  handle, runs the state's content lowered for it (`LoweringInputs::xr_srgb_slots`,
+  `xr_srgb_handles`), which takes the signed sRGB transfer after the device's sample, gather or
+  read, or filters the decoded texels itself (Known gaps of textures says at which samples). What is
+  bound at that draw or dispatch picks the filter its content holds
   (`LoweringInputs::xr_srgb_state`, `XrSrgbState::of`), for a vertex, a fragment and a kernel
   function alike:
   - no sampler at a sampler slot the function uses filters (each is nearest or anisotropic): none,
@@ -3536,8 +3537,7 @@ same colour with the larger mantissas.
   `BGR10_XR` and `BGRA10_XR` codes and selects the mapped lanes where its texture's word names one
   of them (docs/API.md), with no branch: on a texture of any other format the read pays the map's
   arithmetic and the select, and a read the device's robustness bounds pays its in-range test.
-  Each through a handle pays it in every state; each at a slot only in a state's content with the
-  slots' map (the next entry).
+  A state's content without the map pays none of it (the entry after the next).
   In the compute harness's GPU time, against the form that branched on the word, alternated in one
   run (medians of 4 rounds' p50s), `sampling`, `constexpr_sampling` and `texture_read` took +0.3%,
   +2.7% and +0.8% on an RX 7900 XTX (RADV, Mesa 26.2.6, Linux), +0.5%, +1.3% and -0.2% on an
@@ -3545,19 +3545,22 @@ same colour with the larger mantissas.
   Linux).
   These were measured before a sample's difference `w - 384` was kept uncontracted, which costs
   a device that would fuse it into the product before it one operation a sample.
-- A function with many `float` samples pays that map at each: one guest fragment function of 318
-  of them is first created, with every driver cache off, in 23 s on KosmicKrisp (Mesa 26.3.1, an
-  Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6, an Iris Xe, Linux), where
-  the same function without the map took 14 to 18 s and 4.0 s. Both are past
-  the 5 s creation ceiling the corpus tools check, as the function was without the map.
-- A state made before the device's first texture whose codes a slot maps (Textures, above) has no
-  map at its slots, so its first draw or dispatch that binds such a texture there makes the state a
-  second content and waits for it, where Metal makes none: a translation and the driver's make of
-  one pipeline, once a state. The state holds it for its life, and every draw that binds none keeps
-  the first. `Metrics::extended_contents` and `extended_content_nanos` count those contents and
-  their time. A consumer that calls `finish_pipeline` again for its live states once it has made
-  the first such texture has them made there, on its own thread, and no draw waits; a state made
-  after that texture is made once, with the map.
+- A function with many `float` samples pays that map at each in a content that holds it: one guest
+  fragment function of 318 of them is first created, with every driver cache off, in 23 s on
+  KosmicKrisp (Mesa 26.3.1, an Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6,
+  an Iris Xe, Linux), where the same function without the map took 14 to 18 s and 4.0 s. Both are
+  past the 5 s creation ceiling the corpus tools check, as the function was without the map.
+- A state made before the device's first texture whose codes need the map (Textures, above) has
+  none, so it makes a second content, and waits for it, at its first draw or dispatch that binds
+  such a texture at a slot, or, where a function of its may reach a `float` colour texture through a
+  handle, at its first while one lives, whichever texture the handle names: no draw can tell. Metal
+  makes none. It is a translation and the driver's make of one pipeline, once a state. The state
+  holds it for its life, and a draw that needs no map keeps the first.
+  `Metrics::extended_contents` and `extended_content_nanos` count those contents and their time. A
+  consumer spares its draws that wait by calling `finish_pipeline` again for its live states once it
+  has made the first such texture: the contents are made there, on the calling thread, and only a
+  draw that comes before its state's is made waits, for that make. A state made after that texture
+  is made once, with the map, and keeps it when none lives any more.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
@@ -5941,16 +5944,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   through the device's pipeline cache where it is neither made nor being made, so a second call
   makes nothing, and so does a call for a state with no main pipeline or for a kernel past the
   stage bound. One call after the first has something to make: once the device has its first
-  texture whose codes a slot maps (Textures, below), a call for a state made before it whose
-  functions read a `float` texture at a slot makes the state's second content and its main
-  pipelines (`extended_contents`), from any thread while draws use the state. A dispatch or a draw
-  that needs a main pipeline first waits for the make in flight,
-  or makes the pipeline itself where none is, a first-use wait (`first_use_unfinished_waits`),
-  and records what it would have recorded with it made: a state never finished runs the same, its
-  first use making the pipeline. `Metrics::finished_pipelines` counts what the calls made, with
-  their time in `finished_pipeline_nanos`, the driver's side of a state's make, which the consumer
-  reads beside the time of its own two calls; `failed_finishes` counts the calls whose make
-  failed (Known gaps of pipeline states, below). Its only error is `Error::Vulkan`.
+  texture whose codes need a map (Textures, below), a call for a state made before it whose
+  functions read a `float` texture at a slot or through a handle makes the state's second content
+  and its main pipelines (`extended_contents`), from any thread while draws use the state. A
+  dispatch or a draw that needs a main pipeline first waits for the make in flight, or makes the
+  pipeline itself where none is, a first-use wait (`first_use_unfinished_waits`), and records what
+  it would have recorded with it made: a state never finished runs the same, its first use making
+  the pipeline. `Metrics::finished_pipelines` counts what the calls made, with their time in
+  `finished_pipeline_nanos`, the driver's side of a state's make, which the consumer reads beside
+  the time of its own two calls; `failed_finishes` counts the calls whose make failed (Known gaps of
+  pipeline states, below). Its only error is `Error::Vulkan`.
 - `ComputePipelineState::prepare_dispatch(Dispatch, threads_per_threadgroup,
   threadgroup_memory_lengths, imageblock_size)` has no Metal counterpart: it is a hook for a
   consumer's pre-pass. Metal compiles a compute state whole when the state is made; here the
@@ -6838,7 +6841,7 @@ cache is answered compile-required on both.
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
   array); a compute or render state's content for the 4:2:2 textures, those held in two planes,
   those of `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or
-  render state's second content, for a texture whose codes a slot maps (Known gaps of textures);
+  render state's second content, for a texture whose codes need a map (Known gaps of textures);
   and a render content's depth range twin. Each is made once and kept, with its content or in the
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws

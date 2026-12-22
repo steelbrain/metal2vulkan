@@ -520,7 +520,7 @@ mod on_device {
                         .expect("the fragment's lowering removed");
                 }
                 let device = on_directory(name, physical, &dir);
-                // The content of a device that has had a texture whose codes a slot maps: the
+                // The content of a device that has had a texture whose codes need the map: the
                 // translator's default lowering.
                 (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
                 key = Some(content(&device, &d));

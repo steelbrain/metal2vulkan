@@ -1409,6 +1409,7 @@ impl Compiled {
                 inputs.xr_srgb_handles = chroma.kinds.srgb();
                 inputs.padded_handles = chroma.kinds.padded();
                 inputs.no_extended_slots = !chroma.kinds.maps();
+                inputs.no_extended_handles = !chroma.kinds.maps();
                 inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
@@ -2593,7 +2594,7 @@ impl ComputePipelineState {
     /// second call does not make it again. A call after the device's first texture of `BGRA10_XR`
     /// or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
     /// makes also the second content of a state made before it whose kernel samples or reads a
-    /// `float` texture at a slot, and its main pipeline, as
+    /// `float` texture at a slot or through a handle, and its main pipeline, as
     /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)
     /// says. A dispatch that needs the pipeline first waits for the make in
     /// flight, or makes it itself where none is: a first-use wait
@@ -2613,7 +2614,8 @@ impl ComputePipelineState {
     pub fn finish_pipeline(&self) -> Result<(), Error> {
         let compiled = &self.inner.compiled;
         compiled.finish()?;
-        let reads = compiled.whole.interface.extended_slots != 0;
+        let interface = &compiled.whole.interface;
+        let reads = interface.extended_slots != 0 || interface.handle_float_images;
         if self.inner.extended() || !reads || !compiled.core.extended(true) {
             return Ok(());
         }
@@ -2994,9 +2996,9 @@ impl PipelineInner {
         }))
     }
 
-    /// Whether the state's own content maps an extended-range texture's codes at its kernel's
-    /// `float` texture slots (`Kinds::maps`): it was made after the device's first such
-    /// texture, or the consumer compiled its kernel ([`Core::extended`]).
+    /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
+    /// was made after the device's first such texture, or the consumer compiled its kernel
+    /// ([`Core::extended`]).
     pub(crate) fn extended(&self) -> bool {
         (self.source.as_ref()).is_none_or(|(_, key)| key.chroma.kinds.maps())
     }

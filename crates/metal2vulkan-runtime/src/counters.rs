@@ -737,6 +737,11 @@ pub(crate) enum Gauge {
     /// a `float` colour texture through a handle (`PipelineInterface::handle_float_images`) runs the
     /// content lowered under `LoweringInputs::xr_srgb_handles`.
     XrSrgbTextures,
+    /// The textures and views whose codes a function maps to Metal's values only in a content with
+    /// the map of extended-range textures (`TextureInner::holds_codes`), read inside the crate
+    /// alone: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
+    /// through a handle runs such a content (`Kinds::maps`).
+    CodedTextures,
     /// The `R10UnormX6` textures and views that shaders may reach through an index of their own,
     /// read inside the crate alone (`crate::texture::live_padded_plane`): while any lives, a draw
     /// or dispatch of a stage that reads or writes a plain 2D `float` texture through a handle
@@ -1408,6 +1413,7 @@ struct Atomics {
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
     xr_srgb_textures: AtomicU64,
+    coded_textures: AtomicU64,
     r10_x6_textures: AtomicU64,
     rg10_x12_textures: AtomicU64,
     kernel_entries: AtomicU64,
@@ -2716,6 +2722,7 @@ impl Counters {
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::XrSrgbTextures => &a.xr_srgb_textures,
+            Gauge::CodedTextures => &a.coded_textures,
             Gauge::R10X6Textures => &a.r10_x6_textures,
             Gauge::Rg10X12Textures => &a.rg10_x12_textures,
             Gauge::KernelEntries => &a.kernel_entries,
@@ -4965,8 +4972,9 @@ pub struct Metrics {
     pub two_plane_launches: u64,
     /// Contents made a second time for a state made before the device's first texture or view of
     /// `BGRA10_XR` or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that
-    /// shaders may read: the state's own content reads no such texture at a slot, so its first
-    /// draw or dispatch that binds one at a slot its functions sample or read as `float`, or an
+    /// shaders may read: the state's own content reads no such texture, so its first draw or
+    /// dispatch that binds one at a slot its functions sample or read as `float`, or, where they
+    /// may reach a `float` colour texture through a handle, its first while one lives, or an
     /// earlier `finish_pipeline` of it, makes one that does. Those made at a draw or dispatch are
     /// counted also in [`translations_at_encode`](Self::translations_at_encode). A state made after
     /// that texture is made with it at once and counts nothing here. No Metal counterpart: Metal's

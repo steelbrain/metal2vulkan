@@ -311,9 +311,12 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
 /// map of an extended-range texture's codes, whose value alone multiplies by the `f32` nearest
 /// `1 / 510`'s high part; lowered with its slot also in `LoweringInputs::xr_srgb_slots` it is the
 /// module of that slot's name alone, and `a4_heap_sample`, which reaches its texture through a
-/// handle, the module it is without the input, word for word.
+/// handle, the module it is without the input, word for word. Under
+/// `LoweringInputs::no_extended_handles` that one validates and holds no map either, still says it
+/// may reach such a texture (`StageInterface::handle_float_images`), and under
+/// `LoweringInputs::xr_srgb_handles` too is the module of that input alone.
 #[test]
-fn no_extended_slots_drops_the_map_at_unnamed_slots_alone() {
+fn no_extended_textures_drops_the_map_at_unnamed_slots_and_handles_alone() {
     /// The literal word of the map's first product, `extended_unorm`'s `KH`.
     const STEP: u32 = 0x3b00_8000;
     let (Some(bc), Some(heap)) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample")) else {
@@ -326,7 +329,7 @@ fn no_extended_slots_drops_the_map_at_unnamed_slots_alone() {
     };
     let (any, mut named) = (LowerInputs::new(), LowerInputs::new());
     named.xr_srgb_slots.insert(SLOT);
-    let mut ran = 0;
+    let (mut ran, mut handles) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"] {
             let what = format!("{entry} on {stem}");
@@ -356,7 +359,25 @@ fn no_extended_slots_drops_the_map_at_unnamed_slots_alone() {
                 mapped.module.words, under.module.words,
                 "a4_heap_sample on {stem}"
             );
+            let what = format!("a4_heap_sample on {stem}");
+            let compiled = |none: bool, srgb: bool| {
+                let mut inputs = any.clone();
+                (inputs.no_extended_handles, inputs.xr_srgb_handles) = (none, srgb);
+                compile_with(&heap, "a4_heap_sample", &p, &inputs)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            let bare = compiled(true, false);
+            link_and_validate(&bare, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(mapped.module.words.contains(&STEP), "{what}");
+            assert!(!bare.module.words.contains(&STEP), "{what}");
+            assert!(bare.interface.handle_float_images, "{what}");
+            assert_eq!(
+                compiled(true, true).module.words,
+                compiled(false, true).module.words,
+                "{what}"
+            );
+            handles += 1;
         }
     }
-    assert!(ran > 0);
+    assert!(ran > 0 && handles > 0, "{ran} {handles}");
 }

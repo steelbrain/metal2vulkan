@@ -659,9 +659,9 @@ pub(crate) struct Core {
     pub(crate) stage_life: u64,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
-    /// Whether a texture or view was made on the device that a function reads right at a slot only
-    /// under the map of extended-range textures (`TextureInner::holds_codes`): set at the making,
-    /// never cleared ([`Core::extended`]).
+    /// Whether a texture or view was made on the device that a function reads right only under the
+    /// map of extended-range textures (`TextureInner::holds_codes`): set at the making, never
+    /// cleared ([`Core::extended`]).
     pub(crate) extended_textures: AtomicBool,
     /// The runtime's own kernels made so far (`crate::own`).
     pub(crate) own: crate::own::OwnKernels,
@@ -2408,10 +2408,10 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
-    /// Whether the content of a state made now holds the map of extended-range textures at its
-    /// `float` texture slots ([`Kinds::maps`](crate::kernel_map::Chroma)): from the device's
-    /// first texture that needs it on, and always where the state cannot be lowered again for a
-    /// draw or dispatch that binds one (not `lowers`).
+    /// Whether the content of a state made now holds the map of extended-range textures
+    /// ([`Kinds::maps`](crate::kernel_map::Chroma)): from the device's first texture that needs it
+    /// on, and always where the state cannot be lowered again for a draw or dispatch that may read
+    /// one (not `lowers`).
     pub(crate) fn extended(&self, lowers: bool) -> bool {
         !lowers || self.extended_textures.load(Ordering::Relaxed)
     }

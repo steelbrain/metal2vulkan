@@ -488,6 +488,9 @@ pub fn function_key(
     if inputs.no_extended_slots {
         h.bytes(b"no-extended-slots");
     }
+    if inputs.no_extended_handles {
+        h.bytes(b"no-extended-handles");
+    }
     // Appended only when set, as `signed_color_attachments`: a fragment function whose render pass
     // takes no input attachment keeps its key.
     if !inputs.input_attachments.is_empty() {

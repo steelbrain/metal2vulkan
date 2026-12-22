@@ -177,12 +177,13 @@ pub(crate) struct Chroma {
 /// (`LoweringInputs::xr_srgb_handles`) and a padded 10-bit plane
 /// (`LoweringInputs::padded_handles`); and the state the `BGR10_XR_sRGB` textures at each
 /// function's slots are sampled under (`LoweringInputs::xr_srgb_state`), the default where it has
-/// none. And whether its functions' other `float` texture slots map the codes of a texture of
-/// `BGRA10_XR`, `BGR10_XR` or `RGB10A8_2P_XR10`'s first plane to Metal's values
-/// (`LoweringInputs::no_extended_slots`, where they do not): a state's own content holds the map
+/// none. And whether its functions map the codes of a texture of `BGRA10_XR`, `BGR10_XR` or
+/// `RGB10A8_2P_XR10`'s first plane at their other `float` texture slots and through their handles
+/// to Metal's values (`LoweringInputs::no_extended_slots` and
+/// `LoweringInputs::no_extended_handles`, where they do not): a state's own content holds the map
 /// from the device's first such texture on ([`Core::extended`]), and a draw or dispatch that binds
-/// one runs a content that does. In one word, which every bind compares and every lookup of a
-/// content hashes.
+/// one, or that may reach one through a handle while one lives, runs a content that does. In one
+/// word, which every bind compares and every lookup of a content hashes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Kinds(u16);
 
@@ -196,7 +197,7 @@ impl Kinds {
     /// The first function's state: its two facts, then its samplers' in two bits. The second's
     /// takes the four bits above.
     const STATES: u16 = 5;
-    /// The functions' other `float` texture slots map an extended-range texture's codes.
+    /// The functions map an extended-range texture's codes.
     const EXTENDED: u16 = 1 << 13;
 
     /// The kinds reached through a handle, of no slot.
@@ -207,6 +208,33 @@ impl Kinds {
                 | (u16::from(srgb) * Kinds::SRGB)
                 | (u16::from(padded) * Kinds::PADDED),
         )
+    }
+
+    /// The kinds of texture that live on the device of `counters` now and that functions may reach
+    /// through a handle, where they may read a `float` colour texture so (`reads`) and where they
+    /// may write one so (`writes`), with the map where one whose codes need it lives.
+    #[inline]
+    pub(crate) fn reached(counters: &Counters, reads: bool, writes: bool) -> Kinds {
+        if !(reads || writes) {
+            return Kinds::default();
+        }
+        let live = |gauge| reads && counters.live(gauge) > 0;
+        let padded = crate::texture::live_padded_plane(counters).is_some();
+        Kinds::of(
+            live(Gauge::ChromaTextures),
+            live(Gauge::TwoPlaneTextures),
+            live(Gauge::XrSrgbTextures),
+            padded,
+        )
+        .extended(live(Gauge::CodedTextures))
+    }
+
+    /// Whether a content of kinds `held` reads the textures of these kinds, reached now, as Metal
+    /// does and is made for no other its functions reach through a handle; the map it may hold for
+    /// none, as it reads every texture right.
+    #[inline]
+    pub(crate) fn reads_under(self, held: Kinds) -> bool {
+        self.handles() == held.handles() && (held.maps() || !self.maps())
     }
 
     /// Its kinds reached through a handle alone.
@@ -254,7 +282,8 @@ impl Kinds {
         Kinds(self.0 & !Kinds::EXTENDED | u16::from(held) << Kinds::EXTENDED.trailing_zeros())
     }
 
-    /// Whether the functions' other `float` texture slots map an extended-range texture's codes.
+    /// Whether the functions map an extended-range texture's codes, at their other `float` texture
+    /// slots and through their handles.
     pub(crate) fn maps(self) -> bool {
         self.0 & Kinds::EXTENDED != 0
     }

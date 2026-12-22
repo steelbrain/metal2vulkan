@@ -1474,10 +1474,7 @@ fn note_plane(cx: &mut SelectCx<'_>, op: &SampleOp, form: Option<TexelForm>, tap
 /// extended-range texture's codes where its word names one (`AccessPlan::heap_extended`).
 fn heap_extended(cx: &mut SelectCx<'_>, integer: bool, compare: bool, depth: bool) {
     if !integer && !compare && !depth {
-        cx.families.access.heap_extended = true;
-        cx.families.access.heap_chroma = cx.inputs.chroma_handles;
-        cx.families.access.heap_two_plane = cx.inputs.two_plane_handles;
-        cx.families.access.heap_xr_srgb = cx.inputs.xr_srgb_handles;
+        cx.families.access.reads_float_handles(cx.inputs);
     }
 }
 

@@ -145,7 +145,7 @@ use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, Unbound};
-use crate::counters::{home_moves, Gauge, Metric};
+use crate::counters::{home_moves, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
@@ -2112,9 +2112,9 @@ impl RenderCommandEncoder {
                 cause: TwoPlaneGap::CompiledFunction,
             })
         };
-        // And whether the content maps an extended-range texture's codes at its slots: the state's
-        // own does, or a slot it reads as `float` is bound to one. A function the consumer compiled
-        // holds the map.
+        // And whether the content maps an extended-range texture's codes: the state's own does, or
+        // a slot it reads as `float` is bound to one, or it may reach one through a handle while
+        // one lives. A function the consumer compiled holds the map.
         let mut extended = base.extended();
         let mut chroma = Chroma::default();
         let mut srgb = false;
@@ -2147,32 +2147,27 @@ impl RenderCommandEncoder {
                 }
             }
         }
-        let live = |gauge| draws.handle_float_images && self.core.counters.live(gauge) > 0;
-        let reached = (
-            live(Gauge::ChromaTextures),
-            live(Gauge::TwoPlaneTextures),
-            live(Gauge::XrSrgbTextures),
-        );
-        let padded = match draws.handle_float_images || draws.handle_float_writes {
-            true => live_padded_plane(&self.core.counters),
-            false => None,
+        let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
+        let reached = Kinds::reached(&self.core.counters, reads, writes);
+        chroma.kinds = match srgb {
+            true => reached.sampled(self.xr_srgb_states(chroma)),
+            false => reached,
         };
-        chroma.kinds = Kinds::of(reached.0, reached.1, reached.2, padded.is_some());
-        if srgb {
-            chroma.kinds = chroma.kinds.sampled(self.xr_srgb_states(chroma));
-        }
+        extended |= reached.maps();
         chroma.kinds = chroma.kinds.extended(extended);
-        if reached.0 && !base.lowers_every_stage() {
-            return Err(compiled_function());
-        }
-        if reached.1 && !base.lowers_every_stage() {
-            return Err(unplaned());
-        }
-        if reached.2 && !base.lowers_every_stage() {
-            return Err(crate::texture::undecoded_xr_srgb());
-        }
-        if let Some(pixel_format) = padded.filter(|_| !base.lowers_every_stage()) {
-            return Err(crate::texture::unconverted(pixel_format));
+        if reached != Kinds::default() && !base.lowers_every_stage() {
+            if reached.pairs() {
+                return Err(compiled_function());
+            }
+            if reached.planes() {
+                return Err(unplaned());
+            }
+            if reached.srgb() {
+                return Err(crate::texture::undecoded_xr_srgb());
+            }
+            if let Some(pixel_format) = live_padded_plane(&self.core.counters) {
+                return Err(crate::texture::unconverted(pixel_format));
+            }
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
         // bound to a texture written through its storage alias, which the content declares as
@@ -4768,20 +4763,17 @@ impl RenderCommandEncoder {
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
         // one while one lives on the device, and so for a texture held in two planes, one of
-        // `BGR10_XR_sRGB` and, where it may write one too, a padded 10-bit plane: a change of any
-        // binds its content again.
-        if let Some(base) = &self.base {
+        // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
+        // padded 10-bit plane: a change of any binds its content again. But the last extended-range
+        // one's end leaves a content with their map, which reads every texture right, until
+        // something else binds one again. A draw whose content is bound again anyway asks it there.
+        if let (true, Some(base)) = (self.facts.held, &self.base) {
             let draws = &base.inner.compiled.draws;
-            let floats = draws.handle_float_images;
-            let live = |gauge| floats && self.core.counters.live(gauge) > 0;
-            let handles = Kinds::of(
-                live(Gauge::ChromaTextures),
-                live(Gauge::TwoPlaneTextures),
-                live(Gauge::XrSrgbTextures),
-                (floats || draws.handle_float_writes)
-                    && live_padded_plane(&self.core.counters).is_some(),
-            );
-            if handles != self.chroma.kinds.handles() {
+            let (reads, writes) = (draws.handle_float_images, draws.handle_float_writes);
+            if (reads || writes)
+                && !Kinds::reached(&self.core.counters, reads, writes)
+                    .reads_under(self.chroma.kinds)
+            {
                 self.facts.held = false;
             }
         }

@@ -638,6 +638,8 @@ fn function_keys_cover_their_inputs() {
     };
     let mut uncoded = LoweringInputs::new();
     uncoded.no_extended_slots = true;
+    let mut unhandled = LoweringInputs::new();
+    unhandled.no_extended_handles = true;
     let keys = [
         with_true,
         padded(false),
@@ -649,6 +651,7 @@ fn function_keys_cover_their_inputs() {
         state(&[0], common),
         state(&[0], unfiltered),
         a.function_compile_key(&fd, &uncoded),
+        a.function_compile_key(&fd, &unhandled),
     ];
     for (i, key) in keys.iter().enumerate() {
         assert!(!keys[..i].contains(key), "{i}");
@@ -752,6 +755,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", xr_srgb_handles: false", "")
                 .replace(", padded_handles: false", "")
                 .replace(", no_extended_slots: false", "")
+                .replace(", no_extended_handles: false", "")
                 .replace(", input_attachments: {}", "")
                 .replace(", tile_image_attachments: false", "")
                 .replace(", texture_rows: false", ""),

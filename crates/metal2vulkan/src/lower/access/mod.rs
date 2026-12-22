@@ -868,6 +868,11 @@ pub struct AccessPlan {
     /// (`lower::texture::HANDLE_WORD`) and, where the word names such a format,
     /// `extended_unorm::HANDLE_EXTENDED`.
     pub heap_extended: bool,
+    /// With [`heap_extended`](Self::heap_extended), no such access maps the codes of a texture of
+    /// an extended-range format held as UNORM codes, each being the device's texel: the function is
+    /// lowered under `LoweringInputs::no_extended_handles`, and for neither a two-plane nor a
+    /// `BGR10_XR_sRGB` texture through a handle.
+    pub heap_uncoded: bool,
     /// A `float` access of a plain 2D texture through a handle, a write too, takes a padded 10-bit
     /// plane's codes where the texture's word names one (`LoweringInputs::padded_handles`): each
     /// heap handle carries the marks [`heap_extended`](Self::heap_extended)'s do
@@ -898,7 +903,18 @@ impl AccessPlan {
     /// Whether each heap handle carries the marks of its texture's format
     /// (`lower::texture::extended_unorm::handle_marks`) beside its word's low bits.
     pub fn marks_handles(&self) -> bool {
-        self.heap_extended || self.heap_padded
+        (self.heap_extended && !self.heap_uncoded) || self.heap_chroma || self.heap_padded
+    }
+
+    /// The function reads, samples or gathers a `float` colour image through a handle, lowered
+    /// under `inputs`.
+    pub fn reads_float_handles(&mut self, inputs: &crate::pipeline::LoweringInputs) {
+        self.heap_extended = true;
+        self.heap_chroma = inputs.chroma_handles;
+        self.heap_two_plane = inputs.two_plane_handles;
+        self.heap_xr_srgb = inputs.xr_srgb_handles;
+        self.heap_uncoded =
+            inputs.no_extended_handles && !self.heap_two_plane && !self.heap_xr_srgb;
     }
 
     /// The form of the function's heap texture handles: flagged where they carry the

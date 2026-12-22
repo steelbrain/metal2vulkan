@@ -902,9 +902,18 @@ pub struct LoweringInputs {
     /// values at every slot, by the slot's resource ID's word, where the function is lowered
     /// without this (`lower::texture::extended_unorm`); under it the slots it speaks for hand back
     /// the device's texel with no such arithmetic, and a texture of such a format bound at one
-    /// reads as its raw UNORM fields. A texture reached through a handle is mapped either way.
+    /// reads as its raw UNORM fields. [`no_extended_handles`](Self::no_extended_handles) speaks for
+    /// the textures reached through a handle.
     #[cfg_attr(feature = "serde", serde(default))]
     pub no_extended_slots: bool,
+    /// No texture the function reaches through a handle (an argument buffer's texture, a resource
+    /// ID) is of an extended-range format held as the UNORM codes of its bits, as
+    /// [`no_extended_slots`](Self::no_extended_slots) says of its slots: such a texture's
+    /// sample, gather or read as `float` is the device's texel with no map. Under
+    /// [`two_plane_handles`](Self::two_plane_handles) or [`xr_srgb_handles`](Self::xr_srgb_handles)
+    /// it changes nothing: such a function maps every one.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub no_extended_handles: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is

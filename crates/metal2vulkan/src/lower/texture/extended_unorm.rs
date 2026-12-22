@@ -15,7 +15,9 @@
 //! decode) are made once per texture slot in the function's first block, a heap element's at its
 //! site. Under `LoweringInputs::no_extended_slots` a slot is bound to no texture of these formats,
 //! and a site of it is the device's value alone, but at the slots the function is lowered for one
-//! by name (a `RGB10A8_2P_XR10` texture's planes, a `BGR10_XR_sRGB` texture's transfer).
+//! by name (a `RGB10A8_2P_XR10` texture's planes, a `BGR10_XR_sRGB` texture's transfer). Under
+//! `LoweringInputs::no_extended_handles` the same holds of a site that reaches its texture through
+//! a handle, but in a function lowered for either of those through one.
 //!
 //! **`BGR10_XR_sRGB` (555).** Its codes are `BGR10_XR`'s, their color values through the signed sRGB
 //! transfer. A function is lowered for its bindings: at a slot `LoweringInputs::xr_srgb_slots`
@@ -473,8 +475,9 @@ fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue, srgb: bool) -> BResult<Tes
 /// ([`EmitCx::extended_decode`]); a heap element's at the site, from its handle. Where `half`, the
 /// site's result is a `half`, which a `BGR10_XR_sRGB` texture's value is rounded to here
 /// ([`steps_as_half`]); the site's own narrowing rounds every other texture's.
-/// A slot that is not [`coded`](super::slot::SlotPlan::coded) holds no texture of these formats:
-/// `x`, nothing emitted.
+/// A slot that is not [`coded`](super::slot::SlotPlan::coded) holds no texture of these formats,
+/// and a handle names none in a function whose are not mapped (`AccessPlan::heap_uncoded`): `x`,
+/// nothing emitted.
 pub(crate) fn decoded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -504,6 +507,7 @@ pub(crate) fn decoded(
                 None => return Err(cx.fail("an extended-range decode without its parts")),
             }
         }
+        Word::Heap(_) if cx.plan.families.access.heap_uncoded => return Ok(x),
         Word::Heap(h) => {
             let tested = heap_test(fb, h, cx.plan.families.access.heap_xr_srgb)?;
             decode(fb, tested, (lanes, source), n)?

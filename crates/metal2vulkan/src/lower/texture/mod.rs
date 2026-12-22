@@ -2112,10 +2112,7 @@ fn select_read(
     // codes where its word names one (`AccessPlan::heap_extended`).
     let float = matches!(texel.conv, TexelConv::F16 | TexelConv::F32);
     if image.heap() && !storage && float && !shape.depth && shape.dim != ImageDim::Buffer {
-        cx.families.access.heap_extended = true;
-        cx.families.access.heap_chroma = cx.inputs.chroma_handles;
-        cx.families.access.heap_two_plane = cx.inputs.two_plane_handles;
-        cx.families.access.heap_xr_srgb = cx.inputs.xr_srgb_handles;
+        cx.families.access.reads_float_handles(cx.inputs);
     }
     let level = if shape.ms || shape.dim == ImageDim::Buffer {
         level_zero(cx, ops)?;

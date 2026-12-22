@@ -6,7 +6,7 @@ use crate::away::{self, Away};
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
-use crate::counters::{Gauge, Metric};
+use crate::counters::Metric;
 use crate::device::Core;
 use crate::error::{
     ChromaPairsGap, Error, Gap, Limit, PartialThreadgroupsSite, Refusal, StageInKind, TwoPlaneGap,
@@ -1397,19 +1397,17 @@ impl ComputeCommandEncoder {
         }
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
         // one lives on the device, and so for a texture held in two planes, one of
-        // `BGR10_XR_sRGB` and, where it may write one too, a padded 10-bit plane: a change of any
-        // decides the content again.
-        let float_handles = inner.whole.interface.handle_float_images;
-        let handles = float_handles && self.core.counters.live(Gauge::ChromaTextures) > 0;
-        let plane_handles = float_handles && self.core.counters.live(Gauge::TwoPlaneTextures) > 0;
-        let srgb_handles = float_handles && self.core.counters.live(Gauge::XrSrgbTextures) > 0;
-        let padded = match float_handles || inner.whole.interface.handle_float_writes {
-            true => live_padded_plane(&self.core.counters),
-            false => None,
-        };
-        let kinds = Kinds::of(handles, plane_handles, srgb_handles, padded.is_some());
-        if kinds != self.facts.chroma.kinds.handles() {
-            self.facts.aligned = false;
+        // `BGR10_XR_sRGB`, one of another extended-range format and, where it may write one too, a
+        // padded 10-bit plane: a change of any decides the content again, but for the last
+        // extended-range one's end, as a draw's does.
+        let interface = &inner.whole.interface;
+        let (reads, writes) = (interface.handle_float_images, interface.handle_float_writes);
+        let mut kinds = Kinds::default();
+        if reads || writes {
+            kinds = Kinds::reached(&self.core.counters, reads, writes);
+            if !kinds.reads_under(self.facts.chroma.kinds) {
+                self.facts.aligned = false;
+            }
         }
         // Every module of a state is the same function, with the same arguments and alignments,
         // so the whole module answers this check and the next, once after each change; a buffer
@@ -1509,11 +1507,11 @@ impl ComputeCommandEncoder {
             }
             // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
             // `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels.
-            // And whether the content maps an extended-range texture's codes at its slots: the
-            // state's own does, or a slot the kernel reads as `float` is bound to one. A kernel the
-            // consumer compiled holds the map.
+            // And whether the content maps an extended-range texture's codes: the state's own does,
+            // or a slot the kernel reads as `float` is bound to one, or it may reach one through a
+            // handle while one lives. A kernel the consumer compiled holds the map.
             let (mut slots, mut planes) = (0u128, 0u128);
-            let mut extended = state.extended();
+            let mut extended = state.extended() || kinds.maps();
             for &(slot, _) in &interface.textures {
                 if let Some(Some(t)) = self.textures.get(slot as usize) {
                     let srgb = t.xr_srgb();
@@ -1581,7 +1579,10 @@ impl ComputeCommandEncoder {
                                 cause: ChromaPairsGap::CompiledFunction,
                             }));
                         }
-                        if let Some(pixel_format) = padded {
+                        if let Some(pixel_format) = (kinds.padded())
+                            .then(|| live_padded_plane(&self.core.counters))
+                            .flatten()
+                        {
                             return Err(crate::texture::unconverted(pixel_format));
                         }
                         if chroma.two_plane() {
