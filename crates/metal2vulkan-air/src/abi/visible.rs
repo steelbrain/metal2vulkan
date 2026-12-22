@@ -10,7 +10,10 @@
 //!   <argument>*}`, where the result is `null` (a `void` function) or a stitching type, each
 //!   argument is `!{!"air.stitching_argument", <stitching type>[, !"<name>"]}`, and a stitching
 //!   type is `!{!"air.stitching_type", !<descriptor>, <helper>, <helper>, <helper>, <helper>}`
-//!   with each helper a function or `null`.
+//!   with each helper a function or `null`;
+//! - a module of AIR 2.3 writes a stitching type as `!{!"air.stitching_type", i32 <size>,
+//!   i32 <alignment>, <helper>, <helper>, <helper>}`, and `!stitching` lists its arguments' types
+//!   themselves, without the `air.stitching_argument` node around each, so without a name.
 //!
 //! The recursive MSL type descriptor of a stitching type is only required to be a node: it
 //! describes the value for a stitching graph, which no translation reads (the helper functions
@@ -26,7 +29,7 @@ use super::{
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{AbiError, DiagName};
-use crate::ir::{MdId, Module};
+use crate::ir::{FuncId, MdId, Module};
 
 /// Decode one `!air.visible` entry.
 pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<VisibleFunction, Error> {
@@ -154,7 +157,12 @@ fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Sti
     while !n.is_done() {
         meter.tick(1)?;
         let arg_key = Some(STITCHING_ARGUMENT);
-        let mut a = Ops::node(m, n.child(key)?, site.clone())?;
+        let arg = n.child(key)?;
+        if let Some(ty) = sized_stitching_type(m, arg, site)? {
+            arguments.push(StitchingArgument { ty, name: None });
+            continue;
+        }
+        let mut a = Ops::node(m, arg, site.clone())?;
         tag(&mut a, STITCHING_ARGUMENT)?;
         let ty = stitching_type(m, a.child(arg_key)?, site)?;
         let name = if a.is_done() {
@@ -168,23 +176,53 @@ fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Sti
     Ok(Stitching { result, arguments })
 }
 
-/// `!{!"air.stitching_type", !<descriptor>, <helper> x 4}`, each helper a function or `null`.
+/// `!{!"air.stitching_type", !<descriptor>, <helper> x 4}`, each helper a function or `null`, or
+/// AIR 2.3's form ([`sized_stitching_type`]).
 fn stitching_type(m: &Module, id: MdId, site: &Site) -> Result<StitchingType, Error> {
+    if let Some(ty) = sized_stitching_type(m, id, site)? {
+        return Ok(ty);
+    }
     let key = Some(STITCHING_TYPE);
     let mut n = Ops::node(m, id, site.clone())?;
     tag(&mut n, STITCHING_TYPE)?;
     // The MSL type descriptor: a node, not decoded (module documentation).
     n.child(key)?;
     let mut helpers = [None; 4];
-    for helper in &mut helpers {
+    read_helpers(&mut n, &mut helpers, site)?;
+    n.finish()?;
+    Ok(StitchingType { helpers })
+}
+
+/// AIR 2.3's stitching type, `!{!"air.stitching_type", i32 <size>, i32 <alignment>, <helper> x 3}`:
+/// the value's size and alignment in place of its descriptor, and one helper fewer. `None` for a
+/// node that is no stitching type or whose first operand is not a number.
+fn sized_stitching_type(m: &Module, id: MdId, site: &Site) -> Result<Option<StitchingType>, Error> {
+    let key = Some(STITCHING_TYPE);
+    let mut n = Ops::node(m, id, site.clone())?;
+    let tagged = matches!(n.next(key)?, Tok::Str(s) if s == STITCHING_TYPE.as_bytes());
+    if !tagged || !matches!(n.peek(), Some(Tok::Int { .. })) {
+        return Ok(None);
+    }
+    n.u32(key)?;
+    n.u32(key)?;
+    let mut helpers = [None; 4];
+    let [three @ .., _] = &mut helpers;
+    read_helpers(&mut n, three, site)?;
+    n.finish()?;
+    Ok(Some(StitchingType { helpers }))
+}
+
+/// The next operands of a stitching type, each a function or `null`, into `helpers`.
+fn read_helpers(n: &mut Ops<'_>, helpers: &mut [Option<FuncId>], site: &Site) -> Result<(), Error> {
+    let key = Some(STITCHING_TYPE);
+    for helper in helpers {
         *helper = match n.next(key)? {
             Tok::Func(f) => Some(f),
             Tok::Null => None,
             _ => return Err(site.err(AbiError::BadValue, key)),
         };
     }
-    n.finish()?;
-    Ok(StitchingType { helpers })
+    Ok(())
 }
 
 /// The node's leading tag string must be `want`; another is `UnknownKey`, naming it.

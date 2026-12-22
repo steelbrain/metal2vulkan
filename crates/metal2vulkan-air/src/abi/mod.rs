@@ -1301,7 +1301,8 @@ pub struct StitchingArgument {
 }
 
 /// One `air.stitching_type`: the four helper-function operands in metadata order (`None`: a
-/// `null` operand). Their roles are not established; they are recorded, not interpreted.
+/// `null` operand, or the last one of AIR 2.3's form, which has three). Their roles are not
+/// established; they are recorded, not interpreted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StitchingType {
     /// The four helper functions, in metadata order (`None`: a `null` operand).
