@@ -1,0 +1,402 @@
+{
+  "format": 1,
+  "case": "visible-tables-draw-vertex",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "vft_vertex_caller.ll",
+      "entry": "vft_vertex_dispatch",
+      "source_sha256": "55f7767f476f3b0893c6a07d4582c272db067a07968d13c4f16b3c77c32b2f10"
+    },
+    {
+      "fixture": "vft_vertex_caller.air.ll",
+      "entry": "vft_vertex_dispatch",
+      "source_sha256": "f09a347aa407621a520ca6d6bf5eebc8f6b124bb1c3814832c856c33787f49d6"
+    },
+    {
+      "fixture": "visible_table_functions.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+    },
+    {
+      "fixture": "visible_table_functions.air.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "caller-air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "55f7767f476f3b0893c6a07d4582c272db067a07968d13c4f16b3c77c32b2f10"
+                        }
+                      }
+                    },
+                    {
+                      "name": "caller-air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f09a347aa407621a520ca6d6bf5eebc8f6b124bb1c3814832c856c33787f49d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions-air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions-air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+                        }
+                      }
+                    },
+                    {
+                      "name": "table",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ef6166cc500bc887529571b78efb8c9ca6aa46040bf57cdd4c6611421df79a5d"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "caller_library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions_library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "outcome",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "handle/table_add",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "table_add"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "handle/table_mul",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "table_mul"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "function_type/table_add",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLFunctionTypeVisible"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "function_type/table_mul",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLFunctionTypeVisible"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "descriptor_function_count",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "table",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "resource_id_is_non_zero",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "entries_written",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 3
+                            },
+                            {
+                              "uint": 5
+                            },
+                            {
+                              "uint": 9
+                            },
+                            {
+                              "uint": 7
+                            },
+                            {
+                              "uint": 15
+                            },
+                            {
+                              "uint": 9
+                            },
+                            {
+                              "uint": 21
+                            },
+                            {
+                              "uint": 11
+                            },
+                            {
+                              "uint": 27
+                            },
+                            {
+                              "uint": 13
+                            },
+                            {
+                              "uint": 33
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 27.55",
+      "instrument": 241,
+      "times": {
+        "case": "visible-tables-draw-vertex",
+        "calls": 3,
+        "in_calls": 70794208,
+        "on_cpu": 1802833,
+        "blocked": 69024167,
+        "elsewhere": 5009458,
+        "spend": 75861833,
+        "spend_least": 72845126,
+        "spend_most": 87430333,
+        "per_call": [
+          {
+            "call": "library",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 30704167,
+            "on_cpu": 642167,
+            "blocked": 30051417,
+            "wall_least": 29679583,
+            "wall_most": 32713083,
+            "wall_total": 64646291,
+            "on_cpu_total": 1347708,
+            "blocked_total": 63332833
+          },
+          {
+            "call": "visible_function_table",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 6092333,
+            "on_cpu": 455125,
+            "blocked": 5652083,
+            "wall_least": 5871125,
+            "wall_most": 7121250,
+            "wall_total": 6092333,
+            "on_cpu_total": 455125,
+            "blocked_total": 5652083
+          }
+        ]
+      }
+    }
+  ]
+}

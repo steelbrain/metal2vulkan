@@ -1,0 +1,407 @@
+{
+  "format": 1,
+  "case": "visible-tables-draw-fragment-table-unbound",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "vft_fragment_caller.ll",
+      "entry": "vft_fragment_dispatch",
+      "source_sha256": "01cd9f0eddbb356f81452409a5631e0d27ab2f7b2861ff06badb37ff58430259"
+    },
+    {
+      "fixture": "vft_fragment_caller.air.ll",
+      "entry": "vft_fragment_dispatch",
+      "source_sha256": "d3a906a21b7b1275885e76fab104c31933863a878ea58859bf24cfd5020e570b"
+    },
+    {
+      "fixture": "visible_table_functions.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+    },
+    {
+      "fixture": "visible_table_functions.air.ll",
+      "entry": "visible_table_functions",
+      "source_sha256": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "caller-air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "01cd9f0eddbb356f81452409a5631e0d27ab2f7b2861ff06badb37ff58430259"
+                        }
+                      }
+                    },
+                    {
+                      "name": "caller-air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d3a906a21b7b1275885e76fab104c31933863a878ea58859bf24cfd5020e570b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions-air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f8484e8c7fa3e0eeb3b812a22ffd727068cd811109a23e29363e0eff535470f0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions-air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3f009dfc20260ffbd454841e8c4c5a1a3c6d4eb0bb317f9eecd5be1e25eb1483"
+                        }
+                      }
+                    },
+                    {
+                      "name": "table",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4b7d0e9b65a0639732f3abfd198db68aa899cab85eb78da72a890afae0da3d09"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "caller_library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions_library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "outcome",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "handle/table_add",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "table_add"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "handle/table_mul",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "name",
+                          "observed": {
+                            "value": {
+                              "lines": [
+                                "table_mul"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "function_type/table_add",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLFunctionTypeVisible"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "function_type/table_mul",
+                      "observed": {
+                        "value": {
+                          "fields": {
+                            "name": {
+                              "lines": [
+                                "MTLFunctionTypeVisible"
+                              ]
+                            },
+                            "raw": {
+                              "uint": 5
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "descriptor_function_count",
+                      "observed": {
+                        "value": {
+                          "uint": 2
+                        }
+                      }
+                    },
+                    {
+                      "name": "table",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "resource_id_is_non_zero",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        },
+                        {
+                          "name": "device_is_the_cases",
+                          "observed": {
+                            "value": {
+                              "bool": true
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "entries_written",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "list": [
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            },
+                            {
+                              "uint": 4294967295
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "visible_function_table",
+          "message": "Draw Errors Validation\nFragment Function(vft_fragment_dispatch): missing Visible Function Table binding at index 1 for ops[0]."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 27.55",
+      "instrument": 241,
+      "times": {
+        "case": "visible-tables-draw-fragment-table-unbound",
+        "calls": 3,
+        "in_calls": 68431209,
+        "on_cpu": 1769334,
+        "blocked": 66661875,
+        "elsewhere": 5122417,
+        "spend": 73492709,
+        "spend_least": 68734791,
+        "spend_most": 83503959,
+        "per_call": [
+          {
+            "call": "library",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 30505417,
+            "on_cpu": 619917,
+            "blocked": 29894458,
+            "wall_least": 28627083,
+            "wall_most": 31817125,
+            "wall_total": 62231959,
+            "on_cpu_total": 1279167,
+            "blocked_total": 60952792
+          },
+          {
+            "call": "visible_function_table",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 6257833,
+            "on_cpu": 489583,
+            "blocked": 5767209,
+            "wall_least": 5675875,
+            "wall_most": 6393833,
+            "wall_total": 6257833,
+            "on_cpu_total": 489583,
+            "blocked_total": 5767209
+          }
+        ]
+      }
+    }
+  ]
+}
