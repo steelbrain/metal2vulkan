@@ -25,7 +25,7 @@
 //! 8.3), which compares the attachment references' formats and samples, and ignores the
 //! attachments' layouts, their load and store operations and, of one subpass, its resolves. The
 //! pass's object and the pipeline's lay the colours, the second planes and the depth and stencil
-//! attachment first, in the same order, with the same input references and dependency, so they
+//! attachment first, in the same order, with the same input references and dependencies, so they
 //! are otherwise identical, as that section asks; a pass's resolves come after them, which render
 //! passes of one subpass may differ in. Each input reference names its colour attachment itself,
 //! so the input attachments of both alias the same colour slots.
@@ -297,20 +297,26 @@ impl Shape {
                 .depth_stencil_resolve_attachment(resolved);
             subpass = subpass.push_next(&mut resolve);
         }
-        // The own inputs form's one dependency, of the subpass on itself: a barrier recorded
-        // inside it orders its colour attachment writes before its input attachment reads, by
-        // region (`VUID-VkSubpassDependency2-srcSubpass-06810`).
-        let dependency = vk::SubpassDependency2::default()
+        // The own inputs form's two dependencies, of the subpass on itself, by region
+        // (`VUID-VkSubpassDependency2-srcSubpass-06810`): a barrier recorded inside it orders its
+        // colour attachment writes before its input attachment reads, or a fragment function's
+        // reads before its colour attachment writes, an execution dependency alone. A barrier's
+        // scopes lie in one of them (`VUID-vkCmdPipelineBarrier2-None-07889`).
+        let itself = vk::SubpassDependency2::default()
             .src_subpass(0)
             .dst_subpass(0)
+            .dependency_flags(vk::DependencyFlags::BY_REGION);
+        let reads = itself
             .src_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT)
             .dst_stage_mask(vk::PipelineStageFlags::FRAGMENT_SHADER)
             .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
-            .dst_access_mask(vk::AccessFlags::INPUT_ATTACHMENT_READ)
-            .dependency_flags(vk::DependencyFlags::BY_REGION);
+            .dst_access_mask(vk::AccessFlags::INPUT_ATTACHMENT_READ);
+        let writes = itself
+            .src_stage_mask(vk::PipelineStageFlags::FRAGMENT_SHADER)
+            .dst_stage_mask(vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT);
         let subpasses = [subpass];
         let dependencies = match self.inputs {
-            Some(_) => vec![dependency],
+            Some(_) => vec![reads, writes],
             None => Vec::new(),
         };
         let info = vk::RenderPassCreateInfo2::default()
@@ -318,7 +324,7 @@ impl Shape {
             .subpasses(&subpasses)
             .dependencies(&dependencies);
         // SAFETY: the info is valid: each attachment's layout suits each reference to it, a colour
-        // attachment that is an input attachment too in the general layout, and the dependency
+        // attachment that is an input attachment too in the general layout, and each dependency
         // is of the subpass on itself, in framebuffer-space stages, by region.
         let pass = unsafe { core.device.create_render_pass2(&info, None) }
             .map_err(Error::vulkan("vkCreateRenderPass2"))?;

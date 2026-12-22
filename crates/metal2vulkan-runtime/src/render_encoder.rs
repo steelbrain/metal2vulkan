@@ -89,6 +89,12 @@
 //! again, which orders every pixel. A move orders everything before it, so a barrier before the
 //! pass's first move records nothing.
 //!
+//! Metal orders such a read before a later draw's write too. A draw that reads a colour at its
+//! fragments' own pixels and writes none owes the next draw that writes that colour an execution
+//! dependency, by region inside the rendering, on a device with the loop or without it
+//! ([`RenderCommandEncoder::writes_ordered`]); one that writes a colour owes nothing, as
+//! rasterization order holds its own write before the later draw's.
+//!
 //! Through a copy, on a device without the feedback loop (`crate::shadow`): a texture that reaches
 //! the attachment's level and layer reads the image's shadow through its second element, and one
 //! that reaches neither reads the image at home. Where a draw reads what the shadow does not hold,
@@ -574,6 +580,11 @@ struct AttachmentReads {
     shadow_reads: Vec<ShadowRead>,
     /// Their slots: function and slot.
     shadow_slots: Vec<(usize, u32)>,
+    /// Bit `c` for each colour `c` the draw's fragment function fetches at its own pixel through
+    /// the loop or its input attachment, with no shadow and no tile image between.
+    fetched: u8,
+    /// The same of a colour it reads there through a texture.
+    sampled: u8,
     /// What the draw reads in place: through input attachments, or through tile images.
     in_place: InPlace,
     /// It reads, through the feedback loop, what the attachment holds other than at its
@@ -1241,6 +1252,13 @@ pub struct RenderCommandEncoder {
     /// form, with no by-region barrier inside the rendering since: the next draw that reads one of
     /// them in place records that barrier first too.
     cleared: u8,
+    /// Bit `c` for each Metal colour `c` that a draw which wrote no colour read at its fragments'
+    /// own pixels and that Metal orders before a later draw's write of it, with no barrier since: the
+    /// next draw that writes one of them records one by-region barrier inside the rendering first
+    /// ([`writes_ordered`](Self::writes_ordered)).
+    read_alone: u8,
+    /// The same of a read through a texture, which Metal orders once a memory barrier follows it.
+    sampled_alone: u8,
     /// The pass's set 3, the input attachments, written at its first draw that reads in place.
     inputs: Option<vk::DescriptorSet>,
     /// Set 3 is bound in the pass's command buffer, and no bind since may have left it unbound.
@@ -1365,6 +1383,8 @@ impl CommandBuffer {
                     in_place: InPlace::default(),
                     pixel_owed: false,
                     cleared: 0,
+                    read_alone: 0,
+                    sampled_alone: 0,
                     inputs: None,
                     inputs_bound: false,
                     facts: Facts::default(),
@@ -3373,6 +3393,7 @@ impl RenderCommandEncoder {
                 shadowed.barrier();
             }
             self.pixel_owed = true;
+            self.read_alone |= std::mem::take(&mut self.sampled_alone);
         }
         if self.wrote {
             return self.ordered();
@@ -3468,6 +3489,24 @@ impl RenderCommandEncoder {
         if !self.pixel_owed {
             return Ok(());
         }
+        self.region_barrier(
+            vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+                .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
+                .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                .dst_access_mask(read),
+        )?;
+        self.pixel_owed = false;
+        self.cleared = 0;
+        Ok(())
+    }
+
+    /// Records `barrier`, between the colour attachments' output and the fragment shader, by region
+    /// inside the pass's rendering, a visibility result's query that counts the draws split around
+    /// it.
+    ///
+    /// Err: as [`pixel_ordered`](Self::pixel_ordered).
+    fn region_barrier(&mut self, barrier: vk::MemoryBarrier2<'_>) -> Result<(), Error> {
         let core = &*self.core;
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
@@ -3477,18 +3516,15 @@ impl RenderCommandEncoder {
             // query's pool until it retires.
             unsafe { self.results.pause(building, &core.device, self.command) };
         }
-        let barrier = [vk::MemoryBarrier2::default()
-            .src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
-            .src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
-            .dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
-            .dst_access_mask(read)];
+        let barrier = [barrier];
         let dependency = vk::DependencyInfo::default()
             .dependency_flags(vk::DependencyFlags::BY_REGION)
             .memory_barriers(&barrier);
         // SAFETY: the command buffer is inside the pass's rendering: an earlier draw, which a
-        // memory barrier or a colour read followed, began it, or, before a read in place, this one
-        // did, and nothing ended it since without beginning it again. In a render pass object's
-        // subpass, its dependency on itself has these scopes, by region
+        // memory barrier or a colour read followed, or that read a colour this one writes, began
+        // it, or, before a read in place, this one did, and nothing ended it since without
+        // beginning it again. In a render pass object's subpass, one of its dependencies on itself
+        // has these scopes, by region
         // (`VUID-vkCmdPipelineBarrier2-None-07889`). In a dynamic rendering the device enabled
         // `dynamicRenderingLocalRead` (`VUID-vkCmdPipelineBarrier2-None-09553`,
         // `-None-09586`), both stages are framebuffer-space stages (`-srcStageMask-09556`,
@@ -3501,8 +3537,46 @@ impl RenderCommandEncoder {
         unsafe { core.device.cmd_pipeline_barrier2(self.command, &dependency) };
         building.count(Metric::OtherBarriers);
         building.count(Metric::InPassBarriers);
-        self.pixel_owed = false;
-        self.cleared = 0;
+        Ok(())
+    }
+
+    /// Before a draw that writes the Metal colours of `written`, bit `c` for colour `c`: where a
+    /// draw that wrote no colour read one of them at its fragments' own pixels, in place or
+    /// through the feedback loop, and Metal orders that read first (`read_alone`), one barrier
+    /// inside the rendering from the fragment shader to the colour attachments' writes, by region:
+    /// an execution dependency alone, which is all a write after a read needs. In a layered or a
+    /// multisampled pass, whose regions order no such read
+    /// ([`pixel_regions`](Self::pixel_regions)), the rendering ended around a global one.
+    ///
+    /// A draw that writes a colour owes none. Its fragment's shader runs before the fragment's own
+    /// colour writes, and rasterization order puts those before a later fragment's at the pixel,
+    /// whichever attachment each writes ("Blending, logic operations, and color writes" are in
+    /// that order for each primitive, vkspec 1.4.366, 34.3, Rasterization Order). A draw that
+    /// writes none has no such operation, and "Most operations in the fragment shader are not
+    /// performed in rasterization order" (Fragment Shader Interlock): on a Radeon RX 7900 XTX (Mesa
+    /// 26.3.2) a later draw's writes reached such a draw's reads. One that writes depth or
+    /// stencil alone owes the barrier too: the specification orders those writes among
+    /// primitives, and does not name a depth write before another primitive's colour write.
+    ///
+    /// The barrier splits a visibility result's query and is counted as
+    /// [`pixel_ordered`](Self::pixel_ordered)'s is.
+    ///
+    /// Err: as [`pixel_ordered`](Self::pixel_ordered).
+    fn writes_ordered(&mut self, written: u8) -> Result<(), Error> {
+        if self.read_alone & written == 0 {
+            return Ok(());
+        }
+        if !self.pixel_regions() {
+            return self.ordered();
+        }
+        // The subpass's second dependency on itself (`crate::render_pass`), or a dynamic
+        // rendering's local reads, allow it.
+        self.region_barrier(
+            vk::MemoryBarrier2::default()
+                .src_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+                .dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT),
+        )?;
+        self.read_alone = 0;
         Ok(())
     }
 
@@ -3563,6 +3637,7 @@ impl RenderCommandEncoder {
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(false, |building, _| {
             let command = building.ordered_command()?;
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
@@ -3607,6 +3682,7 @@ impl RenderCommandEncoder {
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(false, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
@@ -3824,6 +3900,8 @@ impl RenderCommandEncoder {
                 }
             }
         }
+        // The barrier below orders every earlier read before a later draw's writes too.
+        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(loaded, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
@@ -4949,8 +5027,23 @@ impl RenderCommandEncoder {
             || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
             || (patch_buffers.iter().flatten()).any(|buffer| buffer.managed_overs().is_some())
             || overs;
+        // The colours the draw writes, where a draw that wrote none read them before it. An
+        // execution's commands may each set a pipeline of their own: it may write every colour,
+        // and may write none.
+        let written = match commands {
+            true => u8::MAX,
+            false => compiled.written_colors(),
+        };
         self.draw_aliases()?;
         self.sampled_away()?;
+        let (fetched, sampled) = (reads.as_ref())
+            .filter(|_| commands || written == 0)
+            .map_or((0, 0), |reads| (reads.fetched, reads.sampled));
+        if written == 0
+            && (reads.as_ref()).is_some_and(|r| r.fetched | r.sampled != 0 || r.in_place.reads())
+        {
+            self.building().count(Metric::ColorlessAttachmentReads);
+        }
         match each {
             true => {
                 let [patch_indices, control_points] = patch_buffers;
@@ -4962,6 +5055,9 @@ impl RenderCommandEncoder {
                 self.overs_after(commands);
             }
         }
+        self.writes_ordered(written)?;
+        self.read_alone |= fetched;
+        self.sampled_alone |= sampled;
         if inputs {
             self.inputs_written()?;
         }
@@ -5719,6 +5815,7 @@ impl RenderCommandEncoder {
         block[at(ExecutionCounts::CAPACITY_AT)..][..4].copy_from_slice(&capacity.to_le_bytes());
         block[at(ExecutionCounts::PART_AT)..][..4].copy_from_slice(&part.to_le_bytes());
         (self.drew, self.owed) = (false, false);
+        (self.read_alone, self.sampled_alone) = (0, 0);
         let mut counts = 0;
         // The kernel records no barrier before it: before the rendering began, the pass's first
         // barrier orders its read of the range after every earlier command.
@@ -5774,6 +5871,8 @@ impl RenderCommandEncoder {
             moves: Vec::new(),
             shadow_reads: Vec::new(),
             shadow_slots: Vec::new(),
+            fetched: 0,
+            sampled: 0,
             in_place: InPlace::default(),
             beyond: false,
         };
@@ -5833,6 +5932,7 @@ impl RenderCommandEncoder {
             }
             if let Some(color) = self.in_place_color(draws, (table, slot, access), texture) {
                 found.in_place.slots.push((slot, color));
+                found.sampled |= 1 << color;
                 continue;
             }
             // Read from the vertex or the fragment function, never written, of an image a draw may
@@ -5881,6 +5981,11 @@ impl RenderCommandEncoder {
             // reaches the vertex stage.
             let own_pixel = table == FRAGMENT && draws.own_pixel.binary_search(&slot).is_ok();
             found.beyond |= reaches && !(regions && own_pixel);
+            if reaches && own_pixel {
+                let color = (self.pass.colors.iter())
+                    .position(|t| t.as_ref().is_some_and(|t| std::ptr::eq(t, target)));
+                found.sampled |= color.map_or(0, |color| 1 << color);
+            }
             if !moved {
                 found.moves.push(Move {
                     moved: Moved {
@@ -5942,6 +6047,10 @@ impl RenderCommandEncoder {
                     ))
             {
                 found.in_place.read_color(color);
+                // A tile image's read is in rasterization order with the attachment's writes.
+                if !self.core.tile_image_color_read {
+                    found.fetched |= 1 << color;
+                }
                 continue;
             }
             let texture = &target.texture;
@@ -5994,6 +6103,7 @@ impl RenderCommandEncoder {
             }
             found.reads = true;
             found.looped = true;
+            found.fetched |= 1 << color;
             found.beyond |= !regions;
             let moved = (self.moved.iter()).any(|m| m.hazard == hazard)
                 || (found.moves.iter()).any(|m| m.moved.hazard == hazard);
@@ -6031,6 +6141,9 @@ impl RenderCommandEncoder {
                     && target.attachment.aspects == vk::ImageAspectFlags::COLOR);
             if in_place_pass && target.texture.emulation() == FormatEmulation::Direct {
                 found.in_place.read_color(color);
+                if !self.core.tile_image_color_read {
+                    found.fetched |= 1 << color;
+                }
             } else {
                 return fetched();
             }
@@ -6250,6 +6363,7 @@ impl RenderCommandEncoder {
             return Ok(());
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
+        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(false, |building, _| building.move_images(moves))?;
         self.opens_pass = true;
         Ok(())

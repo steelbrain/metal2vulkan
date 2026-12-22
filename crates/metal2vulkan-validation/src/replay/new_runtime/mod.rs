@@ -3661,6 +3661,10 @@ impl Backend for NewRuntime {
                 "attachment_in_place_reads",
                 metrics.attachment_in_place_reads,
             ),
+            (
+                "colorless_attachment_reads",
+                metrics.colorless_attachment_reads,
+            ),
             ("in_pass_barriers", metrics.in_pass_barriers),
             (
                 "unslotted_attachment_reads",

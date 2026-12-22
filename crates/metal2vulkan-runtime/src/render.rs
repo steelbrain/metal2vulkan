@@ -1258,6 +1258,9 @@ struct Fixed {
     colors: Vec<vk::Format>,
     /// How many of `colors`' last entries are second planes.
     planes: usize,
+    /// Bit `c` for each Metal colour `c` a draw of the content writes: an attachment the fragment
+    /// function has an output for and whose write mask is not none, or whose second plane's is not.
+    written: u8,
     /// A patch list's control points per patch (`patchControlPoints`), 0 but for a
     /// post-tessellation vertex function's content.
     patch_control_points: u32,
@@ -2128,6 +2131,25 @@ fn dynamic(state: metal2vulkan::vk::DynamicState) -> vk::DynamicState {
     }
 }
 
+/// `Fixed::written` of `pipeline`, whose second planes are `planes`, each its Metal colour and its
+/// Vulkan attachment. The translator gives an attachment no output of the fragment function names
+/// no write mask.
+fn written_colors(pipeline: &RenderPipeline, planes: &[(u32, u32)]) -> u8 {
+    let g = &pipeline.graphics;
+    if g.rasterizer_discard {
+        return 0;
+    }
+    let color = |at: u32| (planes.iter().find(|&&(_, plane)| plane == at)).map_or(at, |p| p.0);
+    (0..)
+        .zip(&g.color_attachments)
+        .fold(0, |written, (at, attachment)| {
+            let writes = attachment
+                .as_ref()
+                .is_some_and(|a| !a.write_mask.is_empty());
+            written | u8::from(writes).checked_shl(color(at)).unwrap_or(0)
+        })
+}
+
 impl Fixed {
     /// Its attachments' formats and samples, which the render pass object its `VkPipeline`s are
     /// made against holds (`crate::render_pass`).
@@ -2219,6 +2241,7 @@ impl Fixed {
             logic_op: (g.logic_op).map(|op| vk::LogicOp::from_raw(op.as_raw())),
             colors,
             planes: 0,
+            written: 0,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
             fold: (pipeline.dependencies.iter())
@@ -2645,8 +2668,10 @@ impl RenderCompiled {
             (false, PrimitiveTopologyClass::Point) => Some(vk::PrimitiveTopology::POINT_LIST),
             _ => None,
         };
+        let planes = metal2vulkan::metal::format::second_plane_attachments(&content.colors);
         let fixed = Fixed {
-            planes: metal2vulkan::metal::format::second_plane_attachments(&content.colors).len(),
+            planes: planes.len(),
+            written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline)
         };
         let made = (|| {
@@ -2844,6 +2869,11 @@ impl RenderCompiled {
     /// disabled): a dynamic state each bind sets.
     pub(crate) fn discards(&self) -> bool {
         self.fixed.discard
+    }
+
+    /// Bit `c` for each Metal colour `c` a draw of the content writes (`Fixed::written`).
+    pub(crate) fn written_colors(&self) -> u8 {
+        self.fixed.written
     }
 
     /// The `VkPipeline` of the content for draws of `topology`'s class, a point, line or triangle

@@ -1,0 +1,583 @@
+{
+  "format": 1,
+  "case": "write-after-read-fetch-beside",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "slow_reads.ll",
+      "entry": "slow_whole+slow_fetch_beside+slow_solid",
+      "source_sha256": "b3129dbb5c89193236d2c31632e7bb68115b59acc295e954f789d91967de4263"
+    },
+    {
+      "fixture": "slow_reads.air.ll",
+      "entry": "slow_whole+slow_fetch_beside+slow_solid",
+      "source_sha256": "bff7f3f2b7a3cbc9a2d98c2672871ef0102da13870278eb1647aee43785e2e1a"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:slow_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b3129dbb5c89193236d2c31632e7bb68115b59acc295e954f789d91967de4263"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:slow_reads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bff7f3f2b7a3cbc9a2d98c2672871ef0102da13870278eb1647aee43785e2e1a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:reading",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "913a35bcda8eea975704c2569eab6d16d0a4a0ea6f5ac0c4bc2d88bd60803151"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pipeline:writing",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4c53950fd3ee09b68cefc1f280afd73527fbb31d0c63c275cff62abb387b7d70"
+                        }
+                      }
+                    },
+                    {
+                      "name": "targets",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd86ddd2fc9f49c1b4a4380df8560bd3d7769b16be3222f31f4222d79476e596"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c689f25753d18c77b6ac2d9c58d547822678e1363e24da2f8479291a0b899ee1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8cd18a5f782693cc59aab90e1c5659877057930e43ffb85393fd53fadb5a5108"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:3",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bc03fdbb0eecf5be27b8d28bacb9892cbb6894ccc791918ebdfbc07ffdc28c51"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:5",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ab106e7a923432ba7ff03b0ff6516ba7693e5fd5ea956b1a30f1ac6706adcfd6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:7",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "39121213db370aa3e0ebaebc0cf34a5603cea1ff8fcbbca9db00b3e90b397425"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:9",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "48c92bb8f4802048485e3b2d645a3f6a08d3d46a0433304e3f6db9f14b2b6388"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:11",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b0e366b9f70a2b8292ecc6556cbf74053dadb4c2cb785a7f00d344ab69d2ccb8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:13",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a44069b377e060902f0928b435fb659217bae846f161900cfc84ed97c8d6fc97"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:15",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7aea7759b426903f20bb65faf6f643038f406f2a30fce7e640d11caaa88a829d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:17",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3257125b20dc456a942910a7f0247b02fd9983174d136a6712264b366cbcb3d8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:19",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4f31b839ce1fe8e2a11b8a5c427584e63719185e73d7f53d0e79165b5a6caaf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:21",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d96d4e48f0ff2b908bbf95dd0f32f90493c949be7a4f1c97737764a3c74c7021"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:23",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8f56069cdebbc5aee21969bf330ddd3c67cea8d0f495669f1bb9c66c354a9193"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:25",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad4ebfc1b8ee2f7568fafcf3e7b84b6bd976f4ff67219874d2d5667d11c320b1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:27",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90e6eed0af46841b1bf7d81aa75e3fbc282b5bdaacb16af3d20d607aaeae49e9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:29",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0a0c000c476d60187107f35c41eef5ec17b63e1acfe783e0c18fd5dd5235b7ae"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:31",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "629a8f3def40a151821fe5ac724075f2cc077e0a467f350e203b437923240cc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:33",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6385c0b2695967c563a4d309f05b0ab6a39f4549a24d7be5e53f992aef26e5a9"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:35",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1219764cced5abf1bc65504d33bc46b71a38b4dcd022c4e4eea2118d9949d354"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:37",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "aa2830f4b63bc1fafaf6fdc98610620f9218adad80c11dd2358d651e78e02bc4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:39",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "116e490e2af76dc91c0d1d99748ee255645a89b7d32dab0dc1283244800d79af"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:41",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dc93482a5434b4c787a6e0bfcc3e631086e99365e46eb894ef5ca23f1462e05f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:43",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d66b6d55892f36b1f16f00ba8a842dfb37770e787399195dd967e80e1618dad6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:45",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6d99976aae08f5ff730f72ec9a29f3cb872a87d24de970843787e668a494e7bf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:47",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "80120cc1291db566552754a41a540b427364ba3019d39c07b532d5c3e2b1bfa3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:49",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d433b88d013a82f102549f11523fad5bb39a7a0219d95d51b3f5a252f9432740"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:51",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3d2720a0e23a933bfcde64a1f9f5f0cc4ead3993e39559832a880b48aca7f666"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:53",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "68964ea82c88650d7b6dfc829a7913514099bd71c2c0f32252547d221123ed21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:55",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f2a7d53289f4c22d9e6dadef0dbd9e837519eec9b64fed3a3a643bb0fda5bd88"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:57",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "50b005ff4240623ae07205356c2395ea6b768be0192de05b15d81f02d2736620"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:59",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b06ad93729a6246d732e6c68382c23282db5d2aa5e570376c134e8407f85dd3c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:61",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "376b3e40fd3a071b3da46db2913bd2adfa87a6c610922ff9aaa958349f1cc494"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:63",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4dc0be855ecfb4a2bca2042a7b8f2b0d74e04b2c8352a259a2808acceb088653"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline:reading",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline:writing",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:seen",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-by-the-earlier-draw",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "before",
+                      "observed": {
+                        "value": {
+                          "uint": 2097152
+                        }
+                      }
+                    },
+                    {
+                      "name": "later",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    },
+                    {
+                      "name": "other",
+                      "observed": {
+                        "value": {
+                          "uint": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

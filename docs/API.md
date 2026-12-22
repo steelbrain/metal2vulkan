@@ -1144,8 +1144,12 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
 - A fragment function that reads a color attachment (framebuffer fetch) reads it as an input
   attachment, and the consumer records a barrier of the subpass's dependency on itself, by region,
   before each draw that reads input attachments after an earlier draw of the subpass, or its load
-  operations, wrote a color, and before each draw that writes a color after an earlier one read
-  them: a fetch reads what every earlier draw stored, Metal's answer. The overlapping fragments of
+  operations, wrote a color, and, from the fragment shader to the color attachment output, before
+  each draw that writes a color an earlier draw read so and wrote no color itself: a fetch reads
+  what every earlier draw stored and nothing a later one does, Metal's answer. A reading draw that
+  writes any color owes the second barrier to none: each fragment's shader runs before its own
+  color writes, which rasterization order puts before a later draw's at the sample. The
+  overlapping fragments of
   one draw are ordered only where the consumer gives the subpass
   `VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT` and the reading
   pipeline `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`
@@ -2351,10 +2355,12 @@ category, and says what makes an operation carry the note and what may differ. E
   as an input attachment, and the runtime records a barrier of the draws' subpass's dependency on
   itself, by region, before each draw that reads input attachments after an earlier draw of its
   render pass instance, or its load operations, wrote a color, and before each draw that writes a
-  color after an earlier one read them: a fetch reads what every earlier draw stored at its pixel,
-  Metal's answer. Under the identity domains it reads the attachment's texture at its own pixel
-  instead (`PushField::FetchedColor`), and the consumer orders each fetching draw after the
-  earlier draws of its pass by a barrier between them (the runtime's
+  color an earlier draw read so and wrote no color itself: a fetch reads what every earlier draw
+  stored at its pixel and nothing a later one does, Metal's answer. Under the identity domains it
+  reads the attachment's texture at its own pixel instead (`PushField::FetchedColor`), and the
+  consumer orders each fetching draw after the earlier draws of its pass, and each draw that
+  writes a color after an earlier one that fetched it and wrote no color, by a barrier between
+  them (the runtime's
   `Metrics::attachment_loop_reads`, or its copies into the attachment's shadow on a device without
   the attachment feedback loop). Vulkan orders nothing between the overlapping fragments of one
   draw there, where Metal orders them in primitive order, but for an input attachment read whose

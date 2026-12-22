@@ -1633,6 +1633,7 @@ field	metal2vulkan-runtime::Metrics.calibration_nanos	pub calibration_nanos: u64
 field	metal2vulkan-runtime::Metrics.calibrations	pub calibrations: u64
 field	metal2vulkan-runtime::Metrics.chroma_contents	pub chroma_contents: u64
 field	metal2vulkan-runtime::Metrics.chroma_launches	pub chroma_launches: u64
+field	metal2vulkan-runtime::Metrics.colorless_attachment_reads	pub colorless_attachment_reads: u64
 field	metal2vulkan-runtime::Metrics.command_buffers_out_of_memory	pub command_buffers_out_of_memory: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_max_nanos	pub commit_lock_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.commit_lock_wait_nanos	pub commit_lock_wait_nanos: u64

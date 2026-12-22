@@ -247,6 +247,7 @@ pub mod visibility_fetches;
 pub mod visible_tables;
 pub mod wide_int_attributes;
 pub mod wide_points;
+pub mod write_after_read;
 pub mod xr10_surface_planes;
 pub mod ycbcr_converted_targets;
 pub mod ycbcr_gathers;
@@ -719,6 +720,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(pass_start_reads::all());
     cases.extend(vertex_attachment_reads::all());
     cases.extend(usage_flags::all());
+    cases.extend(write_after_read::all());
     cases.push(Box::new(pass_unattached_colors::PassUnattachedColor));
     cases.push(Box::new(pass_unattached_between::PassUnattachedBetween));
     cases.extend(render_residency::all());

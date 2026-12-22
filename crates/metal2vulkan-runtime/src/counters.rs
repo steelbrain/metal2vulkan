@@ -412,6 +412,8 @@ pub(crate) enum Metric {
     AttachmentLoopReads,
     /// [`Metrics::attachment_in_place_reads`].
     AttachmentInPlaceReads,
+    /// [`Metrics::colorless_attachment_reads`].
+    ColorlessAttachmentReads,
     /// [`Metrics::in_pass_barriers`].
     InPassBarriers,
     /// [`Metrics::unslotted_attachment_reads`].
@@ -588,6 +590,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::ManagedOverReleaseCopies,
     Metric::AttachmentLoopReads,
     Metric::AttachmentInPlaceReads,
+    Metric::ColorlessAttachmentReads,
     Metric::InPassBarriers,
     Metric::UnslottedAttachmentReads,
     Metric::UnreadTextureDeclarations,
@@ -1282,6 +1285,7 @@ struct Atomics {
     plane_copy_out_bytes: AtomicU64,
     attachment_loop_reads: AtomicU64,
     attachment_in_place_reads: AtomicU64,
+    colorless_attachment_reads: AtomicU64,
     in_pass_barriers: AtomicU64,
     unslotted_attachment_reads: AtomicU64,
     unread_texture_declarations: AtomicU64,
@@ -1641,6 +1645,7 @@ impl Counters {
             Metric::ManagedOverReleaseCopies => &a.managed_over_release_copies,
             Metric::AttachmentLoopReads => &a.attachment_loop_reads,
             Metric::AttachmentInPlaceReads => &a.attachment_in_place_reads,
+            Metric::ColorlessAttachmentReads => &a.colorless_attachment_reads,
             Metric::InPassBarriers => &a.in_pass_barriers,
             Metric::UnslottedAttachmentReads => &a.unslotted_attachment_reads,
             Metric::UnreadTextureDeclarations => &a.unread_texture_declarations,
@@ -3130,6 +3135,7 @@ impl Counters {
             plane_copy_out_bytes: a.plane_copy_out_bytes.load(Relaxed),
             attachment_loop_reads: a.attachment_loop_reads.load(Relaxed),
             attachment_in_place_reads: a.attachment_in_place_reads.load(Relaxed),
+            colorless_attachment_reads: a.colorless_attachment_reads.load(Relaxed),
             in_pass_barriers: a.in_pass_barriers.load(Relaxed),
             unslotted_attachment_reads: a.unslotted_attachment_reads.load(Relaxed),
             unread_texture_declarations: a.unread_texture_declarations.load(Relaxed),
@@ -3615,7 +3621,8 @@ pub struct Metrics {
     /// stands for a copy of what its pass cleared, and one inside the rendering before a draw that
     /// reads a colour attachment in place, or through the feedback loop at its fragments' own
     /// pixels, after draws Metal orders before it, or in place after the clear its rendering began
-    /// with ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The
+    /// with, or that writes a colour a draw which wrote none read so
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)). Any other draw takes none. The
     /// hand-overs of memory another API shares are the runtime's own command buffers' barriers
     /// ([`external_acquires`](Self::external_acquires),
     /// [`external_releases`](Self::external_releases)). An upload adds one where it moves new
@@ -4440,17 +4447,30 @@ pub struct Metrics {
     /// before it, or after the clear its rendering began with, waits on an in-pass barrier
     /// ([`in_pass_barriers`](Self::in_pass_barriers)). Metal records no barrier for such a draw.
     pub attachment_in_place_reads: u64,
+    /// Draws that read a colour attachment of their own pass at their fragments' own pixels, by a
+    /// colour read (`[[color(n)]]`) or through a texture, with nothing copied, and write no colour:
+    /// their fragment function has no colour output, or the write mask of each is none. Of
+    /// [`attachment_loop_reads`](Self::attachment_loop_reads) and
+    /// [`attachment_in_place_reads`](Self::attachment_in_place_reads). A count, no bytes. The next
+    /// draw that writes such a colour waits on a barrier
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)), after a texture's read where a memory
+    /// barrier stands between the two, but for a read through a tile image. An execution of an
+    /// indirect command buffer is not counted: each of its commands may set a pipeline of its own.
+    pub colorless_attachment_reads: u64,
     /// Of [`other_barriers`](Self::other_barriers), those recorded inside a pass's rendering
     /// before a draw that reads a colour attachment at its fragments' own pixels after earlier
     /// draws of the pass that Metal orders before it (a memory barrier between them, or a colour
     /// read), or, in place, after the clear of a colour the rendering began with: one by-region
-    /// barrier from the colour writes to the reads. In place
+    /// barrier from the colour writes to the reads; and before a draw that writes a colour an
+    /// earlier draw which wrote none read so
+    /// ([`colorless_attachment_reads`](Self::colorless_attachment_reads)): one from the fragment
+    /// shader to the colour writes, an execution dependency alone. The first, in place
     /// ([`attachment_in_place_reads`](Self::attachment_in_place_reads)), to the input attachment
     /// reads, which a render pass object's subpass's dependency on itself allows; through the
     /// attachment feedback loop ([`attachment_loop_reads`](Self::attachment_loop_reads)), in a
     /// pass of one layer and one sample, to the fragment shader's sampled reads, a global memory
     /// barrier, which `dynamicRenderingLocalRead` allows in a dynamic rendering. The rendering
-    /// goes on: no such read ends it.
+    /// goes on: no such read, and no such write in a pass of one layer and one sample, ends it.
     pub in_pass_barriers: u64,
     /// Draws whose functions may read a texture beyond their slots (an argument buffer's
     /// texture, a resource ID) while a [`use_resource`](crate::RenderCommandEncoder::use_resource)

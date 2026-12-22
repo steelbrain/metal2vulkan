@@ -1236,6 +1236,8 @@ labels! {
     WordTargets = "word_targets",
     WordTargetsOverABuffer = "word_targets_over_a_buffer",
     WordTargetsWithoutTheExtendedImage = "word_targets_without_the_extended_image",
+    WriteAfterRead = "write_after_read",
+    WriteAfterReadBarriers = "write_after_read_barriers",
     YcbcrConvertedLoadedBox = "ycbcr_converted_loaded_box",
     YcbcrConvertedPlanesInPlace = "ycbcr_converted_planes_in_place",
     YcbcrConvertedStore = "ycbcr_converted_store",

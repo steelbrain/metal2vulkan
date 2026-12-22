@@ -7830,8 +7830,19 @@ cache is answered compile-required on both.
   rendering (`memory_barrier`, below); through the loop in a layered or multisampled pass, the
   rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
   what it reads into the shadow again: a pass of N fetching draws records N - 1 such barriers, or
-  N - 1 copies, and in place one barrier more where the pass clears it, before the first. A draw whose
-  every fetch reads through a tile image pays neither. The texture is a 2D
+  N - 1 copies, and in place one barrier more where the pass clears it, before the first. Metal
+  orders the read before every later fragment of the pass at the pixel too. A fetching draw that
+  writes a colour, any colour, needs no barrier for it: its fragment's shader runs before the
+  fragment's own colour writes, which Vulkan's rasterization order puts before a later draw's.
+  After one that writes none (no colour output, or no channel in any write mask), the next draw
+  that writes the colour it read records one barrier first, an execution dependency from the
+  fragment shader to the colour attachment output, inside the rendering or around its end as the
+  fetching draw's own; an execution of an indirect command buffer, whose commands may each set a
+  pipeline, counts as writing every colour. So a texture's read at its fragments' own pixels, in
+  place or through the loop, does once a memory barrier follows it. Without the barrier the Radeon
+  RX 7900 XTX (Mesa 26.3.2) read the later draw's colour in whole passes. The reading draws count in
+  `Metrics::colorless_attachment_reads`. A draw whose
+  every fetch reads through a tile image pays none of these. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
   storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
@@ -7851,8 +7862,9 @@ cache is answered compile-required on both.
   index 4 as an input attachment at the same index. This includes an `RGB10A8_2P_XR10`
   alpha plane below that bound. The translator's `IN_PLACE_COLORS` is 4, Vulkan's minimum
   for both `maxPerStageDescriptorInputAttachments` and `maxDescriptorSetInputAttachments`.
-  These attachments use the general layout. The subpass has a by-region self-dependency
-  from colour attachment writes to input attachment reads. A pass takes this form when each
+  These attachments use the general layout. The subpass has two by-region self-dependencies, from
+  colour attachment writes to input attachment reads and from the fragment shader to the colour
+  attachment output, the second with no access. A pass takes this form when each
   attachment below 4 has the input attachment usage and the pass renders it in place.
   Every other pass takes the no inputs form, with no input attachment or self-dependency.
   Its draws read attachments by the copy form above where one exists.
@@ -7912,7 +7924,9 @@ cache is answered compile-required on both.
   barrier or before a colour read, and the clear the rendering began with of a colour it reads, one
   barrier inside the subpass orders, by region, before the draw: the subpass's dependency on
   itself, from colour attachment writes to input attachment reads (`Metrics::in_pass_barriers`, of
-  `Metrics::other_barriers`); the rendering does not end. So a pass pays one at its first draw that
+  `Metrics::other_barriers`); the rendering does not end. The subpass's other dependency on itself
+  orders such a read by a draw that writes no colour before the next draw that writes the colour
+  (above). So a pass pays one at its first draw that
   reads a colour it cleared in place, and none for one it loaded: Vulkan names no read a clear is made
   visible to, and the UHD 630 under Intel's Windows driver, and earlier an RX 550 under Mesa's,
   read the texels from before the clear without it.
@@ -9141,7 +9155,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout (Render encoders) |
 | `VK_EXT_attachment_feedback_loop_dynamic_state` | device, with the feedback loop | the loop's enable as every render pipeline's dynamic state, which each draw sets to the colour aspect where it reads an attachment through the loop and to none elsewhere (Render encoders) |
-| `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, the rendering not ended (Render encoders) |
+| `VK_KHR_dynamic_rendering_local_read` | device, with the feedback loop | a by-region barrier inside a dynamic rendering, which orders a draw's read through the loop at its fragments' own pixels after the draws before it, and before a later draw's write where the reading draw writes no colour, the rendering not ended (Render encoders) |
 | `VK_EXT_rasterization_order_attachment_access` | device, without the feedback loop, where colour access is reported | the own inputs subpass's and its input-reading pipelines' rasterization-order colour flags, which order an in-place read after the colour writes of earlier primitives of its own draw (Attachment reads, below) |
 | `VK_EXT_shader_tile_image` | device, with the feedback loop, where listed with its colour read and coherent reads accelerated | a fragment function's colour read (`[[color(n)]]`) in place through the attachment's tile image, coherent, through the colour read feature below (Attachment reads, below) |
 | `VK_KHR_unified_image_layouts` | device, where listed with its feature | every image kept in the general layout, through the unified-layout feature below (Image layouts, below) |
@@ -9531,7 +9545,7 @@ three extensions.
 |---|---|---|
 | `attachmentFeedbackLoopLayout` | `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT` | the feedback layout and usage |
 | `attachmentFeedbackLoopDynamicState` | `VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT` | the loop's enable as dynamic state, set by each draw |
-| `dynamicRenderingLocalRead` | `VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR` | a barrier inside a dynamic rendering, by region, before a read through the loop at the fragments' own pixels |
+| `dynamicRenderingLocalRead` | `VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR` | a barrier inside a dynamic rendering, by region, before a read through the loop at the fragments' own pixels, and before a write after one |
 
 On a device without the feedback loop that lists `VK_EXT_rasterization_order_attachment_access`
 and reports the feature below, device creation enables the extension and that feature, never the
