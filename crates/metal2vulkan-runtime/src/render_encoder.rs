@@ -2157,7 +2157,12 @@ impl RenderCommandEncoder {
     /// refused for and which twin draws go through ([`route`](Self::route)), the next draw binding
     /// its content again where the latter changed.
     fn route_draws(&mut self) {
-        let (refused, fold) = self.route();
+        // Viewports within Vulkan's bounds and depths ask for nothing.
+        let plain = self.renders_into && self.mapped == 0 && !self.depths.reach(true);
+        let (refused, fold) = match plain {
+            true => (None, Fold::default()),
+            false => self.route(),
+        };
         self.refused = refused;
         if fold != self.fold {
             self.fold = fold;
