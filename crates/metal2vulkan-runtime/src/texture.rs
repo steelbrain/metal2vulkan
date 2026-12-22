@@ -5163,12 +5163,14 @@ fn view_formats(
 /// Whether the device stores a texture held as `mapping` through a storage image declared without
 /// a format: the format held directly, with the storage image and its writes without a format,
 /// and no sRGB format on any device, whatever its features: an 8-bit sRGB texture is stored
-/// through its UNORM twin's view ([`storage_alias`]), one form on every device.
+/// through its UNORM twin's view ([`storage_alias`]), one form on every device. A depth or stencil
+/// format is never one, though a device may offer it as a storage image: no Metal shader writes one.
 fn stores(profile: &metal2vulkan::device::DeviceProfile, mapping: &formats::FormatMapping) -> bool {
-    let srgb = (mapping.format.block())
-        .is_some_and(|block| block.color == Some(metal2vulkan::vk::NumericFormat::Srgb));
+    let color = (mapping.format.block())
+        .and_then(|block| block.color)
+        .is_some_and(|color| color != metal2vulkan::vk::NumericFormat::Srgb);
     mapping.emulation == FormatEmulation::Direct
-        && !srgb
+        && color
         && profile.supports_format(mapping.format, FormatUsage::StorageImage)
         && profile.supports_format(mapping.format, FormatUsage::StorageImageWriteWithoutFormat)
 }
