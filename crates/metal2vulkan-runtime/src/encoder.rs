@@ -1420,6 +1420,11 @@ impl ComputeCommandEncoder {
         // so the whole module answers this check and the next, once after each change; a buffer
         // bound at a multiple of 4 below its argument's alignment is the variant's below.
         if !self.facts.aligned {
+            if let Some(facts) = facts_without_textures(&self.core, &self.slots, state)? {
+                self.facts = facts;
+            }
+        }
+        if !self.facts.aligned {
             // The content that runs is chosen again, so the facts of its module, and with them
             // what the last dispatch left, are found again below.
             self.facts.module = None;
@@ -2846,6 +2851,33 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
         }
     }
     mask
+}
+
+/// The facts of a dispatch of `state` over `slots` where its kernel can reach no texture
+/// ([`Interface::reaches_textures`]) and its own content takes each buffer as it is bound: what
+/// [`ComputeCommandEncoder::dispatch`] finds of such a kernel, with no walk of textures. None
+/// elsewhere.
+///
+/// Err: as [`check_alignments`].
+fn facts_without_textures(
+    core: &Core,
+    slots: &[Slot],
+    state: &crate::pipeline::PipelineInner,
+) -> Result<Option<DispatchFacts>, Error> {
+    let interface = &state.compiled.whole.interface;
+    if interface.reaches_textures {
+        return Ok(None);
+    }
+    let (nil, words) = check_alignments(core, slots, interface, true)?;
+    if words != 0 || storage_constants(slots, interface, core.bases) != 0 {
+        return Ok(None);
+    }
+    Ok(Some(DispatchFacts {
+        aligned: true,
+        nil,
+        chroma: Chroma::own(state.extended()),
+        ..DispatchFacts::default()
+    }))
 }
 
 impl Drop for ComputeCommandEncoder {

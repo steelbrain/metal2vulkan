@@ -11,6 +11,9 @@
 //! - a plane made between two dispatches of one encoder that change nothing else is noticed;
 //! - a function that writes integer textures alone through handles makes no content for a plane.
 //!
+//! Each of these kernels may reach a texture (`Interface::reaches_textures`), so its dispatches look
+//! for the content a plane asks of it, whatever the encoder bound.
+//!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -183,8 +186,12 @@ mod on_device {
     fn kernel(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
         let function = FunctionDescriptor::new(library.function(name).expect("the kernel"));
         let d = ComputePipelineDescriptor::new(StageSource::Function(function));
-        (device.new_compute_pipeline_state(&d, |s| Ok((CONSTEXPR..).take(s.len()).collect())))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
+        let state = device
+            .new_compute_pipeline_state(&d, |s| Ok((CONSTEXPR..).take(s.len()).collect()))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        // By a slot or by a handle: a dispatch of it looks at the textures there are.
+        assert!(state.inner.compiled.whole.interface.reaches_textures);
+        state
     }
 
     impl Functions {

@@ -889,6 +889,11 @@ pub(crate) struct Interface {
     /// any use (`PipelineInterface::reaches_unbound_handles`): a command buffer that dispatches it
     /// holds every release committed after it until it retires (`crate::command::Unbound`).
     pub(crate) reaches_unbound: bool,
+    /// Whether the kernel may reach a texture: it uses a texture slot, or may reach a resource
+    /// through something else ([`Interface::reaches_unbound`]), so an argument buffer's texture, a
+    /// heap's or a declared one. What a dispatch finds of the bound textures
+    /// ([`crate::encoder`]) is nothing for a kernel that cannot.
+    pub(crate) reaches_textures: bool,
     /// Whether the kernel writes memory another invocation or a later command can read
     /// (`PipelineInterface::writes_memory`): a dispatch of a kernel without it records nothing.
     pub(crate) has_effects: bool,
@@ -2355,6 +2360,7 @@ pub(crate) fn interface(
         buffers,
         views,
         uniform_masks,
+        reaches_textures: !textures.is_empty() || translated.reaches_unbound_handles,
         textures,
         usages,
         storage_reads,
