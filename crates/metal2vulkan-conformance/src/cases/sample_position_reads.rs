@@ -12,7 +12,9 @@
 //! constant 1 in a pass of one sample answers undefined memory on Metal, so that site stops at sample
 //! 0). The M3 Max renders no 8 samples, so no row asks for them.
 
+use crate::allowance::Allowance;
 use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -142,6 +144,17 @@ impl Case for Reads {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // A fragment function that writes memory in a multisampled pass runs as often as the device
+        // runs it. Each run writes the same positions, so every site is compared exactly.
+        match self.shape.samples {
+            1 => Vec::new(),
+            _ => vec![crate::replay::notice_allowance(
+                Degradation::DeviceFragmentRuns.code(),
+            )],
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
