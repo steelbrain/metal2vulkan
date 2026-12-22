@@ -244,6 +244,7 @@ labels! {
     CommandTimes = "command_times",
     CommandTimesEarly = "command_times_early",
     CommandTimesLate = "command_times_late",
+    CommandTimesRound = "command_times_round",
     CommandTwoQueues = "command_two_queues",
     CommandTwoQueuesEvent = "command_two_queues_event",
     CommandTwoQueuesOnePass = "command_two_queues_one_pass",

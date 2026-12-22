@@ -4322,7 +4322,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   time the completion thread observed the command buffer complete: where the pairing would place
   the end after it, the pairing's host time moves earlier by the excess, for that command buffer
   and every later one, so the two times move together and `gpu_end_time - gpu_start_time` stays
-  the two timestamps' own span. Nor is `gpu_end_time` ever earlier than
+  the two timestamps' own span. The pairing moves so by the latest end of all the command buffers
+  the completion thread saw complete together before it places any of them, so those keep the
+  GPU's order and the gaps between them. Nor is `gpu_end_time` ever earlier than
   `kernel_end_time`, after which the last of the command buffer's work goes to the GPU, or
   `gpu_start_time` than `kernel_start_time`, before which none does, nor than `kernel_end_time`
   where its commands are one segment (an event's wait or signal parts them, and so does a texture
@@ -4339,7 +4341,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   between the reads; a pairing by a completion trails it by the time the thread took to see the
   completion; and each completion bounds either from above. A command buffer placed before a move
   keeps its times, so a later one keeps its order against it only where the move is no larger
-  than the gap between them on the GPU: with clock
+  than the gap between them on the GPU, or where the two were seen complete together: with clock
   calibration a move needs a calibration that trails its tick by more than a completion's
   latency, and without it each later completion seen sooner after its end than the pairing's makes
   one (Known gaps). Over 2,000 calibrated timestamps
@@ -4639,19 +4641,22 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   and resets the ring, where Metal runs the command buffer within its own watchdog's longer bound.
 - On a device without clock calibration, GPU times are placed by its completions, each later than
   the GPU's own by up to the time the completion thread took to see a completion, and earlier by
-  no more than the clocks' drift over 100 ms, never before the command buffer's kernel times allow. Two command buffers of one queue can then be reported overlapping, or a later one starting
-  before an earlier one's end, by up to the difference of two completions' latencies; each span is
-  exact (`gpu_end_time - gpu_start_time`).
-- With clock calibration, too, two command buffers of one queue can be reported overlapping, or a
-  later one starting before an earlier one's end or start, by up to the error of the pairing that
-  placed the earlier one: a completion that shows the pairing late moves it for the command buffers
-  placed from then on alone. On a Radeon 780M (Mesa 26.3.2) one of three command buffers of one
-  submission was reported starting 114.9 µs before the one ahead of it ended. On the GPU's own
-  counter each starts no earlier than the one before it ends. Metal's headers state no order between
-  two command buffers' `GPUStartTime` and `GPUEndTime`, and an Apple M3 Max (macOS 27.0.1) ran a
-  queue's later command buffer, which shared nothing with the 64 before it, ahead of 34 of them
-  (probe `cross_queue_burst_turns.m` in the conformance crate, `same-queue`); what it reports for
-  two that share a resource is not measured.
+  no more than the clocks' drift over 100 ms, never before the command buffer's kernel times allow
+  (Queues, command buffers and events). Two command buffers of one queue that the runtime saw
+  complete apart can then be reported overlapping, or a later one starting before an earlier one's
+  end, though the GPU ran them in turn, by up to the difference of two completions' latencies; each
+  span is exact (`gpu_end_time - gpu_start_time`).
+- With clock calibration, too, two command buffers of one queue that the runtime saw complete apart
+  can be reported so, by up to the error of the pairing that placed the earlier one: a completion
+  that shows the pairing late moves it for the command buffers placed from then on alone. On a
+  Radeon 780M (Mesa 26.3.2) one of three command buffers of one submission, which each signal a
+  progress value of its own, was reported starting 114.9 µs before the one ahead of it ended. On
+  the GPU's own counter each starts no earlier than the one before it ends. Metal's headers state
+  no order between two command buffers' `GPUStartTime` and `GPUEndTime`. An Apple M3 Max (macOS
+  27.0.1) reported none of 2,760 neighbours on one queue that wrote one buffer overlapping, and
+  1,255 of 1,840 that shared no resource, by up to 3.4 ms (probe `command_buffer_time_order.m` in
+  the conformance crate); it ran a queue's later command buffer, which shared nothing with the 64
+  before it, ahead of 34 of them (probe `cross_queue_burst_turns.m`, `same-queue`).
 - A command buffer that ends with `CommandBufferError::InvalidResource` and has nothing for the
   GPU (its commands are those the runtime records nothing for, with no event wait and no event
   signal) reports the GPU times of a command buffer that does no work: its start and end one time,

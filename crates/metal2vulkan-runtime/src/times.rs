@@ -162,6 +162,15 @@ impl Ticks {
             -((from.wrapping_sub(to) & self.mask) as f64 * self.period)
         }
     }
+
+    /// The latest of `stamps`, each less than half the valid bits' range from the others; none of
+    /// none.
+    fn latest(&self, stamps: impl IntoIterator<Item = u64>) -> Option<u64> {
+        (stamps.into_iter()).reduce(|latest, stamp| match self.nanos(latest, stamp) > 0.0 {
+            true => stamp,
+            false => latest,
+        })
+    }
 }
 
 /// For the tests: one pair of timestamps the completion thread read as it retired their command
@@ -293,12 +302,7 @@ impl Calibration {
         seen: u64,
         taken: u64,
     ) -> Option<Calibration> {
-        let tick =
-            ends.into_iter()
-                .reduce(|latest, end| match core.ticks.nanos(latest, end) > 0.0 {
-                    true => end,
-                    false => latest,
-                })?;
+        let tick = core.ticks.latest(ends)?;
         core.counters.count(Metric::CompletionPairings);
         Some(Calibration {
             tick,
@@ -311,6 +315,20 @@ impl Calibration {
     /// [`CALIBRATION_PERIOD`] has passed since it was taken, wherever a placement moved it.
     pub(crate) fn due(&self, now: u64) -> bool {
         now.saturating_sub(self.taken) >= CALIBRATION_PERIOD
+    }
+
+    /// Before the command buffers of a round of several are placed ([`place`](Self::place)): moves
+    /// the pairing's host time earlier where it would place the latest of `ends`, their end
+    /// timestamps, after `seen`, the host time the completion thread saw them all complete. Every
+    /// end of the round then lies no later than `seen`, so no placement of the round moves the
+    /// pairing earlier again, and its command buffers keep on the host's clock the order and the
+    /// gaps they had on the GPU's.
+    pub(crate) fn bound(&mut self, ticks: &Ticks, ends: impl IntoIterator<Item = u64>, seen: u64) {
+        let Some(latest) = ticks.latest(ends) else {
+            return;
+        };
+        let placed = self.at(ticks, latest);
+        self.host = (self.host + seen.min(placed)).saturating_sub(placed);
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
@@ -327,8 +345,9 @@ impl Calibration {
     /// below: none of a command buffer's work goes to the GPU before its commit, or before its
     /// queue's command buffer before it is scheduled, and the last of it goes after its kernel
     /// end. So a move only takes it toward the moment of the tick. A command buffer placed before
-    /// a move keeps its times: one placed after a move earlier of more than the gap between the
-    /// two starts before the earlier one's end. A span longer than the host time from `from` to
+    /// a move keeps its times: one of a later round placed after a move earlier of more than the
+    /// gap between the two starts before the earlier one's end ([`bound`](Self::bound) makes a
+    /// round's move before any of it is placed). A span longer than the host time from `from` to
     /// `seen`, which no run between the two can take on the host's clock, fits neither bound: its
     /// start is `from` and its end `seen`. A float-to-integer cast saturates at 0.
     pub(crate) fn place(

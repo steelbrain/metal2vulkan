@@ -167,6 +167,49 @@ fn completion_pairings_overlap_two_command_buffers_by_at_most_their_latencies_di
     }
 }
 
+/// A round's command buffers, all seen complete at one host time, are placed by a pairing bounded
+/// first by their latest end ([`Calibration::bound`]): however late the pairing, none is placed
+/// after that time and each keeps the gap to the one before it that the GPU's clock gives,
+/// where one placed after another with no bound ends where the one before it does. The latest end
+/// is the latest across the wrap of the valid bits, whatever its place in the round, and a pairing
+/// that places it no later than the time seen is not moved.
+#[test]
+fn a_rounds_latest_end_bounds_its_pairing_before_any_of_it_is_placed() {
+    let ticks = Ticks::new(1.0, 20);
+    let top = 1u64 << 20;
+    // The GPU's tick `top - 5_000` is host nanosecond 10_000_000 by the true pairing; the third
+    // command buffer runs across the counter's wrap. All are seen 20 us after the third's end.
+    let pairs = [
+        (top - 5_000, top - 4_000),
+        (top - 3_500, top - 1_000),
+        (top - 500, 700),
+    ];
+    let seen = 10_000_000 + 5_700 + 20_000;
+    for late in [0, 25_000, 400_000] {
+        let mut pairing = calibration(top - 5_000, 10_000_000 + late);
+        let mut unbounded = pairing;
+        pairing.bound(&ticks, [pairs[2].1, pairs[0].1, pairs[1].1], seen);
+        let start = 10_000_000 + late.min(20_000);
+        assert_eq!(pairing.host, start, "{late}");
+        assert_eq!(pairing.taken, unbounded.taken, "{late}: its period");
+        let place = |pairing: &mut Calibration| {
+            pairs.map(|pair| pairing.place(&ticks, pair, (9_990_000, seen)))
+        };
+        assert_eq!(
+            place(&mut pairing),
+            [(0, 1_000), (1_500, 4_000), (4_500, 5_700)].map(|(a, b)| (start + a, start + b)),
+            "{late}"
+        );
+        // What the bound is for: without it, a pairing later than the round was seen places the
+        // second over the first.
+        let without = place(&mut unbounded);
+        assert_eq!(without[1].0 < without[0].1, late > 20_000, "{late}");
+    }
+    let mut pairing = calibration(0, 5);
+    pairing.bound(&ticks, [], 0);
+    assert_eq!(pairing.host, 5, "a round with no timestamps");
+}
+
 /// A pairing holds for its period from when it was taken, however far a placement moved its host
 /// time: earlier, by a completion seen sooner after its end than the pairing's own, or later, by a
 /// kernel start.

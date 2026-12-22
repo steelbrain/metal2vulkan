@@ -2064,6 +2064,97 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The command buffers of one round of the completion thread keep on the host's clock the
+    /// order and the gaps they had on the GPU's, by however much the pairing that places them is
+    /// late: on a device with clock calibration, each calibration here read a second late, which
+    /// the first placed would move to its own end at the completion seen, and each after it
+    /// again, so all would end there; on one without, whose pairing is the round's latest end, as
+    /// the device's clocks give it. A completed handler of a first command buffer holds the
+    /// completion thread until three behind it have completed on the GPU, which the thread then
+    /// sees together, a period after the pairing before.
+    #[test]
+    fn every_device_keeps_the_gpus_order_among_the_command_buffers_of_a_round() {
+        each_device_in_both_time_forms(Label::CommandTimesRound, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let queue = queue(&device);
+            let core = device.core();
+            let first = queue.command_buffer().expect("a command buffer");
+            fill(&first, &buffer, 1);
+            let (entered, handling) = mpsc::channel();
+            let (open, gate) = mpsc::channel::<()>();
+            first
+                .add_completed_handler(move |_| {
+                    entered.send(()).expect("the test waits");
+                    // Ends too where the test fails and drops its end.
+                    let _ = gate.recv_timeout(PATIENCE);
+                })
+                .expect("a completed handler");
+            first.commit().expect("a commit");
+            (handling.recv_timeout(PATIENCE)).expect("the first one's completed handler");
+            first.queue().set_run_for_test(BODY_RUN);
+            core.calibration_shift
+                .store(1_000_000_000, Ordering::Relaxed);
+            lock(&core.stamped).clear();
+            let pairings = || {
+                let metrics = device.counters().metrics();
+                metrics.calibrations + metrics.completion_pairings
+            };
+            let paired = pairings();
+            let reached = || {
+                // SAFETY: the progress semaphore is the device's.
+                unsafe { (core.device).get_semaphore_counter_value(core.done.progress) }
+                    .expect("the progress counter")
+            };
+            let before = reached();
+            // Each a submission of its own, with a progress value of its own.
+            let round: Vec<CommandBuffer> = (2..5)
+                .map(|word| {
+                    let submissions = || device.counters().metrics().submissions;
+                    let sent = submissions();
+                    let command_buffer = queue_fill(&queue, &buffer, word);
+                    within("its submission", || submissions() > sent);
+                    command_buffer
+                })
+                .collect();
+            within("the three to complete on the GPU", || {
+                reached() >= before + 3
+            });
+            // The round pairs the clocks again.
+            thread::sleep(Duration::from_nanos(
+                crate::times::CALIBRATION_PERIOD * 3 / 2,
+            ));
+            open.send(()).expect("the handler waits");
+            for command_buffer in &round {
+                finished(name, command_buffer);
+            }
+            assert_eq!(pairings() - paired, 1, "{name}: one round, one pairing");
+            let pairs: Vec<_> = (lock(&core.stamped).iter())
+                .filter(|pair| !pair.own)
+                .copied()
+                .collect();
+            let placed: Vec<(u64, u64)> = (round.iter())
+                .map(|cb| (cb.gpu_start_time(), cb.gpu_end_time()))
+                .collect();
+            println!("{name}: a round of three: ticks {pairs:?}, placed {placed:?}");
+            assert_eq!((pairs.len(), placed.len()), (3, 3), "{name}: each placed");
+            for (pair, (start, end)) in pairs.iter().zip(&placed) {
+                let span = core.ticks.span(pair.start, pair.end);
+                assert_eq!(end - start, span, "{name}: the span of {start} {end}");
+            }
+            for (pairs, placed) in pairs.windows(2).zip(placed.windows(2)) {
+                // From one's end to the next's start, each time a whole nanosecond.
+                let ran = core.ticks.nanos(pairs[0].end, pairs[1].start);
+                let gap = placed[1].0 as f64 - placed[0].1 as f64;
+                assert!(
+                    (gap - ran).abs() <= 2.0,
+                    "{name}: {ran} ns apart on the GPU, placed {gap} ns apart: {placed:?}"
+                );
+            }
+            drop((round, first, queue, buffer, arena, device));
+        });
+    }
+
     /// A command buffer's GPU times never begin before its kernel end, by however much a
     /// pairing's host time leads its GPU tick, and stay apart by their timestamps' own span: on a
     /// device with clock calibration, each calibration here read a second early, whose placed

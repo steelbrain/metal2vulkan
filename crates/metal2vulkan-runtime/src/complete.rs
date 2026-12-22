@@ -1029,8 +1029,9 @@ pub(crate) fn run(core: Arc<Core>) {
             // Each completed command buffer's timestamps are placed on the host clock by the
             // last pairing, taken again first where the period has passed since it, moved
             // earlier where it would place an end after the host time the thread saw it complete,
-            // and later where it would place a start or an end before the command buffer's kernel
-            // times allow (`Retiree::earliest_start`).
+            // by the round's latest end before any of the round is placed, so the round's keep
+            // the GPU's order; and later where it would place a start or an end before the
+            // command buffer's kernel times allow (`Retiree::earliest_start`).
             // A device with clock calibration reads both clocks; one without pairs the round's
             // latest end with that host time, so the round's own command buffers are placed by
             // it, the device's first included. The round's steps are timed by clock reads around
@@ -1060,6 +1061,11 @@ pub(crate) fn run(core: Arc<Core>) {
                     }
                 };
                 calibration = taken.or(calibration);
+            }
+            // One command buffer alone is bounded as it is placed.
+            if let (Some(calibration), true) = (&mut calibration, stamps.len() > 1) {
+                let ends = stamps.iter().flatten().map(|&(_, end)| end);
+                calibration.bound(&core.ticks, ends, seen);
             }
             let round = Round::at(seen, read, stamped, calibrated);
             let mut recycles = Vec::with_capacity(retire.len());
