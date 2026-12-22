@@ -88,6 +88,9 @@ pub struct TargetSpec {
     pub size: [u32; 2],
     /// `sampleCount`: 1, or the samples of a multisampled target.
     pub samples: u32,
+    /// `MTLTextureUsageRenderTarget`: every target's but one a case makes without it, which a pass
+    /// renders or resolves into all the same.
+    pub rendered: bool,
     /// `MTLTextureUsageShaderRead` beside `MTLTextureUsageRenderTarget`.
     pub shader_read: bool,
     /// `MTLTextureUsageShaderWrite` beside `MTLTextureUsageRenderTarget`.
@@ -125,9 +128,22 @@ pub struct TargetSpec {
     /// object, from [`Side::buffer`](crate::case::Side::buffer), so the case states its contents
     /// and reads them with [`Side::read_buffer`](crate::case::Side::read_buffer).
     pub over_buffer: Option<OverBuffer>,
+    /// A **texture placed in a heap the case made**, at an offset the case states, rather than a
+    /// texture of its own memory ([`HeapPlace`]).
+    pub heap: Option<HeapPlace>,
     /// The target's shape past a plain single-level 2D texture ([`TargetShape`]): `None` for the
     /// one every other family makes, which is one level of one slice.
     pub shape: Option<TargetShape>,
+}
+
+/// Where a target lies in a placement heap the case made: `newTextureWithDescriptor:offset:`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeapPlace {
+    /// The heap, from [`Side::heap`](crate::case::Side::heap). A handle never reaches a
+    /// fingerprint, so this field is not in [`TargetSpec::words`].
+    pub heap: Handle,
+    /// `offset`: the target's first byte in the heap.
+    pub offset: u64,
 }
 
 /// Where a target's texels lie in a buffer the case made:
@@ -395,6 +411,7 @@ impl TargetSpec {
             format,
             size,
             samples: 1,
+            rendered: true,
             shader_read: true,
             shader_write: false,
             unknown_usage: false,
@@ -403,6 +420,7 @@ impl TargetSpec {
             pixel_format_view: false,
             surface: None,
             over_buffer: None,
+            heap: None,
             shape: None,
         }
     }
@@ -418,6 +436,7 @@ impl TargetSpec {
             format,
             size,
             samples: 1,
+            rendered: true,
             shader_read: false,
             shader_write: false,
             unknown_usage: false,
@@ -426,6 +445,7 @@ impl TargetSpec {
             pixel_format_view: false,
             surface: None,
             over_buffer: None,
+            heap: None,
             shape: None,
         }
     }
@@ -448,6 +468,21 @@ impl TargetSpec {
         self.over_buffer = Some(backing);
         self.shared = true;
         self.managed = false;
+        self
+    }
+
+    /// The target placed at `offset` of the placement heap `heap`, whose storage it takes: private,
+    /// unless the target says shared.
+    #[must_use]
+    pub const fn placed(mut self, heap: Handle, offset: u64) -> Self {
+        self.heap = Some(HeapPlace { heap, offset });
+        self
+    }
+
+    /// The target without `MTLTextureUsageRenderTarget`, of the other usages it states.
+    #[must_use]
+    pub const fn unrendered(mut self) -> Self {
+        self.rendered = false;
         self
     }
 
@@ -551,6 +586,14 @@ impl TargetSpec {
         // comments above were written about.
         if let Some(shape) = &self.shape {
             bytes.extend(shape.words());
+        }
+        // These two only where the target states them, keyed by name, for the same reason.
+        if !self.rendered {
+            bytes.extend(b"usage:notRenderTarget");
+        }
+        if let Some(place) = &self.heap {
+            bytes.extend(b"newTextureWithDescriptor:offset:");
+            bytes.extend(place.offset.to_le_bytes());
         }
         bytes
     }
@@ -3027,6 +3070,23 @@ mod tests {
         expected.push(1);
         expected.extend(over.words());
         assert_eq!(plain.over_buffer(over).words(), expected);
+    }
+
+    /// A target without the render target usage and one placed in a heap fingerprint apart from the
+    /// target that states neither, each by bytes after every byte that target has.
+    #[test]
+    fn a_target_without_its_usage_or_in_a_heap_fingerprints_past_the_plain_one() {
+        let plain = TargetSpec::read(PixelFormat::RGBA8Unorm, [4, 4]);
+        let words = plain.words();
+        let others = [
+            plain.unrendered().words(),
+            plain.placed(handle(), 0).words(),
+            plain.placed(handle(), 4096).words(),
+        ];
+        for (at, other) in others.iter().enumerate() {
+            assert!(other.starts_with(&words) && other.len() > words.len());
+            assert!(others[at + 1..].iter().all(|next| next != other));
+        }
     }
 
     /// A backing whose rows lie closer together than a row is wide is refused, and one at or above

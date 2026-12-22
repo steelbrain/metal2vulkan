@@ -5456,20 +5456,7 @@ impl Side for MetalSide {
                 false,
             )
         };
-        let mut usage = MTLTextureUsage::RenderTarget;
-        if spec.shader_read {
-            usage |= MTLTextureUsage::ShaderRead;
-        }
-        if spec.shader_write {
-            usage |= MTLTextureUsage::ShaderWrite;
-        }
-        if spec.pixel_format_view {
-            usage |= MTLTextureUsage::PixelFormatView;
-        }
-        if spec.unknown_usage {
-            usage = MTLTextureUsage::Unknown;
-        }
-        descriptor.setUsage(usage);
+        descriptor.setUsage(target_usage(spec));
         descriptor.setStorageMode(match (spec.shared, spec.managed) {
             (true, _) => MTLStorageMode::Shared,
             (false, true) => MTLStorageMode::Managed,
@@ -5500,18 +5487,24 @@ impl Side for MetalSide {
             // both on every device; the descriptor is this call's own.
             unsafe { descriptor.setSampleCount(spec.samples as usize) };
         }
-        let texture = self
-            .device
-            .newTextureWithDescriptor(&descriptor)
-            .ok_or_else(|| {
-                Failure::named(
-                    "NewTextureWithDescriptor",
-                    format!(
-                        "a {:?} {}x{} target at {} samples of {:?} returned nil",
-                        spec.format, spec.size[0], spec.size[1], spec.samples, spec.shape
-                    ),
-                )
-            })?;
+        let made = match &spec.heap {
+            // SAFETY: the offset is the case's own, a multiple of the placement's alignment, and the
+            // heap holds the target from there, which the case states.
+            Some(place) => unsafe {
+                self.held_heap(place.heap)?
+                    .newTextureWithDescriptor_offset(&descriptor, place.offset as usize)
+            },
+            None => self.device.newTextureWithDescriptor(&descriptor),
+        };
+        let texture = made.ok_or_else(|| {
+            Failure::named(
+                "NewTextureWithDescriptor",
+                format!(
+                    "a {:?} {}x{} target at {} samples of {:?} returned nil",
+                    spec.format, spec.size[0], spec.size[1], spec.samples, spec.shape
+                ),
+            )
+        })?;
         Ok(keep(&mut self.textures, texture))
     }
 
@@ -7971,20 +7964,7 @@ impl MetalSide {
                 false,
             )
         };
-        let mut usage = MTLTextureUsage::RenderTarget;
-        if spec.shader_read {
-            usage |= MTLTextureUsage::ShaderRead;
-        }
-        if spec.shader_write {
-            usage |= MTLTextureUsage::ShaderWrite;
-        }
-        if spec.pixel_format_view {
-            usage |= MTLTextureUsage::PixelFormatView;
-        }
-        if spec.unknown_usage {
-            usage = MTLTextureUsage::Unknown;
-        }
-        descriptor.setUsage(usage);
+        descriptor.setUsage(target_usage(spec));
         // A texture over a buffer holds the buffer's own bytes, so its storage is the buffer's.
         descriptor.setStorageMode(MTLStorageMode::Shared);
         let texture = buffer
@@ -8034,20 +8014,7 @@ impl MetalSide {
                 false,
             )
         };
-        let mut usage = MTLTextureUsage::RenderTarget;
-        if spec.shader_read {
-            usage |= MTLTextureUsage::ShaderRead;
-        }
-        if spec.shader_write {
-            usage |= MTLTextureUsage::ShaderWrite;
-        }
-        if spec.pixel_format_view {
-            usage |= MTLTextureUsage::PixelFormatView;
-        }
-        if spec.unknown_usage {
-            usage = MTLTextureUsage::Unknown;
-        }
-        descriptor.setUsage(usage);
+        descriptor.setUsage(target_usage(spec));
         descriptor.setStorageMode(MTLStorageMode::Shared);
         let framebuffer_only = objc2::sel!(setFramebufferOnly:);
         let rotation = objc2::sel!(setRotation:);
@@ -8186,6 +8153,22 @@ fn queried_descriptor(query: &HeapTextureQuery) -> Retained<MTLTextureDescriptor
     descriptor.setStorageMode(storage_mode(query.storage).0);
     descriptor.setAllowGPUOptimizedContents(query.gpu_optimized);
     descriptor
+}
+
+/// The usage a render target's descriptor states.
+fn target_usage(spec: &TargetSpec) -> MTLTextureUsage {
+    if spec.unknown_usage {
+        return MTLTextureUsage::Unknown;
+    }
+    [
+        (spec.rendered, MTLTextureUsage::RenderTarget),
+        (spec.shader_read, MTLTextureUsage::ShaderRead),
+        (spec.shader_write, MTLTextureUsage::ShaderWrite),
+        (spec.pixel_format_view, MTLTextureUsage::PixelFormatView),
+    ]
+    .into_iter()
+    .filter(|(stated, _)| *stated)
+    .fold(MTLTextureUsage::empty(), |all, (_, usage)| all | usage)
 }
 
 /// What a texture Metal laid over a buffer answers of itself: every getter the runtime's `Texture`

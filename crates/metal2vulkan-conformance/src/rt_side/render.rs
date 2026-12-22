@@ -130,7 +130,8 @@ impl RtSide<'_> {
     /// `newTextureWithDescriptor:` of a render target: Shared, Managed or Private, multisampled or
     /// of the shape the spec states, at a texture index where a shader reaches it. A target over a
     /// buffer is the buffer's `newTextureWithDescriptor:offset:bytesPerRow:` of one level of 2D,
-    /// whose storage is the buffer's. A target over a surface's plane is framebuffer-only and
+    /// whose storage is the buffer's. A target in a placement heap is the heap's
+    /// `newTextureWithDescriptor:offset:`. A target over a surface's plane is framebuffer-only and
     /// rotated, by Apple's private descriptor setters, which the runtime has no counterpart of:
     /// `setRotation:` where it turns, else `setFramebufferOnly:`.
     pub(super) fn make_target(&mut self, spec: &TargetSpec) -> Answer<Handle> {
@@ -146,7 +147,10 @@ impl RtSide<'_> {
             spec.size[0],
             spec.size[1],
         );
-        let mut usage = rt::TextureUsage::RENDER_TARGET;
+        let mut usage = match spec.rendered {
+            true => rt::TextureUsage::RENDER_TARGET,
+            false => rt::TextureUsage::empty(),
+        };
         if spec.shader_read {
             usage |= rt::TextureUsage::SHADER_READ;
         }
@@ -190,7 +194,15 @@ impl RtSide<'_> {
             descriptor.sample_count = spec.samples;
         }
         let index = self.on.texture_index(spec.format, usage);
-        let texture = (self.on.device.new_texture(&descriptor, index)).map_err(of_rt)?;
+        let device = &self.on.device;
+        let texture = match &spec.heap {
+            Some(place) => {
+                let heap = self.held_heap(place.heap)?.range;
+                device.new_heap_texture(&descriptor, index, heap, place.offset)
+            }
+            None => device.new_texture(&descriptor, index),
+        }
+        .map_err(of_rt)?;
         Ok(self.keep_texture(texture))
     }
 
