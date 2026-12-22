@@ -347,6 +347,67 @@ fn every_device_restores_the_contents_of_every_format() {
     });
 }
 
+/// Every sample of a new multisample colour texture reads zero where another texture's samples lay:
+/// of an sRGB format and its plain one, a render target at home in the attachment layout or the
+/// general one, a target shaders read, and one of every usage.
+#[test]
+fn every_device_zeroes_every_sample_of_a_new_colour_texture() {
+    each_device(Label::TextureContentsZeroed, |name, _, device| {
+        // The memory a dropped texture gives back is what the next one takes.
+        let _clock = device.core().pool.hold_idle_clock();
+        let (mut ran, mut wrong) = (0, Vec::new());
+        for format in [
+            PixelFormat::RGBA8Unorm,
+            PixelFormat::RGBA8UnormSRGB,
+            PixelFormat::BGRA8UnormSRGB,
+            PixelFormat::RGBA16Float,
+        ] {
+            for (sample_count, usage) in [2, 4, 8, 16].into_iter().flat_map(|n| {
+                [
+                    TextureUsage::RENDER_TARGET,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                    TextureUsage::empty(),
+                ]
+                .map(|usage| (n, usage))
+            }) {
+                let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, format, 96, 64);
+                (d.storage_mode, d.sample_count) = (StorageMode::Private, sample_count);
+                d.usage = usage;
+                let Ok(dirty) = device.new_texture_for_views(&d) else {
+                    continue;
+                };
+                let what = format!("{name}: {format:?} of {sample_count} samples, usage {usage:?}");
+                let info = match dirty.contents_info() {
+                    Ok(info) => info.unwrap_or_else(|| panic!("{what}: nothing to save")),
+                    Err(Error::Limit(Limit::TextureContentsSamples { .. })) => continue,
+                    Err(error) => panic!("{what}: {error}"),
+                };
+                let lens: Vec<usize> = save(&what, &dirty).1.iter().map(Vec::len).collect();
+                restore(&what, &dirty, &info, &made(&d, &lens));
+                drop(dirty);
+                idle(&what, &device);
+                let texture = device.new_texture_for_views(&d).expect("made once already");
+                let got = save(&what, &texture).1.concat();
+                let texel = got.len() / (96 * 64);
+                let sample = texel / sample_count as usize;
+                let samples: Vec<usize> = (0..sample_count as usize)
+                    .filter(|n| {
+                        (got.chunks(texel))
+                            .any(|t| t[n * sample..][..sample].iter().any(|b| *b != 0))
+                    })
+                    .collect();
+                if !samples.is_empty() {
+                    wrong.push(format!("{what}: samples {samples:?} not zero"));
+                }
+                ran += 1;
+            }
+        }
+        println!("M2V-CONTENTS {name}: {ran} new multisample colour textures, zero but {wrong:?}");
+        assert!(ran > 0, "{name}: nothing ran");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    });
+}
+
 /// `answer` is the refusal of multisample `texture`'s contents with no counts.
 fn refused_with_no_counts<T: std::fmt::Debug>(
     what: &str,

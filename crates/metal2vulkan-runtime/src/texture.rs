@@ -1441,8 +1441,8 @@ pub(crate) struct Zeroing {
     pub(crate) aspects: vk::ImageAspectFlags,
     pub(crate) zero: Zero,
     pub(crate) bytes: u64,
-    /// The layout the zeroing names the image in: the transfer destination layout, or home where
-    /// a copy names the image there ([`Image::copy_layout`]).
+    /// The layout the zeroing names the image in: home where that is the general layout, else the
+    /// transfer destination layout.
     pub(crate) layout: vk::ImageLayout,
     /// The move from that layout to the image's home layout, after the zeroing's writes: a
     /// barrier of the same layout where it is home.
@@ -1719,10 +1719,16 @@ impl Image {
                 }),
             });
         };
-        // Cleared or copied over in the transfer destination layout (or home, where a copy names
-        // the image there), then moved home: the clears and copies are transfers
-        // (`VK_PIPELINE_STAGE_2_CLEAR_BIT` is in `ALL_TRANSFER`).
-        let transfer = self.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL);
+        // Cleared or copied over at home where that is the general layout, which every clear and
+        // copy takes, and elsewhere in the transfer destination layout, then moved home: the
+        // clears and copies are transfers (`VK_PIPELINE_STAGE_2_CLEAR_BIT` is in `ALL_TRANSFER`).
+        // Intel's driver for Windows (a UHD Graphics 630 at 101.2140) leaves all samples but the
+        // first of a multisample sRGB image as they were where the clear is in the transfer
+        // destination layout and the image then moves to the general one.
+        let transfer = match self.home {
+            vk::ImageLayout::GENERAL => self.home,
+            _ => self.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
+        };
         Some(Homing {
             first: barrier
                 .src_stage_mask(vk::PipelineStageFlags2::NONE)

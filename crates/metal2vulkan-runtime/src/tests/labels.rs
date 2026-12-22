@@ -1199,6 +1199,7 @@ labels! {
     TextureContentsSamples = "texture_contents_samples",
     TextureContentsSlices = "texture_contents_slices",
     TextureContentsTiled = "texture_contents_tiled",
+    TextureContentsZeroed = "texture_contents_zeroed",
     TextureFactsAgain = "texture_facts_again",
     TextureFactsLinearAlignment = "texture_facts_linear_alignment",
     TextureFactsPastCap = "texture_facts_past_cap",
