@@ -10,8 +10,8 @@
 //! | `write-after-read-fetch-masked` | reads `[[color(0)]]` and stores it in a buffer and in colour 1, whose write mask is none |
 //! | `write-after-read-texture-beside` | reads colour 0's texture at its own pixel and writes it to colour 1; a barrier over the render targets, after and before the fragment stage, stands between the draws |
 //!
-//! Each case is [`PASSES`] passes over a 256x256 `RGBA8Unorm` target loaded from the pass before.
-//! In each, the reading draw covers the target, its function reading after a loop of [`ROUNDS`]
+//! Each case is 32 passes over a 256x256 `RGBA8Unorm` target loaded from the pass before.
+//! In each, the reading draw covers the target, its function reading after a loop of 2,048
 //! steps, and a draw of one colour, another in each pass, then covers it too. No draw that reads
 //! colour 0 writes it. The functions are the owned fixture `slow_reads`.
 //!
@@ -326,8 +326,8 @@ impl Case for WriteAfterRead {
             Value::Absent
         })?;
         let mut counts = [0u64; 3];
-        for (pass, texels) in (1..).zip(bytes.chunks_exact(BYTES)) {
-            for texel in texels.chunks_exact(4) {
+        for (pass, texels) in (1..).zip(bytes.as_chunks::<BYTES>().0) {
+            for &texel in texels.as_chunks::<4>().0 {
                 counts[match texel {
                     _ if texel == written(pass - 1) => 0,
                     _ if texel == written(pass) => 1,
