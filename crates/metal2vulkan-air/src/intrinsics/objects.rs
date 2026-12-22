@@ -37,12 +37,14 @@ fn index_ptr(token: &str) -> Option<(AddrSpace, bool)> {
 pub enum AsyncCopy {
     /// `air.simdgroup_async_copy_2d.p<dst>i8.p<src>i8`: `event (i64, i64, dst, i64, i64,
     /// <2 x i64>, src, i64, i64, <2 x i64>, <2 x i64>, i32)` between device and threadgroup
-    /// memory.
+    /// memory; Metal 2.3's form lacks the second `i64`, the element's alignment.
     Copy2d {
         /// The destination's address space: device or threadgroup.
         dst: AddrSpace,
         /// The source's address space: the other of the two.
         src: AddrSpace,
+        /// Whether the call states the element's alignment, after its size.
+        aligned: bool,
     },
     /// `air.get_null_simdgroup_event`: `event ()`.
     NullEvent,
@@ -69,7 +71,27 @@ impl AsyncCopy {
             (AddrSpace::Threadgroup, AddrSpace::Device)
                 | (AddrSpace::Device, AddrSpace::Threadgroup)
         );
-        pair.then_some(AsyncCopy::Copy2d { dst, src })
+        pair.then_some(AsyncCopy::Copy2d {
+            dst,
+            src,
+            aligned: true,
+        })
+    }
+
+    /// Metal 2.3's form of a copy, which states no alignment.
+    pub(super) fn alternative(self) -> Option<AsyncCopy> {
+        match self {
+            AsyncCopy::Copy2d {
+                dst,
+                src,
+                aligned: true,
+            } => Some(AsyncCopy::Copy2d {
+                dst,
+                src,
+                aligned: false,
+            }),
+            _ => None,
+        }
     }
 
     /// The typed signature.
@@ -77,9 +99,8 @@ impl AsyncCopy {
         let event = Operand::Handle(HandleKind::Event);
         let (i64s, v2i64) = (num(Elem::I64, 1), num(Elem::I64, 2));
         match *self {
-            AsyncCopy::Copy2d { dst, src } => Signature::new(
-                event,
-                &[
+            AsyncCopy::Copy2d { dst, src, aligned } => {
+                let params = [
                     i64s,
                     i64s,
                     Operand::Ptr(dst),
@@ -92,8 +113,10 @@ impl AsyncCopy {
                     v2i64,
                     v2i64,
                     num(Elem::I32, 1),
-                ],
-            ),
+                ];
+                let [_, unaligned @ ..] = &params;
+                Signature::new(event, if aligned { &params } else { unaligned })
+            }
             AsyncCopy::NullEvent => Signature::new(event, &[]),
             AsyncCopy::IsNullEvent => Signature::new(num(Elem::I1, 1), &[event]),
             AsyncCopy::WaitEvents => Signature::new(

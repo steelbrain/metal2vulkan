@@ -2,7 +2,8 @@
 //!
 //! MPS's matrix kernels copy tiles from device to threadgroup memory with
 //! `air.simdgroup_async_copy_2d.p3i8.p1i8(size, align, dst, dst_epr, dst_stride, dst_tile, src,
-//! src_epr, src_stride, src_tile, offset, clamp)`, which returns an event, beside
+//! src_epr, src_stride, src_tile, offset, clamp)`, which returns an event (Metal 2.3 declares it
+//! without `align`: the same operands in the same order after `size`), beside
 //! `air.get_null_simdgroup_event`, `air.is_null_simdgroup_event`, and
 //! `air.wait_simdgroup_events(count, events)` ([`AsyncCopy`]). After inlining and before SCCP,
 //! [`expand`] makes each such call of a kernel a call of a function built here, and inlines it:
@@ -30,6 +31,8 @@
 //! tiles smaller than the destination's, empty, and of a negative extent (every column copied: the
 //! test is unsigned), two simdgroups copying apart, simdgroups that copy nothing, and partial
 //! simdgroups of 8 lanes and of 1 lane (each copies the whole tile); and every event's `is_null`.
+//!
+//! The accesses of a copy without `align` claim none.
 //!
 //! Not expanded (lowering refuses each call left, typed): a copy outside a kernel, from
 //! threadgroup to device memory, of another element size, with a `clamp` operand other than 0
@@ -64,9 +67,9 @@ enum Lowered {
     Wait,
 }
 
-/// The copy's operands: `(size, align, dst, dst_epr, dst_stride, dst_tile, src, src_epr,
-/// src_stride, src_tile, offset, clamp)`.
-const COPY_ARGS: usize = 12;
+/// The copy's operands after its size and alignment: `(dst, dst_epr, dst_stride, dst_tile, src,
+/// src_epr, src_stride, src_tile, offset, clamp)`.
+const COPY_ARGS: usize = 10;
 
 /// The literal integer `v`, when it is one.
 fn literal(parts: &ModuleParts, v: Value) -> Option<u64> {
@@ -93,14 +96,23 @@ fn site(kind: &InstKind) -> Option<(AsyncCopy, &Call)> {
     }
 }
 
-/// How the copy `call` is expanded, or `None` when it is not (module doc).
-fn copy(parts: &ModuleParts, (dst, src): (AddrSpace, AddrSpace), call: &Call) -> Option<Lowered> {
-    if (dst, src) != (AddrSpace::Threadgroup, AddrSpace::Device) || call.args.len() != COPY_ARGS {
+/// How the copy `call` of `op` is expanded, or `None` when it is not (module doc).
+fn copy(parts: &ModuleParts, op: AsyncCopy, call: &Call) -> Option<Lowered> {
+    let AsyncCopy::Copy2d {
+        dst: AddrSpace::Threadgroup,
+        src: AddrSpace::Device,
+        aligned,
+    } = op
+    else {
         return None;
-    }
+    };
     let size = literal(parts, *call.args.first()?)?;
-    let align = literal(parts, *call.args.get(1)?)?;
-    let clamp = literal(parts, *call.args.get(11)?)?;
+    let align = if aligned {
+        literal(parts, *call.args.get(1)?)?
+    } else {
+        1
+    };
+    let clamp = literal(parts, *call.args.last()?)?;
     if !matches!(size, 1 | 2 | 4) || clamp != 0 {
         return None;
     }
@@ -155,7 +167,7 @@ pub(super) fn expand(
             continue;
         };
         let lowered = match op {
-            AsyncCopy::Copy2d { dst, src } => copy(parts, (dst, src), call),
+            AsyncCopy::Copy2d { .. } => copy(parts, op, call),
             AsyncCopy::NullEvent => Some(Lowered::Event),
             AsyncCopy::IsNullEvent => {
                 let event = call.args.first().and_then(|v| match v {
@@ -164,8 +176,8 @@ pub(super) fn expand(
                 });
                 match event {
                     Some((AsyncCopy::NullEvent, _)) => Some(Lowered::IsNull { null: true }),
-                    Some((AsyncCopy::Copy2d { dst, src }, c)) => {
-                        copy(parts, (dst, src), c).map(|_| Lowered::IsNull { null: false })
+                    Some((op @ AsyncCopy::Copy2d { .. }, c)) => {
+                        copy(parts, op, c).map(|_| Lowered::IsNull { null: false })
                     }
                     _ => None,
                 }
@@ -248,12 +260,12 @@ fn function(
     out.open(None)?;
     let result = match lowered {
         Lowered::Copy { size, align } => {
-            if n != COPY_ARGS {
-                return Err(invariant("an asynchronous copy's operands"));
-            }
+            let first = n
+                .checked_sub(COPY_ARGS)
+                .ok_or_else(|| invariant("an asynchronous copy's operands"))?;
             let mut args = [Value::Arg(ArgIdx::new(0)); COPY_ARGS];
             for (i, a) in args.iter_mut().enumerate() {
-                *a = arg(i)?;
+                *a = arg(first + i)?;
             }
             copy_body(&mut out, &args, (size, align), m)?;
             Some(out.constant(ret, Const::Null, m)?)
@@ -323,8 +335,7 @@ fn copy_body(
     (size, align): (u8, u8),
     m: &mut Meter,
 ) -> Result<(), Error> {
-    let [_, _, dst, dst_epr, dst_stride, dst_tile, src, src_epr, src_stride, src_tile, offset, _] =
-        *a;
+    let [dst, dst_epr, dst_stride, dst_tile, src, src_epr, src_stride, src_tile, offset, _] = *a;
     let i64t = out.int_ty(64, m)?;
     let i32t = out.int_ty(32, m)?;
     let bits = size.saturating_mul(8);

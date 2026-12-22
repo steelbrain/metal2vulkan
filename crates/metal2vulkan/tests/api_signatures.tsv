@@ -8220,7 +8220,7 @@ variant	metal2vulkan-air::intrinsics::AirIntrinsic::Tensor	Tensor(Tensor)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::Texture	Texture(Texture)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::VectorData	VectorData(VectorData)
 variant	metal2vulkan-air::intrinsics::AirIntrinsic::WorkItem	WorkItem(WorkItem)
-variant	metal2vulkan-air::intrinsics::AsyncCopy::Copy2d	Copy2d { dst: AddrSpace, src: AddrSpace }
+variant	metal2vulkan-air::intrinsics::AsyncCopy::Copy2d	Copy2d { dst: AddrSpace, src: AddrSpace, aligned: bool }
 variant	metal2vulkan-air::intrinsics::AsyncCopy::IsNullEvent	IsNullEvent
 variant	metal2vulkan-air::intrinsics::AsyncCopy::NullEvent	NullEvent
 variant	metal2vulkan-air::intrinsics::AsyncCopy::WaitEvents	WaitEvents
