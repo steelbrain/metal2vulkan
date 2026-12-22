@@ -304,6 +304,7 @@ labels! {
     ComputeIndirectAfterWrite = "compute_indirect_after_write",
     ComputeIndirectOffset = "compute_indirect_offset",
     ComputeIndirectPlace = "compute_indirect_place",
+    ComputeLayerInstructions = "compute_layer_instructions",
     ComputeLengthPastTheAnswer = "compute_length_past_the_answer",
     ComputeLocks = "compute_locks",
     ComputeLongBytes = "compute_long_bytes",
