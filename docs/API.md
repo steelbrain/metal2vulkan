@@ -3280,32 +3280,30 @@ category, and says what makes an operation carry the note and what may differ. E
   be any of the lane's, and a NaN explicit level of an extended-range sample, which Metal reads as
   0, may read any level. An extended-range output whose blend stores the source, and the alpha
   plane of `RGB10A8_2P_XR10`, clamp by `NClamp`, whose operands Vulkan assumes are no NaN in any
-  entry (`PrecisionNote::ExtendedRangeBlend`): a NaN channel there may store any code. A function whose entry declares no such mode records this note for the same
-  reason where it takes a NaN as 0 in a conversion that is otherwise Metal's: a channel stored to a
-  packed 16-bit attachment rendered through its word view, the alpha of the pipeline's private alpha
-  test, and a depth reference `fragmentDepthCompareClampMask` clamps, whose comparison may then pass
-  or fail. A texture buffer held as words converts its
-  extended-range texels the same way, and encodes a write's 8-bit sRGB colour by
-  `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at 32 of the
-  16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code beside
-  Metal's, where a write to an attachment or a texture slot of the format rounds the magnitude to
-  such a step and corrects those 32; its `float` read and write record the note where the profile
-  holds an
-  extended-range format's texture buffers as words, and its write where it holds an 8-bit sRGB
-  one's so, the routine converting every format the profile holds as words. Its other
-  conversions are exact, but that in an entry without that mode a NaN channel of its normalized
-  formats may store any code, and an infinity written to an `RG11B10Float` one under
+  entry (`PrecisionNote::ExtendedRangeBlend`): a NaN channel there may store any code. A function
+  whose entry declares no such mode records this note for the same reason where it takes a NaN as 0
+  in a conversion that is otherwise Metal's: a channel stored to a packed 16-bit attachment rendered
+  through its word view, the alpha of the pipeline's private alpha test, and a depth reference
+  `fragmentDepthCompareClampMask` clamps, whose comparison may then pass or fail. A texture buffer
+  held as words converts its extended-range texels the same way, and encodes a write's 8-bit sRGB
+  colour by `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at
+  32 of the 16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code
+  beside Metal's, where a write to an attachment or a texture slot of the format rounds the
+  magnitude to such a step and corrects those 32; its `float` read and write record the note where
+  the profile holds an extended-range format's texture buffers as words, and its write where it
+  holds an 8-bit sRGB one's so, the routine converting every format the profile holds as words. Its
+  other conversions are exact, but that in an entry without that mode a NaN channel of its
+  normalized formats may store any code, and an infinity written to an `RG11B10Float` one under
   `TextureWriteRoundingMode::NearestEven` the largest finite value: a normalized code to its
   correctly rounded quotient, a value to the exact product's code rounded to nearest even, a half or
   small float exactly, and a write's half or small float toward zero, as Metal's kernel writes. A
-  fragment function's write in a pipeline of
-  `TextureWriteRoundingMode::NearestEven` rounds a half or small float to nearest even instead (a
-  half-float channel's finite value past the largest to the infinity, an `RG11B10Float` channel's
-  held at the largest finite value) and an `RGB9E5Float` word's mantissas half up, as Metal's
-  texture buffer stores them at that mode (an Apple M3 Max, macOS 27.0.1, by the conformance
-  crate's probe `texture_buffer_write_rounding`: every channel that is not a NaN, 262,112
-  half-float and 196,583 `RG11B10Float` channels of each texel type, and 65,536 `RGB9E5Float`
-  texels).
+  fragment function's write in a pipeline of `TextureWriteRoundingMode::NearestEven` rounds a half
+  or small float to nearest even instead (a half-float channel's finite value past the largest to
+  the infinity, an `RG11B10Float` channel's held at the largest finite value) and an `RGB9E5Float`
+  word's mantissas half up, as Metal's texture buffer stores them at that mode (an Apple M3 Max,
+  macOS 27.0.1, by the conformance crate's probe `texture_buffer_write_rounding`: every channel that
+  is not a NaN, 262,112 half-float and 196,583 `RG11B10Float` channels of each texel type, and
+  65,536 `RGB9E5Float` texels).
 - `metal2vulkan-degrade-device-fragment-runs` (precision). `PrecisionNote::DeviceFragmentRuns`: A
   fragment function that writes memory (`StageInterface::writes_memory`) in a render pipeline of
   more than one sample, which the pipeline's compile records on its fragment stage, decided by the
