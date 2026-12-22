@@ -383,8 +383,9 @@ and the (name id, value) answer pairs.
 - **Encoder commands** are Metal's selectors on the encoder: every render, tile, compute, blit and
   resource-state call. An indirect command buffer's contents are `indirectRenderCommandAtIndex:`
   records on it, `[index, commands]`.
-- **Uploads and downloads:** `replaceRegion:...` carries its bytes; `didModifyRange:`,
-  `synchronizeResource:` and `synchronizeTexture:slice:level:` sit where they were made;
+- **Uploads and downloads:** `replaceRegion:...` carries its bytes; `didModifyRange:`, a
+  texture's `didModifyData`, `synchronizeResource:` and `synchronizeTexture:slice:level:` sit where
+  they were made;
   `getBytes:...` has a nil destination and may answer `sha256`.
 - **Commits:** the order of `commit` records is the global commit order. A command buffer's queue is
   the receiver of the call that made it; each queue keeps its own order, and an event wait may hold

@@ -2834,6 +2834,7 @@ impl NewRuntime {
                 uint(call, 3)?,
                 0,
             ),
+            "didModifyData" => texture.did_modify_data(),
             // The resource index places the view (`named_index`).
             "newTextureViewWithPixelFormat:" | "newTextureViewWithPixelFormat:resourceIndex:" => {
                 let d = *texture.descriptor();

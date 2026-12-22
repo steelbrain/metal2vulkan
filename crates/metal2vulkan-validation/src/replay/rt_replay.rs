@@ -4994,7 +4994,12 @@ fn a_linear_texture_over_a_buffer_plays_where_2d_and_as_a_substitute_where_an_ar
                 Value::Uint(1024),
             ];
             let selector = "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:";
-            w.call(selector, 2, result, &at, &[])
+            w.call(selector, 2, result, &at, &[])?;
+            // The program's word that it wrote the bytes under the texture.
+            match result {
+                0 => Ok(()),
+                made => w.call("didModifyData", made, 0, &[], &[]),
+            }
         })
     };
     let counts = |fields: &[(&str, u64)], result| {
