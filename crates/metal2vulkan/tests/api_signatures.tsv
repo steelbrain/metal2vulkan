@@ -493,7 +493,7 @@ const-value	metal2vulkan-runtime::HOST_DOMAIN	vk::TimeDomainKHR::CLOCK_MONOTONIC
 const-value	metal2vulkan-runtime::HOST_DOMAIN	vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER
 const-value	metal2vulkan-runtime::MAX_BUFFER_LENGTH	1 <<31
 const-value	metal2vulkan-runtime::MAX_COLOR_ATTACHMENTS	8
-const-value	metal2vulkan-runtime::WHOLE_COPY_IN	1 <<20
+const-value	metal2vulkan-runtime::WHOLE_COPY_IN	1 <<16
 const-value	metal2vulkan-runtime::floor::ATTACHMENT_READ_EXTENSIONS	&[ash::ext::attachment_feedback_loop_layout::NAME, ash::ext::attachment_feedback_loop_dynamic_state::NAME, ash::khr::dynamic_rendering_local_read::NAME]
 const-value	metal2vulkan-runtime::floor::BARYCENTRIC_EXTENSIONS	&[ash::khr::fragment_shader_barycentric::NAME]
 const-value	metal2vulkan-runtime::floor::BORDER_SWIZZLE_EXTENSIONS	&[ash::ext::custom_border_color::NAME, ash::ext::border_color_swizzle::NAME]

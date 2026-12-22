@@ -23,8 +23,8 @@ use std::sync::Arc;
 pub const MAX_BUFFER_LENGTH: u64 = 1 << 31;
 
 /// The longest Managed buffer whose copy-in may take it whole in place of the ranges named
-/// ([`Buffer::did_modify_range`]): 1 MiB.
-pub const WHOLE_COPY_IN: u64 = 1 << 20;
+/// ([`Buffer::did_modify_range`]): 64 KiB.
+pub const WHOLE_COPY_IN: u64 = 1 << 16;
 
 /// What a buffer's offset in a heap is a multiple of ([`Device::heap_buffer_size_and_align`]):
 /// 256 bytes on every device, Metal's answer (an Apple M3 Max, macOS 27.0.1, the conformance

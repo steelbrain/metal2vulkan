@@ -2330,7 +2330,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   buffers that each name some of them pays that command buffer and its barrier at each of those
   commits, where one copy-in for all the ranges would take the same bytes.
 - For a range of a Managed buffer named with `Buffer::did_modify_range`, a copy-in copies more than
-  the range: the whole buffer, up to `WHOLE_COPY_IN` bytes (1 MiB, the same on every device), while
+  the range: the whole buffer, up to `WHOLE_COPY_IN` bytes (64 KiB, the same on every device), while
   no command may have written its device copy (Memory blocks and buffers). Metal's documentation
   promises the range named alone, and a program that relies on more is one whose bytes Metal leaves
   undefined; a Radeon Pro 5300M gives it the whole buffer, at 64 MiB too. So a longer buffer's
@@ -2346,16 +2346,25 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   | RX 7900 XTX | 3.8 us | 13 us | 40 us | 150 us | 591 us |
   | RTX 2080 | 9.5 us | 35 us | 110 us | 409 us | 1.6 ms |
 
-  The time follows the bytes on each card, with no size where it turns, so 1 MiB is a choice, not a
-  crossover. The buffer of node matrices that showed the need holds tens of kilobytes. A comparison
-  of both copies' bytes at every commit of two recorded programs found neither reading an unnamed
-  byte of a buffer longer than 64 KiB; it follows the CPU's writes, the ranges named and the blits,
-  not what a shader writes. The bound stays above that because the 5300M shows none: a program that
-  leaves bytes of a longer buffer unnamed is right on that Mac and may be wrong here. For a recorded
-  web page that draws in 3D and names a little of a few 256 KiB buffers each frame, the whole
-  buffers in place of the bytes named come to about 34 us of GPU time a frame on the RTX 5080,
-  95 us on the RX 7900 XTX and 264 us on the RTX 2080: worked out from the table, not measured in a
-  frame.
+  The time follows the bytes on each card, with no size where it turns, so the bound is a choice,
+  not a crossover. The copies go ahead of the frame's first pass, which waits for them, so a frame
+  pays the bus for them. A recorded web page that draws in 3D and names a little of a few 256 KiB
+  buffers each frame, played as fast as it goes, takes a frame (the mean of the plays' means, and
+  their range):
+
+  | Card | Ranges alone | 64 KiB | 1 MiB | 4 MiB |
+  |---|---|---|---|---|
+  | RTX 2080, two plays | 8.16 (8.06 to 8.25) ms | 8.22 (8.14 to 8.30) ms | 8.81 (8.66 to 8.96) ms | 8.75 (8.70 to 8.80) ms |
+  | RX 7900 XTX, six plays | 6.47 (6.41 to 6.55) ms | 6.51 (6.39 to 6.56) ms | 6.67 (6.63 to 6.71) ms | 6.66 (6.47 to 6.73) ms |
+
+  The RTX 2080 is in an external box on a Thunderbolt link, which carries 1 MiB in the 0.41 ms
+  above, about 2.6 GB/s; the RX 7900 XTX's link carries about 7 GB/s and the RTX 5080 Laptop's
+  about 23 GB/s. So the bound is 64 KiB, which costs neither card played time outside its plays'
+  range, and which holds the buffer of node matrices that showed the need, of tens of kilobytes. A
+  program that leaves bytes of a longer buffer unnamed is right on the 5300M, which shows no bound,
+  and may be wrong here. A comparison of both copies' bytes at every commit of three recorded
+  programs found none reading an unnamed byte of a buffer longer than 64 KiB; it follows the CPU's
+  writes, the ranges named and the blits, not what a shader writes.
 - A new buffer's zeros are the runtime's on every device: a Shared buffer's are written through
   the mapping inside `Device::new_buffer`, which pulls the first touch of every page into the
   call, where Metal pays it at the program's first write. On the Iris Xe a new Shared buffer of
