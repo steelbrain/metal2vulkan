@@ -2785,7 +2785,12 @@ category, and says what makes an operation carry the note and what may differ. E
   destination-in on 1,296 and destination-out on 1,595; a `BGRA10_XR` field's six low bits, which
   Metal writes as zero and reads past, hold the blend's fraction of a code on about 98% of its
   channels. A destination code Metal's blend reads clamped (a color code 1023, an alpha code
-  outside 384 to 894) is read as it is.
+  outside 384 to 894) is read as it is. Either way the function clamps its source by `NClamp`, which
+  takes a NaN to the lower bound, as Metal's blend does (a colour channel to code 0's value, alpha
+  to 0). But Vulkan assumes that no operand of `NClamp` is a NaN, in an entry that declares
+  `SignedZeroInfNanPreserve` too ("Precision and Operation of SPIR-V Instructions" lists the
+  operations the mode reaches, and it is none of them), so a NaN channel, and each channel a NaN
+  alpha weighs, may store any code.
 - `metal2vulkan-degrade-extended-range-blend-window` (precision).
   `PrecisionNote::ExtendedRangeBlendWindow`: A `BGR10_XR`, `BGRA10_XR` or `RGB10A8_2P_XR10` color
   attachment's blend (`RGB10A8_2P_XR10`'s color plane's) whose corrected source term can leave

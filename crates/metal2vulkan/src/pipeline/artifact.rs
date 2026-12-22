@@ -2167,6 +2167,12 @@ pub enum PrecisionNote {
     /// alpha code outside 384 to 894) is read as it is. Where the source term can leave the code
     /// range, the pipeline also carries `ExtendedRangeBlendWindow`.
     ///
+    /// Either way the function clamps its source by `NClamp`, which takes a NaN to the lower bound,
+    /// as Metal's blend does (a color channel to code 0's value, alpha to 0). But Vulkan assumes that
+    /// no operand of `NClamp` is a NaN, in an entry that declares `SignedZeroInfNanPreserve` too
+    /// ("Precision and Operation of SPIR-V Instructions" lists the operations the mode reaches, and
+    /// it is none of them), so a NaN channel, and each channel a NaN alpha weighs, may store any code.
+    ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     ExtendedRangeBlend,
