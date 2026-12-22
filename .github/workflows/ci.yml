@@ -389,7 +389,8 @@ jobs:
       # in the general layout; from the archive and the conformance build of the steps above. The
       # replay's venue is the one the plain leg names: an image's layout changes no answer.
       # vulkaninfo is printed first, and the step fails unless it shows llvmpipe without the
-      # extension.
+      # extension. The device tests then run once more through the same shim with the attachment
+      # feedback loop hidden too, where a pass's own layouts and an attachment read's copies meet.
       - name: Test the runtime without unified image layouts on the CPU Vulkan ICD (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -410,6 +411,15 @@ jobs:
           echo "the shim's device does not list VK_KHR_unified_image_layouts"
           scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
           scripts/lavapipe-image/lavapipe-image replay "${shim[@]}" target/debug/conformance
+          shim+=(--env M2V_SHIM_HIDE=VK_EXT_attachment_feedback_loop_layout)
+          scripts/lavapipe-image/lavapipe-image run "${shim[@]}" -- vulkaninfo > "$out/vulkaninfo-neither.txt"
+          grep -q 'deviceName *= llvmpipe' "$out/vulkaninfo-neither.txt"
+          if grep -E 'VK_KHR_unified_image_layouts|VK_EXT_attachment_feedback_loop_layout' "$out/vulkaninfo-neither.txt"; then
+            echo "the shim's device lists an extension it hides" >&2
+            exit 1
+          fi
+          echo "the shim's device lists neither VK_KHR_unified_image_layouts nor VK_EXT_attachment_feedback_loop_layout"
+          scripts/lavapipe-image/lavapipe-image nextest "${shim[@]}" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
 
       # The converted two-plane YCbCr textures' tests of planes that take no store, on a device whose
       # linear tiling of the plane formats (R8, RG8, R16 and RG16 unorm) lacks the storage image and

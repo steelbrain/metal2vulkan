@@ -1,7 +1,8 @@
 //! What the device tests' extension-hiding driver shims share (`no_feedback_loop_icd` and
 //! `no_unified_layouts_icd`): the driver's `vkEnumerateDeviceExtensionProperties` less each
-//! extension the including example's `shim::HIDDEN` names. The example's `shim::wrapped` is this
-//! module's [`wrapped`].
+//! extension the including example's `shim::HIDDEN` names and less the one `M2V_SHIM_HIDE` names,
+//! where it is set, so one shim is also the venue of a device that lacks both. The example's
+//! `shim::wrapped` is this module's [`wrapped`].
 
 use ash::vk;
 use std::ffi::{c_char, CStr};
@@ -11,7 +12,7 @@ use std::sync::OnceLock;
 static ENUMERATE: OnceLock<vk::PFN_vkEnumerateDeviceExtensionProperties> = OnceLock::new();
 
 /// `vkEnumerateDeviceExtensionProperties` of the driver, less each of the example's
-/// `shim::HIDDEN`.
+/// `shim::HIDDEN` and `M2V_SHIM_HIDE`'s.
 unsafe extern "system" fn enumerate_device_extension_properties(
     physical: vk::PhysicalDevice,
     layer: *const c_char,
@@ -33,7 +34,12 @@ unsafe extern "system" fn enumerate_device_extension_properties(
     }
     all.truncate(listed as usize);
     let hidden: &[&CStr] = &crate::shim::HIDDEN;
-    all.retain(|e| !hidden.iter().any(|&h| e.extension_name_as_c_str() == Ok(h)));
+    let also = std::env::var("M2V_SHIM_HIDE").ok();
+    all.retain(|e| {
+        let name = e.extension_name_as_c_str().ok();
+        !hidden.iter().any(|&h| name == Some(h))
+            && (also.is_none() || name.and_then(|n| n.to_str().ok()) != also.as_deref())
+    });
     // SAFETY: the loader's count, which it reads and writes.
     let room = unsafe { &mut *count };
     if properties.is_null() {
