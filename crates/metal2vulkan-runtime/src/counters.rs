@@ -731,6 +731,14 @@ pub(crate) enum Gauge {
     /// a `float` colour texture through a handle (`PipelineInterface::handle_float_images`) runs the
     /// content lowered under `LoweringInputs::xr_srgb_handles`.
     XrSrgbTextures,
+    /// The `R10UnormX6` textures and views that shaders may reach through an index of their own,
+    /// read inside the crate alone (`crate::texture::live_padded_plane`): while any lives, a draw
+    /// or dispatch of a stage that reads or writes a plain 2D `float` texture through a handle
+    /// (`PipelineInterface::handle_float_images`, `handle_float_writes`) runs the content lowered
+    /// under `LoweringInputs::padded_handles`.
+    R10X6Textures,
+    /// As [`R10X6Textures`](Self::R10X6Textures), of `RG10UnormX12`.
+    Rg10X12Textures,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
     /// [`Gauges::texture_facts`].
@@ -1390,6 +1398,8 @@ struct Atomics {
     chroma_textures: AtomicU64,
     two_plane_textures: AtomicU64,
     xr_srgb_textures: AtomicU64,
+    r10_x6_textures: AtomicU64,
+    rg10_x12_textures: AtomicU64,
     kernel_entries: AtomicU64,
     texture_facts: AtomicU64,
     render_contents: AtomicU64,
@@ -2685,6 +2695,8 @@ impl Counters {
             Gauge::ChromaTextures => &a.chroma_textures,
             Gauge::TwoPlaneTextures => &a.two_plane_textures,
             Gauge::XrSrgbTextures => &a.xr_srgb_textures,
+            Gauge::R10X6Textures => &a.r10_x6_textures,
+            Gauge::Rg10X12Textures => &a.rg10_x12_textures,
             Gauge::KernelEntries => &a.kernel_entries,
             Gauge::TextureFacts => &a.texture_facts,
             Gauge::RenderContents => &a.render_contents,

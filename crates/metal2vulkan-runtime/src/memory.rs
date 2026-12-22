@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -740,8 +740,6 @@ pub(crate) struct Block {
     /// are gone. `None` for every other block.
     #[cfg(unix)]
     pub(crate) dma_buf: Option<std::os::fd::OwnedFd>,
-    /// Live indexed textures and views in this heap block, by padded plane format.
-    pub(crate) padded_planes: [AtomicUsize; 2],
 }
 
 impl Block {
@@ -758,7 +756,6 @@ impl Block {
             aliases: None,
             #[cfg(unix)]
             dma_buf: None,
-            padded_planes: Default::default(),
         }
     }
 
@@ -787,7 +784,6 @@ impl Block {
             aliases: None,
             #[cfg(unix)]
             dma_buf: None,
-            padded_planes: Default::default(),
         }
     }
 
@@ -813,7 +809,6 @@ impl Block {
             aliases: None,
             #[cfg(unix)]
             dma_buf: None,
-            padded_planes: Default::default(),
         }
     }
 }
@@ -4241,7 +4236,6 @@ pub(crate) fn sparse_block(
         aliases: None,
         #[cfg(unix)]
         dma_buf: None,
-        padded_planes: Default::default(),
     }
 }
 

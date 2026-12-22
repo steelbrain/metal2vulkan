@@ -170,7 +170,7 @@ use crate::render::{
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
-use crate::texture::{DeclaredHeaps, StorageGap, Texture, TextureInner, TextureObject};
+use crate::texture::{live_padded_plane, StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::alpha_test_code;
@@ -1009,7 +1009,7 @@ struct Declarations {
     /// device cannot write without a format ([`TextureObject::storage_gap`]).
     unstored_write: Option<StorageGap>,
     /// The heaps' blocks `use_heap` declared, each once.
-    heaps: DeclaredHeaps,
+    heaps: Vec<BlockId>,
     /// A read declaration covers an attachment the pass holds out of its home layout
     /// ([`Pass::held`]): a draw that may read beyond its slots then counts in
     /// [`Metrics::unslotted_attachment_reads`](crate::Metrics::unslotted_attachment_reads).
@@ -1025,7 +1025,8 @@ impl Declarations {
     fn reads(&self, texture: &Texture) -> bool {
         let hazard = texture.hazard_id();
         (self.each.iter()).any(|&([id, _], access, ..)| id == hazard && access.reads())
-            || (TextureObject::object(texture).heap_block()).is_some_and(|b| self.heaps.contains(b))
+            || (TextureObject::object(texture).heap_block())
+                .is_some_and(|b| self.heaps.contains(&b))
     }
 }
 
@@ -2025,8 +2026,8 @@ impl RenderCommandEncoder {
         let lowered = base.lowered_stages();
         let draws = &base.inner.compiled.draws;
         // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
-        // `BGR10_XR_sRGB`, and whether a
-        // function may reach one through a handle while one lives on the device: only a content
+        // `BGR10_XR_sRGB`, and whether a function may reach one of them or a padded 10-bit plane
+        // through a handle while one lives on the device: only a content
         // lowered for them reads its texels as Metal's, which a function the consumer compiled, or
         // a mesh state's, has none of.
         let compiled_function = || {
@@ -2071,6 +2072,11 @@ impl RenderCommandEncoder {
         chroma.handles = live(Gauge::ChromaTextures);
         chroma.plane_handles = live(Gauge::TwoPlaneTextures);
         chroma.srgb_handles = live(Gauge::XrSrgbTextures);
+        let padded = match draws.handle_float_images || draws.handle_float_writes {
+            true => live_padded_plane(&self.core.counters),
+            false => None,
+        };
+        chroma.padded_handles = padded.is_some();
         if chroma.handles && !base.lowers_every_stage() {
             return Err(compiled_function());
         }
@@ -2079,6 +2085,9 @@ impl RenderCommandEncoder {
         }
         if chroma.srgb_handles && !base.lowers_every_stage() {
             return Err(crate::texture::undecoded_xr_srgb());
+        }
+        if let Some(pixel_format) = padded.filter(|_| !base.lowers_every_stage()) {
+            return Err(crate::texture::unconverted(pixel_format));
         }
         // The texture slots a function the runtime lowers writes, or reads as storage, that are
         // bound to a texture written through its storage alias, which the content declares as
@@ -3817,6 +3826,10 @@ impl RenderCommandEncoder {
     /// [`Metrics::unslotted_attachment_reads`](crate::Metrics::unslotted_attachment_reads), as Vulkan leaves such a read
     /// undefined.
     ///
+    /// A `R10UnormX6` or `RG10UnormX12` texture a function reaches through its resource ID needs
+    /// the ID's word too, as
+    /// [`ComputeCommandEncoder::use_resource`](crate::ComputeCommandEncoder::use_resource) says.
+    ///
     /// A usage that writes a texture, or a view of one, made for shader writes with no storage
     /// element (not a multisampled one, which Metal's shaders only read) makes every later draw of
     /// the encoder whose vertex or fragment function may reach a texture through its storage image
@@ -3861,10 +3874,6 @@ impl RenderCommandEncoder {
                 if !texture.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
-                // An indirect read has no slot at which to specialize the shader.
-                if texture.sampled_codes().is_some() {
-                    return Err(texture.conversion_gap());
-                }
                 // A texture of `Memoryless` storage: plain Metal fails the command buffer.
                 if texture.memoryless() {
                     building.invalid_resource();
@@ -3877,7 +3886,7 @@ impl RenderCommandEncoder {
                 (
                     id,
                     texture.host_reads(),
-                    texture.storage_gap(true, false),
+                    texture.handle_write_gap(),
                     Some(lent),
                     None,
                     TextureObject::object(texture).placement().cloned(),
@@ -3942,14 +3951,15 @@ impl RenderCommandEncoder {
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
-        let index = building.keep_block(&block);
+        building.keep_block(&block);
         let unmoved = alias::unmoved(building.device.core(), heap);
         let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
         if !uses.is_empty() {
             // A read moves nothing in place, so the rendering goes on.
             building.aliases(&uses, true)?;
         }
-        if self.declared.heaps.insert(heap, index) {
+        if !self.declared.heaps.contains(&heap) {
+            self.declared.heaps.push(heap);
             // An attachment in the heap that the pass holds out of its home layout.
             self.declared.held |= (self.pass.held())
                 .any(|attachment| TextureObject::object(attachment).heap_block() == Some(heap));
@@ -4618,25 +4628,28 @@ impl RenderCommandEncoder {
             }
         }
         // A state that may reach a 4:2:2 texture through a handle draws through its content for
-        // one while one lives on the device, and so for a texture held in two planes and one of
-        // `BGR10_XR_sRGB`: a change of any binds its content again.
+        // one while one lives on the device, and so for a texture held in two planes, one of
+        // `BGR10_XR_sRGB` and, where it may write one too, a padded 10-bit plane: a change of any
+        // binds its content again.
         if let Some(base) = &self.base {
-            let floats = base.inner.compiled.draws.handle_float_images;
-            if floats {
-                let building = (self.building.as_deref())
-                    .expect("an encoder holds its command buffer's recording until it ends");
-                self.declared
-                    .heaps
-                    .check_float_handles(building.kept_blocks())?;
-            }
+            let draws = &base.inner.compiled.draws;
+            let floats = draws.handle_float_images;
             let live = |gauge| floats && self.core.counters.live(gauge) > 0;
             let handles = (
                 live(Gauge::ChromaTextures),
                 live(Gauge::TwoPlaneTextures),
                 live(Gauge::XrSrgbTextures),
+                (floats || draws.handle_float_writes)
+                    && live_padded_plane(&self.core.counters).is_some(),
             );
             let held = &self.chroma;
-            if handles != (held.handles, held.plane_handles, held.srgb_handles) {
+            let lowered = (
+                held.handles,
+                held.plane_handles,
+                held.srgb_handles,
+                held.padded_handles,
+            );
+            if handles != lowered {
                 self.facts.held = false;
             }
         }

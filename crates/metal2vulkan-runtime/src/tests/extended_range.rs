@@ -553,24 +553,28 @@ mod on_device {
         (LANES[2] | LANES[1] << 10 | LANES[0] << 20 | 3 << 30).to_le_bytes();
 
     /// A kernel and a render pipeline, each at a slot and through an argument buffer, make a
-    /// content lowered for `BGR10_XR_sRGB` once (`Metrics::translations_at_encode`), at the first
-    /// dispatch or draw that may reach such a texture, and read Metal's decoded colours. Over an
-    /// `RGBA8Unorm` and a `BGR10_XR` texture none makes one while no texture of the format lives,
-    /// or only one no shader reads through an index: a render target alone, and a texture made for
-    /// its views. While one shaders may read lives, those at a slot still make none for the other
-    /// two, and those that reach a texture through a handle make theirs, which reads the other two
-    /// as the plain content does.
-    #[test]
-    fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
+    /// content lowered for `format` once (`Metrics::translations_at_encode`), at the first
+    /// dispatch or draw that may reach such a texture, and read `decoded` of [`LANES_TEXEL`]. Over
+    /// an `RGBA8Unorm` and a `BGR10_XR` texture none makes one while no texture of the format
+    /// lives (`live`), or only one no shader reads through an index: a render target alone, and a
+    /// texture made for its views. While one shaders may read lives, those at a slot still make
+    /// none for the other two, and those that reach a texture through a handle make theirs, which
+    /// reads the other two as the plain content does.
+    fn made_only_where_reached(
+        label: Label,
+        format: PixelFormat,
+        decoded: [f32; 4],
+        live: impl Fn(&Device) -> u64,
+    ) {
         let Some(libraries) = Readers::libraries() else {
             return;
         };
-        each_device(Label::ExtendedRangeSrgbVariants, |name, _, device| {
+        each_device(label, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let readers = Readers::new(name, &device, &libraries, false);
             let made_at_encode = || device.counters().metrics().translations_at_encode;
-            let live = || device.core().counters.live(Gauge::XrSrgbTextures);
+            let live = || live(&device);
             // The contents one read of `texture` by each reader made, whose values are `want`'s,
             // within `step`.
             let round = |texture: &Texture, want: [f32; 4], step: f32, what: &str| {
@@ -592,7 +596,7 @@ mod on_device {
                 [plain, round(&linear, linear_texel, 1.0 / 1024.0, what)]
             };
             assert_eq!(others("no texture of the format"), [0, 0], "{name}");
-            let mut d = TextureDescriptor::new(TextureType::Type2D, SRGB, 4, 4);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, format, 4, 4);
             d.usage = TextureUsage::RENDER_TARGET;
             let rendered = (device.new_texture(&d, Some(3)))
                 .unwrap_or_else(|error| panic!("{name}: a render target: {error}"));
@@ -603,36 +607,55 @@ mod on_device {
             assert_eq!(live(), 0, "{name}: a texture of the format with no index");
             assert_eq!(others("none a shader reads"), [0, 0], "{name}");
 
-            let srgb = filled(name, &device, SRGB, 4, LANES_TEXEL);
+            let reached = filled(name, &device, format, 4, LANES_TEXEL);
             assert_eq!(live(), 1, "{name}: a texture shaders read");
             let alive = others("a texture of the format alive");
             assert_eq!(alive, [2, 0], "{name}: the two that reach one by handle");
-            let decoded = texel(SRGB, LANES);
             assert!((0..3).all(|c| (decoded[c] - linear_texel[c]).abs() > 1.0 / 256.0));
-            let first = round(&srgb, decoded, 1.0 / 8192.0, "the first reads");
+            let first = round(&reached, decoded, 1.0 / 8192.0, "the first reads");
             assert_eq!(first, 2, "{name}: the two at a slot");
-            let again = round(&srgb, decoded, 1.0 / 8192.0, "the second reads");
+            let again = round(&reached, decoded, 1.0 / 8192.0, "the second reads");
             assert_eq!(again, 0, "{name}: each made once");
-            drop((srgb, rendered, for_views));
+            drop((reached, rendered, for_views));
             assert_eq!(live(), 0, "{name}: none alive again");
             assert_eq!(others("none alive again"), [0, 0], "{name}");
             println!(
-                "{name}: contents for BGR10_XR_sRGB: 4 made, one a pipeline, only where one may \
-                 be reached"
+                "{name}: contents for {format:?}: 4 made, one a pipeline, only where one may be \
+                 reached"
             );
         });
     }
 
-    /// Functions the consumer compiled, which the runtime cannot lower for `BGR10_XR_sRGB`, are
-    /// refused where they would read its raw codes (`TextureFormatCause::Conversion`): at a slot
-    /// bound to such a texture, and through an argument buffer while one lives, whatever texture
-    /// the buffer holds. Over a `BGR10_XR` texture with none alive all four run.
     #[test]
-    fn every_device_refuses_bgr10_xr_srgb_to_functions_the_consumer_compiled() {
+    fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
+        let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
+        let label = Label::ExtendedRangeSrgbVariants;
+        made_only_where_reached(label, SRGB, texel(SRGB, LANES), live);
+    }
+
+    #[test]
+    fn a_content_is_made_for_a_padded_photo_plane_only_where_a_function_reaches_one() {
+        let live = |device: &Device| device.core().counters.live(Gauge::Rg10X12Textures);
+        let label = Label::PaddedPhotoVariants;
+        made_only_where_reached(label, PixelFormat::RG10UnormX12, padded_texel(), live);
+    }
+
+    /// The value an `RG10UnormX12` texel holding [`LANES_TEXEL`] reads as.
+    fn padded_texel() -> [f32; 4] {
+        let [a, b, c, d] = LANES_TEXEL;
+        let code = |word: [u8; 2]| f32::from(u16::from_le_bytes(word) >> 6) / 1023.0;
+        [code([a, b]), code([c, d]), 0.0, 1.0]
+    }
+
+    /// Functions the consumer compiled, which the runtime cannot lower for `format`, are refused
+    /// where they would read its raw codes (`TextureFormatCause::Conversion`): at a slot bound to
+    /// such a texture, and through an argument buffer while one lives, whatever texture the buffer
+    /// holds. Over a `BGR10_XR` texture with none alive all four run.
+    fn refused_to_compiled_functions(label: Label, format: PixelFormat) {
         let Some(libraries) = Readers::libraries() else {
             return;
         };
-        each_device(Label::ExtendedRangeSrgbCompiled, |name, _, device| {
+        each_device(label, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let readers = Readers::new(name, &device, &libraries, true);
@@ -641,22 +664,32 @@ mod on_device {
                 (readers.encode(name, &device, texture).answers).map(|answer| match answer {
                     Ok(()) => false,
                     Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
-                        pixel_format: SRGB,
+                        pixel_format,
                         cause: crate::TextureFormatCause::Conversion,
-                    })) => true,
+                    })) if pixel_format == format => true,
                     Err(error) => panic!("{name}: {error}"),
                 })
             };
             let linear = filled(name, &device, PixelFormat::BGR10XR, 1, LANES_TEXEL);
             assert_eq!(refused(&linear), [false; 4], "{name}: none alive");
-            let srgb = filled(name, &device, SRGB, 2, LANES_TEXEL);
+            let reached = filled(name, &device, format, 2, LANES_TEXEL);
             let by_handle = [false, true, false, true];
             assert_eq!(refused(&linear), by_handle, "{name}: one alive");
-            assert_eq!(refused(&srgb), [true; 4], "{name}: one bound");
-            drop(srgb);
+            assert_eq!(refused(&reached), [true; 4], "{name}: one bound");
+            drop(reached);
             assert_eq!(refused(&linear), [false; 4], "{name}: none alive again");
-            println!("{name}: BGR10_XR_sRGB refused to functions the consumer compiled");
+            println!("{name}: {format:?} refused to functions the consumer compiled");
         });
+    }
+
+    #[test]
+    fn every_device_refuses_bgr10_xr_srgb_to_functions_the_consumer_compiled() {
+        refused_to_compiled_functions(Label::ExtendedRangeSrgbCompiled, SRGB);
+    }
+
+    #[test]
+    fn every_device_refuses_a_padded_photo_plane_to_functions_the_consumer_compiled() {
+        refused_to_compiled_functions(Label::PaddedPhotoCompiled, PixelFormat::RG10UnormX12);
     }
 
     /// One backing image, viewed both ways through the same shader. Cover all 1024 codes,
@@ -882,265 +915,6 @@ mod on_device {
                     "{name}: {pf:?}"
                 );
             }
-        });
-    }
-
-    /// A consumer-compiled function cannot be specialized for an integer image at dispatch.
-    #[test]
-    fn every_device_refuses_a_padded_photo_plane_at_a_precompiled_slot() {
-        let Some(library) = library() else {
-            return;
-        };
-        each_device(Label::PaddedPhotoCompiled, |name, _, device| {
-            device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
-            let pf = PixelFormat::R10UnormX6;
-            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
-            d.usage = TextureUsage::SHADER_READ;
-            let texture = device.new_texture(&d, Some(1)).unwrap();
-            let function = FunctionDescriptor::new(library.function("fpv_swz_read").unwrap());
-            let mut desc = ComputePipelineDescriptor::new(StageSource::Function(function.clone()));
-            let compiled = device
-                .translator()
-                .compile_function(
-                    &function,
-                    &desc.lowering_inputs(),
-                    &metal2vulkan::Budget::standard(),
-                )
-                .unwrap();
-            desc.kernel = StageSource::Compiled(compiled);
-            let state = device
-                .new_compute_pipeline_state(&desc, crate::tests::no_constexpr_samplers)
-                .unwrap();
-            let queue = device.new_command_queue(1).unwrap();
-            let command = queue.command_buffer().unwrap();
-            let mut arena = Arena::new(&device);
-            let mut encoder = command
-                .compute_command_encoder(DispatchType::Serial)
-                .unwrap();
-            let refused = |result: Result<(), crate::Error>| {
-                assert!(
-                    matches!(
-                        result, Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
-                            pixel_format,
-                            cause: crate::TextureFormatCause::Conversion,
-                        })) if pixel_format == pf
-                    ),
-                    "{name}: {result:?}"
-                );
-            };
-            // Declaration precedes pipeline selection. Refuse at dispatch instead.
-            encoder
-                .use_resource(Resource::Texture(&texture), ResourceUsage::READ)
-                .unwrap();
-            encoder.set_compute_pipeline_state(&state).unwrap();
-            encoder.set_texture(Some(&texture), 0).unwrap();
-            encoder.set_buffer(Some(&arena.buffer()), 0, 0).unwrap();
-            encoder.set_buffer(Some(&arena.buffer()), 0, 1).unwrap();
-            refused(encoder.dispatch_threadgroups([1; 3], [1; 3]));
-            encoder.end_encoding();
-
-            // A precompiled function reading the plane by handle also cannot specialize.
-            let Some(kernel) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
-                return;
-            };
-            let function = FunctionDescriptor::new(kernel.function("hs_sample").unwrap());
-            let mut desc = ComputePipelineDescriptor::new(StageSource::Function(function.clone()));
-            let compiled = device
-                .translator()
-                .compile_function(
-                    &function,
-                    &desc.lowering_inputs(),
-                    &metal2vulkan::Budget::standard(),
-                )
-                .unwrap();
-            desc.kernel = StageSource::Compiled(compiled);
-            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
-            let sampler = device
-                .new_sampler_state(&SamplerDescriptor::new(), 1)
-                .unwrap();
-            let state = device
-                .new_compute_pipeline_state(&desc, |s| Ok(vec![2; s.len()]))
-                .unwrap();
-            let mut encoder = command
-                .compute_command_encoder(DispatchType::Serial)
-                .unwrap();
-            encoder
-                .use_resource(Resource::Texture(&texture), ResourceUsage::READ)
-                .unwrap();
-            encoder.set_compute_pipeline_state(&state).unwrap();
-            encoder.set_buffer(Some(&arena.buffer()), 0, 0).unwrap();
-            encoder.set_buffer(Some(&arena.buffer()), 0, 1).unwrap();
-            encoder.set_sampler_state(Some(&sampler), 0).unwrap();
-            refused(encoder.dispatch_threadgroups([1; 3], [2, 2, 1]));
-            encoder.end_encoding();
-        });
-    }
-
-    /// Only the heap is declared. Neither shader has a texture slot to specialize.
-    #[test]
-    fn every_device_refuses_padded_photo_handles_in_declared_heaps() {
-        use crate::tests::draw::on_device::{pass, readable, state as render_state, Buffers};
-        use crate::{ColorAttachmentDescriptor, PrimitiveType, RenderPipelineDescriptor};
-        let (Some(kernel), Some(draw)) = (
-            library_at(&fixtures_dir().join("examples/heap_samples.ll")),
-            library_at(&engine_dir().join("resident_draws.ll")),
-        ) else {
-            return;
-        };
-
-        use crate::tests::storage_element::on_device::ARGUMENT_KERNELS;
-        // A uint-only writer cannot access the float plane in the same heap.
-        let source = ARGUMENT_KERNELS
-            .replace("write_texture_2d.v4f32", "write_texture_2d.u.v4i32")
-            .replace("texture2d<float, write>", "texture2d<uint, write>")
-            .replace(
-                "<4 x float> <float 1.0, float 0.5, float 0.25, float 1.0>",
-                "<4 x i32> <i32 7, i32 0, i32 0, i32 1>",
-            )
-            .replace("<4 x float>, i32, i32)", "<4 x i32>, i32, i32)");
-        let writer = match metal2vulkan_devtools::llvm_assemble_text(&source) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the uint writer"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the uint writer: {error:?}"),
-        };
-        each_device(Label::PaddedPhotoHeap, |name, _, device| {
-            let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
-            let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
-            let sampler = device
-                .new_sampler_state(&SamplerDescriptor::new(), 1)
-                .unwrap();
-            let function = |library: &Library, entry| {
-                StageSource::Function(FunctionDescriptor::new(library.function(entry).unwrap()))
-            };
-            let desc = ComputePipelineDescriptor::new(function(&kernel, "hs_sample"));
-            let compute = device
-                .new_compute_pipeline_state(&desc, |s| Ok(vec![2; s.len()]))
-                .unwrap();
-            let mut desc = RenderPipelineDescriptor::new(function(&draw, "rd_entry_vertex"));
-            desc.fragment = Some(function(&draw, "rd_entry_fragment"));
-            desc.color_attachments[0] =
-                Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-            let render = render_state(name, &device, &desc);
-            let target = readable(&device, PixelFormat::RGBA8Unorm, 1, 2);
-            let pf = PixelFormat::RG10UnormX12;
-            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 2, 2);
-            d.usage = TextureUsage::SHADER_READ;
-            d.storage_mode = StorageMode::Private;
-            let fit = device.heap_texture_size_and_align(&d).unwrap();
-            let block = device
-                .take_block(MemoryClass::Private, MemoryClass::Private.block_len())
-                .unwrap();
-            let mut integer =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::R32Uint, 2, 2);
-            integer.storage_mode = StorageMode::Private;
-            integer.usage = TextureUsage::SHADER_WRITE;
-            let need = device.heap_texture_size_and_align(&integer).unwrap();
-            let at = fit.size.next_multiple_of(need.align);
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len: at + need.size,
-            };
-            let queue = device.new_command_queue(1).unwrap();
-            let command = queue.command_buffer().unwrap();
-            let mut encoder = command
-                .compute_command_encoder(DispatchType::Serial)
-                .unwrap();
-            encoder.use_heap(block.id).unwrap();
-            // Create it after the declaration, before dispatch.
-            let texture = device.new_heap_texture(&d, Some(1), heap, 0).unwrap();
-            let id = texture.gpu_resource_id().to_bits();
-            let mut buffers = Buffers::new(&device);
-            let args = buffers.of(&device, &[id.to_le_bytes(); 2].concat());
-            let out = buffers.of(&device, &[0; 256]);
-            encoder.set_compute_pipeline_state(&compute).unwrap();
-            encoder.set_buffer(Some(&args), 0, 0).unwrap();
-            encoder.set_buffer(Some(&out), 0, 1).unwrap();
-            encoder.set_sampler_state(Some(&sampler), 0).unwrap();
-            let dispatch = encoder.dispatch_threadgroups([1; 3], [2, 2, 1]);
-            encoder.end_encoding();
-
-            let position = buffers.of(&device, &[0; 16]);
-            let words = [
-                position.gpu_address(),
-                id,
-                sampler.gpu_resource_id().to_bits(),
-            ];
-            let entry = buffers.of(&device, &words.map(u64::to_le_bytes).concat());
-            let mut encoder = command
-                .render_command_encoder(&pass(&target, None))
-                .unwrap();
-            let memory = std::sync::Arc::downgrade(&device.block(block.id).unwrap());
-            let held = memory.strong_count();
-            for _ in 0..2 {
-                encoder.use_heap(block.id).unwrap();
-                assert_eq!(
-                    memory.strong_count(),
-                    held,
-                    "{name}: already kept for compute"
-                );
-            }
-            encoder
-                .use_resource(Resource::Buffer(&position), ResourceUsage::READ)
-                .unwrap();
-            encoder.set_render_pipeline_state(&render).unwrap();
-            encoder.set_vertex_buffer(Some(&entry), 0, 0).unwrap();
-            encoder.set_fragment_buffer(Some(&entry), 0, 0).unwrap();
-            let draw = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-            encoder.end_encoding();
-            let refused = |result: &Result<(), crate::Error>| {
-                matches!(
-                    result, Err(crate::Error::Unsupported(crate::Gap::TextureFormat {
-                        pixel_format,
-                        cause: crate::TextureFormatCause::Conversion,
-                    })) if *pixel_format == pf
-                )
-            };
-            assert!(
-                refused(&dispatch) && refused(&draw),
-                "{name}: {dispatch:?} {draw:?}"
-            );
-
-            {
-                let dst = device
-                    .new_heap_texture(&integer, Some(4), heap, at)
-                    .unwrap();
-                let writer = state(&device, &writer, "argument_write");
-                let arg = buffers.of(&device, &dst.gpu_resource_id().to_bits().to_le_bytes());
-                let queue = device.new_command_queue(1).unwrap();
-                let cmd = queue.command_buffer().unwrap();
-                let mut enc = cmd.compute_command_encoder(DispatchType::Serial).unwrap();
-                enc.use_heap(block.id).unwrap();
-                enc.use_resource(Resource::Texture(&dst), ResourceUsage::WRITE)
-                    .unwrap();
-                enc.set_compute_pipeline_state(&writer).unwrap();
-                enc.set_buffer(Some(&arg), 0, 0).unwrap();
-                enc.dispatch_threadgroups([1; 3], [2, 2, 1]).unwrap();
-                enc.end_encoding();
-                cmd.commit().unwrap();
-                finished(name, &cmd);
-                assert_eq!(cmd.error(), None);
-            }
-            // Neither an unrelated block nor the original block after release is affected.
-            let kept = [
-                device.block(block.id).unwrap(),
-                device.block(position.block()).unwrap(),
-            ];
-            let mut heaps = crate::texture::DeclaredHeaps::default();
-            heaps.insert(position.block(), 1);
-            heaps.check_float_handles(&kept).unwrap();
-            assert!(heaps.insert(block.id, 0));
-            assert!(!heaps.insert(block.id, 0));
-            let view = texture
-                .new_texture_view(pf, TextureType::Type2D, 0..1, 0..1, Some(3))
-                .unwrap();
-            drop(texture);
-            assert!(refused(&heaps.check_float_handles(&kept)));
-            drop(view);
-            heaps.check_float_handles(&kept).unwrap();
         });
     }
 

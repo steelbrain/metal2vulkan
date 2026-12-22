@@ -2565,17 +2565,20 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   level. The runtime holds the bytes in `R16_UINT` or `R16G16_UINT`. At direct texture slots,
   functions the runtime lowers decode the high ten bits per channel before filtering. Storage
   writes and attachment clears leave the low six bits zero. A runtime sampler reads level zero
-  for every mip filter. Reads and filtered samples use device arithmetic
-  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md).
-  A precompiled function cannot select this variant. Compute kernels may also use these planes
-  through argument buffers. Declare each plane with `use_resource` and write its full
-  [resource ID](../../docs/RESOURCE-ID.md#the-texture-word), including the format word.
-  A write through a handle needs storage writes without a format for the unsigned view.
-  The handle filter uses four taps when both filters are linear, one otherwise. It does not
-  reproduce anisotropy or select between differing minification and magnification filters.
-  Render encoders still refuse indirect access. A dispatch or draw that can read float image handles is also
-  refused when a block declared with `use_heap` contains a live indexed padded plane, even
-  if the shader would select another texture in that block.
+  for every mip filter, through the minification or the magnification filter Metal takes there.
+  Reads and filtered samples use device arithmetic
+  (`DevicePackConversion` and `BicubicFilterArithmetic`, docs/API.md), without anisotropy.
+  Functions of every stage also read, sample, gather and write these planes through argument
+  buffers. Write each plane's full [resource ID](../../docs/RESOURCE-ID.md#the-texture-word): the
+  function finds the format in its word, and an ID that holds the index alone is read as a `float`
+  image, undefined and not reported. While a plane that shaders may reach through an index lives
+  on the device, every draw and dispatch whose functions may read or write a plain 2D `float`
+  texture through a handle runs its content lowered for the planes
+  (`LoweringInputs::padded_handles`), whatever the encoder declares; with none alive none does. A
+  write through a handle needs storage writes without a format for the unsigned view. A function
+  the runtime did not lower has no such content: while a plane lives, a draw or dispatch of one
+  that may reach a `float` texture through a handle, or that binds a plane at its slot, is
+  `Gap::TextureFormat` of the plane's format, cause `Conversion`.
 - Other formats requiring conversion (`BGRA10_XR_sRGB`, `RGB10A8_2P_XR10_sRGB`, bfloat, YCbCr,
   decoded, copies-only, 24-bit depth held as 32-bit float) are
   `Gap::TextureFormat`. Past the query's extent, layers or sample counts it is
@@ -3220,6 +3223,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   undecoded, as its image's raw UNORM fields. A texture bound at a slot is bound when the work is
   encoded, so a slot meets no such edge. Trigger: a guest's walk or kept stream that makes such a
   texture after encoding the work that reads it.
+- So for a padded 10-bit plane (`LoweringInputs::padded_handles`): one made after the work that
+  reaches it through a handle was encoded, with none alive then, is read through a `float` view of
+  its unsigned image, which Vulkan leaves undefined. Trigger: a guest's walk or kept stream that
+  makes its first such plane after encoding the work that reads it.
 - A filtered sample of a `BGR10_XR_sRGB` texture through a handle, of a 1D, 3D or cube one,
   through an anisotropic sampler, or in a function of more than four samples that may filter
   such textures at slots, decodes the device's filter of the codes, where Metal filters the
@@ -6396,8 +6403,8 @@ cache is answered compile-required on both.
   buffers bound so, or for its textures written through their storage alias; and a render
   state's content for a pass it does
   not render into as made (a colour attachment the pass lacks, or a fetched colour in a 2D
-  array); a compute or render state's content for the 4:2:2 textures, those held in two planes or
-  those of `BGR10_XR_sRGB` a dispatch or draw reaches;
+  array); a compute or render state's content for the 4:2:2 textures, those held in two planes,
+  those of `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches;
   and a render content's depth range twin. Each is made once and kept, with its content or in the
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws

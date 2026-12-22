@@ -166,6 +166,7 @@ mod over_aliases;
 mod over_attachment_backs;
 mod over_causes;
 mod over_reads;
+mod padded_handles;
 mod pass;
 mod pass_counts;
 mod patch;

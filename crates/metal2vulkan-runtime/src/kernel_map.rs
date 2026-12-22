@@ -167,8 +167,8 @@ pub(crate) struct Chroma {
     pub(crate) planes: [u128; 2],
     pub(crate) plane_handles: bool,
     pub(crate) srgb_handles: bool,
-    /// A compute encoder declared an integer-backed padded plane and the function
-    /// can reach it by handle.
+    /// The function may reach a padded 10-bit plane through a handle while one lives
+    /// (`LoweringInputs::padded_handles`).
     pub(crate) padded_handles: bool,
 }
 

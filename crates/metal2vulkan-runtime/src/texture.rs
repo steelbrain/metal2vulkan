@@ -76,7 +76,7 @@ use metal2vulkan::metal::{
 };
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
@@ -1875,9 +1875,6 @@ pub(crate) struct Shape {
 
 impl Drop for TextureInner {
     fn drop(&mut self) {
-        if let Some(count) = self.heap_plane_count() {
-            count.fetch_sub(1, Ordering::Relaxed);
-        }
         let core = &self.core;
         let attachments =
             (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1893,6 +1890,9 @@ impl Drop for TextureInner {
         }
         if self.holds_xr_srgb() {
             core.counters.fall(Gauge::XrSrgbTextures);
+        }
+        if let Some(gauge) = self.padded_gauge() {
+            core.counters.fall(gauge);
         }
         // Its buffer keeps its image for a copy back.
         let mut kept = false;
@@ -3295,9 +3295,7 @@ impl Device {
             },
         };
         inner.count_xr_srgb();
-        if let Some(count) = inner.heap_plane_count() {
-            count.fetch_add(1, Ordering::Relaxed);
-        }
+        inner.count_padded();
         // Over a buffer of no device copy, the commands track what they write while it lives
         // (`crate::over`).
         let copied = (inner.named.as_ref()).filter(|named| matches!(named.form, Form::Copied(_)));
@@ -3411,9 +3409,10 @@ pub(crate) struct Plan {
     storage: bool,
     /// The storage alias of a texture made for shader writes whose own format the device does not
     /// store through a storage view ([`stores`]; [`storage_alias`]), which the image lists and is
-    /// extended for. A slot's variant reads the alias's run of level elements
-    /// ([`TextureObject::hold_levels`]). A padded plane may also have an unsigned storage
-    /// element at its resource ID's index ([`Self::padded_storage`]).
+    /// extended for. The texture has no storage element at its resource ID's index, but for a
+    /// padded 10-bit plane, whose own unsigned format is the alias ([`Self::padded_storage`]): its
+    /// views of the alias are the run of level elements a slot's variant reads
+    /// ([`TextureObject::hold_levels`]).
     alias: Option<StorageAlias>,
     /// Whether a storage view of the plan's format reads without a format: the format's
     /// `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the format query a translator's
@@ -3683,9 +3682,10 @@ impl Plan {
         (self.read || render).then(|| self.second_plane(format.into(), components.into()))
     }
 
-    /// Whether a compute function can write a padded plane through its resource ID. Its alias
-    /// already stores the codes in the image's own unsigned format. A write through a handle
-    /// needs that format's storage write without a format too.
+    /// Whether a padded 10-bit plane whose storage alias is `alias` has a storage element, which a
+    /// function lowered under `LoweringInputs::padded_handles` writes through its resource ID: the
+    /// alias stores the codes in the image's own unsigned format, and a write through a handle
+    /// needs that format's storage write without a format.
     fn padded_storage(
         &self,
         profile: &metal2vulkan::device::DeviceProfile,
@@ -7608,53 +7608,35 @@ impl TextureInner {
     }
 }
 
-const PADDED_PLANES: [PixelFormat; 2] = [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12];
+/// The padded 10-bit formats, each with the gauge of its live textures that a handle may name.
+const PADDED_PLANES: [(PixelFormat, Gauge); 2] = [
+    (PixelFormat::R10UnormX6, Gauge::R10X6Textures),
+    (PixelFormat::RG10UnormX12, Gauge::Rg10X12Textures),
+];
 
-/// A heap declaration can precede texture creation. Check its live planes at each
-/// draw or dispatch that can read float image handles without a specialized slot.
-/// Store only this encoder's declarations, by number and index in the command
-/// buffer's kept blocks. The command buffer holds each block just once even if
-/// the consumer releases it between the declaration and the draw or dispatch.
-#[derive(Default)]
-pub(crate) struct DeclaredHeaps(Vec<(BlockId, usize)>);
+/// The first padded 10-bit format a texture of which lives on the device where a handle may name
+/// it: a function that may reach it runs its content lowered under
+/// `LoweringInputs::padded_handles`, whatever made the texture resident (a declaration of this
+/// encoder or an earlier one, a heap's, a residency set, a slot).
+pub(crate) fn live_padded_plane(counters: &Counters) -> Option<PixelFormat> {
+    (PADDED_PLANES.iter())
+        .find(|&&(_, gauge)| counters.live(gauge) > 0)
+        .map(|&(format, _)| format)
+}
 
-impl DeclaredHeaps {
-    pub(crate) fn contains(&self, id: BlockId) -> bool {
-        self.0.iter().any(|&(heap, _)| heap == id)
-    }
-
-    pub(crate) fn insert(&mut self, heap: BlockId, index: usize) -> bool {
-        if self.contains(heap) {
-            return false;
-        }
-        self.0.push((heap, index));
-        true
-    }
-
-    pub(crate) fn check_float_handles(&self, kept: &[Arc<Block>]) -> Result<(), Error> {
-        for &(heap, index) in &self.0 {
-            let block = &kept[index];
-            debug_assert_eq!(block.memory.id, heap);
-            for (pixel_format, count) in PADDED_PLANES.into_iter().zip(&block.padded_planes) {
-                if count.load(Ordering::Relaxed) != 0 {
-                    return Err(Error::Unsupported(Gap::TextureFormat {
-                        pixel_format,
-                        cause: TextureFormatCause::Conversion,
-                    }));
-                }
-            }
-        }
-        Ok(())
-    }
+/// The refusal of a function that would read or write a texture of `pixel_format`, held in another
+/// format's codes, and was not lowered for one.
+pub(crate) fn unconverted(pixel_format: PixelFormat) -> Error {
+    Error::Unsupported(Gap::TextureFormat {
+        pixel_format,
+        cause: TextureFormatCause::Conversion,
+    })
 }
 
 /// The refusal of a function that would read a texture of `BGR10_XR_sRGB` and was not lowered for
 /// one: its reads would hand back the image's raw UNORM fields.
 pub(crate) fn undecoded_xr_srgb() -> Error {
-    Error::Unsupported(Gap::TextureFormat {
-        pixel_format: PixelFormat::BGR10XRSRGB,
-        cause: TextureFormatCause::Conversion,
-    })
+    unconverted(PixelFormat::BGR10XRSRGB)
 }
 
 impl TextureInner {
@@ -7676,17 +7658,27 @@ impl TextureInner {
         }
     }
 
-    fn heap_plane_count(&self) -> Option<&AtomicUsize> {
-        if self.index.is_none() || self.emulation != FormatEmulation::ExtendedRange {
+    /// The gauge of the padded 10-bit plane it is, where shaders may reach it through its index
+    /// ([`PADDED_PLANES`]).
+    fn padded_gauge(&self) -> Option<Gauge> {
+        let reached = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        if self.index.is_none()
+            || self.emulation != FormatEmulation::ExtendedRange
+            || !usage_taken(&self.descriptor).intersects(reached)
+        {
             return None;
         }
-        let Under::Heap { block, .. } = self.image_of()?._under.as_ref()? else {
-            return None;
-        };
-        let lane = PADDED_PLANES
-            .iter()
-            .position(|&pf| pf == self.descriptor.pixel_format)?;
-        Some(&block.padded_planes[lane])
+        (PADDED_PLANES.iter())
+            .find(|(format, _)| *format == self.descriptor.pixel_format)
+            .map(|&(_, gauge)| gauge)
+    }
+
+    /// Counts it live, once at its making, while it lives where a handle may name it as a padded
+    /// 10-bit plane; its drop ends the count.
+    fn count_padded(&self) {
+        if let Some(gauge) = self.padded_gauge() {
+            self.core.counters.rise(gauge);
+        }
     }
 
     /// The block of the heap its image lies in, where it is a heap's texture: the block a
@@ -8459,9 +8451,7 @@ impl Texture {
             transient_fetch: None,
         };
         view.count_xr_srgb();
-        if let Some(count) = view.heap_plane_count() {
-            count.fetch_add(1, Ordering::Relaxed);
-        }
+        view.count_padded();
         Ok(Texture {
             inner: Arc::new(view),
             device: self.device.clone(),
@@ -9996,10 +9986,7 @@ pub(crate) trait TextureObject {
     }
 
     fn conversion_gap(&self) -> Error {
-        Error::Unsupported(Gap::TextureFormat {
-            pixel_format: self.descriptor().pixel_format,
-            cause: TextureFormatCause::Conversion,
-        })
+        unconverted(self.descriptor().pixel_format)
     }
 
     /// Whether it is a view with a storage element through the storage usage its image took for
@@ -10051,8 +10038,11 @@ pub(crate) trait TextureObject {
         (inner.stores() && !inner.storage_reads).then_some(inner.descriptor.pixel_format)
     }
 
-    /// An explicitly declared compute texture can have both an alias for direct
-    /// slots and an unsigned storage element for argument-buffer writes.
+    /// What a write of it through its resource ID lacks. A padded 10-bit plane has both an alias,
+    /// which a slot's variant writes through, and, where the device writes its unsigned format
+    /// without a format ([`Plan::padded_storage`]), a storage element a function lowered under
+    /// `LoweringInputs::padded_handles` reaches; any other texture's is
+    /// [`storage_gap`](Self::storage_gap)'s.
     fn handle_write_gap(&self) -> Option<StorageGap> {
         if self.sampled_codes().is_some() && self.object().stores() {
             return None;

@@ -862,6 +862,10 @@ pub(crate) struct Interface {
     /// `LoweringInputs::two_plane_handles`, and while one of `BGR10_XR_sRGB` lives, its content
     /// lowered under `LoweringInputs::xr_srgb_handles`.
     pub(crate) handle_float_images: bool,
+    /// Whether the kernel may write a plain 2D texture as `float` through a handle
+    /// (`PipelineInterface::handle_float_writes`): it runs its content lowered under
+    /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
+    pub(crate) handle_float_writes: bool,
     /// Whether the kernel reads set 2, the second-plane array ([`reads_second_planes`]): its
     /// pipelines are made with the device's second layout, and a dispatch of it binds set 2 first
     /// where its command buffer has not.
@@ -1392,8 +1396,8 @@ impl Compiled {
                 inputs.two_plane_handles = chroma.plane_handles;
                 inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb(0));
                 inputs.xr_srgb_handles = chroma.srgb_handles;
-                inputs.texture_rows = rows;
                 inputs.padded_handles = chroma.padded_handles;
+                inputs.texture_rows = rows;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range
@@ -2341,6 +2345,7 @@ pub(crate) fn interface(
         constexprs,
         reads_unbound: translated.reads_unbound_resources,
         handle_float_images: translated.handle_float_images,
+        handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
         unbound_storage: translated.unbound_storage_textures,

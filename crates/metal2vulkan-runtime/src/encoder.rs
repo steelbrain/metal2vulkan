@@ -26,7 +26,7 @@ use crate::pipeline::{
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::texture::{DeclaredHeaps, Region, StorageGap, Texture, TextureObject};
+use crate::texture::{live_padded_plane, Region, StorageGap, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
@@ -306,10 +306,6 @@ pub struct ComputeCommandEncoder {
     imageblock: [u32; 2],
     /// `use_resource` declarations.
     declared: Vec<Declared>,
-    heaps: DeclaredHeaps,
-    /// The first explicitly declared padded plane. A kernel loaded precompiled cannot
-    /// select a variant for its handles and reports this format.
-    padded: Option<crate::PixelFormat>,
     /// A `use_resource` declaration writes a Shared buffer.
     declared_shared_write: bool,
     /// What the first texture a `use_resource` declaration writes lacks for it: no storage
@@ -577,8 +573,6 @@ impl CommandBuffer {
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
             declared: Vec::new(),
-            heaps: DeclaredHeaps::default(),
-            padded: None,
             declared_shared_write: false,
             declared_unstored_write: None,
             last: None,
@@ -1027,9 +1021,12 @@ impl ComputeCommandEncoder {
     /// later dispatch's accesses. The command buffer keeps the buffer or the texture until it
     /// retires.
     ///
-    /// Declaring a single-level 2D `R10UnormX6` or `RG10UnormX12` plane lets the runtime select
-    /// a kernel variant for a texture ID carrying its format word. A precompiled kernel
-    /// that needs this variant encounters [`Gap::TextureFormat`] at dispatch.
+    /// A `R10UnormX6` or `RG10UnormX12` texture a kernel reaches through its resource ID is read
+    /// and written as Metal's only where the ID holds the texture's word
+    /// ([`Texture::gpu_resource_id`](crate::Texture::gpu_resource_id), docs/RESOURCE-ID.md): the
+    /// kernel finds the format there. An ID that holds the index alone names no format, so the
+    /// kernel reaches the texture's unsigned image as a `float` one, which Vulkan leaves
+    /// undefined; the runtime does not see the ID, and refuses nothing.
     ///
     /// A usage that writes a texture, or a view of one, made for shader writes with no storage
     /// element (not a multisampled one, which Metal's shaders only read) makes every later dispatch of the encoder whose kernel may reach a texture through
@@ -1112,11 +1109,6 @@ impl ComputeCommandEncoder {
                 Resource::IndirectCommandBuffer(_) => {}
             }
         }
-        if let Resource::Texture(t) = resource {
-            if t.sampled_codes().is_some() {
-                self.padded.get_or_insert(t.descriptor().pixel_format);
-            }
-        }
         self.declared_shared_write |= access.writes() && shared;
         if access.writes() && self.declared_unstored_write.is_none() {
             self.declared_unstored_write = unstored;
@@ -1154,12 +1146,11 @@ impl ComputeCommandEncoder {
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
-        let index = building.keep_block(&block);
+        building.keep_block(&block);
         let unmoved = crate::alias::unmoved(building.device.core(), heap);
         if !unmoved.is_empty() {
             building.places(unmoved.iter().map(|place| (Some(place), Access::Read)))?;
         }
-        self.heaps.insert(heap, index);
         Ok(())
     }
 
@@ -1345,21 +1336,18 @@ impl ComputeCommandEncoder {
             return Ok(());
         }
         // A kernel that may reach a 4:2:2 texture through a handle runs its content for one while
-        // one lives on the device, and so for a texture held in two planes and one of
-        // `BGR10_XR_sRGB`: a change of any decides the content again.
+        // one lives on the device, and so for a texture held in two planes, one of
+        // `BGR10_XR_sRGB` and, where it may write one too, a padded 10-bit plane: a change of any
+        // decides the content again.
         let float_handles = inner.whole.interface.handle_float_images;
-        // A heap alone can supply sampled planes. Indirect writes require
-        // use_resource with write usage, and unbound_storage also covers
-        // integer-only writers that cannot access a float plane.
-        if float_handles {
-            self.heaps
-                .check_float_handles(recording(&mut self.building).kept_blocks())?;
-        }
         let handles = float_handles && self.core.counters.live(Gauge::ChromaTextures) > 0;
         let plane_handles = float_handles && self.core.counters.live(Gauge::TwoPlaneTextures) > 0;
         let srgb_handles = float_handles && self.core.counters.live(Gauge::XrSrgbTextures) > 0;
-        let padded_handles =
-            self.padded.is_some() && (float_handles || inner.whole.interface.unbound_storage);
+        let padded = match float_handles || inner.whole.interface.handle_float_writes {
+            true => live_padded_plane(&self.core.counters),
+            false => None,
+        };
+        let padded_handles = padded.is_some();
         let held = &self.facts.chroma;
         if (handles, plane_handles, srgb_handles, padded_handles)
             != (
@@ -1531,11 +1519,8 @@ impl ComputeCommandEncoder {
                                 cause: ChromaPairsGap::CompiledFunction,
                             }));
                         }
-                        if let Some(pixel_format) = self.padded.filter(|_| chroma.padded_handles) {
-                            return Err(Error::Unsupported(Gap::TextureFormat {
-                                pixel_format,
-                                cause: crate::TextureFormatCause::Conversion,
-                            }));
+                        if let Some(pixel_format) = padded {
+                            return Err(crate::texture::unconverted(pixel_format));
                         }
                         if chroma.two_plane() {
                             return Err(Error::Unsupported(Gap::TwoPlaneUse {

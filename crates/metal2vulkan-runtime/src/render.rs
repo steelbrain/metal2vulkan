@@ -435,6 +435,10 @@ pub(crate) struct Draws {
     /// and while one of `BGR10_XR_sRGB` lives, its content lowered under
     /// `LoweringInputs::xr_srgb_handles`.
     pub(crate) handle_float_images: bool,
+    /// Whether a stage's function may write a plain 2D texture as `float` through a handle
+    /// (`PipelineInterface::handle_float_writes`): it runs its content lowered under
+    /// `LoweringInputs::padded_handles` while a padded 10-bit plane lives, as one that reads one so.
+    pub(crate) handle_float_writes: bool,
     /// Whether a function reads set 2, the second-plane array
     /// (`crate::pipeline::reads_second_planes`): the content's pipelines are made with the
     /// device's second layout, and a draw of it binds set 2 first where its command buffer has
@@ -1991,6 +1995,7 @@ fn draws(
         strides,
         reads_unbound: translated.reads_unbound_resources,
         handle_float_images: translated.handle_float_images,
+        handle_float_writes: translated.handle_float_writes,
         planes: reads_second_planes(&pipeline.layout.sets),
         inputs: reads_input_attachments(&pipeline.layout.sets),
         writes_unbound: translated.writes_unbound_resources,
@@ -2315,6 +2320,7 @@ fn lowered_content(
         inputs.two_plane_handles = chroma.plane_handles;
         inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Vertex, chroma.srgb(0));
         inputs.xr_srgb_handles = chroma.srgb_handles;
+        inputs.padded_handles = chroma.padded_handles;
     }
     if let Some(inputs) = keys.fragment_inputs.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
@@ -2332,6 +2338,7 @@ fn lowered_content(
         inputs.two_plane_handles = chroma.plane_handles;
         inputs.xr_srgb_slots = crate::pipeline::chroma_slots(Stage::Fragment, chroma.srgb(1));
         inputs.xr_srgb_handles = chroma.srgb_handles;
+        inputs.padded_handles = chroma.padded_handles;
     }
     let lowered = lower_stages(core, descriptor, &keys, budget, entries);
     core.note_entries();
