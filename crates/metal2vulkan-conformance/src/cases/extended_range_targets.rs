@@ -308,6 +308,13 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
         (F::One, F::Zero) => return Vec::new(),
         (F::SourceAlpha, F::OneMinusSourceAlpha) => false,
         (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
+        // `BGR10_XR`'s blends of a destination factor of the source's color: through a second
+        // output, whose factor Vulkan clamps to the unit range, outside the window.
+        (F::One, F::OneMinusSourceColor) | (F::Zero, F::SourceColor)
+            if format == PixelFormat::BGR10XR =>
+        {
+            true
+        }
         // A two-plane target's multiply: the mask's complement leaves the unit range for a mask
         // outside it (`pipeline::extended_blend::plane_multiply`).
         (F::DestinationColor, F::Zero) if format == PixelFormat::RGB10A82PXR10 => true,

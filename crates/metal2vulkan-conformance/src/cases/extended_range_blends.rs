@@ -27,6 +27,13 @@
 //! `xr2p_read_float` reads back — the whole read rather than a rounded alpha byte, since the read
 //! is Metal's answer.
 //!
+//! Two more cases draw the same sources into the `BGR10_XR` target under a blend whose color's
+//! destination factor is the source's color or one minus it (`SOURCE_COLOR_BLENDS`): screen
+//! (`xr-blend-bgr10xr-screen`, one and one minus the source's color) and modulate
+//! (`xr-blend-bgr10xr-modulate`, zero and the source's color), each added for color and alpha
+//! alike. A device with `dualSrcBlend` blends their codes reading that factor from a second output,
+//! and one without it in the fragment function (`pipeline::extended_blend::takes_shader_blend`).
+//!
 //! Four more cases ([`raw_masked`]) draw the same sources into the `BGR10_XR` target's same
 //! destination under a write mask of some of its channels, and record what Metal's store leaves in
 //! the two top bits under a mask ([`RawMaskedDraw`]).
@@ -153,7 +160,25 @@ const BLENDS: [(&str, BlendFactor); 3] = [
     ("premul", BlendFactor::OneMinusSourceAlpha),
 ];
 
-/// A case: one format blended under one of the three blends.
+/// The `BGR10_XR` blends whose color's destination factor is the source's color or one minus it:
+/// a case's name, and its source and destination factors, added for color and alpha alike.
+const SOURCE_COLOR_BLENDS: [(&str, &str, BlendFactor, BlendFactor); 2] = [
+    (
+        "xr-blend-bgr10xr-screen",
+        "screen",
+        BlendFactor::One,
+        BlendFactor::OneMinusSourceColor,
+    ),
+    (
+        "xr-blend-bgr10xr-modulate",
+        "modulate",
+        BlendFactor::Zero,
+        BlendFactor::SourceColor,
+    ),
+];
+
+/// A case: one format blended under one of the three blends, or `BGR10_XR` under one of
+/// `SOURCE_COLOR_BLENDS`.
 pub struct ExtendedRangeBlend {
     name: &'static str,
     format: Format,
@@ -208,6 +233,14 @@ pub fn all() -> Vec<ExtendedRangeBlend> {
                 blend_name,
             });
         }
+    }
+    for (name, blend_name, source, destination) in SOURCE_COLOR_BLENDS {
+        cases.push(ExtendedRangeBlend {
+            name,
+            format: bgr10(),
+            blend: Blend::added(source, destination),
+            blend_name,
+        });
     }
     cases
 }
@@ -715,7 +748,10 @@ mod tests {
             .map(|case| (case.format.format.as_raw(), case.blend.words()))
             .collect();
         assert_eq!(asked.len(), cases.len());
-        assert_eq!(cases.len(), FORMATS.len() * BLENDS.len());
+        assert_eq!(
+            cases.len(),
+            FORMATS.len() * BLENDS.len() + SOURCE_COLOR_BLENDS.len()
+        );
     }
 
     /// The three blends differ in the one field they are meant to: the destination factor, on the
