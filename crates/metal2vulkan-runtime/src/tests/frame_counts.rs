@@ -19,7 +19,7 @@
 //!   stencil a blit takes out: its zeroing, and its first moves.
 //!
 //! What a step counts follows from the device's form alone ([`Form`]): whether it keeps a device
-//! copy of a Managed buffer, how a pass reads its own attachment, whether an image lives in one
+//! copy of a Managed buffer, how a pass reads its own attachment and what orders that read, whether an image lives in one
 //! layout, and how a kernel reaches its buffers. The frame runs three times and the last two are counted, so nothing made at first use is
 //! in them. A present's counts are `present`'s.
 //!
@@ -88,6 +88,9 @@ mod on_device {
         copies: bool,
         /// A pass reads its own attachment through the feedback loop.
         looped: bool,
+        /// Without the loop, a pipeline that reads its own attachment orders the read after every
+        /// earlier draw's writes itself (`floor::Capabilities::raster_order`).
+        ordered: bool,
         /// An image leaves its home layout for its uses and goes back after them: not where
         /// images live in one (`floor::Capabilities::unified_layouts`).
         moves: bool,
@@ -218,6 +221,7 @@ mod on_device {
         let form = Form {
             copies: !device.has_unified_memory(),
             looped,
+            ordered: device.core().raster_order,
             moves: !device.core().unified_layouts,
             bound: device.translator().profile().binds_kernel_buffers(),
         };
@@ -466,6 +470,8 @@ mod on_device {
                     (false, true) => (7, 3),
                     (false, false) => (4, 0),
                 };
+                // Two of them between the three draws, where the pipeline does not order them.
+                let barriers = barriers - 2 * u64::from(form.ordered);
                 vec![
                     ("passes", 2),
                     ("barriers", barriers),
