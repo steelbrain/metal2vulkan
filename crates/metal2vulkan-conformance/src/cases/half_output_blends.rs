@@ -1107,10 +1107,10 @@ mod tests {
     ///
     /// Metal's blend is the fused one of
     /// [`metals_recorded_codes_hold_the_rounding_the_divergent_sites_measure`], so the two may part
-    /// where the destination's product rounds. Each word lies within two units in the last place of a `float` at
-    /// the largest magnitude among the source, the destination and the two products, which is what
-    /// `PrecisionNote::HalfOutputFastMathBlend` states for a 32-bit float attachment, and the words
-    /// that part are counted.
+    /// where the destination's product rounds. Each word lies within two units in the last place of
+    /// a `float` at the largest magnitude among the source, the destination and the two products,
+    /// which is what `PrecisionNote::HalfOutputFastMathBlend` states for a 32-bit float attachment,
+    /// and the words that part are counted.
     #[test]
     fn the_functions_32_bit_float_blend_is_beside_metals_recorded_codes() {
         let (mut compared, mut apart, mut farthest) = (0usize, 0usize, 0f64);

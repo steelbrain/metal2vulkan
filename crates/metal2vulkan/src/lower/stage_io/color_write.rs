@@ -227,9 +227,9 @@ fn computes(rule: ChannelWrite) -> bool {
 /// otherwise. A minimum or a maximum, and a saturated source alpha, is the device's `NMin` or
 /// `NMax` ([`PrecisionNote::NativeMinMax`]: a NaN, two zeros, a denormal). A sum of weighted terms
 /// is the device's additions and products, whose denormals and NaN bits are its own
-/// ([`PrecisionNote::DeviceDenormals`], [`PrecisionNote::NativeNanEncoding`]), and where a factor is neither zero nor one, each product
-/// is rounded before the sum, where Metal's blend fuses the destination's
-/// ([`PrecisionNote::DeviceArithmetic`]).
+/// ([`PrecisionNote::DeviceDenormals`], [`PrecisionNote::NativeNanEncoding`]), and where a factor
+/// is neither zero nor one, each product is rounded before the sum, where Metal's blend fuses the
+/// destination's ([`PrecisionNote::DeviceArithmetic`]).
 fn blend_notes(rule: ChannelWrite) -> Vec<PrecisionNote> {
     use crate::metal::{BlendFactor as F, BlendOperation as O};
     let ChannelWrite::FloatBlend {

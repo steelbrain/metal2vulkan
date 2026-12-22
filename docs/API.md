@@ -3298,9 +3298,10 @@ category, and says what makes an operation carry the note and what may differ. E
   four samples, which also declares a sample-qualified varying it never reads; and at four samples
   a function that counts its runs and takes no other input, into `R32Float` without a blend and
   under one of factors one and one (`probes/float_blend_runs_and_nans.m` in the conformance crate),
-  every sample covered. Documented Metal names no count (MSL section 5.5 makes a function run per sample only for a
-  sample-qualified input, `[[sample_id]]` or `[[color(m)]]`). Vulkan runs a fragment shader
-  without sample shading at least once per pixel and more where the device chooses (vkspec 35.5).
+  every sample covered. Documented Metal names no count (MSL section 5.5 makes a function run per
+  sample only for a sample-qualified input, `[[sample_id]]` or `[[color(m)]]`). Vulkan runs a
+  fragment shader without sample shading at least once per pixel and more where the device chooses
+  (vkspec 35.5).
 - `metal2vulkan-degrade-device-occlusion-count` (precision). `PrecisionNote::DeviceOcclusionCount`:
   A `Boolean` or `Counting` visibility result (`set_visibility_result_mode`), the static note
   `RenderCommandEncoder::VISIBILITY_NOTE` on every device. The count is the device's precise

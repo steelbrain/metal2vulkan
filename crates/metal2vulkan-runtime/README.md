@@ -8220,10 +8220,10 @@ cache is answered compile-required on both.
   often as it runs, which `PrecisionNote::DeviceFragmentRuns` states for every such pipeline of
   more than one sample, however it blends (docs/API.md, section 9).
 - The shader's blend into a 32-bit float target rounds each product and the sum to `float`, where
-  Metal's blend fuses the destination's product into the sum. Computed for a `half` output against the words Metal recorded on the
-  M3 Max (`half-output-blends-r32f`, `-rg32f` and `-rgba32f`, seventeen blends), the two part by at
-  most two units in the last place of a `float` at the largest operand's magnitude. No device has
-  run the shader's form of those cases.
+  Metal's blend fuses the destination's product into the sum. Computed for a `half` output against
+  the words Metal recorded on the M3 Max (`half-output-blends-r32f`, `-rg32f` and `-rgba32f`,
+  seventeen blends), the two part by at most two units in the last place of a `float` at the
+  largest operand's magnitude. No device has run the shader's form of those cases.
 
 ## Indirect command buffers
 

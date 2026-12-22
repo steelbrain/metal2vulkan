@@ -17,8 +17,8 @@
 //
 // WHAT IT MEASURED, Apple M3 Max, macOS 27.0.1 (26A434), one run:
 //
-// - `runs`: 1024 in all three passes: once a sample, every one covered, without a blend and with one, for a
-//   function whose only input is the counter.
+// - `runs`: 1024 in all three passes: once a sample, every one covered, without a blend and with
+//   one, for a function whose only input is the counter.
 // - `blend`, 144 pairs each. The minimum and the maximum answer the number beside a NaN, and the
 //   destination, bits and all, of two NaNs, of `+0` and `-0`, and of a denormal beside a zero or
 //   a denormal. The sums and the saturated source alpha answer IEEE 754's result of the products

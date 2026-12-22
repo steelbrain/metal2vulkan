@@ -1561,7 +1561,8 @@ pub enum PrecisionNote {
     /// every device. An Apple M3 Max's blend answers as this note has Metal's functions answer, the
     /// destination the second operand (twelve sources by twelve destinations, the conformance
     /// crate's `probes/float_blend_runs_and_nans.m`): the number beside a NaN, and the
-    /// destination of two NaNs, of `+0` and `-0`, and of a denormal beside a zero or a denormal. Validation derives no tolerance from it.
+    /// destination of two NaNs, of `+0` and `-0`, and of a denormal beside a zero or a denormal.
+    /// Validation derives no tolerance from it.
     NativeMinMax,
     /// Native device maths: Metal's `dot` on `float` and `half` is the device's `OpDot` (a `half`
     /// one summed in `float` and rounded once to `half`, or the device's 16-bit `OpDot` where the
@@ -2003,14 +2004,14 @@ pub enum PrecisionNote {
     /// 5.5's attributes, and `multisample_counter` at two and four samples, which also declares a
     /// sample-qualified varying it never reads; and at four samples a function that counts its runs
     /// and takes no other input, into `R32Float` without a blend and under one of factors one and
-    /// one (the conformance crate's `probes/float_blend_runs_and_nans.m`), every sample covered. Vulkan runs a fragment shader
-    /// without sample shading at least once per pixel, and more where the device chooses ("Multiple
-    /// fragment shader invocations may be executed for the same fragment for any number of
-    /// implementation-dependent reasons", vkspec 35.5). So its writes repeat as often as the
-    /// device's runs, and whatever the function derives from its own writes across runs follows
-    /// the device's count too: its stored colours and its `[[sample_mask]]` output included, not
-    /// only memory. Static, decided by the pipeline's sample count and the function's writes: the
-    /// pipeline's compile records it on its fragment stage.
+    /// one (the conformance crate's `probes/float_blend_runs_and_nans.m`), every sample covered.
+    /// Vulkan runs a fragment shader without sample shading at least once per pixel, and more where
+    /// the device chooses ("Multiple fragment shader invocations may be executed for the same
+    /// fragment for any number of implementation-dependent reasons", vkspec 35.5). So its writes
+    /// repeat as often as the device's runs, and whatever the function derives from its own writes
+    /// across runs follows the device's count too: its stored colours and its `[[sample_mask]]`
+    /// output included, not only memory. Static, decided by the pipeline's sample count and the
+    /// function's writes: the pipeline's compile records it on its fragment stage.
     ///
     /// Validation derives no tolerance from it: a difference is noted, the device's own answer,
     /// which the note explains.
