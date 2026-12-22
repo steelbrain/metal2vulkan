@@ -18,7 +18,9 @@ use std::time::Instant;
 pub(crate) const IDLE_MAX: usize = 64;
 
 /// The most idle pools that keep their memory through the reset that idles them; past them, the
-/// reset releases it. The most recorders idle at once in steady play of three recorded streams
+/// reset releases it (except that a primary-only pool keeps its memory and replaces one
+/// secondary-bearing warm pool when none of the warm pools is primary-only). The most recorders
+/// idle at once in steady play of three recorded streams
 /// were 36 (every one the play on an RTX 5080 made, idle at each frame's end), 31 (RX 7900 XTX) and
 /// 28 (Iris Xe), outside the moments a play's work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
@@ -89,6 +91,12 @@ impl Recorder {
         unsafe { device.begin_command_buffer(buffer, begin) }
             .map_err(Error::vulkan("vkBeginCommandBuffer"))?;
         Ok(buffer)
+    }
+
+    /// For the device tests: how many secondary command buffers this recorder currently holds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn secondary_len(&self) -> usize {
+        self.secondary.len()
     }
 }
 
@@ -345,13 +353,39 @@ impl Recorders {
         }
     }
 
-    /// An idle recorder, one whose pool kept its memory first, or a new one.
+    /// An idle recorder, one whose pool kept its memory first, or a new one. Prefers a pool that
+    /// already holds secondary command buffers so primary-only pools stay available for
+    /// [`take_primary`](Self::take_primary).
     pub(crate) fn take(&self, device: &ash::Device) -> Result<Recorder, Error> {
+        self.take_matching(device, false)
+    }
+
+    /// An idle recorder for primary-only recordings (uploads, hand-overs, alias moves, tiled
+    /// fills, copy-ins) that never allocate secondary command buffers: takes only a pool with no
+    /// cached secondaries so resetting it does not walk secondary buffers left by render command
+    /// buffers.
+    pub(crate) fn take_primary(&self, device: &ash::Device) -> Result<Recorder, Error> {
+        self.take_matching(device, true)
+    }
+
+    fn take_matching(&self, device: &ash::Device, primary_only: bool) -> Result<Recorder, Error> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.taken).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let pop_matching = |list: &mut Vec<Recorder>, want_plain: bool| {
+            list.iter()
+                .rposition(|r| r.secondary.is_empty() == want_plain)
+                .map(|i| list.remove(i))
+        };
         let popped = {
             let mut idle = lock(&self.idle);
-            idle.warm.pop().or_else(|| idle.cold.pop())
+            if primary_only {
+                pop_matching(&mut idle.warm, true).or_else(|| pop_matching(&mut idle.cold, true))
+            } else {
+                pop_matching(&mut idle.warm, false)
+                    .or_else(|| idle.warm.pop())
+                    .or_else(|| pop_matching(&mut idle.cold, false))
+                    .or_else(|| idle.cold.pop())
+            }
         };
         if let Some(recorder) = popped {
             return Ok(recorder);
@@ -377,11 +411,12 @@ impl Recorders {
     /// Takes back a recorder whose work has completed, or that never submitted: its pool is reset
     /// for the next one, or, past [`IDLE_MAX`], given to the reaper to destroy.
     ///
-    /// While fewer than [`WARM`] idle recorders kept their memory, the reset keeps the pool's
-    /// memory for its next command buffer, and the recorder its hazard table: releasing the
-    /// memory at every reset made the UHD Graphics 630's Windows driver take about 170 us more per
-    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms). Past them, which
-    /// only a burst reaches, the reset releases the pool's memory to the driver
+    /// While fewer than [`WARM`] idle recorders kept their memory (or the returning recorder holds
+    /// no secondary command buffers and none of the warm idle recorders is primary-only), the reset
+    /// keeps the pool's memory for its next command buffer, and the recorder its hazard table:
+    /// releasing the memory at every reset made the UHD Graphics 630's Windows driver take about
+    /// 170 us more per command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms).
+    /// Past them, which only a burst reaches, the reset releases the pool's memory to the driver
     /// (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its hazard table, so
     /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
     /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
@@ -389,7 +424,11 @@ impl Recorders {
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let warm = lock(&self.idle).warm.len() < WARM;
+        let plain = recorder.secondary.is_empty();
+        let warm = {
+            let idle = lock(&self.idle);
+            idle.warm.len() < WARM || (plain && !idle.warm.iter().any(|r| r.secondary.is_empty()))
+        };
         let flags = match warm {
             true => vk::CommandPoolResetFlags::empty(),
             false => vk::CommandPoolResetFlags::RELEASE_RESOURCES,
@@ -415,15 +454,32 @@ impl Recorders {
             false => recorder.hazards = Hazards::default(),
         }
         let mut idle = lock(&self.idle);
-        if reset.is_err() || idle.warm.len() + idle.cold.len() >= IDLE_MAX {
+        if reset.is_err() {
             drop(idle);
             core.reaper
                 .give(Job::Free(Free::CommandPool(recorder.pool)));
             return;
         }
-        match warm && idle.warm.len() < WARM {
-            true => idle.warm.push(recorder),
-            false => idle.cold.push(recorder),
+        let full = idle.warm.len() + idle.cold.len() >= IDLE_MAX;
+        if warm && idle.warm.len() < WARM && !full {
+            idle.warm.push(recorder);
+        } else if warm
+            && plain
+            && !idle.warm.is_empty()
+            && !idle.warm.iter().any(|r| r.secondary.is_empty())
+        {
+            // Keep at least one warm primary-only pool so `take_primary()` does not thrash
+            // creating and reaping pools when secondary-bearing pools fill the warm cache.
+            let evicted = idle.warm.remove(0);
+            idle.warm.push(recorder);
+            drop(idle);
+            core.reaper.give(Job::Free(Free::CommandPool(evicted.pool)));
+        } else if full {
+            drop(idle);
+            core.reaper
+                .give(Job::Free(Free::CommandPool(recorder.pool)));
+        } else {
+            idle.cold.push(recorder);
         }
     }
 

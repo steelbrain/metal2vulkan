@@ -1223,6 +1223,7 @@ labels! {
     TransientResolveInPlace = "transient_resolve_in_place",
     TransientResolveInterrupts = "transient_resolve_interrupts",
     TransientResolveOver = "transient_resolve_over",
+    TransientResolvePrimaryOnly = "transient_resolve_primary_only",
     TransientResolveRecorders = "transient_resolve_recorders",
     TwoPlaneHandleEdge = "two_plane_handle_edge",
     TwoPlaneHeapAlias = "two_plane_heap_alias",

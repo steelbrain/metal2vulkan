@@ -582,6 +582,115 @@ fn an_idle_recorder_keeps_at_most_a_secondary_for_each_primary() {
     });
 }
 
+#[test]
+fn primary_only_takes_avoid_secondary_bearing_pools_and_keep_a_warm_plain_pool() {
+    use crate::record::{self, IDLE_MAX, WARM};
+
+    let Some(examples) = examples() else { return };
+    let format = PixelFormat::RGBA8Unorm;
+    let plain = colored(&examples);
+    each(Label::TransientResolvePrimaryOnly, |name, device| {
+        let core = device.core();
+        let plain = state(name, &device, &plain);
+        let source = samples(&device, format, StorageMode::Memoryless);
+        let into = output(&device, format);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let queue = device.new_command_queue(IDLE_MAX as u32 + 8).unwrap();
+        let mut d = RenderPassDescriptor::default();
+        resolving(&mut d, 0, (&source, &into), black());
+        let record_one = || {
+            let cmd = queue.command_buffer().unwrap();
+            let mut encoder = cmd.render_command_encoder(&d).unwrap();
+            encoder.set_render_pipeline_state(&plain).unwrap();
+            encoder.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
+            encoder.set_vertex_buffer(Some(&colors), 0, 1).unwrap();
+            triangles(&mut encoder, 0, 3);
+            encoder.end_encoding();
+            cmd
+        };
+
+        // Drain setup uploads and warm up first-use pipeline/state work before filling the cache.
+        let warmup = record_one();
+        run(name, &warmup);
+        drop(warmup);
+        core.pool.await_internals();
+
+        // Fill the entire idle recorder cache with secondary-bearing pools (draining any plain
+        // setup pools so every cached pool holds a secondary).
+        let mut cmds = Vec::with_capacity(IDLE_MAX + 4);
+        for _ in 0..IDLE_MAX + 4 {
+            cmds.push(record_one());
+        }
+        for cmd in &cmds {
+            cmd.commit().unwrap();
+        }
+        for cmd in cmds {
+            crate::tests::command::on_device::finished(name, &cmd);
+            assert_eq!(cmd.error(), None, "{name}");
+        }
+        core.pool.await_internals();
+        within("secondary-bearing pools returned", || {
+            let buffers = core.recorders.idle_buffers();
+            buffers.len() == IDLE_MAX && buffers.iter().all(|&[_, sec]| sec > 0)
+        });
+        let [(warm_len, _), (cold_len, _)] = core.recorders.idle();
+        assert_eq!(
+            (warm_len, cold_len),
+            (WARM, IDLE_MAX - WARM),
+            "{name}: cache full of secondary-bearing pools"
+        );
+
+        // First primary-only take must allocate a plain pool (never reuse a secondary-bearing
+        // pool); giving it back evicts one secondary warm pool so repeated primary-only takes
+        // reuse that warm plain pool without creating more pools.
+        let made_before = core.recorders.made();
+        for round in 0..5 {
+            let mut recorder = core.recorders.take_primary(&core.device).unwrap();
+            assert_eq!(
+                recorder.secondary_len(),
+                0,
+                "{name}: round {round}: take_primary must return a zero-secondary pool"
+            );
+            let cmd = recorder.next(&core.device).unwrap();
+            record::end(&core.device, cmd, false, &[], None, &core.counters).unwrap();
+            core.recorders.give_back(core, recorder);
+        }
+        assert_eq!(
+            core.recorders.made() - made_before,
+            1,
+            "{name}: repeated take_primary must reuse the retained warm plain pool"
+        );
+        let [(warm_len, _), (cold_len, _)] = core.recorders.idle();
+        assert_eq!(warm_len, WARM, "{name}: warm count stays bounded at WARM");
+        assert_eq!(
+            warm_len + cold_len,
+            IDLE_MAX,
+            "{name}: total idle count stays bounded at IDLE_MAX"
+        );
+        let idle_buffers = core.recorders.idle_buffers();
+        assert!(
+            idle_buffers[..WARM].iter().any(|&[_, sec]| sec == 0),
+            "{name}: warm cache must retain at least one primary-only pool: {idle_buffers:?}"
+        );
+
+        // A general take() prefers a secondary-bearing warm pool over the warm plain pool.
+        let general = core.recorders.take(&core.device).unwrap();
+        assert!(
+            general.secondary_len() > 0,
+            "{name}: take() should prefer a secondary-bearing pool"
+        );
+        let primary = core.recorders.take_primary(&core.device).unwrap();
+        assert_eq!(
+            primary.secondary_len(),
+            0,
+            "{name}: warm plain pool stayed available after general take()"
+        );
+        core.recorders.give_back(core, general);
+        core.recorders.give_back(core, primary);
+    });
+}
+
 /// `msf_fetch_ms.ll`'s `msf_fetch_discard` adds 1 to the red it reads and keeps the rest. A plain
 /// draw of blue comes before the first read: RADV of Mesa 26.3.2, its feedback loop switched off,
 /// gives a pass's first draw that reads in place its target from before the load cleared it

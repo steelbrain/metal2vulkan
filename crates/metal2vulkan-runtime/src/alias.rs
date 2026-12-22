@@ -614,7 +614,7 @@ pub(crate) fn stage(
     };
     let recorder = match recorder {
         Some(recorder) => recorder,
-        None => recorder.insert(core.recorders.take(device).map_err(lost)?),
+        None => recorder.insert(core.recorders.take_primary(device).map_err(lost)?),
     };
     let command = next_own(core, recorder).map_err(lost)?;
     let earlier = [memory_barrier(Reach::Commands)];
