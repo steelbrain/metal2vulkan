@@ -2347,12 +2347,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   | RTX 2080 | 9.5 us | 35 us | 110 us | 409 us | 1.6 ms |
 
   The time follows the bytes on each card, with no size where it turns, so 1 MiB is a choice, not a
-  crossover: it holds the constant and matrix buffers programs name in part, and past it a commit
-  would pay more than the 2080's 0.4 ms for bytes a program may never have changed. What the bound
-  costs a program's frame against a smaller one is not measured. Nor is it known that a program
-  needs it past 64 KiB: a comparison of both copies' bytes at every commit of two recorded programs
-  found none that reads an unnamed byte of a longer buffer. It follows the CPU's writes, the ranges
-  named and the blits, not what a shader writes.
+  crossover. The buffer of node matrices that showed the need holds tens of kilobytes. A comparison
+  of both copies' bytes at every commit of two recorded programs found neither reading an unnamed
+  byte of a buffer longer than 64 KiB; it follows the CPU's writes, the ranges named and the blits,
+  not what a shader writes. The bound stays above that because the 5300M shows none: a program that
+  leaves bytes of a longer buffer unnamed is right on that Mac and may be wrong here. For a recorded
+  web page that draws in 3D and names a little of a few 256 KiB buffers each frame, the whole
+  buffers in place of the bytes named come to about 34 us of GPU time a frame on the RTX 5080,
+  95 us on the RX 7900 XTX and 264 us on the RTX 2080: worked out from the table, not measured in a
+  frame.
 - A new buffer's zeros are the runtime's on every device: a Shared buffer's are written through
   the mapping inside `Device::new_buffer`, which pulls the first touch of every page into the
   call, where Metal pays it at the program's first write. On the Iris Xe a new Shared buffer of
