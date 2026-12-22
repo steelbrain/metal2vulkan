@@ -1304,6 +1304,7 @@ mod on_device {
             // chunk the ring holds free.
             let (done, answer) = mpsc::channel();
             let (go, resume) = mpsc::channel::<()>();
+            let (asks, asked) = mpsc::channel();
             let taker = Arc::clone(core);
             thread::spawn(move || {
                 let bytes = vec![7u8; CHUNK as usize];
@@ -1312,6 +1313,7 @@ mod on_device {
                 while written.is_ok() && !taker.ring.asked() {
                     written = writes.write(&taker, &bytes).map(drop);
                 }
+                let _ = asks.send(());
                 if written.is_ok() && resume.recv_timeout(PATIENCE).is_ok() {
                     written =
                         (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
@@ -1321,8 +1323,12 @@ mod on_device {
                 drop(taker);
                 let _ = done.send(written);
             });
-            wait_until("the ring's ask of the block-maker thread", || {
-                core.ring.asked()
+            // The word waits for the taking thread's own sight of its ask, not the test's: a word
+            // given between the take that asks and that thread's look at the ring would let the
+            // block-maker thread end first and withdraw the ask, and the takes, which stop at an
+            // ask, would go on without end.
+            (asked.recv_timeout(PATIENCE)).unwrap_or_else(|_| {
+                panic!("{name}: the ring's ask of the block-maker thread");
             });
             // The hook panics, the ring's ask outstanding, and the pool stops as the thread ends.
             word.send(()).expect("the hook waits for the word");
