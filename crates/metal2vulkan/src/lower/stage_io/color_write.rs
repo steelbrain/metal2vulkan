@@ -70,6 +70,9 @@ pub(crate) fn plan(
         use crate::error::{Error, Feature, RuntimeInput, Unsupported};
         use crate::pipeline::sym::SampledType;
 
+        if !rules.iter().flatten().all(|&r| computes(r)) {
+            return Err(Unsupported::not_implemented(Feature::Format).into());
+        }
         let feats = &cx.profile.fields().enabled.features;
         let ordered = if cx.inputs.tile_image_attachments {
             feats.contains(&VF::ShaderTileImageColorReadAccess)
@@ -162,6 +165,45 @@ pub(crate) fn round(
     color_write::round(fb, f, x, &rules)
 }
 
+/// Whether [`emit_float_blend`] computes `rule`: a [`ChannelWrite::FloatBlend`] of an operation it
+/// has, whose factors, where the operation weighs its terms, read neither the blend color nor a
+/// second output. Every other rule is not its own.
+fn computes(rule: ChannelWrite) -> bool {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    let ChannelWrite::FloatBlend {
+        source,
+        destination,
+        operation,
+        ..
+    } = rule
+    else {
+        return true;
+    };
+    let reads = |f| {
+        matches!(
+            f,
+            F::Zero
+                | F::One
+                | F::SourceColor
+                | F::OneMinusSourceColor
+                | F::SourceAlpha
+                | F::OneMinusSourceAlpha
+                | F::DestinationColor
+                | F::OneMinusDestinationColor
+                | F::DestinationAlpha
+                | F::OneMinusDestinationAlpha
+                | F::SourceAlphaSaturated
+        )
+    };
+    match operation {
+        O::Min | O::Max => true,
+        O::Add | O::Subtract | O::ReverseSubtract => reads(source) && reads(destination),
+        O::Unspecialized => false,
+    }
+}
+
+/// Output `x` blended over the attachment's own texel, each channel by its rule in `rules`, all of
+/// which [`computes`] takes (the plan refuses any other).
 fn emit_float_blend(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -205,7 +247,7 @@ fn emit_float_blend(
         one
     };
     let sub1 = |fb: &mut FunctionBuilder<'_>, v| fb.binary_no_contraction(BinOp::FSub, one, v);
-    let term = |fb: &mut FunctionBuilder<'_>, val, fac, (s_i, d_i)| -> BResult<Value> {
+    let term = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, val, fac, (s_i, d_i)| {
         if fac == F::One {
             return Ok(val);
         }
@@ -223,7 +265,7 @@ fn emit_float_blend(
                 let inv = sub1(fb, dst_a)?;
                 fb.glsl(GlslOp::NMin, &[src_a, inv])?
             }
-            _ => zero,
+            _ => return Err(cx.fail("a shader blend of an unplanned factor")),
         };
         fb.binary_no_contraction(BinOp::FMul, val, k)
     };
@@ -247,8 +289,8 @@ fn emit_float_blend(
             O::Min => fb.glsl(GlslOp::NMin, &[s_i, d_i])?,
             O::Max => fb.glsl(GlslOp::NMax, &[s_i, d_i])?,
             O::Add | O::Subtract | O::ReverseSubtract => {
-                let st = term(fb, s_i, source, (s_i, d_i))?;
-                let dt = term(fb, d_i, destination, (s_i, d_i))?;
+                let st = term(cx, fb, s_i, source, (s_i, d_i))?;
+                let dt = term(cx, fb, d_i, destination, (s_i, d_i))?;
                 let (op, a, b) = match operation {
                     O::Add => (BinOp::FAdd, st, dt),
                     O::Subtract => (BinOp::FSub, st, dt),
@@ -256,7 +298,7 @@ fn emit_float_blend(
                 };
                 fb.binary_no_contraction(op, a, b)?
             }
-            _ => s_i,
+            _ => return Err(cx.fail("a shader blend of an unplanned operation")),
         };
     }
     let ty = ops::ty(fb, f.with(Held::Float(FloatFmt::F32)))?;

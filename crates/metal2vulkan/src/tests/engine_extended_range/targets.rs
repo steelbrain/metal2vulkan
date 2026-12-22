@@ -1918,6 +1918,55 @@ define <4 x float> @cov_f4(i32 %0, i32 %1) {
     check_ok(&f_c01, &lnk(&[&tv, &f_c01], &r_c01, tp).unwrap().table, tp);
 }
 
+/// A caller's own `LoweringInputs::color_writes` may name a 32-bit float blend the function does not
+/// compute: a factor of the blend color or of a second output, or no operation. Each is refused
+/// `NotImplemented(Format)` before the function is lowered; a minimum, which weighs no term, takes
+/// any factor.
+#[test]
+fn a_float_blend_rule_the_function_does_not_compute_is_refused() {
+    use crate::metal::{BlendFactor as F, BlendOperation as O};
+    use crate::pipeline::lower_inputs::ChannelWrite;
+    let Some(bc) = fixture() else { return };
+    let device = r32_device(false, true, false);
+    let p = device.profile();
+    let r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::RED, true);
+    let mut inputs = fragment_inputs(&r, p);
+    inputs.input_attachments =
+        crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+    let mut blend = |source, destination, operation| {
+        inputs.color_writes.insert(
+            0,
+            [
+                Some(ChannelWrite::FloatBlend {
+                    source,
+                    destination,
+                    operation,
+                    has_alpha: false,
+                }),
+                None,
+                None,
+                None,
+            ],
+        );
+        compile_with(&bc, "rt6_fill_r32float", p, &inputs)
+    };
+    for (source, destination, operation) in [
+        (F::BlendColor, F::One, O::Add),
+        (F::One, F::OneMinusBlendAlpha, O::Subtract),
+        (F::Source1Color, F::One, O::ReverseSubtract),
+        (F::One, F::Unspecialized, O::Add),
+        (F::One, F::One, O::Unspecialized),
+    ] {
+        let e = blend(source, destination, operation).expect_err("not computed");
+        assert!(
+            is_format_refusal(&e),
+            "{source:?} {destination:?} {operation:?}: {e:?}"
+        );
+    }
+    blend(F::BlendColor, F::Source1Color, O::Min).expect("a minimum");
+    blend(F::One, F::OneMinusSourceAlpha, O::Add).expect("source over");
+}
+
 /// The view of lavapipe with its dual-source blending, its attachment feedback loop and its
 /// rasterization-order colour reads each kept or removed.
 fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device {
