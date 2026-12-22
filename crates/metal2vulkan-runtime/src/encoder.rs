@@ -2644,6 +2644,7 @@ impl Parameters {
                 | FieldValue::RenderTargetArrayLength
                 | FieldValue::ViewportCount
                 | FieldValue::DepthRangeFold
+                | FieldValue::ViewportFold
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
                 | FieldValue::IndirectBase

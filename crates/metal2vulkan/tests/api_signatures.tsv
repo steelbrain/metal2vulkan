@@ -58,6 +58,7 @@ assoc-const	metal2vulkan-runtime::PixelFormatInfo::INVALID	pub const INVALID: Pi
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	pub const DEPTH_BIAS_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	pub const DEPTH_RANGE_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::LINE_NOTE	pub const LINE_NOTE: PrecisionNote
+assoc-const	metal2vulkan-runtime::RenderCommandEncoder::VIEWPORT_NOTE	pub const VIEWPORT_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::RenderCommandEncoder::VISIBILITY_NOTE	pub const VISIBILITY_NOTE: PrecisionNote
 assoc-const	metal2vulkan-runtime::ResourceUsage::READ	pub const READ: ResourceUsage
 assoc-const	metal2vulkan-runtime::ResourceUsage::SAMPLE	pub const SAMPLE: ResourceUsage
@@ -246,6 +247,7 @@ assoc-const-value	metal2vulkan-runtime::PixelFormatInfo::INVALID	PixelFormatInfo
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_BIAS_NOTE	PrecisionNote::DeviceDepthBias
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::DEPTH_RANGE_NOTE	PrecisionNote::DeviceArithmetic
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::LINE_NOTE	PrecisionNote::DeviceLineRasterization
+assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::VIEWPORT_NOTE	PrecisionNote::DeviceArithmetic
 assoc-const-value	metal2vulkan-runtime::RenderCommandEncoder::VISIBILITY_NOTE	PrecisionNote::DeviceOcclusionCount
 assoc-const-value	metal2vulkan-runtime::ResourceUsage::READ	ResourceUsage(1)
 assoc-const-value	metal2vulkan-runtime::ResourceUsage::SAMPLE	ResourceUsage(4)
@@ -1969,6 +1971,7 @@ field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_att
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
 field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
+field	metal2vulkan-runtime::Metrics.viewport_twins	pub viewport_twins: u64
 field	metal2vulkan-runtime::Metrics.visibility_queries_split	pub visibility_queries_split: u64
 field	metal2vulkan-runtime::Metrics.visibility_results_summed	pub visibility_results_summed: u64
 field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
@@ -2355,6 +2358,7 @@ field	metal2vulkan::cache::VariantKey.region_viewports	pub region_viewports: boo
 field	metal2vulkan::cache::VariantKey.rotated_weights	pub rotated_weights: bool
 field	metal2vulkan::cache::VariantKey.storage_images	pub storage_images: BTreeMap<SlotRef, StorageImageChoice>
 field	metal2vulkan::cache::VariantKey.tile_image_attachments	pub tile_image_attachments: bool
+field	metal2vulkan::cache::VariantKey.viewport_fold	pub viewport_fold: bool
 field	metal2vulkan::cache::VariantKey.zeroed_colors	pub zeroed_colors: BTreeMap<u32, crate::metal::PixelFormat>
 field	metal2vulkan::device::AllocationLimits.max_buffer_size	pub max_buffer_size: u64
 field	metal2vulkan::device::AllocationLimits.max_memory_allocation_size	pub max_memory_allocation_size: u64
@@ -2887,6 +2891,7 @@ field	metal2vulkan::pipeline::LoweringInputs.unattached_colors	pub unattached_co
 field	metal2vulkan::pipeline::LoweringInputs.uniform_constant_buffers	pub uniform_constant_buffers: bool
 field	metal2vulkan::pipeline::LoweringInputs.uniform_varyings	pub uniform_varyings: BTreeSet<VaryingKey>
 field	metal2vulkan::pipeline::LoweringInputs.vertex_fetch	pub vertex_fetch: Option<VertexFetchProjection>
+field	metal2vulkan::pipeline::LoweringInputs.viewport_fold	pub viewport_fold: bool
 field	metal2vulkan::pipeline::LoweringInputs.viewport_index_varying	pub viewport_index_varying: bool
 field	metal2vulkan::pipeline::LoweringInputs.widened_varyings	pub widened_varyings: BTreeMap<VaryingKey, u8>
 field	metal2vulkan::pipeline::LoweringInputs.word_bound_buffers	pub word_bound_buffers: BTreeSet<SlotRef>
@@ -10793,6 +10798,7 @@ variant	metal2vulkan::pipeline::PushField::TextureRows	TextureRows(SlotRef)
 variant	metal2vulkan::pipeline::PushField::VertexBufferStride	VertexBufferStride(u32)
 variant	metal2vulkan::pipeline::PushField::VerticesPerPrimitive	VerticesPerPrimitive
 variant	metal2vulkan::pipeline::PushField::ViewportCount	ViewportCount
+variant	metal2vulkan::pipeline::PushField::ViewportFold	ViewportFold
 variant	metal2vulkan::pipeline::PushField::ZeroAddress	ZeroAddress
 variant	metal2vulkan::pipeline::PushLoc::ArgumentTable	ArgumentTable { offset: u32 }
 variant	metal2vulkan::pipeline::PushLoc::Push	Push { offset: u32 }
@@ -10855,6 +10861,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::TileThreadgroupMemory	TileThreadgro
 variant	metal2vulkan::pipeline::RuntimeFact::VertexBufferStride	VertexBufferStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::VertexFetch	VertexFetch { attr: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::ViewportCount	ViewportCount
+variant	metal2vulkan::pipeline::RuntimeFact::ViewportFold	ViewportFold
 variant	metal2vulkan::pipeline::RuntimeFact::ZeroedColor	ZeroedColor { color: u32, format: crate::metal::PixelFormat }
 variant	metal2vulkan::pipeline::SampleAspect::Color	Color(TexelBytes)
 variant	metal2vulkan::pipeline::SampleAspect::Depth16	Depth16

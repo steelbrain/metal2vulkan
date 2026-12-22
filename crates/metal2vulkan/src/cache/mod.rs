@@ -261,6 +261,11 @@ pub struct VariantKey {
     /// past `[0, 1]` runs.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_range_fold: bool,
+    /// The vertex function folds the map of the draw's viewport into its position's x and y
+    /// (`LoweringInputs::viewport_fold`, `RuntimeFact::ViewportFold`): the variant a draw through
+    /// a viewport Vulkan takes no form of runs.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub viewport_fold: bool,
     /// The render pipeline is made against a render pass object whose one subpass takes each
     /// colour attachment below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) as the
     /// input attachment of its own index too (`LoweringInputs::input_attachments`): its fragment
@@ -305,6 +310,7 @@ impl VariantKey {
             && !self.private_list
             && !self.region_viewports
             && !self.depth_range_fold
+            && !self.viewport_fold
             && !self.input_attachments
             && !self.tile_image_attachments
     }
@@ -347,6 +353,7 @@ impl VariantKey {
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
         out.depth_range_fold =
             self.depth_range_fold && stage == crate::pipeline::sym::Stage::Vertex;
+        out.viewport_fold = self.viewport_fold && stage == crate::pipeline::sym::Stage::Vertex;
         out.extended_range = self
             .extended_range
             .iter()

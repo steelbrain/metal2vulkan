@@ -326,6 +326,8 @@ pub(crate) enum Metric {
     HeapWordRuns,
     /// [`Metrics::depth_range_twins`].
     DepthRangeTwins,
+    /// [`Metrics::viewport_twins`].
+    ViewportTwins,
     /// [`Metrics::creations_before_seed`].
     CreationsBeforeSeed,
     /// [`Metrics::cache_writes_dropped`].
@@ -549,6 +551,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::WordContents,
     Metric::HeapWordRuns,
     Metric::DepthRangeTwins,
+    Metric::ViewportTwins,
     Metric::CreationsBeforeSeed,
     Metric::CacheWritesDropped,
     Metric::PipelineCachesReplaced,
@@ -1240,6 +1243,7 @@ struct Atomics {
     word_contents: AtomicU64,
     heap_word_runs: AtomicU64,
     depth_range_twins: AtomicU64,
+    viewport_twins: AtomicU64,
     creations_before_seed: AtomicU64,
     pipeline_cache_looks_skipped: AtomicU64,
     pipeline_cache_lock_waits: AtomicU64,
@@ -1620,6 +1624,7 @@ impl Counters {
             Metric::WordContents => &a.word_contents,
             Metric::HeapWordRuns => &a.heap_word_runs,
             Metric::DepthRangeTwins => &a.depth_range_twins,
+            Metric::ViewportTwins => &a.viewport_twins,
             Metric::CreationsBeforeSeed => &a.creations_before_seed,
             Metric::CacheWritesDropped => &a.cache_writes_dropped,
             Metric::PipelineCachesReplaced => &a.pipeline_caches_replaced,
@@ -3062,6 +3067,7 @@ impl Counters {
             word_contents: a.word_contents.load(Relaxed),
             heap_word_runs: a.heap_word_runs.load(Relaxed),
             depth_range_twins: a.depth_range_twins.load(Relaxed),
+            viewport_twins: a.viewport_twins.load(Relaxed),
             creations_before_seed: a.creations_before_seed.load(Relaxed),
             pipeline_cache_looks_skipped: a.pipeline_cache_looks_skipped.load(Relaxed),
             pipeline_cache_lock_waits: a.pipeline_cache_lock_waits.load(Relaxed),
@@ -3874,7 +3880,8 @@ pub struct Metrics {
     /// hold, made or refused: a render pipeline state's creation's
     /// ([`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state)), a
     /// content made at encode ([`translations_at_encode`](Self::translations_at_encode)), a
-    /// depth range twin ([`depth_range_twins`](Self::depth_range_twins)), and a mesh render
+    /// depth range or viewport twin ([`depth_range_twins`](Self::depth_range_twins),
+    /// [`viewport_twins`](Self::viewport_twins)), and a mesh render
     /// pipeline state's at each creation
     /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)).
     /// A content's make is everything before its first `VkPipeline`: the translator's calls (also
@@ -4107,9 +4114,9 @@ pub struct Metrics {
     /// 2D array); a compute or render state's content for the 4:2:2 textures a dispatch or draw
     /// reaches ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB`; and a
-    /// render content's depth range
-    /// twin, for a draw under a viewport depth range past `[0, 1]` that reads the depth
-    /// ([`depth_range_twins`](Self::depth_range_twins)). Each is made once and kept in the
+    /// render content's twin, for a draw under a viewport depth range past `[0, 1]` that reads the
+    /// depth ([`depth_range_twins`](Self::depth_range_twins)), or through a viewport Vulkan takes
+    /// no form of ([`viewport_twins`](Self::viewport_twins)). Each is made once and kept in the
     /// device's map of contents, or with its content, so a reuse counts nothing; a content the map
     /// forgot counts again when it is made again. A consumer whose pre-pass prepares every
     /// dispatch reads none of the first kind; the other five have no pre-pass.
@@ -4285,6 +4292,12 @@ pub struct Metrics {
     /// reads the depth (`RenderCommandEncoder::set_viewport`), each at the first such draw of
     /// its content, its time in [`translations_at_encode`](Self::translations_at_encode).
     pub depth_range_twins: u64,
+    /// Viewport twins made: render contents lowered again with the vertex function folding the
+    /// viewport's map into its position, for draws through a viewport Vulkan takes no form of
+    /// (`RenderCommandEncoder::set_viewport`), each at the first such draw of its content, its
+    /// time in [`translations_at_encode`](Self::translations_at_encode). A content lowered for
+    /// both folds counts here and in [`depth_range_twins`](Self::depth_range_twins).
+    pub viewport_twins: u64,
     /// `VkPipeline` creations that went through the device's empty pipeline cache while the
     /// reaper read and took in the device's blob ([`DeviceOptions::pipeline_cache_dir`]): each
     /// compiled without the blob's data, and those pipelines are not in this run's blob, so a

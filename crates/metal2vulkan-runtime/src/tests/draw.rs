@@ -11,11 +11,10 @@
 //!     to its pixels. The pass is one submission, its two barriers and the segment's end, makes no
 //!     pipeline and copies no byte of the runtime's own; a memory barrier after draws that wrote
 //!     no memory records nothing.
-//!   - viewports past the device's `viewportBoundsRange` or `maxViewportDimensions`, on one side
+//!   - viewports past the bounds a draw records one within, on one side
 //!     each, and a mirrored one and one with depths past `[0, 1]`, all over no pixel of the
 //!     target, draw nothing, set alone or among several, and a draw after them through a
-//!     viewport that fits lands where Metal puts it; a viewport wider than the device's largest,
-//!     over the target, is refused.
+//!     viewport that fits lands where Metal puts it.
 //!   - a viewport depth range past `[0, 1]` is set, and draws where nothing reads the depth; a
 //!     draw into a depth attachment, or of a fragment function that reads `[[position]]`'s z,
 //!     draws through the state's depth range twin the values Metal draws: `[[position]].z`
@@ -463,11 +462,11 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A viewport past the device's `viewportBoundsRange` or `maxViewportDimensions`, or with a
+    /// A viewport past the bounds a draw records one within (`EncoderLimits::viewport_sides`, the
+    /// device's `maxViewportDimensions` and `viewportBoundsRange` holding them), or with a
     /// negative width or a depth range past `[0, 1]`, that covers no pixel of the render area
     /// draws nothing, as Metal draws nothing through it, and a draw after it through a viewport
-    /// that fits lands where Metal puts it; one past the device's limits that covers a pixel is
-    /// refused. The layer checks each viewport recorded against `VkViewport`'s valid usage
+    /// that fits lands where Metal puts it. The layer checks each viewport recorded against `VkViewport`'s valid usage
     /// (`VUID-VkViewport-x-01232` and the rest).
     #[test]
     fn every_device_draws_nothing_through_a_viewport_past_its_bounds() {
@@ -476,9 +475,8 @@ pub(crate) mod on_device {
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::ViewportPastBounds, |name, _, device| {
-            let limits = &device.core().limits;
-            let [low, high] = limits.viewport_bounds.map(f64::from);
-            let [wide, tall] = limits.max_viewport.map(f64::from);
+            let [wide, tall] = device.core().limits.viewport_sides();
+            let (low, high) = (-2.0 * wide.max(tall), 2.0 * wide.max(tall) - 1.0);
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -505,10 +503,10 @@ pub(crate) mod on_device {
                 znear: 0.0,
                 zfar: 1.0,
             };
-            // Each past one of the device's limits, over no pixel of the target: an origin whose
+            // Each past one of those bounds, over no pixel of the target: an origin whose
             // x plus the width passes the range's top (a WebGL page's far viewport), an origin
             // below the range's bottom, the same two in y, a flipped one whose origin passes the
-            // top, and one wider, and one taller, than the device's largest viewport; then the
+            // top, and one wider, and one taller, than the largest viewport; then the
             // other two Vulkan takes in no form, over no pixel either: a negative width and a
             // depth range past `[0, 1]`.
             let past = [
@@ -555,21 +553,6 @@ pub(crate) mod on_device {
             // Through several, the function selecting none: viewport 0, past the range.
             draw(encoder.set_viewports(&[past[0].1, at(0.0, 0.0, side, side)]));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
-            // Wider than the largest, over the target: no Vulkan viewport maps clip space as it
-            // does.
-            assert_eq!(
-                format!(
-                    "{:?}",
-                    encoder.set_viewport(at(-wide / 2.0, 0.0, wide + side, side))
-                ),
-                format!(
-                    "{:?}",
-                    Err::<(), _>(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::Viewport
-                    }))
-                ),
-                "{name}: a viewport wider than the largest, over the target"
-            );
             // The whole of clip space in blue, through the left half's viewport.
             draw(encoder.set_viewport(at(0.0, 0.0, side / 2.0, side)));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
@@ -5390,15 +5373,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 }),
                 Err(Error::Refused(Refusal::ViewportNotFinite)),
                 "an infinite height",
-            );
-            same(
-                encoder.set_viewport(Viewport {
-                    origin_x: 4.0,
-                    width: -4.0,
-                    ..viewport
-                }),
-                gap(DrawKind::Viewport),
-                "a mirrored viewport",
             );
             encoder
                 .set_vertex_buffer(Some(&positions), 0, 0)

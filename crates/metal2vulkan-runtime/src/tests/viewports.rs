@@ -8,6 +8,9 @@
 //! and instance 2, past the count, draws through viewport 0 as Metal does, its fragment function
 //! reading the 2 its vertex function wrote. No pipeline is made for the count, and none or 17
 //! viewports or rectangles are `DrawKind::Viewports`.
+//!
+//! Then draws through viewports Vulkan takes no form of: mirrored ones, and one wider than any
+//! target.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -198,6 +201,152 @@ mod on_device {
             println!(
                 "{name}: viewports of two depth ranges refused, of one past [0, 1] drawn through \
                  the twin"
+            );
+        });
+    }
+
+    /// Draws through viewports Vulkan takes no form of (`RenderCommandEncoder::set_viewport`),
+    /// each fragment storing its position and facing (`rfb_position`):
+    ///
+    /// - a span over clip space's left half through a mirrored viewport lands in the target's
+    ///   right half and faces front, where the same span through its unmirrored one faces back;
+    ///   a span of 4 pixels through a viewport 40,000 wide lands on those pixels. The two draws
+    ///   take one viewport twin (`Metrics::viewport_twins`);
+    /// - a mirrored viewport of depth range `[-1, 1]` takes the twin of both folds, and its
+    ///   fragments read the unclamped depth Metal's read.
+    ///
+    /// Then `rt6_select`, which writes `[[viewport_array_index]]`, through two viewports: refused
+    /// (`DrawKind::Viewport`) where they need different maps, and drawn where both are mirrored.
+    #[test]
+    fn every_device_draws_through_viewports_vulkan_takes_no_form_of() {
+        let (Some(maps), Some(selects)) = (
+            library(&engine_dir().join("rfb_viewports.ll")),
+            library(&engine_dir().join("rt6_viewports.ll")),
+        ) else {
+            return;
+        };
+        let descriptor = |library: &metal2vulkan::library::Library, vertex, fragment, format| {
+            let function = |name| {
+                StageSource::Function(FunctionDescriptor::new(
+                    library.function(name).expect("the function"),
+                ))
+            };
+            let mut d = RenderPipelineDescriptor::new(function(vertex));
+            d.fragment = Some(function(fragment));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+            d
+        };
+        let position = descriptor(&maps, "rfb_span", "rfb_position", PixelFormat::RGBA32Float);
+        let select = descriptor(
+            &selects,
+            "rt6_select",
+            "rt6_viewport_read",
+            PixelFormat::RGBA8Unorm,
+        );
+        each_device(Label::ViewportMaps, |name, _, device| {
+            let position = state(name, &device, &position);
+            let select = state(name, &device, &select);
+            let format = |format| target(&device, format, TextureUsage::RENDER_TARGET);
+            let positions = format(PixelFormat::RGBA32Float);
+            let halves = format(PixelFormat::RGBA8Unorm);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            settled(&device);
+            let before = counters.metrics();
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let side = f64::from(SIDE);
+            let half = SIDE / 2;
+            let mirrored = Viewport {
+                origin_x: side,
+                width: -side,
+                ..columns(0, SIDE)
+            };
+            let wide = Viewport {
+                origin_x: side / 2.0 - 20_000.0,
+                width: 40_000.0,
+                ..columns(0, SIDE)
+            };
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&positions, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&position));
+            let shots = [
+                (mirrored, [-1.0, 0.0], 0),
+                (wide, [-(side / 2.0 / 20_000.0) as f32, 0.0], 0),
+                (
+                    Viewport {
+                        znear: -1.0,
+                        ..mirrored
+                    },
+                    [-1.0, 0.0],
+                    half,
+                ),
+            ];
+            for (viewport, [from, to], row) in shots {
+                draw(encoder.set_viewport(viewport));
+                encoder.set_scissor_rect(ScissorRect {
+                    x: 0,
+                    y: u64::from(row),
+                    width: u64::from(SIDE),
+                    height: u64::from(SIDE - row),
+                });
+                draw(encoder.set_vertex_bytes(&floats(&[from, to, 0.25, 0.25]), 0));
+                draw(encoder.draw_primitives(PrimitiveType::TriangleStrip, 0, 4, 1, 0));
+            }
+            encoder.end_encoding();
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&halves, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&select));
+            draw(encoder.set_vertex_bytes(&floats(&[0.5, 0.0]), 0));
+            let mirror = |v: Viewport| Viewport {
+                origin_x: v.origin_x + v.width,
+                width: -v.width,
+                ..v
+            };
+            let [left, right] = [columns(0, half), columns(half, half)];
+            draw(encoder.set_viewports(&[left, mirror(right)]));
+            match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0) {
+                Err(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::Viewport,
+                })) => {}
+                other => panic!("{name}: viewports of two maps: {other:?}"),
+            }
+            draw(encoder.set_viewports(&[mirror(left), mirror(right)]));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                (
+                    after.viewport_twins - before.viewport_twins,
+                    after.depth_range_twins - before.depth_range_twins,
+                ),
+                (3, 1),
+                "{name}: the twins made: the map's, both folds' and the selecting function's"
+            );
+            let texels = || (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x, y)));
+            let want: Vec<f32> = texels()
+                .flat_map(|(x, y)| {
+                    let (depth, facing) = match (x < half, y < half) {
+                        (true, _) => (0.25, -1.0),
+                        (false, true) => (0.25, 1.0),
+                        (false, false) => (-0.5, 1.0),
+                    };
+                    [x as f32 + 0.5, y as f32 + 0.5, depth, facing]
+                })
+                .collect();
+            assert_eq!(
+                read(&positions, 16),
+                floats(&want),
+                "{name}: the positions and facings"
+            );
+            let want: Vec<u8> = texels()
+                .flat_map(|(x, _)| [u8::from(x >= half), 255, 0, 255])
+                .collect();
+            assert_eq!(read(&halves, 4), want, "{name}: the selected halves");
+            println!(
+                "{name}: drew through a mirrored viewport, one 40,000 wide and one of both folds, \
+                 and through two mirrored ones selected by index"
             );
         });
     }

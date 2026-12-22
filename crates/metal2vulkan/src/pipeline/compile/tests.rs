@@ -735,6 +735,7 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", tessellation: None", "")
                 .replace(", region_viewports: false", "")
                 .replace(", depth_range_fold: false", "")
+                .replace(", viewport_fold: false", "")
                 .replace(", push_base: 0", "")
                 .replace(", word_bound_buffers: {}", "")
                 .replace(", uniform_constant_buffers: false", "")

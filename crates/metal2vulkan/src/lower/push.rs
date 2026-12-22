@@ -186,6 +186,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::DepthClampRange => FieldShape::UVec2,
         // A draw's depth range fold, two `f32`s' bits.
         PushField::DepthRangeFold => FieldShape::UVec2,
+        // The map of a draw's viewport, four `f32`s' bits.
+        PushField::ViewportFold => FieldShape::UVec4Array(1),
         // The alpha test reference's code.
         PushField::AlphaTestReference => FieldShape::U32,
         // Base vertex, base instance.

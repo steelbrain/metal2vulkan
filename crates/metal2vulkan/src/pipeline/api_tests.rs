@@ -117,6 +117,7 @@ mod serde_round_trips {
             private_list: true,
             region_viewports: true,
             depth_range_fold: true,
+            viewport_fold: true,
             input_attachments: true,
             tile_image_attachments: true,
         });
@@ -270,6 +271,7 @@ mod serde_round_trips {
             object_payload: Some(64),
             region_viewports: true,
             depth_range_fold: true,
+            viewport_fold: true,
             push_base: 24,
             word_bound_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 2)]),
             uniform_constant_buffers: true,

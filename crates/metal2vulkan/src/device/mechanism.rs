@@ -116,6 +116,9 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A separate compile of the vertex function, which a draw that reads the depth through a
         // viewport depth range past `[0, 1]` asks for.
         RuntimeFact::DepthRangeFold => Mechanism::Variant,
+        // A separate compile of the vertex function, which a draw through a viewport Vulkan takes
+        // no form of asks for.
+        RuntimeFact::ViewportFold => Mechanism::Variant,
         RuntimeFact::RotatedWeights => Mechanism::Variant,
         // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.

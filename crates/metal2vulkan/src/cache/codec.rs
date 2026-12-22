@@ -895,6 +895,7 @@ codec_enum! {
         FetchedPlane { color },
         TextureRows(f0),
         RowsTable,
+        ViewportFold,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1245,6 +1246,7 @@ codec_enum! {
         StencilBitDraws,
         RobustStorageBuffers,
         DepthRangeFold,
+        ViewportFold,
     }
     Mechanism {
         Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,

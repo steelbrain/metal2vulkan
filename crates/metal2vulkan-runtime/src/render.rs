@@ -201,9 +201,9 @@ pub(crate) struct RenderInner {
     /// their handles ([`RenderPipelineState::function_handle`]); none for any other state, whose
     /// descriptor holds them.
     mesh_linked: Option<Box<[LinkedFunctions; 3]>>,
-    /// The state of the content's depth range twin ([`RenderPipelineState::folded`]), made at the
+    /// The state of the content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), made at the
     /// state's first draw that needs it.
-    folded: OnceLock<RenderPipelineState>,
+    folded: [OnceLock<RenderPipelineState>; Fold::KINDS],
     /// The states of this state's contents for a pass or for its draws
     /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
     /// was made for: the last [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a state
@@ -636,10 +636,10 @@ pub(crate) struct RenderCompiled {
     /// [`render_pipeline_state`] takes them, which
     /// its depth range twin is made for too.
     content: MadeFor,
-    /// The content's depth range twin ([`RenderPipelineState::folded`]), made at the first draw
+    /// The content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), made at the first draw
     /// that needs it and held as long as the content: no map of its own keeps it. Or the
     /// translator's refusal of it, which every later such draw answers without lowering again.
-    twin: OnceLock<Result<Arc<RenderCompiled>, metal2vulkan::error::Error>>,
+    twins: [OnceLock<Result<Arc<RenderCompiled>, metal2vulkan::error::Error>>; Fold::KINDS],
 }
 
 /// What a render content is made for beside its descriptor ([`RenderCompiled`]'s `content`): the
@@ -1306,6 +1306,32 @@ struct Fixed {
     fold: bool,
 }
 
+/// What of the viewport a twin's vertex function folds into its position
+/// ([`RenderPipelineState::folded`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Fold {
+    /// Its depth range (`VariantKey::depth_range_fold`).
+    pub(crate) depth: bool,
+    /// The map from its clip space to that of the viewport the draw records in its place
+    /// (`VariantKey::viewport_fold`).
+    pub(crate) viewport: bool,
+}
+
+impl Fold {
+    /// The folds a twin is made for: either, and both.
+    const KINDS: usize = 3;
+
+    /// Whether a draw needs a twin.
+    pub(crate) fn any(self) -> bool {
+        self.depth || self.viewport
+    }
+
+    /// The place of the twin of this fold, one that folds something.
+    fn at(self) -> usize {
+        usize::from(self.depth) + 2 * usize::from(self.viewport) - 1
+    }
+}
+
 impl crate::Device {
     /// `newRenderPipelineStateWithDescriptor:error:`, without reflection.
     ///
@@ -1465,7 +1491,7 @@ impl crate::Device {
                     linked(Some(&descriptor.mesh)),
                     linked(descriptor.fragment.as_ref()),
                 ])),
-                folded: OnceLock::new(),
+                folded: Default::default(),
                 taken: Mutex::default(),
                 extended: Mutex::default(),
             }),
@@ -1545,8 +1571,13 @@ fn render_pipeline_state(
                 let (lowered, bare, mut lowerings, kept) = match record {
                     Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
                     None => {
-                        let (lowered, lowerings) =
-                            lowered_content(core, descriptor, &made_for, (false, true), &budget)?;
+                        let (lowered, lowerings) = lowered_content(
+                            core,
+                            descriptor,
+                            &made_for,
+                            (Fold::default(), true),
+                            &budget,
+                        )?;
                         (lowered, None, lowerings, false)
                     }
                 };
@@ -1556,7 +1587,7 @@ fn render_pipeline_state(
                         if let Some(bare) = bare {
                             return Ok(bare);
                         }
-                        let inputs = (false, false);
+                        let inputs = (Fold::default(), false);
                         let mut bare_descriptor;
                         let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
                             bare_descriptor = descriptor.clone();
@@ -1600,7 +1631,7 @@ fn render_pipeline_state(
             numbered,
             descriptor: Some(descriptor.clone()),
             mesh_linked: None,
-            folded: OnceLock::new(),
+            folded: Default::default(),
             taken: Mutex::default(),
             extended: Mutex::default(),
         }),
@@ -1716,6 +1747,9 @@ fn draws(
             // A depth range twin's vertex function, which folds the range its push field holds
             // (`FieldValue::DepthRangeFold`) into its position (`Fixed::fold`).
             RuntimeFact::DepthRangeFold => {}
+            // A viewport twin's vertex function, which folds the map its push field holds
+            // (`FieldValue::ViewportFold`) into its position.
+            RuntimeFact::ViewportFold => {}
             // An object or mesh function's threadgroups at the state's maximum: its workgroup of
             // that many threads in one row, a multiple of its subgroup size, within the stage's
             // device limits, which the state's creation specializes ([`MeshThreads`]), and each
@@ -1959,6 +1993,8 @@ fn draws(
                 // The viewport's depth range, which a depth range twin's vertex function folds
                 // into its position.
                 PushField::DepthRangeFold if at == VERTEX => FieldValue::DepthRangeFold,
+                // The map of a viewport Vulkan takes no form of, which a viewport twin's folds.
+                PushField::ViewportFold if at == VERTEX => FieldValue::ViewportFold,
                 // An object or mesh function's region: its draw's threadgroup size, and the object
                 // function's threads per grid and partial flag where its draw states them.
                 PushField::DispatchRegion if at == OBJECT || at == MESH => {
@@ -2367,9 +2403,9 @@ fn lower_stages(
 /// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
 /// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
 /// their accesses need and the texture slots of `aliases` declared as their storage aliases
-/// ([`render_pipeline_state`]), and, where `fold`, the vertex function
-/// folding the viewport's depth range into its position (`VariantKey::depth_range_fold`,
-/// [`RenderPipelineState::folded`]); where `inputs`, on a device without the feedback loop, the
+/// ([`render_pipeline_state`]), and the vertex function
+/// folding what `fold` names of the viewport into its position (`VariantKey::depth_range_fold`,
+/// `VariantKey::viewport_fold`, [`RenderPipelineState::folded`]); where `inputs`, on a device without the feedback loop, the
 /// fragment function reading its colours in place through the input attachments of a render pass
 /// object of the own inputs form (`VariantKey::input_attachments`, `crate::render_pass`), and
 /// else not, for the no inputs form ([`Bare`]); on a device with coherent tile-image reads
@@ -2379,12 +2415,13 @@ fn lowered_content(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
     (arrays, words, aliases, chroma): &MadeFor,
-    (fold, inputs): (bool, bool),
+    (fold, inputs): (Fold, bool),
     budget: &Budget,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let entries = &core.entries;
     let mut variant = VariantKey::new();
-    variant.depth_range_fold = fold;
+    variant.depth_range_fold = fold.depth;
+    variant.viewport_fold = fold.viewport;
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
     let mut keys = translating(core, TranslatorCall::Render, || {
@@ -2824,7 +2861,7 @@ impl RenderCompiled {
             mesh,
             id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
-            twin: OnceLock::new(),
+            twins: Default::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2874,26 +2911,28 @@ impl RenderCompiled {
         }
     }
 
-    /// The content's depth range twin ([`twin`](Self::twin)): `descriptor`, the content's own,
+    /// The content's twin of `fold` ([`twins`](Self::twins)): `descriptor`, the content's own,
     /// lowered again for what the content is made for ([`content`](Self::content)) with its
-    /// vertex function folding the viewport's depth range into its position
-    /// (`VariantKey::depth_range_fold`), made by the calling thread where the content holds none,
-    /// counted ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins)) and timed as a
-    /// make at encode ([`Metrics::translations_at_encode`](crate::Metrics)).
+    /// vertex function folding what `fold` names of the viewport into its position
+    /// (`VariantKey::depth_range_fold`, `VariantKey::viewport_fold`), made by the calling thread
+    /// where the content holds none, counted
+    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins),
+    /// [`Metrics::viewport_twins`](crate::Metrics::viewport_twins)) and timed as a make at encode ([`Metrics::translations_at_encode`](crate::Metrics)).
     ///
     /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state); the
     /// translator's refusal ([`Error::Translation`]) where the function's clip distances and the
     /// fold's two pass the device's `maxClipDistances` or `maxCombinedClipAndCullDistances`, kept
     /// with the content, so a later draw answers it again with no lowering.
-    fn depth_range_twin(
+    fn twin(
         &self,
         descriptor: &RenderPipelineDescriptor,
+        fold: Fold,
     ) -> Result<Arc<RenderCompiled>, Error> {
         let answer = |twin: &Result<Arc<RenderCompiled>, metal2vulkan::error::Error>| match twin {
             Ok(twin) => Ok(Arc::clone(twin)),
             Err(error) => Err(Error::translation(error.clone())),
         };
-        if let Some(twin) = self.twin.get() {
+        if let Some(twin) = self.twins[fold.at()].get() {
             return answer(twin);
         }
         let core = &self.core;
@@ -2901,7 +2940,7 @@ impl RenderCompiled {
         let made = (|| {
             let budget = Budget::standard();
             let lower =
-                |inputs| lowered_content(core, descriptor, &self.content, (true, inputs), &budget);
+                |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs), &budget);
             let (lowered, _) = lower(true)?;
             RenderCompiled::of(core, &lowered, self.content.clone(), &budget, || {
                 let mut bare_descriptor;
@@ -2913,7 +2952,7 @@ impl RenderCompiled {
                     } else {
                         descriptor
                     };
-                Ok(lowered_content(core, bare_base, &self.content, (true, false), &budget)?.0)
+                Ok(lowered_content(core, bare_base, &self.content, (fold, false), &budget)?.0)
             })
         })();
         let nanos = host_time().saturating_sub(began);
@@ -2922,14 +2961,19 @@ impl RenderCompiled {
         // The translator's refusal is kept; any other error, the device's, is not.
         let made = match made {
             Ok(made) => {
-                core.counters.count(Metric::DepthRangeTwins);
+                if fold.depth {
+                    core.counters.count(Metric::DepthRangeTwins);
+                }
+                if fold.viewport {
+                    core.counters.count(Metric::ViewportTwins);
+                }
                 Ok(Arc::new(made))
             }
             Err(Error::Translation { error, .. }) => Err(error),
             Err(error) => return Err(error),
         };
         // A twin another thread made first stands, and this one is dropped.
-        answer(self.twin.get_or_init(|| made))
+        answer(self.twins[fold.at()].get_or_init(|| made))
     }
 
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
@@ -3835,22 +3879,27 @@ impl RenderPipelineState {
         }
     }
 
-    /// The state of this state's content for draws under a viewport depth range past `[0, 1]`
-    /// that reads the depth, a depth attachment's or the fragment function's `[[position]]`
-    /// (`RenderCommandEncoder::route`): its content's depth range twin
-    /// (`RenderCompiled::depth_range_twin`), whose vertex function stores Metal's depth for the
-    /// range the draw pushes (`PushField::DepthRangeFold`) as its position's z, and its clip
+    /// The state of this state's content for draws that need `fold`
+    /// (`RenderCommandEncoder::route`), its content's twin of it (`RenderCompiled::twin`).
+    ///
+    /// Under a viewport depth range past `[0, 1]` that reads the depth, a depth attachment's or
+    /// the fragment function's `[[position]]`, the twin's vertex function stores Metal's depth for
+    /// the range the draw pushes (`PushField::DepthRangeFold`) as its position's z, and its clip
     /// space's z bounds as two clip distances after its own, so that every `VkPipeline` of it
     /// clips what Metal clips and clamps the depth to the viewport's `[0, 1]`
-    /// (`depthClampEnable`), as Metal stores it. Made at the state's first such draw, the twin's
-    /// lowering and its `VkPipeline`'s compile a stall of that draw, and held as long as the state
-    /// and its content. Its samplers are numbered at this state's indices.
+    /// (`depthClampEnable`), as Metal stores it. Through a viewport Vulkan takes no form of, it
+    /// stores its position's x and y in the clip space of the viewport the draw records in its
+    /// place, through the map the draw pushes (`PushField::ViewportFold`).
+    ///
+    /// Made at the state's first such draw, the twin's lowering and its `VkPipeline`'s compile a
+    /// stall of that draw, and held as long as the state and its content. Its samplers are
+    /// numbered at this state's indices.
     ///
     /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport) for a mesh state or a vertex
     /// function the consumer compiled, which have no vertex function to fold, or a twin that
-    /// stores no fold or numbers other samplers; as [`RenderCompiled::depth_range_twin`].
-    pub(crate) fn folded(&self) -> Result<RenderPipelineState, Error> {
-        if let Some(state) = self.inner.folded.get() {
+    /// stores no fold or numbers other samplers; as [`RenderCompiled::twin`].
+    pub(crate) fn folded(&self, fold: Fold) -> Result<RenderPipelineState, Error> {
+        if let Some(state) = self.inner.folded[fold.at()].get() {
             return Ok(state.clone());
         }
         let viewport = || {
@@ -3865,9 +3914,11 @@ impl RenderPipelineState {
             return Err(viewport());
         }
         let compiled = &self.inner.compiled;
-        let twin = compiled.depth_range_twin(descriptor)?;
-        // A function that stores no position rasterizes nothing: it has no depth to fold.
-        if !twin.fixed.fold && !twin.fixed.discard {
+        let twin = compiled.twin(descriptor, fold)?;
+        let mapped = (twin.draws.fields.iter())
+            .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
+        // A function that stores no position rasterizes nothing: it has nothing to fold.
+        if (twin.fixed.fold, mapped) != (fold.depth, fold.viewport) && !twin.fixed.discard {
             return Err(viewport());
         }
         let ids = &self.inner.numbered.ids;
@@ -3888,12 +3939,12 @@ impl RenderPipelineState {
                 numbered,
                 descriptor: Some(descriptor.clone()),
                 mesh_linked: None,
-                folded: OnceLock::new(),
+                folded: Default::default(),
                 taken: Mutex::default(),
                 extended: Mutex::default(),
             }),
         };
-        Ok(self.inner.folded.get_or_init(|| state).clone())
+        Ok(self.inner.folded[fold.at()].get_or_init(|| state).clone())
     }
 
     /// Whether the state lowers every function it has from its AIR again for a content of its

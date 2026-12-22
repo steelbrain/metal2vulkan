@@ -440,6 +440,9 @@ pub struct StageIoPlan {
     /// A vertex function compiled under `LoweringInputs::depth_range_fold` that stores its
     /// position: the fold each return applies to it (`fold_depth_range`).
     pub depth_fold: Option<DepthFold>,
+    /// The `Position` object of a vertex function compiled under `LoweringInputs::viewport_fold`:
+    /// each return stores its x and y through the draw's viewport map (`fold_viewport`).
+    pub viewport_fold: Option<usize>,
     /// Under `LoweringInputs::depth_range_fold`, the function's own `ClipDistance` object and
     /// how many of its elements the function writes, the fold's two following them.
     pub own_clip: Option<(usize, u32)>,
@@ -1929,6 +1932,7 @@ pub fn emit_return(
     let planes = plan.alpha_planes.clone();
     let depth_clamp = plan.depth_clamp;
     let depth_fold = plan.depth_fold;
+    let viewport_fold = plan.viewport_fold;
     let stencil_bits = plan.stencil_bits;
     let primitive_id = plan.primitive_id;
     // The private masks: the pixel's ANDed into the function's own `[[sample_mask]]` output
@@ -1977,6 +1981,10 @@ pub fn emit_return(
                 let part = match depth_fold.filter(|f| f.position == o.link.object) {
                     Some(f) => fold_depth_range(cx, fb, part, f)?,
                     None => part,
+                };
+                let part = match viewport_fold == Some(o.link.object) {
+                    true => fold_viewport(cx, fb, part)?,
+                    false => part,
                 };
                 let part = match private_mask.filter(|m| m.object == o.link.object) {
                     Some(m) => {
@@ -2670,6 +2678,34 @@ fn fold_depth_range(
         fb.store(p, distance, MemAccess::default())?;
     }
     fb.composite_insert(folded, position, &[2])
+}
+
+/// The position `position` (a `float4`) of a vertex function compiled under
+/// `LoweringInputs::viewport_fold`, its x and y through the map of the draw's viewport:
+/// `sx * x + tx * w` and `sy * y + ty * w`, `[sx, tx, sy, ty]` the bits of
+/// `PushField::ViewportFold`. The arithmetic is the device's (`PrecisionNote::DeviceArithmetic`).
+fn fold_viewport(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    position: SValue,
+) -> BResult<SValue> {
+    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let map = cx.push_field(fb, PushField::ViewportFold)?;
+    let w = fb.composite_extract(position, &[3])?;
+    let mut folded = position;
+    for axis in 0..2 {
+        let mut word = |i: u32| -> BResult<SValue> {
+            let bits = fb.composite_extract(map, &[0, i])?;
+            fb.convert(ConvOp::Bitcast, bits, f32_)
+        };
+        let (scale, offset) = (word(2 * axis)?, word(2 * axis + 1)?);
+        let at = fb.composite_extract(position, &[axis])?;
+        let scaled = fb.binary(BinOp::FMul, scale, at)?;
+        let moved = fb.binary(BinOp::FMul, offset, w)?;
+        let sum = fb.binary(BinOp::FAdd, scaled, moved)?;
+        folded = fb.composite_insert(sum, folded, &[axis])?;
+    }
+    Ok(folded)
 }
 
 /// A vertex function's index `index` (an integer held zero-extended in its 32-bit container)

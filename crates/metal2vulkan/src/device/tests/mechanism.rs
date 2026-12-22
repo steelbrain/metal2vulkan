@@ -80,6 +80,7 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::DroppedColor { color: 1 },
         RuntimeFact::DepthClampRange,
         RuntimeFact::DepthRangeFold,
+        RuntimeFact::ViewportFold,
         RuntimeFact::TileThreadgroup { tile_sized: true },
         RuntimeFact::ObjectThreadgroupArena {
             static_bytes: 16,
@@ -151,6 +152,7 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::PrivateArena { .. } => 50,
         RuntimeFact::StencilBitDraws => 51,
         RuntimeFact::RobustStorageBuffers => 44,
+        RuntimeFact::ViewportFold => 52,
     }
 }
 
@@ -158,7 +160,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..52).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..53).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -202,6 +204,7 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::DroppedColor { .. }
                 | RuntimeFact::DepthClampRange
                 | RuntimeFact::DepthRangeFold
+                | RuntimeFact::ViewportFold
                 | RuntimeFact::RotatedWeights => Mechanism::Variant,
                 RuntimeFact::ImageViewShape { .. } => Mechanism::BinderView,
                 RuntimeFact::VertexFetch { .. } | RuntimeFact::TileAttachmentFormat { .. } => {

@@ -325,6 +325,12 @@ pub enum RuntimeFact {
     /// range past `[0, 1]` maps clip space as Metal maps it: `[[position]].z` reads
     /// `znear + z * (zfar - znear)`, and the depth stored and tested is that clamped to `[0, 1]`.
     DepthRangeFold,
+    /// The vertex function was compiled under `VariantKey::viewport_fold`
+    /// (`LoweringInputs::viewport_fold`) and stores its position: its x and y are the ones it
+    /// returned, scaled and offset by `PushField::ViewportFold`. The consumer draws it through a
+    /// viewport Vulkan takes, and pushes the map that carries Metal's viewport's clip space to
+    /// that one's.
+    ViewportFold,
 }
 
 impl RuntimeFact {
@@ -386,6 +392,7 @@ impl RuntimeFact {
             RuntimeFact::StencilBitDraws => "StencilBitDraws",
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
             RuntimeFact::DepthRangeFold => "DepthRangeFold",
+            RuntimeFact::ViewportFold => "ViewportFold",
         }
     }
 }

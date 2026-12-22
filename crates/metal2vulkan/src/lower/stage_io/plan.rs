@@ -188,6 +188,21 @@ fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// The viewport fold of a vertex function compiled under `LoweringInputs::viewport_fold` that
+/// stores its position, whose x and y each return maps by `PushField::ViewportFold`. A function
+/// that stores no position has nothing to fold.
+fn viewport_fold(cx: &mut SelectCx<'_>) {
+    let Some(position) = cx.families.stage_io.invariant else {
+        return;
+    };
+    cx.facts.insert(RuntimeFact::ViewportFold);
+    cx.push.insert(PushField::ViewportFold);
+    // The device's arithmetic, not the rounding of Metal's viewport transform, on every function
+    // compiled under it, whatever the map.
+    cx.precision.insert(PrecisionNote::DeviceArithmetic);
+    cx.families.stage_io.viewport_fold = Some(position);
+}
+
 fn limit(f: Feature, limit: VkLimit, required: u64, available: u32) -> Error {
     Unsupported::needs(
         f,
@@ -2457,6 +2472,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     }
     if cx.inputs.depth_range_fold && cx.stage == Stage::Vertex {
         depth_range_fold(cx)?;
+    }
+    if cx.inputs.viewport_fold && cx.stage == Stage::Vertex {
+        viewport_fold(cx);
     }
     // The primitive ID a fragment function reads from its varying.
     if cx.inputs.primitive_id_varying && cx.stage == Stage::Vertex {

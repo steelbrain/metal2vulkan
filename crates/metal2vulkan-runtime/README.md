@@ -8009,12 +8009,22 @@ cache is answered compile-required on both.
   front-facing winding is Vulkan's front face of the same name. A viewport of no width or height,
   or with a NaN origin x, draws nothing, as Metal's. Metal clips a draw to the pixels its viewport
   covers, so the scissor is Metal's rectangle cut to them; a rectangle past Metal's render area,
-  which Metal's validation stops, is cut to it, as plain Metal cuts it. A viewport Vulkan takes no
-  form of (a negative width, or an extent or corner past the device's `maxViewportDimensions`
-  and `viewportBoundsRange`) that covers no pixel of Metal's render area, such as one whose
-  origin lies far past the area, draws nothing, as Metal's: the draw records a viewport of no
-  extent at the area's origin behind an empty scissor. A stencil reference saturates at 255, as
-  Metal stores it.
+  which Metal's validation stops, is cut to it, as plain Metal cuts it. A stencil reference
+  saturates at 255, as Metal stores it.
+- Vulkan takes no viewport of a negative width, through which Metal mirrors the draw, nor one past
+  `maxViewportDimensions` and `viewportBoundsRange`, which the runtime takes as those of 16384 a
+  side, Metal's largest texture's, on every device. A draw through one draws through the state's
+  viewport twin: its content lowered again, its vertex function scaling and offsetting its
+  position's x and y by the map each draw pushes, into the clip space of the viewport the draw
+  records: the same pixels from their other end for a mirrored one, and for one past the bounds
+  its part over the render area and as far around it as those bounds hold. So a draw covers,
+  reads as its `[[position]]` and winds as Metal's does (the conformance suite's
+  `mirrored-viewports` and `viewports-past-the-largest-target`), through the device's arithmetic
+  (`RenderCommandEncoder::VIEWPORT_NOTE`). The twin folds the first viewport's map, is made and
+  held as the depth range twin below (`Metrics::viewport_twins`), and folds that range too where
+  the draw needs both. Such a viewport that covers no pixel of Metal's render area, such as one
+  whose origin lies far past it, draws nothing, as Metal's, and needs no twin: the draw records a
+  viewport of no extent at the area's origin behind an empty scissor.
 - A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set, as Metal and its API
   validation take it. Metal maps clip space's z through it unclamped into a fragment function's
   `[[position]].z`, a depth attachment stores that, and a `[[depth]]` output, clamped to
@@ -8414,11 +8424,14 @@ cache is answered compile-required on both.
   clamped to the range's part in `[0, 1]` (the probe above), such a draw is refused
   (`DrawKind::Viewport`), as is a draw of a vertex function that writes `[[viewport_array_index]]`
   while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
-  range), a draw of a vertex function the consumer compiled, which has no AIR to fold, and a mesh
-  draw, which has no vertex function: the fold in a mesh function that writes no per-primitive
-  viewport index is not built. A mesh state lowers none of its functions apart from its compile,
-  so its fragment function, from its AIR, is taken to read `[[position]]`'s z or w, and its draws
-  under such a range are refused with or without a depth attachment.
+  range, as a viewport twin folds one map), a draw of a vertex function the consumer compiled,
+  which has no AIR to fold, and a mesh draw, which has no vertex function: the fold in a mesh
+  function that writes no per-primitive viewport index is not built. A mesh state lowers none of
+  its functions apart from its compile, so its fragment function, from its AIR, is taken to read
+  `[[position]]`'s z or w, and its draws under such a range are refused with or without a depth
+  attachment. A viewport twin (`set_viewport`, above) is as much a stall of the first draw through
+  it of each content, unmeasured, and holds as many `VkPipeline`s; a content whose draws need its
+  map, its range and both holds three twins.
 - On a device with the attachment feedback loop, a draw sets the loop's enable to the colour
   aspect only where it reads an attachment through the loop: a texture that reaches the
   attachment's level and layer, a texture of an image the pass moved, or a colour the fragment
@@ -8494,19 +8507,14 @@ cache is answered compile-required on both.
   a draw of lines or a line strip while the encoder's line width
   (`set_line_width`, which keeps every width) is not 1 (`LineWidth`): Metal draws such a line as a
   parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`) the
-  floor does not require; a viewport Vulkan's is not that covers a pixel of Metal's render area
-  (`set_viewport`, `set_viewports`), as no Vulkan viewport maps clip space as it does: a negative
-  width, which Metal mirrors; or an extent or corner past the device's
-  `maxViewportDimensions` and `viewportBoundsRange`, which, as Vulkan's bounds reach at least twice
-  the largest extent past either side of the origin, is a viewport wider or taller than
-  `maxViewportDimensions` over the area, or one whose edge lies inside the last pixel of an area of
-  that largest size; at a draw, a viewport depth range past `[0, 1]` where the draw's pass has a
-  depth attachment or its fragment function may read `[[position]]`'s z or w and no depth range
-  twin draws it (under the `Clamp` mode, for a vertex function that writes
-  `[[viewport_array_index]]` under viewports of different ranges, for a vertex function the
-  consumer compiled, or for a mesh draw: above, and the depth range twin's known gap below); a
-  pipeline state whose formats are not the pass's attachments' (but for colours past the pass's
-  last colour attachment, above), a draw that binds a texture whose image the pass renders, where
+  floor does not require; a draw through a viewport of a negative width or past the bounds of 16384
+  a side, or of a depth range past `[0, 1]` where the draw's pass has a depth attachment or its
+  fragment function may read `[[position]]`'s z or w, that no twin draws (for a vertex function
+  that writes `[[viewport_array_index]]` under viewports of different maps or ranges, for a vertex
+  function the consumer compiled, for a mesh draw, or, for the depth range, under the `Clamp` mode:
+  above, and the depth range twin's known gap below) (`Viewport`); a pipeline
+  state whose formats are not the pass's attachments' (but for colours past the pass's last colour
+  attachment, above), a draw that binds a texture whose image the pass renders, where
   neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
   naming why): on every device, with the attachment feedback loop or without it, a read from a
   mesh draw's object or mesh function at the rendered level and layer (`ObjectRead`, `MeshRead`),

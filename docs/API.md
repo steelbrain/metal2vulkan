@@ -1988,7 +1988,9 @@ the translated module, the pixel format, the descriptor or the state, on every d
   `RenderCommandEncoder::DEPTH_BIAS_NOTE` (`DeviceDepthBias`, of a draw of triangles under a depth
   bias), `RenderCommandEncoder::DEPTH_RANGE_NOTE` (`DeviceArithmetic`, of every draw through a depth
   range twin: a draw under a viewport depth range past `[0, 1]` that its depth attachment or
-  fragment function reads), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
+  fragment function reads), `RenderCommandEncoder::VIEWPORT_NOTE` (`DeviceArithmetic`, of every draw
+  through a viewport twin: a draw through a viewport of a negative width or past the bounds of 16384
+  a side), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
   strip, and of a draw of triangles under the `Lines` fill mode) and
   `RenderCommandEncoder::VISIBILITY_NOTE` (`DeviceOcclusionCount`, of a `Boolean` or `Counting`
   visibility result).
@@ -2268,14 +2270,18 @@ category, and says what makes an operation carry the note and what may differ. E
   compile, whatever the range: its position's z is `znear * w + (zfar - znear) * z`, which the
   device then divides by `w`, where Metal's viewport transform computes
   `znear + z / w * (zfar - znear)`; the two round differently, so the depth a draw of it stores,
-  tests and reads in `[[position]].z` can differ from Metal's in its last bits. A fragment function
+  tests and reads in `[[position]].z` can differ from Metal's in its last bits. One compiled under
+  `LoweringInputs::viewport_fold` records it on every such compile too: its position's x and y are
+  scaled and offset into another viewport's clip space, which the device's viewport transform then
+  maps, where Metal's maps them once, so a vertex can land a last bit off Metal's. A fragment function
   whose own blend into a 32-bit float attachment (`ChannelWrite::FloatBlend`) weighs a term by a
   factor other than zero or one records it too: it rounds each product and then the sum, where
   Metal's blend fuses the destination's product into the sum (for a `half` output, computed against
   an Apple M3 Max's recorded words, at most two units in the last place of a `float` at the largest
   operand). In
   `metal2vulkan-runtime` every draw through a depth range twin carries it, statically
-  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`).
+  (`RenderCommandEncoder::DEPTH_RANGE_NOTE`), and every draw through a viewport twin
+  (`RenderCommandEncoder::VIEWPORT_NOTE`).
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
   `PrecisionNote::DeviceSignedZeroInfNan`: Float operations LLVM requires to keep signed zeros,
   infinities, and NaNs, or a fragment function's own blend into a 32-bit float attachment, run

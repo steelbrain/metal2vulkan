@@ -630,6 +630,11 @@ pub enum PushField {
     /// the bits of two `f32`s, `[znear, zfar - znear]` of the draw's viewport 0, the position's z
     /// the function stores being `znear * w + (zfar - znear) * z`.
     DepthRangeFold,
+    /// The map of the draw's viewport for a vertex function compiled under
+    /// `LoweringInputs::viewport_fold` (`RuntimeFact::ViewportFold`): one `uvec4` holding the bits
+    /// of four `f32`s, `[sx, tx, sy, ty]`, the position's x and y the function stores being
+    /// `sx * x + tx * w` and `sy * y + ty * w`.
+    ViewportFold,
     /// The draw's layout for a vertex function compiled in the primitive ID's de-indexed form
     /// (`LoweringInputs::primitive_id_indices`), a `uvec4`, of a draw run from vertex 0: 0, the
     /// index count, the first instance, and the base vertex. Stream position `p = VertexIndex`

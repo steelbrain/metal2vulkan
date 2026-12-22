@@ -751,6 +751,18 @@ pub struct LoweringInputs {
     /// A function that stores no position compiles as without it; so does any other stage.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_range_fold: bool,
+    /// The vertex function folds the map of the draw's viewport into its position
+    /// (`VariantKey::viewport_fold`): the variant a draw runs through a viewport Metal takes and
+    /// Vulkan does not, of a negative width or an extent past every target. Under it the function
+    /// stores its position's x and y as `sx * x + tx * w` and `sy * y + ty * w`, `[sx, tx, sy,
+    /// ty]` read from `PushField::ViewportFold`, and its z and w as it returned them: the consumer
+    /// draws it through a viewport Vulkan takes, with the scale and offset that carry clip space
+    /// from the one to the other. It states `RuntimeFact::ViewportFold`. It reads one map, as
+    /// [`depth_range_fold`](Self::depth_range_fold) reads one range: a consumer runs a function
+    /// that writes `[[viewport_array_index]]` under it only where every viewport set has that map.
+    /// A function that stores no position compiles as without it; so does any other stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub viewport_fold: bool,
     /// Where a fragment function's push fields start on `Device::from_queries`' profile, whose
     /// render pipeline pushes one range `[0, W)` for both stages, `W` the device's push window
     /// ([`DeviceProfile::push_window`](crate::device::DeviceProfile::push_window), 256 or 128):

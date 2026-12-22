@@ -413,6 +413,10 @@ pub fn function_key(
         h.bytes(b"depth-range-fold");
     }
     // Appended only when set.
+    if inputs.viewport_fold {
+        h.bytes(b"viewport-fold");
+    }
+    // Appended only when set.
     if inputs.push_base != 0 {
         h.bytes(b"push-base").u64(u64::from(inputs.push_base));
     }

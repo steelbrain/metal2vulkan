@@ -9,18 +9,19 @@
 //! | `mirrored-viewports` | a triangle of no symmetry through viewports of every sign of width and height, then through the mirrored one under each cull mode: where it lands, what the fragment function reads of its position, and which side faces front |
 //! | `viewports-past-the-largest-target` | the same triangle through viewports 40,000 pixels wide, one of them mirrored and one whose origin lies 70,000 pixels off the target, and a rectangle of a few pixels' width through one 40,000 tall and one 40,000 both ways, each of which ends in its cell |
 //!
-//! The tall viewports end in the target and draw rectangles, where an M3 Max draws what the
-//! viewport's formula says. It draws nothing through one that starts in the target and runs 40,000
-//! down, and through one that runs 20,000 to each side of it an edge 6 pixels across from end to
-//! end lands more than a pixel from where its ends put it.
+//! An M3 Max leaves that documented formula at a viewport 40,000 pixels tall: it draws nothing
+//! through one that starts in the target, and through one that reaches 20,000 past it on each side
+//! an edge 6 pixels across from end to end lands more than a pixel from where its ends put it. The
+//! runtime follows the formula there, so this case holds no such draw: its tall viewports end in
+//! the target and draw rectangles, which both draw as the formula says.
 //!
 //! `rfb_position` returns the fragment's `[[position]]` x, y and z, and 1 for a front-facing
 //! primitive, -1 for a back-facing one. The triangle's depth is one value, so no interpolation
 //! rounds it, and its edges pass no pixel centre within a twentieth of a pixel, so every rule of
 //! coverage draws the same pixels.
 //!
-//! Nothing here can fault a GPU: one pass a case, at most six draws of three or four vertices over a
-//! small target, no loop in the fixture, and a scissor rectangle inside the target for each draw
+//! Nothing here can fault a GPU: one pass a case, at most six draws of three or four vertices over
+//! a small target, no loop in the fixture, and a scissor rectangle inside the target for each draw
 //! of the wide viewports.
 
 use super::viewport_cuts::{drawn, plane, target_spec, work, CLEAR, FORMAT};

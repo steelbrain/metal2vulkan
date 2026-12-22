@@ -96,11 +96,17 @@ mod on_device {
             [
                 encoder.alpha_test,
                 encoder.viewport_count.into(),
-                (encoder.viewports[0].znear as f32).to_bits(),
-                ((encoder.viewports[0].zfar - encoder.viewports[0].znear) as f32).to_bits(),
                 encoder.factor_stride as u32,
                 encoder.factor_scale.to_bits(),
             ],
+            (
+                [
+                    encoder.viewports[0].znear,
+                    encoder.viewports[0].zfar - encoder.viewports[0].znear,
+                ]
+                .map(|word| word as f32),
+                [0.0; 4],
+            ),
             (
                 &encoder.moved,
                 &encoder.shadow_slots,

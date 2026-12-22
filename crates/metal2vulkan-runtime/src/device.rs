@@ -1274,7 +1274,6 @@ impl Device {
             max_group_count: limits.max_compute_work_group_count,
             max_shared_memory: limits.max_compute_shared_memory_size,
             max_viewport: limits.max_viewport_dimensions,
-            viewport_bounds: limits.viewport_bounds_range,
             max_framebuffer_layers: limits.max_framebuffer_layers,
             arena_budget: crate::arena::budget(&capabilities.memory, max_block_len),
             max_framebuffer: [limits.max_framebuffer_width, limits.max_framebuffer_height],
@@ -2442,8 +2441,6 @@ pub(crate) struct EncoderLimits {
     pub(crate) max_shared_memory: u32,
     /// `maxViewportDimensions`.
     pub(crate) max_viewport: [u32; 2],
-    /// `viewportBoundsRange`.
-    pub(crate) viewport_bounds: [f32; 2],
     /// `maxFramebufferLayers`: the most layers a render pass renders (`renderTargetArrayLength`).
     pub(crate) max_framebuffer_layers: u32,
     /// The most bytes a dispatch's slots of the private arena take (`crate::arena::budget`).
@@ -2454,6 +2451,16 @@ pub(crate) struct EncoderLimits {
     /// `maxVertexInputBindingStride`: the largest stride a draw binds a fixed-function vertex
     /// buffer at.
     pub(crate) max_vertex_stride: u32,
+}
+
+impl EncoderLimits {
+    /// The widest and the tallest viewport a draw records: Metal's largest 2D texture's side, on
+    /// every device whose `maxViewportDimensions` holds it, so each maps the same viewports
+    /// (`RenderCommandEncoder::set_viewport`). `viewportBoundsRange` reaches twice it on each side
+    /// of the origin, as Vulkan has it reach twice `maxViewportDimensions`.
+    pub(crate) fn viewport_sides(&self) -> [f64; 2] {
+        self.max_viewport.map(|side| f64::from(side.min(16_384)))
+    }
 }
 
 impl Core {

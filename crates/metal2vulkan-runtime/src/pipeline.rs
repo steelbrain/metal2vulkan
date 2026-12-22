@@ -1219,6 +1219,10 @@ pub(crate) enum FieldValue {
     /// near, which a depth range twin's vertex function folds into its position
     /// (`PushField::DepthRangeFold`, `crate::RenderPipelineState::folded`).
     DepthRangeFold,
+    /// Four `f32`s: the scales and offsets from the clip space of the encoder's first viewport to
+    /// that of the one the draw records, which a viewport twin's vertex function folds into its
+    /// position (`PushField::ViewportFold`, `crate::RenderPipelineState::folded`).
+    ViewportFold,
     /// A `u64`: the address of the execution range the vertex function of a state made for
     /// indirect command buffers tests its command against (`PushField::IndirectRange`): the
     /// ring's range of every command (`Ring::whole`) for a direct draw and an execution over a

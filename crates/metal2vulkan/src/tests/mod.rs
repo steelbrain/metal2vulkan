@@ -225,6 +225,7 @@ mod engine_untyped_buffer_handles;
 mod engine_variant_reconvergence;
 mod engine_vertex_fetch;
 mod engine_vertex_variants;
+mod engine_viewport_fold;
 mod engine_volatile;
 mod engine_widest_pin;
 mod engine_word_attachments;
