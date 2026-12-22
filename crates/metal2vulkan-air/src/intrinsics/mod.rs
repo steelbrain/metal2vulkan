@@ -432,7 +432,8 @@ pub enum DeclClass {
 const ROUTINE_PREFIX: &[u8] = b"___metal_";
 
 /// The Metal runtime routine a declaration named `name` is, when the math family models it:
-/// `___metal_frexp_*` or `___metal_ilogb_*`.
+/// `___metal_frexp_*`, `___metal_ilogb_*`, `___metal_extract_bits_*`, `___metal_insert_bits_*` or
+/// `___metal_reverse_bits_*`.
 fn routine(name: &[u8]) -> Option<Math> {
     let rest = name.strip_prefix(ROUTINE_PREFIX)?;
     Math::parse_routine(std::str::from_utf8(rest).ok()?)
@@ -447,7 +448,7 @@ pub(crate) fn is_routine_family(name: &[u8]) -> bool {
 
 /// Whether a declaration named `name` is an intrinsic: its name has the `air.` or the `llvm.`
 /// prefix of the stable ABI, or it is a Metal runtime routine the math family models (`frexp`,
-/// `ilogb`). Any other declaration is an ordinary function.
+/// `ilogb`, the bit-field functions). Any other declaration is an ordinary function.
 pub fn is_intrinsic_name(name: &[u8]) -> bool {
     name.starts_with(b"air.") || name.starts_with(b"llvm.") || routine(name).is_some()
 }

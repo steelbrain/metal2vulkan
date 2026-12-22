@@ -46,6 +46,11 @@
 //! ([`Math::parse_routine`]). They decode into this family as [`MathFn::Frexp`] and
 //! [`MathFn::Ilogb`]; canonicalization replaces each call by the routine's measured answer in
 //! plain AIR (`air::canon::routine`).
+//!
+//! Metal 1.2 and 2.0 name three integer functions as such routines too, which every later version
+//! names `air.`: `___metal_extract_bits_<T>`, `___metal_insert_bits_<T>_<T>` and
+//! `___metal_reverse_bits_<T>`, `T` as in `int32`, `v2uint16`. Both spellings of one read to one
+//! `Math`.
 
 use super::sig::{ImmKind, Immediates, Operand, Signature};
 use super::ty::{Elem, NumTy, Sign};
@@ -478,39 +483,66 @@ impl Math {
 
     /// Parse the part of a Metal runtime routine's name after `___metal_`:
     /// `frexp_<T>_pthread<I>` or `ilogb_<T>`, `T` one of `float`, `half`, `v<n>float`,
-    /// `v<n>half` and `I` the `int32` of its lanes (`int32`, `v<n>int32`). `None` is no routine
-    /// this family models.
+    /// `v<n>half` and `I` the `int32` of its lanes (`int32`, `v<n>int32`); or `extract_bits_<T>`,
+    /// `insert_bits_<T>_<T>` or `reverse_bits_<T>`, `T` an 8-, 16- or 32-bit `int<w>` or `uint<w>`
+    /// or a vector of it. `None` is no routine this family models.
     pub(super) fn parse_routine(rest: &str) -> Option<Math> {
-        /// A routine type token: `float`, `half`, `int32`, or `v<n>` of one.
-        fn ty(token: &str) -> Option<NumTy> {
-            let (lanes, elem) = match token.strip_prefix('v') {
-                Some(rest) => {
-                    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-                    let (count, elem) = rest.split_at_checked(digits)?;
-                    if count.starts_with('0') {
-                        return None;
-                    }
-                    let lanes: u32 = count.parse().ok()?;
-                    (lanes >= 2).then_some((lanes, elem))?
-                }
-                None => (1, token),
+        /// The lane count of a routine type token (`v<n>` of an element, else one) and the element.
+        fn lanes(token: &str) -> Option<(u32, &str)> {
+            let Some(rest) = token.strip_prefix('v') else {
+                return Some((1, token));
             };
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            let (count, elem) = rest.split_at_checked(digits)?;
+            if count.starts_with('0') {
+                return None;
+            }
+            let lanes: u32 = count.parse().ok()?;
+            (lanes >= 2).then_some((lanes, elem))
+        }
+        /// A routine's integer type token: its sign and shape.
+        fn int(token: &str) -> Option<(Sign, NumTy)> {
+            let (lanes, elem) = lanes(token)?;
+            let (sign, bits) = match elem.strip_prefix('u') {
+                Some(elem) => (Sign::Unsigned, elem),
+                None => (Sign::Signed, elem),
+            };
+            let elem = match bits {
+                "int8" => Elem::I8,
+                "int16" => Elem::I16,
+                "int32" => Elem::I32,
+                _ => return None,
+            };
+            Some((sign, NumTy { elem, lanes }))
+        }
+        /// A routine's float type token.
+        fn float(token: &str) -> Option<NumTy> {
+            let (lanes, elem) = lanes(token)?;
             let elem = match elem {
                 "float" => Elem::F32,
                 "half" => Elem::F16,
-                "int32" => Elem::I32,
                 _ => return None,
             };
             Some(NumTy { elem, lanes })
         }
         let (f, ty) = if let Some(rest) = rest.strip_prefix("frexp_") {
             let (t, i) = rest.split_once("_pthread")?;
-            let (t, i) = (ty(t)?, ty(i)?);
-            (i == t.with_elem(Elem::I32)).then_some((MathFn::Frexp, t))?
+            let t = float(t)?;
+            (int(i)? == (Sign::Signed, t.with_elem(Elem::I32))).then_some((MathFn::Frexp, t))?
+        } else if let Some(t) = rest.strip_prefix("ilogb_") {
+            (MathFn::Ilogb, float(t)?)
+        } else if let Some(t) = rest.strip_prefix("extract_bits_") {
+            let (sign, t) = int(t)?;
+            (MathFn::ExtractBits(sign), t)
+        } else if let Some(rest) = rest.strip_prefix("insert_bits_") {
+            let (base, insert) = rest.split_once('_')?;
+            let (sign, t) = int(base)?;
+            (base == insert).then_some((MathFn::InsertBits(sign), t))?
         } else {
-            (MathFn::Ilogb, ty(rest.strip_prefix("ilogb_")?)?)
+            let (_, t) = int(rest.strip_prefix("reverse_bits_")?)?;
+            (MathFn::ReverseBits, t)
         };
-        ty.elem.is_float().then_some(Math {
+        Some(Math {
             f,
             precision: Precision::Precise,
             ty,
