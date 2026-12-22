@@ -24,7 +24,7 @@ fn of_rt(error: rt::Error) -> Failure {
 /// The runtime's usage for the raw bits a case states: `MTLResourceUsageRead`, `Write` and
 /// `Sample`, a refusal of any other bit, and `Unavailable` for
 /// no bit, a usage the runtime's type does not state.
-fn usage(bits: u64) -> Answer<rt::ResourceUsage> {
+pub(super) fn usage(bits: u64) -> Answer<rt::ResourceUsage> {
     if bits & !7 != 0 {
         return Err(Failure::named("NoSuchResourceUsage", format!("{bits:#x}")));
     }

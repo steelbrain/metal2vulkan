@@ -140,6 +140,7 @@ pub mod nearest_positions;
 pub mod norm_storage_writes;
 pub mod one_level_filters;
 pub mod padded_blends;
+pub mod padded_plane_handles;
 pub mod pass_attachment_pairs;
 pub mod pass_bound_pairs;
 pub mod pass_bytes;
@@ -696,6 +697,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(sampler_bind_clamps::all());
     cases.extend(sampler_crossings::boxed());
     cases.extend(one_level_filters::all());
+    cases.extend(padded_plane_handles::all());
     cases.extend(render_chains::boxed());
     cases.extend(compute_render_chains::boxed());
     cases.extend(draw_state_changes::boxed());

@@ -6,11 +6,12 @@
 //! a pass's other commands, and the command buffer still commits. A range setter is its slots set
 //! one by one, which is what Metal's range call is.
 
+use super::compute::usage;
 use super::{keep, waited_for, RtSide, WAIT};
 use crate::case::{Answer, Failure, Handle, PassOutcome};
 use crate::render::{
     AttachmentPlace, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
-    StageFunction, TargetSpec, ViewportRect,
+    StageFunction, StepResource, TargetSpec, ViewportRect,
 };
 use crate::transcript::{Negative, Value};
 use crate::values::{
@@ -856,6 +857,16 @@ impl RtSide<'_> {
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
             RenderStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),
+            RenderStep::UseResource {
+                resource,
+                usage: bits,
+            } => {
+                let resource = match resource {
+                    StepResource::Buffer(held) => rt::Resource::Buffer(buffer(*held)?),
+                    StepResource::Texture(held) => rt::Resource::Texture(texture(*held)?),
+                };
+                (encoder.use_resource(resource, usage(bits.as_raw() as u64)?)).map_err(of_rt)
+            }
             other => Err(Failure::unavailable(&step_name(other))),
         }
     }
