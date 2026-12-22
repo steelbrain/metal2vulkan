@@ -3592,11 +3592,12 @@ same colour with the larger mantissas.
   | Iris Xe (ANV, Mesa 26.2.6) | 4.31, 7.28 ms | 7.18, 14.3 ms | 13.5, 26.2 ms |
   | RX 7900 XTX (RADV, Mesa 26.3.2) | 0.42, 0.68 ms | 0.70, 1.30 ms | 1.32, 2.29 ms |
   | RTX 3090 (NVIDIA 620.85.02) | 0.42, 0.53 ms | 0.58, 0.97 ms | 1.04, 1.94 ms |
+  | RTX 2080 (NVIDIA 620.85.02) | 0.66, 0.95 ms | 0.97, 1.88 ms | 1.78, 3.45 ms |
 
   A draw at texel centres, and one no bound sampler of which filters, took no more than with the
-  device's filter on each. A driver compiles the filter again at each sample, so a function past 16 keeps
-  the device's: a fixed bound. The first draw of a state of nothing else, every driver cache off,
-  took, translated and compiled:
+  device's filter on each. A driver compiles the filter again at each sample, so a function past 16
+  keeps the device's: a fixed bound. The first draw of a state of nothing else, every driver cache
+  off, took, translated and compiled:
 
   | Samples | 1 | 4 | 16 | 32 |
   |---|---|---|---|---|
@@ -3612,10 +3613,17 @@ same colour with the larger mantissas.
   | RTX 5080 (NVIDIA 615.71.09): none bound filters | 12 ms | 18 ms | 43 ms | 70 ms |
   | linear | 22 ms | 31 ms | 67 ms | 138 ms |
   | any other | 42 ms | 60 ms | 106 ms | 184 ms |
+  | Iris Xe (ANV, Mesa 26.2.6): none bound filters | 8 ms | 18 ms | 75 ms | 174 ms |
+  | linear | 19 ms | 74 ms | 482 ms | |
+  | any other | 26 ms | 61 ms | 319 ms | |
 
-  Each is the least of two runs, the RTX 5080's beside other work of its host. Sixteen samples add
-  63 ms there at most, and 32 add 115 ms; the Iris Xe's times are not measured. A texture of another
-  format at the same slot runs the content without the filter.
+  Each is the least of two runs, the RTX 5080's beside other work of its host; the Iris Xe's are of
+  the bound as it stands, so 32 samples hold no filter there. Sixteen samples add 63 ms on the RTX
+  5080 at most, and 32 add 115 ms. The Iris Xe's driver takes longest: the filter adds 56 ms at 4
+  samples, 131 ms at 8, 256 ms at 12 and 407 ms at 16, once for each such content. The bound
+  stays at 16 there too, as past it the colours between texels are wrong, by up to 0.45 (above), in
+  every frame; no recording of ours makes a texture of the format. A texture of another format at
+  the same slot runs the content without the filter.
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
   content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`), and
   so does the first that needs another of the three filters its samplers and textures may ask
