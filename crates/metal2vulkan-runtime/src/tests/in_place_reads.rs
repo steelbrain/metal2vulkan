@@ -42,7 +42,9 @@ mod on_device {
     /// on the rendering ended and begun again (`Metrics::rendering_interrupts` 2). Without it,
     /// where the target's image takes the input attachment usage, the own-pixel reads go in place:
     /// `Metrics::attachment_in_place_reads` grows by 2, the read of the clear and the read after
-    /// the barrier each wait on one in-pass barrier (`Metrics::in_pass_barriers` 2), and nothing is
+    /// the barrier each wait on one in-pass barrier (`Metrics::in_pass_barriers` 2; 1, the clear's,
+    /// where the reading pipeline orders its reads after earlier draws,
+    /// `floor::Capabilities::raster_order`), and nothing is
     /// copied or ends the rendering; the first-texel reads go through the shadow (the first draw
     /// clears it before the rendering begins, the one after the barrier copies the target into it,
     /// the rendering ended and begun again around the copy: one copy, one interrupt) and read
@@ -128,7 +130,10 @@ mod on_device {
                         [2, 0, 1, 0, 0, 0, 1],
                     ),
                     (true, false, _) => ("the feedback loop", [2, 0, 0, 0, 0, 0, 2]),
-                    (false, _, true) => ("the input attachment, in place", [0, 2, 2, 0, 0, 0, 0]),
+                    (false, _, true) => (
+                        "the input attachment, in place",
+                        [0, 2, 2 - u64::from(device.core().raster_order), 0, 0, 0, 0],
+                    ),
                     (false, _, false) => ("its shadow", [0, 0, 0, 1, 0, 0, 1]),
                 };
                 assert_eq!(
@@ -303,7 +308,8 @@ mod on_device {
     /// owed ends the rendering, records one barrier and begins it again
     /// (`Metrics::rendering_interrupts` 2). Without the loop, where the target's image takes the
     /// input attachment usage, the own-pixel reads go in place, each after one in-pass barrier (the
-    /// first's orders the clear before it), and the first-texel read copies the target into its
+    /// first's orders the clear before it; the second records none where the reading pipeline
+    /// orders its reads after earlier draws), and the first-texel read copies the target into its
     /// shadow, the rendering ended and begun again around the copy; where it takes none, every read
     /// goes through the shadow: the first clears it before the rendering begins, the second copies
     /// the target into it, the rendering ended and begun again around the copy, and the third finds
@@ -378,7 +384,10 @@ mod on_device {
             ];
             let (form, want) = match (looped, inputs) {
                 (true, _) => ("the feedback loop", [3, 0, 1, 0, 2]),
-                (false, true) => ("the input attachment, then its shadow", [0, 2, 2, 1, 1]),
+                (false, true) => (
+                    "the input attachment, then its shadow",
+                    [0, 2, 2 - u64::from(device.core().raster_order), 1, 1],
+                ),
                 (false, false) => ("its shadow", [0, 0, 0, 1, 1]),
             };
             assert_eq!(

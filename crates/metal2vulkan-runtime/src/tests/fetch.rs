@@ -12,7 +12,9 @@
 pub(crate) mod on_device {
     use crate::floor::ATTACHMENT_READ_EXTENSIONS;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, each_device_with};
+    use crate::tests::command::on_device::{
+        each_device, each_device_and_without, each_device_with, Without,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
@@ -78,6 +80,9 @@ pub(crate) mod on_device {
         Loop,
         /// In place, through the attachment's input attachment.
         InPlace,
+        /// The same, by a pipeline whose fragments Vulkan orders after the colour writes of every
+        /// earlier fragment at the pixel (`Core::raster_order`).
+        Ordered,
         /// In place, through coherent `VK_EXT_shader_tile_image` reads.
         TileImage,
         /// Through a copy into the image's shadow.
@@ -89,6 +94,7 @@ pub(crate) mod on_device {
             match self {
                 Form::Loop => "the feedback loop",
                 Form::InPlace => "the input attachment, in place",
+                Form::Ordered => "the input attachment, in place and ordered",
                 Form::TileImage => "shader tile image, in place",
                 Form::Copy => "copies into the shadow",
             }
@@ -102,6 +108,7 @@ pub(crate) mod on_device {
         match (device.core().tile_image_color_read, looped, inputs) {
             (true, _, true) => Form::TileImage,
             (_, true, _) => Form::Loop,
+            (_, false, true) if device.core().raster_order => Form::Ordered,
             (_, false, true) => Form::InPlace,
             (_, false, false) => Form::Copy,
         }
@@ -252,8 +259,9 @@ pub(crate) mod on_device {
                 },
                 0,
             ),
-            // Coherent tile-image reads need no barriers; every draw in place.
-            Form::TileImage => (
+            // Reads Vulkan orders after every earlier fragment's colour writes need no barriers;
+            // every draw in place.
+            Form::Ordered | Form::TileImage => (
                 Counted {
                     in_place_reads: later,
                     ..none
@@ -343,7 +351,7 @@ pub(crate) mod on_device {
         ) else {
             return;
         };
-        each_device(Label::Fetch, |name, _, device| {
+        each_device_and_without(Label::Fetch, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
@@ -578,6 +586,12 @@ pub(crate) mod on_device {
             );
             assert_eq!(counted.copies, 0, "{name}");
             assert_eq!(counted.interrupts, 0, "{name}");
+            // The clear's alone: no fragment wrote it, so the pipeline's order does not reach it.
+            assert_eq!(
+                counted.in_pass_barriers,
+                u64::from(ordered),
+                "{name}: {draws} draws' barriers inside the rendering"
+            );
             let bytes = read(&color, 4);
             assert_eq!(bytes.len(), (SIDE * SIDE * 4) as usize);
             assert!(

@@ -125,7 +125,9 @@ mod on_device {
     /// through the image's shadow, each reading draw copying the whole texture for it; the
     /// fragment function's reads of its own pixel go in place where the pass is of the own inputs
     /// form, the second after one in-pass barrier (`Metrics::attachment_in_place_reads`,
-    /// `Metrics::in_pass_barriers`), else through the shadow too, with no in-pass barrier. Each
+    /// `Metrics::in_pass_barriers`), or none where the reading pipeline orders its reads after
+    /// earlier draws (`floor::Capabilities::raster_order`), else through the shadow too, with no
+    /// in-pass barrier. Each
     /// device prints its counts.
     #[test]
     fn every_device_orders_a_vertex_read_after_a_memory_barrier_by_ending_the_rendering() {
@@ -251,9 +253,9 @@ mod on_device {
                 false => {
                     assert_eq!(
                         (in_pass, loop_reads),
-                        (u64::from(in_place > 0), 0),
+                        (u64::from(in_place > 0 && !device.core().raster_order), 0),
                         "{name}: in-pass barriers, one where the fragment function reads in \
-                         place, and reads through the loop"
+                         place and its pipeline orders no read, and reads through the loop"
                     );
                     assert!(
                         whole > 0,

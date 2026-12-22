@@ -752,7 +752,9 @@ mod on_device {
     /// writes. The queries split, and the by-region barriers: through the loop, 3 (the first read's
     /// move ends the rendering, the `Counting` mode's second read's barrier splits, and the
     /// `Boolean` mode's second read's) and 3; in place, 3 and 4 (the `Counting` mode's first read's
-    /// barrier, for the pass's clear, splits too, and the `Boolean` mode's first read's does not);
+    /// barrier, for the pass's clear, splits too, and the `Boolean` mode's first read's does not),
+    /// or 1 and 1, the clear's, where the reading pipeline orders its reads after earlier draws
+    /// (`floor::Capabilities::raster_order`);
     /// through a copy, 3 (each read's copy ends the rendering while a query counts, the `Boolean`
     /// mode's first read's before its query begins) and 0. Neither mode's first read after a mode
     /// set splits a query, as none has begun.
@@ -803,6 +805,7 @@ mod on_device {
             let after = counters.metrics();
             let want = match (looped, in_place) {
                 (true, _) => (3, 3),
+                (false, true) if device.core().raster_order => (1, 1),
                 (false, true) => (3, 4),
                 (false, false) => (3, 0),
             };
