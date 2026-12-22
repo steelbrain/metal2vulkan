@@ -4074,8 +4074,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// loop whose target takes the input usage, the read at the fragment's own pixel goes through
     /// the pass's input attachment: nothing ends the rendering or is copied, and one barrier inside
     /// the subpass orders the clear before the first read and one what the memory barrier orders
-    /// before the second. The copies, their bytes and the live shadows are printed. Under unified
-    /// image layouts (`floor::Capabilities::unified_layouts`) the target is at home in the general
+    /// before the second, but where the reading pipeline orders its reads after earlier draws
+    /// (`floor::Capabilities::raster_order`), which records none before the second. The copies,
+    /// their bytes and the live shadows are printed. Under unified image layouts (`floor::Capabilities::unified_layouts`) the target is at home in the general
     /// layout, which the pass renders it in, so the pass, which opens its command buffer, records
     /// no start barrier, and its end records a barrier only for the feedback layout's move home:
     /// through the loop the device's table sees the same two feedback moves as on a device without
@@ -4114,6 +4115,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 let reading = state(name, &device, reading);
                 let color = readable(&device, PixelFormat::RGBA8Unorm, 1, index);
                 let in_place = !looped && case == "own pixel" && color.takes_input();
+                // The reading pipeline orders its read after earlier draws: no barrier does.
+                let ordered = u64::from(in_place && device.core().raster_order);
                 // The upload that moves the new target to its home layout, in a submission apart.
                 let upload = queue.command_buffer().expect("a command buffer");
                 (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
@@ -4150,13 +4153,14 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 // records ahead of the pass: the one that moves the new shadow home, from
                 // undefined to shader-read-only, where the copies' barriers take it from, and the
                 // upload's end. In place: the pass's two, two inside the subpass, for the clear and
-                // for the memory barrier, the segment's end. Under unified image layouts the pass's
+                // for the memory barrier (the pipeline's own order in place of the second, where it
+                // has one), the segment's end. Under unified image layouts the pass's
                 // start records nothing, and its end only the feedback layout's move home.
                 let barriers = match (looped, in_place, unified) {
                     (true, _, false) => 5,
                     (true, _, true) => 4,
-                    (false, true, false) => 5,
-                    (false, true, true) => 3,
+                    (false, true, false) => 5 - ordered,
+                    (false, true, true) => 3 - ordered,
                     (false, false, false) => 9,
                     (false, false, true) => 7,
                 };
@@ -4191,7 +4195,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 };
                 let expected = match (looped, in_place) {
                     (true, _) => [start, home, 0, 0, 1, 0, 2],
-                    (false, true) => [start, home, 0, 0, 1, 0, 2],
+                    (false, true) => [start, home, 0, 0, 1, 0, 2 - ordered],
                     (false, false) => [start, home, 0, 0, 1, 2, 4],
                 };
                 assert_eq!(grown, expected, "{name} {case}: barriers by cause");
@@ -4223,11 +4227,12 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 }
                 // The memory barrier's barrier, inside the rendering, by region, before a read at
                 // the fragment's own pixel: in place, and through the loop. In place the first
-                // read, of the clear, waits on one too.
+                // read, of the clear, waits on one too, and the second on none where its pipeline
+                // orders it.
                 let own_pixel = case == "own pixel";
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
-                    2 * u64::from(in_place) + u64::from(looped && own_pixel),
+                    2 * u64::from(in_place) - ordered + u64::from(looped && own_pixel),
                     "{name} {case}: barriers inside the rendering"
                 );
                 // The rendering ended and began again inside the one pass: through the loop, around
