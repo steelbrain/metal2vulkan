@@ -8293,7 +8293,7 @@ variant	metal2vulkan-air::intrinsics::Fp8::TensorE5M2	TensorE5M2
 variant	metal2vulkan-air::intrinsics::Fragment::Discard	Discard
 variant	metal2vulkan-air::intrinsics::Fragment::IsHelperThread	IsHelperThread
 variant	metal2vulkan-air::intrinsics::Fragment::MapCoordinates	MapCoordinates { to_physical: bool, integer: bool }
-variant	metal2vulkan-air::intrinsics::Fragment::NumSamples	NumSamples
+variant	metal2vulkan-air::intrinsics::Fragment::NumSamples	NumSamples { operand: bool }
 variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentMemory	AbsentMemory(AbsentAccess)
 variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentRead	AbsentRead(super::texture::Texture)
 variant	metal2vulkan-air::intrinsics::FunctionConstant::IsDefined	IsDefined

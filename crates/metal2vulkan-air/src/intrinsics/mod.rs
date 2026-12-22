@@ -227,7 +227,8 @@ impl AirIntrinsic {
     /// 64-bit atomic min or max without its result, the AIR 2.9 form of an atomic or a barrier,
     /// the AIR 2.7 form of a simdgroup-matrix block load or store, the AIR 2.5 kernel or vertex
     /// buffer setter without its attribute stride, the AIR 2.9 form of a tensor's extent or
-    /// strided initialization, the AIR 2.3 form of an asynchronous copy without its alignment).
+    /// strided initialization, the AIR 2.3 form of an asynchronous copy without its alignment, the
+    /// sample count of Metal 1.1 to 2.0 without its operand).
     fn alternative(self) -> Option<AirIntrinsic> {
         match self {
             AirIntrinsic::Texture(t) => t.alternative().map(AirIntrinsic::Texture),
@@ -237,6 +238,7 @@ impl AirIntrinsic {
             AirIntrinsic::IndirectCommand(c) => c.alternative().map(AirIntrinsic::IndirectCommand),
             AirIntrinsic::Tensor(t) => t.alternative().map(AirIntrinsic::Tensor),
             AirIntrinsic::AsyncCopy(a) => a.alternative().map(AirIntrinsic::AsyncCopy),
+            AirIntrinsic::Fragment(f) => f.alternative().map(AirIntrinsic::Fragment),
             _ => None,
         }
     }

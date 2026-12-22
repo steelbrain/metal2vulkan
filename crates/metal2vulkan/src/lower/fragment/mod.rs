@@ -743,8 +743,10 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
         Fragment::MapCoordinates { .. } => {
             Err(cx.invariant("a rasterization-rate map call canon compiles reached lowering"))
         }
-        Fragment::NumSamples if cx.stage == Stage::Fragment => num_samples(cx, inst, &call.args),
-        Fragment::NumSamples => Err(not_lowered()),
+        Fragment::NumSamples { .. } if cx.stage == Stage::Fragment => {
+            num_samples(cx, inst, &call.args)
+        }
+        Fragment::NumSamples { .. } => Err(not_lowered()),
         Fragment::IsHelperThread => {
             if cx.stage == Stage::Fragment {
                 cx.families.fragment.helper_queries = true;
@@ -754,15 +756,16 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
     }
 }
 
-/// `get_num_samples()`: the call with operand 0, as Metal's header spells it, is the pipeline's
-/// rasterization sample count, read from the `SpecKey::SampleCount` constant. Another operand has
-/// no established meaning and is refused.
+/// `get_num_samples()`: the call with operand 0, as Metal's header spells it, or with none, as it
+/// did up to Metal 2.0, is the pipeline's rasterization sample count, read from the
+/// `SpecKey::SampleCount` constant. Another operand has no established meaning and is refused.
 fn num_samples(
     cx: &mut SelectCx<'_>,
     inst: &Inst,
     args: &[Value],
 ) -> Result<FragmentStrategy, Error> {
     let zero = match args {
+        [] => true,
         [Value::Const(c)] => matches!(
             cx.entry.module.consts().get(*c).map(|k| &k.value),
             Some(Const::Int(0) | Const::Null)

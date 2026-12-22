@@ -164,8 +164,12 @@ pub enum Fragment {
         /// The `uint2` overload (`.v2i32`) rather than the `float2` one (`.v2f32`).
         integer: bool,
     },
-    /// `air.get_num_samples.i32`: `i32 (i32)`, the rasterization sample count.
-    NumSamples,
+    /// `air.get_num_samples.i32`: `i32 (i32)`, the rasterization sample count; without `operand`,
+    /// Metal 1.1 to 2.0's `i32 ()`, the same count.
+    NumSamples {
+        /// Whether the declaration takes the operand.
+        operand: bool,
+    },
     /// `air.quad_is_helper_thread` and `air.simd_is_helper_thread`: `i1 ()`, whether the calling
     /// thread is a helper. Apple's compiler takes both in every stage, and Metal answers them alike
     /// for every thread (measured): a fragment function's helper, one rasterization runs only to
@@ -193,10 +197,17 @@ impl Fragment {
                 to_physical: false,
                 integer: true,
             },
-            "get_num_samples.i32" => Fragment::NumSamples,
+            "get_num_samples.i32" => Fragment::NumSamples { operand: true },
             "quad_is_helper_thread" | "simd_is_helper_thread" => Fragment::IsHelperThread,
             _ => return None,
         })
+    }
+
+    /// The other declaration the same name may have: Metal 1.1 to 2.0's sample count without the
+    /// operand.
+    pub(super) fn alternative(self) -> Option<Fragment> {
+        (self == Fragment::NumSamples { operand: true })
+            .then_some(Fragment::NumSamples { operand: false })
     }
 
     /// The typed signature.
@@ -210,7 +221,13 @@ impl Fragment {
                     &[v2, Operand::Ptr(AddrSpace::Constant), num(Elem::I32, 1)],
                 )
             }
-            Fragment::NumSamples => Signature::new(num(Elem::I32, 1), &[num(Elem::I32, 1)]),
+            Fragment::NumSamples { operand } => {
+                let i32s = num(Elem::I32, 1);
+                match operand {
+                    true => Signature::new(i32s, &[i32s]),
+                    false => Signature::new(i32s, &[]),
+                }
+            }
             Fragment::IsHelperThread => Signature::new(num(Elem::I1, 1), &[]),
         }
     }

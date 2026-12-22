@@ -189,7 +189,7 @@ fn observes(callee: &Callee) -> Partition {
         | AirIntrinsic::AsyncCopy(_)
         | AirIntrinsic::Derivative(_)
         | AirIntrinsic::Fragment(
-            Fragment::Discard | Fragment::MapCoordinates { .. } | Fragment::NumSamples,
+            Fragment::Discard | Fragment::MapCoordinates { .. } | Fragment::NumSamples { .. },
         )
         | AirIntrinsic::Tensor(_)
         | AirIntrinsic::AccelerationStructure(_)
