@@ -793,7 +793,7 @@ BUFFER_META"#;
         // SAFETY: the buffer holds 32 slots of four words, which the finished draw wrote and whose
         // writes reach the host.
         let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 32 * 4) };
-        (words.chunks_exact(4))
+        (words.as_chunks::<4>().0.iter())
             .filter(|slot| slot[3] == 1)
             .map(|slot| (slot[1], slot[0]))
             .collect()
