@@ -1232,9 +1232,8 @@ mod on_device {
     /// kernel with a threadgroup memory argument, two keys are equal exactly when the entries run
     /// one module at one size and threadgroup memory length. Grids that differ only in their
     /// extent or their call, and an indirect dispatch, share a key on the plain module, the ragged
-    /// ones on the partial-threadgroups variant another, and a different threadgroup size or
-    /// length gives another. `prepare_dispatch` on
-    /// each entry in turn makes one pipeline for each key not met before and none for one met. A
+    /// ones on the partial-threadgroups variant another, and a different threadgroup size or a
+    /// length of another step of 512 bytes gives another. `prepare_dispatch` on each entry in turn makes one pipeline for each key not met before and none for one met. A
     /// second state of the same content answers the same keys and finds their pipelines made; a
     /// state of another content (the same function with a required threadgroup size) answers
     /// another key and makes its own pipeline. What the dispatch refuses or records nothing for
@@ -1281,7 +1280,7 @@ mod on_device {
                 (
                     Dispatch::Threads([8, 4, 1]),
                     size,
-                    2 * length(size),
+                    length(size) + 512,
                     "whole, longer",
                 ),
             ];
