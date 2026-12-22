@@ -1312,6 +1312,16 @@ pub enum DriverBug {
     /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
     /// pass through such a copy.
     MultisampleStencilCopy,
+    /// Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`), every version: a draw whose pipeline
+    /// orders its input attachment reads in primitive order
+    /// (`VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`) can
+    /// miss what an earlier draw of the pass wrote through a pipeline without the flag, which
+    /// Vulkan orders before it. Measured on an Adreno 840 at 512.842.3; the row holds every other
+    /// version too, where the fault is not measured. Where Metal orders such a read after such a
+    /// write, the pass records one by-region barrier before it
+    /// ([`Metrics::in_pass_barriers`](crate::Metrics::in_pass_barriers)), as on a device without
+    /// [`Capabilities::raster_order`].
+    RasterOrderWrites,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

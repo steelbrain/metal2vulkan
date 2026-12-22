@@ -9499,6 +9499,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
+variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }
 variant	metal2vulkan-runtime::floor::Missing::Limit	Limit { name: &'static str, device: u32, needed: u32 }

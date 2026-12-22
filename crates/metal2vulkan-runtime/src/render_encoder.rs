@@ -1327,8 +1327,13 @@ pub struct RenderCommandEncoder {
     /// form, with no by-region barrier inside the rendering since: the next draw that reads one of
     /// them in place records that barrier first too.
     cleared: u8,
-    /// The Metal colours written in this rendering by pipelines without the rasterization-order
-    /// blend flag since the last barrier from colour writes to input attachment reads.
+    /// The pass is of the own inputs form on a driver whose ordered reads miss what a pipeline
+    /// without the rasterization-order blend flag wrote (`Core::misses_unflagged`):
+    /// [`unflagged`](Self::unflagged) is kept, 0 in every other pass.
+    misses_unflagged: bool,
+    /// Bit `c` for each Metal colour `c` a draw wrote through such a pipeline in this rendering,
+    /// with no by-region barrier since: the next draw that reads one of them in place, where Metal
+    /// orders it after that draw, records that barrier first.
     unflagged: u8,
     /// Bit `c` for each Metal colour `c` that a draw which wrote no colour read at its fragments'
     /// own pixels and that Metal orders before a later draw's write of it, with no barrier since: the
@@ -1392,6 +1397,8 @@ impl CommandBuffer {
                 opens_pass,
             }) => {
                 let [width, height] = pass.area;
+                let misses_unflagged = core.misses_unflagged()
+                    && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
                 let raster = Raster {
                     positions: pass.positions.is_some(),
                     ..Raster::default()
@@ -1466,6 +1473,7 @@ impl CommandBuffer {
                     in_place: InPlace::default(),
                     pixel_owed: false,
                     cleared: 0,
+                    misses_unflagged,
                     unflagged: 0,
                     read_alone: 0,
                     sampled_alone: 0,
@@ -5292,21 +5300,30 @@ impl RenderCommandEncoder {
             }
         }
         self.rendering();
-        // The blend flag orders an input attachment read after all earlier fragments at its
-        // pixel (VkPipelineColorBlendStateCreateFlagBits). In practice it can miss a
-        // write by a pipeline without the flag. Keep the by-region dependency for such writes
-        // and for the clear. A read of another colour leaves the dependency pending. Coherent
-        // tile-image reads need neither.
+        // A read in place through input attachments pays the barrier owed inside the rendering,
+        // which the pass's first draw began here: a colour its load cleared owes one too. Where
+        // the device orders such reads (`Core::raster_order`), the reading pipeline's blend flag is
+        // itself the dependency on the draws before it, its first scope the colour writes "by all
+        // previous fragments (as defined by primitive order)" at the pixel (vkspec 1.4.366,
+        // `VkPipelineColorBlendStateCreateFlagBits`), so the clear alone, which is no fragment's,
+        // owes one; and, on a driver that misses the writes of a pipeline without the flag, a
+        // colour such a draw wrote (`unflagged`). A read that needs none leaves what is owed owed.
+        // A tile-image read is coherent, in rasterization order after the colour writes of every
+        // earlier fragment, and through the attachment itself, which the load goes before, so none
+        // goes before it.
         if self.in_place.reads() && !self.core.tile_image_color_read {
             let clear = self.in_place.reads_any(self.cleared);
-            if clear || !self.core.raster_order || self.in_place.reads_any(self.unflagged) {
+            if clear
+                || !self.core.raster_order
+                || self.misses_unflagged && self.in_place.reads_any(self.unflagged)
+            {
                 self.pixel_owed |= clear;
                 self.pixel_ordered(vk::AccessFlags2::INPUT_ATTACHMENT_READ)?;
             }
         }
-        // Only a pipeline that reads input attachments takes the blend flag. An execution's
-        // commands may each set a pipeline of their own.
-        if own_inputs && self.core.raster_order && (!inputs || commands) {
+        // Only a pipeline that reads input attachments takes the flag, and an execution's commands
+        // may each set a pipeline of their own.
+        if self.misses_unflagged && (!inputs || commands) {
             self.unflagged |= written;
         }
         // The draw writes the pass's attachments, where it rasterizes: an execution's commands

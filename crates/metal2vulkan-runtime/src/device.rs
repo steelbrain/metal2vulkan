@@ -309,6 +309,10 @@ pub(crate) struct Core {
     /// Whether the own inputs form orders its colour reads in primitive order
     /// ([`floor::Capabilities::raster_order`]).
     pub(crate) raster_order: bool,
+    /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
+    /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
+    /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
+    pub(crate) raster_order_writes: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -530,6 +534,11 @@ pub(crate) struct Core {
     /// It exists in device test builds alone, and so does its read (`crate::texture::contents`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) multisample_stencil_copy_row: AtomicBool,
+    /// For the device tests: the driver-bug row `floor::DriverBug::RasterOrderWrites` applies, as on
+    /// Qualcomm's driver, whatever the device's driver (`raster_order_writes`). It exists in device
+    /// test builds alone, and so does its read ([`misses_unflagged`](Self::misses_unflagged)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) raster_order_writes_row: AtomicBool,
     /// For the device tests: where not 0, the driver lays the plane of each explicit
     /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
     /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
@@ -1325,6 +1334,7 @@ impl Device {
             tile_image_color_read: capabilities.tile_image_color_read,
             unified_layouts: capabilities.unified_layouts,
             raster_order: capabilities.raster_order,
+            raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
             render_passes,
             capture_replay: match capabilities.buffer_device_address_capture_replay {
                 true => Ok(()),
@@ -1407,6 +1417,8 @@ impl Device {
             linear_plane_pitch_row: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             multisample_stencil_copy_row: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            raster_order_writes_row: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]
@@ -2445,6 +2457,17 @@ pub(crate) struct EncoderLimits {
 }
 
 impl Core {
+    /// Whether a read in place that the reading pipeline orders ([`raster_order`](Self::raster_order))
+    /// misses the colour a draw before it wrote through a pipeline without the order's flag, one
+    /// that reads no input attachment: the driver-bug row `floor::DriverBug::RasterOrderWrites`.
+    /// Such a read waits on a by-region barrier (`crate::render_encoder`). Asked as a pass begins.
+    pub(crate) fn misses_unflagged(&self) -> bool {
+        let row = self.raster_order_writes;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let row = row || self.raster_order_writes_row.load(Ordering::Relaxed);
+        row && self.raster_order
+    }
+
     /// Whether the content of a state made now holds the map of extended-range textures
     /// ([`Kinds::maps`](crate::kernel_map::Chroma)): from the device's first texture that needs it
     /// on, and always where the state cannot be lowered again for a draw or dispatch that may read

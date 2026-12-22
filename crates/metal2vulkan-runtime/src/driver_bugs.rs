@@ -160,6 +160,26 @@ const ROWS: &[Row] = rows! {
         versions: 0x0019_485c..,
         repro: "crates/metal2vulkan-devtools/examples/multisample_stencil_copy_repro.rs",
     },
+    // Qualcomm's driver: an input attachment read by a pipeline with
+    // `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT` misses
+    // the colour an earlier draw of the subpass wrote through a pipeline without the flag. Vulkan
+    // asks the flag of the reader alone: its dependency's first scope is the colour writes "by all
+    // previous fragments (as defined by primitive order)" (vkspec 1.4.366,
+    // `VkPipelineColorBlendStateCreateFlagBits`), and the condition for it is "the pipeline
+    // performing the read" (8.10.5, Synchronization Options). On an Adreno 840 at 512.842.3
+    // (0x8034a003), reported in pull request 134, the runtime's reads after a draw without the flag
+    // gave the colour from before it, at every texel of a 48x48 pass of two colours
+    // (`tests::in_place_reads`), and the right one with a by-region barrier before each. Not
+    // measured: the repro, which has run on llvmpipe alone, where it reads right; and every other
+    // version, so the range is the whole of the driver, as a missed one draws a wrong picture and
+    // one too many costs a barrier. No fixed driver is known. Mesa's Turnip, which drives the
+    // same GPUs, has an ID of its own and no row. There such a read records that barrier.
+    DriverBug {
+        bug: DriverBug::RasterOrderWrites,
+        driver: vk::DriverId::QUALCOMM_PROPRIETARY,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/raster_order_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

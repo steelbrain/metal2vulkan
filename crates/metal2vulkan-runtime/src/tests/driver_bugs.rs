@@ -27,11 +27,15 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
 /// row starts: the build's first number above 14 bits of its second.
 const INTEL_101_2140: u32 = (101 << 14) | 2140;
 
+/// The `driverVersion` of Qualcomm's driver 512.842.3, where the raster-order writes row was
+/// measured, 0x8034a003: `VK_MAKE_VERSION(512, 842, 3)`.
+const QUALCOMM_512_842_3: u32 = (512 << 22) | (842 << 12) | 3;
+
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
-/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; none
-/// elsewhere.
+/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; the
+/// raster-order writes row on Qualcomm's at every version; none elsewhere.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
@@ -45,6 +49,7 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
             &[DriverBug::PipelineLibraries]
         }
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
+        vk::DriverId::QUALCOMM_PROPRIETARY => &[DriverBug::RasterOrderWrites],
         _ => &[],
     }
 }
@@ -61,7 +66,10 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
 /// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
 /// Windows at 101.2140, where part of a stencil was copied, and at every version past it, its range
-/// being open at the end, at none below it, which are not measured, and to no other driver ID.
+/// being open at the end, at none below it, which are not measured, and to no other driver ID. The
+/// raster-order writes row applies to Qualcomm's driver at 512.842.3, where a read missed a draw's
+/// writes, and at every version below and past it, and not to Turnip's ID, which drives the same
+/// GPUs.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -82,6 +90,9 @@ fn each_row_applies_to_its_own_driver_alone() {
         INTEL_101_2140 - 1,
         INTEL_101_2140,
         INTEL_101_2140 + 1,
+        QUALCOMM_512_842_3 - 1,
+        QUALCOMM_512_842_3,
+        QUALCOMM_512_842_3 + 1,
         u32::MAX,
     ];
     let named = [
@@ -170,7 +181,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
-/// where it names NVIDIA's proprietary driver or Intel's for Windows, and no row elsewhere. Its
+/// where it names NVIDIA's proprietary driver or Intel's for Windows, the raster-order writes row
+/// where it names Qualcomm's, and no row elsewhere. Its
 /// capabilities line is printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
