@@ -2937,6 +2937,18 @@ engine/sampling_tail.ll	read_across_blocks	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/sampling_tail.ll	gather_dynamic_offset	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sampling_tail.ll	sample_bicubic	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sampling_tail.ll	fragment_read_across_blocks	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_gather	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_chosen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_fragment_slot	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.air.ll	sas_fragment_chosen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_gather	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_chosen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_fragment_slot	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sas_slot_argument_sampler.ll	sas_fragment_chosen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/selected_member_texture.air.ll	selected_member_texture	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/selected_member_texture.ll	selected_member_texture	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/selected_texture_packs.air.ll	stp_members	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3487,13 +3499,13 @@ engine/ubt_untyped_buffer_texture.ll	ubt_cast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/ubt_untyped_buffer_texture.ll	ubt_to_visible	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}	NeedsInput{LinkedFunction { symbol: "ubt_shade" }}
 engine/ubt_visible_material.air.ll	ubt_visible_material	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ubt_visible_material.ll	ubt_visible_material	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/unbound_handles.air.ll	uh_sampler	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}
+engine/unbound_handles.air.ll	uh_sampler	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_query	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_null	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_null_merge	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_fence	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.air.ll	uh_lod	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/unbound_handles.ll	uh_sampler	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}	Unsupported{ArgumentBufferTextures; NotImplemented}
+engine/unbound_handles.ll	uh_sampler	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.ll	uh_query	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.ll	uh_null	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/unbound_handles.ll	uh_null_merge	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

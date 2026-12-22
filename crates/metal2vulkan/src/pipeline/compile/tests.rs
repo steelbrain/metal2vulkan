@@ -3078,8 +3078,7 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
 /// without a texel read or write through a texture loaded from it: a sampler beside a bound
 /// texture, a width query, a null test (of the handle, and of it merged with the null texture), a
 /// fence and a level-of-detail calculation. The analysis a compile runs states the reach of each,
-/// and no unbound read or write. It is read from the analysis, before selection, since a bound
-/// texture sampled through an argument buffer's sampler is refused there (`ArgumentBufferTextures`).
+/// and no unbound read or write.
 #[test]
 fn an_operation_through_a_handle_from_memory_reaches_beyond_the_bound_slots() {
     let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
