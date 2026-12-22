@@ -1669,11 +1669,11 @@ fn cube_face_texel(
 /// `image`, as Metal reads it where the texture's word names an extended-range format held as
 /// UNORM codes (`extended_unorm`): each channel by its code. A storage image's, a depth
 /// texture's, a texture buffer's, another class's and a slot's held raw
-/// (`ImageDecl::extended`) are `texel`.
+/// (`ImageDecl::extended`) are `texel`. `half` where the read's result is one.
 fn extended_texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    (image, decl): (ImageRef, &ImageDecl),
+    (image, decl, half): (ImageRef, &ImageDecl, bool),
     texel: SValue,
     in_range: Option<super::extended_unorm::InRange<'_>>,
 ) -> BResult<SValue> {
@@ -1696,6 +1696,7 @@ fn extended_texel(
         word,
         texel,
         (Lanes::Texel, xr::Source::Texel),
+        half,
         in_range,
     )
 }
@@ -1800,7 +1801,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
             return Err(cx.fail("a cube element's read of another form"));
         }
         let (texel, inb) = cube_face_texel(cx, fb, r, &decl, img)?;
-        let texel = extended_texel(cx, fb, (r.image, &decl), texel, None)?;
+        let texel = extended_texel(cx, fb, (r.image, &decl, r.texel.is_half()), texel, None)?;
         let oob = out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?;
         let texel = fb.select(inb, texel, oob)?;
         let texel = from_image(fb, &decl, r.texel, texel)?;
@@ -1941,7 +1942,7 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
             }
             _ => None,
         };
-    let texel = extended_texel(cx, fb, (r.image, &decl), texel, bounds)?;
+    let texel = extended_texel(cx, fb, (r.image, &decl, r.texel.is_half()), texel, bounds)?;
     let texel = match r.extended {
         Some(form) => {
             let half = r.texel.conv == TexelConv::F16;

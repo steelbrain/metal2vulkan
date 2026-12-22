@@ -23,10 +23,6 @@
 //! gradients), and its constant texel offset, which the routine places on each lane, so the
 //! samples at every offset call one routine; the site keeps the result's status word.
 //!
-//! A single-level BGR10_XR_sRGB slot's linear filter receives the original coordinate,
-//! sampler word, any texel offset and the device sample. The sample stays at the
-//! site so a derivative is never taken inside the filter's branch.
-//!
 //! **Not routines.** A heap image's sample (an argument buffer's), whose `NonUniform` handle a
 //! call would carry (a later step's check); a switch-at-use's shared emulation
 //! (`sampler::shared_value`), which runs once already; a gather's fetches; and the bicubic filter's
@@ -64,8 +60,6 @@ pub const CALL_WORDS: u32 = 32;
 pub enum Shape {
     /// An extended-range texture's sample (`extended`).
     Extended(Box<Extended>),
-    /// Linear-light filtering of a BGR10_XR_sRGB slot.
-    XrLinear(XrLinear),
 }
 
 impl Shape {
@@ -73,7 +67,6 @@ impl Shape {
     pub fn census_name(&self) -> &'static str {
         match self {
             Shape::Extended(_) => "sampler.extended_range.routine",
-            Shape::XrLinear(_) => "sampler.xr_linear.routine",
         }
     }
 
@@ -82,7 +75,6 @@ impl Shape {
     pub fn words(&self) -> u32 {
         match self {
             Shape::Extended(e) => e.words + ROUTINE_WORDS,
-            Shape::XrLinear(_) => super::xr::WORDS + ROUTINE_WORDS,
         }
     }
 }
@@ -142,21 +134,9 @@ impl Extended {
     }
 }
 
-/// A 2D slot and sampler binding, whether it returns half and takes an offset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct XrLinear {
-    pub key: super::BindingKey,
-    pub half: bool,
-    pub offset: bool,
-}
-
 /// Note the routine of extended-range sample `e` in `plan`, its shape once, for the census.
 pub(super) fn note_extended(plan: &mut SamplerPlan, e: &extended::Sample) {
-    note(plan, Shape::Extended(Box::new(Extended::of(e))));
-}
-
-/// Count each distinct routine body once.
-pub(super) fn note(plan: &mut SamplerPlan, shape: Shape) {
+    let shape = Shape::Extended(Box::new(Extended::of(e)));
     if !plan.routines.contains(&shape) {
         plan.routines.push(shape);
     }

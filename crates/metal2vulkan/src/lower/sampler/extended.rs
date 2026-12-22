@@ -174,7 +174,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, FuncId, TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, Constant, ConvOp, GlslOp, ImageQuery};
+use crate::spirv::ir::{BinOp, Constant, ConvOp, DerivOp, GlslOp, ImageQuery};
 
 use super::bicubic::{
     footprint_of_image, missing_routine, scalar, value, Addressing, Bicubic, Bits, Footprint, Tap,
@@ -520,9 +520,7 @@ pub(crate) fn emit(
     let f = match cx.sampling.get(&shape, &tys) {
         Some(f) => f,
         None => {
-            let Shape::Extended(r) = &shape else {
-                return Err(cx.fail("missing extended-range sampler shape"));
-            };
+            let Shape::Extended(r) = &shape;
             let mut rcx = cx.for_new_function();
             let made = define(&mut rcx, fb.module(), r, &tys);
             cx.adopt(rcx);
@@ -1010,14 +1008,31 @@ fn derived_level(
     (coord, axes, img): (SValue, u8, SValue),
     (bias, grad): (Option<ValueId>, Option<(ValueId, ValueId)>),
 ) -> BResult<SValue> {
-    use crate::spirv::ir::DerivOp;
-    let (dx, dy) = match grad {
+    let grad = match grad {
         Some((dx, dy)) => (cx.operand(fb, dx)?, cx.operand(fb, dy)?),
         None => (
             fb.derivative(DerivOp::DPdx, coord)?,
             fb.derivative(DerivOp::DPdy, coord)?,
         ),
     };
+    let lambda = gradient_level(fb, t, grad, (axes, img))?;
+    match bias {
+        Some(b) => {
+            let b = cx.operand(fb, b)?;
+            fb.binary(BinOp::FAdd, lambda, b)
+        }
+        None => Ok(lambda),
+    }
+}
+
+/// Vulkan's level of detail of the coordinate gradients `dx` and `dy`, of `axes` plane axes of
+/// image `img`: `log2` of the longer of the two in texels of the base level.
+pub(super) fn gradient_level(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    (dx, dy): (SValue, SValue),
+    (axes, img): (u8, SValue),
+) -> BResult<SValue> {
     let zero = scalar(fb, t.u32_, 0)?;
     let zero = value(fb, zero)?;
     let size = fb.query(ImageQuery::SizeLod(zero), img)?;
@@ -1037,14 +1052,7 @@ fn derived_level(
     let gx = fb.glsl(GlslOp::Length, &[gx])?;
     let gy = fb.glsl(GlslOp::Length, &[gy])?;
     let rho = fb.glsl(GlslOp::FMax, &[gx, gy])?;
-    let lambda = fb.glsl(GlslOp::Log2, &[rho])?;
-    match bias {
-        Some(b) => {
-            let b = cx.operand(fb, b)?;
-            fb.binary(BinOp::FAdd, lambda, b)
-        }
-        None => Ok(lambda),
-    }
+    fb.glsl(GlslOp::Log2, &[rho])
 }
 
 /// The linear sample at `at` of `tex` under `addressing`: the device's `FMix` of the four taps'
@@ -1163,20 +1171,6 @@ fn quad_taps(
         level: at.level,
     };
     let fp = footprint_of(fb, t, at, tex, Bits(tex.flags), &taps)?;
-    quad(cx, fb, t, &fp, |fb, _, site| {
-        texel(fb, &fp, tex, site, false)
-    })
-}
-
-/// Both the raw-code path and the UNORM path use this tap order, including
-/// the zero fraction on an axis that has collapsed to a single texel.
-pub(super) fn quad<'a>(
-    cx: &mut EmitCx<'a>,
-    fb: &mut FunctionBuilder<'_>,
-    t: &Tys,
-    fp: &Footprint,
-    tap: impl Fn(&mut FunctionBuilder<'_>, &mut EmitCx<'a>, &[Tap]) -> BResult<SValue>,
-) -> BResult<[SValue; 6]> {
     let [(kx, xs), (ky, ys)] = &fp.axes[..] else {
         return Err(cx.fail("an extended-range linear sample without two plane axes"));
     };
@@ -1186,7 +1180,7 @@ pub(super) fn quad<'a>(
     let (kx, ky) = (*kx, *ky);
     let mut out = Vec::with_capacity(6);
     for site in [[x0, y0], [x1, y0], [x0, y1], [x1, y1]] {
-        out.push(tap(fb, cx, &site)?);
+        out.push(texel(fb, &fp, tex, &site, false)?);
     }
     out.push(super::linear::merged(fb, t, kx, [x0, x1])?);
     out.push(super::linear::merged(fb, t, ky, [y0, y1])?);

@@ -22,11 +22,9 @@
 //! word names 555 ([`transfer`]), with no branch around the image operation. Everywhere else a site
 //! holds no transfer and its word test does not reach 555, so a texture of it bound there would
 //! read as its raw UNORM fields; the runtime binds one only to a function lowered for it. The
-//! transfer precedes the linear filter at a single-level 2D slot with both filters linear and isotropic
-//! (`lower::sampler::xr`). Where the transfer follows the device's filter,
-//! a sample mixing texels differs from Metal's filter of the decoded values
-//! (`PrecisionNote::SrgbTexelDecode`). Its attachment reads and blends, which
-//! the pipeline knows when it is made, are below.
+//! transfer follows the device's filter of the codes (`PrecisionNote::SrgbTexelDecode`), but where
+//! `lower::sampler::xr_srgb` takes a filtered sample's value from the footprint's decoded texels.
+//! Its attachment reads and blends, which the pipeline knows when it is made, are below.
 //!
 //! - **The code space.** `w = u · m`, where `m` is the field's maximum over the code's step:
 //!   `1023` for `BGR10_XR`'s 10-bit field, `65535 / 64` for `BGRA10_XR`'s 16-bit field, whose
@@ -82,7 +80,7 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value as SValue};
-use crate::spirv::ir::{BinOp, ConstBits, Constant, GlslOp, Type as SType};
+use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, GlslOp, Type as SType};
 
 use crate::metal::resource_word::TextureWord;
 
@@ -430,16 +428,6 @@ fn slot_test(fb: &mut FunctionBuilder<'_>, w: SValue, srgb: bool) -> BResult<Tes
     })
 }
 
-/// Whether the resource word of a slot compiled with the signed transfer
-/// names BGR10_XR_sRGB. Other formats keep the ordinary sampler result.
-pub(crate) fn srgb_slot(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
-    let u = u32_ty(fb)?;
-    let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
-    let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
-    let srgb = scalar(fb, u, u64::from(PixelFormat::BGR10XRSRGB.as_raw()))?;
-    fb.binary(BinOp::IEqual, format, srgb)
-}
-
 /// A heap handle `h`'s test: whether it carries [`HANDLE_EXTENDED`], the word bits it carries, and
 /// whether its marks are `RGB10A8_2P_XR10`'s (`planes::alpha_reader`) and, in a function lowered
 /// under `LoweringInputs::xr_srgb_handles` (`srgb`), [`HANDLE_SRGB`] ([`handle_marks`]).
@@ -480,13 +468,16 @@ fn heap_test(fb: &mut FunctionBuilder<'_>, h: SValue, srgb: bool) -> BResult<Tes
 /// Straight-line: the site computes the mapped value of every lane and selects it where the
 /// binding's decode maps the lane (`Decode::mapped`), so it adds no block, branch or phi. A
 /// slot's decode is made once per binding in the function's first block
-/// ([`EmitCx::extended_decode`]); a heap element's at the site, from its handle.
+/// ([`EmitCx::extended_decode`]); a heap element's at the site, from its handle. Where `half`, the
+/// site's result is a `half`, which a `BGR10_XR_sRGB` texture's value is rounded to here
+/// ([`steps_as_half`]); the site's own narrowing rounds every other texture's.
 pub(crate) fn decoded(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     word: Word,
     x: SValue,
     (lanes, source): (Lanes, Source),
+    half: bool,
     in_range: Option<InRange<'_>>,
 ) -> BResult<SValue> {
     let n = width(fb, x)?;
@@ -512,7 +503,7 @@ pub(crate) fn decoded(
     };
     let v = mapped(fb, &k, x)?;
     let v = match k.srgb {
-        Some(srgb) => transfer(cx, fb, n, srgb, v)?,
+        Some(srgb) => transfer(cx, fb, (n, half), srgb, v)?,
         None => v,
     };
     let v = match in_range {
@@ -525,6 +516,77 @@ pub(crate) fn decoded(
         None => v,
     };
     fb.select(k.mapped, v, x)
+}
+
+/// The key of [`names_srgb`]'s one part among a binding's decodes, past every [`Lanes::key`].
+const NAMES_SRGB: u32 = u32::MAX;
+
+/// Whether the texture at slot `index`, a slot lowered for the format, is of `BGR10_XR_sRGB` (a
+/// `bool`): one test for each binding, in the function's first block.
+pub(crate) fn names_srgb(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: u32,
+) -> BResult<SValue> {
+    let parts = cx.extended_decode(fb, (index, NAMES_SRGB, 1, 1), |cx, fb| {
+        let w = super::identity_word(cx, fb, index)?;
+        let u = u32_ty(fb)?;
+        let shift = scalar(fb, u, u64::from(TextureWord::PIXEL_FORMAT_SHIFT))?;
+        let format = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
+        let srgb = scalar(fb, u, u64::from(FIRST + SRGB))?;
+        Ok(vec![fb.binary(BinOp::IEqual, format, srgb)?])
+    })?;
+    match parts[..] {
+        [srgb] => Ok(srgb),
+        _ => Err(cx.fail("a format's test without its value")),
+    }
+}
+
+/// How the texels of a `BGR10_XR_sRGB` texture decode ([`srgb_texel`]).
+pub(crate) struct SrgbTexels(Decode);
+
+/// The decode of texels of a `BGR10_XR_sRGB` texture whose word's low bits are `bits`: the lanes
+/// that hold a channel's code after its swizzle, and the 10-bit fields' constants.
+pub(crate) fn srgb_texels(fb: &mut FunctionBuilder<'_>, bits: SValue) -> BResult<SrgbTexels> {
+    let (mapped, _) = flags(fb, bits, Lanes::Texel, 4)?;
+    Ok(SrgbTexels(Decode {
+        mapped,
+        scale: splat_f32(fb, 4, 1023.0)?,
+        low: splat_f32(fb, 4, -OPEN)?,
+        high: splat_f32(fb, 4, OPEN)?,
+        nudge: Some(splat_f32(fb, 4, texel_nudge(true) - 384.0)?),
+        srgb: None,
+    }))
+}
+
+/// The linear value of `x` (a `vec4` of the device's normalized fields), one texel of a
+/// `BGR10_XR_sRGB` texture decoded by `k`, as [`decoded`] answers a read of it.
+pub(crate) fn srgb_texel(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    k: &SrgbTexels,
+    x: SValue,
+) -> BResult<SValue> {
+    let v = mapped(fb, &k.0, x)?;
+    let b = fb.module().ty(SType::Bool)?;
+    let always = scalar(fb, b, 1)?;
+    let v = transfer(cx, fb, (4, false), always, v)?;
+    fb.select(k.0.mapped, v, x)
+}
+
+/// The device's normalized fields that [`srgb_texel`] decodes by `k` to the linear values `x` (a
+/// `vec4` of 0s and 1s, as a border texel holds them): a channel's codes 384 and 894, whose values
+/// are 0 and 1 through the transfer too.
+pub(crate) fn srgb_fields(
+    fb: &mut FunctionBuilder<'_>,
+    k: &SrgbTexels,
+    x: SValue,
+) -> BResult<SValue> {
+    let one = splat_f32(fb, 4, 510.0 / 1023.0)?;
+    let zero = splat_f32(fb, 4, 384.0 / 1023.0)?;
+    let v = fb.binary(BinOp::FMul, x, one)?;
+    let v = fb.binary(BinOp::FAdd, v, zero)?;
+    fb.select(k.0.mapped, v, x)
 }
 
 /// `x` (a `bool`) as `n` lanes.
@@ -679,13 +741,14 @@ fn mapped(fb: &mut FunctionBuilder<'_>, k: &Decode, x: SValue) -> BResult<SValue
 }
 
 /// `value` (`lanes` lanes of [`mapped`]'s) through the signed sRGB transfer where `srgb` (a `bool`)
-/// holds, to the nearest of Metal's `1 / 8192` steps, else as it is: one routine for each lane
-/// count, which every site of the function calls, so the division and `Pow` run only for a texture
-/// of `BGR10_XR_sRGB`.
+/// holds, to the nearest of Metal's `1 / 8192` steps and, where the site's result is `half`, to
+/// Metal's `half` of it ([`steps_as_half`]), else as it is: one routine for each lane count, which
+/// every site of the function calls, so the division and `Pow` run only for a texture of
+/// `BGR10_XR_sRGB`.
 fn transfer(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    lanes: u8,
+    (lanes, half): (u8, bool),
     srgb: SValue,
     value: SValue,
 ) -> BResult<SValue> {
@@ -697,6 +760,7 @@ fn transfer(
             let mut f = fb.module().kept_routine(ty)?;
             let enabled = f.param(b)?;
             let v = f.param(ty)?;
+            let half = f.param(b)?;
             let decode: ArmFn<'_, ()> = Box::new(move |fb, _| {
                 let form = Form {
                     held: Held::Float(FloatFmt::F32),
@@ -708,6 +772,9 @@ fn transfer(
                 let steps = fb.glsl(GlslOp::RoundEven, &[steps])?;
                 let step = splat_f32(fb, lanes, 1.0 / 8192.0)?;
                 let linear = fb.binary(BinOp::FMul, steps, step)?;
+                let half = spread_bool(fb, half, lanes)?;
+                let rounded = steps_as_half(fb, linear)?;
+                let linear = fb.select(half, rounded, linear)?;
                 Ok(ArmEnd::FallThrough(vec![linear]))
             });
             let keep: ArmFn<'_, ()> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![v])));
@@ -720,8 +787,29 @@ fn transfer(
             id
         }
     };
-    fb.call(routine, &[srgb, value])?
+    let b = fb.module().ty(SType::Bool)?;
+    let half = scalar(fb, b, u64::from(half))?;
+    fb.call(routine, &[srgb, value, half])?
         .ok_or_else(|| cx.fail("a void sRGB transfer"))
+}
+
+/// `x` (`f32` lanes), whole steps of `1 / 8192` below 2 in magnitude, to the nearest `half`, a tie
+/// away from zero, as Metal's read, sample and gather of a `BGR10_XR_sRGB` texture give a `half`
+/// (measured on an Apple M3 Max over every code and 18 million filtered lanes, the conformance probe
+/// `bgr10_xr_srgb_linear_filter.m`). Any but 0 is at least `2^-13`, a normal `half`, so its 13 low
+/// bits go, half of their place added first: a carry goes into the exponent for either sign, and 0
+/// stays 0. A later narrowing keeps the value.
+pub(crate) fn steps_as_half(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
+    let n = width(fb, x)?;
+    let f = fb.value_ty(x)?;
+    let u = u32_ty(fb)?;
+    let words = vec(fb, u, n)?;
+    let bits = fb.convert(ConvOp::Bitcast, x, words)?;
+    let place = splat_u32(fb, n, 1 << 12)?;
+    let keep = splat_u32(fb, n, !((1 << 13) - 1))?;
+    let up = fb.binary(BinOp::IAdd, bits, place)?;
+    let kept = fb.binary(BinOp::BitwiseAnd, up, keep)?;
+    fb.convert(ConvOp::Bitcast, kept, f)
 }
 
 /// The `f32` nearest `1 / 510`, whose product with a code less 384 a color attachment's read

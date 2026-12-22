@@ -240,10 +240,17 @@ the runtime's, the command line's, the compile worker's and every validation too
   555, and each `float` or `half` sample, gather and read takes its mapped color lanes through the
   signed sRGB transfer, rounded to the nearest `1 / 8192`, where the word names the format: one
   routine for each lane count, which the function's sites call and whose division and `Pow` run
-  only for such a texture. At a single-level 2D texture slot with an isotropic linear
-  sampler, the shader decodes each tap and filters in linear light. It reads the swizzled
-  border directly in linear light. Other samples take the transfer after the device's filter,
-  which also treats border colours as codes. A function lowered without the inputs holds no transfer and
+  only for such a texture. Metal filters the decoded values. A function of at most four samples
+  that may filter textures named in `xr_srgb_slots` does too, where they are 2D or 2D array: each
+  site branches to a routine that fetches the footprint, decodes its texels and sums their
+  `1 / 8192` steps in integers by Metal's rule, a border texel a linear 0 or 1, where the word names
+  the format and the sampler filters (a level from derivatives is Vulkan's,
+  `PrecisionNote::DeviceSampleLevel`). Four add under 100 ms to a pipeline's cold creation on the
+  slowest device measured. Every other sample (a handle's, a 1D, 3D or cube texture's, one through
+  an anisotropic sampler, any in a function of more) takes the transfer after the device's filter of
+  the codes, so one that mixes texels of unlike codes lies far from Metal's
+  (`PrecisionNote::SrgbTexelDecode` gives the size), and a border texel reads the transfer of the
+  border's code. A function lowered without the inputs holds no transfer and
   reads such a texture's raw UNORM fields. The two inputs enter the compile key only where set, and
   a function that makes no such access compiles as without them.
   For a single-level 2D
@@ -2387,7 +2394,8 @@ category, and says what makes an operation carry the note and what may differ. E
   every format, an extended-range texture's linear, 3D and linear-mip-filter samples, and a 4:2:2
   texture's linear sample of its decoded texels, in a function lowered for it,
   `LoweringInputs::chroma_pairs` or `chroma_handles`) sums its
-  taps in the device's arithmetic: the Catmull-Rom weights computed in `f32` from the fraction, the
+  taps in the device's arithmetic (not a `BGR10_XR_sRGB` texture's, whose filter at a slot of
+  `LoweringInputs::xr_srgb_slots` is integers): the Catmull-Rom weights computed in `f32` from the fraction, the
   taps summed by the device's multiply and add, a bilinear, trilinear or level blend by its `FMix`
   at the `f32` fractions, and a `half` result the device's narrowing. The footprint, addressing,
   filter choice, level and clamps are Metal's. Metal's fixed-point weights, exact grid sums, float
@@ -2516,14 +2524,18 @@ category, and says what makes an operation carry the note and what may differ. E
   buffer's texture access, and for a render pipeline that reads an sRGB color attachment as an
   input attachment, on every device. A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a
   function lowered for one (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`)
-  takes the signed sRGB transfer by the device's division and `Pow` to the nearest `1 / 8192` step.
-  At a single-level 2D slot with both filters linear and isotropic, the shader weights four decoded taps
-  at fractions in 256ths. Each signed term rounds down to `1 / 512` of a step before addition. The sum
-  rounds to `1 / 8192` with ties toward positive infinity, then to `half` with ties away from zero
-  for a `half` result. The transfer at each tap still uses the device's arithmetic. Through a handle,
-  with a mip chain, another shape, anisotropy or mixed filters, decoding after the device's filter
-  can change the sign of a sample between unlike
-  codes. A read, a gather and a nearest sample inside the texture mix none. Where a storage
+  takes the signed sRGB transfer, by the device's division and `Pow` to the nearest `1 / 8192`.
+  Metal filters the decoded values, and so does a function of at most four samples that may filter
+  such 2D and 2D array textures at slots: each texel's product with its weight, in 65536ths from
+  fractions in 256ths of a texel, is taken down to `1 / 512` of a step, and their sum rounded to the
+  nearest `1 / 8192`, a half step up. Over one level that is Metal's value for Metal's texels (each
+  of 9 million lanes on an Apple M3 Max); a linear mip filter's blend of two levels is within
+  one step of Metal's. A `half` result of any read, gather or sample of the format is the value's
+  nearest, a tie away from zero, as Metal's is. A sample through a handle, of a 1D, 3D or cube texture or
+  through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
+  of the codes: one that mixes texels of unlike codes lies far from Metal's and can take the other
+  sign (up to 0.45 apart inside a texture of random codes). A read, a gather and a nearest sample
+  inside the texture mix none. Where a storage
   texture holds the format through its UNORM alias (at a slot), the module decodes the codes (or the
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code

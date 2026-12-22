@@ -894,31 +894,23 @@ fn sampled_native(
                 (plane, grad, true),
                 (lod, *min_lod, offset, *dref),
             )?;
+            // A sample whose filter a `BGR10_XR_sRGB` texture takes from its decoded texels
+            // (`super::xr_srgb`): the device samples in the arm that keeps its value alone.
+            if let Some(site) = super::xr_srgb::site(cx, fb, s, image, (plane, &ops))? {
+                let device: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
+                    let (si, _, _) = sampled_image(cx, fb, s.source)?;
+                    let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
+                    let x = super::chroma::sampled(cx, fb, s, image, x)?;
+                    let x = super::planes::sampled(cx, fb, s, (image, parts), (coord, ops), x)?;
+                    Ok(ArmEnd::FallThrough(vec![x]))
+                });
+                let texel = super::xr_srgb::chosen(cx, fb, s, (site, parts.img), device)?;
+                let texel = live_or_zero(fb, live, texel)?;
+                let held = held_form(cx, fb, s, image, texel)?;
+                return with_word(cx, fb, &s.result, held, None);
+            }
             sampled = Some((coord, ops));
-            let x = fb.sample(si, coord, dref, false, &ops)?;
-            // Past the device's limit the sample with the scaled derivatives replaces the
-            // implicit one; the implicit sample stays where it was, unconditional.
-            let x = match beyond {
-                None => x,
-                Some((test, grads)) => {
-                    let mut grad_ops = ops;
-                    grad_ops.bias = None;
-                    grad_ops.grad = Some(grads);
-                    let past: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
-                        // A sampled image is consumed in the block that makes it.
-                        let (si, _, _) = sampled_image(cx, fb, s.source)?;
-                        let x = fb.sample(si, coord, dref, false, &grad_ops)?;
-                        Ok(ArmEnd::FallThrough(vec![x]))
-                    });
-                    let within: ArmFn<'_, EmitCx<'_>> =
-                        Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![x])));
-                    let Merged(merged) = fb.if_(cx, test, past, Some(within))?;
-                    match merged[..] {
-                        [x] => x,
-                        _ => return Err(cx.fail("a biased sample without its merged texel")),
-                    }
-                }
-            };
+            let x = device_sample(cx, fb, s, si, (coord, ops, dref, beyond))?;
             // A depth sample without comparison reads the first component.
             if s.depth && dref.is_none() {
                 fb.composite_extract(x, &[0])?
@@ -967,16 +959,41 @@ fn sampled_native(
         None => texel,
     };
     let texel = live_or_zero(fb, live, texel)?;
-    if let Some(r) = s.xr_linear {
-        // Keep the device sample unconditional for implicit derivatives.
-        let x = super::xr::sample(cx, fb, s, r, texel)?;
-        let Some(form) = s.texel else {
-            return Err(cx.fail("an XR sample without a texel form"));
-        };
-        let held = held_texel(fb, image.texel, form, x)?;
-        return with_word(cx, fb, &s.result, held, None);
-    }
     texel_value(cx, fb, s, image, texel)
+}
+
+/// A sample's coordinate, operands and reference, and where its bias passes the device's limit the
+/// test and the scaled derivatives that take its place.
+type DeviceSample = (SValue, ImageOperands, Option<SValue>, Beyond);
+
+/// The device's sample `s` of the sampled image `si`: past the device's bias limit the sample with
+/// the scaled derivatives replaces the implicit one, which stays unconditional.
+fn device_sample(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    si: SValue,
+    (coord, ops, dref, beyond): DeviceSample,
+) -> BResult<SValue> {
+    let x = fb.sample(si, coord, dref, false, &ops)?;
+    let Some((test, grads)) = beyond else {
+        return Ok(x);
+    };
+    let mut grad_ops = ops;
+    grad_ops.bias = None;
+    grad_ops.grad = Some(grads);
+    let past: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
+        // A sampled image is consumed in the block that makes it.
+        let (si, _, _) = sampled_image(cx, fb, s.source)?;
+        let x = fb.sample(si, coord, dref, false, &grad_ops)?;
+        Ok(ArmEnd::FallThrough(vec![x]))
+    });
+    let within: ArmFn<'_, EmitCx<'_>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![x])));
+    let Merged(merged) = fb.if_(cx, test, past, Some(within))?;
+    match merged[..] {
+        [x] => Ok(x),
+        _ => Err(cx.fail("a biased sample without its merged texel")),
+    }
 }
 
 /// The plane coordinate of `s`, read from the AIR operand as given: the device's sampler, and an
@@ -1989,10 +2006,21 @@ pub(super) fn held_value(
     image: super::CombinedImage,
     texel: SValue,
 ) -> BResult<SValue> {
+    let texel = extended_value(cx, fb, s, image, texel)?;
+    held_form(cx, fb, s, image, texel)
+}
+
+/// Metal's value `texel` of sampling `s` as the result's type holds it.
+fn held_form(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    image: super::CombinedImage,
+    texel: SValue,
+) -> BResult<SValue> {
     let Some(form) = s.texel else {
         return Err(cx.fail("a sample without a texel form"));
     };
-    let texel = extended_value(cx, fb, s, image, texel)?;
     held_texel(fb, image.texel, form, texel)
 }
 
@@ -2000,7 +2028,7 @@ pub(super) fn held_value(
 /// the texture's word names an extended-range format held as UNORM codes
 /// (`lower::texture::extended_unorm`): a sample's filter, and a fetch's texel and a gather's
 /// texels by their codes. A depth texture's, a comparison's and another class's are `texel`.
-fn extended_value(
+pub(super) fn extended_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
@@ -2027,7 +2055,7 @@ fn extended_value(
         | Source::HeapSampler { handle, .. }
         | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
     };
-    xr::decoded(cx, fb, word, texel, (lanes, source), None)
+    xr::decoded(cx, fb, word, texel, (lanes, source), s.half(), None)
 }
 
 #[cfg(test)]

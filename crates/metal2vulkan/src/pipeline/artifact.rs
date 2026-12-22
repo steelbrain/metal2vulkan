@@ -581,7 +581,9 @@ pub enum PrecisionNote {
     /// `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
     /// the slot's `extended_range` variant), and a 4:2:2 texture's linear sample of its decoded
     /// texels (`GBGR422`, `BGRG422`, in a function lowered for it,
-    /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. The footprint, the
+    /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. A
+    /// `BGR10_XR_sRGB` texture's filter at a slot is integers and not this note's
+    /// ([`PrecisionNote::SrgbTexelDecode`]). The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
     /// a mip filter reads, and each format's clamp are Metal's; the arithmetic is the device's:
@@ -742,11 +744,20 @@ pub enum PrecisionNote {
     ///
     /// A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a function lowered for one
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`) applies the signed
-    /// transfer by the device's division and `Pow` to the nearest `1 / 8192` step. A single-level
-    /// 2D slot with an isotropic linear sampler filters the decoded values
-    /// (`BicubicFilterArithmetic`). Other samples take the transfer after the device filters the
-    /// codes. A mixture of unlike codes can differ in sign from Metal's linear-light result.
-    /// A read, a gather and a nearest sample inside the texture mix no texels.
+    /// transfer, by the device's division and `Pow` to the nearest `1 / 8192` step. Metal filters
+    /// the decoded linear-light values. So does a function of at most four samples that may filter
+    /// such 2D and 2D array textures at slots, at each of them: it fetches the footprint, decodes
+    /// each texel and sums their steps in integers by Metal's rule, each texel's product with its
+    /// weight (`1/65536`, from fractions of `1/256` of a texel) taken down to `1/512` of a step and
+    /// the sum rounded to the nearest step, a half step up. Over one level that is Metal's value for
+    /// Metal's texels (an Apple M3 Max, each of 9 million lanes); a linear mip filter's
+    /// blend of two levels is within one step of Metal's. A `half` result of any read, gather or
+    /// sample is the value's nearest, a tie away from zero, as Metal's is. A sample through a
+    /// handle, of a 1D, 3D or cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the
+    /// device's filter of the codes: one that mixes texels of unlike codes lies far from Metal's and
+    /// can take the other sign (up to 0.45 apart inside a texture of random codes, the conformance
+    /// case `extended-swizzles-bgr10xr-srgb`'s). A read, a gather and a nearest sample inside the
+    /// texture mix none.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device
@@ -1682,7 +1693,8 @@ pub enum PrecisionNote {
     /// stage changes. Validation derives no tolerance from it.
     UnmeasuredGroupSpeculation,
     /// An extended-range texture's fragment sample at an implicit level and its sample with
-    /// explicit gradients (`BGRA10_XR_sRGB`), which read texels in the
+    /// explicit gradients (`BGRA10_XR_sRGB`, and a `BGR10_XR_sRGB` texture's filtered 2D sample at a
+    /// slot, `LoweringInputs::xr_srgb_slots`), which read texels in the
     /// shader on every device: they take Vulkan's level of detail computed in the shader and then
     /// Metal's level rule (`lower::sampler::level`). Vulkan's level of detail, whose scale factor
     /// may be approximated, is not Metal's, which is not measured from derivatives. Recorded through

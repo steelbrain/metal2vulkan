@@ -2540,10 +2540,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   of it that shaders may read at a slot its functions read, or, while one lives on the device, that
   runs a function that may reach a `float` colour texture through a handle, runs the state's content
   lowered for it (`LoweringInputs::xr_srgb_slots`, `xr_srgb_handles`), which takes the signed sRGB
-  transfer. At a single-level 2D texture slot, with both filters linear and isotropic,
-  the shader decodes each of the four taps before filtering. It applies the view's swizzle to
-  the border colour too. Other samples take the transfer after the device's sample.
-  The state's own content, which every other
+  transfer after the device's sample, gather or read, or filters the decoded texels itself (Known
+  gaps of textures says at which samples). The state's own content, which every other
   draw and dispatch runs, holds no transfer. Clears, stores and blends of its attachments encode by
   the same transfer (docs/API.md), and a pass that resolves one is refused
   (`RenderPassKind::Resolve`), as averaging the codes would mix nonlinear values.
@@ -3205,9 +3203,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
-  sample across the edge blends toward it. A `BGR10_XR_sRGB` sample or gather on the device
-  sampler reads the sRGB decode of those values, `1.6749` and `-0.5271`. The four-tap filter at
-  a single-level 2D slot uses the linear border colour. A sample of a `BGRA10_XR` texel whose fields'
+  sample across the edge blends toward it; a `BGR10_XR_sRGB` texture's sample that takes the
+  device's filter of the codes (below) reads the sRGB decode of
+  `BGR10_XR`'s two values, `1.6749` and `-0.5271`. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
 - A function compiled outside the runtime, and a mesh state's, has no content lowered for
@@ -3222,13 +3220,27 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   undecoded, as its image's raw UNORM fields. A texture bound at a slot is bound when the work is
   encoded, so a slot meets no such edge. Trigger: a guest's walk or kept stream that makes such a
   texture after encoding the work that reads it.
-- For `BGR10_XR_sRGB`, samples through a handle, of a mip chain or another texture shape, or
-  with anisotropy or mixed filters, take the signed transfer after the
-  device filters the codes. Mixing unlike codes this way can change the sign of the result
-  (`PrecisionNote::SrgbTexelDecode`). A single-level 2D slot with both filters linear and isotropic uses four
-  fetches and the device's transfer (`PrecisionNote::BicubicFilterArithmetic`). It rounds to
-  `half` with ties away from zero. The device sample stays unconditional for implicit derivatives.
-  Its result is unused on the four-tap path.
+- A filtered sample of a `BGR10_XR_sRGB` texture through a handle, of a 1D, 3D or cube one,
+  through an anisotropic sampler, or in a function of more than four samples that may filter
+  such textures at slots, decodes the device's filter of the codes, where Metal filters the
+  decoded values. Between texels of unlike codes the two lie far apart, up to 0.45 and of unlike
+  sign between random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather
+  and a nearest sample inside the texture mix no texels. Every other such sample fetches and
+  decodes the footprint in the function and filters as Metal does (docs/API.md); a lod bias and
+  the fraction of a level clamp of a sampler state are not applied there. The cap is a fixed
+  bound: a driver compiles the filter again at each sample. The first creation of a pipeline of
+  nothing else, every driver cache off, took with 1, 2, 4, 6, 8 and 16 samples 23, 44, 93, 147,
+  214 and 475 ms on ANV (Mesa 26.2.6, an Iris Xe; 6, 10, 17, 24, 33 and 74 ms with the device's
+  filter), 29, 35, 41, 48, 57 and 86 ms on an RTX 2080 (NVIDIA 620.85.02; 7, 8, 11, 13, 15 and
+  24 ms) and 5, 9, 16, 21, 29 and 58 ms on an RX 7900 XTX (RADV, Mesa 26.3.2; 1, 2, 2, 3, 4 and
+  7 ms). Four is the most whose addition stays under 100 ms on each. A sample between texels
+  costs the draw more GPU time too: 20 draws of 1280 by 720 pixels with four each took 67.0 ms
+  on the Iris Xe (7.18 with the device's filter), 5.45 ms on an RTX 3090 (NVIDIA 620.85.02;
+  0.60) and 3.08 ms on the RX 7900 XTX (0.70). A texture of another format at the same slot runs
+  the content without it, and one read through a handle beside a live `BGR10_XR_sRGB` texture
+  took no more than before on the three. Through a handle the function would hold the filter at
+  every sample it makes through one, and the module of a function of many passes the stage
+  bound. Trigger: a guest's walk or kept stream that draws such a texture so.
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's
   content for it and waits for it, where Metal makes none (`Metrics::translations_at_encode`); the
   device's map of contents keeps it.

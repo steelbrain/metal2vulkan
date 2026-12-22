@@ -21,6 +21,10 @@
 //! pipeline reads the weight against [`COMPILED_STAGE_WEIGHT`] (`metal2vulkan-runtime` compiles
 //! such a kernel only in a helper process the consumer caps).
 //!
+//! A module past the bound whose samples filter a `BGR10_XR_sRGB` texture's decoded texels
+//! (`lower::sampler::xr_srgb`) is emitted again with the device's filter at each, so that filter
+//! takes no function past the bound.
+//!
 //! **The compiled bound.** [`COMPILED_STAGE_WEIGHT`] is 39,014: the heaviest kernel measured to
 //! compile in the process that creates its pipeline within 512 MiB of that process's resident
 //! growth on every driver measured. Made cold (no pipeline cache, the driver's shader cache off)
@@ -88,7 +92,13 @@ pub(super) fn emit(
     m: &mut Meter,
 ) -> Result<(Planned, Emitted, u64, Option<Vec<u32>>), Error> {
     let analyzed = analyze_one(r, p, m)?;
-    let weighed = made(&analyzed, p, WidestPin::Weighed, &BTreeMap::new(), m)?;
+    let weighed = made(
+        &analyzed,
+        p,
+        (WidestPin::Weighed, bounds),
+        &BTreeMap::new(),
+        m,
+    )?;
     if weighed.plan.stage == Stage::Fragment {
         let own = crate::spirv::requirements::own_pixel_textures(
             &weighed.emitted.module,
@@ -104,7 +114,7 @@ pub(super) fn emit(
         let held = weighed.held;
         drop(weighed);
         m.release(usize::try_from(held).unwrap_or(usize::MAX));
-        let read = made(&analyzed, p, WidestPin::Weighed, &reads, m)?;
+        let read = made(&analyzed, p, (WidestPin::Weighed, bounds), &reads, m)?;
         let (planned, emitted, weight) = read.planned(analyzed);
         return Ok((planned, emitted, weight, Some(own)));
     }
@@ -114,7 +124,7 @@ pub(super) fn emit(
     }
     // Past the bound only as the pin's emulation: the plan keeping the pin, both held.
     let emulated = weighed;
-    let pinned = made(&analyzed, p, WidestPin::Kept, &BTreeMap::new(), m)?;
+    let pinned = made(&analyzed, p, (WidestPin::Kept, bounds), &BTreeMap::new(), m)?;
     let (on, off) = if pinned.weight < emulated.weight {
         (pinned, emulated)
     } else {
@@ -190,11 +200,12 @@ impl Made {
 
 /// `analyzed` planned keeping the widest mode's pin or weighing it as `widest` says, reading the
 /// own-pixel texture slots of `reads` in place through their colors' input attachments
-/// ([`in_place`]), emitted with its repeated regions rolled, and weighed.
+/// ([`in_place`]), emitted with its repeated regions rolled, and weighed; past `bounds` with a
+/// filter of decoded texels (`lower::sampler::xr_srgb`), emitted without it.
 fn made(
     analyzed: &Analyzed,
     p: &DeviceProfile,
-    widest: WidestPin,
+    (widest, bounds): (WidestPin, StageBounds),
     reads: &BTreeMap<u32, Vec<u32>>,
     m: &mut Meter,
 ) -> Result<Made, Error> {
@@ -209,8 +220,33 @@ fn made(
         }
         plan.families.texture.in_place.insert(index, colors.clone());
     }
+    let planned = m.ledger();
+    let (mut emitted, mut weight) = weighed_module(analyzed, &plan, m)?;
+    if weight > bounds.compiled && plan.families.sampler.decoded_filter.is_some() {
+        // The module goes, and with it what it holds of the ledger.
+        drop(emitted);
+        let held = m.ledger().saturating_sub(planned);
+        m.release(usize::try_from(held).unwrap_or(usize::MAX));
+        crate::lower::sampler::xr_srgb::without(&mut plan);
+        (emitted, weight) = weighed_module(analyzed, &plan, m)?;
+    }
+    Ok(Made {
+        plan,
+        kernel,
+        emitted,
+        weight,
+        held: m.ledger().saturating_sub(before),
+    })
+}
+
+/// `plan`'s module of the analyzed entry with its repeated regions rolled, and its weight.
+fn weighed_module(
+    analyzed: &Analyzed,
+    plan: &Plan,
+    m: &mut Meter,
+) -> Result<(Emitted, u64), Error> {
     let mut emitted = m.weighted(crate::pipeline::compile::weights::EMIT, |m| {
-        crate::lower::emit::emit_module(analyzed.spec(), &plan, m)
+        crate::lower::emit::emit_module(analyzed.spec(), plan, m)
     })?;
     // Every driver compiles each repeated region of the entry again; above the measured size,
     // repeated regions are written once, as a loop.
@@ -225,11 +261,5 @@ fn made(
     // trip's top, so the driver carries none of it around the loop.
     crate::spirv::carry::end_dead_carries(&mut emitted.module, m)?;
     let weight = crate::spirv::roll::bound_weight(&emitted.module, m)?;
-    Ok(Made {
-        plan,
-        kernel,
-        emitted,
-        weight,
-        held: m.ledger().saturating_sub(before),
-    })
+    Ok((emitted, weight))
 }

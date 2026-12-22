@@ -3371,3 +3371,40 @@ fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
         );
     }
 }
+
+/// `fpv_swz_sample`, one sample of a slot lowered for `BGR10_XR_sRGB`, filters decoded texels under
+/// a stage bound of its module's weight with that filter; under one an instruction less it keeps
+/// the device's filter of the codes, lighter, so the filter takes no function past the bound.
+#[test]
+fn a_filter_of_decoded_texels_passes_no_stage_bound() {
+    use super::{compile_bounded, EntryRef, Request, StageBounds, SPIRV_WORDS};
+    use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
+    use crate::pipeline::PrecisionNote;
+    let Some(bc) = fixture("fpv_swizzled_reads") else {
+        return;
+    };
+    let mut inputs = LoweringInputs::new();
+    inputs.xr_srgb_slots.insert(SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Texture,
+        index: 0,
+    });
+    let consts = FunctionConstantValues::defaults();
+    let entry = EntryRef::Name("fpv_swz_sample");
+    let (_, p) = (crate::spirv::testing::committed_profiles().expect("profiles"))
+        .into_iter()
+        .next()
+        .expect("a profile");
+    let compiled = |compiled: u64| {
+        let r = Request::bitcode(&bc, entry, &consts, &[], &inputs);
+        let bounds = (SPIRV_WORDS, StageBounds { compiled });
+        let mut m = Meter::new(&Budget::default());
+        let (a, ..) = compile_bounded(&r, &p, &mut m, bounds, |_| ()).expect("the kernel");
+        assert!(a.precision.contains(&PrecisionNote::SrgbTexelDecode));
+        a.stats.entry_weight
+    };
+    let weight = compiled(StageBounds::MEASURED.compiled);
+    assert_eq!(compiled(weight), weight);
+    let kept = compiled(weight - 1);
+    assert!(kept < weight, "{kept} beside {weight}");
+}

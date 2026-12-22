@@ -277,6 +277,7 @@ mod wg_lattice;
 mod whole_copy_in;
 mod word_targets;
 mod xr_source_color;
+mod xr_srgb_filter;
 mod ycbcr_converted;
 mod ycbcr_planes;
 mod ycbcr_render;

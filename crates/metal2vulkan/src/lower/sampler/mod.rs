@@ -143,7 +143,7 @@ pub mod position;
 pub mod routine;
 mod select;
 mod shared;
-mod xr;
+pub(crate) mod xr_srgb;
 
 pub use constexpr::{address_modes, constexpr_desc, state_of, state_words};
 pub(crate) use emit::sampler_word;
@@ -617,8 +617,6 @@ pub struct Sampling {
     pub pixel: Pixel,
     /// What the device is handed of the coordinate where it is in pixels.
     pub position: PixelPosition,
-    /// A direct 2D `BGR10_XR_sRGB` slot that may filter in linear light.
-    pub xr_linear: Option<routine::XrLinear>,
     /// It reads a cube by a direction, handed to the device as given: its face is the device's.
     pub cube: bool,
     /// A fragment function's depth comparison whose reference the pipeline's private
@@ -629,6 +627,11 @@ pub struct Sampling {
 }
 
 impl Sampling {
+    /// Whether the result's texel is of `half`s.
+    pub(crate) fn half(&self) -> bool {
+        self.texel.is_some_and(TexelForm::is_half)
+    }
+
     /// The shape the arms of a switch-at-use share where it emulates once (SEMANTICS 1012,
     /// `sampler::shared_value`): this sampling with its texture slot and sampler taken out, where
     /// it is an emulation on a combined binding: a bicubic sample. Arms of one shape differ only in
@@ -873,11 +876,6 @@ impl Sampling {
             }
             + half
             + centre
-            + if self.xr_linear.is_some() {
-                routine::CALL_WORDS
-            } else {
-                0
-            }
             + word
             + match (self.pixel, self.position) {
                 (Pixel::None, _) => 0,
@@ -954,6 +952,10 @@ pub struct SamplerPlan {
     pub bicubic: BTreeSet<u32>,
     /// The bicubic routines the samples call, by dimension, an extended-range sample's among them.
     pub bicubic_routines: BTreeSet<bicubic::routines::Routine>,
+    /// The samples that filter a `BGR10_XR_sRGB` texture's decoded texels (`xr_srgb`), where the
+    /// function has any, no more than `xr_srgb::MOST_SITES`, and its module stays under the stage
+    /// bound with them (`pipeline::compile`'s stage bound).
+    pub decoded_filter: Option<xr_srgb::DecodedFilter>,
     /// A sample, gather or comparison goes to the device's sampler: the module requires
     /// `VkProperty::DeviceSampling` and records `PrecisionNote::DeviceSampling`.
     pub device_sampling: bool,
@@ -993,7 +995,7 @@ impl IdentitySampling {
 }
 
 /// The image facts emission reads for a combined binding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CombinedImage {
     /// Plane size components (a cube's size has 2).
     pub plane: u8,
@@ -1031,6 +1033,7 @@ pub struct Declared {
 /// through the set-1 sampler arrays ([`IdentitySampling`]), the constexpr feature checks, and the
 /// push fields the samplers read.
 pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    xr_srgb::note(&mut cx.precision, &mut cx.families.sampler.decoded_filter);
     let mut identity = BTreeMap::new();
     for key in &cx.families.sampler.combined {
         let s = cx

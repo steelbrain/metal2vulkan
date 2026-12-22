@@ -25,11 +25,13 @@ const SLOT: SlotRef = SlotRef {
 
 /// Each of `fpv_swizzled_reads`' kernels of a read, a sample and a gather of its texture, lowered
 /// with its slot named in `LoweringInputs::xr_srgb_slots`, validates on every committed profile and
-/// takes each code through the one transfer routine. The sample filters four decoded taps
-/// where a single-level linear footprint applies and keeps the device sample elsewhere. Lowered
-/// without it the module holds neither, and one lowered with a slot the kernel does not declare is
-/// that module, word for word. Both record `PrecisionNote::SrgbTexelDecode`, whose class covers
-/// the transfer.
+/// takes its value through the transfer: one call of the one routine that holds a `Pow` for the
+/// device's texel, and for a sample one more, the filter of decoded texels'
+/// (`lower::sampler::xr_srgb`). Lowered without it the module holds
+/// neither, and one lowered with a slot the kernel does not declare is that module, word for word.
+/// Both record `PrecisionNote::SrgbTexelDecode`, whose class covers the transfer, and neither
+/// `PrecisionNote::BicubicFilterArithmetic` (the filter is integers) nor `DeviceSampleLevel` (the
+/// kernel takes no derivative).
 #[test]
 fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     let Some(bc) = fixture("fpv_swizzled_reads") else {
@@ -41,7 +43,11 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
     (elsewhere.xr_srgb_slots).insert(SlotRef { index: 5, ..SLOT });
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        for entry in ["fpv_swz_read", "fpv_swz_sample", "fpv_swz_gather_x"] {
+        for (entry, calls) in [
+            ("fpv_swz_read", 1),
+            ("fpv_swz_sample", 2),
+            ("fpv_swz_gather_x", 1),
+        ] {
             let what = format!("{entry} on {stem}");
             let compiled = |inputs: &LowerInputs| {
                 compile_with(&bc, entry, &p, inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
@@ -50,17 +56,11 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
             assert_eq!(pow_calls(&plain.module.words), (0, 0), "{what}");
             let decoded = compiled(&named);
             link_and_validate(&decoded, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            let sample = entry == "fpv_swz_sample";
-            let calls = if sample { 5 } else { 1 };
             assert_eq!(pow_calls(&decoded.module.words), (calls, 1), "{what}");
-            assert_eq!(
-                decoded
-                    .precision
-                    .contains(&PrecisionNote::BicubicFilterArithmetic),
-                sample,
-                "{what}: {:?}",
-                decoded.precision
-            );
+            let filter = PrecisionNote::BicubicFilterArithmetic;
+            assert!(!decoded.precision.contains(&filter), "{what}");
+            let level = PrecisionNote::DeviceSampleLevel;
+            assert!(!decoded.precision.contains(&level), "{what}");
             for m in [&plain, &decoded] {
                 let note = PrecisionNote::SrgbTexelDecode;
                 assert!(m.precision.contains(&note), "{what}: {:?}", m.precision);
@@ -71,6 +71,43 @@ fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
         }
     }
     assert!(ran > 0);
+}
+
+/// `hnq_half_layer_composite`, one implicit-level sample of each of six texture slots through a
+/// runtime sampler, lowered for `BGR10_XR_sRGB` at its first `n` slots on every committed profile:
+/// up to `xr_srgb::MOST_SITES` samples each filters decoded texels, by the one routine they share,
+/// and the function records its notes; past it none does, the notes go, and each sample takes the
+/// device's filter of the codes through the transfer.
+#[test]
+fn a_function_past_the_cap_keeps_the_devices_filter_at_every_sample() {
+    use crate::lower::sampler::xr_srgb::MOST_SITES;
+    let entry = "hnq_half_layer_composite";
+    let Some(bc) = fixture(entry) else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        for n in 1..=6 {
+            let what = format!("{n} slots on {stem}");
+            let mut inputs = LowerInputs::new();
+            for index in 0..n {
+                inputs.xr_srgb_slots.insert(SlotRef {
+                    stage: Stage::Fragment,
+                    index,
+                    ..SLOT
+                });
+            }
+            let a = compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let filters = n <= MOST_SITES;
+            let level = PrecisionNote::DeviceSampleLevel;
+            assert_eq!(a.precision.contains(&level), filters, "{what}");
+            assert!(
+                a.precision.contains(&PrecisionNote::SrgbTexelDecode),
+                "{what}"
+            );
+            let calls = n as usize + usize::from(filters);
+            assert_eq!(pow_calls(&a.module.words), (calls, 1), "{what}");
+        }
+    }
 }
 
 /// `a4_heap_sample`, which samples an argument buffer's `float` texture, lowered under
@@ -117,37 +154,4 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
         }
     }
     assert!(ran.iter().all(|&n| n > 0), "{ran:?}");
-}
-
-/// Forty sample sites per slot share one four-fetch body per binding and
-/// the same signed transfer. Count the static instructions in the module.
-#[test]
-fn repeated_xr_samples_share_the_filter_for_each_binding() {
-    use super::engine_handles::count;
-    const OP_IMAGE_FETCH: u16 = 95;
-    let entry = "grd_half_many_samples";
-    let Some(bc) = fixture(entry) else {
-        return;
-    };
-    let mut ran = 0;
-    for (stem, p) in committed_profiles().expect("profiles") {
-        for indices in [3..4, 0..8] {
-            let mut inputs = LowerInputs::new();
-            let slots = indices.len();
-            for index in indices {
-                inputs.xr_srgb_slots.insert(SlotRef {
-                    stage: Stage::Fragment,
-                    class: SlotClass::Texture,
-                    index,
-                });
-            }
-            let what = format!("{entry} on {stem}, {slots} slots");
-            let compiled =
-                compile_with(&bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_eq!(count(&compiled, OP_IMAGE_FETCH), 4 * slots, "{what}");
-            assert_eq!(pow_calls(&compiled.module.words), (5 * slots, 1), "{what}");
-            ran += 1;
-        }
-    }
-    assert!(ran > 0);
 }

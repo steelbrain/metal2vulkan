@@ -11,8 +11,9 @@
 //!   and a sample of a `BGRA10_XR` texel whose low bits hold ones within `63/64` of a code step
 //!   (the runtime's known gaps);
 //! - `BGR10_XR_sRGB` decodes RGB with the signed sRGB transfer, within one step of Metal's
-//!   decode table, and leaves alpha at one. A single-level 2D slot's linear sample filters the
-//!   decoded values, including through a swizzle and at an opaque white border.
+//!   decode table, and leaves alpha at one. A slot's linear sample filters the decoded
+//!   values, by Metal's arithmetic to the bit of the device's own texels, through a swizzled view,
+//!   at an opaque white border and rounded to `half` too, and at a mip chain's second level.
 //! - a gather of each component answers its four texels' values, and through the swizzled view
 //!   the component the swizzle names, a `Zero` or `One` lane its constant;
 //! - the linear formats sample four texels at the value of their codes' mean, within the

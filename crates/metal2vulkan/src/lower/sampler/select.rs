@@ -1754,6 +1754,35 @@ fn select_one(
             cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
         }
     }
+    // A `BGR10_XR_sRGB` texture's sample through a sampler that may filter takes the filter of its
+    // decoded texels in the function (`xr_srgb`), at Vulkan's level of detail where the level comes
+    // from derivatives: a `float` 2D or 2D array colour texture at a slot
+    // `LoweringInputs::xr_srgb_slots` names, at most `xr_srgb::MOST_SITES` of them.
+    let colors = shape.dim == ImageDim::D2 && !shape.ms && !integer && !shape.depth;
+    let srgb = match image {
+        ImageRef::Slot(index) => (cx.families.texture.slots.get(&index)).is_some_and(|s| s.xr_srgb),
+        ImageRef::Heap { .. } => false,
+    };
+    match &op {
+        SampleOp::Sample {
+            dref: None, lod, ..
+        } if srgb && colors => {
+            let word = match sampler {
+                SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                    Some(super::constexpr::word(words)?.0)
+                }
+                SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => None,
+            };
+            if word.is_none_or(super::xr_srgb::decodes) {
+                let derived = matches!(lod, Lod::Implicit { .. } | Lod::Hoisted | Lod::Grad(..));
+                let filter = &mut cx.families.sampler.decoded_filter;
+                let filter = filter.get_or_insert_default();
+                filter.sites += 1;
+                filter.derived |= derived;
+            }
+        }
+        _ => {}
+    }
     // A texture of a format Metal holds in two planes, where the function reads its texture so: a
     // `float` 2D colour texture at a slot `LoweringInputs::two_plane_slots` names or reached
     // through a handle under `LoweringInputs::two_plane_handles`. A nearest sample reads Metal's
@@ -2013,48 +2042,6 @@ fn select_one(
         cx.tangled.insert(value);
         cx.derivatives.insert(value);
     }
-    // The same function may reach a mip chain or a point sampler. Their
-    // reads stay on the device sampler. Only this slot needs a footprint.
-    let xr_linear = match source {
-        Source::Combined(key)
-            if plane
-                && !integer
-                && matches!(op, SampleOp::Sample { dref: None, .. })
-                && cx
-                    .families
-                    .texture
-                    .slots
-                    .get(&key.texture)
-                    .is_some_and(|s| s.xr_srgb) =>
-        {
-            let linear = match key.sampler {
-                SamplerRef::Slot(_) => true,
-                SamplerRef::Constexpr(words) => {
-                    let state = super::state_of(words)?;
-                    use crate::air::abi::Filter;
-                    state.max_anisotropy <= 1
-                        && state.min_filter == Filter::Linear
-                        && state.mag_filter == Filter::Linear
-                }
-            };
-            linear.then_some(super::routine::XrLinear {
-                key,
-                half: form.is_some_and(|v| v.conv == TexelConv::F16),
-                offset: matches!(
-                    &op,
-                    SampleOp::Sample {
-                        offset: Some(_),
-                        ..
-                    }
-                ),
-            })
-        }
-        _ => None,
-    };
-    if let Some(r) = xr_linear {
-        cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
-        super::routine::note(&mut cx.families.sampler, super::routine::Shape::XrLinear(r));
-    }
     let clamp_reference = clamps_reference(cx, comparison, sampler)?;
     let sampling = Sampling {
         source,
@@ -2068,7 +2055,6 @@ fn select_one(
         result,
         pixel,
         position,
-        xr_linear,
         cube,
         clamp_reference,
     };

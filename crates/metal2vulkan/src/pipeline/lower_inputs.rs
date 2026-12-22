@@ -793,19 +793,19 @@ pub struct LoweringInputs {
     /// (`metal::format::FormatEmulation::ExtendedRangeUnorm`): under the identity domains each read,
     /// sample and gather of a `float` or `half` sampled colour image at such a slot takes its mapped
     /// colours through the signed sRGB transfer where the slot's resource ID's word names the format
-    /// (`lower::texture::extended_unorm`). An isotropic linear sampler at a single-level
-    /// 2D slot filters the decoded values. Other samples take the transfer after the device's
-    /// filter (`PrecisionNote::SrgbTexelDecode`). A function lowered without the slot holds no transfer and
-    /// reads such a texture's raw UNORM fields. A slot of another image type or access is ignored.
+    /// (`lower::texture::extended_unorm`). A filtered sample of a 2D or 2D array texture there takes
+    /// Metal's filter of the decoded texels in a function of at most four of them; any other decodes
+    /// the device's filter of the codes (`PrecisionNote::SrgbTexelDecode`). A function lowered
+    /// without the slot holds no transfer and reads such a texture's raw UNORM fields. A slot of
+    /// another image type or access is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_slots: BTreeSet<SlotRef>,
     /// The function may reach a texture of `BGR10_XR_sRGB` through a handle (an argument buffer's
     /// texture, a resource ID), as [`xr_srgb_slots`](Self::xr_srgb_slots) names one at a slot: under
     /// the identity domains each texture handle it loads carries whether its texture is of the
     /// format, and each such read, sample and gather through a handle takes the transfer where it
-    /// is. A sample through a handle takes it after the device's filter. A function that reaches no
-    /// such image through a handle
-    /// (`StageInterface::handle_float_images`) compiles as without it.
+    /// is, a sample after the device's filter of the codes. A function that reaches no such image
+    /// through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_handles: bool,
     /// Lower compute argument-buffer accesses to single-level 2D R10UnormX6 and

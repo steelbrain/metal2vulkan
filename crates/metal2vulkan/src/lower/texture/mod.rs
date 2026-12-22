@@ -220,8 +220,8 @@ mod words;
 
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_word, live_or_zero, padded_element, padded_test, rgb9e5_word,
-    slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, heap_element, identity_id, identity_word, live_or_zero, padded_element, padded_test,
+    rgb9e5_word, slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
@@ -305,6 +305,11 @@ impl TexelForm {
             held: Held::Float(FloatFmt::Half),
             lanes: self.lanes,
         }
+    }
+
+    /// Whether this texel's lanes are `half`s.
+    pub fn is_half(self) -> bool {
+        self.conv == TexelConv::F16
     }
 
     /// The estimated words of converting an image texel to this form ([`held_texel`]) beyond a

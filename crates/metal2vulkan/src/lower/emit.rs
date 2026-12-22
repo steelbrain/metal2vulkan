@@ -218,6 +218,9 @@ pub struct EmitCx<'a> {
     /// The sRGB transfer the sites lowered for `BGR10_XR_sRGB` call, one routine for each lane count
     /// (`texture::extended_unorm`).
     pub(crate) xr_transfers: BTreeMap<u8, crate::spirv::ids::FuncId>,
+    /// The routines that filter a `BGR10_XR_sRGB` texture's decoded texels, by shape and by the
+    /// types of their call's arguments (`sampler::xr_srgb`).
+    pub(crate) xr_filters: crate::lower::sampler::xr_srgb::Filters,
     /// The quad votes and lanes the open SPIR-V block's fragment quad operations made, which its
     /// later ones share (`simd::QuadSeen`).
     pub(crate) quad: Rc<RefCell<crate::lower::simd::QuadSeen>>,
@@ -287,7 +290,7 @@ pub(crate) enum SlotMemo {
 impl<'a> EmitCx<'a> {
     /// A context for a new function of the module (an entry wrapper): the same entry, plan, and
     /// declarations, with no value bound and nothing remembered, so no value of another function is
-    /// recalled.
+    /// recalled. It calls the extended-range routines the module holds.
     pub(crate) fn for_new_function(&self) -> EmitCx<'a> {
         EmitCx {
             entry: self.entry,
@@ -307,18 +310,22 @@ impl<'a> EmitCx<'a> {
             merged: BTreeSet::new(),
             fault: None,
             sampling: Default::default(),
-            xr_transfers: Default::default(),
+            xr_transfers: self.xr_transfers.clone(),
+            xr_filters: self.xr_filters.clone(),
             quad: Default::default(),
         }
     }
 
     /// Take over what the emission of a routine in `routine`'s context recorded: its fault, which
-    /// aborts this function's walk as its own would, and the buffer slots its stores merged.
+    /// aborts this function's walk as its own would, the buffer slots its stores merged, and the
+    /// extended-range routines it defined.
     pub(crate) fn adopt(&mut self, routine: EmitCx<'_>) {
         if self.fault.is_none() {
             self.fault = routine.fault;
         }
         self.merged.extend(routine.merged);
+        self.xr_transfers.extend(routine.xr_transfers);
+        self.xr_filters.extend(routine.xr_filters);
     }
 
     /// Record a plan/emission mismatch and abort the walk with a builder error.
@@ -1018,6 +1025,7 @@ impl<'a> Emitter<'a> {
                 fault: None,
                 sampling: Default::default(),
                 xr_transfers: Default::default(),
+                xr_filters: Default::default(),
                 quad: Default::default(),
             },
             vars: None,
