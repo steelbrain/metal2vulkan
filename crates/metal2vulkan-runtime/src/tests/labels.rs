@@ -711,6 +711,8 @@ labels! {
     LinearPlaneNoDraw = "linear_plane_no_draw",
     LinearPlaneStandIns = "linear_plane_stand_ins",
     LinearPlanes = "linear_planes",
+    LinearSamples = "linear_samples",
+    LinearSamplesLooped = "linear_samples_looped",
     LinearViewAtomics = "linear_view_atomics",
     LinearViewAtomicsR32uintView = "linear_view_atomics_r32uint_view",
     LodClampBinds = "lod_clamp_binds",

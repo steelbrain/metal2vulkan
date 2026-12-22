@@ -440,7 +440,7 @@ pub(crate) struct Core {
     /// For the device tests: the linear image query of a texture over a buffer refuses the image
     /// extended for its views' storage (`texture::Plan`'s `extended`), as a device whose linear
     /// tiling or external image query makes the plain image alone does. It exists in device test
-    /// builds alone, and so does its read (`texture::linear_extent`).
+    /// builds alone, and so does its read (`texture::linear_refused`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_linear_refused: AtomicBool,
     /// For the device tests: the image format query refuses an image of extended usage with the
@@ -463,9 +463,15 @@ pub(crate) struct Core {
     /// For the device tests: the linear image query of a texture over a buffer refuses the input
     /// attachment usage (`texture::Plan`'s `linear_inputs`), as a device whose linear tiling
     /// query makes the image without it does. It exists in device test builds alone, and so does
-    /// its read (`texture::linear_extent`).
+    /// its read (`texture::linear_refused`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_inputs_refused: AtomicBool,
+    /// For the device tests: the linear image query of a texture over a buffer refuses the sampled
+    /// usage a render target shaders are not made to read takes (`texture::Plan`'s
+    /// `linear_samples`), as a device whose linear tiling query makes the image without it does. It
+    /// exists in device test builds alone, and so does its read (`texture::linear_refused`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) linear_samples_refused: AtomicBool,
     /// For the device tests: the linear tiling of `R32_UINT` and `R32_SINT` lacks
     /// `VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT`, as a device's may where its optimal tiling
     /// has it. It exists in device test builds alone, and so does its read
@@ -1345,6 +1351,8 @@ impl Device {
             image_format_asks: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_inputs_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            linear_samples_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_atomics_dropped: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

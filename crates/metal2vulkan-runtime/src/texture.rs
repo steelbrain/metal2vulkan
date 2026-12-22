@@ -4360,12 +4360,7 @@ fn laid_extent(core: &Core, shape: &Shape, plan: &Plan, laid: Laid) -> Option<vk
     };
     // The device tests' stand-ins, as for the linear image ([`linear_extent`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
-        return None;
-    }
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if plan.linear_inputs && (core.linear_inputs_refused).load(std::sync::atomic::Ordering::Relaxed)
-    {
+    if linear_refused(core, plan) {
         return None;
     }
     let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
@@ -4525,6 +4520,20 @@ pub(crate) fn plane_within(
     size_within([d.width, d.height, 1], 1, import)
 }
 
+/// Whether a device test has the linear query refuse `plan`'s image: extended for its views'
+/// storage, with the input attachment usage, or with the sampled usage of a render target shaders
+/// are not made to read.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+fn linear_refused(core: &Core, plan: &Plan) -> bool {
+    [
+        (plan.extended, &core.extended_linear_refused),
+        (plan.linear_inputs, &core.linear_inputs_refused),
+        (plan.linear_samples, &core.linear_samples_refused),
+    ]
+    .iter()
+    .any(|(asked, refused)| *asked && refused.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The largest extent of a linear image of `plan`'s format and usage of `shape`'s type, where the
 /// device makes one; made for memory of the import `handle`, where the device makes one that such
 /// memory binds at any place: its external query (`VkPhysicalDeviceExternalImageFormatInfo`)
@@ -4536,15 +4545,9 @@ fn linear_extent(
     plan: &Plan,
     handle: Option<vk::ExternalMemoryHandleTypeFlags>,
 ) -> Option<vk::Extent3D> {
-    // The device tests' stand-in for a device whose linear query makes the plain image alone.
+    // The device tests' stand-ins for a device whose linear query refuses such an image.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
-        return None;
-    }
-    // The device tests' stand-in for a device whose linear query refuses the input usage.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if plan.linear_inputs && (core.linear_inputs_refused).load(std::sync::atomic::Ordering::Relaxed)
-    {
+    if linear_refused(core, plan) {
         return None;
     }
     // The device tests' stand-in for a device whose external image query refuses a linear image

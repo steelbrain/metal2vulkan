@@ -13,9 +13,21 @@
 //! stripped of `VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT`, each is `Gap::TextureFormat` of
 //! `TextureFormatCause::FormatQuery`, and one of `ShaderWrite` usage alone is planned without a
 //! sampled view.
+//!
+//! A render target alone over a buffer in place, which a function may read all the same
+//! (`crate::away`), has the sampled usage in its linear image where the device's query makes the
+//! image with it (`Plan::linear_samples`), and never loses its place to it: an image that would
+//! not lie as the buffer's bytes do with it is made without it ([`fit_linear`]); and under a
+//! device cfg, on every device of the cfg's kind, for each colour format of several widths and
+//! two extents, with the attachment feedback loop and without, the image with the usage has the
+//! memory requirements and the layout of the image without it.
 
 use super::listed_tests::profile;
-use super::{checked, form, own_checks, same_components, sampled_view_usage, texel_shape};
+use super::{
+    checked, fit_linear, form, own_checks, same_components, sampled_view_usage, texel_shape, Bind,
+    Unmade,
+};
+use crate::counters::OverCause;
 use crate::{
     Error, Gap, PixelFormat, Refusal, TextureDescriptor, TextureFormatCause, TextureSwizzle,
     TextureSwizzleChannels, TextureType, TextureUsage,
@@ -108,6 +120,58 @@ fn a_compressed_texture_with_render_target_usage_keeps_its_sampled_view() {
         assert!(plan.usage == (U::SAMPLED | U::TRANSFER_SRC | U::TRANSFER_DST));
         assert!(plan.home == ImageLayout::SHADER_READ_ONLY_OPTIMAL);
         assert!(plan.attachment_word.is_none());
+    }
+}
+
+/// A linear image that lies in its buffer only without the sampled usage is made without it, in
+/// place, whichever other usages of its own it is asked with; one that lies there with it keeps it.
+#[test]
+fn a_linear_render_target_stays_in_place_without_the_sampled_usage_where_it_would_not_with_it() {
+    use ash::vk::{DeviceMemory, ImageUsageFlags as U};
+    let (_, profile) = profile("lavapipe");
+    let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGRA8Unorm, 8, 8);
+    d.usage = TextureUsage::RENDER_TARGET;
+    let (_, taken) = checked(&d).expect("a texture");
+    let bind = || Bind::InPlace {
+        memory: DeviceMemory::null(),
+        base: 0,
+        memory_type: 0,
+        handle: None,
+        block_len: 4096,
+        at: 0,
+        bytes_per_row: 256,
+        reach: None,
+        dma_buf: None,
+    };
+    for (looped, inputs) in [(false, false), (true, false), (false, true)] {
+        for fits in [true, false] {
+            let mut plan = form(&profile, &d, taken).unwrap_or_else(|e| panic!("{e}"));
+            assert!(
+                !plan.read && plan.sampled.is_some(),
+                "a render target alone"
+            );
+            (plan.linear_samples, plan.linear_loop, plan.linear_inputs) = (true, looped, inputs);
+            let made = fit_linear(&mut plan, bind(), |plan, _| {
+                let usage = plan.linear_usage();
+                match usage.contains(U::SAMPLED) && !fits {
+                    true => Err(Unmade::Unfit(OverCause::Pitch)),
+                    false => Ok(usage),
+                }
+            });
+            let Ok(usage) = made else {
+                panic!("looped {looped}, inputs {inputs}: not in place");
+            };
+            assert!(usage.contains(U::COLOR_ATTACHMENT));
+            assert_eq!(
+                usage.contains(U::SAMPLED),
+                fits,
+                "looped {looped}, inputs {inputs}"
+            );
+            assert_eq!(
+                plan.linear_samples, fits,
+                "looped {looped}, inputs {inputs}"
+            );
+        }
     }
 }
 
@@ -643,6 +707,122 @@ mod on_device {
                 });
             },
         );
+    }
+
+    /// Each render target alone over a buffer in place, made as the device's query answers and
+    /// again as a query that refuses the sampled usage has it made: both lie in place or neither
+    /// does, for one cause, and their images' memory requirements and layouts are equal.
+    fn check_linear_samples(name: &str, device: &Device) {
+        use ash::vk;
+        use std::sync::atomic::Ordering::Relaxed;
+        let core = device.core();
+        let block = device.take_block(MemoryClass::Shared, 1 << 20).expect(name);
+        let under = device.new_buffer(block.id, 0, 1 << 20, None).expect(name);
+        let mut taken = 0;
+        for (format, texel) in [
+            (R8, 1u32),
+            (Pf::RG8Unorm, 2),
+            (RGBA, 4),
+            (SRGB, 4),
+            (Pf::BGRA8Unorm, 4),
+            (Pf::RGB10A2Unorm, 4),
+            (Pf::R32Float, 4),
+            (Pf::RGBA16Float, 8),
+            (Pf::RGBA32Float, 16),
+        ] {
+            for [width, height] in [[8, 8], [333, 57]] {
+                let align = (device.minimum_linear_texture_alignment(format)).expect(name);
+                let row = u64::from(width * texel).next_multiple_of(align);
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
+                (d.usage, d.storage_mode) = (Usg::RENDER_TARGET, StorageMode::Shared);
+                let what = format!("{name}: {format:?}, {width} by {height}");
+                let [with, without] = [false, true].map(|refused| {
+                    core.linear_samples_refused.store(refused, Relaxed);
+                    let made = under.new_texture_in_place(&d, None, 0, row);
+                    core.linear_samples_refused.store(false, Relaxed);
+                    made
+                });
+                let (with, without) = match (with, without) {
+                    (Ok(with), Ok(without)) => (with, without),
+                    (
+                        Err(Error::Refused(Refusal::TextureNotInPlace { cause: with })),
+                        Err(Error::Refused(Refusal::TextureNotInPlace { cause: without })),
+                    ) => {
+                        assert_eq!(with, without, "{what}");
+                        println!("linear samples: {what}: not in place: {with:?}");
+                        continue;
+                    }
+                    (with, without) => panic!(
+                        "{what}: with the usage {:?}, without it {:?}",
+                        with.err(),
+                        without.err()
+                    ),
+                };
+                let lies = |texture: &Texture| {
+                    let color = vk::ImageSubresource {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        mip_level: 0,
+                        array_layer: 0,
+                    };
+                    let image = texture.image();
+                    // SAFETY: the texture's image, linear, of one level and layer of a colour
+                    // format.
+                    let (needs, layout) = unsafe {
+                        (
+                            core.device.get_image_memory_requirements(image),
+                            core.device.get_image_subresource_layout(image, color),
+                        )
+                    };
+                    (
+                        [needs.size, needs.alignment, needs.memory_type_bits.into()],
+                        [layout.offset, layout.size, layout.row_pitch],
+                    )
+                };
+                let sampled = |texture: &Texture| {
+                    let usage = texture.inner.imaged().made_usage;
+                    (
+                        usage.contains(vk::ImageUsageFlags::SAMPLED),
+                        usage.contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT),
+                    )
+                };
+                let (has, had) = (sampled(&with), sampled(&without));
+                assert_eq!(
+                    had.0, had.1,
+                    "{what}: sampled without the usage or the loop's"
+                );
+                assert_eq!(has.1, had.1, "{what}: the loop's usage");
+                assert_eq!(lies(&with), lies(&without), "{what}");
+                taken += u32::from(has.0 && !has.1);
+                println!(
+                    "linear samples: {what}: in place, sampled {}, looped {}: {:?}",
+                    has.0,
+                    has.1,
+                    lies(&with)
+                );
+            }
+        }
+        println!("linear samples: {name}: {taken} images sampled without the loop's usage");
+        if cfg!(m2v_cpu_icd) && !core.feedback_loop {
+            assert_eq!(taken, 18, "{name}: every one");
+        }
+    }
+
+    #[test]
+    fn a_linear_render_target_lies_the_same_with_the_sampled_usage() {
+        each_device(Label::LinearSamplesLooped, |name, _, device| {
+            check_linear_samples(name, &device);
+        });
+    }
+
+    #[test]
+    fn a_linear_render_target_lies_the_same_with_the_sampled_usage_without_the_loop() {
+        let without = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..Default::default()
+        };
+        each_device_with(Label::LinearSamples, without, |name, _, device| {
+            check_linear_samples(name, &device);
+        });
     }
 
     #[test]
