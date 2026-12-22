@@ -202,6 +202,7 @@ mod readback;
 pub(crate) mod real_size;
 mod real_size_overs;
 mod real_size_renders;
+mod recorded_forms;
 mod recorders;
 mod reflection_answers;
 mod refusal_basis;
