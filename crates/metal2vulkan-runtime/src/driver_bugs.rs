@@ -127,6 +127,22 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/main.rs",
     },
+    // Intel's driver for Windows: while one device of the process lives, no other device of it, of
+    // the same instance or another, makes a buffer with
+    // `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`: `vkCreateBuffer` answers
+    // `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, which names an asked address the device cannot
+    // give, where none was asked for. On a UHD Graphics 630 at 101.2140 the repro's second device
+    // made none of 64, from the first on, with no `VkBufferOpaqueCaptureAddressCreateInfo` and
+    // with one of address 0 alike, and every one of 64 without the flag; one device alone, and one
+    // made after another was destroyed, made all 64, and 16 of them again at their addresses. So a
+    // process with two devices would have no memory on the second. Not measured: every other
+    // version and card. No fixed driver is known, so the range is the whole of the driver.
+    DriverBug {
+        bug: DriverBug::CaptureReplay,
+        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/makes.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

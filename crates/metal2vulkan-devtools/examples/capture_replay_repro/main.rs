@@ -1,13 +1,16 @@
 //! A minimal repro for memory allocated with
 //! `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` whose bytes a linear image reads wrong
-//! where a buffer is bound over the same range and wrote them. Linux alone: it loads the system's
-//! Vulkan loader and takes the first physical device the loader lists.
+//! where a buffer is bound over the same range and wrote them, on Linux; and, in its `makes` mode
+//! (`makes.rs`), for a device that makes no buffer with the capture-replay flag where no address
+//! was asked for, on Linux and Windows. It loads the system's Vulkan loader and takes the first
+//! physical device the loader lists.
 //!
 //! ```text
 //! capture_replay_repro [PASSES] [ITERATIONS]
+//! capture_replay_repro makes [MAKES]
 //! ```
 //!
-//! It runs each cell of `CELLS` once a pass (default 1), the order turned each pass, for
+//! The first mode runs each cell of `CELLS` once a pass (default 1), the order turned each pass, for
 //! `ITERATIONS` (default 800) on a device of its own. A cell names whether its allocations carry
 //! the flag, where in a 16 MiB device-local allocation the 64x64 `R8G8B8A8_UNORM` linear image is
 //! bound, and how the image starts (made `PREINITIALIZED`; made `UNDEFINED`; or as the first, with
@@ -34,14 +37,31 @@
 //! RX 7900 XTX, of 345,600 on a Radeon 780M and of 153,600 on an RX 550. Without the flag, and in the
 //! buffer's copy, none was wrong on any.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
+mod makes;
+
+#[cfg(any(target_os = "linux", windows))]
 fn main() -> Result<std::process::ExitCode, Box<dyn std::error::Error>> {
-    repro::main()
+    let mut args = std::env::args().skip(1);
+    if args.next().is_some_and(|mode| mode == "makes") {
+        let makes = args.next().map_or(Ok(64), |arg| arg.parse())?;
+        return Ok(match makes::main(makes)? {
+            true => std::process::ExitCode::SUCCESS,
+            false => std::process::ExitCode::FAILURE,
+        });
+    }
+    #[cfg(target_os = "linux")]
+    return repro::main();
+    #[cfg(windows)]
+    {
+        eprintln!("on Windows capture_replay_repro runs its `makes` mode alone");
+        Ok(std::process::ExitCode::from(2))
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {
-    eprintln!("capture_replay_repro runs on Linux alone");
+    eprintln!("capture_replay_repro runs on Linux and Windows alone");
     std::process::exit(2);
 }
 

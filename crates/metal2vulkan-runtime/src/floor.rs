@@ -1298,6 +1298,11 @@ pub enum DriverBug {
     /// too, where the fault is not measured or not ruled out. The device makes no memory with the
     /// flag there: [`Capabilities::buffer_device_address_capture_replay`] is false, and a block's
     /// capture and replay are refused ([`ReplayGap::DriverBug`](crate::ReplayGap::DriverBug)).
+    ///
+    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), at every version, for
+    /// another fault with the same answer: while one device of a process lives, `vkCreateBuffer`
+    /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
+    /// Measured on a UHD Graphics 630 at 101.2140.
     CaptureReplay,
 }
 

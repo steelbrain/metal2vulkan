@@ -2382,6 +2382,13 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   except the 780M's first in a process. `Metrics::long_take_zero_writes` counts the zeroing of takes
   past the 16 MiB unit. The runtime does not use `VK_EXT_zero_initialize_device_memory`: under RADV
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
+- rt takes no block of the pool again at its device address (Replaying a block's address) on Intel's
+  driver for Windows, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`:
+  while one device of a process lives, `vkCreateBuffer` with the capture-replay flag fails on every
+  other device of it (`VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`, with no address asked for), so the
+  second would hold no memory. Measured on a UHD Graphics 630 at 101.2140, where one device alone,
+  and one made after another was destroyed, makes such buffers and takes them again at their
+  addresses. ANV, Intel's driver under Linux, is not of the row.
 - rt takes no block of the pool again at its device address (Replaying a block's address) on
   NVIDIA's driver, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`
   (`src/driver_bugs.rs`): `Limit::NoCaptureReplay`, no allocation made with a capture-replay flag. A
@@ -9410,7 +9417,11 @@ memory without the flags, and refuses a replay.
 The row (`src/driver_bugs.rs`) holds NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`) at every
 version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong through a linear image;
 the other versions are off because the fault is not ruled out there (Known gaps of memory blocks
-has the counts). `floor::Capabilities::driver_bugs` names the row. Its minimal repro is `crates/metal2vulkan-devtools/examples/capture_replay_repro/`.
+has the counts). A second row holds Intel's driver for Windows
+(`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`) at every version, where a process's second live device
+makes no buffer with the flag. `floor::Capabilities::driver_bugs` names the row. The minimal repro
+is `crates/metal2vulkan-devtools/examples/capture_replay_repro/`, whose `makes` mode is the second
+row's.
 
 | Capture-replay feature | Structure | Used for |
 |---|---|---|

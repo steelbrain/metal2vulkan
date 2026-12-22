@@ -25,10 +25,13 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
 
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
-/// capture-replay row on NVIDIA's proprietary driver, each at every version, none elsewhere.
+/// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
+/// version, none elsewhere.
 fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
     match driver {
-        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
+        vk::DriverId::NVIDIA_PROPRIETARY | vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
+            &[DriverBug::CaptureReplay]
+        }
         vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
             &[DriverBug::PipelineLibraries]
         }
@@ -45,7 +48,9 @@ fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
 /// AMD's proprietary driver's, which drive the same cards.
 /// The capture-replay row applies to NVIDIA's proprietary driver at 620.70.06 and 620.85.02, where
 /// its repro read wrong, and at every version below and past them, its range being open at both
-/// ends, and to no other driver ID: not NVK's, which drives the same cards.
+/// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
+/// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
+/// drives the same cards under Linux.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -147,8 +152,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
-/// where it names NVIDIA's proprietary driver, and no row elsewhere. Its capabilities line is
-/// printed, for the leg's log.
+/// where it names NVIDIA's proprietary driver or Intel's for Windows, and no row elsewhere. Its
+/// capabilities line is printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
