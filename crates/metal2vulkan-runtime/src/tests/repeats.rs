@@ -1,5 +1,5 @@
 //! What a compute encoder keeps from one dispatch for the next (`crate::command`'s `Again`, the
-//! hazard sets and the descriptors its last dispatch left, and its
+//! hazard sets, the writes over buffers and the descriptors its last dispatch left, and its
 //! parameters), under a device cfg on every device of the cfg's kind: random encoder calls,
 //! dispatches among them, on three kernels (two textures and four buffers, two buffers, and one
 //! buffer read and written, whose push also holds two samplers, a texture, a slot's stride and the

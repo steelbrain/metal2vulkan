@@ -421,13 +421,17 @@ pub(crate) enum LoopEvent {
     End,
 }
 
-/// What an encoder's last dispatch left, for its next of the same state, bindings and
+/// What an encoder's last dispatch or draw left, for its next of the same state, bindings and
 /// declarations to find rather than do again. An encoder opens with none of it, and drops what it
 /// may no longer say where it finds the facts of its next command again.
 #[derive(Default)]
 pub(crate) struct Again {
     /// The hazard sets as the dispatch's marks left them (`crate::encoder`'s `dispatch_hazards`).
     pub(crate) marked: Option<Marked>,
+    /// Where the command's writes left what its segment keeps for textures over a buffer
+    /// ([`Building::overs_after_again`]): the segment, and the state of its [`over::Overs`]
+    /// ([`over::Overs::changes()`]).
+    pub(crate) overs: Option<(usize, u64)>,
     /// The held set of set 0 begins with the dispatch's descriptors ([`Building::bind_views`]).
     pub(crate) views: bool,
 }
@@ -3023,6 +3027,33 @@ impl Building {
             true => self.last().overs.after(reached, unbound),
             false => self.last().overs.untracked(),
         }
+    }
+
+    /// [`overs_after`](Self::overs_after) for a command an encoder may record again unchanged:
+    /// where [`Again::overs`] holds, the encoder's last command wrote the same, and no command
+    /// since looked at what the segment wrote or added to it: the writes are there already and
+    /// nothing walks them.
+    pub(crate) fn overs_after_again<'a, R>(&mut self, reached: impl FnOnce() -> R, unbound: bool)
+    where
+        R: IntoIterator<Item = (Reached<'a>, Access)>,
+    {
+        let segment = self.gpu.segments.len();
+        let (tracked, left) = (self.copies_over(), self.again.overs);
+        let overs = &mut self.last().overs;
+        if !tracked {
+            return overs.untracked();
+        }
+        if left == Some((segment, overs.changes())) {
+            #[cfg(debug_assertions)]
+            assert!(
+                overs.holds(reached().into_iter(), unbound),
+                "a command's writes over buffers, left by its last run"
+            );
+            return;
+        }
+        overs.after(reached(), unbound);
+        let changes = overs.changes();
+        self.again.overs = Some((segment, changes));
     }
 
     /// Keeps `state` until the command buffer retires, and lends it for a binding slot.

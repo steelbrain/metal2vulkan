@@ -1845,23 +1845,24 @@ entry:
 
     /// The most user-space instructions a draw or a dispatch that writes two buffers may retire
     /// while a texture over a buffer in an image of its own lives past what the same command
-    /// retires while none lives: lavapipe's 314 for the dispatch (310 for the draw) in the lavapipe
-    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured at the runtime of
-    /// 3c13d71e93, plus a tenth, rounded up. The work it holds is the runtime's own, the walk of the command's written slots and each
-    /// written span recorded for the segment (`over::Overs::after`): both arms make the same
-    /// Vulkan calls, though a driver's own instructions on the encoding thread for them may differ
-    /// between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms under
-    /// 615.71.09: 8,651 and 8,564), which the test allows as the untracked arms' spread.
-    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 346;
+    /// retires while none lives: lavapipe's 45 for the draw (6 for the dispatch) in the lavapipe
+    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. The work
+    /// it holds is the runtime's own, a look at what the command's last run left in its segment
+    /// (`Building::overs_after_again`), which walks none of its written slots: both arms make the
+    /// same Vulkan calls, though a driver's own instructions on the encoding thread for them may
+    /// differ between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms
+    /// under 615.71.09 once: 8,651 and 8,564), which the test allows as the untracked arms' spread.
+    const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 50;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
     /// writing two buffers ([`TWO_WRITES`]), binding no texture and meeting no texture over a
     /// buffer, 512 of each after one uncounted, all in one segment, on a device opened without the
     /// validation layer: while no texture over a buffer in an image of its own lives, their writes
     /// untracked (`over::Overs::untracked`), and while one lives over a block of its own that none
-    /// of their buffers lies in, each write's span recorded (`over::Overs::after`). The same
-    /// state, kernel and buffers in each arm; the untracked arm runs before the tracked one and
-    /// again after the texture is gone, each arm checking the words it wrote. Printed, and the
+    /// of their buffers lies in, the first run's spans recorded (`over::Overs::after`) and found
+    /// again by each run after it. The same state, kernel and buffers in each arm; the untracked
+    /// arm runs before the tracked one and again after the texture is gone, each arm checking the
+    /// words it wrote. Printed, and the
     /// tracked arm held to at most [`TRACKED_TWO_WRITES_INSTRUCTIONS`] past the lesser untracked
     /// count, and the untracked arms' spread (the greater less the lesser) beside it, a spread
     /// past the bar itself failing as a measure too noisy to read on the device, in an optimised

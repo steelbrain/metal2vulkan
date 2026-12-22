@@ -4670,6 +4670,7 @@ impl RenderCommandEncoder {
             )?;
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
+            building.again.overs = None;
             // What its functions may reach past their bound slots, once for the facts: the state
             // is the same until it changes, which finds the facts again, and an encoder records
             // into one command buffer (`CommandBuffer::reads_unbound`, `writes_unbound`).
@@ -6194,12 +6195,13 @@ impl RenderCommandEncoder {
             return;
         };
         let draws = &state.inner.compiled.draws;
-        (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends")
-            .overs_after(
-                slots(draws, &self.tables, &self.declared.each, true, true),
-                draws.writes_unbound || (commands && draws.writes_memory),
-            );
+        let written = || slots(draws, &self.tables, &self.declared.each, true, true);
+        let building = (self.building.as_deref_mut())
+            .expect("an encoder holds its command buffer's recording until it ends");
+        match commands {
+            true => building.overs_after(written(), draws.writes_unbound || draws.writes_memory),
+            false => building.overs_after_again(written, draws.writes_unbound),
+        }
     }
 
     /// Records the dynamic state that changed since the last draw, and the draw's topology and

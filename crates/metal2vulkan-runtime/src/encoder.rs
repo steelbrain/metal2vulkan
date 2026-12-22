@@ -1807,8 +1807,10 @@ impl ComputeCommandEncoder {
             }
             building.again.views &= self.facts.filled;
             let wrote = building.dispatch_hazards(self.serial, interface, &accesses)?;
-            let written = accesses.overs(interface, true, true);
-            building.overs_after(written, interface.writes_unbound);
+            building.overs_after_again(
+                || accesses.overs(interface, true, true),
+                interface.writes_unbound,
+            );
             // Marked after the hazards' barrier, which may have split the recording at a signal:
             // the mark is the dispatch's own segment's.
             if self.facts.host {

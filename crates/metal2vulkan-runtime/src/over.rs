@@ -54,7 +54,8 @@
 //! image ahead of its buffer ([`Overs::ahead`]), so a command looks at nothing else. What a
 //! segment wrote is kept in sets by block ([`Written`]), with the spans written last beside them,
 //! so a write costs one lookup however many the segment made, and a write of a span written just
-//! before costs a scan of a few spans.
+//! before costs a scan of a few spans. A command an encoder runs again with nothing set since finds
+//! the writes its last run left, and walks none of its own ([`Overs::changes()`]).
 
 use crate::copy_out;
 use crate::counters::{home_moves, Counters, Gauge, Metric};
@@ -191,6 +192,9 @@ pub(crate) struct Overs {
     /// The textures used whose images a command wrote since their bytes last went back
     /// (`Used::buffer_stale`).
     ahead: usize,
+    /// The commands that looked at it or changed it: while it stays the same, so does what a
+    /// command's writes left ([`changes`](Self::changes())).
+    changes: u64,
 }
 
 /// A texture over a buffer in an image of its own that a segment used.
@@ -273,6 +277,7 @@ impl Overs {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         unbound: bool,
     ) -> Copies {
+        self.changes += 1;
         let mut copies = Copies::default();
         for (reached, _) in reached {
             let spans = match reached {
@@ -405,6 +410,7 @@ impl Overs {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         unbound: bool,
     ) {
+        self.changes += 1;
         for (reached, access) in reached {
             if !access.writes() {
                 continue;
@@ -458,6 +464,49 @@ impl Overs {
     pub(crate) fn untracked(&mut self) {
         self.after([], true);
         self.untracked = true;
+    }
+
+    /// The commands that looked at it or changed it. What [`after`](Self::after) leaves of a
+    /// command's writes, the same command's again leaves as it is: each mark it makes is made and
+    /// each span it keeps is kept, where nothing came between.
+    pub(crate) fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    /// For the checks of an unoptimised build: whether [`after`](Self::after) of the same writes
+    /// would leave it as it is.
+    #[cfg(debug_assertions)]
+    pub(crate) fn holds<'a>(
+        &self,
+        mut reached: impl Iterator<Item = (Reached<'a>, Access)>,
+        unbound: bool,
+    ) -> bool {
+        let stale = |memory: Span, but: Option<u32>| {
+            (self.used.iter())
+                .filter(|used| Some(used.texture) != but && used.copy.memory.meets(memory))
+                .all(|used| used.image_stale)
+        };
+        let written = reached.all(|(reached, access)| {
+            let span = match reached {
+                _ if !access.writes() => None,
+                Reached::Buffer(span) => Some(span),
+                Reached::Texture(texture) | Reached::Whole(texture) | Reached::Rows(texture) => {
+                    if texture.copied_shared() {
+                        let used = self.used.iter().rfind(|used| used.texture == texture.id());
+                        return used.is_none_or(|used| {
+                            used.buffer_stale && stale(used.copy.memory, Some(used.texture))
+                        });
+                    }
+                    texture.in_place_span()
+                }
+            };
+            span.is_none_or(|span| {
+                stale(span, None)
+                    && (self.wrote.blocks.get(&span.block))
+                        .is_some_and(|spans| spans.contains(&(span.start, span.end)))
+            })
+        });
+        written && (!unbound || (self.unbound && self.used.iter().all(|used| used.image_stale)))
     }
 
     /// Whether a texture the segment used has an image ahead of its buffer: a command wrote it
