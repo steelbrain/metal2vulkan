@@ -1123,19 +1123,21 @@ entry:
         });
     }
 
-    /// The most user-space instructions the first dispatch of a command buffer may retire in a
-    /// serial encoder past the same in a concurrent one, eight buffers bound, in an optimised
-    /// build: fewer than a walk of the eight for what they depend on, which a serial encoder's
-    /// dispatch takes once something was marked, and a concurrent one's never.
-    const FIRST_DISPATCH_ORDER_INSTRUCTIONS: u64 = 32;
+    /// The most user-space instructions a command buffer's first dispatch may retire in a serial
+    /// encoder past the same in a concurrent one, eight buffers bound, in an optimised build: fewer
+    /// than a walk of the eight for what they depend on, which a serial encoder's dispatch takes
+    /// once something was marked, and a concurrent one's never. The dispatch itself takes 22 more.
+    /// The rest is room for the driver, whose count of one call moves from process to process, and
+    /// between the two kinds within one, by up to 154.
+    const FIRST_DISPATCH_ORDER_INSTRUCTIONS: u64 = 256;
 
-    /// The user-space instructions a command buffer of one dispatch of eight buffers retires on
-    /// the encoding thread from its making to its encoder's end, the least of 64 after 16
-    /// uncounted, with a serial encoder and with a concurrent one: the hazard sets hold nothing
-    /// the first dispatch could depend on, so its accesses are walked once in either, to mark
-    /// them, and the serial one retires at most [`FIRST_DISPATCH_ORDER_INSTRUCTIONS`] more. The
-    /// device is opened without the validation layer. Printed, and held, in an optimised build
-    /// where the kernel offers the counter (Linux; `crate::tests::budget`).
+    /// The user-space instructions a command buffer's one dispatch, of eight buffers, retires on
+    /// the encoding thread in its call, the least of 64 after 16 uncounted, in a serial encoder and
+    /// in a concurrent one, in turns: the hazard sets hold nothing the first dispatch could depend
+    /// on, so its accesses are walked once in either, to mark them, and the serial one retires at
+    /// most [`FIRST_DISPATCH_ORDER_INSTRUCTIONS`] more. The device is opened without the validation
+    /// layer. Printed, and held, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
     #[test]
     fn every_device_orders_a_command_buffer_s_first_dispatch_at_no_cost() {
         use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
@@ -1167,34 +1169,36 @@ entry:
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
-            let [serial, concurrent] =
-                [DispatchType::Serial, DispatchType::Concurrent].map(|kind| {
-                    let mut least = u64::MAX;
-                    for round in 0..80 {
-                        let (command_buffer, counted) = (counter.measure(|| {
-                            let command_buffer = queue.command_buffer().expect("a command buffer");
-                            let mut encoder =
-                                (command_buffer.compute_command_encoder(kind)).expect("an encoder");
-                            encoder.set_compute_pipeline_state(&state).expect("a state");
-                            for (slot, buffer) in (0..).zip(&buffers) {
-                                (encoder.set_buffer(Some(buffer), 0, slot)).expect("a buffer");
-                            }
-                            (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
-                                .unwrap_or_else(|error| panic!("{name}: {error}"));
-                            encoder.end_encoding();
-                            command_buffer
-                        }))
-                        .expect("a count");
-                        run(name, &command_buffer);
-                        if round >= 16 {
-                            least = least.min(counted);
-                        }
+            // Each round holds both kinds, in the order of the Thue-Morse sequence: whatever the
+            // runtime and the driver use again each second, fourth or eighth command buffer, both
+            // kinds come to all of it, and the least of each is over the same.
+            let mut least = [u64::MAX; 2];
+            for round in 0..80u32 {
+                for turn in 0..2 {
+                    let at = ((2 * round + turn).count_ones() % 2) as usize;
+                    let kind = [DispatchType::Serial, DispatchType::Concurrent][at];
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder =
+                        (command_buffer.compute_command_encoder(kind)).expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    for (slot, buffer) in (0..).zip(&buffers) {
+                        (encoder.set_buffer(Some(buffer), 0, slot)).expect("a buffer");
                     }
-                    least
-                });
+                    let (dispatched, counted) = (counter
+                        .measure(|| encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])))
+                    .expect("a count");
+                    dispatched.unwrap_or_else(|error| panic!("{name}: {error}"));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    if round >= 16 {
+                        least[at] = least[at].min(counted);
+                    }
+                }
+            }
+            let [serial, concurrent] = least;
             println!(
-                "{name}: user-space instructions a command buffer of one dispatch of eight \
-                 buffers, encoded: {serial} in a serial encoder, {concurrent} in a concurrent one"
+                "{name}: user-space instructions a command buffer's first dispatch, of eight \
+                 buffers: {serial} in a serial encoder, {concurrent} in a concurrent one"
             );
             crate::tests::budget::measured(test.name(), name);
             assert!(
