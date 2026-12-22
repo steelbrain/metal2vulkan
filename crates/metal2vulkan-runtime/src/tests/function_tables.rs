@@ -494,9 +494,12 @@ mod on_device {
         ("argument_table_select", 0, 7, [1, 3]),
     ];
 
+    /// A table's entries, each a visible function's name and what it computes, or none.
+    type Entries = Vec<Option<(&'static str, Op)>>;
+
     /// The tables [`BY_ID`] names, each its entries: two of two orders, the second with a null
     /// entry, one of no entries, and the null table, whose resource ID is 0.
-    fn tables_by_id() -> [Option<Vec<Option<(&'static str, Op)>>>; 4] {
+    fn tables_by_id() -> [Option<Entries>; 4] {
         let add: (&str, Op) = ("table_add", |a, b| a + b);
         let mul: (&str, Op) = ("table_mul", |a, b| a * b);
         [
