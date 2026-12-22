@@ -100,12 +100,14 @@ mod on_device {
                 encoder.factor_scale.to_bits(),
             ],
             (
-                [
-                    encoder.viewports[0].znear,
-                    encoder.viewports[0].zfar - encoder.viewports[0].znear,
-                ]
-                .map(|word| word as f32),
-                [0.0; 4],
+                || {
+                    [
+                        encoder.viewports[0].znear,
+                        encoder.viewports[0].zfar - encoder.viewports[0].znear,
+                    ]
+                    .map(|word| word as f32)
+                },
+                || [0.0; 4],
             ),
             (
                 &encoder.moved,

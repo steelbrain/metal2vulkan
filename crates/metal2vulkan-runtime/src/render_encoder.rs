@@ -5594,17 +5594,15 @@ impl RenderCommandEncoder {
                     buffer.gpu_address().wrapping_add(*offset)
                 });
                 let [patches, control_points] = self.patch_indices;
-                let Viewport {
-                    znear: near,
-                    zfar: far,
-                    ..
-                } = self.viewports[0];
-                let map = match self.folded.viewport() {
-                    true => {
-                        let sides = self.core.limits.viewport_sides();
-                        mapped(&self.viewports[0], self.pass.area, sides).1
-                    }
-                    false => [0.0; 4],
+                // What a twin folds of the first viewport: its depth range, and its map where
+                // the twin folds one.
+                let range = || {
+                    let Viewport { znear, zfar, .. } = self.viewports[0];
+                    [znear as f32, (zfar - znear) as f32]
+                };
+                let map = || {
+                    let sides = self.core.limits.viewport_sides();
+                    mapped(&self.viewports[0], self.pass.area, sides).1
                 };
                 fill_push(
                     (&mut self.push, &mut self.blocks),
@@ -5619,7 +5617,7 @@ impl RenderCommandEncoder {
                         self.factor_stride as u32,
                         self.factor_scale.to_bits(),
                     ],
-                    ([near as f32, (far - near) as f32], map),
+                    (range, map),
                     (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
                     state,
                 );
@@ -7939,7 +7937,7 @@ fn fill_push(
         [u64; 3],
     ),
     [alpha_test, viewports, stride, scale]: [u32; 4],
-    (range, map): ([f32; 2], [f32; 4]),
+    (range, map): (impl Fn() -> [f32; 2], impl Fn() -> [f32; 4]),
     (moved, shadow_slots, in_place, pass): (&[Moved], &[(usize, u32)], &InPlace, &Pass),
     state: &RenderPipelineState,
 ) {
@@ -8077,10 +8075,10 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&viewports.to_le_bytes());
             }
             FieldValue::DepthRangeFold => {
-                bytes[at..at + 8].copy_from_slice(range.map(f32::to_le_bytes).as_flattened());
+                bytes[at..at + 8].copy_from_slice(range().map(f32::to_le_bytes).as_flattened());
             }
             FieldValue::ViewportFold => {
-                bytes[at..at + 16].copy_from_slice(map.map(f32::to_le_bytes).as_flattened());
+                bytes[at..at + 16].copy_from_slice(map().map(f32::to_le_bytes).as_flattened());
             }
             // A direct draw is every command's: the whole range, and command 0.
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&whole.to_le_bytes()),
