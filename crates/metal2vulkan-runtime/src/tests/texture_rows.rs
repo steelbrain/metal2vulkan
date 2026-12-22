@@ -25,7 +25,9 @@
 //! (`Metrics::over_copies`) are counted with its read-back: none for a use that takes the rows
 //! but over a Managed buffer's device copy, whose capture of a `did_modify_range` copies every
 //! texture over the range in, one copy in for a copied use that reads, and a copy back too for one
-//! that writes.
+//! that writes. The kernels run once more on each device as one that writes and reads no storage
+//! texel buffer without a format answers, as the UHD Graphics 630's Windows driver does: a use
+//! that writes takes the copies there.
 //!
 //! Under the same runs, draws of the owned fixture `examples/icb_direct_arguments.ll`'s functions,
 //! each a triangle over its target of a texture over a buffer of each class, with the buffer's
@@ -44,18 +46,20 @@
 mod on_device {
     use crate::buffer::BufferObject;
     use crate::counters::{OverCause, PlaneLayoutCause};
-    use crate::tests::command::on_device::{each_device_in_both_forms, finished};
+    use crate::tests::command::on_device::{each_device_in_both_forms_with, finished};
     use crate::tests::draw::on_device as draw;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
+    use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, ColorAttachmentDescriptor, CommandQueue, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
-        LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        ComputePipelineState, Device, DeviceOptions, DispatchType, FunctionDescriptor, IndexClass,
+        Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
         SamplerState, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
+    use metal2vulkan::device::FormatUsage;
     use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
     use std::cell::Cell;
@@ -246,11 +250,11 @@ mod on_device {
         }
 
         /// Whether `texture` takes the rows for a use that reads, writes, or both: copied for its
-        /// pitch, of a format the device holds as its own texel-buffer view for its usage, over
-        /// bytes of a device-local memory type, or on a device with unified memory, or written
-        /// alone; and not
-        /// written over a Managed buffer's device copy, whose image takes its copies in at
-        /// Metal's Managed events alone.
+        /// pitch, of a format the device holds as its own texel-buffer view for its usage and,
+        /// for a use that writes, writes (and reads, where it reads too) as a storage texel buffer
+        /// without a format, over bytes of a device-local memory type, or on a device with unified
+        /// memory, or written alone; and not written over a Managed buffer's device copy, whose
+        /// image takes its copies in at Metal's Managed events alone.
         fn rows(&self, texture: &Texture, (reads, writes): (bool, bool)) -> bool {
             let cause = texture.copied_over().map(|(_, copy)| copy.kind.cause);
             let pitch = matches!(
@@ -268,6 +272,13 @@ mod on_device {
                 texel_buffer_form(d.pixel_format, d.usage, profile),
                 Some(TexelBufferForm::View(_))
             );
+            // A use that writes reaches the storage texel buffer, declared without a format.
+            let formatless = {
+                let format = metal2vulkan::vk::Format::from_raw(texture.format().as_raw());
+                let has = |usage| profile.supports_format(format, usage);
+                (!writes || has(FormatUsage::StorageTexelBufferWriteWithoutFormat))
+                    && (!(reads && writes) || has(FormatUsage::StorageTexelBufferReadWithoutFormat))
+            };
             // The memory shaders reach of its buffer: its block's, or a Managed buffer's device
             // copy's, whose memory type's flag says whether it is device-local.
             let buffer = texture.over_buffer().expect("a texture over a buffer");
@@ -275,7 +286,7 @@ mod on_device {
             let memory = copy.map_or(&block.memory, |copy| copy.memory());
             let local = self.device.has_unified_memory() || memory.device_local();
             let device_copy = texture.managed_over().is_some();
-            pitch && view && (local || !reads) && !(device_copy && writes)
+            pitch && view && formatless && (local || !reads) && !(device_copy && writes)
         }
 
         /// The copies a command's use of `texture` makes: none in place; as rows (where `rows`
@@ -561,13 +572,14 @@ mod on_device {
 
     /// Runs `uses` on every device of the cfg's kind and through the two-copy view, once for each
     /// class of buffer, its textures at indices of their own, with what `setup` made for the
-    /// device first.
+    /// device first, each device opened with `options`.
     fn each_class<S>(
         label: Label,
+        options: impl Fn() -> DeviceOptions,
         setup: impl Fn(&str, &Device) -> S,
         uses: impl Fn(&Run<'_>, &S),
     ) {
-        each_device_in_both_forms(label, |name, _, device| {
+        each_device_in_both_forms_with(label, options, |name, _, device| {
             let made = setup(name, &device);
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -626,9 +638,18 @@ mod on_device {
         let setup = |name: &str, device: &Device| {
             (States::of(name, device, &library), sampler(name, device))
         };
-        each_class(Label::TextureRows, setup, |run, (states, (sampler, _))| {
-            uses(run, states, sampler);
-        });
+        each_class(
+            Label::TextureRows,
+            DeviceOptions::default,
+            setup,
+            |run, (states, (sampler, _))| uses(run, states, sampler),
+        );
+        each_class(
+            Label::TextureRowsWithoutFormatlessTexelBuffers,
+            described(no_formatless_texel_buffers),
+            setup,
+            |run, (states, (sampler, _))| uses(run, states, sampler),
+        );
     }
 
     /// How a draw reaches a texture at slot 0.
@@ -779,6 +800,7 @@ mod on_device {
         };
         each_class(
             Label::TextureRowsDrawCopies,
+            DeviceOptions::default,
             setup,
             |run, (states, (sampler, _))| {
                 draw_copies(run, states, sampler);

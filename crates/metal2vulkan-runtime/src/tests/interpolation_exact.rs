@@ -207,8 +207,11 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
 
     /// The control of the mask loop: the count of `[[sample_mask]]`'s bits, in each colour
     /// channel, which is the pipeline's sample count where the invocation sees the whole pixel's
-    /// coverage, as Metal's does.
-    const COVERAGE: &str = "define <4 x float> @alone_coverage(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {\nentry:\n  %n = tail call i32 @llvm.ctpop.i32(i32 %2)\n  %f = uitofp i32 %n to float\n  %a = insertelement <4 x float> <float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, float %f, i64 0\n  %b = insertelement <4 x float> %a, float %f, i64 1\n  %c = insertelement <4 x float> %b, float %f, i64 2\n  ret <4 x float> %c\n}\n\n";
+    /// coverage, as Metal's does. Its alpha is the varying's, 1 at every position, read at a
+    /// computed sample index, in flow the whole quad runs: a device that runs a function that
+    /// interpolates at a sample once a sample, each run with its own sample's bit alone, shows it
+    /// here.
+    const COVERAGE: &str = "define <4 x float> @alone_coverage(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {\nentry:\n  %n = tail call i32 @llvm.ctpop.i32(i32 %2)\n  %f = uitofp i32 %n to float\n  %none = icmp eq i32 %n, 0\n  %less = add i32 %n, -1\n  %last = select i1 %none, i32 0, i32 %less\n  %v = tail call <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1) readonly captures(none) %1, i32 %last)\n  %a = insertelement <4 x float> %v, float %f, i64 0\n  %b = insertelement <4 x float> %a, float %f, i64 1\n  %c = insertelement <4 x float> %b, float %f, i64 2\n  ret <4 x float> %c\n}\n\n";
 
     fn library() -> Option<Library> {
         let mut text = String::from(HEADER);
@@ -554,7 +557,8 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
                 // a device whose invocation sees less is named, and its mask loop not measured
                 // (lavapipe's clipper draws the full-screen triangle as a fan whose seam crosses
                 // the one pixel, each piece reading 2 of the 4 bits:
-                // `PrecisionNote::ClippedCoverageSplit`).
+                // `PrecisionNote::ClippedCoverageSplit`; Intel's Windows driver for the UHD
+                // Graphics 630 runs the function once a sample: the runtime README's known gap).
                 let whole_mask = close(got, [n, n, n, 1.0]);
                 if !whole_mask {
                     println!(

@@ -3943,7 +3943,11 @@ same colour with the larger mantissas.
   it at a slot is `Gap::StorageElement` (`StorageElementCase::Absent`). This was read from the
   runtime's test that asserts the image is extended exactly where that query takes it (it passed
   there) and from the conformance case `srgb-storage-writes`, not probed apart: whether that query
-  takes the image without the plain image's resolve attachment usage was not asked.
+  takes the image without the plain image's resolve attachment usage was not asked. Its driver
+  101.2140 makes none for a `BGR10A2Unorm` texture made for shader writes either (an image of
+  `A2R10G10B10_UNORM_PACK32`, which it does not store, that lists `A2B10G10R10_UNORM_PACK32`), read
+  from the runtime's device tests of storage aliases: a write of such a texture there is the same
+  refusal.
 - A texture whose storage element the device cannot read without a format (its format lacks
   `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, which a device without
   `shaderStorageImageReadWithoutFormat` answers per format: on ANV before Gfx12.5, `BGRA8Unorm`,
@@ -7380,6 +7384,14 @@ cache is answered compile-required on both.
   `VK_EXT_post_depth_coverage`, which the floor does not enable, and the translator keeps no
   lowering for it. The runtime has refused it on every device all along, worded before as the
   extension the device lacked. If a guest meets it, it is built on that extension, with its tests.
+- Intel's Windows driver 101.2140 on the UHD Graphics 630 runs a fragment function that interpolates
+  at a sample (`interpolate_at_sample`) once for each covered sample of a pixel of four, each run's
+  `[[sample_mask]]` holding that sample's bit alone, where Metal runs it once with the pixel's whole
+  coverage. A function that reads both, such as one that averages an interpolant over the mask's
+  samples, takes one sample's value in each run. This was read from the device test of a mask loop
+  in a pixel alone in its quad, whose resolved colours were a quarter of Metal's at each sample
+  index and Metal's own where the loop interpolated at an offset; no query tells it apart, and the
+  draw runs.
 - The depth clip mode `Clamp` and the triangle fill mode `Lines`, which Vulkan 1.3 bakes into a
   `VkPipeline`, are each a `VkPipeline` of the draw's class that a content's first draw under them
   makes, which Metal does not: that draw waits for it (`Metrics::first_use_raster_waits`).

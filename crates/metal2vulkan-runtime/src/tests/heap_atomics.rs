@@ -30,21 +30,30 @@
 //!
 //! A device that does not offer the `R32` format for atomic use on a texture buffer
 //! (`StorageTexelBufferAtomic`) refuses that shape's pipeline, naming the format; the test prints
-//! the refusal and runs the other shapes. Any other refusal fails it. The test reports every wrong kernel with its count of wrong texels and
-//! wrong stored values before it fails. `llvm-as` assembles the kernels; without it the test
-//! skips visibly.
+//! the refusal and runs the other shapes. A device whose format of the texture buffer lacks the
+//! storage texel buffer written without a format (`StorageTexelBufferWriteWithoutFormat`, as the
+//! UHD Graphics 630's Windows driver answers) refuses the dispatch of a kernel that writes it,
+//! `Gap::StorageElement`, its texels unchanged; and one that lacks the read without a format too
+//! (`StorageTexelBufferReadWithoutFormat`) and `shaderStorageImageReadWithoutFormat` refuses the
+//! pipeline of a kernel that also reads it, naming the format. Each device runs once more as one
+//! whose formats all lack both. Any other refusal fails it. The test reports every wrong kernel
+//! with its count of wrong texels and wrong stored values before it fails. `llvm-as` assembles the
+//! kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, each_device_with, finished, Arena};
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
+    use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, HostBytes, IndexClass, Library, MemoryClass, PixelFormat, Region,
-        Resource, ResourceUsage, StageSource, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        FunctionDescriptor, Gap, HostBytes, IndexClass, Instance, Library, MemoryClass,
+        PixelFormat, Region, Resource, ResourceUsage, StageSource, StorageElementCase, Texture,
+        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
     };
+    use metal2vulkan::device::FormatUsage;
+    use metal2vulkan::error::Feature;
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// Threads per dispatch.
@@ -318,15 +327,24 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
         device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()]))
     }
 
-    /// Whether `error` is the refusal of the texture buffer atomic's format: an unsupported
-    /// `Feature::Format` naming `format` for `StorageTexelBufferAtomic`.
-    fn names_atomic_format(error: &crate::Error, format: PixelFormat) -> bool {
-        use metal2vulkan::device::FormatUsage;
-        use metal2vulkan::error::{Capability, Error, Feature, Needs};
-        let want = match format {
+    /// The Vulkan format of `format`, `R32Uint` or `R32Sint`.
+    fn held(format: PixelFormat) -> metal2vulkan::vk::Format {
+        match format {
             PixelFormat::R32Uint => metal2vulkan::vk::Format::R32_UINT,
             _ => metal2vulkan::vk::Format::R32_SINT,
-        };
+        }
+    }
+
+    /// Whether `error` is the refusal of `feature` that needs `format` for `asked`: the texture
+    /// buffer atomic's (`Feature::Format`, `StorageTexelBufferAtomic`), or a storage read without
+    /// a format of an argument buffer's texture buffer (`Feature::ArgumentBufferTextures`,
+    /// `StorageTexelBufferReadWithoutFormat`).
+    fn needs_format(
+        error: &crate::Error,
+        feature: metal2vulkan::error::Feature,
+        (format, asked): (PixelFormat, FormatUsage),
+    ) -> bool {
+        use metal2vulkan::error::{Capability, Error, Needs};
         let crate::Error::Translation {
             error: Error::Unsupported(u),
             ..
@@ -337,11 +355,16 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
         let Needs::AnyOf(ways) = &u.needs else {
             return false;
         };
-        u.feature == Feature::Format
+        u.feature == feature
             && ways.iter().flatten().any(|c| {
                 matches!(c, Capability::Format { format: f, usage }
-                    if *f == want && *usage == FormatUsage::StorageTexelBufferAtomic)
+                    if *f == held(format) && *usage == asked)
             })
+    }
+
+    /// Whether the device, as its translator's description answers, has `format` for `usage`.
+    fn has(device: &Device, format: PixelFormat, usage: FormatUsage) -> bool {
+        (device.translator().profile()).supports_format(held(format), usage)
     }
 
     /// Whether the pipeline's module declares a formatless storage image type (of the `uint` or
@@ -501,7 +524,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
             Err(error) => panic!("the heap atomic kernels: {error:?}"),
         };
         let mut wrong = Vec::new();
-        each_device(Label::HeapTextureAtomics, |name, _, device| {
+        let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 24))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut arena = Arena::new(&device);
@@ -528,8 +551,17 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
                             Ok(pipeline) => pipeline,
                             Err(error) => {
                                 println!("{name}: {kernel}: refused: {error}");
+                                let atomic = FormatUsage::StorageTexelBufferAtomic;
+                                let read = FormatUsage::StorageTexelBufferReadWithoutFormat;
                                 let allowed = shape.texture_type == TextureType::TextureBuffer
-                                    && names_atomic_format(&error, format);
+                                    && (needs_format(&error, Feature::Format, (format, atomic))
+                                        || rw
+                                            && !has(&device, format, read)
+                                            && needs_format(
+                                                &error,
+                                                Feature::ArgumentBufferTextures,
+                                                (format, read),
+                                            ));
                                 if !allowed {
                                     wrong.push(format!("{name}: {kernel}: refused: {error}"));
                                 }
@@ -563,14 +595,44 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
                         encoder.set_buffer(Some(&argument), 0, 0).expect("a buffer");
                         encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
                         (encoder.set_compute_pipeline_state(&pipeline)).expect("the state");
-                        (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
-                            .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+                        let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]);
                         encoder.end_encoding();
                         command_buffer.commit().expect("a commit");
                         finished("heap texture atomics", &command_buffer);
                         assert_eq!(command_buffer.error(), None, "{name}: {kernel}");
                         let both = layers(name, &shape, &texture);
                         let (layer0, layer1) = both.split_at(TEXELS as usize);
+                        // A declared write of a texture buffer whose format the device does not
+                        // write as a storage texel buffer without a format is refused.
+                        let unwritten = shape.texture_type == TextureType::TextureBuffer
+                            && !has(
+                                &device,
+                                format,
+                                FormatUsage::StorageTexelBufferWriteWithoutFormat,
+                            );
+                        match dispatched {
+                            Ok(()) => assert!(
+                                !(unwritten && rw),
+                                "{name}: {kernel}: ran without the format's write bit"
+                            ),
+                            Err(crate::Error::Unsupported(Gap::StorageElement {
+                                slot: None,
+                                pixel_format,
+                                case: StorageElementCase::WriteWithoutFormat,
+                                backing: TextureBacking::Buffer,
+                            })) if unwritten && pixel_format == format => {
+                                let begun: Vec<u32> = (0..2)
+                                    .flat_map(|layer| (0..TEXELS).map(move |i| start(layer, i)))
+                                    .collect();
+                                assert_eq!(both, begun, "{name}: {kernel}: refused, yet written");
+                                println!(
+                                    "{name}: {kernel}: refused, StorageElement \
+                                     (WriteWithoutFormat)"
+                                );
+                                continue;
+                            }
+                            Err(error) => panic!("{name}: {kernel}: {error}"),
+                        }
                         let stored = words(&out, THREADS as usize);
                         let mut texels = 0;
                         let mut olds = 0;
@@ -612,7 +674,13 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
                     }
                 }
             }
-        });
+        };
+        each_device(Label::HeapTextureAtomics, &mut case);
+        each_device_with(
+            Label::HeapTextureAtomicsWithoutFormatlessTexelBuffers,
+            described(no_formatless_texel_buffers),
+            &mut case,
+        );
         assert!(wrong.is_empty(), "wrong: {wrong:#?}");
     }
 

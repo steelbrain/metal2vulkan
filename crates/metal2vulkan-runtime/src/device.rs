@@ -443,6 +443,12 @@ pub(crate) struct Core {
     /// builds alone, and so does its read (`texture::linear_refused`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_linear_refused: AtomicBool,
+    /// For the device tests: the image format query refuses an `A2R10G10B10_UNORM_PACK32` image of
+    /// extended usage with the storage usage that lists `A2B10G10R10_UNORM_PACK32`, as Intel's
+    /// Windows driver for the UHD Graphics 630 (101.2140) refuses it. It exists in device
+    /// test builds alone, and so does its read ([`Core::image_format_properties`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) extended_storage_refused: AtomicBool,
     /// For the device tests: the image format query refuses an image of extended usage with the
     /// colour attachment usage where its own format's optimal features lack that usage, as a
     /// device may answer for an image only a view of another format it lists renders. It exists
@@ -1349,6 +1355,8 @@ impl Device {
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_linear_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            extended_storage_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2514,6 +2522,17 @@ impl Core {
             && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             && !(self.format_features(query.format).1)
                 .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
+        {
+            return None;
+        }
+        // And for one that makes no extended `BGR10A2Unorm` image for its storage alias's views
+        // (`extended_storage_refused`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (self.extended_storage_refused).load(std::sync::atomic::Ordering::Relaxed)
+            && query.flags.contains(vk::ImageCreateFlags::EXTENDED_USAGE)
+            && query.usage.contains(vk::ImageUsageFlags::STORAGE)
+            && query.format == vk::Format::A2R10G10B10_UNORM_PACK32
+            && (query.view_formats).contains(&vk::Format::A2B10G10R10_UNORM_PACK32)
         {
             return None;
         }
