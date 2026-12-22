@@ -298,12 +298,15 @@ jobs:
       # bits is its default width too. Without it, each shader compile stores the default (256) and
       # then the asked width in one global variable with no lock (Mesa 26.2.4,
       # lp_build_init_native_width), and a shader another thread builds at that moment can mix both:
-      # it reads wrong texels, or LLVM crashes on it. The leg's Mesa shader cache is a directory of
-      # its own in the workspace, which the step empties before it runs: llvmpipe keys its disk
-      # cache without the vector width (Mesa 26.2.4), so a cache it shared with a 256-bit run would
-      # hand a 128-bit shader a 256-bit texture function, and the step does not lean on the Rust
-      # cache action's cleanup of target/ to start it empty. vulkaninfo's device name and subgroup
-      # sizes are printed first, and the step fails unless they show 128 bits and subgroups of 4.
+      # it reads wrong texels, or LLVM crashes on it. One test runs on its own without the override,
+      # with AVX: without AVX, LLVM crashes each time llvmpipe compiles for it, while it folds a
+      # constant address. The leg's Mesa shader caches are in a directory of its own in the
+      # workspace, which the step empties before it runs, one cache for each form: llvmpipe keys its
+      # disk cache without the vector width (Mesa 26.2.4), so a cache it shared with a 256-bit run
+      # would hand a 128-bit shader a 256-bit texture function, and the step does not lean on the
+      # Rust cache action's cleanup of target/ to start it empty. vulkaninfo's device name and
+      # subgroup sizes are printed first, and the step fails unless they show 128 bits and subgroups
+      # of 4.
       - name: Test the runtime on the CPU Vulkan ICD at 128-bit vectors (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -318,8 +321,13 @@ jobs:
           grep -Eq 'maxSubgroupSize *= 4$' "$out/vulkaninfo-128.txt"
           grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
           echo "$(wc -l < "$out/device-tests-runtime") runtime device tests at 128-bit vectors"
+          avx='test(=tests::extended_range::on_device::every_device_renders_extended_range_targets_as_metal_stores_them)'
+          grep -vF "$avx" "$out/device-tests-runtime" > "$out/device-tests-128"
+          grep -F "$avx" "$out/device-tests-runtime" > "$out/device-tests-128-avx"
           scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
-            --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+            --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-128" --no-fail-fast
+          scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
+            --env MESA_SHADER_CACHE_DIR="$cache/avx" "$out/cpu-icd.tar.zst" "$out/device-tests-128-avx" --no-fail-fast
 
       # The conformance suite's replay leg on lavapipe, in the image: it reads the committed
       # recordings, runs the runtime side and compares, with no Metal present. Its exit status is 0

@@ -54,7 +54,7 @@ device_tests() {
 }
 
 device_tests_128() {
-    local cache=$PWD/target/mesa-shader-cache-128
+    local cache=$PWD/target/mesa-shader-cache-128 avx
     mkdir -p "$cache"
     scripts/lavapipe-image/lavapipe-image run --env LP_NATIVE_VECTOR_WIDTH=128 --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 -- vulkaninfo > "$out/vulkaninfo-128.txt"
     grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$out/vulkaninfo-128.txt" | sort -u
@@ -62,8 +62,13 @@ device_tests_128() {
     grep -Eq 'maxSubgroupSize *= 4$' "$out/vulkaninfo-128.txt"
     grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
     echo "$(wc -l < "$out/device-tests-runtime") runtime device tests at 128-bit vectors"
+    avx='test(=tests::extended_range::on_device::every_device_renders_extended_range_targets_as_metal_stores_them)'
+    grep -vF "$avx" "$out/device-tests-runtime" > "$out/device-tests-128"
+    grep -F "$avx" "$out/device-tests-runtime" > "$out/device-tests-128-avx"
     scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
-        --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+        --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-128" --no-fail-fast
+    scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
+        --env MESA_SHADER_CACHE_DIR="$cache/avx" "$out/cpu-icd.tar.zst" "$out/device-tests-128-avx" --no-fail-fast
 }
 
 replay() {

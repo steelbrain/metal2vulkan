@@ -639,6 +639,9 @@ scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
   thread builds at that moment can mix the two, and it reads wrong texels or crashes LLVM. On x86
   with AVX, give a 128-bit run `GALLIUM_OVERRIDE_CPU_CAPS=sse4.1` too, as CI does: it takes AVX away
   from llvmpipe, whose default is then 128 bits.
+  Without AVX, LLVM crashes as llvmpipe compiles for one device test
+  (`every_device_renders_extended_range_targets_as_metal_stores_them`), which CI runs at 128 bits on
+  its own, without the override. Give each of the two forms a cache of its own too.
 
 ## The private corpus
 
