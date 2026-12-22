@@ -516,8 +516,10 @@ in its memory.
 - A texture the runtime places reads zero until written: `Device::new_texture`'s and
   `new_texture_for_views`'s. The upload of the next commit clears every
   subresource of its image once, ahead of every command buffer committed after the call: a colour
-  clear, a depth-stencil clear, or copies from the zero source for a block-compressed format, which
-  no clear writes. This is the runtime's answer, not Metal's rule: Metal does not say what a new
+  clear, a depth-stencil clear, or copies from the zero source: for a block-compressed format, which
+  no clear writes, and for both planes of a depth and stencil texture that is no render target, whose
+  clear on a Polaris card (RADV, Mesa 26.3.2) left other bytes. A multisample one, which no buffer
+  copies into, has an image a pass could render to, and is cleared. This is the runtime's answer, not Metal's rule: Metal does not say what a new
   texture holds (`newTextureWithDescriptor:` is "Allocate a new texture with privately owned
   storage."). The runtime answers zero because programs read textures they never wrote, an Apple
   M3 Max answered zero for new Shared and Managed textures, and zero is the one answer that cannot
@@ -3305,6 +3307,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
 
 ### Known gaps of textures
 
+- A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
+  attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
+  metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
+  2048 x 2048 that is 128 to 256 KiB more on an RX 7900 XTX (RADV, Mesa 26.3.2) and 60 KiB to
+  2.25 MiB more on an Iris Xe (ANV, Mesa 26.2.6). One sample takes no more.
 - Eligible standalone `Memoryless` textures take transient lazily allocated memory (Textures
   above). On devices without a lazily allocated memory type (lavapipe, the RX 550, the RX 7900
   XTX, the Radeon 780M, the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for

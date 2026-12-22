@@ -13,6 +13,10 @@
 //!   region's stencil from a buffer; copies of each plane option read the whole level back, the
 //!   region's bytes with 0x5a around them and 0.25 at every depth texel. A `Depth16Unorm` texture's
 //!   depth and a `Stencil8` texture's stencil go in and back out of their options bit for bit.
+//! - Under the same: a new `Depth32Float_Stencil8` texture that is no render target reads zero in
+//!   both planes, in memory a texture before it wrote, and each plane goes in and back out of its
+//!   option bit for bit. RADV's clear leaves such an image
+//!   other bytes on a Polaris card (`crate::texture`'s `Zero`).
 
 use crate::blit::{buffer_copy, BufferCopy, Lies, Side};
 use crate::error::{Error, Gap, TextureBytesCause};
@@ -142,8 +146,12 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         BlitOption, Buffer, BufferLayout, LoadAction, PixelFormat, RenderPassDescriptor,
-        StoreAction, TexturePlace, TextureUsage,
+        StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
+
+    /// The size of the texture that is no render target.
+    const WIDE: u32 = 150;
+    const HIGH: u32 = 70;
 
     /// A Shared buffer's bytes, as the host reads them.
     fn read(buffer: &Buffer) -> Vec<u8> {
@@ -295,6 +303,98 @@ mod on_device {
                 "{name}: the stencil and the depth plane of Depth32Float_Stencil8, the depth of \
                  Depth16Unorm and the stencil of Stencil8 copied through their options"
             );
+        });
+    }
+
+    #[test]
+    fn every_device_zeroes_and_copies_each_plane_of_a_texture_that_is_no_render_target() {
+        each_device(Label::BlitPlanesUnrendered, |name, _, device| {
+            use BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
+            // More than a tile of 8 x 8 texels, which every layout holds alike.
+            let (width, height) = (WIDE as usize, HIGH as usize);
+            let texels = width * height;
+            let depth_in: Vec<u8> = (0..texels)
+                .flat_map(|i| ((i + 1) as f32 / (texels + 1) as f32).to_le_bytes())
+                .collect();
+            let stencil_in: Vec<u8> = (0..texels).map(|i| (i * 37 + 11) as u8 | 1).collect();
+            let planes = [(Depth, 4, &depth_in), (Stencil, 1, &stencil_in)];
+            let whole = [WIDE, HIGH, 1];
+            let mut d = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::Depth32FloatStencil8,
+                WIDE,
+                HIGH,
+            );
+            d.storage_mode = StorageMode::Private;
+            let queue = device.new_command_queue(4).expect("a queue");
+            // Each round's texture may take the memory the round before gave back.
+            for round in 0..4 {
+                for usage in [TextureUsage::SHADER_READ, TextureUsage::empty()] {
+                    let what = format!("{name}: round {round}, usage {usage:?}");
+                    let ok = |result: Result<(), crate::Error>| {
+                        result.unwrap_or_else(|error| panic!("{what}: {error}"))
+                    };
+                    d.usage = usage;
+                    let texture = (device.new_texture_for_views(&d))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let mut buffers = Buffers::sized(&device, 1 << 20);
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut blit = (command_buffer.blit_command_encoder())
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let mut read_back = Vec::new();
+                    for written in [false, true] {
+                        for (option, texel, bytes) in planes {
+                            let row = texel * u64::from(WIDE);
+                            let layout = BufferLayout {
+                                offset: 0,
+                                bytes_per_row: row,
+                                bytes_per_image: row * u64::from(HIGH),
+                            };
+                            if written {
+                                let from = buffers.of(&device, bytes);
+                                ok(blit.copy_from_buffer_with_options(
+                                    &from,
+                                    layout,
+                                    whole,
+                                    &texture,
+                                    at([0; 3]),
+                                    option,
+                                ));
+                            }
+                            let to = buffers.of(&device, &vec![0xee; bytes.len()]);
+                            ok(blit.copy_from_texture_to_buffer_with_options(
+                                &texture,
+                                at([0; 3]),
+                                whole,
+                                &to,
+                                layout,
+                                option,
+                            ));
+                            let expected = match written {
+                                true => bytes.clone(),
+                                false => vec![0; bytes.len()],
+                            };
+                            read_back.push((option, written, to, expected));
+                        }
+                    }
+                    blit.end_encoding();
+                    run(name, &command_buffer);
+                    for (option, written, to, expected) in read_back {
+                        let got = read(&to);
+                        let differ = got.iter().zip(&expected).filter(|(a, b)| a != b).count();
+                        assert_eq!(
+                            differ,
+                            0,
+                            "{what}: {option:?} {}: bytes that differ of {}",
+                            match written {
+                                true => "written by a blit",
+                                false => "of a new texture",
+                            },
+                            expected.len()
+                        );
+                    }
+                }
+            }
         });
     }
 }

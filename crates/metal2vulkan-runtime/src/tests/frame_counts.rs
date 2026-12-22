@@ -14,7 +14,9 @@
 //! - own pixels: a draw over a cleared target, then an encoder of three draws that each read the
 //!   target they render at the fragment's own pixel, a memory barrier between each two;
 //! - over a buffer: a render target over a Shared buffer at a pitch every device holds in an image
-//!   of its own, whose first draw reads that buffer and whose second covers it.
+//!   of its own, whose first draw reads that buffer and whose second covers it;
+//! - a new texture: one of depth and stencil that is no render target, made for the step, whose
+//!   stencil a blit takes out: its zeroing, and its first moves.
 //!
 //! What a step counts follows from the device's form alone ([`Form`]): whether it keeps a device
 //! copy of a Managed buffer, how a pass reads its own attachment, whether an image lives in one
@@ -36,9 +38,9 @@ mod on_device {
     use crate::tests::resolve::on_device::transient_options;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, CommandBuffer, ComputePipelineDescriptor, Device, DispatchType,
-        Error, FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass, Metrics,
-        PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineState, Resource,
+        BlitOption, Buffer, BufferLayout, CommandBuffer, ComputePipelineDescriptor, Device,
+        DispatchType, Error, FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass,
+        Metrics, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineState, Resource,
         StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
         TextureType, TextureUsage,
     };
@@ -63,13 +65,14 @@ mod on_device {
     }
 
     /// The frame's steps, in order.
-    const STEPS: [&str; 6] = [
+    const STEPS: [&str; 7] = [
         "draws",
         "kernels",
         "resolve",
         "blits",
         "own pixels",
         "over a buffer",
+        "a new texture",
     ];
 
     /// The width and the height of the target over a buffer.
@@ -197,6 +200,16 @@ mod on_device {
             "{name}: a target one rounding past the pitch is in place"
         );
 
+        let mut unrendered = TextureDescriptor::new(
+            TextureType::Type2D,
+            PixelFormat::Depth32FloatStencil8,
+            WIDE,
+            WIDE,
+        );
+        unrendered.usage = TextureUsage::SHADER_READ;
+        unrendered.storage_mode = StorageMode::Private;
+        let stencil = buffers.of(device, &[0xee; (WIDE * WIDE) as usize]);
+
         let looped = device.core().feedback_loop;
         assert!(
             looped || color.takes_input(),
@@ -307,7 +320,7 @@ mod on_device {
                 let draws = [(&own, 0), (&own, 3), (&own, 0)];
                 encode(command_buffer, &load, &colors, Some(&color), &draws);
             }
-            _ => {
+            5 => {
                 let load = pass_of(&over, LoadAction::Load);
                 let mut encoder = (command_buffer.render_command_encoder(&load))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -319,6 +332,26 @@ mod on_device {
                 ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                 encoder.end_encoding();
+            }
+            _ => {
+                put(&stencil, 0, &[1.0; (WIDE * WIDE / 4) as usize], false);
+                let new = (device.new_texture_for_views(&unrendered))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: u64::from(WIDE),
+                    bytes_per_image: u64::from(WIDE * WIDE),
+                };
+                let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                ok(blit.copy_from_texture_to_buffer_with_options(
+                    &new,
+                    place,
+                    [WIDE, WIDE, 1],
+                    &stencil,
+                    layout,
+                    BlitOption::StencilFromDepthStencil,
+                ));
+                blit.end_encoding();
             }
         };
         // Whether each step's work reached the host, so a count is never one of work not done.
@@ -335,7 +368,8 @@ mod on_device {
             2 => read(&color, 4)[..8] == [0, 255, 255, 255, 0, 255, 255, 255],
             3 => held(&copied, texels as usize) == vec![0x40; texels as usize],
             4 => read(&color, 4)[..4] == [0, 255, 255, 255],
-            _ => held(&under, row as usize) == vec![255; row as usize],
+            5 => held(&under, row as usize) == vec![255; row as usize],
+            _ => held(&stencil, (WIDE * WIDE) as usize) == vec![0; (WIDE * WIDE) as usize],
         };
 
         let mut wrong = Vec::new();
@@ -441,7 +475,7 @@ mod on_device {
             }
             // The buffer into the image, the image back before the draw that reads the buffer, and
             // back again at the pass's end: the target's texels each time.
-            _ => {
+            5 => {
                 let bytes = 3 * u64::from(WIDE * ROWS) * 4;
                 vec![
                     ("runtime_command_buffers", 1),
@@ -456,6 +490,16 @@ mod on_device {
                     ("pushes", 2),
                 ]
             }
+            // The zeros go in an upload ahead of the blit, copied on every device.
+            _ => vec![
+                ("runtime_command_buffers", 1),
+                ("passes", 1),
+                ("barriers", 6),
+                ("upload_barriers", 3),
+                ("submit_barriers", 2),
+                ("home_moves", 3 * moves),
+                ("texture_clears", 1),
+            ],
         };
         counts.push(("submissions", 1));
         counts

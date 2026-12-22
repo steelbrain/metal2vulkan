@@ -172,6 +172,7 @@ labels! {
     BlitOptions = "blit_options",
     BlitOverOneBuffer = "blit_over_one_buffer",
     BlitOverlapping = "blit_overlapping",
+    BlitPlanesUnrendered = "blit_planes_unrendered",
     BlitSurfaceBuffer = "blit_surface_buffer",
     BlitSynchronize = "blit_synchronize",
     BlitTextures = "blit_textures",

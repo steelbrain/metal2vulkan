@@ -1296,9 +1296,10 @@ pub(crate) enum Zero {
     DepthStencil,
     /// Copies from the zero source ([`crate::fill::zero_regions`]) for a single-sampled format no
     /// clear writes: a block-compressed one, or one of texel blocks wider than a texel
-    /// (`VUID-vkCmdClearColorImage-image-00007`, `-01545`).
+    /// (`VUID-vkCmdClearColorImage-image-00007`, `-01545`); and for each plane of a format of depth
+    /// and stencil both whose image no pass renders to ([`Zero::of`]).
     Copy {
-        unit: CopyUnit,
+        units: [Option<CopyUnit>; 2],
         extent: [u32; 3],
         levels: u32,
         layers: u32,
@@ -1309,22 +1310,49 @@ pub(crate) enum Zero {
 impl Zero {
     /// The zeroing of an image of `plan`, of `levels` and of `shape`.
     fn of(plan: &Plan, levels: u32, shape: &Shape) -> Zero {
+        let copy = |units| Zero::Copy {
+            units,
+            extent: shape.extent,
+            levels,
+            layers: shape.layers,
+            volume: shape.image_type == vk::ImageType::TYPE_3D,
+        };
         if plan
             .aspects
             .intersects(vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL)
         {
-            return Zero::DepthStencil;
+            // RADV (Mesa 26.3.2) lays an image of depth and stencil both out in another way on a
+            // Polaris card where its usage has no attachment, one it cannot render into, and its
+            // clear renders into it all the same: texels of either plane were not zero. Its copies
+            // from a buffer hold there. A multisample one, which no buffer copies into, has the
+            // usage (`plan`).
+            let unrendered = !(plan.usage).contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT);
+            return match Zero::planes(plan).filter(|_| unrendered) {
+                Some(units) => copy(units.map(Some)),
+                None => Zero::DepthStencil,
+            };
         }
         match plan.unit {
-            Some(unit) if unit.block != [1, 1] => Zero::Copy {
-                unit,
-                extent: shape.extent,
-                levels,
-                layers: shape.layers,
-                volume: shape.image_type == vk::ImageType::TYPE_3D,
-            },
+            Some(unit) if unit.block != [1, 1] => copy([Some(unit), None]),
             _ => Zero::Color,
         }
+    }
+
+    /// The units of the copies of each plane of a single-sampled image of depth and stencil both.
+    fn planes(plan: &Plan) -> Option<[CopyUnit; 2]> {
+        use vk::ImageAspectFlags as A;
+        let single = plan.samples == vk::SampleCountFlags::TYPE_1;
+        (single && plan.aspects == A::DEPTH | A::STENCIL).then(|| {
+            let depth = match plan.format {
+                vk::Format::D16_UNORM_S8_UINT => 2,
+                _ => 4,
+            };
+            [(A::DEPTH, depth), (A::STENCIL, 1)].map(|(aspect, bytes)| CopyUnit {
+                aspect,
+                bytes,
+                block: [1, 1],
+            })
+        })
     }
 }
 
@@ -1441,7 +1469,7 @@ impl Zeroing {
                     &range,
                 ),
                 Zero::Copy {
-                    unit,
+                    units,
                     extent,
                     levels,
                     layers,
@@ -1451,7 +1479,11 @@ impl Zeroing {
                     zeros,
                     self.image,
                     layout,
-                    &crate::fill::zero_regions(unit, extent, levels, layers, volume),
+                    &(units.iter().flatten())
+                        .flat_map(|&unit| {
+                            crate::fill::zero_regions(unit, extent, levels, layers, volume)
+                        })
+                        .collect::<Vec<_>>(),
                 ),
             }
         }
@@ -5368,6 +5400,12 @@ fn form(
             true => vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
             false => vk::ImageUsageFlags::COLOR_ATTACHMENT,
         };
+    }
+    // A multisample image of depth and stencil both is renderable whatever the texture's usage, for
+    // its zeroing ([`Zero::of`]).
+    let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+    if aspects == both && d.sample_count > 1 {
+        image_usage |= vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT & supported;
     }
     let home = match (storage, read, render) {
         (true, _, _) => vk::ImageLayout::GENERAL,
