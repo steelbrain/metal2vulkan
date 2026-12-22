@@ -340,6 +340,44 @@ pub enum Refusal {
     /// Basis: ours (an event's semaphore, a buffer's block, a texture's image, a pipeline and a
     /// block belong to the `VkDevice` that made them).
     OtherDevice,
+    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture
+    /// whose identity ([`Device::replay_identity`](crate::Device::replay_identity)) is not this
+    /// device's: nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
+    ///
+    /// Basis: ours (Vulkan's opaque capture addresses mean something to the same implementation
+    /// alone, and the rest of what the consumer kept to the same build).
+    ReplayIdentity {
+        /// What the capture was made by that this device is not of.
+        differs: ReplayDiffers,
+    },
+    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture
+    /// whose block is no block of the pool: of no bytes, past its allocation's end, below its
+    /// device address, or at an offset or of a length off the pool's granule (64 KiB, or the
+    /// device's `bufferImageGranularity` where that is larger). Metal has no counterpart: Metal
+    /// takes no buffer at an address.
+    ///
+    /// Basis: ours (a block of the pool lies in its allocation, at a multiple of the granule, as
+    /// [`Block::capture_info`](crate::Block::capture_info) reads it).
+    ReplayRange {
+        /// The capture's offset of the block in its allocation.
+        offset: u64,
+        /// The capture's length of the block.
+        len: u64,
+        /// The capture's length of the allocation.
+        alloc_len: u64,
+    },
+    /// A block that cannot be taken again at its device address, asked for its capture
+    /// ([`Block::capture_info`](crate::Block::capture_info)), or a replay
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture that holds
+    /// no opaque address of its memory (0, which Vulkan reads as no address asked for): nothing is
+    /// made. Metal has no counterpart: Metal takes no buffer at an address.
+    ///
+    /// Basis: ours (Vulkan takes no opaque capture address for imported memory, and the runtime
+    /// makes an exported block's memory without the capture-replay flags).
+    Unreplayable {
+        /// What of the block rules it out.
+        cause: Unreplayable,
+    },
     /// A queue that may hold no command buffer
     /// ([`Device::new_command_queue`](crate::Device::new_command_queue) with a count of 0).
     ///
@@ -3219,6 +3257,69 @@ pub enum Limit {
         /// The counts the device makes, one bit each (`VkSampleCountFlags`).
         counts: u32,
     },
+    /// A replay of a block's address
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) on a device that does
+    /// not enable `bufferDeviceAddressCaptureReplay`
+    /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
+    /// is false): nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
+    ///
+    /// Basis: device (its `bufferDeviceAddressCaptureReplay` feature, and its driver's row in the
+    /// driver-bug table).
+    NoCaptureReplay {
+        /// Why the device does not enable it.
+        gap: ReplayGap,
+    },
+    /// A replay of a block's address
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) whose allocation the
+    /// device made at another device address than the capture's: the runtime freed it, and hands
+    /// out none of its blocks. Vulkan's capture-replay addresses are opaque, and a device that
+    /// takes them gives the buffer the address it had where it returns success; one that cannot
+    /// returns `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` instead ([`Error::Vulkan`]). Metal has no
+    /// counterpart: Metal takes no buffer at an address.
+    ///
+    /// Basis: device (the address `vkGetBufferDeviceAddress` gives the replayed allocation's
+    /// buffer).
+    ReplayAddress {
+        /// The device address of the capture's allocation.
+        wanted: u64,
+        /// The device address the device gave the allocation made for it.
+        address: u64,
+    },
+}
+
+/// No Metal counterpart: what a capture was made by that the device asked to replay it is not of
+/// ([`Refusal::ReplayIdentity`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayDiffers {
+    /// Another build of the runtime, or bytes that are no identity.
+    Build,
+    /// Another physical device: its model, or the `deviceUUID` its driver gives it.
+    Device,
+    /// Another driver, or another version of it.
+    Driver,
+}
+
+/// No Metal counterpart: why a block cannot be taken again at its device address
+/// ([`Refusal::Unreplayable`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unreplayable {
+    /// Its memory is an import's, which Vulkan replays at no address
+    /// (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`).
+    Imported,
+    /// Its memory is shared with another API: an exported block, or an exported surface's buffer.
+    Exported,
+    /// The capture holds no opaque address of the block's memory.
+    NoAddress,
+}
+
+/// No Metal counterpart: why a device takes no block again at its device address
+/// ([`Limit::NoCaptureReplay`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayGap {
+    /// The device does not report `bufferDeviceAddressCaptureReplay`.
+    Feature,
+    /// Its driver is one of [`DriverBug::CaptureReplay`](crate::floor::DriverBug::CaptureReplay).
+    DriverBug,
 }
 
 impl Error {
@@ -3430,6 +3531,34 @@ impl fmt::Display for Refusal {
                 "this wait, in a handler or a listener, waits for what its own thread does next",
             ),
             Refusal::OtherDevice => f.write_str("the object is another device's"),
+            Refusal::ReplayIdentity { differs } => write!(
+                f,
+                "the block was captured {}",
+                match differs {
+                    ReplayDiffers::Build => "by another build of the runtime",
+                    ReplayDiffers::Device => "on another physical device",
+                    ReplayDiffers::Driver => "on another driver or another version of it",
+                }
+            ),
+            Refusal::ReplayRange {
+                offset,
+                len,
+                alloc_len,
+            } => write!(
+                f,
+                "a block of {len} bytes at {offset} in an allocation of {alloc_len} bytes is no \
+                 block of the pool"
+            ),
+            Refusal::Unreplayable { cause } => write!(
+                f,
+                "the block cannot be taken again at its device address: {}",
+                match cause {
+                    Unreplayable::Imported => "its memory is imported",
+                    Unreplayable::Exported => "its memory is shared with another API",
+                    Unreplayable::NoAddress =>
+                        "the capture holds no opaque address of its memory",
+                }
+            ),
             Refusal::NoCommandBuffers => {
                 f.write_str("a command queue must hold at least one command buffer")
             }
@@ -4145,6 +4274,20 @@ impl fmt::Display for Limit {
             } => write!(
                 f,
                 "a sample count of {sample_count} is not among the device's ({counts:#x})"
+            ),
+            Limit::NoCaptureReplay { gap } => f.write_str(match gap {
+                ReplayGap::Feature => {
+                    "the device does not report bufferDeviceAddressCaptureReplay, which a replay \
+                     needs"
+                }
+                ReplayGap::DriverBug => {
+                    "memory made for a replay reads wrong on this version of the device's driver \
+                     (DriverBug::CaptureReplay)"
+                }
+            }),
+            Limit::ReplayAddress { wanted, address } => write!(
+                f,
+                "the device made the replayed allocation at {address:#x}, not at {wanted:#x}"
             ),
         }
     }

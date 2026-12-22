@@ -1,0 +1,747 @@
+//! A block's address taken again on a later device ([`Device::take_block_replayed`],
+//! [`Block::capture_info`](crate::Block::capture_info)), and the identity a replay checks
+//! ([`Device::replay_identity`]): each part of it is compared, and a capture of another build,
+//! device or driver is refused naming which.
+//!
+//! Under a device cfg, on every device of the cfg's kind: on a device with capture and replay,
+//! blocks of both classes captured on one device are taken again at their device addresses on
+//! the next device of the same physical device, after the first is torn down, in the same
+//! process and in a new one, and used there, by buffers and by a texture in place over one; a
+//! replay that cannot land at its capture's address fails with `Limit::ReplayAddress`, leaves
+//! the block-maker thread making allocations ahead of need again and frees what it made; a
+//! replay frees the idle allocations whose device addresses its own takes, of either class, and
+//! no other; a capture whose block is no block of the pool is refused (`Refusal::ReplayRange`),
+//! as one of another identity is (`Refusal::ReplayIdentity`), with nothing made; and a device
+//! without capture and replay answers no capture and refuses every replay, saying whether it
+//! lacks the feature or its driver has the fault (`Limit::NoCaptureReplay`).
+
+use crate::replay::{differs, of_parts};
+use crate::ReplayDiffers;
+use ash::vk;
+
+/// An identity is another's where any byte of it differs, and names the build before the device
+/// before the driver: each of the device's UUID and IDs, and of the driver's UUID and version,
+/// alone; and bytes of another length are another build's.
+#[test]
+fn an_identity_names_the_part_that_differs() {
+    let of = |vendor, device, version| {
+        vk::PhysicalDeviceProperties::default()
+            .vendor_id(vendor)
+            .device_id(device)
+            .driver_version(version)
+    };
+    let own = of_parts([1; 16], [2; 16], &of(3, 4, 5));
+    assert_eq!(differs(&own, &own), None, "its own");
+    let mut covered = 0;
+    for at in 0..own.len() {
+        let mut other = own.clone();
+        other[at] ^= 1;
+        let want = match at {
+            0..12 => ReplayDiffers::Build,
+            12..36 => ReplayDiffers::Device,
+            _ => ReplayDiffers::Driver,
+        };
+        assert_eq!(differs(&own, &other), Some(want), "byte {at}");
+        covered += 1;
+    }
+    assert_eq!(covered, 56, "the identity's bytes");
+    for (other, want) in [
+        (
+            of_parts([9; 16], [2; 16], &of(3, 4, 5)),
+            ReplayDiffers::Device,
+        ),
+        (
+            of_parts([1; 16], [2; 16], &of(9, 4, 5)),
+            ReplayDiffers::Device,
+        ),
+        (
+            of_parts([1; 16], [2; 16], &of(3, 9, 5)),
+            ReplayDiffers::Device,
+        ),
+        (
+            of_parts([1; 16], [9; 16], &of(3, 4, 5)),
+            ReplayDiffers::Driver,
+        ),
+        (
+            of_parts([1; 16], [2; 16], &of(3, 4, 9)),
+            ReplayDiffers::Driver,
+        ),
+        (
+            of_parts([9; 16], [9; 16], &of(9, 9, 9)),
+            ReplayDiffers::Device,
+        ),
+        (Vec::new(), ReplayDiffers::Build),
+        (own[1..].to_vec(), ReplayDiffers::Build),
+    ] {
+        assert_eq!(differs(&own, &other), Some(want), "{other:?}");
+    }
+}
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::counters::Site;
+    use crate::floor::DriverBug;
+    use crate::memory::Memory;
+    use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::import::on_device::{free, host_memory, releasing};
+    use crate::{
+        BlockCaptureInfo, Buffer, BufferLayout, Device, DeviceOptions, Error, Gauges, IndexClass,
+        Limit, MemoryClass, PhysicalDevice, PixelFormat, Refusal, ReplayDiffers, ReplayGap,
+        TextureDescriptor, TexturePlace, TextureType, Unreplayable,
+    };
+    use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    /// How long the block-maker thread has to make a unit ahead of need: it makes one in
+    /// milliseconds on every device of the matrix.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
+    /// The pool's replay of `capture`, whatever the device's capture and replay: with no opaque
+    /// addresses it is Vulkan's plain allocation.
+    fn replay(device: &Device, capture: BlockCaptureInfo) -> Result<Memory, Error> {
+        let core = device.core();
+        let site = Site::take(capture.class);
+        (core.pool).take_replayed(core, capture, core.max_block_len, site)
+    }
+
+    fn wait_until(name: &str, what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + PATIENCE;
+        while !done() {
+            assert!(
+                Instant::now() < deadline,
+                "{name}: timed out waiting for {what}"
+            );
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// A replay whose capture names the device address of a live Private allocation, as a Shared
+    /// unit's first block with no opaque address, cannot land there: the live allocation holds that
+    /// address, so the replay fails with `Limit::ReplayAddress`, which names the other address it
+    /// was given. Then the block-maker thread makes the Shared class's next unit once a take breaks
+    /// its last wholly free one, and the device's gauges are all zero after its teardown: no
+    /// allocation of the replay is left behind.
+    #[test]
+    fn every_device_makes_ahead_again_and_leaks_nothing_after_a_replay_that_misses() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            core.pool.await_internals();
+            let counters = device.counters();
+            let class = MemoryClass::Shared;
+            let len = class.block_len();
+            wait_until(name, "the Shared unit made ahead", || {
+                core.pool.stocked(class)
+            });
+            let private = (device.take_block(MemoryClass::Private, 1))
+                .unwrap_or_else(|error| panic!("{name}: a Private block: {error}"));
+            let held = private
+                .gpu_address
+                .and_then(|address| address.checked_sub(private.offset))
+                .unwrap_or_else(|| panic!("{name}: the Private block's address"));
+            let capture = BlockCaptureInfo {
+                class,
+                alloc_len: len,
+                offset: 0,
+                len: 2 << 20,
+                gpu_address: held,
+                opaque_buffer_address: 0,
+                opaque_memory_address: 0,
+            };
+            let replayed = replay(&device, capture);
+            println!(
+                "capture_replay: {name}: the replay at a live allocation's address answered {:?}",
+                replayed.as_ref().map(|memory| memory.address)
+            );
+            match replayed {
+                Err(Error::Limit(Limit::ReplayAddress { wanted, address })) => {
+                    assert_eq!(wanted, held, "{name}: the address the replay wanted");
+                    assert_ne!(
+                        address, held,
+                        "{name}: a live allocation's address given again"
+                    );
+                }
+                Err(error) => panic!("{name}: the replay failed otherwise: {error}"),
+                Ok(memory) => panic!(
+                    "{name}: the replay answered a block at {:#x} for a capture at {held:#x}",
+                    memory.address
+                ),
+            }
+            // The class's wholly free unit taken whole: the block-maker thread makes the next.
+            let whole = (device.take_block(class, len))
+                .unwrap_or_else(|error| panic!("{name}: a Shared block of 16 MiB: {error}"));
+            wait_until(name, "the Shared unit made ahead after the replay", || {
+                core.pool.stocked(class)
+            });
+            drop((whole, private));
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!(
+                "capture_replay: {name}: the block-maker thread made ahead again after the \
+                 replay, gauges zero after teardown"
+            );
+        }
+    }
+
+    /// A capture whose block is no block of the pool (of no bytes, past its allocation's end,
+    /// off the granule, below its device address, in an allocation of no length the pool makes) is
+    /// refused before anything is made. Two devices of one physical device answer one identity. On
+    /// a device with capture and replay, a block answers a capture, and a replay under an identity
+    /// with any one byte changed is `Refusal::ReplayIdentity`, naming the byte's part. On a device
+    /// without, a block answers none and `Device::take_block_replayed` refuses with
+    /// `Limit::NoCaptureReplay`, whose gap is the driver-bug row where the row applies and the
+    /// feature elsewhere.
+    #[test]
+    fn every_device_refuses_a_capture_that_is_no_block_of_the_pool() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let counters = device.counters();
+            let class = MemoryClass::Shared;
+            let len = class.block_len();
+            let at = 1u64 << 40;
+            let made = counters.metrics().blocks_made;
+            for (what, offset, bytes, alloc_len, gpu_address) in [
+                ("of no bytes", 0, 0, len, at),
+                (
+                    "past its allocation's end",
+                    len - (64 << 10),
+                    2 << 20,
+                    len,
+                    at,
+                ),
+                ("off the granule", 4096, 2 << 20, len, at),
+                ("in a unit shorter than the pool's", 0, 2 << 20, len / 2, at),
+                ("that is part of a long allocation", 0, 2 << 20, 2 * len, at),
+                ("below its device address", 2 << 20, 2 << 20, len, 4096),
+            ] {
+                let capture = BlockCaptureInfo {
+                    class,
+                    alloc_len,
+                    offset,
+                    len: bytes,
+                    gpu_address,
+                    opaque_buffer_address: 0,
+                    opaque_memory_address: 0,
+                };
+                match replay(&device, capture) {
+                    Err(Error::Refused(Refusal::ReplayRange { .. })) => {}
+                    Err(error) => panic!("{name}: a capture {what}: {error}"),
+                    Ok(_) => panic!("{name}: a capture {what} answered a block"),
+                }
+            }
+            assert_eq!(
+                counters.metrics().blocks_made,
+                made,
+                "{name}: an allocation made for a refused capture"
+            );
+            let block = (device.take_block(class, 1))
+                .unwrap_or_else(|error| panic!("{name}: a Shared block: {error}"));
+            let identity = device.replay_identity();
+            let second = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: a second device: {error}"));
+            assert_eq!(identity.len(), 56, "{name}: the identity's bytes");
+            assert_eq!(
+                identity,
+                second.replay_identity(),
+                "{name}: the identity on a second device"
+            );
+            match device.buffer_device_address_capture_replay() {
+                true => {
+                    let capture = (block.capture_info())
+                        .unwrap_or_else(|error| panic!("{name}: a block's capture: {error}"));
+                    let unaddressed = BlockCaptureInfo {
+                        opaque_memory_address: 0,
+                        ..capture
+                    };
+                    let refused = (device.take_block_replayed(unaddressed, &identity)).err();
+                    assert!(
+                        matches!(
+                            refused,
+                            Some(Error::Refused(Refusal::Unreplayable {
+                                cause: Unreplayable::NoAddress
+                            }))
+                        ),
+                        "{name}: a capture with no opaque address of its memory: {refused:?}"
+                    );
+                    for at in 0..identity.len() {
+                        let want = match at {
+                            0..12 => ReplayDiffers::Build,
+                            12..36 => ReplayDiffers::Device,
+                            _ => ReplayDiffers::Driver,
+                        };
+                        let mut other = identity.clone();
+                        other[at] ^= 1;
+                        match device.take_block_replayed(capture, &other) {
+                            Err(Error::Refused(Refusal::ReplayIdentity { differs })) => {
+                                assert_eq!(differs, want, "{name}: the part named for byte {at}")
+                            }
+                            Err(error) => panic!("{name}: a replay of another identity: {error}"),
+                            Ok(_) => panic!("{name}: a replay of another identity took a block"),
+                        }
+                    }
+                }
+                false => {
+                    let captured = block.capture_info();
+                    assert!(
+                        matches!(captured, Err(Error::Limit(Limit::NoCaptureReplay { .. }))),
+                        "{name}: a capture with no feature: {captured:?}"
+                    );
+                    let capture = BlockCaptureInfo {
+                        class,
+                        alloc_len: len,
+                        offset: 0,
+                        len: 2 << 20,
+                        gpu_address: at,
+                        opaque_buffer_address: 0,
+                        opaque_memory_address: 0,
+                    };
+                    let row = (physical.check())
+                        .unwrap_or_else(|below| panic!("{name}: {below}"))
+                        .driver_bugs
+                        .contains(&DriverBug::CaptureReplay);
+                    match device.take_block_replayed(capture, &identity) {
+                        Err(Error::Limit(Limit::NoCaptureReplay { gap })) => {
+                            let want = match row {
+                                true => ReplayGap::DriverBug,
+                                false => ReplayGap::Feature,
+                            };
+                            assert_eq!(gap, want, "{name}: why it takes no block again");
+                        }
+                        Err(error) => panic!("{name}: a replay with no feature: {error}"),
+                        Ok(_) => panic!("{name}: a replay with no feature answered a block"),
+                    }
+                }
+            }
+            println!(
+                "capture_replay: {name}: captures that are no block of the pool refused; \
+                 bufferDeviceAddressCaptureReplay {}",
+                device.buffer_device_address_capture_replay()
+            );
+            drop(block);
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+        }
+    }
+
+    /// An imported block's capture is refused naming the import on a device that takes blocks
+    /// again, so that a consumer learns of it while the guest still runs, and as any block's on a
+    /// device that does not.
+    #[test]
+    fn every_device_refuses_an_imported_blocks_capture() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("capture_replay: {name}: imports no host memory");
+                continue;
+            };
+            let len = (64u64 << 10).next_multiple_of(alignment);
+            let (pointer, mapping) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let captured = import.capture_info();
+            println!("capture_replay: {name}: an import's capture answered {captured:?}");
+            match (device.buffer_device_address_capture_replay(), &captured) {
+                (
+                    true,
+                    Err(Error::Refused(Refusal::Unreplayable {
+                        cause: Unreplayable::Imported,
+                    })),
+                )
+                | (false, Err(Error::Limit(Limit::NoCaptureReplay { .. }))) => {}
+                _ => panic!("{name}: an import's capture: {captured:?}"),
+            }
+            drop(import);
+            wait_until(name, "the import's release", || {
+                released.load(Ordering::SeqCst)
+            });
+            free(mapping);
+        }
+    }
+
+    /// The allocations of both classes, by number.
+    fn allocations(device: &Device) -> Vec<crate::AllocationId> {
+        let pool = &device.core().pool;
+        [MemoryClass::Private, MemoryClass::Shared]
+            .into_iter()
+            .flat_map(|class| pool.allocations(class))
+            .map(|(id, ..)| id)
+            .collect()
+    }
+
+    /// A replay frees the idle allocations whose device addresses its allocation takes, and no
+    /// other: a Private replay at the device address of the device's idle Shared unit, the class's
+    /// reserve, which the idle rule never frees and the replay cannot take as its own (another
+    /// class), frees that unit before its make, whatever the make answers, and every other
+    /// allocation of the device stays.
+    #[test]
+    fn every_device_frees_the_idle_allocation_whose_addresses_a_replay_takes_and_no_other() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            core.pool.await_internals();
+            let counters = device.counters();
+            let len = MemoryClass::Shared.block_len();
+            let idle = core.pool.idle_ranges(MemoryClass::Shared);
+            let [(target, ref range)] = idle[..] else {
+                panic!("{name}: the Shared class's one idle unit, not {idle:?}");
+            };
+            let at = range.start;
+            let before = allocations(&device);
+            let class = MemoryClass::Private;
+            let capture = BlockCaptureInfo {
+                class,
+                alloc_len: len,
+                offset: 0,
+                len: 2 << 20,
+                gpu_address: at,
+                opaque_buffer_address: 0,
+                opaque_memory_address: 0,
+            };
+            let replayed = replay(&device, capture);
+            println!(
+                "capture_replay: {name}: the Private replay at the idle Shared unit's address \
+                 answered {:?}",
+                replayed.as_ref().map(|memory| memory.address)
+            );
+            let after = allocations(&device);
+            match replayed {
+                Ok(memory) => {
+                    assert_eq!(memory.address, at, "{name}: the replayed block's address");
+                    core.pool.give_back(memory);
+                }
+                Err(Error::Limit(Limit::ReplayAddress { wanted, .. })) => {
+                    assert_eq!(wanted, at, "{name}: the address the replay wanted")
+                }
+                Err(error) => panic!("{name}: the replay failed otherwise: {error}"),
+            }
+            assert!(
+                !after.contains(&target),
+                "{name}: the idle Shared unit at the replay's address was not freed"
+            );
+            let kept: Vec<_> = before.iter().filter(|&&id| id != target).collect();
+            assert!(
+                kept.iter().all(|id| after.contains(id)),
+                "{name}: a replay freed an allocation it does not take the addresses of: \
+                 {before:?} before, {after:?} after"
+            );
+            drop(device);
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: gauges after teardown"
+            );
+            println!(
+                "capture_replay: {name}: the replay freed the one idle allocation at its \
+                 addresses and kept {} others",
+                kept.len()
+            );
+        }
+    }
+
+    /// Uses `blocks`, taken again on `device`: the host's bytes in the first Shared one go to each
+    /// Private one through a buffer, come out of a texture in place over that buffer into the
+    /// second Shared one, and are the bytes written.
+    fn use_blocks(name: &str, device: &Device, blocks: &[crate::Block]) {
+        const SIDE: u32 = 64;
+        let of = |class| blocks.iter().filter(move |block| block.class == class);
+        let shared: Vec<_> = of(MemoryClass::Shared).collect();
+        let descriptor =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+        let pitch = {
+            let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .expect("an alignment");
+            u64::from(SIDE * 4).next_multiple_of(align)
+        };
+        let len = pitch * u64::from(SIDE);
+        let buffer = |block: &crate::Block| {
+            (device.new_buffer(block.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: a buffer in {:?}: {error}", block.id))
+        };
+        let bytes = |buffer: &Buffer| {
+            let contents = buffer.contents().expect("a Shared buffer's bytes");
+            // SAFETY: the buffer's bytes, which no command uses while the test holds the slice.
+            unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), len as usize) }
+        };
+        let (from, to) = (buffer(shared[0]), buffer(shared[1]));
+        let privates: Vec<_> = of(MemoryClass::Private).collect();
+        assert_eq!(privates.len(), 2, "{name}: the Private blocks");
+        (device.grant_indices(IndexClass::Texture, 4096, 2))
+            .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+        let queue = device.new_command_queue(2).expect("a queue");
+        for (index, block) in (4096..).zip(privates) {
+            let round = (index % 251) as u8;
+            for (at, byte) in bytes(&from).iter_mut().enumerate() {
+                *byte = (at % 253) as u8 ^ round;
+            }
+            bytes(&to).fill(0);
+            let middle = buffer(block);
+            let texture = (middle.new_texture(&descriptor, Some(index), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: a texture over the buffer: {error}"));
+            let commands = queue.command_buffer().expect("a command buffer");
+            let mut encoder = commands.blit_command_encoder().expect("an encoder");
+            (encoder.copy_from_buffer_to_buffer(&from, 0, &middle, 0, len)).expect("a copy in");
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: pitch,
+                bytes_per_image: len,
+            };
+            let place = TexturePlace::default();
+            (encoder.copy_from_texture_to_buffer(&texture, place, [SIDE, SIDE, 1], &to, layout))
+                .expect("a copy out");
+            encoder.end_encoding();
+            commands.commit().expect("a commit");
+            commands.wait_until_completed().expect("its completion");
+            let (want, got) = (bytes(&from), bytes(&to));
+            for row in 0..SIDE as usize {
+                let row = row * pitch as usize..row * pitch as usize + SIDE as usize * 4;
+                assert!(
+                    want[row.clone()] == got[row.clone()],
+                    "{name}: bytes {row:?} of block {:?} read through its texture",
+                    block.id
+                );
+            }
+        }
+    }
+
+    /// The block sizes the replay tests capture: blocks of both classes, at offsets past their
+    /// allocations' first byte, and one in a long allocation of its own.
+    const TAKES: [(MemoryClass, u64); 5] = [
+        (MemoryClass::Shared, 1 << 20),
+        (MemoryClass::Shared, 3 << 20),
+        (MemoryClass::Private, 1 << 20),
+        (MemoryClass::Private, 2 << 20),
+        (MemoryClass::Shared, 20 << 20),
+    ];
+
+    /// The captures of [`TAKES`] on a new device of `physical` and its identity, once the device is
+    /// torn down; `None`, and a line that names it, for a device without capture and replay.
+    fn captured(name: &str, physical: &PhysicalDevice) -> Option<(Vec<BlockCaptureInfo>, Vec<u8>)> {
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        if !device.buffer_device_address_capture_replay() {
+            println!("capture_replay: {name}: no capture and replay, nothing taken again");
+            return None;
+        }
+        let blocks: Vec<crate::Block> = (TAKES.iter())
+            .map(|&(class, len)| {
+                (device.take_block(class, len))
+                    .unwrap_or_else(|error| panic!("{name}: a {class:?} block: {error}"))
+            })
+            .collect();
+        let captures: Vec<BlockCaptureInfo> = (blocks.iter())
+            .map(|block| {
+                let capture = (block.capture_info())
+                    .unwrap_or_else(|error| panic!("{name}: a block's capture: {error}"));
+                assert_eq!(
+                    (Some(capture.gpu_address), capture.offset, capture.len),
+                    (block.gpu_address, block.offset, block.len),
+                    "{name}: the capture of block {:?}",
+                    block.id
+                );
+                capture
+            })
+            .collect();
+        assert!(
+            captures.iter().any(|capture| capture.offset > 0),
+            "{name}: no block past its allocation's first byte: {captures:?}"
+        );
+        let identity = device.replay_identity();
+        let counters = device.counters();
+        drop((blocks, device));
+        assert_eq!(
+            counters.gauges(),
+            Gauges::default(),
+            "{name}: the first device's gauges after its teardown"
+        );
+        Some((captures, identity))
+    }
+
+    /// Takes `captures` again on a new device of `physical`, the last first, each at its device
+    /// address, class, length and offset; then a take lands, the block-maker thread makes ahead
+    /// again, buffers and a texture in place over one use the blocks, and the teardown leaves the
+    /// gauges at zero.
+    fn taken_again(
+        name: &str,
+        physical: &PhysicalDevice,
+        captures: &[BlockCaptureInfo],
+        identity: &[u8],
+        at: &str,
+    ) {
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: the device {at}: {error}"));
+        let counters = device.counters();
+        let replayed: Vec<crate::Block> = (captures.iter().rev())
+            .map(|&capture| {
+                let block = (device.take_block_replayed(capture, identity))
+                    .unwrap_or_else(|error| panic!("{name}: the replay of {capture:?}: {error}"));
+                assert_eq!(
+                    (block.gpu_address, block.class, block.len, block.offset),
+                    (
+                        Some(capture.gpu_address),
+                        capture.class,
+                        capture.len,
+                        capture.offset
+                    ),
+                    "{name}: the replayed block of {capture:?}"
+                );
+                block
+            })
+            .collect();
+        let after = (device.take_block(MemoryClass::Shared, 1))
+            .unwrap_or_else(|error| panic!("{name}: a take after the replays: {error}"));
+        wait_until(name, "a Shared unit made ahead after the replays", || {
+            device.core().pool.stocked(MemoryClass::Shared)
+        });
+        use_blocks(name, &device, &replayed);
+        println!(
+            "capture_replay: {name}: {} blocks taken again at their device addresses {at}: {:?}",
+            replayed.len(),
+            (captures.iter())
+                .map(|capture| (capture.class, capture.gpu_address, capture.offset))
+                .collect::<Vec<_>>()
+        );
+        drop((replayed, after));
+        drop(device);
+        assert_eq!(
+            counters.gauges(),
+            Gauges::default(),
+            "{name}: gauges after teardown"
+        );
+    }
+
+    /// On a device with capture and replay, blocks captured on one device ([`TAKES`]) are taken
+    /// again at their device addresses, and used, on the next device of the same physical device,
+    /// once the first is torn down ([`taken_again`]). A device without it answers no capture (the
+    /// refusal test checks it) and is named and passed over.
+    #[test]
+    fn every_device_with_capture_replay_takes_captured_blocks_again_at_their_addresses() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            if let Some((captures, identity)) = captured(name, physical) {
+                taken_again(name, physical, &captures, &identity, "on a second device");
+            }
+        }
+    }
+
+    /// Names the device, by its place in the list, whose captures a [`replay_child`] process takes
+    /// again, its identity and them.
+    const REPLAY_CHILD: &str = "M2V_CAPTURE_REPLAY_CHILD";
+
+    /// A capture as its numbers, and back: what a consumer keeps of one across a process's end.
+    fn kept(capture: &BlockCaptureInfo) -> [u64; 7] {
+        [
+            (capture.class == MemoryClass::Shared).into(),
+            capture.alloc_len,
+            capture.offset,
+            capture.len,
+            capture.gpu_address,
+            capture.opaque_buffer_address,
+            capture.opaque_memory_address,
+        ]
+    }
+
+    /// In a process of its own ([`REPLAY_CHILD`]): the captures of a device of the process that
+    /// ended before it, taken again ([`taken_again`]). Nothing in a run of its own.
+    #[test]
+    fn replay_child() {
+        let Ok(text) = std::env::var(REPLAY_CHILD) else {
+            return;
+        };
+        let mut words = (text.split(',')).map(|word| word.parse::<u64>().expect("a number"));
+        let mut next = || words.next().expect("a word");
+        let place = next() as usize;
+        let identity: Vec<u8> = (0..next()).map(|_| next() as u8).collect();
+        let captures: Vec<BlockCaptureInfo> = (0..next())
+            .map(|_| BlockCaptureInfo {
+                class: match next() {
+                    1 => MemoryClass::Shared,
+                    _ => MemoryClass::Private,
+                },
+                alloc_len: next(),
+                offset: next(),
+                len: next(),
+                gpu_address: next(),
+                opaque_buffer_address: next(),
+                opaque_memory_address: next(),
+            })
+            .collect();
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = &devices[place];
+        taken_again(name, physical, &captures, &identity, "in a new process");
+    }
+
+    /// On a device with capture and replay, blocks captured in this process ([`TAKES`]) are taken
+    /// again at their device addresses, and used, in a new one ([`replay_child`]), once this one's
+    /// device is torn down: all a consumer carries over is the captures' numbers and the identity.
+    #[test]
+    fn every_device_with_capture_replay_takes_captured_blocks_again_in_a_new_process() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let executable = std::env::current_exe().expect("the test executable");
+        for (place, (name, physical)) in devices.iter().enumerate() {
+            let Some((captures, identity)) = captured(name, physical) else {
+                continue;
+            };
+            let words: Vec<String> = [place as u64, identity.len() as u64]
+                .into_iter()
+                .chain(identity.iter().map(|&byte| byte.into()))
+                .chain([captures.len() as u64])
+                .chain(captures.iter().flat_map(kept))
+                .map(|word| word.to_string())
+                .collect();
+            let output = std::process::Command::new(&executable)
+                .args([
+                    "--exact",
+                    "tests::capture_replay::on_device::replay_child",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(REPLAY_CHILD, words.join(","))
+                .output()
+                .expect("a child");
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            println!("{text}");
+            assert!(
+                output.status.success() && text.contains("taken again at their device addresses"),
+                "{name}: the new process: {:?}",
+                output.status
+            );
+        }
+    }
+}

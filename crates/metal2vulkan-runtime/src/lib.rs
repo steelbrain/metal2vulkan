@@ -65,6 +65,7 @@ mod release;
 mod render;
 mod render_encoder;
 mod render_pass;
+mod replay;
 mod ring;
 mod sampler;
 mod shadow;
@@ -98,9 +99,9 @@ pub use error::{
     AttachmentReadCause, BufferTextureClass, ChromaPairsGap, ChromaPairsRule, DrawInputCause,
     DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit, PartialThreadgroupsCause,
     PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
-    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
-    TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap, WorkGroupLimit,
-    YCbCrPlanesGap,
+    ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
+    TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap,
+    Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

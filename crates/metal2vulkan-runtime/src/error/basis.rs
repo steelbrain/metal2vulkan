@@ -27,6 +27,9 @@ impl Refusal {
             Refusal::InScheduledHandler => RefusalBasis::Ours,
             Refusal::WaitOnOwnThread => RefusalBasis::Ours,
             Refusal::OtherDevice => RefusalBasis::Ours,
+            Refusal::ReplayIdentity { .. } => RefusalBasis::Ours,
+            Refusal::ReplayRange { .. } => RefusalBasis::Ours,
+            Refusal::Unreplayable { .. } => RefusalBasis::Ours,
             Refusal::NoCommandBuffers => RefusalBasis::Ours,
             Refusal::EncoderOpen => RefusalBasis::MetalDocumented,
             Refusal::NoPipeline => RefusalBasis::MetalDocumented,
@@ -142,6 +145,8 @@ impl Limit {
             Limit::ExportType { .. } => RefusalBasis::Device,
             Limit::NoSyncFile => RefusalBasis::Device,
             Limit::TextureSamples { .. } => RefusalBasis::Device,
+            Limit::NoCaptureReplay { .. } => RefusalBasis::Device,
+            Limit::ReplayAddress { .. } => RefusalBasis::Device,
         }
     }
 }

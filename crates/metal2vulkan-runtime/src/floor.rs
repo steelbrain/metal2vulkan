@@ -1296,7 +1296,8 @@ pub enum DriverBug {
     /// bound over the same range of it, a read through the image can miss bytes written through
     /// the buffer. Measured at versions 620.70.06 and 620.85.02; the row holds every other version
     /// too, where the fault is not measured or not ruled out. The device makes no memory with the
-    /// flag there: [`Capabilities::buffer_device_address_capture_replay`] is false.
+    /// flag there: [`Capabilities::buffer_device_address_capture_replay`] is false, and a block's
+    /// capture and replay are refused ([`ReplayGap::DriverBug`](crate::ReplayGap::DriverBug)).
     CaptureReplay,
 }
 

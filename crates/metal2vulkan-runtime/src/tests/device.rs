@@ -5,11 +5,12 @@
 //! it offers; and that it is made with one queue, which it gets once and presents and submits on,
 //! however many queues its family offers.
 
+use crate::device::replay_gap;
 use crate::floor::DriverBug;
 use crate::{
     BlockId, BlockInfo, BlockMappings, Buffer, CommandBuffer, CommandBufferError,
     CommandBufferStatus, CommandQueue, ConsumerFeature, Counters, Device, DeviceExtension,
-    DeviceOptions, Event, Gauges, Instance, Metrics, PhysicalDevice, SharedEvent,
+    DeviceOptions, Event, Gauges, Instance, Metrics, PhysicalDevice, ReplayGap, SharedEvent,
 };
 
 #[test]
@@ -57,7 +58,8 @@ fn new_counters_read_zero_from_every_clone() {
 }
 
 /// Device creation enables `bufferDeviceAddressCaptureReplay` where the device reports it and its
-/// driver is not one of the driver-bug row `DriverBug::CaptureReplay`, and nowhere else.
+/// driver is not one of the driver-bug row `DriverBug::CaptureReplay`, and nowhere else; and a
+/// device without it says which of the two it is.
 #[test]
 fn capture_replay_takes_the_reported_feature_and_no_driver_of_its_row() {
     let answer = |reported: bool, bugs: &[DriverBug]| {
@@ -79,6 +81,8 @@ fn capture_replay_takes_the_reported_feature_and_no_driver_of_its_row() {
     assert!(answer(true, &[DriverBug::LinearPlanePitch]), "another row");
     assert!(!answer(true, &row), "reported, by a driver of the row");
     assert!(!answer(false, &[]), "not reported");
+    assert_eq!(replay_gap(&row), ReplayGap::DriverBug);
+    assert_eq!(replay_gap(&[]), ReplayGap::Feature);
 }
 
 /// Every device of the cfg's kind the loader lists opens (CPU devices under `m2v_cpu_icd`, the

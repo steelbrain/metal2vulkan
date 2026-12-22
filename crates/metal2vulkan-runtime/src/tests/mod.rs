@@ -23,6 +23,7 @@ mod border;
 mod budget;
 mod buffer_accesses;
 mod cache;
+mod capture_replay;
 mod choice;
 mod chroma_makes;
 mod chroma_pairs;

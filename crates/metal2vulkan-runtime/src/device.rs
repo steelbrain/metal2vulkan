@@ -7,12 +7,12 @@ use crate::cache::{self, Caches};
 use crate::command::DeviceLoss;
 use crate::complete::{self, Done};
 use crate::counters::{Counters, Gauge, Site};
-use crate::error::{Error, Refusal};
+use crate::error::{Error, Refusal, ReplayGap};
 use crate::export::Exports;
 use crate::extension::{self, ConsumerFeature, DeviceExtension};
 use crate::fault::{LossTiming, RecentCommandBuffer};
 use crate::fill::Filler;
-use crate::floor;
+use crate::floor::{self, DriverBug};
 use crate::hazard::{HeapIds, Ids};
 use crate::import::Imports;
 use crate::instance::{Instance, PhysicalDevice};
@@ -313,10 +313,11 @@ pub(crate) struct Core {
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
     /// Device creation enabled `bufferDeviceAddressCaptureReplay`
-    /// (`floor::Capabilities::buffer_device_address_capture_replay`): allocations and buffers
-    /// carry their opaque capture addresses, and a block's capture (`Device::capture_info`)
-    /// can be replayed on a new device to restore the same device addresses.
-    pub(crate) capture_replay: bool,
+    /// (`floor::Capabilities::buffer_device_address_capture_replay`): every allocation of the pool
+    /// and its buffer are made with the capture-replay flags and keep their opaque capture
+    /// addresses, so a block's capture (`Block::capture_info`) can be taken again at its device
+    /// address on a later device (`Device::take_block_replayed`). Else why it did not.
+    pub(crate) capture_replay: Result<(), ReplayGap>,
     /// Device creation enabled graphics pipeline libraries
     /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
     /// each of its `VkPipeline`s a fast link of them (`crate::render`).
@@ -812,6 +813,16 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Why a device whose driver has the bugs `bugs` enables no capture and replay
+/// ([`Core::capture_replay`]): its driver-bug row, or, with none, that it does not report the
+/// feature.
+pub(crate) fn replay_gap(bugs: &[DriverBug]) -> ReplayGap {
+    match bugs.contains(&DriverBug::CaptureReplay) {
+        true => ReplayGap::DriverBug,
+        false => ReplayGap::Feature,
+    }
+}
+
 impl Device {
     /// `MTLCreateSystemDefaultDevice`, for the physical device the consumer chose.
     ///
@@ -1274,10 +1285,12 @@ impl Device {
             unified_layouts: capabilities.unified_layouts,
             raster_order: capabilities.raster_order,
             render_passes,
-            capture_replay: capabilities.buffer_device_address_capture_replay,
+            capture_replay: match capabilities.buffer_device_address_capture_replay {
+                true => Ok(()),
+                false => Err(replay_gap(&capabilities.driver_bugs)),
+            },
             pipeline_libraries: capabilities.pipeline_libraries,
-            linear_plane_pitch: (capabilities.driver_bugs)
-                .contains(&crate::floor::DriverBug::LinearPlanePitch),
+            linear_plane_pitch: (capabilities.driver_bugs).contains(&DriverBug::LinearPlanePitch),
             fault,
             mesh,
             indirect,
@@ -1758,20 +1771,60 @@ impl Device {
         }
     }
 
-    /// Whether Vulkan `bufferDeviceAddressCaptureReplay` is enabled on this device.
+    /// No Metal counterpart: whether device creation enabled Vulkan's
+    /// `bufferDeviceAddressCaptureReplay`, which it does where the device reports it and its driver
+    /// is not one of [`DriverBug::CaptureReplay`](crate::floor::DriverBug::CaptureReplay): then
+    /// every allocation of the pool is made with the capture-replay flags, a block of the pool
+    /// answers [`Block::capture_info`], and [`Device::take_block_replayed`] takes one again at its
+    /// device address.
     pub fn buffer_device_address_capture_replay(&self) -> bool {
-        self.shared.core.capture_replay
+        self.shared.core.capture_replay.is_ok()
     }
 
-    /// Replays a previously captured block at its exact Vulkan device address.
-    pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
+    /// No Metal counterpart: the bytes that name what a block's capture ([`Block::capture_info`])
+    /// means something to: this build of the runtime, this physical device and its driver. The
+    /// consumer keeps them once beside the captures it keeps, and
+    /// [`Device::take_block_replayed`] refuses a capture whose identity is another. Opaque bytes,
+    /// the same in every run of one build on one card and driver version, so a consumer may compare
+    /// them itself: on a device whose
+    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is true,
+    /// `take_block_replayed` refuses with [`Refusal::ReplayIdentity`] exactly where they differ from
+    /// the device's own. Equal bytes do not promise that the driver gives every address back: a
+    /// replay may still fail with [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) or
+    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`.
+    pub fn replay_identity(&self) -> Vec<u8> {
+        crate::replay::identity(&self.shared.core)
+    }
+
+    /// No Metal counterpart: takes a block of the pool at the device address of `capture`, a
+    /// block's [`Block::capture_info`] on an earlier device of the same physical device, driver and
+    /// build, whose [`Device::replay_identity`] is `identity`, as [`Device::take_block`] takes one.
+    /// The allocation the block is a range of is made again with Vulkan's capture-replay addresses
+    /// (`VkBufferOpaqueCaptureAddressCreateInfo`, `VkMemoryOpaqueCaptureAddressAllocateInfo`) where
+    /// no allocation of this device holds it. The block it answers has the capture's device
+    /// address, or the call fails. Its bytes are undefined, as a taken block's are.
+    ///
+    /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
+    /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
+    /// false; [`Refusal::ReplayIdentity`] where `identity` is another build's, device's or
+    /// driver's, naming which; [`Refusal::Unreplayable`] where the capture holds no opaque
+    /// address of its memory; [`Refusal::ReplayRange`] where the capture's block is no block of
+    /// the pool; [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device
+    /// cannot make the allocation at the capture's addresses (another allocation of the device
+    /// holds them), and [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it
+    /// elsewhere; what [`Device::take_block`] returns besides; [`Error::Quiesced`].
+    pub fn take_block_replayed(
+        &self,
+        capture: memory::BlockCaptureInfo,
+        identity: &[u8],
+    ) -> Result<Block, Error> {
         let core = &self.shared.core;
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        let memory =
-            core.pool
-                .take_replayed(core, capture, crate::counters::Site::take(capture.class))?;
+        crate::replay::check(core, &capture, identity)?;
+        let site = Site::take(capture.class);
+        let memory = (core.pool).take_replayed(core, capture, core.max_block_len, site)?;
         let info = memory.info();
         let block = memory::Block::new(memory, Arc::clone(core));
         Ok(Block::claim(core, info, block))

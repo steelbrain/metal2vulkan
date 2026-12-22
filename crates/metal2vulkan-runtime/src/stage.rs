@@ -366,7 +366,7 @@ fn words_digest(words: &[u32]) -> [u8; 32] {
 }
 
 /// The `deviceUUID` and `driverUUID` of `physical`.
-fn uuids(instance: &ash::Instance, physical: vk::PhysicalDevice) -> [[u8; 16]; 2] {
+pub(crate) fn uuids(instance: &ash::Instance, physical: vk::PhysicalDevice) -> [[u8; 16]; 2] {
     let mut ids = vk::PhysicalDeviceIDProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
     // SAFETY: the instance listed the device, at the floor's Vulkan 1.3, which defines the

@@ -5430,7 +5430,9 @@ pub struct IdleFrees {
     /// of a class that held no block is among them; that of a class that holds one stays.
     pub quiet: u64,
     /// Freed whatever their age by an allocation whose first call failed for want of memory, in
-    /// its own pass or the block-maker thread's ([`Metrics::allocation_retries`]).
+    /// its own pass or the block-maker thread's ([`Metrics::allocation_retries`]), or by a replay
+    /// that takes the device addresses it held
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)).
     pub short_of_memory: u64,
     /// A spilled allocation, out of device-local memory, that emptied, freed at once so the next
     /// allocation of its class tries device-local memory again.

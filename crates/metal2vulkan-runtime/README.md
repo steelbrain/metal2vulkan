@@ -750,13 +750,49 @@ known gaps below).
 ### Replaying a block's address
 
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
-buffer's `gpuAddress` again in a later process. On Vulkan the address can be had again in a
-later process where the device reports `bufferDeviceAddressCaptureReplay` and its driver is not one
-of the driver-bug row `floor::DriverBug::CaptureReplay` (Chosen by a query, "Capture and replay"):
-creation enables it, every allocation of the pool is made with the capture-replay flags, and rt
-takes a captured block of the pool again at its device address
-(`Device::buffer_device_address_capture_replay`).
+buffer's `gpuAddress` again in a later process. For a consumer that ends its process and starts
+another under the same guest (a VM's suspend and resume), rt takes a block of the pool again at
+the device address it had, through Vulkan's `bufferDeviceAddressCaptureReplay`, on a device that
+enables it (Chosen by a query, "Capture and replay"):
+`Device::buffer_device_address_capture_replay` answers true there.
 
+- On such a device every allocation of the pool, and the `VkBuffer` that spans it, is made with
+  the capture-replay flags (`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`,
+  `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`), from the device's start, and keeps its
+  opaque capture addresses: Vulkan answers an address of memory made with the flags alone, so
+  memory made without them cannot be captured later. An imported or exported block, an allocation
+  of its own outside the pool, and every allocation of the runtime's own (a texture's, the staging
+  region, the parameter ring) are made without them. Vulkan replays no import's address
+  (`VUID-VkMemoryAllocateInfo-pNext-03332`, `-opaqueCaptureAddress-03333`).
+- `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
+  its offset there, its length, its device address and its allocation's two opaque capture
+  addresses. It is plain data, which the consumer keeps across the process's end. An imported or
+  exported block's is refused naming which (`Refusal::Unreplayable`), so a consumer learns that one
+  lives while the guest still runs, and every block's on a device without capture and replay
+  (`Limit::NoCaptureReplay`).
+- `Device::replay_identity` answers opaque bytes that name this build of the runtime
+  (`RUNTIME_VERSION`, `SEMANTICS_VERSION`, `ARTIFACT_FORMAT_VERSION`), the physical device (its
+  `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and `driverVersion`).
+  The consumer keeps them once, beside its captures. They are the same bytes in every run of one
+  build on one card and driver version, and on a device with capture and replay
+  `Device::take_block_replayed` refuses with `Refusal::ReplayIdentity` exactly where they differ from
+  the device's own, so a consumer may compare them itself before it ends a process. Equal bytes do
+  not promise that the driver gives every address back.
+- `Device::take_block_replayed(capture, identity)` takes a block of the capture's class and length
+  at the capture's offset in an allocation of the capture's length: in an allocation of this device
+  already at that device address, or in one it makes with the capture's opaque addresses
+  (`VkMemoryOpaqueCaptureAddressAllocateInfo`, `VkBufferOpaqueCaptureAddressCreateInfo`), having
+  freed the idle allocations whose device addresses that one takes. An identity of another build,
+  device or driver is refused naming which (`Refusal::ReplayIdentity`), a capture with no opaque
+  address of its memory (0) is refused (`Refusal::Unreplayable`), a device without capture
+  and replay refuses every call saying why (`Limit::NoCaptureReplay`), and a block is answered at
+  the capture's device address or not at all (`Limit::ReplayAddress`, or the device's
+  `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`). A consumer takes its captured blocks again before it
+  takes any other.
+- The block's bytes are not kept: the consumer copies them out before the process ends and back
+  in after the replay. Nor is anything but the pool's blocks: an import's address, a texture's
+  image, a sampler state and every other object is made again by the consumer, and its device
+  address or resource ID is a new one.
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
@@ -2289,7 +2325,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   (Mesa 26.2.6) an RX 7900 XTX's memory allocated with its flag read other processes' bytes.
 - rt takes no block of the pool again at its device address (Replaying a block's address) on
   NVIDIA's driver, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`
-  (`src/driver_bugs.rs`): no allocation made with a capture-replay flag. A
+  (`src/driver_bugs.rs`): `Limit::NoCaptureReplay`, no allocation made with a capture-replay flag. A
   replay needs `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on every allocation a guest's
   buffer lies in, and a texture over a buffer is a linear image bound over that buffer's memory.
   There, where a linear image and a buffer are bound over the same range of memory allocated with
@@ -2313,6 +2349,13 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `bufferDeviceAddressCaptureReplay` enabled and no flag on any allocation, in 4 of 6 with the
   memory's flag on every allocation of the pool, and in 4 of 6 with
   `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on their buffers as well.
+- An imported or exported block is not taken again at its device address on any device
+  (`Refusal::Unreplayable`): Vulkan takes no opaque capture address for an import
+  (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`). A no-copy buffer over a guest's own
+  pages is such an import, so a guest that holds its `gpuAddress` finds the buffer elsewhere after a
+  resume; the consumer asks each block (`Block::capture_info`) and decides.
+- A device that does not report `bufferDeviceAddressCaptureReplay` takes no block again either
+  (`Limit::NoCaptureReplay`): Mesa's lavapipe and KosmicKrisp do not.
 - Where capture and replay is on (Chosen by a query, "Capture and replay"), a device whose
   consumer never suspends makes its memory with the flags too. One measured row pays for them: on a
   Radeon 780M (Phoenix, RADV 26.3.2) the harness's `draw_full`, a synthetic test of 64 draws that
@@ -9294,7 +9337,7 @@ driver-bug row `floor::DriverBug::CaptureReplay`, device creation enables the fe
 (`floor::Capabilities::buffer_device_address_capture_replay`), every allocation of the pool and its
 buffer are made with the capture-replay flags, and a block of the pool can be taken again at its
 device address in a later process (Replaying a block's address). A device without either makes its
-memory without the flags.
+memory without the flags, and refuses a replay.
 
 The row (`src/driver_bugs.rs`) holds NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`) at every
 version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong through a linear image;
