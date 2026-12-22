@@ -8385,6 +8385,7 @@ variant	metal2vulkan-air::intrinsics::IndirectCommand::SetRenderPipeline	SetRend
 variant	metal2vulkan-air::intrinsics::IndirectCommand::SetRenderState	SetRenderState(RenderState)
 variant	metal2vulkan-air::intrinsics::IndirectCommand::SetStageInRegion	SetStageInRegion
 variant	metal2vulkan-air::intrinsics::IndirectCommand::SetThreadgroupMemoryLength	SetThreadgroupMemoryLength
+variant	metal2vulkan-air::intrinsics::IndirectCommand::Size	Size
 variant	metal2vulkan-air::intrinsics::Instancing::Multi	Multi
 variant	metal2vulkan-air::intrinsics::Instancing::None	None
 variant	metal2vulkan-air::intrinsics::Instancing::Single	Single
