@@ -102,7 +102,7 @@ pub(crate) enum Free {
         backing: Backing,
         bytes: u64,
     },
-    /// A dropped texture's view of its image's shadow.
+    /// A dropped texture's view of its image's shadow, or of the stencil beside its depth.
     ShadowView(vk::ImageView),
     /// A dropped texture's view of its alpha plane over a surface, its element of set 2
     /// (`crate::texture`'s `Planes`).

@@ -36,6 +36,17 @@
 //! conversion is the device's own, so a sample the copy leaves may hold either, each read exactly;
 //! Metal's own code for this clear is not recorded.
 //!
+//! The stencil beside a depth, and a 32-bit float depth's way out (which a copy into one has not):
+//!
+//! - [`every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample`]
+//!   copies a whole `Depth32Float_Stencil8` texture of 1001 x 702 and 4 samples: the stencil
+//!   copied in comes out again, and the depth beside it is the clear's.
+//! - [`every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples`]
+//!   takes two slices of an array, whose every sample holds a depth and a stencil of its own
+//!   (`Texture::import_contents`), and a view of both at an index of its own: each aspect of each
+//!   slice whole, and a region of the view's second slice in rows with bytes between, which are
+//!   kept.
+//!
 //! Also: [`every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffer`], a
 //! render encoder after a copy in, in the same Vulkan command buffer, draws through the state the
 //! encoder before the copy drew with last, not through the copy's own pipeline.
@@ -579,5 +590,178 @@ fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffe
             assert_eq!(texels_of(color, 4), want, "{name}: target {at}'s texels");
         }
         println!("{name}: both encoders drew through their state, a sample copy between them");
+    });
+}
+
+/// A Private `Depth32Float_Stencil8` texture of 4 samples that is rendered, read and viewed.
+fn of_both(ty: TextureType, width: u32, height: u32) -> TextureDescriptor {
+    let mut d = TextureDescriptor::new(ty, PixelFormat::Depth32FloatStencil8, width, height);
+    d.sample_count = 4;
+    d.usage =
+        TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
+    d.storage_mode = StorageMode::Private;
+    d
+}
+
+/// The rows of a region of `width` texels of 4 samples, `unit` bytes each, `gap` bytes apart.
+fn rows(width: u32, height: u32, unit: u64, gap: u64) -> BufferLayout {
+    let bytes_per_row = u64::from(width) * 4 * unit + gap;
+    BufferLayout {
+        offset: 0,
+        bytes_per_row,
+        bytes_per_image: bytes_per_row * u64::from(height),
+    }
+}
+
+const DEPTH: (BlitOption, u64) = (BlitOption::DepthFromDepthStencil, 4);
+const STENCIL: (BlitOption, u64) = (BlitOption::StencilFromDepthStencil, 1);
+
+#[test]
+fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample() {
+    each_device(Label::MultisampleBytesOfBoth, |name, _, device| {
+        let (width, height) = (1001, 702);
+        if !device.supports_texture_sample_count(4) {
+            println!("{name}: not run: the device makes no texture of 4 samples");
+            return;
+        }
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let d = of_both(TextureType::Type2DMultisample, width, height);
+        let texture =
+            (device.new_texture(&d, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let units = (width * height * 4) as usize;
+        let input: Vec<u8> = (0..units).map(|i| (i * 37 + i / 256 + 11) as u8).collect();
+        let mut buffers = Buffers::sized(&device, (6 * units as u64 + 768).next_multiple_of(65536));
+        let source = buffers.of(&device, &input);
+        let stencils = buffers.of(&device, &vec![UNWRITTEN; units]);
+        let depths = buffers.of(&device, &vec![UNWRITTEN; 4 * units]);
+
+        let mut pass = RenderPassDescriptor::default();
+        let z = &mut pass.depth_attachment;
+        z.texture = Some(texture.clone());
+        (z.load_action, z.store_action) = (LoadAction::Clear, StoreAction::Store);
+        z.clear_depth = CLEAR_DEPTH;
+        let s = &mut pass.stencil_attachment;
+        s.texture = Some(texture.clone());
+        (s.load_action, s.store_action) = (LoadAction::Clear, StoreAction::Store);
+        s.clear_stencil = u32::from(CLEAR_STENCIL);
+        let before = device.counters().metrics();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        (command_buffer.render_command_encoder(&pass))
+            .unwrap_or_else(|error| panic!("{name}: the clear: {error}"))
+            .end_encoding();
+        let at = TexturePlace {
+            slice: 0,
+            level: 0,
+            origin: [0; 3],
+        };
+        let size = [width, height, 1];
+        let mut blit = (command_buffer.blit_command_encoder())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (option, unit) = STENCIL;
+        let layout = rows(width, height, unit, 0);
+        (blit.copy_from_buffer_with_options(&source, layout, size, &texture, at, option))
+            .unwrap_or_else(|error| panic!("{name}: the stencil in: {error}"));
+        for (into, (option, unit)) in [(&stencils, STENCIL), (&depths, DEPTH)] {
+            let layout = rows(width, height, unit, 0);
+            (blit.copy_from_texture_to_buffer_with_options(
+                &texture, at, size, into, layout, option,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {option:?} out: {error}"));
+        }
+        blit.end_encoding();
+        run(name, &command_buffer);
+        let copies = device.counters().metrics().sample_copies - before.sample_copies;
+        assert_eq!(copies, 3, "{name}: the copies' count");
+        let differ = |what: &str, got: &[u8], want: &[u8]| {
+            let wrong = got.iter().zip(want).filter(|(got, want)| got != want);
+            assert_eq!(wrong.count(), 0, "{name}: the {what}'s bytes that differ");
+        };
+        differ("stencil", &read(&stencils), &input);
+        let clear = (CLEAR_DEPTH as f32).to_le_bytes().repeat(units);
+        differ("depth", &read(&depths), &clear);
+    });
+}
+
+#[test]
+fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
+    each_device(Label::MultisampleBytesOfBothSlices, |name, _, device| {
+        if !device.supports_texture_sample_count(4) {
+            println!("{name}: not run: the device makes no texture of 4 samples");
+            return;
+        }
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, 2))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut d = of_both(TextureType::Type2DMultisampleArray, SIDE, SIDE);
+        d.array_length = 2;
+        let texture =
+            (device.new_texture(&d, Some(4096))).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let ty = d.texture_type;
+        let view = (texture.new_texture_view(d.pixel_format, ty, 0..1, 0..2, Some(4097)))
+            .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
+        // Each slice's depths, then its stencils, a value of its own for each sample.
+        let units = (SIDE * SIDE * 4) as usize;
+        let depth = |slice: usize, i: usize| ((slice * units + i + 1) as f32 / 1024.0).to_bits();
+        let stencil = |slice: usize, i: usize| (i * 37 + slice * 101 + 11) as u8;
+        let pieces: Vec<Vec<u8>> = (0..2)
+            .flat_map(|slice| {
+                let depths = (0..units).flat_map(|i| depth(slice, i).to_le_bytes());
+                let stencils = (0..units).map(|i| stencil(slice, i));
+                [depths.collect(), stencils.collect()]
+            })
+            .collect();
+        let info = (texture.contents_info())
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+            .expect("contents");
+        assert_eq!(info.pieces, 4, "{name}: a piece for each slice's aspect");
+        for (piece, bytes) in pieces.iter().enumerate() {
+            (texture.import_contents(&info, piece as u32, bytes.as_slice().into()))
+                .unwrap_or_else(|error| panic!("{name}: piece {piece}: {error}"));
+        }
+
+        let mut buffers = Buffers::new(&device);
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut blit = (command_buffer.blit_command_encoder())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut copy = |of: &crate::Texture, slice, [x, y, w, h]: [u32; 4], gap, aspect| {
+            let (option, unit) = aspect;
+            let layout = rows(w, h, unit, gap);
+            let into = buffers.of(&device, &vec![UNWRITTEN; layout.bytes_per_image as usize]);
+            let at = TexturePlace {
+                slice,
+                level: 0,
+                origin: [x, y, 0],
+            };
+            let size = [w, h, 1];
+            (blit.copy_from_texture_to_buffer_with_options(of, at, size, &into, layout, option))
+                .unwrap_or_else(|error| panic!("{name}: {option:?} of slice {slice}: {error}"));
+            (into, layout.bytes_per_row as usize)
+        };
+        let whole = [0, 0, SIDE, SIDE];
+        let wholes = [(0, DEPTH), (0, STENCIL), (1, DEPTH), (1, STENCIL)]
+            .map(|(slice, aspect)| copy(&texture, slice, whole, 0, aspect).0);
+        let part = [2, 1, 4, 3];
+        let parts = [DEPTH, STENCIL].map(|aspect| (copy(&view, 1, part, 16, aspect), aspect.1));
+        blit.end_encoding();
+        run(name, &command_buffer);
+        for (piece, into) in wholes.iter().enumerate() {
+            assert_eq!(read(into), pieces[piece], "{name}: copy {piece}, whole");
+        }
+        for (piece, ((into, stride), unit)) in (2..).zip(&parts) {
+            let ([x, y, w, h], unit) = (part.map(|n| n as usize), *unit as usize);
+            let mut want = vec![UNWRITTEN; stride * h];
+            for row in 0..h {
+                let from = ((y + row) * SIDE as usize + x) * 4 * unit;
+                let len = w * 4 * unit;
+                want[row * stride..][..len].copy_from_slice(&pieces[piece][from..][..len]);
+            }
+            assert_eq!(
+                read(into),
+                want,
+                "{name}: copy {piece}, of the view's region"
+            );
+        }
     });
 }

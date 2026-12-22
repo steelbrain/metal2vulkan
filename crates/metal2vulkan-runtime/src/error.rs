@@ -2204,9 +2204,9 @@ pub enum TextureBytesCause {
     PackedDepth,
     /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes), or by a blit copy of a colour format: Vulkan's copies between bytes and an image are single-sample,
-    /// and the runtime's own copies move a multisample texture's stencil and 16-bit depth alone.
+    /// and the runtime's own copies move a multisample texture's depth or stencil alone.
     Multisample,
-    /// A blit copy of the depth of a multisample texture of a 32-bit float depth
+    /// A blit copy into the depth of a multisample texture of a 32-bit float depth
     /// (`Depth32Float`, `Depth32Float_Stencil8`): the runtime's own draw writes a depth through
     /// `FragDepth`, which takes no value outside `[0, 1]` and may not keep a `-0.0`, a NaN or a
     /// denormal, which Metal's copy into such a texture has not been read to keep or not.
@@ -2220,9 +2220,6 @@ pub enum TextureBytesCause {
     /// unswizzled fetch-tail element: the runtime's own kernel reads the samples through that
     /// element.
     MultisampleUnread,
-    /// A blit copy out of the stencil of a multisample texture of depth and stencil both, whose
-    /// element of set 1's sampled-image array reads its depth.
-    MultisampleStencilBesideDepth,
     /// A texture held as its planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)),
     /// by [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy: its texels are two planes'

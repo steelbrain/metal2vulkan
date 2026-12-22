@@ -5599,11 +5599,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `copy_from_texture` does, each way: plain Metal copies the block of a level of 4 x 2 texels at
   4 x 4 from a buffer too, where Metal's validation layer stops it (`(destinationOrigin.y +
   sourceSize.height)(4) must be <= height(2)`), and the runtime does what plain Metal does.
-- A copy between a buffer and a multisample texture's stencil or 16-bit depth, which no Vulkan
-  copy command takes (a buffer copy's image is single-sample), is the runtime's own work, in
-  Metal's layout: copy unit `i` of a row of the region (a stencil's byte, a 16-bit depth's two)
-  is texel `i / n` of the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the
-  samples outside the region keep theirs; and the copy back out returns the bytes bit for bit.
+- A copy between a buffer and a multisample texture's stencil or 16-bit depth, and one out of its
+  32-bit float depth, which no Vulkan copy command takes (a buffer copy's image is
+  single-sample), is the runtime's own work, in Metal's layout: copy unit `i` of a row of the
+  region (a stencil's byte, a 16-bit depth's two, a 32-bit float depth's four) is texel `i / n` of
+  the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the samples outside the
+  region keep theirs; and the copy back out returns the bytes bit for bit.
   Apple's pages for the two calls say nothing of a multisample texture; the layout is as measured
   on an Apple M3 Max under macOS 27.0.1, and on a Radeon Pro 5300M and an Intel UHD Graphics 630
   under macOS 26.7.1, each plainly and under Metal's API validation layer, which reported nothing.
@@ -5615,7 +5616,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   gaps of render encoders). Out of it: one dispatch of the runtime's own kernel, an invocation a
   sample, which reads it through the texture's element of set 1's sampled-image array, its image
   at home, and stores its unit at the buffer's device address, a 16-bit depth as the code nearest
-  its value. No image or buffer of the runtime's lies between. Each copy counts in
+  its value, a 32-bit float depth as the bits of the `float` a fetch reads. The stencil beside a
+  depth is read through the index's second element, which names a view of it from the first such
+  copy on. No image or buffer of the runtime's lies between. Each copy counts in
   `Metrics::sample_copies`, and its pipelines, each made once a device at its first use, in
   `Metrics::pipelines_created`. What of a multisample texture's bytes is not copied is in the
   known gaps of blit encoders.
@@ -5727,15 +5730,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   command and four bytes of command-buffer data more than the fill alone, on every device: such a
   fill was observed on one device to leave the range untouched; the cause is not identified.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
-  its cause each): of a colour format (`Multisample`); of a 32-bit float depth's depth
+  its cause each): of a colour format (`Multisample`); into a 32-bit float depth's depth
   (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
   it takes no value outside `[0, 1]` through `FragDepth`, and Metal's copy of `-0.0`, values
   outside `[0, 1]`, NaNs and infinities into one is to be read on a Mac first; into a texture made
   without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no depth and stencil
-  attachment usage for the draw to write through; out of one made without `ShaderRead` usage
+  attachment usage for the draw to write through; and out of one made without `ShaderRead` usage
   (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
-  read through; and out of the stencil of a format of depth and stencil both
-  (`MultisampleStencilBesideDepth`), whose element reads its depth.
+  read through.
 - A copy whose source and destination share memory in no order a copy command keeps is not
   built (`Gap::OverlappingCopy`), and each refusal counts in
   `Metrics::overlapping_copies_refused`: no Vulkan copy command reads bytes it writes

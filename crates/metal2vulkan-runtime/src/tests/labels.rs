@@ -813,6 +813,8 @@ labels! {
     MoltenvkSemaphoresRead = "moltenvk_semaphores_read",
     MultisampleBytes = "multisample_bytes",
     MultisampleBytesDepth16Part = "multisample_bytes_depth16_part",
+    MultisampleBytesOfBoth = "multisample_bytes_of_both",
+    MultisampleBytesOfBothSlices = "multisample_bytes_of_both_slices",
     NarrowAttributes = "narrow_attributes",
     NarrowClamps = "narrow_clamps",
     NarrowConversions = "narrow_conversions",

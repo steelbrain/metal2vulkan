@@ -204,6 +204,7 @@ pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
+pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
 pub mod storage_alias_writes;
@@ -714,6 +715,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(depth_stencil_space::all());
     cases.extend(depth_resolve_pairs::all());
     cases.extend(stencil_resolve_pairs::all());
+    cases.extend(stencil_beside_depth_samples::all());
     cases.extend(stencil_resolved_sample::all());
     cases.extend(layered_targets::all());
     cases.extend(pass_attachment_pairs::all());

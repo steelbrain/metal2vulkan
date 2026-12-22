@@ -9394,7 +9394,6 @@ variant	metal2vulkan-runtime::TextureBacking::Texture	Texture
 variant	metal2vulkan-runtime::TextureBytesCause::BothAspects	BothAspects
 variant	metal2vulkan-runtime::TextureBytesCause::Multisample	Multisample
 variant	metal2vulkan-runtime::TextureBytesCause::MultisampleFloatDepth	MultisampleFloatDepth
-variant	metal2vulkan-runtime::TextureBytesCause::MultisampleStencilBesideDepth	MultisampleStencilBesideDepth
 variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnread	MultisampleUnread
 variant	metal2vulkan-runtime::TextureBytesCause::MultisampleUnrendered	MultisampleUnrendered
 variant	metal2vulkan-runtime::TextureBytesCause::NoSuchAspect	NoSuchAspect

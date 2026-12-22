@@ -410,10 +410,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   `FragStencilRefEXT`, or, on a device without stencil export, no output, the invocation demoted
   where the bit `SampleBytes::BIT_AT` names is clear in its unit, for a draw a bit. Both take
   `SampleBytes`' parameter block, its device address the one push field at offset 0
-  (`PushField::ArgumentTableAddress`). Three more units are a consumer's own, for work with no
-  Metal counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
+  (`PushField::ArgumentTableAddress`). Three more units serve a consumer's own work with no Metal
+  counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
   depth's code in the low bits of its word (`SampleAspect::Depth24`), a 32-bit float depth's bits
-  (`SampleAspect::Depth32`), and a colour texel's bytes (`SampleAspect::Color` of a `TexelBytes`),
+  (`SampleAspect::Depth32`, which a blit's copy out of such a depth takes too), and a colour
+  texel's bytes (`SampleAspect::Color` of a `TexelBytes`),
   which both modules move as the unsigned integers of a view of the format that has them
   (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or `R32G32B32A32_UINT`), so that no conversion
   touches a NaN, a signed zero or an sRGB code.

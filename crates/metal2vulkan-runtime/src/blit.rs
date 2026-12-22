@@ -606,17 +606,17 @@ impl BlitCommandEncoder {
     /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer), out of the aspect
     /// `option` names, one `vkCmdCopyImageToBuffer` region of that aspect alone, as
     /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) takes it. Out of a
-    /// multisample texture's stencil or 16-bit depth it is one dispatch of the runtime's own
-    /// kernel, which reads each sample of the region through the texture's element of set 1's
+    /// multisample texture's stencil, 16-bit depth or 32-bit float depth it is one dispatch of the
+    /// runtime's own kernel, which reads each sample of the region through an element of set 1's
     /// sampled-image array and stores it in the layout
-    /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) reads, a depth as
-    /// the code nearest its value, counted in
+    /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) reads, a 16-bit
+    /// depth as the code nearest its value, a 32-bit float depth as its four bytes, counted in
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
     /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s, but of a
     /// multisample texture [`Gap::TextureBytes`] for one made without `ShaderRead` usage, which
-    /// has no element, and for the stencil of a format of depth and stencil both, whose element
-    /// reads its depth, where a copy in refuses one made without `RenderTarget` usage.
+    /// has no element, where a copy in refuses one made without `RenderTarget` usage and a 32-bit
+    /// float depth.
     pub fn copy_from_texture_to_buffer_with_options(
         &mut self,
         source: &Texture,

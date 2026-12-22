@@ -321,6 +321,11 @@ pub(crate) struct TextureInner {
     /// whose index's second element an attachment read past `IN_PLACE_COLORS` or without
     /// `own_inputs` may need (`Pass::floats`).
     transient_fetch: Option<TransientFetch>,
+    /// Its view of the stencil beside its depth, made and named by its index's second element at the
+    /// first copy that reads its samples' stencil ([`TextureObject::stencil_element`]), and freed
+    /// with the texture. A depth or stencil image takes no attachment reads, so nothing else names
+    /// that element.
+    stencil: Mutex<Option<vk::ImageView>>,
 }
 
 /// Lazy non-transient fallback state held on a transient `Memoryless` colour target (`Parent`) and
@@ -1969,6 +1974,9 @@ impl Drop for TextureInner {
                 }
             }
         }
+        let stencil = (self.stencil.get_mut())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         match (self.index, &self.body) {
             (Some(at), Body::Image(image)) => {
                 // A two-plane RGB render target's second element holds its image of floats, once
@@ -1981,7 +1989,8 @@ impl Drop for TextureInner {
                         .is_some(),
                     _ => false,
                 };
-                let second = image.attachment_reads || floats || fetched;
+                let stencil = stencil.is_some();
+                let second = image.attachment_reads || floats || fetched || stencil;
                 let elements = (second, self.rows.is_some());
                 core.pool.release(core, Free::TextureIndex(at, elements));
             }
@@ -1998,6 +2007,9 @@ impl Drop for TextureInner {
             if texels.words {
                 core.counters.fall(Gauge::WordTextureBuffers);
             }
+        }
+        if let Some(view) = stencil {
+            core.pool.release(core, Free::ShadowView(view));
         }
         // Its element is null, or another texture's: its view of the shadow goes before the
         // shadow, which its image holds.
@@ -2754,6 +2766,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil: Mutex::new(None),
         };
         inner.note_extended();
         Ok(Texture {
@@ -3345,6 +3358,7 @@ impl Device {
             normalized_color,
             planes,
             rows,
+            stencil: Mutex::new(None),
             transient_fetch: match borrowed_index {
                 Some(at) => Some(TransientFetch::Fallback(at)),
                 None if is_transient && index.is_some() && pre_reads => {
@@ -8704,6 +8718,7 @@ impl Texture {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil: Mutex::new(None),
         };
         view.count_padded();
         view.note_extended();
@@ -9387,6 +9402,50 @@ pub(crate) trait TextureObject {
             return f.ensure(at, object);
         }
         Ok(Some(index))
+    }
+
+    /// The element of set 1's sampled-image array that reads the stencil beside its depth: its
+    /// index's second, which names a view of the stencil from the first ask. `None` as
+    /// [`sampled_element`](Self::sampled_element) says. The runtime's own kernel reads a multisample
+    /// texture's stencil through it (`crate::blit`'s sample copies), its image at home.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn stencil_element(&self) -> Result<Option<u32>, Error> {
+        if !self.has_sampled_element() {
+            return Ok(None);
+        }
+        let object = self.object();
+        let (core, image) = (&object.core, object.imaged());
+        let at = object.index.expect("checked by has_sampled_element");
+        let mut made = lock(&object.stencil);
+        if made.is_none() {
+            let shape = shape(&object.descriptor)?;
+            let [base_mip_level, base_array_layer] = object.base();
+            let range = vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::STENCIL,
+                base_mip_level,
+                level_count: object.descriptor.mipmap_level_count,
+                base_array_layer,
+                layer_count: shape.layers,
+            };
+            let own = (object.views_usage).map(|usage| usage & vk::ImageUsageFlags::SAMPLED);
+            let whole = vk::ComponentMapping::default();
+            let usage = sampled_view_usage(image.made_usage, own, whole);
+            // SAFETY: the image is bound, of the view's format or listing it, with the sampled
+            // usage, and holds the texture's levels and layers.
+            let view = unsafe {
+                let (of, format) = (shape.view_type, object.format);
+                image_view(core, image.image, of, format, whole, range, usage)
+            }?;
+            // SAFETY: set 1 holds every index's second element; the view lives until the texture
+            // vacates its elements, and the image is at home whenever work reads one.
+            unsafe {
+                core.arrays
+                    .place_shadow(&core.device, at, (view, image.home))
+            };
+            *made = Some(view);
+        }
+        Ok(Some(at.0 + crate::floor::TEXTURES))
     }
 
     /// Whether its image takes the depth and stencil attachment usage: the runtime's own draws
@@ -12120,6 +12179,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil: Mutex::new(None),
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -12448,6 +12508,7 @@ impl Device {
             planes: None,
             rows: None,
             transient_fetch: None,
+            stencil: Mutex::new(None),
         };
         inner.note_extended();
         let texture = Texture {

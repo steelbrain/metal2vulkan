@@ -19,8 +19,11 @@
 //!   ([`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws)), the form a pipeline
 //!   state's stencil output takes there.
 //! - Into the buffer: one dispatch of the runtime's own kernel (`OwnKernel::SamplesToBytes`), one
-//!   invocation a sample, which reads it through the texture's element of set 1's sampled-image
-//!   array, its image at home, and stores its unit at its device address.
+//!   invocation a sample, which reads it through an element of set 1's sampled-image array, its
+//!   image at home, and stores its unit at its device address. The element is the texture's own,
+//!   but of the stencil beside a depth: its index's second, which names a view of the stencil from
+//!   the first such copy ([`TextureObject::stencil_element`]). A 32-bit float depth, whose copy in
+//!   is not built, goes out as the bits of the `float` the device's fetch reads.
 //!
 //! Each copy counts in [`Metrics::sample_copies`](crate::Metrics::sample_copies), and its
 //! pipelines, made once a device, in
@@ -83,14 +86,15 @@ enum Work {
 }
 
 /// The aspect a copy of `option` moves of a multisample texture of `side`, and the unit it moves
-/// a sample as: a plane option's aspect, `None`'s the format's one aspect.
+/// a sample as, into the texture where `into_image`: a plane option's aspect, `None`'s the
+/// format's one aspect.
 ///
 /// Err: [`Gap::TextureBytes`] for a plane option of a format without its aspect, `None` of a
-/// format of depth and stencil both, a colour format, and a depth but a 16-bit unsigned
-/// normalized one.
+/// format of depth and stencil both, a colour format, a 24-bit depth, and into a 32-bit float
+/// depth.
 fn aspect(
     side: &Side<'_>,
-    option: BlitOption,
+    (option, into_image): (BlitOption, bool),
 ) -> Result<(vk::ImageAspectFlags, SampleAspect), Error> {
     use vk::ImageAspectFlags as A;
     let pixel_format = side.descriptor.pixel_format;
@@ -116,9 +120,10 @@ fn aspect(
     match (aspect, side.format) {
         (A::STENCIL, _) => Ok((aspect, SampleAspect::Stencil)),
         (_, vk::Format::D16_UNORM) => Ok((aspect, SampleAspect::Depth16)),
-        (_, vk::Format::D32_SFLOAT | vk::Format::D32_SFLOAT_S8_UINT) => {
-            Err(refused(TextureBytesCause::MultisampleFloatDepth))
-        }
+        (_, vk::Format::D32_SFLOAT | vk::Format::D32_SFLOAT_S8_UINT) => match into_image {
+            true => Err(refused(TextureBytesCause::MultisampleFloatDepth)),
+            false => Ok((aspect, SampleAspect::Depth32)),
+        },
         _ => Err(refused(TextureBytesCause::PackedDepth)),
     }
 }
@@ -128,13 +133,12 @@ fn aspect(
 /// into the buffer the texture's element its kernel reads. `None` where it copies nothing.
 ///
 /// Err: [`Gap::TextureBytes`] as [`aspect`] says; of [`TextureBytesCause::MultisampleUnrendered`]
-/// into a texture whose image takes no depth and stencil attachment usage, of
-/// [`TextureBytesCause::MultisampleUnread`] out of one with no sampled element, and of
-/// [`TextureBytesCause::MultisampleStencilBesideDepth`] out of the stencil of one whose element
-/// reads its depth; [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for an offset or a
-/// row stride that is no whole number of units, a row stride below the region's row, or a region
-/// past the buffer's end; [`Refusal::AliasingCopy`] for a texture placed in a heap whose memory
-/// meets the region's bytes.
+/// into a texture whose image takes no depth and stencil attachment usage, and of
+/// [`TextureBytesCause::MultisampleUnread`] out of one with no sampled element;
+/// [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for an offset or a row stride that is
+/// no whole number of units, a row stride below the region's row, or a region past the buffer's
+/// end; [`Refusal::AliasingCopy`] for a texture placed in a heap whose memory meets the region's
+/// bytes; [`Error::Vulkan`] where the view of its stencil cannot be made.
 fn check(
     texture: &Texture,
     (at, size): (TexturePlace, [u32; 3]),
@@ -152,21 +156,15 @@ fn check(
             cause,
         })
     };
-    let (vk_aspect, aspect) = aspect(&side, option)?;
-    // The texture's element reads its depth where its format has one, else its stencil.
+    let (vk_aspect, aspect) = aspect(&side, (option, into_image))?;
+    // The texture's own element reads its depth where its format has one, else its stencil.
     let metal = formats::aspects(pixel_format).map(A::from);
-    let read = match metal.is_some_and(|metal| metal.contains(A::DEPTH)) {
-        true => A::DEPTH,
-        false => A::STENCIL,
-    };
+    let beside = vk_aspect == A::STENCIL && metal.is_some_and(|metal| metal.contains(A::DEPTH));
     match into_image {
         true if !texture.depth_stencil_target() => {
             return Err(refused(TextureBytesCause::MultisampleUnrendered))
         }
         true => {}
-        false if read != vk_aspect => {
-            return Err(refused(TextureBytesCause::MultisampleStencilBesideDepth))
-        }
         false if !texture.has_sampled_element() => {
             return Err(refused(TextureBytesCause::MultisampleUnread))
         }
@@ -225,13 +223,16 @@ fn check(
     if side.bound.is_some_and(|bound| bound.meets(bytes)) {
         return Err(Error::Refused(Refusal::AliasingCopy { pixel_format }));
     }
-    // Allocate any lazy unswizzled fetch-tail slot only after region, layout and alias checks pass.
-    let element = match into_image {
-        true => None,
-        false => Some(
-            (texture.sampled_element()?).ok_or(refused(TextureBytesCause::MultisampleUnread))?,
-        ),
+    // Any lazy element, the unswizzled fetch tail's or the stencil's, only after the region, layout
+    // and alias checks pass.
+    let element = match (into_image, beside) {
+        (true, _) => None,
+        (false, true) => Some(texture.stencil_element()?),
+        (false, false) => Some(texture.sampled_element()?),
     };
+    let element = element
+        .map(|element| element.ok_or(refused(TextureBytesCause::MultisampleUnread)))
+        .transpose()?;
     let samples = Samples {
         aspect,
         placed,
