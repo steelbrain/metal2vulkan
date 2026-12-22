@@ -3953,7 +3953,7 @@ impl Backend for NewRuntime {
     /// program released goes on the block-maker and reaper threads once the work committed before
     /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until in
     /// two reads in a row no release waits and every gauge the matrix's records carry ([`HELD`])
-    /// agrees ([`settled`]), for at most `SETTLE_LIMIT`, past which the last read stands. With
+    /// agrees (`settled`), for at most `SETTLE_LIMIT`, past which the last read stands. With
     /// them, the play's own objects of each of those kinds (`play_holds`).
     fn settled_live(&mut self) -> Gauges {
         let deadline = std::time::Instant::now() + SETTLE_LIMIT;
