@@ -7947,8 +7947,8 @@ cache is answered compile-required on both.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
   sampler indices), binds the vertex buffers its vertex descriptor reads and the index buffer,
-  each where the command buffer does not hold it bound so already, and sets the dynamic state that
-  changed since the encoder's last draw: all of it at the first.
+  each where the command buffer does not hold it bound so already, and sets the dynamic state the
+  command buffer does not hold so already, whichever encoder set it.
   A draw or a dispatch whose push bytes the command buffer already holds pushes nothing: the push
   stays across pipelines, which share the one layout, so 2,000 draws of unchanged bindings are one
   push and 2,000 `vkCmdDraw`s, as Metal's bindings set once stay for the draws after them.

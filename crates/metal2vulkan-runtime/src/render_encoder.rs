@@ -148,9 +148,10 @@ use crate::command::{Building, CommandBuffer, LastDraw, Unbound};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
+use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
-    SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_usage, merge, recording, Declared, Resource, ResourceUsage,
+    BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -282,10 +283,6 @@ struct PatchReads<'a> {
     control_points: Option<(&'a Buffer, u64)>,
 }
 
-/// Metal's most viewports and scissor rectangles (`setViewports:count:`), which Vulkan's
-/// `maxViewports` holds on every device with `multiViewport` (Floor).
-const MAX_VIEWPORTS: usize = 16;
-
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
 /// front face, the depth test, the stencil references, the blend constants, the depth bias, the
 /// stencil test and the pass's sample locations, where it sets its own. Two setters mark their
@@ -295,8 +292,8 @@ const MAX_VIEWPORTS: usize = 16;
 /// ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)): `set_viewport`,
 /// `set_viewports`, `set_scissor_rect`, `set_scissor_rects`, `set_cull_mode`,
 /// `set_front_facing_winding`, `set_stencil_reference_value`,
-/// `set_stencil_front_back_reference_value` and `set_blend_color`. A draw records of the depth
-/// and stencil tests only the fields that differ from the ones the encoder last recorded.
+/// `set_stencil_front_back_reference_value` and `set_blend_color`. A draw records of the states
+/// marked only what differs from what the command buffer holds (`crate::dynamic`).
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
 const FRONT: u32 = 4;
@@ -1244,8 +1241,6 @@ pub struct RenderCommandEncoder {
     fold: Fold,
     /// The depth-stencil state's tests, Metal's default state's where none is set.
     tests: Tests,
-    /// The tests the encoder last recorded, none before its first draw.
-    recorded: Option<Tests>,
     /// The viewports, the first `viewport_count` of them set (`setViewports:count:`).
     viewports: [Viewport; MAX_VIEWPORTS],
     /// Bit `i` for viewport `i` set as one Vulkan takes no form of, which a draw records as
@@ -1273,15 +1268,13 @@ pub struct RenderCommandEncoder {
     /// The depth bias's constant, slope scale and clamp, Metal's `depthBias`, `slopeScale` and
     /// `clamp`.
     depth_bias: [f32; 3],
-    /// Whether the last draw recorded the depth bias enabled.
-    biased: bool,
     /// Whether the last draw recorded an empty scissor, for points it does not rasterize
     /// ([`RenderCommandEncoder::draw_primitives`]).
     hidden: bool,
+    /// The topology and primitive restart of the last draw, none where it was a mesh state's.
+    primitives: Option<(vk::PrimitiveTopology, bool)>,
     /// The dynamic state to record before the next draw.
     dirty: u32,
-    /// The topology and primitive restart the last draw set.
-    topology: Option<(vk::PrimitiveTopology, bool)>,
     /// The pass's visibility result buffer, borrowed from what the command buffer keeps
     /// (`crate::kept`).
     visibility: Option<Lent<Buffer>>,
@@ -1457,11 +1450,9 @@ impl CommandBuffer {
                     line_width: 1.0,
                     raster,
                     depth_bias: [0.0; 3],
-                    biased: false,
                     hidden: false,
-                    recorded: None,
+                    primitives: None,
                     dirty: ALL,
-                    topology: None,
                     visibility,
                     results: Results::new(
                         descriptor.visibility_result_type == VisibilityResultType::Accumulate,
@@ -2018,6 +2009,7 @@ unsafe fn record_ycbcr_rendering(
         if bind {
             device.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, pipeline);
         }
+        building.dynamic().forget();
         device.cmd_set_viewport(command, 0, &[viewport]);
         device.cmd_set_scissor(command, 0, &[area]);
         if building.push_needed(&push) {
@@ -5754,7 +5746,11 @@ impl RenderCommandEncoder {
                     (enable.fp().cmd_set_attachment_feedback_loop_enable_ext)(command, aspects);
                 }
             }
-            self.record_state((!mesh).then_some((topology, restart)), hidden);
+            // Nothing set since the last draw, and that one's primitives: every state is held.
+            let primitives = (!mesh).then_some((topology, restart));
+            if self.dirty != 0 || hidden != self.hidden || primitives != self.primitives {
+                self.record_state(primitives, hidden);
+            }
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
             // query's pool until it retires. A draw by bits whose depth draw the query counts
@@ -5829,9 +5825,10 @@ impl RenderCommandEncoder {
                 .map_or(&[][..], |(_, bit_draws)| bit_draws.draws());
             for at in 0..bit_draws.len().max(1) {
                 if let (Some(draw), Some((offset, _))) = (bit_draws.get(at), &bits) {
-                    record_tests(device, command, draw.tests, self.recorded, (true, true));
-                    self.recorded = Some(draw.tests);
-                    if at == 0 || bit_draws[at - 1].reference != draw.reference {
+                    let held = building.dynamic();
+                    record_tests(device, command, draw.tests, held.tests);
+                    held.tests = Some(draw.tests);
+                    if needed(&mut held.reference, draw.reference) {
                         record_reference(device, command, draw.reference);
                     }
                     if at > 0 {
@@ -6996,38 +6993,50 @@ impl RenderCommandEncoder {
         primitives: Option<(vk::PrimitiveTopology, bool)>,
         hidden: bool,
     ) {
-        let device = &self.core.device;
         let command = self.command;
         let dirty = self.dirty;
         self.dirty = 0;
+        self.primitives = primitives;
+        // As many scissors as viewports, as Vulkan's with-count states require.
+        let count = usize::from(self.viewport_count);
+        let scissors = (dirty & VIEWPORT != 0 || hidden != self.hidden).then(|| {
+            let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
+            if !hidden {
+                for (at, scissor) in scissors[..count].iter_mut().enumerate() {
+                    *scissor = rect(self.drawn_through(at));
+                }
+            }
+            scissors
+        });
+        self.hidden = hidden;
+        let device = &self.core.device;
+        let held = recording(&mut self.building).dynamic();
         // SAFETY: the command buffer records; each state is dynamic in every render pipeline.
         unsafe {
-            // As many scissors as viewports, as Vulkan's with-count states require.
-            let count = usize::from(self.viewport_count);
             if dirty & VIEWPORT != 0 {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
                 for (i, at) in viewports[..count].iter_mut().enumerate() {
                     *at = match self.mapped >> i & 1 {
                         0 => vk_viewport(&self.viewports[i]),
                         // A viewport twin's vertex function folds the map into its position.
-                        _ => vk_viewport(&self.mapped(i).0),
+                        _ => {
+                            let sides = self.core.limits.viewport_sides();
+                            vk_viewport(&mapped(&self.viewports[i], self.pass.area, sides).0)
+                        }
                     };
                     // A depth range twin's folds the range.
                     if self.folded.depth() {
                         (at.min_depth, at.max_depth) = (0.0, 1.0);
                     }
                 }
-                device.cmd_set_viewport_with_count(command, &viewports[..count]);
-            }
-            if dirty & VIEWPORT != 0 || hidden != self.hidden {
-                let mut scissors = [vk::Rect2D::default(); MAX_VIEWPORTS];
-                if !hidden {
-                    for (at, scissor) in scissors[..count].iter_mut().enumerate() {
-                        *scissor = rect(self.drawn_through(at));
-                    }
+                if held.viewports_needed(&viewports[..count]) {
+                    device.cmd_set_viewport_with_count(command, &viewports[..count]);
                 }
-                device.cmd_set_scissor_with_count(command, &scissors[..count]);
-                self.hidden = hidden;
+            }
+            if let Some(scissors) = scissors {
+                if held.scissors_needed(&scissors[..count]) {
+                    device.cmd_set_scissor_with_count(command, &scissors[..count]);
+                }
             }
             if dirty & CULL != 0 {
                 let mode = match self.cull_mode {
@@ -7035,26 +7044,29 @@ impl RenderCommandEncoder {
                     CullMode::Front => vk::CullModeFlags::FRONT,
                     CullMode::Back => vk::CullModeFlags::BACK,
                 };
-                device.cmd_set_cull_mode(command, mode);
+                if needed(&mut held.cull, mode) {
+                    device.cmd_set_cull_mode(command, mode);
+                }
             }
             if dirty & FRONT != 0 {
                 let face = match self.winding {
                     Winding::Clockwise => vk::FrontFace::CLOCKWISE,
                     Winding::CounterClockwise => vk::FrontFace::COUNTER_CLOCKWISE,
                 };
-                device.cmd_set_front_face(command, face);
+                if needed(&mut held.front, face) {
+                    device.cmd_set_front_face(command, face);
+                }
             }
-            // Of the tests, the fields that differ from the ones last recorded; every field
-            // before the first draw. A draw whose tests are not dirty copies none of them.
-            if dirty & (DEPTH | STENCIL) != 0 {
-                let parts = (dirty & DEPTH != 0, dirty & STENCIL != 0);
-                record_tests(device, command, self.tests, self.recorded, parts);
-                self.recorded = Some(self.tests);
+            // Of the tests, the fields that differ from the ones last recorded. A draw whose
+            // tests are not dirty copies none of them.
+            if dirty & (DEPTH | STENCIL) != 0 && held.tests != Some(self.tests) {
+                record_tests(device, command, self.tests, held.tests);
+                held.tests = Some(self.tests);
             }
-            if dirty & REFERENCE != 0 {
+            if dirty & REFERENCE != 0 && needed(&mut held.reference, self.stencil_reference) {
                 record_reference(device, command, self.stencil_reference);
             }
-            if dirty & BLEND != 0 {
+            if dirty & BLEND != 0 && needed(&mut held.blend, self.blend_color.map(f32::to_bits)) {
                 device.cmd_set_blend_constants(command, &self.blend_color);
             }
             // Metal biases triangles alone, where the bias or the slope scale is not zero.
@@ -7068,17 +7080,17 @@ impl RenderCommandEncoder {
                 )
             });
             let biased = triangles && (constant != 0.0 || slope != 0.0);
-            if dirty & BIAS != 0 {
+            if dirty & BIAS != 0 && needed(&mut held.bias, self.depth_bias.map(f32::to_bits)) {
                 device.cmd_set_depth_bias(command, constant, clamp, slope);
             }
-            if dirty & BIAS != 0 || biased != self.biased {
+            if needed(&mut held.biased, biased) {
                 device.cmd_set_depth_bias_enable(command, biased);
-                self.biased = biased;
             }
-            if let Some((topology, restart)) = primitives.filter(|&p| self.topology != Some(p)) {
+            if let Some((topology, restart)) =
+                primitives.filter(|&primitives| needed(&mut held.topology, primitives))
+            {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
-                self.topology = Some((topology, restart));
             }
             // A pass's own sample locations, once, before its first draw: the dynamic state of
             // every pipeline its draws take (`Raster::positions`), which no other pipeline's bind
@@ -7273,8 +7285,6 @@ impl RenderCommandEncoder {
         // A resume records inline. Executing the secondary left the primary's state undefined.
         self.inputs_bound = false;
         self.dirty = ALL;
-        self.topology = None;
-        self.recorded = None;
         self.push_filled = false;
     }
 
@@ -7794,8 +7804,8 @@ impl RenderCommandEncoder {
     }
 }
 
-/// Records the fields of `tests` that differ from `was`, the tests last recorded (every field
-/// where none were), of its depth part and of its stencil part where `parts` says so.
+/// Records the fields of `t` that differ from `was`, the tests last recorded: every field where
+/// none were.
 ///
 /// # Safety
 ///
@@ -7805,46 +7815,34 @@ unsafe fn record_tests(
     command: vk::CommandBuffer,
     t: Tests,
     was: Option<Tests>,
-    (depth, stencil): (bool, bool),
 ) {
     let both = [vk::StencilFaceFlags::FRONT, vk::StencilFaceFlags::BACK];
     // SAFETY: by the caller.
     unsafe {
-        if depth {
-            if was.is_none_or(|w| w.depth_test != t.depth_test) {
-                device.cmd_set_depth_test_enable(command, t.depth_test);
-            }
-            if was.is_none_or(|w| w.depth_write != t.depth_write) {
-                device.cmd_set_depth_write_enable(command, t.depth_write);
-            }
-            if was.is_none_or(|w| w.depth_compare != t.depth_compare) {
-                device.cmd_set_depth_compare_op(command, t.depth_compare);
-            }
+        if was.is_none_or(|w| w.depth_test != t.depth_test) {
+            device.cmd_set_depth_test_enable(command, t.depth_test);
         }
-        if stencil {
-            if was.is_none_or(|w| w.stencil != t.stencil) {
-                device.cmd_set_stencil_test_enable(command, t.stencil);
+        if was.is_none_or(|w| w.depth_write != t.depth_write) {
+            device.cmd_set_depth_write_enable(command, t.depth_write);
+        }
+        if was.is_none_or(|w| w.depth_compare != t.depth_compare) {
+            device.cmd_set_depth_compare_op(command, t.depth_compare);
+        }
+        if was.is_none_or(|w| w.stencil != t.stencil) {
+            device.cmd_set_stencil_test_enable(command, t.stencil);
+        }
+        for (at, face) in both.iter().enumerate() {
+            let f = &t.faces[at];
+            let old = was.map(|w| w.faces[at]);
+            let ops = |f: &Face| (f.fail, f.pass, f.depth_fail, f.compare);
+            if old.is_none_or(|o| ops(&o) != ops(f)) {
+                device.cmd_set_stencil_op(command, *face, f.fail, f.pass, f.depth_fail, f.compare);
             }
-            for (at, face) in both.iter().enumerate() {
-                let f = &t.faces[at];
-                let old = was.map(|w| w.faces[at]);
-                let ops = |f: &Face| (f.fail, f.pass, f.depth_fail, f.compare);
-                if old.is_none_or(|o| ops(&o) != ops(f)) {
-                    device.cmd_set_stencil_op(
-                        command,
-                        *face,
-                        f.fail,
-                        f.pass,
-                        f.depth_fail,
-                        f.compare,
-                    );
-                }
-                if old.is_none_or(|o| o.compare_mask != f.compare_mask) {
-                    device.cmd_set_stencil_compare_mask(command, *face, f.compare_mask);
-                }
-                if old.is_none_or(|o| o.write_mask != f.write_mask) {
-                    device.cmd_set_stencil_write_mask(command, *face, f.write_mask);
-                }
+            if old.is_none_or(|o| o.compare_mask != f.compare_mask) {
+                device.cmd_set_stencil_compare_mask(command, *face, f.compare_mask);
+            }
+            if old.is_none_or(|o| o.write_mask != f.write_mask) {
+                device.cmd_set_stencil_write_mask(command, *face, f.write_mask);
             }
         }
     }

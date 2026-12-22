@@ -30,6 +30,7 @@ mod depth_stencil;
 mod device;
 mod dgc;
 mod driver_bugs;
+mod dynamic;
 mod encoded;
 mod encoder;
 mod error;

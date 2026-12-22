@@ -2332,7 +2332,7 @@ fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {
 }
 
 /// The recording an open encoder holds.
-fn recording(building: &mut Option<Box<Building>>) -> &mut Building {
+pub(crate) fn recording(building: &mut Option<Box<Building>>) -> &mut Building {
     building
         .as_deref_mut()
         .expect("an encoder holds its command buffer's recording until it ends")

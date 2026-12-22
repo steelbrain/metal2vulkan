@@ -150,7 +150,7 @@ impl<T> Deref for Uncounted<T> {
 /// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 29 KiB; however many render
 /// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB) and checked
 /// pass with its lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
-/// (`crate::command::Gpu::clear`, at most 11 KiB): 60 KiB, so 3.8 MiB for a queue of 64 command
+/// (`crate::command::Gpu::clear`, at most 12 KiB): 61 KiB, so 3.8 MiB for a queue of 64 command
 /// buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 

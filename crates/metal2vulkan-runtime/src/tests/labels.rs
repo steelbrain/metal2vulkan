@@ -409,6 +409,8 @@ labels! {
     DmaBufsSubmitCost = "dma_bufs_submit_cost",
     DrawAbsentRead = "draw_absent_read",
     DrawAfterSampleCopy = "draw_after_sample_copy",
+    DynamicStates = "dynamic_states",
+    DynamicStatesSecondary = "dynamic_states_secondary",
     DrawAmplificationCount = "draw_amplification_count",
     DrawBaseInstance = "draw_base_instance",
     DrawChromaAliveInstructions = "draw_chroma_alive_instructions",

@@ -51,7 +51,7 @@ pub(crate) mod on_device {
     const CHROMA: u64 = PITCH * SIDE as u64;
 
     /// A Shared buffer of both planes, at the start of a block of its own.
-    fn surface(name: &str, device: &Device) -> Buffer {
+    pub(crate) fn surface(name: &str, device: &Device) -> Buffer {
         let len = CHROMA + PITCH * u64::from(SIDE);
         let block = (device.take_block(MemoryClass::Shared, len))
             .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
@@ -60,7 +60,7 @@ pub(crate) mod on_device {
     }
 
     /// A texture of `pf` and `usage` over `surface`'s two planes at index `at`.
-    fn planes(
+    pub(crate) fn planes(
         surface: &Buffer,
         pf: PixelFormat,
         usage: TextureUsage,
@@ -73,7 +73,7 @@ pub(crate) mod on_device {
     }
 
     /// A pass that clears `texture`, attachment 0, and stores it.
-    fn cleared(texture: &Texture) -> RenderPassDescriptor {
+    pub(crate) fn cleared(texture: &Texture) -> RenderPassDescriptor {
         let mut pass = RenderPassDescriptor::default();
         let color = &mut pass.color_attachments[0];
         color.texture = Some(texture.clone());

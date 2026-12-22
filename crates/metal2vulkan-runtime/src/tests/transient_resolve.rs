@@ -58,7 +58,7 @@ pub(super) fn each(label: Label, mut body: impl FnMut(&str, Device)) {
 }
 
 /// A 4-sample render target of `format` and `storage_mode`, transient where `Memoryless`.
-fn samples(device: &Device, format: PixelFormat, storage_mode: StorageMode) -> Texture {
+pub(super) fn samples(device: &Device, format: PixelFormat, storage_mode: StorageMode) -> Texture {
     let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
     d.sample_count = 4;
     d.usage = TextureUsage::RENDER_TARGET;
@@ -78,7 +78,7 @@ fn output(device: &Device, format: PixelFormat) -> Texture {
 }
 
 /// Makes `d`'s colour at `index` clear `source` to `clear` and resolve it into `into`.
-fn resolving(
+pub(super) fn resolving(
     d: &mut RenderPassDescriptor,
     index: usize,
     (source, into): (&Texture, &Texture),
@@ -92,7 +92,7 @@ fn resolving(
     color.resolve_texture = Some(into.clone());
 }
 
-fn black() -> ClearColor {
+pub(super) fn black() -> ClearColor {
     ClearColor::new(0.0, 0.0, 0.0, 1.0)
 }
 

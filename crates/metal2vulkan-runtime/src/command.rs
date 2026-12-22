@@ -9,6 +9,7 @@ use crate::command_states::Uncommitted;
 use crate::complete::Completion;
 use crate::counters::{home_moves, Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
+use crate::dynamic::Dynamic;
 use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
@@ -571,6 +572,8 @@ pub(crate) struct Gpu {
     /// with it, and a texture's and a sampler's elements of set 1 stay theirs while work may read
     /// them (`crate::kept`).
     pub(crate) kept: ByKind,
+    /// The dynamic state its current `VkCommandBuffer` holds, as its render encoders recorded it.
+    pub(crate) dynamic: Dynamic,
     /// What the commands wrote into the parameter ring.
     pub(crate) ring: Writes,
     /// The textures over a Managed buffer's device copy in an image of their own whose images its
@@ -684,7 +687,7 @@ const _: () = assert!(
         + SEGMENTS_KEPT * size_of::<Segment>()
         + EXECUTIONS_KEPT * size_of::<crate::indirect::Executed>()
         + 5 * KEPT_BOUND * size_of::<usize>()
-        <= 11 << 10
+        <= 12 << 10
 );
 
 impl Gpu {
@@ -697,6 +700,7 @@ impl Gpu {
             blocks,
             read_blocks,
             kept,
+            dynamic: _,
             ring,
             managed_imaged,
             copy_in_only,
@@ -1742,6 +1746,15 @@ impl CommandBuffer {
         self.building(|building| Ok(building.gpu.coherence.is_some()))
     }
 
+    /// For the device tests: how many dynamic states its current `VkCommandBuffer` holds
+    /// ([`Dynamic::held`]), with no encoder open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn dynamic_held_for_test(&self) -> usize {
+        let mut state = self.state();
+        let building = state.open().expect("no encoder open");
+        building.gpu.dynamic.held()
+    }
+
     /// For the device tests: what it recorded of the attachment feedback loop's enable, its draws
     /// and its renderings' ends so far, in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1983,6 +1996,7 @@ impl Building {
         self.vertex.clear();
         self.vertex_changes += 1;
         self.index = None;
+        self.gpu.dynamic.forget();
     }
 
     /// Ends the last segment's commands, if it has any, `moves` in its end barrier and `end`, the
@@ -2513,6 +2527,11 @@ impl Building {
         (self.gpu.input_sets.take(core, &core.input_sets)).map(|(set, _)| set)
     }
 
+    /// The dynamic state the current command buffer holds.
+    pub(crate) fn dynamic(&mut self) -> &mut Dynamic {
+        &mut self.gpu.dynamic
+    }
+
     /// The lists of what the recording keeps, and what its render encoders take in turn.
     pub(crate) fn gpu_kept(&mut self) -> &mut ByKind {
         &mut self.gpu.kept
@@ -2620,6 +2639,7 @@ impl Building {
         }
         self.forget_strides();
         self.looped = None;
+        self.gpu.dynamic.forget();
     }
 
     /// Every vertex binding the command buffer holds, as bound with no dynamic stride.
