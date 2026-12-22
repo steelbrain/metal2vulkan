@@ -212,6 +212,7 @@ mod repeats;
 mod reported_loss;
 mod resolve;
 mod restore_batch;
+mod restore_over_imports;
 mod restore_waits;
 mod ring;
 mod rows_attend;

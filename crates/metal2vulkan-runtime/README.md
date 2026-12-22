@@ -852,9 +852,14 @@ enables it (Chosen by a query, "Capture and replay"):
   depends on the order in which either device made its memory.
 - A block's bytes are not kept: the consumer copies them out before the process ends and back
   in after the replay, but an import's, which are its own pages. Nor is anything but these blocks: a
-  texture's image, a sampler state and every other object is made again by the consumer, and its
-  resource ID is a new one, but that of an object made in a block (next). What a texture's image
-  held is saved and given back by its own calls (A texture's contents, saved and restored).
+  texture's image, a sampler state and every other object is made again by the consumer. A texture or
+  a sampler state made at the index it had, of the same grant (`Device::grant_indices`), with the
+  same descriptor has its resource ID again, and so has an object made in a block (next). What a
+  texture's image held is saved and given back by its own calls (A texture's contents, saved and
+  restored).
+- An import made anew by the plain calls, as on Mesa's Intel driver, which replays none, has another
+  address, so the consumer rewrites every address of it that its guest kept; a texture made over it
+  at the index it had keeps its resource ID.
 - An indirect command buffer and a visible function table made in a block the consumer names
   (`Device::new_indirect_command_buffer_in`, `ComputePipelineState::new_visible_function_table_in`)
   have their `gpuResourceID` at the block's address plus the offset, so they come back with the
