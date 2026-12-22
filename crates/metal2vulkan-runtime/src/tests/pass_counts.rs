@@ -730,12 +730,8 @@ mod on_device {
         );
     }
 
-    /// The same texture of render-target usage alone, which shaders do not read: its alpha plane
-    /// is at home in the attachment layout on a device with the attachment feedback loop (in the
-    /// general layout under unified image layouts), so it is no element of set 2, whose
-    /// sampled-image elements the attachment layout may not name
-    /// (`VUID-VkWriteDescriptorSet-descriptorType-04149`); its passes copy as the shader-read
-    /// target's do ([`alpha_plane_copies`]).
+    /// The same texture of render-target usage alone, which no shader reads here: its passes copy
+    /// as the shader-read target's do ([`alpha_plane_copies`]).
     #[test]
     fn every_device_copies_no_alpha_plane_into_a_two_plane_target_shaders_do_not_read() {
         alpha_plane_copies(
@@ -752,9 +748,10 @@ mod on_device {
     /// (`Metrics::over_copies_before_clears` 0, and the two copies back at the end), and both
     /// planes take their copy in before a pass that clears part of it (8 pixels wide) after a fill
     /// (2 copies in, 2 back). The buffer's bytes: the clear's in both planes after the whole clear;
-    /// after the part, the clear's within its reach, 32 pixels wide, and the fill's past it. Its
-    /// alpha plane is its element of set 2 where shaders read it, its usage's `ShaderRead`, and
-    /// none elsewhere (`Gauges::two_plane_textures` rises by one, or by none).
+    /// after the part, the clear's within its reach, 32 pixels wide, and the fill's past it. The
+    /// texture counts among those held in two planes that shaders read where its usage has
+    /// `ShaderRead`, and one of render-target usage alone not while no encoder declares a read of it
+    /// (`Gauges::two_plane_textures` rises by one, or by none).
     fn alpha_plane_copies(label: Label, usage: TextureUsage) {
         use metal2vulkan::metal::format::ExtendedRange;
         each_device(label, |name, _, device| {

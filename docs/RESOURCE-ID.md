@@ -27,8 +27,9 @@ element (shader-write or unknown usage, of a format the device stores through a 
 declared without a format) writes the element of both image arrays at its index; any other
 texture writes its sampled-image element and leaves its storage-image element null. A colour
 render target made without shader reads writes its sampled-image element too where it has one
-sample and its image holds its format as itself, as Metal reads it all the same; any other leaves
-it null. A draw that reads a target as an attachment of its own pass (`[[color(n)]]`) reads the
+sample and its image holds its format as itself or as an extended-range format's codes
+(`BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR`, `RGB10A8_2P_XR10`), as Metal reads it all the same; any
+other leaves it null. A draw that reads a target as an attachment of its own pass (`[[color(n)]]`) reads the
 runtime's second element at its index plus 65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
 for neither, has no index. A texture view takes its own index of the texture class, and so does
 a texture buffer, whose elements are the texel-buffer arrays' (below).

@@ -1150,6 +1150,7 @@ impl ComputeCommandEncoder {
             return Ok(());
         };
         if let Resource::Texture(texture) = resource {
+            texture.declared(access);
             if texture.declared_unread(access) {
                 self.building().count(Metric::UnreadTextureDeclarations);
             }

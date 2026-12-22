@@ -698,7 +698,7 @@ pub(crate) fn home_moves(barriers: &[ash::vk::ImageMemoryBarrier2<'_>]) -> u64 {
 }
 
 /// A gauge the runtime moves.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Gauge {
     /// [`Gauges::handles_out`].
     HandlesOut,
@@ -5639,7 +5639,9 @@ pub struct Gauges {
     /// Textures of a format Metal holds in two planes, whose second plane is their element of set
     /// 2: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
     /// through a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
-    /// `LoweringInputs::two_plane_handles`.
+    /// `LoweringInputs::two_plane_handles`. One made with `ShaderRead` usage counts from its making,
+    /// and a render target made without it from the first read an encoder declares of it
+    /// ([`use_resource`](crate::ComputeCommandEncoder::use_resource)).
     pub two_plane_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.

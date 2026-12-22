@@ -30,10 +30,9 @@
 //!   colour words and its alpha bytes each in a plane of the buffer, reads its alpha from the
 //!   second plane and renders both planes in the buffer's bytes: in place where the device answers
 //!   each plane so, with nothing copied, and elsewhere with its copies counted;
-//! - such a texture of render-target usage alone, which shaders do not read, is no element of set
-//!   2: a kernel a guest gives it to anyway is refused at a slot that reads it
-//!   (`Refusal::TextureUsageAtSlot`) and reads the null elements through a handle. A fragment
-//!   function reads the alpha through an input attachment where the pass takes both planes as
+//! - such a texture of render-target usage alone reads both planes as one made with shader-read
+//!   usage does, where both are at home in a layout an element names. A fragment
+//!   function reads the alpha of its own attachment through an input attachment where the pass takes both planes as
 //!   inputs. Otherwise the draw is refused (`Gap::Draw` of `FetchedAttachment`).
 //! - no texture or view of the `_sRGB` twins inside the translator's extended-range format range,
 //!   `RGB10A8_2P_XR10_sRGB` and `BGRA10_XR_sRGB`, is made, so no word names either.
@@ -47,20 +46,20 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
+    use crate::tests::extended_range::on_device::Readers;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor, Device,
         DispatchType, DrawKind, Error, FunctionDescriptor, Gap, HeapRange, IndexClass, Library,
         LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor,
-        RenderPipelineDescriptor, Resource, ResourceUsage, SamplerDescriptor, StageSource,
-        StorageMode, Texture, TextureDescriptor, TexturePlace, TextureSwizzle,
-        TextureSwizzleChannels, TextureType, TextureUsage,
+        RenderPipelineDescriptor, StageSource, StorageMode, Texture, TextureDescriptor,
+        TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use ash::vk::Handle;
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::BlendFactor;
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir};
+    use metal2vulkan_devtools::engine_dir;
 
     const TWO: PixelFormat = PixelFormat::RGB10A82PXR10;
 
@@ -1105,7 +1104,8 @@ mod on_device {
     /// A view of a view of a surface's RGB10A8_2P_XR10 texture keeps both planes after the
     /// texture and first view go. A kernel reads the surface's alpha bytes through it. A clear
     /// through it reaches both planes, including where each needs a copy, and where the view
-    /// has render-target usage alone and no element in the second-plane array.
+    /// has render-target usage alone, which a kernel reads all the same but where its planes are
+    /// copies at home in the attachment layout.
     #[test]
     fn every_device_reads_and_renders_both_planes_through_a_surface_s_own_format_view() {
         let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
@@ -1136,7 +1136,9 @@ mod on_device {
                     };
                     let parent = view(&original, first + 2);
                     let child = view(&parent, first + 4);
-                    let readable = usage.contains(TextureUsage::SHADER_READ);
+                    let readable = usage.contains(TextureUsage::SHADER_READ)
+                        || !apart
+                        || device.core().unified_layouts;
                     assert_eq!(parent.two_plane(), readable, "{name}: the view's element");
                     assert_eq!(child.two_plane(), readable, "{name}: its view's element");
                     drop((original, parent));
@@ -1206,140 +1208,72 @@ mod on_device {
     }
 
     /// A surface's texture of the format of render-target usage alone, in each of [`FORMS`]
-    /// ([`surface_texture`]), which a guest gives a kernel anyway, though Metal reads a texture in
-    /// a shader only where its usage has `ShaderRead`: the runtime does not emulate that read, and
-    /// the read reaches no image. The texture has no sampled element of set 1, and its alpha
-    /// plane is no element of set 2 (`Gauges::two_plane_textures` does not rise). Bound at a
-    /// slot that reads it (`fpv_swz_read`'s), its dispatch is `Refusal::TextureUsageAtSlot`, as
-    /// Metal's validation stops it, and records nothing. Reached through a handle
-    /// (`heap_samples`' `hs_sample`, both members of its argument buffer the texture's resource
-    /// ID, the texture declared by `use_resource`) while a texture whose alpha plane is its
-    /// element of set 2 lives, the content lowered to read set 2 there runs
-    /// (`Metrics::two_plane_launches` rises) and each member's sample of every texel reads one
-    /// value, the null elements', whatever the surface holds there, which the test prints. Under
-    /// the validation layer, a job's synchronization validation among it, nothing raises a
-    /// message.
+    /// ([`surface_texture`]), which functions read all the same, as plain Metal's do. It has its
+    /// sampled element of set 1 and, of its alpha plane, its element of set 2 where both planes are
+    /// at home in a layout an element names: in place, and in images of their own under unified
+    /// image layouts. A kernel and a fragment function, each at a slot and through an argument
+    /// buffer, then read what they read of one made with `ShaderRead` usage too, bit for bit, and
+    /// a kernel reads every byte of the alpha plane. It counts among the textures held in two
+    /// planes (`Gauges::two_plane_textures`) from the first read an encoder declares of it. Else a
+    /// dispatch whose slot reads it is `Refusal::TextureUsageAtSlot`. Under the validation layer, a
+    /// job's synchronization validation among it, nothing raises a message.
     #[test]
-    fn every_device_gives_a_kernel_no_element_of_a_surface_s_two_plane_target_shaders_do_not_read()
-    {
+    fn every_device_reads_both_planes_of_a_surface_s_target_made_without_shader_reads() {
         let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
             return;
         };
-        let Some(handles) = library(&fixtures_dir().join("examples/heap_samples.ll")) else {
+        let Some(libraries) = Readers::libraries() else {
             return;
         };
-        let kernel = |library: &Library, function: &str| {
-            ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
-                library.function(function).expect("the kernel"),
-            )))
-        };
         each_device(Label::TwoPlaneSurfaceUnread, |name, _, device| {
-            let step = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let _textures = (device.grant_indices(IndexClass::Texture, 1, 3))
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
-            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
-            let reading = (device
-                .new_compute_pipeline_state(&kernel(&reads, "fpv_swz_read"), |s| {
-                    Ok(vec![0; s.len()])
-                }))
-            .unwrap_or_else(|e| panic!("{name}: fpv_swz_read: {e}"));
-            let sample = (device.new_compute_pipeline_state(&kernel(&handles, "hs_sample"), |s| {
-                Ok(vec![2; s.len()])
-            }))
-            .unwrap_or_else(|e| panic!("{name}: hs_sample: {e}"));
-            // A texture whose alpha plane is its element of set 2, alive throughout: a stage that
-            // reaches a texture through a handle then reads set 2 there.
+            let readers = Readers::new(name, &device, &libraries, false);
             let planed = || device.counters().gauges().two_plane_textures;
-            let unplaned = planed();
-            let (read_buffer, readable, ..) = surface_texture(name, &device, TARGET, (3, false));
-            assert_eq!(
-                planed(),
-                unplaned + 1,
-                "{name}: a shader-read texture's element"
-            );
-            let launches = || device.counters().metrics().two_plane_launches;
-            let queue = device.new_command_queue(1).expect("a queue");
-            let mut buffers = Buffers::new(&device);
-            for form in FORMS {
-                let before = planed();
-                let (buffer, surfaced, ..) =
-                    surface_texture(name, &device, TextureUsage::RENDER_TARGET, form);
-                assert_eq!(
-                    planed(),
-                    before,
-                    "{name}: {form:?}: textures whose alpha plane is their element of set 2"
-                );
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let out = buffers.of(&device, &[0; 256]);
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                step(encoder.set_compute_pipeline_state(&reading));
-                step(encoder.set_texture(Some(&surfaced), 0));
-                step(encoder.set_buffer(Some(&out), 0, 0));
-                step(encoder.set_buffer(Some(&out), 0, 1));
-                let at_slot = encoder.dispatch_threads([1, 1, 1], [1, 1, 1]);
-                assert!(
-                    matches!(
-                        at_slot,
-                        Err(Error::Refused(Refusal::TextureUsageAtSlot { index: 0, .. }))
-                    ),
-                    "{name}: {form:?}: a read at a slot: {at_slot:?}"
-                );
-                encoder.end_encoding();
-                let id = surfaced.gpu_resource_id().to_bits().to_le_bytes();
-                let ids: Vec<u8> = id.iter().chain(&id).copied().collect();
-                let held = buffers.of(&device, &ids);
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                step(encoder.set_compute_pipeline_state(&sample));
-                step(encoder.set_buffer(Some(&held), 0, 0));
-                step(encoder.set_buffer(Some(&out), 0, 1));
-                step(encoder.set_sampler_state(Some(&nearest), 0));
-                step(encoder.use_resource(Resource::Texture(&surfaced), ResourceUsage::READ));
-                let launched = launches();
-                step(encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]));
-                encoder.end_encoding();
-                run(name, &command_buffer);
-                assert!(
-                    launches() > launched,
-                    "{name}: {form:?}: the content that reads set 2 through a handle ran"
-                );
-                // Each texel's four samples: the `half` member's and the `float` member's,
-                // through the constexpr sampler, then through the slot's.
-                let contents = out.contents().expect("a Shared buffer");
-                // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the
-                // host; the buffer holds 256 bytes, the 16 float4s written.
-                let floats =
-                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
-                let samples = floats.as_chunks::<4>().0.as_chunks::<4>().0;
-                for (member, lanes) in [("half", [0, 2]), ("float", [1, 3])] {
-                    let first = samples[0][lanes[0]].map(f32::to_bits);
-                    assert!(
-                        (samples.iter())
-                            .flat_map(|texel| lanes.map(|lane| texel[lane]))
-                            .all(|got| got.map(f32::to_bits) == first),
-                        "{name}: {form:?}: every {member} sample reads one value: {samples:?}"
-                    );
+            for (index, apart) in FORMS {
+                let usage = TextureUsage::RENDER_TARGET;
+                let (buffer, target, ..) = surface_texture(name, &device, usage, (index, apart));
+                assert_eq!(planed(), 0, "{name}: {apart}: no read of it declared");
+                let read = target.uses().contains(TextureUsage::SHADER_READ);
+                if apart && !device.core().unified_layouts {
+                    assert!(!read, "{name}: a copy at home in the attachment layout");
+                    let answers = readers.encode(name, &device, &target).answers;
+                    for slot in [&answers[0], &answers[2]] {
+                        let refused = matches!(
+                            slot,
+                            Err(Error::Refused(Refusal::TextureUsageAtSlot { index: 0, .. }))
+                        );
+                        assert!(refused, "{name}: a read at a slot: {slot:?}");
+                    }
+                    println!("{name}: a surface's copied target is refused at a slot");
+                    continue;
                 }
+                assert!(read, "{name}: {apart}: no function reads it");
+                let got = readers.read(name, &device, &target);
+                assert_eq!(planed(), 1, "{name}: {apart}: a read of it declared");
+                let bytes = plane_bytes(name, &device, &reads, &target);
+                let want: Vec<u8> = (0..SIDE)
+                    .flat_map(|y| (0..SIDE).map(move |x| surface_texel(x, y).1))
+                    .collect();
+                assert_eq!(bytes, want, "{name}: {apart}: the alpha plane");
+                drop((target, buffer));
+                let (_asked, asked, ..) = surface_texture(name, &device, TARGET, (index, apart));
+                let want = readers.read(name, &device, &asked);
+                let bits = |read: [[f32; 4]; 4]| read.map(|texel| texel.map(f32::to_bits));
+                assert_eq!(bits(got), bits(want), "{name}: {got:?} for {want:?}");
                 println!(
-                    "two_plane_surface_unread: {name}: a surface's RGB10A8_2P_XR10 texture of \
-                     RenderTarget usage alone, planes apart from their pitch {}: at a slot \
-                     {at_slot:?}; through a handle every sample reads {:?} (half) and {:?} \
-                     (float), the null elements'",
-                    form.1, samples[0][0], samples[0][1]
+                    "{name}: a surface's target, planes apart from their pitch {apart}, read as \
+                     one of ShaderRead usage: {got:?}"
                 );
-                drop((command_buffer, surfaced, buffer));
             }
-            drop((queue, reading, sample, nearest, readable, read_buffer));
         });
     }
 
     /// `exf_fetch_blend` averages the loaded texel with `(position.xy, 1, -0.5)`.
-    /// A render-only surface has no sampled alpha plane. It can still fetch both planes
-    /// in place where the pass can use both as input attachments. Check both row pitches,
+    /// A draw samples no alpha plane of a surface as its own attachment's. It can still fetch
+    /// both planes in place where the pass can use both as input attachments. Check both row pitches,
     /// including the surface whose images require copies.
     #[test]
     fn every_device_fetches_a_surface_s_two_plane_alpha_only_through_its_own_inputs() {

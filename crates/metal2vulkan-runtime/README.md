@@ -3424,13 +3424,19 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Private `BGRA8Unorm`, `RGBA16Float` or `R32Float` texture of `ShaderRead` or of `RenderTarget`
   usage, all in a Shared `BGRA8Unorm` one); its validation asserts (M3 Max, macOS 27.0.1).
 - A colour render target made without `ShaderRead` usage is read as plain Metal reads it, at a slot
-  and through its resource ID, where it has one sample and its image holds its format as itself: its
+  and through its resource ID, where it has one sample and its image holds its format as itself or
+  as the codes of `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10`: its
   image has the sampled usage already, for the draws that read an attachment of their own pass. A
   device without unified image layouts keeps such an image in the attachment layout, which no
   sampled element may name, so the encoder that samples it (a function's slot, or a `use_resource`
   that declares a read) moves the image to the shader-read-only layout first and home at its end
   (`Metrics::home_moves`); a draw that finds it in the middle of a pass ends the rendering and
-  begins it again. A target nothing samples pays nothing. So too a pass renders into a colour
+  begins it again. A target nothing samples pays nothing. An extended-range one reads as one made
+  with `ShaderRead` usage does, `RGB10A8_2P_XR10`'s alpha from its alpha plane, through the same
+  contents: at a slot, the content for the texture bound there; through a handle, the content each
+  function that may reach a `float` colour texture so runs from the first `use_resource` that
+  declares a read of such a target until the target goes (`Gauges::two_plane_textures` counts one
+  held in two planes from there). So too a pass renders into a colour
   texture made without `RenderTarget` usage whose image has the attachment usage, which it takes for
   the passes that resolve into it (Metal's validation stops both; `Refusal::AttachmentUsage` names
   why another is refused).
@@ -4233,8 +4239,10 @@ same colour with the larger mantissas.
   view the texture as is `Refusal::TextureViewFormat`.
 - A texture made without `ShaderRead` usage has a null sampled element, or no index at all, but for
   the colour render targets above (Textures): a depth or stencil texture, a multisample or
-  memoryless one, one held in another format than its own (an extended-range format, two planes),
-  one that is no render target, and a render target whose image the device does not make with the
+  memoryless one, one held in another format than its own but an extended-range one of those above
+  (`A8Unorm` held as red, `ARGB8Unorm`), an `RGB10A8_2P_XR10` target with a swizzle or, on a
+  device with neither the attachment feedback loop nor input attachments of `R8_UNORM`, any (no
+  such device is known), one that is no render target, and a render target whose image the device does not make with the
   sampled usage. A function that reads it through an argument buffer or a resource ID reads zeros
   and nothing refuses it, where plain Metal reads its texels. A slot that reads one is refused
   (`Refusal::TextureUsageAtSlot`). `Metrics::unread_texture_declarations` counts the
@@ -4246,6 +4254,14 @@ same colour with the larger mantissas.
   encoder declares, or through a `use_heap`, finds the image in the attachment layout where its
   element names the shader-read-only one, which Vulkan leaves undefined; Metal asks for the
   declaration too.
+- On every device, an extended-range render target made without `ShaderRead` usage that a function
+  reads through a resource ID with no `use_resource` declaring a read of it may run a content
+  without the map of its codes, which reads the device's texel of them: colours off Metal's scale
+  and, of `RGB10A8_2P_XR10`, alpha 1. A `use_heap` declares no read, and neither does a residency
+  set, which alone makes a layer's drawables resident. Metal's documentation asks for `ShaderRead`
+  usage of every texture a shader reads, and one made with it needs no declaration for the map: but
+  every function that may reach a texture through a handle then runs the longer content while it
+  lives, which a target made without it costs no program that never reads one.
 - A swizzle reaches a texture's sampled element alone, as Apple defines it for reads and
   samples. A swizzled texture, or a view made with a swizzle or of a swizzled texture, has a
   storage element and attachment views that map each channel to itself, as Vulkan requires of
@@ -4469,8 +4485,10 @@ same colour with the larger mantissas.
 - A texture of `RGB10A8_2P_XR10` over a `b3a8` surface's two planes (`Buffer::new_ycbcr_texture`)
   is the format's own image over the first plane, its colour words, and an `R8Unorm` texture over
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
-  set 2 where its usage has `ShaderRead`; that of a texture of `RenderTarget` usage alone is
-  null. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
+  set 2 where its usage has `ShaderRead`, and of a texture of `RenderTarget` usage alone where
+  both planes are at home in a layout an element names (Textures): in place, and as copies on a
+  device with unified image layouts. As copies on another device it is null, and so is the element
+  of its colour words. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
   where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause), an image of the runtime's that the submissions copy the
   surface's bytes into and back, copies Metal does not make. A pass renders both planes as two

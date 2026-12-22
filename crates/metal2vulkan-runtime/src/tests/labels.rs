@@ -1209,6 +1209,7 @@ labels! {
     UploadHeldLooks = "upload_held_looks",
     UsageReads = "usage_reads",
     UsageReadsDrawable = "usage_reads_drawable",
+    UsageReadsExtended = "usage_reads_extended",
     UsageReadsHeap = "usage_reads_heap",
     UsageReadsOrder = "usage_reads_order",
     UsageReadsOwn = "usage_reads_own",

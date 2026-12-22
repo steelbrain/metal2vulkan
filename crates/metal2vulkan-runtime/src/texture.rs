@@ -285,6 +285,9 @@ pub(crate) struct TextureInner {
     /// ([`unasked`], `crate::away`): a function that samples or reads it reads its texels, as plain
     /// Metal's does. `None` where its usage has it, and where the element is null.
     unasked: Option<vk::ImageLayout>,
+    /// Whether an encoder declared a read of it, where shaders are not made to read it
+    /// ([`TextureInner::note_declared_read`]).
+    declared: AtomicBool,
     /// The image views render passes rendered into, one for each level, first layer and layer
     /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
     /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
@@ -1925,14 +1928,8 @@ impl Drop for TextureInner {
         if self.view.is_none() && self.emulation == FormatEmulation::ChromaPairs {
             core.counters.fall(Gauge::ChromaTextures);
         }
-        if self.two_plane {
-            core.counters.fall(Gauge::TwoPlaneTextures);
-        }
-        if self.holds_xr_srgb() {
-            core.counters.fall(Gauge::XrSrgbTextures);
-        }
-        if self.holds_codes() {
-            core.counters.fall(Gauge::CodedTextures);
+        for gauge in self.counted_kinds() {
+            core.counters.fall(gauge);
         }
         if let Some(gauge) = self.padded_gauge() {
             core.counters.fall(gauge);
@@ -2748,6 +2745,7 @@ impl Device {
             view: None,
             emulation: plan.emulation,
             unasked: None,
+            declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
@@ -3211,16 +3209,19 @@ impl Device {
         // The second plane over a surface's bytes is the element where its view is made: a
         // two-plane YCbCr texture's chroma plane through its own sampled view, the plane made with
         // shader-read usage, at home shader-read-only, for the first reader and the third; an
-        // alpha plane through the view of its format's mapping (`Planes`'s `element`), made where
-        // shaders read the texture alone (`Buffer::new_ycbcr_texture`), as the second reader never
-        // reads it: one of render-target usage alone is at home in the attachment layout, which no
-        // sampled-image element may name (`VUID-VkWriteDescriptorSet-descriptorType-04149`). A
+        // alpha plane through the view of its format's mapping (`Planes`'s `element`), made for
+        // the first reader alone, of a texture shaders are made to read or read all the same
+        // ([`unasked`]), as the second never reads it (`Buffer::new_ycbcr_texture`). A
         // view of that texture in its own format, where shaders read the view, is the first
         // reader through an element of its own, a view of the same alpha plane of the view's
         // levels and slices (`Texture::new_texture_view`). The
         // second image of a texture whose own image holds the first plane ([`Image`]'s `plane`)
         // is the element where it has a sampled view, made for the first reader or the second
-        // (`Plan::second_plane`). A reader added later names itself here, with the view it reads.
+        // (`Plan::second_plane`), and is not at home in the attachment layout, which no
+        // sampled-image element may name (`VUID-VkWriteDescriptorSet-descriptorType-04149`): a
+        // target shaders are not made to read, on a device with neither the attachment feedback
+        // loop nor input attachments of the plane's format. A reader added later names itself
+        // here, with the view it reads.
         let plane: Option<crate::arrays::Sampled> = (answered.as_ref())
             .and_then(|answered| {
                 let planes = &answered.planes;
@@ -3233,9 +3234,9 @@ impl Device {
             })
             .or_else(|| {
                 (image.plane.as_ref())
+                    .filter(|plane| plane.home != vk::ImageLayout::ATTACHMENT_OPTIMAL)
                     .and_then(|plane| plane.sampled.map(|view| (view, plane.home)))
             });
-        let two_plane = index.is_some() && plane.is_some();
         // A converted texture's planes are written by its passes' store alone, through their run
         // of level elements (`Texture::ycbcr_store_run`): its luma plane's storage view is no
         // element of its index, and the texture stores nothing a shader writes
@@ -3253,7 +3254,7 @@ impl Device {
         let own = !image.copied_over
             && image.imported.is_none()
             && (named.as_ref()).is_none_or(|named| named.owed.is_none());
-        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, own));
+        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, (own, plane.is_some())));
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops, and the rows' view here.
         let index = match index {
@@ -3298,8 +3299,11 @@ impl Device {
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
         }
-        // So does one whose second plane is its element of set 2 ([`Gauge::TwoPlaneTextures`]).
-        if two_plane {
+        // So does one whose second plane is its element of set 2 ([`Gauge::TwoPlaneTextures`]),
+        // where shaders are made to read it; another counts from the first read an encoder
+        // declares of it ([`TextureInner::note_declared_read`]).
+        let two_plane = index.is_some() && plane.is_some() && (plan.read || unasked.is_some());
+        if two_plane && unasked.is_none() {
             core.counters.rise(Gauge::TwoPlaneTextures);
         }
         // A two-plane YCbCr texture answers its own descriptor and word; its copy unit is its luma
@@ -3333,6 +3337,7 @@ impl Device {
             view: None,
             emulation: plan.emulation,
             unasked,
+            declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
@@ -3678,10 +3683,12 @@ impl Plan {
     }
 
     /// The plan of the second plane, of `format` read through `components`, of a texture of the
-    /// plan ([`Image`]'s `plane`): its samples; where shaders read the texture or a draw reads its
-    /// attachment there (`plane_loop`), sampled through a view of that mapping (an
-    /// `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the texture's sites take
-    /// those its swizzle reads alpha into, the translator's `lower::texture::extended_unorm`);
+    /// plan ([`Image`]'s `plane`): its samples; where shaders read the texture, a draw reads its
+    /// attachment there (`plane_loop`) or its render target has a sampled view for a function that
+    /// reads it though its usage does not ask it (`crate::away`), sampled through a view of that
+    /// mapping (an `RGB10A8_2P_XR10` alpha plane's byte in every lane, of which the texture's
+    /// sites take those its swizzle reads alpha into, the translator's
+    /// `lower::texture::extended_unorm`);
     /// where a pass renders it, of the color attachment usage. It is cleared in its move home.
     /// Its home is the feedback layout under `plane_loop`, else shader-read-only where shaders
     /// read it, else general for an input attachment and the attachment layout otherwise.
@@ -3689,7 +3696,7 @@ impl Plan {
         let render = self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
         let looped = render && self.plane_loop;
         let inputs = render && self.plane_inputs;
-        let sampled = self.read || looped;
+        let sampled = self.read || looped || (render && self.sampled.is_some());
         let mut usage = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
         if sampled {
             usage |= vk::ImageUsageFlags::SAMPLED;
@@ -5317,7 +5324,11 @@ fn reached(pf: PixelFormat, usage: TextureUsage) -> bool {
 /// The layout the sampled element of a texture of `plan` and `d` names where its usage has no
 /// `ShaderRead` and it has a sampled view all the same, for the draws that read an attachment of
 /// their own pass (`crate::away`): a colour texture of one sample whose image, at home in `home`,
-/// holds its format as itself. Home, but where that is the attachment layout, which no element may
+/// holds its format as itself or as an extended-range format's codes, which a function maps as it
+/// maps those of a texture shaders are made to read. One of a format with a second plane
+/// ([`formats::second_plane`]) has it only where that plane is its element of set 2 too (`plane`),
+/// so that no function reads one plane of the two, and unswizzled, as one shaders are made to read
+/// is ([`plane_read`]). Home, but where that is the attachment layout, which no element may
 /// name: the shader-read-only layout, where an encoder that samples the texture may move the image
 /// there and back (`own`: no other use of the image comes between an encoder's commands, as a
 /// copy over a buffer's or a tiled texture's fill may).
@@ -5325,11 +5336,19 @@ fn unasked(
     plan: &Plan,
     d: &TextureDescriptor,
     home: vk::ImageLayout,
-    own: bool,
+    (own, plane): (bool, bool),
 ) -> Option<vk::ImageLayout> {
+    if formats::second_plane(d.pixel_format).is_some()
+        && !(plane && d.swizzle == TextureSwizzleChannels::DEFAULT)
+    {
+        return None;
+    }
     let held = !plan.read
         && plan.aspects == vk::ImageAspectFlags::COLOR
-        && plan.emulation == FormatEmulation::Direct
+        && matches!(
+            plan.emulation,
+            FormatEmulation::Direct | FormatEmulation::ExtendedRangeUnorm
+        )
         && plan.attachment_word.is_none()
         && d.sample_count == 1
         && d.storage_mode != StorageMode::Memoryless;
@@ -7789,6 +7808,11 @@ pub(crate) fn undecoded_xr_srgb() -> Error {
 }
 
 impl TextureInner {
+    /// Whether shaders read it, its usage asking for it or not ([`unasked`]).
+    fn read(&self) -> bool {
+        usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ) || self.unasked.is_some()
+    }
+
     /// Whether it is an image of `BGR10_XR_sRGB` that shaders may read through its index, at a slot
     /// or a handle, which only a function lowered for one decodes
     /// (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`).
@@ -7796,7 +7820,7 @@ impl TextureInner {
         self.descriptor.pixel_format == PixelFormat::BGR10XRSRGB
             && self.index.is_some()
             && self.image_of().is_some()
-            && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+            && self.read()
     }
 
     /// Whether it is an image held as an extended-range format's UNORM codes in one plane that
@@ -7811,7 +7835,42 @@ impl TextureInner {
             && self.descriptor.pixel_format != PixelFormat::BGR10XRSRGB
             && self.index.is_some()
             && self.image_of().is_some()
-            && usage_taken(&self.descriptor).contains(TextureUsage::SHADER_READ)
+            && self.read()
+    }
+
+    /// The gauges that count it live as a texture a handle may name whose texels only a content
+    /// lowered for them reads as Metal's: held in two planes ([`Gauge::TwoPlaneTextures`]), of
+    /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) or of codes that need the map
+    /// ([`Gauge::CodedTextures`]). One shaders are made to read counts from its making. A render
+    /// target they are not made to read counts from the first read an encoder declares of it
+    /// ([`note_declared_read`](Self::note_declared_read)), so that while nothing reads one no
+    /// other work runs, or waits for, a content lowered for it. Each until its drop.
+    fn counted_kinds(&self) -> impl Iterator<Item = Gauge> {
+        let declared = (self.declared.load(Ordering::Relaxed))
+            .then(|| self.unasked_kind())
+            .flatten();
+        let asked = self.unasked.is_none();
+        let made = [
+            (asked && self.two_plane).then_some(Gauge::TwoPlaneTextures),
+            (asked && self.holds_xr_srgb()).then_some(Gauge::XrSrgbTextures),
+            (asked && self.holds_codes()).then_some(Gauge::CodedTextures),
+        ];
+        made.into_iter().chain([declared]).flatten()
+    }
+
+    /// The gauge that counts it once a read of it is declared, where it is an extended-range render
+    /// target shaders are not made to read but do ([`unasked`]), or one made for the views that
+    /// are so.
+    fn unasked_kind(&self) -> Option<Gauge> {
+        self.unasked?;
+        if self.emulation != FormatEmulation::ExtendedRangeUnorm {
+            return None;
+        }
+        Some(match self.descriptor.pixel_format {
+            PixelFormat::BGR10XRSRGB => Gauge::XrSrgbTextures,
+            format if formats::second_plane(format).is_some() => Gauge::TwoPlaneTextures,
+            _ => Gauge::CodedTextures,
+        })
     }
 
     /// Notes at its making that shaders may read it as an extended-range texture: counts it live
@@ -7820,12 +7879,28 @@ impl TextureInner {
     /// ([`Gauge::CodedTextures`]), and there has the device make its states' contents with that map
     /// from here on (`Core::extended`).
     fn note_extended(&self) {
-        if self.holds_xr_srgb() {
-            self.core.counters.rise(Gauge::XrSrgbTextures);
+        for gauge in self.counted_kinds() {
+            // Its making counted its second plane.
+            if gauge != Gauge::TwoPlaneTextures {
+                self.note(gauge);
+            }
         }
-        if self.holds_codes() {
-            self.core.counters.rise(Gauge::CodedTextures);
-            self.core.extended_textures.store(true, Ordering::Relaxed);
+    }
+
+    /// Notes that an encoder declares a read of it, which a handle makes: a render target shaders
+    /// are not made to read counts live from here ([`counted_kinds`](Self::counted_kinds)).
+    fn note_declared_read(&self) {
+        if let Some(gauge) = self.unasked_kind() {
+            if !self.declared.swap(true, Ordering::Relaxed) {
+                self.note(gauge);
+            }
+        }
+    }
+
+    fn note(&self, gauge: Gauge) {
+        self.core.counters.rise(gauge);
+        if gauge == Gauge::CodedTextures {
+            (self.core.extended_textures).store(true, Ordering::Relaxed);
         }
     }
 
@@ -8502,9 +8577,10 @@ impl Texture {
             vk::ImageAspectFlags::COLOR,
             vk::ImageUsageFlags::STORAGE,
         ));
-        // Where shaders read it over a second plane, its element of set 2: a view of the plane of
-        // its levels and slices, through the plane's own mapping, as the texture's element is.
-        let planes = alpha.filter(|_| own_plane && plan.read);
+        // Where shaders read it over a second plane, its usage asking for it or not, its element
+        // of set 2: a view of the plane of its levels and slices, through the plane's own mapping,
+        // as the texture's element is.
+        let planes = alpha.filter(|_| own_plane && (plan.read || root.unasked.is_some()));
         let plane = planes.zip(plan.second_of(&d).and_then(|second| second.sampled));
         let plane_view = |(plane, (components, aspect)): (&Arc<Image>, _)| {
             let usage = sampled_view_usage(plane.made_usage, None, components);
@@ -8547,9 +8623,8 @@ impl Texture {
         let image = inner.imaged();
         let shadow = ShadowView::of(image, &plan, index, shape.view_type, range);
         // Its image is an encoder's to move where its parent's is.
-        let root = (inner.view.as_ref()).map_or(inner, |view| &view.parent);
-        let unasked =
-            (sampled.and(root.unasked)).and_then(|_| self::unasked(&plan, &d, image.home, true));
+        let unasked = (sampled.and(root.unasked))
+            .and_then(|_| self::unasked(&plan, &d, image.home, (true, plane_element.is_some())));
         let index = match index {
             Some(index) => {
                 let element = match plan.read {
@@ -8576,7 +8651,7 @@ impl Texture {
         // It counts live while it lives where its second plane is its element of set 2
         // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
         let two_plane = index.is_some() && plane_element.is_some();
-        if two_plane {
+        if two_plane && unasked.is_none() {
             core.counters.rise(Gauge::TwoPlaneTextures);
         }
         let parent = match &inner.view {
@@ -8620,6 +8695,7 @@ impl Texture {
             }),
             emulation: plan.emulation,
             unasked,
+            declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
@@ -10369,6 +10445,14 @@ pub(crate) trait TextureObject {
         self.read_elsewhere().filter(|sampled| !sampled.linked())
     }
 
+    /// Notes a `use_resource` declaration of `access`
+    /// ([`TextureInner::note_declared_read`]).
+    fn declared(&self, access: Access) {
+        if access.reads() {
+            self.object().note_declared_read();
+        }
+    }
+
     /// Whether a `use_resource` declaration of `access` declares a read of it that finds its
     /// sampled element null ([`Metrics::unread_texture_declarations`](crate::Metrics)): it was made
     /// without `ShaderRead` usage and has none all the same, and the declaration is not of a write
@@ -11218,11 +11302,13 @@ impl Buffer {
     /// size, each in place where the device's linear image takes it and the counted copy elsewhere,
     /// as [`Buffer::new_texture`] makes them. Where its usage has `ShaderRead`, the alpha plane's
     /// view, its byte in every lane, is the texture's element of the second-plane array, from which
-    /// a function lowered for the texture reads its alpha; one of `RenderTarget` usage alone has a
-    /// null element there, and a draw's read of its alpha (`[[color(n)]]`) is [`Gap::Draw`] of
-    /// [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment), as its alpha plane is
-    /// never at home in the attachment feedback layout. A pass renders the texture's colour words and its alpha plane, as two
-    /// colour attachments, into the buffer's bytes (or the copies' images, which go back to them).
+    /// a function lowered for the texture reads its alpha; one of `RenderTarget` usage alone has
+    /// it too, and is read all the same, where both planes are in place or the device has unified
+    /// image layouts, and a null element elsewhere. A draw's read of its alpha (`[[color(n)]]`) is
+    /// [`Gap::Draw`] of [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment), as its
+    /// alpha plane is never at home in the attachment feedback layout. A pass renders the
+    /// texture's colour words and its alpha plane, as two colour attachments, into the buffer's
+    /// bytes (or the copies' images, which go back to them).
     /// Its copies move its colour words alone, as Metal's do. A view in its own format reads and
     /// renders both planes. One that shaders read or a pass renders in another format is
     /// [`Gap::TextureView`] of [`TextureViewKind::SecondPlane`].
@@ -11411,8 +11497,10 @@ impl Buffer {
         };
         let alpha = self.texture_over(&alpha, Reach::Views, planes[1], Unplaced::Copy, None)?;
         let image = alpha.inner.imaged();
-        // Its element of set 2 where shaders read the texture, and none where they do not.
-        let read = taken.contains(TextureUsage::SHADER_READ);
+        // Its element of set 2 where shaders are made to read the texture, or where they are not
+        // but the runtime reads it all the same, its plane at home in a layout an element names.
+        let read =
+            taken.contains(TextureUsage::SHADER_READ) || alpha.inner.unasked == Some(image.home);
         let mapped = (plan.second_of(d).and_then(|second| second.sampled)).filter(|_| read);
         let element = match (mapped, image.sampled) {
             (Some((components, aspect)), Some(_)) => {
@@ -12023,6 +12111,7 @@ impl Device {
             view: None,
             emulation: FormatEmulation::Direct,
             unasked: None,
+            declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
@@ -12300,7 +12389,7 @@ impl Device {
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
-        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, false));
+        let unasked = sampled.and_then(|_| self::unasked(&plan, &d, home, (false, false)));
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
         let index = match index {
@@ -12350,6 +12439,7 @@ impl Device {
             view: None,
             emulation: plan.emulation,
             unasked,
+            declared: AtomicBool::new(false),
             attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),

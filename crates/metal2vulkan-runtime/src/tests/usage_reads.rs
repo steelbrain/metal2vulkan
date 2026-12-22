@@ -20,6 +20,12 @@
 //!   passes drew, in each shape a consumer holds a drawable in: a texture, and a view at an index
 //!   of an image that has none of its own (`Device::new_texture_for_views`), of one placed in a
 //!   heap and of one in place over a buffer. The frame's next pass draws over what it held.
+//! - A drawable of each extended-range format the runtime renders (`BGR10_XR`, `BGR10_XR_sRGB`,
+//!   `BGRA10_XR` and `RGB10A8_2P_XR10`), of `RenderTarget` usage alone, in each of those shapes,
+//!   holds a colour and an alpha a row, and reads, at a kernel's and a fragment
+//!   function's slot and through an argument buffer, bit for bit what the same texture made with
+//!   `ShaderRead` usage too reads at every texel, the second plane's alpha among them. Until an
+//!   encoder declares a read of it, no other work runs a content lowered for its format.
 //! - One in a heap where another texture is placed over its bytes goes home before the encoder's
 //!   next command, and is refused at a slot from there on a device that would move it.
 //! - A target a draw of its own pass samples is moved by the feedback loop alone: bound at the
@@ -34,11 +40,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::Gauge;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, run, state, Buffers, SIDE,
     };
+    use crate::tests::extended_range::on_device::Readers;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::slot_usage::on_device::kernel;
@@ -215,14 +223,17 @@ mod on_device {
         assert_eq!(read(texture, 4), want, "{what}");
     }
 
-    /// Every four floats of `buffer` are `CLEARS[clear]`'s codes.
-    fn floats_hold(what: &str, buffer: &Buffer, clear: usize) {
+    /// The texels a kernel wrote to `buffer`, whose work completed.
+    fn texels_of(buffer: &Buffer) -> Vec<[f32; 4]> {
         let contents = buffer.contents().expect("a Shared buffer");
         let len = (SIDE * SIDE) as usize;
         // SAFETY: the buffer is alive, `len` texels long, and its work completed.
-        let texels =
-            unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<[f32; 4]>(), len) };
-        for texel in texels {
+        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<[f32; 4]>(), len) }.to_vec()
+    }
+
+    /// Every four floats of `buffer` are `CLEARS[clear]`'s codes.
+    fn floats_hold(what: &str, buffer: &Buffer, clear: usize) {
+        for texel in texels_of(buffer) {
             let codes = texel.map(|c| (c * 255.0).round() as u8);
             assert_eq!(codes, CLEARS[clear].0, "{what}");
         }
@@ -417,7 +428,11 @@ mod on_device {
 
     /// A drawable's descriptor: `SIDE` a side, of `RenderTarget` usage alone.
     fn drawable() -> TextureDescriptor {
-        let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, SIDE, SIDE);
+        drawable_of(FORMAT)
+    }
+
+    fn drawable_of(format: PixelFormat) -> TextureDescriptor {
+        let mut d = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
         d.usage = TARGET;
         d.storage_mode = StorageMode::Private;
         d
@@ -430,30 +445,10 @@ mod on_device {
         };
         each_device(Label::UsageReadsDrawable, |name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
-            let align = ok(device.minimum_linear_texture_alignment(FORMAT));
-            let row = u64::from(SIDE * 4).next_multiple_of(align);
-            let under = tools.zeros(&device, (row * u64::from(SIDE)) as usize);
+            let under = tools.zeros(&device, 16384);
             let (_block, heap) = heap(&device);
-            let viewed = |image: Result<Texture, Error>| {
-                let whole = TextureType::Type2D;
-                ok(ok(image).new_texture_view(FORMAT, whole, 0..1, 0..1, Some(tools.index())))
-            };
-            let mut shapes = vec![
-                ("a texture", tools.made(&device, FORMAT, TARGET, false)),
-                ("a view", viewed(device.new_texture_for_views(&drawable()))),
-                (
-                    "a view in a heap",
-                    viewed(device.new_heap_texture_for_views(&drawable(), heap, 0)),
-                ),
-            ];
-            let mut d = drawable();
-            d.storage_mode = StorageMode::Shared;
-            match under.new_texture_in_place(&d, None, 0, row) {
-                Err(Error::Refused(Refusal::TextureNotInPlace { cause })) => {
-                    println!("{name}: no drawable in place over a buffer: {cause:?}")
-                }
-                image => shapes.push(("a view over a buffer", viewed(image))),
-            }
+            let index = || tools.index();
+            let shapes = shapes(name, &device, &drawable(), (&under, heap), &index);
             let blank = tools.made(&device, FORMAT, READ, true);
             let queue = ok(device.new_command_queue(2));
             for (what, layer) in &shapes {
@@ -487,6 +482,171 @@ mod on_device {
                 want[..4].copy_from_slice(&[0; 4]);
                 assert!(read(&after, 4) == want, "{name}: {what}, drawn over");
                 println!("{name}: {what} saved");
+            }
+        });
+    }
+
+    /// The shapes a consumer holds a drawable of `d` in, each by its name: a texture, a view of an
+    /// image with no index of its own, a view of one in the heap `heap`, and, of a format held in
+    /// one plane, a view of one in place over `under`, where the device makes one. `index` answers
+    /// each its index.
+    fn shapes(
+        name: &str,
+        device: &Device,
+        d: &TextureDescriptor,
+        (under, heap): (&Buffer, HeapRange),
+        index: &dyn Fn() -> u32,
+    ) -> Vec<(&'static str, Texture)> {
+        let format = d.pixel_format;
+        let viewed = |image: Result<Texture, Error>| {
+            ok(ok(image).new_texture_view(format, TextureType::Type2D, 0..1, 0..1, Some(index())))
+        };
+        let mut shapes = vec![
+            ("a texture", ok(device.new_texture(d, Some(index())))),
+            ("a view", viewed(device.new_texture_for_views(d))),
+            (
+                "a view in a heap",
+                viewed(device.new_heap_texture_for_views(d, heap, 0)),
+            ),
+        ];
+        if format != PixelFormat::RGB10A82PXR10 {
+            let align = ok(device.minimum_linear_texture_alignment(format));
+            let row = u64::from(SIDE * 8).next_multiple_of(align);
+            let mut shared = *d;
+            shared.storage_mode = StorageMode::Shared;
+            match under.new_texture_in_place(&shared, None, 0, row) {
+                Err(Error::Refused(Refusal::TextureNotInPlace { cause })) => {
+                    println!("{name}: no {format:?} in place over a buffer: {cause:?}")
+                }
+                image => shapes.push(("a view over a buffer", viewed(image))),
+            }
+        }
+        shapes
+    }
+
+    #[test]
+    fn every_device_reads_an_extended_range_target_as_one_made_for_shader_reads() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let Some(readers) = Readers::libraries() else {
+            return;
+        };
+        each_device(Label::UsageReadsExtended, |name, _, device| {
+            let mut tools = Tools::new(name, &device, &libraries);
+            ok(device.grant_indices(IndexClass::Sampler, 1, 2));
+            let readers = Readers::new(name, &device, &readers, false);
+            // One heap's textures are placed over each other's bytes one after the other: each
+            // goes before the next is made.
+            let (_block, heap) = heap(&device);
+            let under = tools.zeros(&device, 16384);
+            // A colour a row, its three vertices' alike.
+            let colors: Vec<f32> = (0..SIDE)
+                .flat_map(|row| {
+                    let at = row as f32 / (SIDE - 1) as f32;
+                    [0.9 - at, 1.5 * at - 0.3, 0.2 + at, 1.0 - 0.75 * at].repeat(3)
+                })
+                .collect();
+            let colors = tools.buffers.of(&device, &floats(&colors));
+            let outs = [0, 1].map(|_| tools.zeros(&device, (SIDE * SIDE * 16) as usize));
+            let other = tools.made(&device, FORMAT, READ, true);
+            readers.read(name, &device, &other);
+            let queue = ok(device.new_command_queue(2));
+            let first = tools.next.get();
+            let live = || {
+                let gauges = [
+                    Gauge::TwoPlaneTextures,
+                    Gauge::XrSrgbTextures,
+                    Gauge::CodedTextures,
+                ];
+                gauges.map(|gauge| device.core().counters.live(gauge))
+            };
+            let lowered = || {
+                let metrics = device.counters().metrics();
+                (metrics.translations_at_encode, metrics.two_plane_launches)
+            };
+            for format in [
+                PixelFormat::BGR10XR,
+                PixelFormat::BGR10XRSRGB,
+                PixelFormat::BGRA10XR,
+                PixelFormat::RGB10A82PXR10,
+            ] {
+                let colored = state(
+                    name,
+                    &device,
+                    &descriptor(&libraries[0], "colored_fragment", format),
+                );
+                let drawn = |texture: &Texture, out: &Buffer| {
+                    let command_buffer = ok(queue.command_buffer());
+                    let mut encoder =
+                        ok(command_buffer.render_command_encoder(&clears(texture, 0)));
+                    ok(encoder.set_vertex_buffer(Some(&tools.whole), 0, 0));
+                    ok(encoder.set_render_pipeline_state(&colored));
+                    for row in 0..u64::from(SIDE) {
+                        ok(encoder.set_vertex_buffer(Some(&colors), 48 * row, 1));
+                        encoder.set_scissor_rect(crate::ScissorRect {
+                            x: 0,
+                            y: row,
+                            width: u64::from(SIDE),
+                            height: 1,
+                        });
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }
+                    encoder.end_encoding();
+                    if !texture.uses().contains(READ) {
+                        panic!("{name}: {format:?}: no function reads it");
+                    }
+                    tools.dispatch(&command_buffer, texture, out);
+                    run(name, &command_buffer);
+                };
+                let index = || {
+                    // Two of each shape's live at once, of four shapes.
+                    let at = tools.index();
+                    tools.next.set(first + (at + 1 - first) % 8);
+                    at
+                };
+                let of = |usage: TextureUsage, at: usize| {
+                    let mut d = drawable_of(format);
+                    d.usage = usage;
+                    let mut shapes = shapes(name, &device, &d, (&under, heap), &index);
+                    (at < shapes.len()).then(|| shapes.swap_remove(at))
+                };
+                for at in 0..4 {
+                    let before = live();
+                    let Some((what, target)) = of(TARGET, at) else {
+                        continue;
+                    };
+                    let what = format!("{name}: {format:?}: {what}");
+                    drawn(&target, &outs[0]);
+                    assert_eq!(live(), before, "{what}: until a read of it is declared");
+                    let was = lowered();
+                    readers.read(name, &device, &other);
+                    assert_eq!(lowered(), was, "{what}: another texture's reads");
+                    let got = readers.read(name, &device, &target);
+                    let counted = live().iter().sum::<u64>() - before.iter().sum::<u64>();
+                    assert_eq!(counted, 1, "{what}: once a read of it is declared");
+                    drop(target);
+                    assert_eq!(live(), before, "{what}: once it is gone");
+                    let (_, asked) = of(READ | TARGET, at).expect("the same shapes");
+                    drawn(&asked, &outs[1]);
+                    let want = readers.read(name, &device, &asked);
+                    let bits = |read: [[f32; 4]; 4]| read.map(|texel| texel.map(f32::to_bits));
+                    assert_eq!(bits(got), bits(want), "{what}: {got:?} for {want:?}");
+                    let [got, want] = [0, 1].map(|of| texels_of(&outs[of]));
+                    assert!(got == want, "{what}: {got:?} for {want:?}");
+                    // The draws' colours and alphas, from the first row to the last.
+                    let last = got.len() - 1;
+                    assert!(
+                        (0..3).all(|c| (got[0][c] - got[last][c]).abs() > 0.05),
+                        "{what}: {:?} to {:?}",
+                        got[0],
+                        got[last]
+                    );
+                    let alphas = [PixelFormat::BGRA10XR, PixelFormat::RGB10A82PXR10];
+                    let spread = (got[0][3] - got[last][3]).abs();
+                    assert_eq!(spread > 0.05, alphas.contains(&format), "{what}: alphas");
+                    println!("{what} read as one of ShaderRead usage");
+                }
             }
         });
     }
