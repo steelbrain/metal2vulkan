@@ -435,9 +435,9 @@ mod on_device {
     /// plus a tenth, rounded up.
     const CHANGES: [(Change, [u64; 2]); 8] = [
         (Change::Nothing, [2_189, 2_588]),
-        (Change::Upload, [2_732, 4_980]),
-        (Change::Aliased, [2_991, 5_240]),
-        (Change::Offsets, [2_760, 4_920]),
+        (Change::Upload, [2_732, 3_124]),
+        (Change::Aliased, [2_991, 3_384]),
+        (Change::Offsets, [2_760, 3_155]),
         (Change::Bytes, [4_726, 5_093]),
         (Change::Buffer, [4_704, 5_065]),
         (Change::Streams, [5_410, 5_771]),

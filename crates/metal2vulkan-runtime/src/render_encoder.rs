@@ -4737,15 +4737,16 @@ impl RenderCommandEncoder {
                 .invalid_resource();
             return Ok(());
         }
+        // Offsets moved since the last draw change the push bytes and the vertex buffers alone. The
+        // facts are of the buffers, whole: a Managed one's device copy, what the commit names of
+        // it and of a Shared one, and the copies its textures owe reach every offset, and what a
+        // draw looks at again it looks at below. A slot the draw writes, and a draw that reads an
+        // attachment, whose push bytes each draw fills, find theirs again.
         if self.dirty_offsets != [0; TABLES] {
             let updated = self.facts.held
                 && self.push_filled
                 && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
                 && !self.facts.attachments
-                && !self.facts.managed
-                && !draws.writes_memory
-                && !self.facts.host
-                && !index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
                 && draws.offsets.as_ref().is_some_and(|layout| {
                     !layout.writes(self.dirty_offsets)
                         && update_offsets(
