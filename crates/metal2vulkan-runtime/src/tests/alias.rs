@@ -9,6 +9,8 @@
 //! - A read of an alias, then a write of a texture nothing earlier in the command buffer wrote:
 //!   the segment ends between them, and the check sits at the head of the second.
 //! - Writes of P, Q and P in one command buffer: the second and third move in place.
+//! - A buffer over T's bytes filled, T written, and both again: T moves in place after each fill,
+//!   and after a last fill in the next command buffer.
 //! - T written, then U placed over its bytes, written and released, which leaves T no link: T's
 //!   next write, of half its rows, still moves it.
 //! - A draw whose fragment writes P after a dispatch wrote Q: P moves through the pass's
@@ -213,6 +215,57 @@ mod on_device {
             drop((p, q, inputs, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             println!("heap checks: {name}: moves in place after an alias's write");
+        });
+    }
+
+    /// Each write of a buffer leaves the textures over its bytes stale, a write after the texture's
+    /// own in the same command buffer among them: B filled, T written, B filled and T written move
+    /// T in place twice, and the last fill of a command buffer leaves T a move for the next one.
+    #[test]
+    fn every_device_moves_a_heap_texture_after_each_write_of_a_buffer_over_its_bytes() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device(Label::AliasBufferAgain, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let of = (0, PixelFormat::RGBA16Float, 64, 64);
+            let t = place(name, &device, heap, of, FIRST);
+            let b = (device.new_heap_buffer(heap, 0, 4096))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 1);
+            let texels = buffers.of(name, &device, &input(&t));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let fill = |cb: &CommandBuffer| {
+                let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                (blit.fill_buffer(&b, 0..b.length(), 0xa5))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                blit.end_encoding();
+            };
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            for _ in 0..2 {
+                fill(&cb);
+                write(name, &cb, &kernels, &t, &texels);
+            }
+            let in_place = moves(&device) - before;
+            fill(&cb);
+            run(name, &cb);
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &t, &texels);
+            run(name, &cb);
+            let next = moves(&device) - before;
+            println!("heap checks: {name}: {in_place} moves in place after two fills, {next} next");
+            assert_eq!(
+                (in_place, next),
+                (2, 1),
+                "{name}: the moves in place, and the next command buffer's"
+            );
+            drop((t, b, texels, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

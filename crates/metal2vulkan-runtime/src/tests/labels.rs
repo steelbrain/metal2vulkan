@@ -98,6 +98,7 @@ labels! {
     AFenceOfFlags3OrdersDeviceDataAcrossWaves = "a_fence_of_flags_3_orders_device_data_across_waves",
     AFenceOfFlags3OrdersThreadgroupDataAcrossWaves = "a_fence_of_flags_3_orders_threadgroup_data_across_waves",
     AliasApart = "alias_apart",
+    AliasBufferAgain = "alias_buffer_again",
     AliasBuffers = "alias_buffers",
     AliasDraw = "alias_draw",
     AliasExamined = "alias_examined",

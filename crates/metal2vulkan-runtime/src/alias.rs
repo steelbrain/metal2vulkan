@@ -496,10 +496,18 @@ impl Marks {
         for (place, access) in uses {
             if access.writes() && self.state(place) != State::Fresh {
                 self.mark(place.key(), || Arc::downgrade(place)).state = State::Fresh;
-                for link in lock(&place.links).textures.iter() {
+                let links = lock(&place.links);
+                for link in links.textures.iter() {
                     let key = link.place.as_ptr() as usize;
                     self.mark(key, || link.place.clone()).state = State::Stale;
                 }
+                // A buffer moves nothing, but its next write is one after this texture's.
+                for link in links.buffers.iter() {
+                    if let Some(mark) = self.marks.get_mut(&(link.place.as_ptr() as usize)) {
+                        mark.state = State::Stale;
+                    }
+                }
+                drop(links);
                 part.writes.push(Arc::clone(place));
             }
             let mark = self.mark(place.key(), || Arc::downgrade(place));
