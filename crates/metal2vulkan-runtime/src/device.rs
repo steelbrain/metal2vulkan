@@ -1773,10 +1773,9 @@ impl Device {
 
     /// No Metal counterpart: whether device creation enabled Vulkan's
     /// `bufferDeviceAddressCaptureReplay`, which it does where the device reports it and its driver
-    /// is not one of [`DriverBug::CaptureReplay`](crate::floor::DriverBug::CaptureReplay): then
-    /// every allocation of the pool is made with the capture-replay flags, a block of the pool
-    /// answers [`Block::capture_info`], and [`Device::take_block_replayed`] takes one again at its
-    /// device address.
+    /// is not one of [`DriverBug::CaptureReplay`]: then every allocation of the pool is made with
+    /// the capture-replay flags, a block of the pool answers [`Block::capture_info`], and
+    /// [`Device::take_block_replayed`] takes one again at its device address.
     pub fn buffer_device_address_capture_replay(&self) -> bool {
         self.shared.core.capture_replay.is_ok()
     }
