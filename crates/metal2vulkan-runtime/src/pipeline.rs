@@ -1134,6 +1134,14 @@ pub(crate) enum FieldValue {
     /// (`setTessellationFactorBuffer:offset:instanceStride:`), which a post-tessellation vertex
     /// function's control stage reads each patch's factors from.
     TessellationFactors,
+    /// A `u32`: the low 32 bits of the factor buffer's `instanceStride`, the bytes from one
+    /// instance's factors to the next's, which the control stage reads under a per-instance factor
+    /// step function.
+    TessellationFactorStride,
+    /// An `f32`: the render encoder's tessellation factor scale (`setTessellationFactorScale:`) as
+    /// the control stage of a state with `tessellationFactorScaleEnabled` reads it
+    /// (`metal2vulkan::bind::tessellation_factor_scale`).
+    TessellationFactorScale,
     /// A `u64`: the address of a patch draw's patch index buffer plus its offset
     /// (`patchIndexBuffer`, `patchIndexBufferOffset`), 0 for a draw without one, from which a
     /// post-tessellation vertex function's control stage reads each patch's `[[patch_id]]` at

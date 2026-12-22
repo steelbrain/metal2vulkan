@@ -466,6 +466,7 @@ surface! {
         enum Dispatch N;
         enum DrawCall N;
         fn alpha_test_code;
+        fn tessellation_factor_scale;
         struct IndexBufferRef N;
         struct SamplerDescriptor N;
         struct StageInRegion N;

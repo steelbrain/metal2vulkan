@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 115 | 115 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 116 | 116 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 37 | 26 | 0 | 0 | 52 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 37 | 27 | 0 | 0 | 52 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
@@ -322,6 +322,7 @@ Columns:
 | `VertexBufferOffset` | A draw whose vertex descriptor reads a vertex buffer at an offset at or past the buffer's length | every device (a public call's own check of its arguments) | `metal-documented`: a buffer's offset lies inside it; Metal's validation stops the bind | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (vertex_range)` | `-` |
 | `IndexBufferOffset` | An indexed draw whose index buffer offset is not a multiple of the index size, or whose indices leave the buffer | every device (a public call's own check of its arguments) | `metal-documented`: the offset is a multiple of the index size and the indices lie in the buffer; Metal's validation stops the draw | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)` | `-` |
 | `TessellationFactorOffset` | A tessellation factor buffer whose factors, at its address plus the offset, start at an odd byte | every device (a public call's own check of its arguments) | `metal-documented`: `setTessellationFactorBuffer:offset:instanceStride:`'s offset is a multiple of 4; Metal's validation stops a patch draw with any other | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_tessellation_factor_buffer)` | `-` |
+| `TessellationFactorStride` | A patch draw whose pipeline state steps the tessellation factors per instance, with the factor buffer bound at an odd `instanceStride`, which... | every device (a public call's own check of its arguments) | `metal-documented`: `setTessellationFactorBuffer:offset:instanceStride:`'s instance stride is a multiple of 4 | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)` | `-` |
 | `PatchIndexBufferOffset` | A patch draw's patch index buffer (`patchIndexBuffer`) at an offset that is not a multiple of 4 | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: Metal's validation stops a patch draw whose `patchIndexBufferOffset` is not a multiple of 4, directly and indirectly | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs` | `-` |
 | `ControlPointIndexBufferOffset` | An indexed patch draw's control-point index buffer (`controlPointIndexBuffer`) at an offset that is not a multiple of the index size the state's... | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: Metal's validation stops `drawIndexedPatches` whose `controlPointIndexBufferOffset` is not a multiple of the index size, directly and indirectly | 1: `crates/metal2vulkan-runtime/src/render_encoder.rs` | `-` |
 | `ArgumentPlace` | An indirect dispatch's arguments, an indexed draw's indices, a patch draw's patch or control-point indices, or a visibility result, at a byte of... | every device (a public call's own check of its arguments) | `ours`: `vkCmdDispatchIndirect` reads its arguments at a multiple of 4 in the `VkBuffer`, `vkCmdBindIndexBuffer` takes indices at a multiple of their size in the memory, a patch draw's control stage loads its indices through their address at that alignment, and `vkCmdCopyQueryPoolResults` writes 64-bit results at a multiple of 8, `VUID-vkCmdCopyQueryPoolResults-flags-00823`; a Metal buffer starts at an aligned address, so Metal's offset rules alone keep each aligned there | 5: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch_threadgroups_with_indirect_buffer)`, `crates/metal2vulkan-runtime/src/render_encoder.rs` (+3) | `-` |
@@ -648,6 +649,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::VertexBufferOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (vertex_range)`
 - `rt:Refusal::IndexBufferOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`
 - `rt:Refusal::TessellationFactorOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs (set_tessellation_factor_buffer)`
+- `rt:Refusal::TessellationFactorStride`: `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`
 - `rt:Refusal::PatchIndexBufferOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs`
 - `rt:Refusal::ControlPointIndexBufferOffset`: `crates/metal2vulkan-runtime/src/render_encoder.rs`
 - `rt:Refusal::ArgumentPlace`: `crates/metal2vulkan-runtime/src/encoder.rs (dispatch_threadgroups_with_indirect_buffer)`; `crates/metal2vulkan-runtime/src/render_encoder.rs`; `crates/metal2vulkan-runtime/src/render_encoder.rs (arguments_checked)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (set_visibility_result_mode)`

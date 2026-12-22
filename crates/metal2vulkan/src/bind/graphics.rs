@@ -1,5 +1,6 @@
 //! A Metal draw call in Metal's terms ([`DrawCall`], with its index buffer, [`IndexBufferRef`]),
-//! and the code a pipeline's private alpha test compares with ([`alpha_test_code`]). How a draw
+//! the code a pipeline's private alpha test compares with ([`alpha_test_code`]) and the scale a
+//! pipeline's tessellation factors are multiplied by ([`tessellation_factor_scale`]). How a draw
 //! becomes Vulkan draws, after the pipeline's interface and push fields, is the consumer's.
 
 use crate::vk;
@@ -95,4 +96,65 @@ pub fn alpha_test_code(reference: f32) -> u32 {
         false => f64::from(reference.clamp(0.0, 1.0)),
     };
     (clamped * 255.0).round_ties_even() as u32
+}
+
+/// The value of `PushField::TessellationFactorScale` for the render encoder's scale `scale`
+/// (`setTessellationFactorScale:`), or `None` for a scale under which Metal draws no patch of a
+/// pipeline with `tessellationFactorScaleEnabled`: the scale rounded to `half`, to nearest and to
+/// even at a tie, an infinite one as 2^32, which takes every positive factor past the largest
+/// level. A NaN, a negative scale and one that rounds to zero draw nothing, as does an encoder
+/// that sets none (measured on an Apple M3 Max under macOS 27.0.1, with 2.0005 read as 2, 2^-15
+/// as itself, 2^-30 as zero, and an infinity drawing the largest level). A runtime fills the push
+/// field with it, and records no patch draw of such a pipeline where it is `None`.
+pub fn tessellation_factor_scale(scale: f32) -> Option<f32> {
+    if scale.is_nan() || scale <= 0.0 {
+        return None;
+    }
+    // A `half`'s step at the scale: 2^(e - 10) of its exponent `e`, 2^-24 below 2^-14.
+    let exponent = (((scale.to_bits() >> 23) & 0xff) as i32 - 127).max(-14);
+    let step = f64::from_bits(((1023 + exponent - 10) as u64) << 52);
+    let half = (f64::from(scale) / step).round_ties_even() * step;
+    match half {
+        0.0 => None,
+        half if half >= 65_536.0 => Some(4_294_967_296.0),
+        half => Some(half as f32),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tessellation_factor_scale;
+
+    /// The scale a draw pushes is the nearest `half`, an even one at a tie, 2^32 for what rounds
+    /// past the largest, and none for what Metal culls every patch under.
+    #[test]
+    fn a_tessellation_factor_scale_is_the_nearest_positive_half() {
+        let subnormal = |k: f32| k * (1.0 / 16_777_216.0);
+        for (scale, pushed) in [
+            (1.0, Some(1.0)),
+            (2.0005, Some(2.0)),
+            (1.0 + 1.0 / 2048.0, Some(1.0)),
+            (1.0 + 3.0 / 2048.0, Some(1.0 + 1.0 / 512.0)),
+            (1.0 + 1.5 / 1024.0 + 1e-6, Some(1.0 + 2.0 / 1024.0)),
+            (1.999_999_9, Some(2.0)),
+            (1.0 / 32_768.0, Some(1.0 / 32_768.0)),
+            (subnormal(1.0), Some(subnormal(1.0))),
+            (subnormal(0.5), None),
+            (subnormal(0.75), Some(subnormal(1.0))),
+            (1.0 / 1_073_741_824.0, None),
+            (f32::from_bits(1), None),
+            (65_504.0, Some(65_504.0)),
+            (65_519.0, Some(65_504.0)),
+            (65_520.0, Some(4_294_967_296.0)),
+            (f32::MAX, Some(4_294_967_296.0)),
+            (f32::INFINITY, Some(4_294_967_296.0)),
+            (0.0, None),
+            (-0.0, None),
+            (-1.0, None),
+            (f32::NEG_INFINITY, None),
+            (f32::NAN, None),
+        ] {
+            assert_eq!(tessellation_factor_scale(scale), pushed, "{scale}");
+        }
+    }
 }

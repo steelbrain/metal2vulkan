@@ -76,9 +76,9 @@
 //!    0, and Vulkan discards a patch with an outer level at or below zero;
 //! 2. with `tessellationFactorScaleEnabled`, every factor is multiplied by the encoder's scale,
 //!    which Metal converts to `half` first (the binder pushes it so rounded, an infinite one as
-//!    2^32, which takes every positive factor past the maximum level as infinity does, and
-//!    refuses one that is not a positive `half`); the product of two `half`s is exact in
-//!    `float`;
+//!    2^32, which takes every positive factor past the maximum level as infinity does, and draws
+//!    nothing under one that is not a positive `half`, as Metal does:
+//!    `bind::tessellation_factor_scale`); the product of two `half`s is exact in `float`;
 //! 3. every factor is clamped to its partition's range: `[1, max]` for `pow2` and `integer`,
 //!    `[1, max - 1]` for `fractionalOdd`, `[2, max]` for `fractionalEven`, `max` the descriptor's
 //!    `maxTessellationFactor` (at most the device's `maxTessellationGenerationLevel`, which link

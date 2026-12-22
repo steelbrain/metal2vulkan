@@ -31,19 +31,19 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 654 |
+| implemented Metal items | 655 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 652 |
-| of the reachable, exercised by the suite's Metal leg | 570 |
+| so reachable by some case | 653 |
+| of the reachable, exercised by the suite's Metal leg | 571 |
 | of the reachable, not exercised | 82 |
 | share of the reachable exercised | 87% |
-| of those exercised, no case reaching it loosens anything | 345 |
+| of those exercised, no case reaching it loosens anything | 346 |
 | of those exercised, a case reaching it loosens some site | 225 |
 | case modules | 223 |
 | committed recordings | 1591 |
 | distinct SDK items the Metal leg reaches, of any status | 814 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9789 |
+| ledger rows (a case whose gap is recorded) | 9734 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -364,7 +364,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 |---|---|---|---|---|---|
 | `MTLArgument` | 17 | 0 | 0 | 17 |  |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 2 | 7 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
-| `MTLRenderCommandEncoder` | 70 | 0 | 63 | 7 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
+| `MTLRenderCommandEncoder` | 71 | 0 | 64 | 7 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
 | `MTLDevice` | 29 | 1 | 22 | 6 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
 | the header's free functions | 5 | 0 | 0 | 5 |  |
 | `MTLComputeCommandEncoder` | 33 | 0 | 30 | 3 | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`… |
@@ -456,7 +456,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLArgument.h` | 77 | 59 | 18 |
 | `MTLRasterizationRate.h` | 25 | 12 | 13 |
 | `MTLDevice.h` | 39 | 31 | 8 |
-| `MTLRenderCommandEncoder.h` | 70 | 63 | 7 |
+| `MTLRenderCommandEncoder.h` | 71 | 64 | 7 |
 | `MTLLibrary.h` | 40 | 35 | 5 |
 | `MTLRenderPipeline.h` | 102 | 97 | 5 |
 | `MTLComputeCommandEncoder.h` | 33 | 30 | 3 |
@@ -713,9 +713,9 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `surface_fills` | 1 | 0 | every field | 0 |
 | `surface_textures` | 10 | 10 | every field | 29 |
 | `swizzled_storage` | 6 | 6 | every field | 41 |
-| `tessellation_crossings` | 6 | 6 | every field | 106 |
+| `tessellation_crossings` | 6 | 6 | every field | 107 |
 | `tessellation_rendered` | 1 | 1 | every field | 123 |
-| `tessellation_sweeps` | 7 | 7 | every field | 108 |
+| `tessellation_sweeps` | 7 | 7 | every field | 109 |
 | `texel_swizzles` | 6 | 6 | every field | 39 |
 | `texel_views` | 2 | 2 | every field | 39 |
 | `texture_accesses` | 1 | 1 | every field | 20 |
@@ -1390,6 +1390,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `updateFence:afterStages:` | no | — | — |
 | `waitForFence:beforeStages:` | no | — | — |
 | `setTessellationFactorBuffer:offset:instanceStride:` | yes | `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps` | 14 |
+| `setTessellationFactorScale:` | yes | `tessellation_crossings`, `tessellation_sweeps` | 13 |
 | `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:` | yes | `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps` | 14 |
 | `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | no | — | — |
 | `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:` | yes | `tessellation_sweeps` | 7 |
@@ -2022,7 +2023,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLRenderCommandEncoder` `setMeshBuffer:offset:atIndex:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_partial_barriers` |
 | `MTLRenderCommandEncoder` `setObjectBuffer:offset:atIndex:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_draws`, `mesh_partial_barriers` |
 | `MTLRenderCommandEncoder` `setObjectBytes:length:atIndex:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_draws`, `mesh_partial_barriers` |
-| `MTLRenderCommandEncoder` `setTessellationFactorScale:` | missing | a tessellation factor scale; a state that enables one is refused (`RenderPipelineKind::Tessellation`) | `tessellation_crossings`, `tessellation_sweeps` |
 | `MTLRenderCommandEncoder` `setTileBuffer:offset:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setTileBytes:length:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
 | `MTLRenderCommandEncoder` `setTileTexture:atIndex:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
@@ -5394,59 +5394,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `swizzled-storage-rgba8unorm` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
 | `swizzled-storage-rgba8unorm` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `swizzled-storage-rgba8unorm` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-factor-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-scales` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
 | `texel-swizzles-r32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
 | `texel-swizzles-r32uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
 | `texel-swizzles-rg32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer made with a swizzle that changes its format's read (`Gap::TextureBuff… |
@@ -11750,8 +11697,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
-| `tessellation-factor-scales` | Refused until built: `setTessellationFactorScale:` is no runtime method (the runtime README's known gaps of render encoders, "Not built, and so not methods"), s… |
-| `tessellation-factor-scales` | Refused until built: `setTessellationFactorScale:` is no runtime method (the runtime README's known gaps of render encoders, "Not built, and so not methods"), s… |
 | `vertex-step-rate-instances` | Refused on a device without `supportsNonZeroFirstInstance` (lavapipe's): a draw at a base instance other than 0 through a state that steps a layout per instance… |
 | `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
 | `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |

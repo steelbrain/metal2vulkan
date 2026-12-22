@@ -1642,7 +1642,7 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	textureBarrier	yes	M			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	updateFence:afterStages:		I	runtime	RenderCommandEncoder::update_fence			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	waitForFence:beforeStages:		I	runtime	RenderCommandEncoder::wait_for_fence			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTessellationFactorBuffer:offset:instanceStride:		I	runtime	RenderCommandEncoder::set_tessellation_factor_buffer			
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTessellationFactorScale:		M			a tessellation factor scale; a state that enables one is refused (`RenderPipelineKind::Tessellation`)	S	encoder-calls
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTessellationFactorScale:		I	runtime	RenderCommandEncoder::set_tessellation_factor_scale			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:		I	runtime	RenderCommandEncoder::draw_patches			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:		I	runtime	RenderCommandEncoder::draw_patches_indirect			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:		I	runtime	RenderCommandEncoder::draw_indexed_patches			

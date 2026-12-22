@@ -115,6 +115,7 @@ impl Refusal {
             Refusal::VertexBufferOffset { .. } => RefusalBasis::MetalDocumented,
             Refusal::IndexBufferOffset { .. } => RefusalBasis::MetalDocumented,
             Refusal::TessellationFactorOffset { .. } => RefusalBasis::MetalDocumented,
+            Refusal::TessellationFactorStride { .. } => RefusalBasis::MetalDocumented,
             Refusal::PatchIndexBufferOffset { .. } => RefusalBasis::MetalMeasured,
             Refusal::ControlPointIndexBufferOffset { .. } => RefusalBasis::MetalMeasured,
             Refusal::ArgumentPlace { .. } => RefusalBasis::Ours,

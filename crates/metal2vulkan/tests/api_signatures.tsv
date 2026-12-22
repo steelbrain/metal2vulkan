@@ -3200,6 +3200,7 @@ fn	metal2vulkan::bind::alpha_test_code	pub fn alpha_test_code(reference: f32) ->
 fn	metal2vulkan::bind::clamped_depth	pub const fn clamped_depth(bits: u32) -> u32
 fn	metal2vulkan::bind::function_table_entry_offset	pub fn function_table_entry_offset(index: u32) -> u64
 fn	metal2vulkan::bind::function_table_header	pub fn function_table_header(size: u32) -> [u32; 2]
+fn	metal2vulkan::bind::tessellation_factor_scale	pub fn tessellation_factor_scale(scale: f32) -> Option<f32>
 fn	metal2vulkan::device::vk_stage	pub fn vk_stage(stage: Stage) -> vk::ShaderStage
 fn	metal2vulkan::metal::format::alpha_in_red	pub fn alpha_in_red(pf: PixelFormat, profile: &DeviceProfile) -> bool
 fn	metal2vulkan::metal::format::alpha_in_red_format	pub fn alpha_in_red_format(pf: PixelFormat) -> Option<vk::Format>
@@ -6596,6 +6597,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_stencil_front_back_refere
 method	metal2vulkan-runtime::RenderCommandEncoder::set_stencil_reference_value	pub fn set_stencil_reference_value(&mut self, value: u32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_stencil_store_action	pub fn set_stencil_store_action(&mut self, action: StoreAction) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_tessellation_factor_buffer	pub fn set_tessellation_factor_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, instance_stride: u64) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_tessellation_factor_scale	pub fn set_tessellation_factor_scale(&mut self, scale: f32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_triangle_fill_mode	pub fn set_triangle_fill_mode(&mut self, mode: TriangleFillMode) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer	pub fn set_vertex_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_buffer_offset	pub fn set_vertex_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error>
@@ -9266,6 +9268,7 @@ variant	metal2vulkan-runtime::Refusal::StencilAttachment	StencilAttachment
 variant	metal2vulkan-runtime::Refusal::SurfaceModifiers	SurfaceModifiers { planes: usize, handle: ExportHandle }
 variant	metal2vulkan-runtime::Refusal::SurfacePlanes	SurfacePlanes { planes: usize, pitch_multiple: u64, start_multiple: u64 }
 variant	metal2vulkan-runtime::Refusal::TessellationFactorOffset	TessellationFactorOffset { offset: u64 }
+variant	metal2vulkan-runtime::Refusal::TessellationFactorStride	TessellationFactorStride { stride: u64 }
 variant	metal2vulkan-runtime::Refusal::TextureArgumentIndex	TextureArgumentIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureArrayLength	TextureArrayLength { array_length: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureBufferAlignment	TextureBufferAlignment { pixel_format: PixelFormat, offset: u64, alignment: u64 }

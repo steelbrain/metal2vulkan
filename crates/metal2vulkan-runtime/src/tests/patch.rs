@@ -707,21 +707,9 @@ BUFFER_META"#;
     /// written.
     #[test]
     fn every_device_reads_a_patch_draw_s_base_instance_after_tessellation() {
-        let Some(engine) = library(&engine_dir().join("tess_draw_bases.ll")) else {
+        let Some(d) = slot_patches(TessellationFactorStepFunction::PerPatch) else {
             return;
         };
-        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
-            (engine.function("draw_bases_after_tessellation")).expect("the function"),
-        )));
-        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        d.rasterization_enabled = false;
-        let mut t = TessellationDescriptor::default();
-        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
-        t.partition_mode = TessellationPartitionMode::Integer;
-        t.max_tessellation_factor = 16;
-        d.tessellation = Some(t);
-        // One in half precision.
-        const ONE: u16 = 0x3c00;
         let (count, instances, base) = (2u32, 2u32, 3u32);
         each_device(Label::DrawPatchesBaseInstance, |name, _, device| {
             let state = state(name, &device, &d);
@@ -773,6 +761,167 @@ BUFFER_META"#;
                 assert_eq!(words, want, "{name}: indirect {indirect}: the slots");
             }
             println!("{name}: each patch of each instance read the draw's base instance");
+        });
+    }
+
+    /// One in half precision.
+    const ONE: u16 = 0x3c00;
+
+    /// `draw_bases_after_tessellation` (the owned fixture `engine/tess_draw_bases.ll`) with its
+    /// rasterization disabled, under integer partitioning up to 16 and factor step `step`: each
+    /// patch the factors do not cull writes one slot ([`drawn_slots`]). None where `llvm-as` is
+    /// missing.
+    fn slot_patches(step: TessellationFactorStepFunction) -> Option<RenderPipelineDescriptor> {
+        let engine = library(&engine_dir().join("tess_draw_bases.ll"))?;
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            (engine.function("draw_bases_after_tessellation")).expect("the function"),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = step;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        Some(d)
+    }
+
+    /// The patches, each an instance and a patch index, whose slot of `out` a
+    /// [`slot_patches`] draw wrote, in the slots' order.
+    fn drawn_slots(out: &Buffer) -> Vec<(u32, u32)> {
+        let contents = out.contents().expect("a Shared buffer");
+        // SAFETY: the buffer holds 32 slots of four words, which the finished draw wrote and whose
+        // writes reach the host.
+        let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 32 * 4) };
+        (words.chunks_exact(4))
+            .filter(|slot| slot[3] == 1)
+            .map(|slot| (slot[1], slot[0]))
+            .collect()
+    }
+
+    /// Under a per-instance factor step function a patch reads the factors of its instance, the
+    /// base instance counted, at the instance stride the factor buffer was bound with: two patches
+    /// of two instances from base instance 3, directly and from indirect arguments, over factors
+    /// of zero, which cull, but instance 3's patch 0 and instance 4's patch 1. `PerInstance` gives
+    /// both patches their instance's first factors, `PerPatchAndPerInstance` each patch its own;
+    /// a draw before with the stride 0, of the zeros at the buffer's start, draws nothing.
+    #[test]
+    fn every_device_steps_the_tessellation_factors_per_instance() {
+        use TessellationFactorStepFunction::{PerInstance, PerPatchAndPerInstance};
+        let steps = [
+            (PerInstance, vec![(3, 0), (3, 1)]),
+            (PerPatchAndPerInstance, vec![(4, 1), (3, 0)]),
+        ];
+        let Some(states) = (steps.into_iter())
+            .map(|(step, want)| Some((step, slot_patches(step)?, want)))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        each_device(Label::DrawPatchesFactorSteps, |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let (none, all) = (factors([0; 3], 0), factors([ONE; 3], ONE));
+            let mut records = vec![none; 10];
+            records[3 * 2] = all.clone();
+            records[4 * 2 + 1] = all;
+            let factors = buffers.of(&device, &records.concat());
+            let arguments = buffers.of(&device, &words(&[2, 2, 0, 3]));
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (step, d, want) in &states {
+                let state = state(name, &device, d);
+                for indirect in [false, true] {
+                    let case = format!("{name}: {step:?}, indirect {indirect}");
+                    let outs = [(); 2].map(|()| buffers.of(&device, &[0u8; 32 * 16]));
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{case}: {error}"));
+                    let draw = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|e| panic!("{case}: {e}"));
+                    };
+                    draw(encoder.set_render_pipeline_state(&state));
+                    for (out, stride) in outs.iter().zip([0, 16]) {
+                        draw(encoder.set_vertex_buffer(Some(out), 0, 0));
+                        draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, stride));
+                        draw(match indirect {
+                            true => encoder.draw_patches_indirect(3, None, &arguments, 0),
+                            false => encoder.draw_patches(3, 0, 2, None, 2, 3),
+                        });
+                    }
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    assert_eq!(drawn_slots(&outs[0]), [], "{case}: stride 0");
+                    assert_eq!(&drawn_slots(&outs[1]), want, "{case}: stride 16");
+                }
+            }
+            println!("{name}: each instance read its own factors");
+        });
+    }
+
+    /// Under an enabled factor scale a patch draws where Metal's does (measured on an Apple M3
+    /// Max): not until the encoder sets a scale, nor under 0, a negative scale, a NaN and one that
+    /// is 0 as a `half`; under 1, a scale that is subnormal as a `half` and an infinity it does. A
+    /// state that does not enable the scale draws under each.
+    #[test]
+    fn every_device_scales_the_tessellation_factors() {
+        let Some(plain) = slot_patches(TessellationFactorStepFunction::PerPatch) else {
+            return;
+        };
+        let mut scaled = plain.clone();
+        tessellation(&mut scaled).factor_scale_enabled = true;
+        let scales = [
+            (None, false),
+            (Some(1.0), true),
+            (Some(0.0), false),
+            (Some(f32::INFINITY), true),
+            (Some(-1.0), false),
+            (Some(1.0 / 32_768.0), true),
+            (Some(f32::NAN), false),
+            (Some(1.0 / 1_073_741_824.0), false),
+        ];
+        each_device(Label::DrawPatchesFactorScale, |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let one = factors([ONE; 3], ONE);
+            let factors = buffers.of(&device, &[one.clone(), one].concat());
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (enabled, d) in [(true, &scaled), (false, &plain)] {
+                let state = state(name, &device, d);
+                let outs = scales.map(|_| buffers.of(&device, &[0u8; 32 * 16]));
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                for (out, (scale, _)) in outs.iter().zip(scales) {
+                    draw(encoder.set_vertex_buffer(Some(out), 0, 0));
+                    if let Some(scale) = scale {
+                        encoder.set_tessellation_factor_scale(scale);
+                    }
+                    draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                for (out, (scale, draws)) in outs.iter().zip(scales) {
+                    let want: &[(u32, u32)] = match draws || !enabled {
+                        true => &[(0, 0), (0, 1)],
+                        false => &[],
+                    };
+                    let case = format!("{name}: enabled {enabled}, scale {scale:?}");
+                    assert_eq!(drawn_slots(out), want, "{case}");
+                }
+            }
+            println!("{name}: patches drawn under the scales Metal draws them under");
         });
     }
 
@@ -1402,7 +1551,11 @@ BUFFER_META"#;
         tessellation(&mut scaled).factor_scale_enabled = true;
         tessellation(&mut indexed).control_point_index_type =
             TessellationControlPointIndexType::UInt16;
+        let stepped = per_instance.clone();
+        per_instance.support_indirect_command_buffers = true;
+        scaled.support_indirect_command_buffers = true;
         each_device(Label::DrawPatchesRefused, |name, _, device| {
+            // No command of an indirect command buffer carries the stride or the scale.
             for (case, d) in [("a per-instance step", &per_instance), ("a scale", &scaled)] {
                 let got = device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers);
                 assert!(
@@ -1418,6 +1571,7 @@ BUFFER_META"#;
             }
             let patch_state = state(name, &device, &d);
             let indexed_state = state(name, &device, &indexed);
+            let stepped_state = state(name, &device, &stepped);
             let plain_state = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -1519,6 +1673,17 @@ BUFFER_META"#;
                     index_size: 2,
                 }),
                 "an indirect draw's control-point indices at a byte not a multiple of their size",
+            );
+            encoder
+                .set_render_pipeline_state(&stepped_state)
+                .expect("a state");
+            encoder
+                .set_tessellation_factor_buffer(Some(&factors), 8, 7)
+                .expect("the factors");
+            same(
+                encoder.draw_patches(3, 0, 2, None, 1, 0),
+                refused(Refusal::TessellationFactorStride { stride: 7 }),
+                "an odd instance stride of a state that steps per instance",
             );
             encoder
                 .set_render_pipeline_state(&plain_state)

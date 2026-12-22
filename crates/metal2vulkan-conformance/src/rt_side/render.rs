@@ -814,6 +814,10 @@ impl RtSide<'_> {
                 (encoder.set_tessellation_factor_buffer(held, *offset, *instance_stride))
                     .map_err(of_rt)
             }
+            RenderStep::TessellationFactorScale { bits } => {
+                encoder.set_tessellation_factor_scale(f32::from_bits(*bits));
+                Ok(())
+            }
             RenderStep::DrawPatches {
                 control_points,
                 first,

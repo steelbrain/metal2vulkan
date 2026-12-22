@@ -1513,6 +1513,16 @@ pub enum Refusal {
         /// The offset asked for.
         offset: u64,
     },
+    /// A patch draw whose pipeline state steps the tessellation factors per instance, with the
+    /// factor buffer bound at an odd `instanceStride`, which would start an instance's factors at
+    /// an odd byte: a factor is a `half`.
+    ///
+    /// Basis: metal-documented (`setTessellationFactorBuffer:offset:instanceStride:`'s instance
+    /// stride is a multiple of 4).
+    TessellationFactorStride {
+        /// The instance stride the factor buffer was bound with.
+        stride: u64,
+    },
     /// A patch draw's patch index buffer (`patchIndexBuffer`) at an offset that is not a multiple
     /// of 4: each patch index is a `uint`.
     ///
@@ -2312,9 +2322,10 @@ pub enum RenderPipelineKind {
     /// Vertex amplification (`maxVertexAmplificationCount` above 1).
     VertexAmplification,
     /// A post-tessellation vertex function's tessellation state that the runtime does not build:
-    /// a per-instance factor step function (`MTLTessellationFactorStepFunctionPerInstance` or
-    /// `PerPatchAndPerInstance`) or an enabled factor scale (`tessellationFactorScaleEnabled`),
-    /// which no replay stream's states use. A descriptor's tessellation state with a vertex
+    /// under `supportIndirectCommandBuffers`, a per-instance factor step function
+    /// (`MTLTessellationFactorStepFunctionPerInstance` or `PerPatchAndPerInstance`) or an enabled
+    /// factor scale (`tessellationFactorScaleEnabled`), whose instance stride and scale no command
+    /// of an indirect command buffer carries. A descriptor's tessellation state with a vertex
     /// function that is not post-tessellation is ignored, as Metal ignores it.
     Tessellation,
     /// Stages the translator synthesizes beside the functions' but a tessellation's: lines drawn as
@@ -4242,6 +4253,10 @@ impl fmt::Display for Refusal {
             Refusal::TessellationFactorOffset { offset } => write!(
                 f,
                 "tessellation factors at offset {offset} start at an odd byte"
+            ),
+            Refusal::TessellationFactorStride { stride } => write!(
+                f,
+                "tessellation factors {stride} bytes apart start at an odd byte"
             ),
             Refusal::PatchIndexBufferOffset { offset } => write!(
                 f,

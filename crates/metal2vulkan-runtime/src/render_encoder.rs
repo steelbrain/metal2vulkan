@@ -180,7 +180,7 @@ use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{live_padded_plane, StorageGap, Texture, TextureInner, TextureObject};
 use crate::visibility::Results;
 use ash::vk;
-use metal2vulkan::bind::alpha_test_code;
+use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
 use metal2vulkan::metal::format::{integer_channels_word, FormatEmulation, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
@@ -1161,10 +1161,8 @@ struct Depths {
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
 /// visibility result mode, of a `Reset` pass and of an `Accumulate` one
 /// ([`VisibilityResultType::Accumulate`]). Not built,
-/// and so not methods: the store action options setters, tile functions, and
-/// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
-/// refused). A draw of what the runtime does not build is [`Gap::Draw`], naming its
-/// [`DrawKind`].
+/// and so not methods: the store action options setters and tile functions. A draw of what the
+/// runtime does not build is [`Gap::Draw`], naming its [`DrawKind`].
 ///
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
@@ -1214,6 +1212,11 @@ pub struct RenderCommandEncoder {
     folded: bool,
     /// The tessellation factor buffer and its offset, borrowed likewise.
     factors: Option<(Lent<Buffer>, u64)>,
+    /// The instance stride the tessellation factor buffer was bound with.
+    factor_stride: u64,
+    /// The tessellation factor scale as a draw pushes it (`tessellation_factor_scale`), `None`
+    /// where a state that enables the scale draws no patch: until the encoder sets one, too.
+    factor_scale: Option<f32>,
     /// The addresses of the patch index buffer and the control-point index buffer the push bytes
     /// hold, each 0 where the last draw had none.
     patch_indices: [u64; 2],
@@ -1404,6 +1407,8 @@ impl CommandBuffer {
                     chroma: Chroma::default(),
                     folded: false,
                     factors: None,
+                    factor_stride: 0,
+                    factor_scale: None,
                     patch_indices: [0; 2],
                     renders_into: false,
                     depths: Depths::default(),
@@ -4488,9 +4493,9 @@ impl RenderCommandEncoder {
 
     /// `setTessellationFactorBuffer:offset:instanceStride:`. `None` unbinds it. A draw of
     /// patches pushes the buffer's address plus `offset`, from which the pipeline state's control
-    /// stage reads each patch's factors; `instance_stride` is read only under a per-instance
-    /// factor step function, which the runtime refuses
-    /// ([`RenderPipelineKind::Tessellation`](crate::RenderPipelineKind::Tessellation)). The
+    /// stage reads each patch's factors; under a per-instance factor step function it reads those
+    /// of the instance, the draw's base instance counted, `instance_stride` bytes apart, the low
+    /// 32 bits of it, and under any other step it reads no stride. The
     /// command buffer keeps the buffer until it retires. An offset 2 past a multiple of 4, which
     /// Metal's validation refuses, is read at that byte, as plain Metal reads it.
     ///
@@ -4502,11 +4507,11 @@ impl RenderCommandEncoder {
         offset: u64,
         instance_stride: u64,
     ) -> Result<(), Error> {
-        let _ = instance_stride;
         let factors = match buffer {
             Some(buffer) => {
                 if let Some((held, at)) = &self.factors {
-                    if held.address() == buffer.address() && *at == offset {
+                    let stride = self.factor_stride == instance_stride;
+                    if held.address() == buffer.address() && *at == offset && stride {
                         return Ok(());
                     }
                 }
@@ -4524,8 +4529,24 @@ impl RenderCommandEncoder {
             None => None,
         };
         self.factors = factors;
+        self.factor_stride = instance_stride;
         self.changed();
         Ok(())
+    }
+
+    /// `setTessellationFactorScale:`: what a patch draw through a state with
+    /// `tessellationFactorScaleEnabled` multiplies each factor by, rounded to `half` first, before
+    /// the factor is clamped to the state's range; a state that does not enable it reads none.
+    /// Every scale is accepted, as on Metal. Under 0, a scale that rounds to it, a negative one and
+    /// a NaN, and until the encoder sets one, such a state's patch draws draw nothing, and record
+    /// nothing; an infinite one draws every patch at its largest level (measured on an Apple M3
+    /// Max, macOS 27.0.1).
+    pub fn set_tessellation_factor_scale(&mut self, scale: f32) {
+        let scale = tessellation_factor_scale(scale);
+        if scale != self.factor_scale {
+            self.factor_scale = scale;
+            self.push_filled = false;
+        }
     }
 
     /// `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:`
@@ -4752,6 +4773,10 @@ impl RenderCommandEncoder {
         if patches && !executes && self.factors.is_none() {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
+        if draws.factor_stride && !self.factor_stride.is_multiple_of(2) {
+            let stride = self.factor_stride;
+            return Err(Error::Refused(Refusal::TessellationFactorStride { stride }));
+        }
         // A patch draw's patch index buffer and control-point index buffer, each with its offset.
         // An execution's commands carry their indices' addresses, and its state's control-point
         // index type was checked against the buffer's kinds as a direct draw's against the call
@@ -4825,6 +4850,10 @@ impl RenderCommandEncoder {
             }
         };
         let index_buffer = index.map(|(buffer, ..)| buffer);
+        // The scale culls every patch: no function of the draw's runs.
+        if draws.factor_scale && self.factor_scale.is_none() {
+            return Ok(());
+        }
         // A function of the draw's that uses a texture slot holding a texture of `Memoryless`
         // storage: plain Metal fails the command buffer, and the draw records nothing.
         if self.memoryless
@@ -5340,6 +5369,8 @@ impl RenderCommandEncoder {
                         self.viewport_count as u32,
                         (near as f32).to_bits(),
                         ((far - near) as f32).to_bits(),
+                        self.factor_stride as u32,
+                        self.factor_scale.map_or(0, f32::to_bits),
                     ],
                     (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
                     state,
@@ -7523,7 +7554,8 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// slot or colour of `in_place` reads its colour's input attachment, or a colour its tile image,
 /// its word's bit 31 set; the alpha test's code and the encoder's viewport count are the encoder's;
 /// a patch draw's addresses are those of its tessellation factors, its patch indices and its
-/// control-point indices, `[factors, patches, control_points]`, each 0 where it has none.
+/// control-point indices, `[factors, patches, control_points]`, each 0 where it has none, and its
+/// factors' instance stride and scale the encoder's.
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     (tables, (nil, zero, whole), [factors, patches, control_points]): (
@@ -7531,7 +7563,7 @@ fn fill_push(
         (u64, u64, u64),
         [u64; 3],
     ),
-    [alpha_test, viewports, near, span]: [u32; 4],
+    [alpha_test, viewports, near, span, stride, scale]: [u32; 6],
     (moved, shadow_slots, in_place, pass): (&[Moved], &[(usize, u32)], &InPlace, &Pass),
     state: &RenderPipelineState,
 ) {
@@ -7621,6 +7653,13 @@ fn fill_push(
             }
             FieldValue::TessellationFactors => {
                 bytes[at..at + 8].copy_from_slice(&factors.to_le_bytes());
+            }
+            FieldValue::TessellationFactorStride => {
+                bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
+            }
+            // A draw under no scale records nothing (`draw`).
+            FieldValue::TessellationFactorScale => {
+                bytes[at..at + 4].copy_from_slice(&scale.to_le_bytes());
             }
             FieldValue::PatchIndices => bytes[at..at + 8].copy_from_slice(&patches.to_le_bytes()),
             FieldValue::ControlPointIndices => {

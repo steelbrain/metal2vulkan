@@ -433,6 +433,8 @@ labels! {
     DrawPatchesBoundStride = "draw_patches_bound_stride",
     DrawPatchesConstantPoints = "draw_patches_constant_points",
     DrawPatchesCopiedPoints = "draw_patches_copied_points",
+    DrawPatchesFactorScale = "draw_patches_factor_scale",
+    DrawPatchesFactorSteps = "draw_patches_factor_steps",
     DrawPatchesFullRange = "draw_patches_full_range",
     DrawPatchesFullRange128 = "draw_patches_full_range_128",
     DrawPatchesIndirect = "draw_patches_indirect",

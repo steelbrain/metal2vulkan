@@ -85,9 +85,11 @@
 //! its patch indices ([`FieldValue::PatchIndices`]) and, under a control-point index type, its
 //! control points' indices ([`FieldValue::ControlPointIndices`]); the evaluation stage reaches
 //! its control points' and patches' buffers through their pushed addresses, at the strides of the
-//! descriptor's layouts ([`FieldValue::Word`]). A per-instance factor step function and an enabled
-//! factor scale, which the replay streams' states never use, are refused
-//! ([`RenderPipelineKind::Tessellation`]).
+//! descriptor's layouts ([`FieldValue::Word`]). Under a per-instance factor step function the
+//! control stage reads the factor buffer's instance stride
+//! ([`FieldValue::TessellationFactorStride`]), and under an enabled factor scale the encoder's
+//! scale ([`FieldValue::TessellationFactorScale`]); a state made for indirect command buffers with
+//! either is refused ([`RenderPipelineKind::Tessellation`]), as no command carries them.
 //!
 //! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`) is a content of its
 //! own, compiled at each creation (`Device::compile_mesh_pipeline`), as the translator gives no
@@ -495,6 +497,12 @@ pub(crate) struct Draws {
     /// Whether the vertex function is post-tessellation: the content draws patches alone, through
     /// its patch-class `VkPipeline`, and reads the encoder's tessellation factor buffer.
     pub(crate) patches: bool,
+    /// Whether the control stage reads the tessellation factor buffer's instance stride: a
+    /// per-instance factor step function.
+    pub(crate) factor_stride: bool,
+    /// Whether the control stage reads the encoder's tessellation factor scale
+    /// (`tessellationFactorScaleEnabled`).
+    pub(crate) factor_scale: bool,
     /// A post-tessellation vertex function's control-point index type
     /// (`tessellationControlPointIndexType`), `None` for any other function: other than `None`,
     /// the content draws indexed patches alone, whose control stage reads each control point's
@@ -1906,6 +1914,8 @@ fn draws(
                 }
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
+                PushField::TessellationFactorInstanceStride => FieldValue::TessellationFactorStride,
+                PushField::TessellationFactorScale => FieldValue::TessellationFactorScale,
                 PushField::PatchIndexAddress => FieldValue::PatchIndices,
                 PushField::ControlPointIndexAddress => FieldValue::ControlPointIndices,
                 // The encoder's reference, which a fragment function under the private alpha test
@@ -2044,6 +2054,8 @@ fn draws(
         blocks,
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),
+        factor_stride: pushes(pipeline, PushField::TessellationFactorInstanceStride),
+        factor_scale: pushes(pipeline, PushField::TessellationFactorScale),
         control_point_index_type: (pipeline.graphics.tessellation.as_ref())
             .map_or(TessellationControlPointIndexType::None, |t| {
                 t.control_point_index_type
@@ -2085,24 +2097,29 @@ fn refuse(d: &RenderPipelineDescriptor) -> Result<(), Error> {
     Err(Error::Unsupported(Gap::RenderPipeline { kind }))
 }
 
+/// Whether a draw of `pipeline` pushes `field`.
+fn pushes(pipeline: &RenderPipeline, field: PushField) -> bool {
+    (pipeline.interface.push.iter()).any(|p| p.fields.iter().any(|f| f.field == field))
+}
+
 /// What the translator's pipeline states that the runtime does not build, where it states one;
-/// `enabled` is what device creation enabled, and `mesh` whether it is a mesh render pipeline,
-/// whose stages are a task stage (the object function's or its launcher), the mesh stage and the
-/// fragment stage.
+/// `enabled` is what device creation enabled, `mesh` whether it is a mesh render pipeline, whose
+/// stages are a task stage (the object function's or its launcher), the mesh stage and the
+/// fragment stage, and `indirect` whether the state is made for indirect command buffers
+/// (`supportIndirectCommandBuffers`).
 fn unbuilt(
     pipeline: &RenderPipeline,
     enabled: &EnabledCaps,
-    mesh: bool,
+    (mesh, indirect): (bool, bool),
 ) -> Option<RenderPipelineKind> {
     use metal2vulkan::vk::ShaderStage;
     let g = &pipeline.graphics;
     let requirements = &pipeline.requirements;
-    // A tessellation state the control stage reads beside the factors' address: the instance
-    // stride of a per-instance step function, or the scale.
-    let pushes =
-        |field| (pipeline.interface.push.iter()).any(|p| p.fields.iter().any(|f| f.field == field));
-    let tessellated = pushes(PushField::TessellationFactorInstanceStride)
-        || pushes(PushField::TessellationFactorScale);
+    // What the control stage reads beside the factors' address, which no command of an indirect
+    // command buffer carries: the instance stride of a per-instance step function, or the scale.
+    let tessellated = indirect
+        && (pushes(pipeline, PushField::TessellationFactorInstanceStride)
+            || pushes(pipeline, PushField::TessellationFactorScale));
     // A post-tessellation function's pipeline: its synthesized vertex and control stages, and the
     // function's evaluation stage.
     let stages: &[ShaderStage] = match (g.tessellation, mesh) {
@@ -2614,7 +2631,8 @@ impl RenderCompiled {
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
         let mesh = content.mesh;
-        if let Some(kind) = unbuilt(pipeline, translator.profile().enabled(), mesh.is_some()) {
+        let made = (mesh.is_some(), content.indirect);
+        if let Some(kind) = unbuilt(pipeline, translator.profile().enabled(), made) {
             return Err(Error::Unsupported(Gap::RenderPipeline { kind }));
         }
         // No helper compiles a render stage: one past the kernels' bound compiles here, counted,

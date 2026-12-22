@@ -15,7 +15,8 @@
 //! - [`clamped_depth`] is a 32-bit float depth clamped into `[0, 1]`, as a copy into a depth image
 //!   of a device without `VK_EXT_depth_range_unrestricted` needs it.
 //! - [`alpha_test_code`] is the code a pipeline's private alpha test compares with
-//!   (`PushField::AlphaTestReference`).
+//!   (`PushField::AlphaTestReference`), and [`tessellation_factor_scale`] the scale a pipeline's
+//!   tessellation factors are multiplied by (`PushField::TessellationFactorScale`).
 //! - A [`RasterizationRateMap`] is the consumer's `MTLRasterizationRateMap`: it compiles a
 //!   [`RateMapDescriptor`], answers the map's queries, and gives the parameter data a
 //!   `rasterization_rate_map_decoder` reads.
@@ -53,7 +54,7 @@ pub use astc_decode::{AstcDecode, AstcTexels};
 pub use depth_clamp::clamped_depth;
 pub use dispatch::Dispatch;
 pub use etc_decode::{EtcDecode, EtcTexels};
-pub use graphics::{alpha_test_code, DrawCall, IndexBufferRef};
+pub use graphics::{alpha_test_code, tessellation_factor_scale, DrawCall, IndexBufferRef};
 pub use pvrtc_decode::PvrtcDecode;
 #[cfg(test)]
 pub(crate) use rate_map::RateMapAxis;

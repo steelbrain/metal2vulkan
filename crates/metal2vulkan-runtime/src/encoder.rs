@@ -2598,6 +2598,8 @@ impl Parameters {
                 FieldValue::Word(_)
                 | FieldValue::VertexStride(_)
                 | FieldValue::TessellationFactors
+                | FieldValue::TessellationFactorStride
+                | FieldValue::TessellationFactorScale
                 | FieldValue::PatchIndices
                 | FieldValue::ControlPointIndices
                 | FieldValue::AlphaTestReference

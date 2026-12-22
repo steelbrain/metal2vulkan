@@ -7351,11 +7351,13 @@ cache is answered compile-required on both.
   modes, windings and
   maximum factors are the control stage's own, each as Metal states it (the translator's control
   stage), with its precision notes.
-- Refused at creation for a post-tessellation vertex function, naming what is not built: a
-  per-instance factor step function (`PerInstance`, `PerPatchAndPerInstance`) and an enabled
-  factor scale (`Gap::RenderPipeline` of `Tessellation`), whose instance stride and scale no draw
-  pushes. No replay stream's tessellation state uses either. A layout whose stride is set per
-  bind is fetched at the low 32 bits of the stride its bind set, which a patch draw pushes.
+- Under a per-instance factor step function (`PerInstance`, `PerPatchAndPerInstance`) a patch draw
+  also pushes the factor buffer's instance stride, its low 32 bits, and the control stage reads the
+  factors of the patch's instance, the draw's base instance counted, as Metal does (measured on an
+  Apple M3 Max). Under an enabled factor scale it pushes the encoder's scale rounded to `half`
+  (`metal2vulkan::bind::tessellation_factor_scale`), which multiplies each factor before the clamp.
+  A layout whose stride is set per bind is fetched at the low 32 bits of the stride its bind set,
+  which a patch draw pushes.
 
 ### Known gaps of render pipeline states
 
@@ -7377,8 +7379,9 @@ cache is answered compile-required on both.
   `VUID-VkGraphicsPipelineCreateInfo-renderPass-06589`), a `rasterSampleCount` that is not a
   power of two from 1 to 64 (`SampleCount`: Vulkan's rasterization takes one of its sample
   count bits), vertex amplification, a post-tessellation vertex function's per-instance factor
-  step function or enabled factor scale (`Tessellation`;
-  a descriptor's tessellation state with any other vertex function is ignored, as Metal ignores it),
+  step function or enabled factor scale in a state made for indirect command buffers
+  (`Tessellation`: no command carries an instance stride or a scale; a descriptor's tessellation
+  state with any other vertex function is ignored, as Metal ignores it),
   stages the translator synthesizes beside the functions' and a tessellation's, a specialization
   other than the sample and
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
@@ -7388,6 +7391,11 @@ cache is answered compile-required on both.
   an unnormalized constexpr sampler). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
   `completionHandler:` forms are not built.
+- A post-tessellation vertex function's state of a control-point index type with a per-instance
+  factor step function or an enabled factor scale is refused at creation on every device, an
+  `Error::Translation` naming `Tessellation` of `IndexedPatchFactors`: the control stage's 24 push
+  bytes hold the addresses of the factors, the patch indices and the control-point indices, and
+  leave no room for the instance stride or the scale. Metal draws both.
 - A fragment function with imageblock data, an input or an output declared `[[imageblock_data]]`, is
   refused at creation on every device, an `Error::Translation` naming `Imageblocks`
   (`NotImplemented`): the translator has no form for it. The runtime has refused such a function on
@@ -7889,7 +7897,12 @@ cache is answered compile-required on both.
   `Refusal::NoTessellationFactorBuffer`; factors at an odd byte
   `Refusal::TessellationFactorOffset` (an offset 2 past a multiple of 4, which Metal's validation
   refuses, is read at that byte, as plain Metal reads it). A patch index buffer's address plus
-  its offset is pushed the same way, 0 for a draw without one.
+  its offset is pushed the same way, 0 for a draw without one. A draw through a state of a
+  per-instance factor step function with an odd `instanceStride` is
+  `Refusal::TessellationFactorStride`.
+- `set_tessellation_factor_scale` is `setTessellationFactorScale:`, which a patch draw through a
+  state with `tessellationFactorScaleEnabled` pushes. Where Metal culls every patch (no scale set,
+  0 or what rounds to it as a `half`, a negative scale, a NaN) such a draw records nothing.
 - `draw_indexed_patches` is
   `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`,
   its index buffers a `PatchIndexBuffers`, with a state of a control-point index type (`UInt16`
@@ -8665,8 +8678,7 @@ cache is answered compile-required on both.
   a declared write of a Shared buffer, or of a texture over one, reaches the host once the command
   buffer completes. A declared write of a texture with no storage element refuses the encoder's
   later draws that may reach one beyond their slots (the known gaps of textures).
-- Not built, and so not methods: the store action options setters, tile functions and
-  `setTessellationFactorScale:` (read only by a state that enables the scale, which is refused).
+- Not built, and so not methods: the store action options setters and tile functions.
 - A draw through fixed-function vertex input of a layout of `MTLBufferLayoutStrideDynamic`, at a
   stride its bind set that Vulkan's vertex input does not fetch at, is refused, `Gap::Draw` of
   `DrawKind::VertexStride`, where Metal draws it: a stride past the device's
