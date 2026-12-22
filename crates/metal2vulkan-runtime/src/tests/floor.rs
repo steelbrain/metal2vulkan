@@ -1634,6 +1634,28 @@ fn the_alpha_to_one_feature_is_enabled_where_reported() {
         .contains(&VkFeature::AlphaToOne));
 }
 
+/// A device without `dualSrcBlend` is above the floor, and neither it nor the translator's
+/// description is given the feature, so the translator refuses there what needs a second output
+/// (`Feature::DualSourceBlending`); a device that reports it is given it, and the translator sees
+/// it.
+#[test]
+fn dual_source_blending_is_enabled_where_reported() {
+    use crate::floor::shader_enables;
+    use metal2vulkan::device::VkFeature;
+    let mut device = at_the_floor();
+    for (reported, value) in [(false, vk::FALSE), (true, vk::TRUE)] {
+        device.features.core.dual_src_blend = value;
+        let capabilities = decide(&device).unwrap_or_else(|below| panic!("{reported}: {below}"));
+        assert_eq!(capabilities.features.core.dual_src_blend, value);
+        assert_eq!(
+            shader_enables(&capabilities)
+                .features
+                .contains(&VkFeature::DualSrcBlend),
+            reported
+        );
+    }
+}
+
 /// A device that lists `VK_KHR_shader_quad_control` and reports `shaderQuadControl` is given both,
 /// and the translator sees both; one that lists the extension without the feature is given the
 /// extension alone.

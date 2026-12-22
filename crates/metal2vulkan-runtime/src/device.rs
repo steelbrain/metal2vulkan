@@ -772,6 +772,13 @@ pub struct DeviceOptions {
     /// The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
+    /// For the device tests: the view of a device that reports its features otherwise, taking
+    /// some away. The floor's check decides on them as this leaves them (`floor::check_without`),
+    /// so device creation enables none that is taken away, and the translator's description and
+    /// every answer that reads one are that device's: the `VkDevice` itself lacks it. `None`, the
+    /// device's own answers.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) reported: Option<fn(&mut floor::Features)>,
     /// For the device tests: the physical device's queue families as the device's making reads
     /// them, in place of the device's own answers (a family that offers more queues); the floor's
     /// check of the physical device, which chooses the family, reads the device's own. The Vulkan
@@ -828,9 +835,12 @@ impl Device {
         let raw = physical.raw();
         #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
         let capabilities = physical.check().map_err(Error::BelowFloor)?;
-        // The view of a device that lists none of `options.without` (`DeviceOptions::without`).
+        // The view of a device that lists none of `options.without` (`DeviceOptions::without`) and
+        // reports its features as `options.reported` leaves them (`DeviceOptions::reported`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let capabilities = (physical.check_without(options.without)).map_err(Error::BelowFloor)?;
+        let capabilities = physical
+            .check_without(options.without, options.reported)
+            .map_err(Error::BelowFloor)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let capabilities = match options.memory {
             Some(view) => {

@@ -326,15 +326,17 @@ impl PhysicalDevice {
     }
 
     /// [`check`](Self::check), for the device tests: the answer of the device as one that lists
-    /// none of `without` would have it (`DeviceOptions::without`).
+    /// none of `without` (`DeviceOptions::without`) and reports its features as `reported` leaves
+    /// them (`DeviceOptions::reported`) would have it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn check_without(
         &self,
         without: &[&CStr],
+        reported: Option<fn(&mut floor::Features)>,
     ) -> Result<floor::Capabilities, floor::BelowFloor> {
         let (entry, instance) = self.instance.raw();
         // SAFETY: as `check`.
-        unsafe { floor::check_without(entry, instance, self.raw, without) }
+        unsafe { floor::check_without(entry, instance, self.raw, without, reported) }
     }
 
     /// The instance that listed it.

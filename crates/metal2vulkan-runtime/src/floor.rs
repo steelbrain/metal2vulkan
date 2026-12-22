@@ -1592,8 +1592,8 @@ pub(crate) unsafe fn check(
 }
 
 /// [`check`], for the device tests: the answer of the device as one that lists none of `without`
-/// would have it (`DeviceOptions::without`), every decision that reads a listing made without
-/// them.
+/// (`DeviceOptions::without`) and reports its features as `reported` leaves them
+/// (`DeviceOptions::reported`) would have it, every decision that reads either made on that view.
 ///
 /// # Safety
 ///
@@ -1604,10 +1604,14 @@ pub(crate) unsafe fn check_without(
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
     without: &[&CStr],
+    reported: Option<fn(&mut Features)>,
 ) -> Result<Capabilities, BelowFloor> {
     // SAFETY: the caller's contract.
     let mut queried = unsafe { query(entry, instance, physical) };
     (queried.extensions).retain(|name| !without.contains(&name.as_c_str()));
+    if let Some(view) = reported {
+        view(&mut queried.features);
+    }
     decide(&queried)
 }
 

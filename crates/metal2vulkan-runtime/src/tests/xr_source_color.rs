@@ -6,20 +6,20 @@
 //! fill over 8,192 outputs across and past the codes' range under each of the six blends of
 //! `BLENDS` (screen, modulate, and their subtracted and source-alpha forms):
 //!
-//! - Each device as it is: the runtime's floor requires `dualSrcBlend`, so the state is Vulkan's
-//!   blend of the codes reading the source's color from a second output, as before: it reads no
-//!   destination (`Metrics::attachment_loop_reads` and `Metrics::attachment_in_place_reads` hold),
-//!   and its two top bits are ones. Its codes are printed, not checked: outside
+//! - Each device that reports `dualSrcBlend`, as it is: the state is Vulkan's blend of the codes
+//!   reading the source's color from a second output: it reads no destination
+//!   (`Metrics::attachment_loop_reads` and `Metrics::attachment_in_place_reads` hold), and its two
+//!   top bits are ones. Its codes are printed, not checked: outside
 //!   `ExtendedRangeBlendWindow`'s window they lie far from Metal's, as that note states.
-//! - Each device as its translator would read it without `dualSrcBlend` (`DeviceOptions::described`,
-//!   the Vulkan device the same): the fragment function's blend over its own read of the
+//! - Each device opened as one that does not report `dualSrcBlend` (`DeviceOptions::reported`: the
+//!   `VkDevice` is made without the feature): the fragment function's blend over its own read of the
 //!   destination. Each code stored lies within one of Metal's blend (`metal_word`: each color
 //!   channel of the output clamped to the values of codes 0 and 1022, the destination's code
 //!   clamped to 1022 and its value rounded to `half`, as Metal's tile holds it, the two blended
 //!   exactly, the result rounded to nearest even and clamped to codes 0 to 1023), and the two top
 //!   bits are ones, as Metal's store writes them. Each draw reads the destination once: through the
 //!   attachment feedback loop on a device with it, else in place.
-//! - The same again through each device's view without `dualSrcBlend` and without the
+//! - The same again on each device opened without `dualSrcBlend` and without the
 //!   attachment-read extensions (`floor::ATTACHMENT_READ_EXTENSIONS`): a device that orders input
 //!   reads within a draw (`Core::raster_order`) reads every destination in place through the
 //!   colour's input attachment; one that does not refuses the state, the translator's
@@ -33,7 +33,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with};
-    use crate::tests::draw::on_device::{library, run, Buffers};
+    use crate::tests::draw::on_device::{library, run, without_dual_source, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Device, FunctionDescriptor, HostBytes, IndexClass, Library,
@@ -41,7 +41,6 @@ mod on_device {
         RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O};
     use metal2vulkan_devtools::engine_dir;
@@ -242,13 +241,9 @@ mod on_device {
         Function,
     }
 
-    /// The device's description without `dualSrcBlend`, as the translator is to read it.
-    fn without_dual_source(mut d: DeviceDescription) -> DeviceDescription {
-        assert!(
-            d.features.remove(&VkFeature::DualSrcBlend),
-            "the device's dualSrcBlend"
-        );
-        d
+    /// Whether `device` was made with `dualSrcBlend`, as its translator's profile states.
+    fn dual_source(device: &Device) -> bool {
+        device.translator().profile().fragment().dual_src_blend
     }
 
     /// The draws of [`BLENDS`] on `device` in `form` (the module docs), printed, then checked.
@@ -372,11 +367,11 @@ mod on_device {
             return;
         };
         each_device(Label::ExtendedRangeSourceColorBlend, |name, _, device| {
-            assert!(
-                device.translator().profile().fragment().dual_src_blend,
-                "{name}: the floor's dualSrcBlend"
-            );
-            blend_all(name, &device, &library, Form::DualSource);
+            let form = match dual_source(&device) {
+                true => Form::DualSource,
+                false => Form::Function,
+            };
+            blend_all(name, &device, &library, form);
         });
     }
 
@@ -386,13 +381,14 @@ mod on_device {
             return;
         };
         let options = || crate::DeviceOptions {
-            described: Some(without_dual_source),
+            reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
         };
         each_device_with(
             Label::ExtendedRangeSourceColorFunction,
             options,
             |name, _, device| {
+                assert!(!dual_source(&device), "{name}: dualSrcBlend");
                 blend_all(name, &device, &library, Form::Function);
             },
         );
@@ -406,7 +402,7 @@ mod on_device {
         };
         let options = || crate::DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
-            described: Some(without_dual_source),
+            reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
         };
         each_device_with(
@@ -414,6 +410,7 @@ mod on_device {
             options,
             |name, _, device| {
                 assert!(!device.core().feedback_loop, "{name}: the loop");
+                assert!(!dual_source(&device), "{name}: dualSrcBlend");
                 blend_all(name, &device, &library, Form::Function);
             },
         );

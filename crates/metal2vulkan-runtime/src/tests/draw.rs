@@ -47,7 +47,10 @@
 //!   - a fragment function samples a texture through its constexpr sampler at the index the
 //!     consumer gave it: each pixel reads its own texel.
 //!   - a fragment function's second output for colour attachment 0 (the owned fixture
-//!     `engine/stage_io.ll`'s `stage_io_fragment_dual_source`) is the blend's second source.
+//!     `engine/stage_io.ll`'s `stage_io_fragment_dual_source`) is the blend's second source; a
+//!     device opened as one without `dualSrcBlend` refuses it, a `Source1` blend and a blend whose
+//!     factors the runtime's image gives from a second output it adds, naming the feature, and
+//!     makes and draws the others.
 //!   - a vertex function stores to device memory (the owned fixture `engine/rvc_draw_bases.ll`'s
 //!     `draw_bases_in_a_vertex_function`), its state's rasterization disabled: each vertex of each
 //!     instance writes its slot.
@@ -138,7 +141,7 @@ fn a_viewport_is_vulkans_flipped_and_covers_its_own_pixels() {
 pub(crate) mod on_device {
     use crate::command::LoopEvent;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::tests::command::on_device::{each_device, each_device_with, finished, within};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -2648,12 +2651,128 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The features of a device that does not report `dualSrcBlend` (`DeviceOptions::reported`).
+    pub(in crate::tests) fn without_dual_source(features: &mut crate::floor::Features) {
+        features.core.dual_src_blend = ash::vk::FALSE;
+    }
+
+    /// `device`, made without `dualSrcBlend`, refuses the state `d` describes: the translator's
+    /// `DualSourceBlending`, naming the feature.
+    fn refuses_dual_source(name: &str, what: &str, device: &Device, d: &RenderPipelineDescriptor) {
+        use metal2vulkan::device::VkFeature;
+        use metal2vulkan::error::{Capability, Error as Refusal, Feature, Unsupported};
+        let refusal = Refusal::Unsupported(Unsupported::needs(
+            Feature::DualSourceBlending,
+            Capability::Feature(VkFeature::DualSrcBlend),
+        ));
+        let made = device
+            .new_render_pipeline_state(d, crate::tests::no_constexpr_samplers)
+            .and_then(|state| state.finish_pipeline());
+        match made {
+            Err(Error::Translation { error, .. }) => assert_eq!(error, refusal, "{name}: {what}"),
+            made => panic!("{name}: {what}: {:?}", made.err()),
+        }
+    }
+
+    /// Each device opened as one that does not report `dualSrcBlend` (`DeviceOptions::reported`:
+    /// the `VkDevice` is made without the feature) refuses every state that needs a fragment's
+    /// second output, naming the feature, and makes and draws the others: refused are a function
+    /// with a second output for colour attachment 0, blended by it or not blended; a `Source1`
+    /// blend of a function without one; and straight alpha into `ARGB8Unorm` and into `BGRA10_XR`,
+    /// whose factors the runtime's images give from a second output it adds. Straight alpha into
+    /// `RGBA8Unorm` and additive blending into `ARGB8Unorm` are made, and a triangle drawn by the
+    /// first covers its target.
+    #[test]
+    fn a_device_without_dual_source_blending_refuses_what_needs_it_alone() {
+        use metal2vulkan::metal::BlendFactor as F;
+        let Some(examples) = examples() else {
+            return;
+        };
+        let Some(engine) = library(&engine_dir().join("stage_io.ll")) else {
+            return;
+        };
+        let blended = |format, factors: Option<(F, F)>| {
+            let mut d = descriptor(&examples, "colored_fragment", format);
+            if let (Some(color), Some((source, destination))) =
+                (&mut d.color_attachments[0], factors)
+            {
+                color.blending_enabled = true;
+                color.source_rgb_blend_factor = source;
+                color.destination_rgb_blend_factor = destination;
+                color.source_alpha_blend_factor = source;
+                color.destination_alpha_blend_factor = destination;
+            }
+            d
+        };
+        let two_outputs = |factors| {
+            let mut d = blended(PixelFormat::RGBA8Unorm, factors);
+            d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+                (engine.function("stage_io_fragment_dual_source")).expect("the function"),
+            )));
+            d
+        };
+        let straight = Some((F::SourceAlpha, F::OneMinusSourceAlpha));
+        let source1 = Some((F::Source1Color, F::Zero));
+        let refused = [
+            ("a second output, Source1 factors", two_outputs(source1)),
+            ("a second output, no blending", two_outputs(None)),
+            (
+                "one output, Source1 factors",
+                blended(PixelFormat::RGBA8Unorm, source1),
+            ),
+            (
+                "straight alpha into ARGB8Unorm",
+                blended(PixelFormat::ARGB8Unorm, straight),
+            ),
+            (
+                "straight alpha into BGRA10_XR",
+                blended(PixelFormat::BGRA10XR, straight),
+            ),
+        ];
+        let options = || crate::DeviceOptions {
+            reported: Some(without_dual_source),
+            ..crate::DeviceOptions::default()
+        };
+        each_device_with(Label::DrawDualSourceRefused, options, |name, _, device| {
+            for (what, d) in &refused {
+                refuses_dual_source(name, what, &device, d);
+            }
+            let additive = blended(PixelFormat::ARGB8Unorm, Some((F::One, F::One)));
+            state(name, &device, &additive);
+            let state = state(name, &device, &blended(PixelFormat::RGBA8Unorm, straight));
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            // The second triangle covers the target.
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(read(&color, 4), texels(|_, _| BLUE), "{name}: the texels");
+            println!(
+                "{name}: without dualSrcBlend, {} states refused, two made, one drawn",
+                refused.len()
+            );
+        });
+    }
+
     /// A fragment function's second output for colour attachment 0 is the blend's second source
     /// (the owned fixture `engine/stage_io.ll`'s `stage_io_fragment_dual_source`: its position's
     /// `xy`, 0 and 1 first, a quarter in every channel second). Blended by `Source1Color` and
     /// `Source1Alpha` with no destination term, each texel holds a quarter of the first output,
     /// clamped to the unorm target's range first: a pixel centre's coordinate of 0.5 or 1. A device
-    /// without `dualSrcBlend` is below the floor, so every device makes the state.
+    /// without `dualSrcBlend` refuses the state, the translator's `DualSourceBlending`.
     #[test]
     fn every_device_blends_a_fragment_function_s_second_output() {
         use metal2vulkan::metal::BlendFactor;
@@ -2675,6 +2794,10 @@ pub(crate) mod on_device {
             color.destination_alpha_blend_factor = BlendFactor::Zero;
         }
         each_device(Label::DrawDualSource, |name, _, device| {
+            if !device.translator().profile().fragment().dual_src_blend {
+                refuses_dual_source(name, "the second output", &device, &d);
+                return;
+            }
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
