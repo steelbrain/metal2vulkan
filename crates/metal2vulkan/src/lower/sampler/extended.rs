@@ -63,7 +63,7 @@
 //! states a mip filter). A constexpr sampler's clamp bounds are its `half`s; a runtime sampler's
 //! are its `f32`s, which its word states for a nearest mip filter (the levels a nearest mip filter
 //! reads at them) and its slot's `SamplerMinLevel` specialization for a linear one (the minimum on
-//! the grid); a linear one's maximum is not read (the runtime sampler's open gap above). A linear
+//! the grid); a linear one's maximum is not read, the runtime sampler's open gap. A linear
 //! mip filter is built for the `BGR10_XR` and `BGRA10_XR` forms, the padded forms and their twins
 //! (`ExtendedRange::blends_levels`, below); a bfloat form's is its nearest one, as Metal's; a
 //! two-plane form's and `RGB10A2Unorm_sRGB`'s (not measured) are refused through a constexpr

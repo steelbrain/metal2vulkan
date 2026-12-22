@@ -41,10 +41,9 @@
 //! on a 16 x 4 `r32Float` texture of one level, through runtime samplers of every mip filter whose
 //! filters differ) read so under the clamp `[0, FLT_MAX]`, the minification filter at every level
 //! under a `lodMinClamp` of 1, and the magnification filter at every level under a `lodMaxClamp`
-//! of 0. A level between 0 and 1/64 (`q` of 0) on a texture of one level is not measured. No
-//! sample this module's levels serve takes the choice: an extended-range sample's constexpr
-//! sampler has one filter for both (`select`), and a runtime sampler's word whose filters differ
-//! reads nearest (`extended`'s open gap).
+//! of 0. A level between 0 and 1/64 (`q` of 0) on a texture of one level is not measured. An
+//! extended-range sample through a runtime sampler whose filters differ takes this choice
+//! (`extended::word_filter`); a constexpr one there has one filter for both (`select`).
 //!
 //! **A depth comparison** reads its level by the same rule through a runtime, an argument
 //! buffer's, and a constexpr sampler alike (2,048,400 comparisons at 1,707 levels through nearest
