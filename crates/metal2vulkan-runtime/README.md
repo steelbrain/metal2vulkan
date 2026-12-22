@@ -6252,6 +6252,15 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- A device's first pipeline creation, a kernel's or a render pipeline's, runs alone, and one begun
+  meanwhile on another thread waits until it has ended (the pipeline cache, above). Metal promises
+  neither order nor time there. It costs about one creation's time, once for a device, and only where several
+  threads create at its start; behind a first pipeline that takes long to compile the others wait
+  as long. From the device's making to the first and the tenth pipeline of ten small kernels, in a
+  new process with an empty driver cache, medians with and without the rule: on an RTX 2080
+  (620.85.02), four threads 10.8 and 37.3 ms against 9.5 and 27.2 ms, one thread 11.8 and 77.2 ms
+  against 12.0 and 77.4 ms; on an RX 7900 XTX (RADV, Mesa 26.3.2), four threads 3.2 and 8.7 ms
+  against 2.9 and 6.1 ms, one thread 3.4 and 17.2 ms against 3.6 and 17.4 ms.
 - On an AMD Radeon RX 7900 XTX (RADV, Mesa 26.2.6, Linux 7.3.3), one guest compute kernel whose two
   small constant-space arguments are read through uniform buffers (Constant views) runs 4.0% slower
   in GPU time than through storage buffers (7.400 against 7.118 µs a dispatch); its compiled code is
