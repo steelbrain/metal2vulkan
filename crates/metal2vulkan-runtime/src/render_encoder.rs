@@ -157,6 +157,7 @@ use crate::error::{
     Refusal, RenderPassKind, TwoPlaneGap,
 };
 use crate::fence::Fence;
+use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
 use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Loan, Uncounted};

@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 656 | 29 |
-| missing | 1055 | 34 |
+| implemented | 663 | 29 |
+| missing | 1048 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 299; by the translator's values: 357. Missing by size: S 183, M 189, L 307, XL 376.
+Implemented by the runtime: 306; by the translator's values: 357. Missing by size: S 182, M 189, L 301, XL 376.
 
 ## Missing, in build order
 
@@ -28,7 +28,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | command queue descriptor | S | 3 | `MTLCommandQueueDescriptor`, `MTLCommandQueueDescriptor.maxCommandBufferCount`, `MTLDevice.newCommandQueueWithDescriptor:` |
 | compute, blit and resource-state pass descriptors | S | 10 | `MTLBlitPassDescriptor`, `MTLBlitPassDescriptor.blitPassDescriptor`, `MTLCommandBuffer.computeCommandEncoderWithDescriptor:`, ... |
 | libraries from a file path or URL | S | 2 | `MTLDevice.newLibraryWithFile:error:`, `MTLDevice.newLibraryWithURL:error:` |
-| device, state and resource queries | S | 68 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
+| device, state and resource queries | S | 67 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
 | plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
@@ -53,7 +53,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | argument encoders | M | 24 | `MTLArgumentEncoder`, `MTLArgumentEncoder.device`, `MTLArgumentEncoder.encodedLength`, ... |
 | the resource state encoder | M | 8 | `MTLCommandBuffer.resourceStateCommandEncoder`, `MTLResourceStateCommandEncoder`, `MTLResourceStateCommandEncoder.updateTextureMappings:mode:regions:mipLevels:slices:numRegions:`, ... |
 | indirect command buffers | L | 56 | `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:`, `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:`, `MTLBlitCommandEncoder.copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`, ... |
-| function tables, function handles and dynamic libraries | L | 24 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:`, ... |
+| function tables, function handles and dynamic libraries | L | 18 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:`, ... |
 | rasterization rate maps | L | 12 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:`, `MTLDevice.newRasterizationRateMapWithDescriptor:`, `MTLRasterizationRateMap`, ... |
 | mesh render pipelines and their encoder calls | L | 33 | `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.setObjectBytes:length:atIndex:`, ... |
 | tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
@@ -1308,8 +1308,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineState.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 | `MTLComputePipelineState.reflection` | property | missing | S: the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler |
 | `MTLComputePipelineState.functionHandleWithName:` | method | missing | S: a handle by function name |
-| `MTLComputePipelineState.functionHandleWithBinaryFunction:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLComputePipelineState.functionHandleWithBinaryFunction:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLComputePipelineState.device` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLComputePipelineState.maxTotalThreadsPerThreadgroup` | property | implemented | `ComputePipelineState::max_total_threads_per_threadgroup` (runtime) |
 | `MTLComputePipelineState.threadExecutionWidth` | property | implemented | `ComputePipelineState::thread_execution_width` (runtime) |
@@ -1318,7 +1318,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputePipelineState.supportIndirectCommandBuffers` | property | implemented | `ComputePipelineState::support_indirect_command_buffers` (runtime) |
 | `MTLComputePipelineState.gpuResourceID` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLComputePipelineState.functionHandleWithFunction:` | method | implemented | `ComputePipelineState::function_handle` (runtime) |
-| `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLComputePipelineState.newVisibleFunctionTableWithDescriptor:` | method | implemented | `ComputePipelineState::new_visible_function_table` (runtime) |
 | `MTLComputePipelineState.newIntersectionFunctionTableWithDescriptor:` | method | out of scope | ray tracing |
 | `MTLComputePipelineState.shaderValidation` | property | missing | L: shader validation (not scheduled) |
@@ -1486,8 +1486,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.supportsVertexAmplificationCount:` | method | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLDevice.supportsDynamicLibraries` | property | missing | S: capability query |
 | `MTLDevice.supportsRenderDynamicLibraries` | property | missing | S: capability query |
-| `MTLDevice.newDynamicLibrary:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLDevice.newDynamicLibraryWithURL:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLDevice.newDynamicLibrary:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLDevice.newDynamicLibraryWithURL:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLDevice.newBinaryArchiveWithDescriptor:error:` | method | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 | `MTLDevice.supportsPlacementSparse` | property | missing | S: capability query; the runtime makes no placement-sparse buffers, so NO |
 | `MTLDevice.supportsRaytracing` | property | missing | S: capability query: the runtime builds no ray tracing, so NO is its answer (the query, not ray tracing) |
@@ -1497,7 +1497,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.heapAccelerationStructureSizeAndAlignWithSize:` | method | out of scope | ray tracing |
 | `MTLDevice.heapAccelerationStructureSizeAndAlignWithDescriptor:` | method | out of scope | ray tracing |
 | `MTLDevice.supportsFunctionPointers` | property | implemented | `Device::supports_function_pointers` (runtime) |
-| `MTLDevice.supportsFunctionPointersFromRender` | property | missing | S: capability query |
+| `MTLDevice.supportsFunctionPointersFromRender` | property | implemented | `Device::supports_function_pointers_from_render` (runtime) |
 | `MTLDevice.supportsRaytracingFromRender` | property | missing | S: capability query: NO (as `supportsRaytracing`) |
 | `MTLDevice.supportsPrimitiveMotionBlur` | property | missing | S: capability query: NO (as `supportsRaytracing`) |
 | `MTLDevice.shouldMaximizeConcurrentCompilation` | property | missing | S: a compile-concurrency hint; the runtime compiles on the calling thread |
@@ -1551,11 +1551,11 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
-| `MTLDynamicLibrary` | protocol | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLDynamicLibrary` | protocol | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLDynamicLibrary.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
-| `MTLDynamicLibrary.device` | property | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLDynamicLibrary.installName` | property | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLDynamicLibrary.serializeToURL:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLDynamicLibrary.device` | property | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLDynamicLibrary.installName` | property | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLDynamicLibrary.serializeToURL:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 
 ### MTLEvent.h
 
@@ -2020,8 +2020,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setVertexSamplerStates:withRange:` | method | implemented | `RenderCommandEncoder::set_vertex_sampler_state` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setVertexSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps` (runtime) |
 | `MTLRenderCommandEncoder.setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps` (runtime): a loop of it |
-| `MTLRenderCommandEncoder.setVertexVisibleFunctionTable:atBufferIndex:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderCommandEncoder.setVertexVisibleFunctionTables:withBufferRange:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderCommandEncoder.setVertexVisibleFunctionTable:atBufferIndex:` | method | implemented | `RenderCommandEncoder::set_vertex_visible_function_table` (runtime) |
+| `MTLRenderCommandEncoder.setVertexVisibleFunctionTables:withBufferRange:` | method | implemented | `RenderCommandEncoder::set_vertex_visible_function_table` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setVertexIntersectionFunctionTable:atBufferIndex:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setVertexIntersectionFunctionTables:withBufferRange:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setVertexAccelerationStructure:atBufferIndex:` | method | out of scope | ray tracing |
@@ -2046,8 +2046,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setFragmentSamplerStates:withRange:` | method | implemented | `RenderCommandEncoder::set_fragment_sampler_state` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setFragmentSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | implemented | `RenderCommandEncoder::set_fragment_sampler_state_with_lod_clamps` (runtime) |
 | `MTLRenderCommandEncoder.setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | implemented | `RenderCommandEncoder::set_fragment_sampler_state_with_lod_clamps` (runtime): a loop of it |
-| `MTLRenderCommandEncoder.setFragmentVisibleFunctionTable:atBufferIndex:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderCommandEncoder.setFragmentVisibleFunctionTables:withBufferRange:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderCommandEncoder.setFragmentVisibleFunctionTable:atBufferIndex:` | method | implemented | `RenderCommandEncoder::set_fragment_visible_function_table` (runtime) |
+| `MTLRenderCommandEncoder.setFragmentVisibleFunctionTables:withBufferRange:` | method | implemented | `RenderCommandEncoder::set_fragment_visible_function_table` (runtime): a loop of it |
 | `MTLRenderCommandEncoder.setFragmentIntersectionFunctionTable:atBufferIndex:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setFragmentIntersectionFunctionTables:withBufferRange:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setFragmentAccelerationStructure:atBufferIndex:` | method | out of scope | ray tracing |
@@ -2115,8 +2115,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setTileSamplerStates:withRange:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderCommandEncoder.setTileSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderCommandEncoder.setTileSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLRenderCommandEncoder.setTileVisibleFunctionTable:atBufferIndex:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderCommandEncoder.setTileVisibleFunctionTables:withBufferRange:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderCommandEncoder.setTileVisibleFunctionTable:atBufferIndex:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLRenderCommandEncoder.setTileVisibleFunctionTables:withBufferRange:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLRenderCommandEncoder.setTileIntersectionFunctionTable:atBufferIndex:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setTileIntersectionFunctionTables:withBufferRange:` | method | out of scope | ray tracing |
 | `MTLRenderCommandEncoder.setTileAccelerationStructure:atBufferIndex:` | method | out of scope | ray tracing |
@@ -2258,17 +2258,17 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineDescriptor.maxFragmentCallStackDepth` | property | implemented | `RenderPipelineDescriptor.max_fragment_call_stack_depth` (translator) |
 | `MTLRenderPipelineDescriptor.reset` | method | implemented | `RenderPipelineDescriptor::new` (translator): a plain value: assign a new one |
 | `MTLRenderPipelineDescriptor.shaderValidation` | property | missing | L: shader validation (not scheduled) |
-| `MTLRenderPipelineFunctionsDescriptor` | class | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderPipelineFunctionsDescriptor.vertexAdditionalBinaryFunctions` | property | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderPipelineFunctionsDescriptor.fragmentAdditionalBinaryFunctions` | property | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderPipelineFunctionsDescriptor.tileAdditionalBinaryFunctions` | property | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderPipelineFunctionsDescriptor` | class | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLRenderPipelineFunctionsDescriptor.vertexAdditionalBinaryFunctions` | property | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLRenderPipelineFunctionsDescriptor.fragmentAdditionalBinaryFunctions` | property | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLRenderPipelineFunctionsDescriptor.tileAdditionalBinaryFunctions` | property | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLRenderPipelineState` | protocol | implemented | `RenderPipelineState` (runtime) |
 | `MTLRenderPipelineState.label` | property | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) |
 | `MTLRenderPipelineState.device` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
 | `MTLRenderPipelineState.reflection` | property | missing | S: the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler |
 | `MTLRenderPipelineState.functionHandleWithName:stage:` | method | missing | S: a handle by function name |
-| `MTLRenderPipelineState.functionHandleWithBinaryFunction:stage:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderPipelineState.newRenderPipelineStateWithBinaryFunctions:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderPipelineState.functionHandleWithBinaryFunction:stage:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
+| `MTLRenderPipelineState.newRenderPipelineStateWithBinaryFunctions:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLRenderPipelineState.newRenderPipelineDescriptorForSpecialization` | method | missing | M: pipeline specialization (macOS 26): a descriptor to finish an unspecialized state |
 | `MTLRenderPipelineState.maxTotalThreadsPerThreadgroup` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderPipelineState.threadgroupSizeMatchesTileSize` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
@@ -2281,10 +2281,10 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPipelineState.meshThreadExecutionWidth` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderPipelineState.maxTotalThreadgroupsPerMeshGrid` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderPipelineState.gpuResourceID` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLRenderPipelineState.functionHandleWithFunction:stage:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
-| `MTLRenderPipelineState.newVisibleFunctionTableWithDescriptor:stage:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderPipelineState.functionHandleWithFunction:stage:` | method | implemented | `RenderPipelineState::function_handle` (runtime) |
+| `MTLRenderPipelineState.newVisibleFunctionTableWithDescriptor:stage:` | method | implemented | `RenderPipelineState::new_visible_function_table` (runtime) |
 | `MTLRenderPipelineState.newIntersectionFunctionTableWithDescriptor:stage:` | method | out of scope | ray tracing |
-| `MTLRenderPipelineState.newRenderPipelineStateWithAdditionalBinaryFunctions:error:` | method | missing | L: function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`) |
+| `MTLRenderPipelineState.newRenderPipelineStateWithAdditionalBinaryFunctions:error:` | method | missing | L: tile functions' function tables, binary functions and dynamic libraries |
 | `MTLRenderPipelineState.shaderValidation` | property | missing | L: shader validation (not scheduled) |
 | `MTLRenderPipelineState.requiredThreadsPerTileThreadgroup` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderPipelineState.requiredThreadsPerObjectThreadgroup` | property | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |

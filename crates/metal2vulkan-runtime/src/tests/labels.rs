@@ -575,6 +575,7 @@ labels! {
     FreeWindowTake = "free_window_take",
     FreeWindowViews = "free_window_views",
     FunctionTables = "function_tables",
+    FunctionTablesDrawn = "function_tables_drawn",
     FunctionTablesPlaced = "function_tables_placed",
     HalfSimdReductions = "half_simd_reductions",
     HandlerOrders = "handler_orders",

@@ -135,7 +135,8 @@ them over this crate's items:
   dispatch is still checked against the device's own limit, so one past the answer and within
   that limit runs as before. Unaudited: a guest that rounds the answer down to a power of two
   gets 16 KiB there, where a Mac's answer gives it 32 KiB.
-- `Device::supports_function_pointers` is true on every device: a kernel's call through a
+- `Device::supports_function_pointers` and `Device::supports_function_pointers_from_render` are
+  true on every device: a kernel's, a vertex or a fragment function's call through a
   visible-function table is a switch over the functions its state links, known when the state is
   made, and needs no Vulkan feature (see "Visible-function tables"). The runtime gives no
   `supportsFunctionPointersFromRender` answer: a render pipeline state that reads a function
@@ -6504,18 +6505,26 @@ cache is answered compile-required on both.
   encoded and before its command buffer is committed is the one it calls. An index at or past the
   table's size is `Refusal::FunctionTableIndex`, and nothing is written. `gpu_resource_id`
   (`gpuResourceID`) is the device address of the words.
+- `RenderPipelineState::function_handle` is `functionHandleWithFunction:stage:`, over the functions
+  the state's function of that stage links, and `RenderPipelineState::new_visible_function_table`
+  and `new_visible_function_table_in` make the same table a compute state's do: Metal's `stage`
+  changes nothing of a table. Metal answers nil to both for more than one stage, which the
+  consumer answers. A render encoder binds a table at a vertex or a fragment function's buffer
+  index (`set_vertex_visible_function_table`, `set_fragment_visible_function_table`; the range
+  calls are loops of them) as `set_vertex_buffer` binds a buffer, and a draw calls through it as a
+  dispatch does.
 - `ComputePipelineState::new_visible_function_table_in` takes the words' place from the consumer:
   an offset of a Shared block of the pool, a multiple of 256, of the bytes
   `ComputePipelineState::visible_function_table_size_and_align` answers, refused as an indirect
   command buffer's place is (Indirect command buffers).
 - A call through an entry calls the function with that word among the linked functions of the
-  dispatch's state; a null entry, a table of no entries and an unbound slot are what the kernel's
+  dispatch's state, or of its draw's state's stage; a null entry, a table of no entries and an unbound slot are what the kernel's
   `is_null_visible_function_table`, `size` and null-pointer checks read. A table or handle another
   state answered calls whichever function has the word in the dispatch's state, or nothing, and
   yields zero.
 - The device test `function_tables` dispatches through tables of two orders, one with a null
   entry, one of no entries, an unbound slot and an entry set after encoding, and compares every
-  word the kernel writes.
+  word the kernel writes; it draws through a vertex and a fragment function's tables the same way.
 
 ### Known gaps of pipeline states
 
@@ -6981,9 +6990,9 @@ cache is answered compile-required on both.
   coordinate). Test: `tests::opencl_lines`.
 - A visible-function table's words take a Shared block of their own, 64 KiB at the least, for a
   table of any size.
-- A state whose kernel the consumer compiled (`StageSource::Compiled`) holds no linked functions
-  and answers no handle (`function_handle` is `None` for every function), so its tables hold only
-  null entries.
+- A state whose kernel the consumer compiled (`StageSource::Compiled`), and a render state's stage
+  the consumer compiled, holds no linked functions and answers no handle (`function_handle` is
+  `None` for every function), so its tables hold only null entries.
 - A stage-in region the GPU reads, `set_stage_in_region_with_indirect_buffer`
   (`setStageInRegionWithIndirectBuffer:indirectBufferOffset:`), is refused as `Gap::StageIn` of
   `StageInKind::IndirectRegion`.
@@ -7386,7 +7395,8 @@ cache is answered compile-required on both.
   other than the sample and
   amplification counts, dynamic state beyond what a draw sets (Vulkan 1.3's, and the vertex binding
   stride where a layout's stride is set per bind), a feature or extension device creation does not enable, and a function
-  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: a function table, a pointer or handle translation table,
+  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: an intersection function table, a visible function table at an object or mesh
+  function's index or in a state made for indirect command buffers (no command binds one), a pointer or handle translation table,
   a parameter block past the push range, a push field or bind-time fact the encoder does not fill,
   an unnormalized constexpr sampler). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The

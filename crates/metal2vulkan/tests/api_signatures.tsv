@@ -6472,6 +6472,7 @@ method	metal2vulkan-runtime::Device::report_loss	pub fn report_loss(&self, loss:
 method	metal2vulkan-runtime::Device::restore_managed_buffer	pub fn restore_managed_buffer(&self, bytes: (BlockId, u64), copy: Option<(BlockId, u64)>, length: u64, written: bool) -> Result<Buffer, Error>
 method	metal2vulkan-runtime::Device::settle_managed_copies	pub fn settle_managed_copies(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::supports_function_pointers	pub fn supports_function_pointers(&self) -> bool
+method	metal2vulkan-runtime::Device::supports_function_pointers_from_render	pub fn supports_function_pointers_from_render(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn supports_texture_sample_count(&self, count: u32) -> bool
 method	metal2vulkan-runtime::Device::take_block	pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::take_block_replayed	pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo, identity: &[u8]) -> Result<Block, Error>
@@ -6576,6 +6577,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_bytes	pub fn set
 method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_sampler_state	pub fn set_fragment_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_sampler_state_with_lod_clamps	pub fn set_fragment_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_texture	pub fn set_fragment_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_visible_function_table	pub fn set_fragment_visible_function_table(&mut self, table: Option<&VisibleFunctionTable>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_front_facing_winding	pub fn set_front_facing_winding(&mut self, winding: Winding)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_line_width	pub fn set_line_width(&mut self, width: f32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_buffer	pub fn set_mesh_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
@@ -6608,6 +6610,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_bytes_with_attribu
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_sampler_state	pub fn set_vertex_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps	pub fn set_vertex_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_texture	pub fn set_vertex_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_vertex_visible_function_table	pub fn set_vertex_visible_function_table(&mut self, table: Option<&VisibleFunctionTable>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_viewport	pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_viewports	pub fn set_viewports(&mut self, viewports: &[Viewport]) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_visibility_result_mode	pub fn set_visibility_result_mode(&mut self, mode: VisibilityResultMode, offset: u64) -> Result<(), Error>
@@ -6626,12 +6629,15 @@ method	metal2vulkan-runtime::RenderPipelineDescriptor::vertex_returns_value	pub 
 method	metal2vulkan-runtime::RenderPipelineState::allocated_size	pub fn allocated_size(&self) -> u64
 method	metal2vulkan-runtime::RenderPipelineState::content_digest	pub fn content_digest(&self) -> Hash256
 method	metal2vulkan-runtime::RenderPipelineState::finish_pipeline	pub fn finish_pipeline(&self) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderPipelineState::function_handle	pub fn function_handle(&self, function: &LinkedFunction, stage: Stage) -> Option<FunctionHandle>
 method	metal2vulkan-runtime::RenderPipelineState::imageblock_memory_length_for_dimensions	pub fn imageblock_memory_length_for_dimensions(&self, dimensions: [u32; 3]) -> Result<u64, Error>
 method	metal2vulkan-runtime::RenderPipelineState::imageblock_sample_length	pub fn imageblock_sample_length(&self) -> Result<u32, Error>
 method	metal2vulkan-runtime::RenderPipelineState::max_total_threadgroups_per_mesh_grid	pub fn max_total_threadgroups_per_mesh_grid(&self) -> u32
 method	metal2vulkan-runtime::RenderPipelineState::max_total_threads_per_mesh_threadgroup	pub fn max_total_threads_per_mesh_threadgroup(&self) -> u32
 method	metal2vulkan-runtime::RenderPipelineState::max_total_threads_per_object_threadgroup	pub fn max_total_threads_per_object_threadgroup(&self) -> u32
 method	metal2vulkan-runtime::RenderPipelineState::mesh_thread_execution_width	pub fn mesh_thread_execution_width(&self) -> u32
+method	metal2vulkan-runtime::RenderPipelineState::new_visible_function_table	pub fn new_visible_function_table(&self, descriptor: &VisibleFunctionTableDescriptor) -> Result<VisibleFunctionTable, Error>
+method	metal2vulkan-runtime::RenderPipelineState::new_visible_function_table_in	pub fn new_visible_function_table_in(&self, descriptor: &VisibleFunctionTableDescriptor, block: BlockId, offset: u64) -> Result<VisibleFunctionTable, Error>
 method	metal2vulkan-runtime::RenderPipelineState::object_thread_execution_width	pub fn object_thread_execution_width(&self) -> u32
 method	metal2vulkan-runtime::RenderPipelineState::precision_notes	pub fn precision_notes(&self) -> Vec<PrecisionNote>
 method	metal2vulkan-runtime::RenderPipelineState::required_threads_per_mesh_threadgroup	pub fn required_threads_per_mesh_threadgroup(&self) -> [u32; 3]

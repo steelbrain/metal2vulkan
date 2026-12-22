@@ -68,6 +68,9 @@
 use crate::transcript::{Node, NodeName, Observed, Value};
 use metal2vulkan::metal::{FunctionType, RenderStages};
 
+/// The vertex function of the fragment caller's library, whose one triangle covers the target.
+pub const FRAGMENT_VERTEX: &str = "vft_fragment_vertex";
+
 /// Which pipeline state gives the handles and makes the table, and so which pair of selectors a
 /// case reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +83,10 @@ pub enum Maker {
     /// entry and it has no fragment function, so one stage of it links functions and the rest do
     /// not.
     DrawingStage(StageAsked),
+    /// A drawing render state's fragment stage, through the same `:stage:` pair. The state's
+    /// fragment function is the case's entry, behind the caller library's own vertex function
+    /// ([`FRAGMENT_VERTEX`]), so `MTLRenderStageFragment` is the stage that links.
+    DrawingFragment,
     /// A tile render state's stage, through the same `:stage:` pair. Its tile function is the
     /// case's entry, so `MTLRenderStageTile` is the stage that links.
     TileStage(StageAsked),
@@ -91,6 +98,7 @@ impl Maker {
         match self {
             Maker::Compute => None,
             Maker::DrawingStage(stage) | Maker::TileStage(stage) => Some(stage),
+            Maker::DrawingFragment => Some(StageAsked::Fragment),
         }
     }
 
@@ -99,6 +107,7 @@ impl Maker {
         let (kind, stage) = match self {
             Maker::Compute => ("compute", None),
             Maker::DrawingStage(stage) => ("drawing", Some(stage)),
+            Maker::DrawingFragment => ("fragment", Some(StageAsked::Fragment)),
             Maker::TileStage(stage) => ("tile", Some(stage)),
         };
         let mut out = kind.as_bytes().to_vec();
@@ -248,7 +257,8 @@ impl Writes {
 /// Whether the encoder binds the table at the shader's table index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Binding {
-    /// `setVisibleFunctionTable:atBufferIndex:` of the case's table.
+    /// `setVisibleFunctionTable:atBufferIndex:` of the case's table, or its vertex or fragment
+    /// spelling.
     Bound,
     /// Nothing is bound at the index, which is Metal's null table.
     Unbound,
@@ -279,9 +289,10 @@ pub struct TableSpec<'a> {
     pub second_table: bool,
     /// Whether the encoder binds the table.
     pub binding: Binding,
-    /// The threads the case runs, which is also the words it reads back. `None` runs nothing: the
-    /// case reads the handles and the table alone, which is every case of a render stage, because
-    /// a stage that links nothing has no dispatch to make.
+    /// The threads the case runs, which is also the words it reads back: a dispatch's of a compute
+    /// state, the vertices of a draw of points of a [`Maker::DrawingStage`] state, and the pixels
+    /// of the one row a [`Maker::DrawingFragment`] state's triangle covers. `None` runs nothing:
+    /// the case reads the handles and the table alone.
     pub threads: Option<u32>,
 }
 

@@ -14,9 +14,9 @@ vertex float4 vft_fragment_vertex(uint vid [[vertex_id]]) {
     return float4(vid == 1u ? 3.0f : -1.0f, vid == 2u ? 3.0f : -1.0f, 0.0f, 1.0f);
 }
 
-fragment float4 vft_fragment_dispatch(float4 at [[position]],
-                                      device uint *out [[buffer(0)]],
-                                      visible_function_table<WordOp> ops [[buffer(1)]]) {
+fragment uint4 vft_fragment_dispatch(float4 at [[position]],
+                                     device uint *out [[buffer(0)]],
+                                     visible_function_table<WordOp> ops [[buffer(1)]]) {
     uint x = uint(at.x);
     uint r = 0xffffffffu;
     if (!is_null_visible_function_table(ops)) {
@@ -28,5 +28,5 @@ fragment float4 vft_fragment_dispatch(float4 at [[position]],
         }
     }
     out[x] = r;
-    return float4(0.0f);
+    return uint4(0u);
 }

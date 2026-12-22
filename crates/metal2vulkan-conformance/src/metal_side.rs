@@ -89,7 +89,7 @@ use crate::transcript::Value;
 use crate::values::{PurgeableState, SparsePageSize, VisibilityResultType};
 use crate::visible_tables::{
     Asked, Binding, Entry, HandleFacts, LinkedList as SpecLinkedList, Made as MadeTable, Maker,
-    TableFacts, TableOutcome, TableSpec, Writes,
+    TableFacts, TableOutcome, TableSpec, Writes, FRAGMENT_VERTEX,
 };
 use metal2vulkan::library::LibraryType;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
@@ -2411,8 +2411,12 @@ impl Side for MetalSide {
                 descriptor.setVertexFunction(Some(&entry));
                 descriptor.setVertexLinkedFunctions(Some(&linked));
                 // The caller's vertex function returns nothing and the state has no fragment
-                // function, so the state rasterizes nothing and declares no attachment.
+                // function, so the state rasterizes nothing; it names an attachment only for a
+                // case that draws with it, into a pass that has one.
                 descriptor.setRasterizationEnabled(false);
+                if spec.runs() {
+                    draws_into_target(&descriptor);
+                }
                 let state = self
                     .device
                     .newRenderPipelineStateWithDescriptor_error(&descriptor)
@@ -2423,6 +2427,24 @@ impl Side for MetalSide {
                         )
                     })?;
                 MetalMaker::Render(state, MTLRenderStages(stage.stages().as_raw() as usize))
+            }
+            Maker::DrawingFragment => {
+                let descriptor = MTLRenderPipelineDescriptor::new();
+                let vertex = named(&caller, FRAGMENT_VERTEX)?;
+                descriptor.setVertexFunction(Some(&vertex));
+                descriptor.setFragmentFunction(Some(&entry));
+                descriptor.setFragmentLinkedFunctions(Some(&linked));
+                draws_into_target(&descriptor);
+                let state = self
+                    .device
+                    .newRenderPipelineStateWithDescriptor_error(&descriptor)
+                    .map_err(|error| {
+                        Failure::named(
+                            "NewRenderPipelineState",
+                            error.localizedDescription().to_string(),
+                        )
+                    })?;
+                MetalMaker::Render(state, MTLRenderStages::Fragment)
             }
         };
         let registry = self.device.registryID();
@@ -2530,12 +2552,6 @@ impl Side for MetalSide {
                 MadeTable::answered(facts),
             ));
         };
-        let MetalMaker::Compute(state) = &maker else {
-            return Err(Failure::named(
-                "NoDispatch",
-                "a render stage's table has no dispatch in this family".to_owned(),
-            ));
-        };
         let out = self
             .device
             .newBufferWithLength_options(
@@ -2543,24 +2559,70 @@ impl Side for MetalSide {
                 MTLResourceOptions::StorageModeShared,
             )
             .ok_or_else(|| Failure::named("NewBuffer", "returned nil".to_owned()))?;
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
-        let encoder = command_buffer
-            .computeCommandEncoder()
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil".to_owned()))?;
-        encoder.setComputePipelineState(state);
-        // SAFETY: the buffer is `threads * 4` bytes, which is what the kernel writes at slot 0,
-        // and the encoder outlives the call.
-        unsafe { encoder.setBuffer_offset_atIndex(Some(&out), 0, 0) };
-        if let (Binding::Bound, Some(table)) = (spec.binding, &table) {
-            // SAFETY: the table is this state's own and `TABLE_INDEX` is the index the fixture
-            // declares its `visible_function_table` at; the encoder outlives the call.
-            unsafe { encoder.setVisibleFunctionTable_atBufferIndex(Some(table), TABLE_INDEX) };
-        }
-        encoder.dispatchThreadgroups_threadsPerThreadgroup(size([threads, 1, 1]), size([1, 1, 1]));
-        encoder.endEncoding();
+        let bound: Option<&ProtocolObject<dyn MTLVisibleFunctionTable>> =
+            (table.as_deref()).filter(|_| spec.binding == Binding::Bound);
+        let command_buffer = match &maker {
+            MetalMaker::Compute(state) => {
+                let command_buffer = self
+                    .queue
+                    .commandBuffer()
+                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+                let encoder = command_buffer.computeCommandEncoder().ok_or_else(|| {
+                    Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
+                })?;
+                encoder.setComputePipelineState(state);
+                // SAFETY: the buffer is `threads * 4` bytes, which is what the kernel writes at
+                // slot 0, the table is this state's own, `TABLE_INDEX` is the index the fixture
+                // declares its `visible_function_table` at, and the encoder outlives the calls.
+                unsafe {
+                    encoder.setBuffer_offset_atIndex(Some(&out), 0, 0);
+                    if bound.is_some() {
+                        encoder.setVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
+                    }
+                }
+                encoder.dispatchThreadgroups_threadsPerThreadgroup(
+                    size([threads, 1, 1]),
+                    size([1, 1, 1]),
+                );
+                encoder.endEncoding();
+                command_buffer
+            }
+            MetalMaker::Render(state, stage) => {
+                let target = self.render_target(threads, 1)?;
+                let (command_buffer, encoder) = self.pass(&[target])?;
+                let encoder: &ProtocolObject<dyn MTLRenderCommandEncoder> = &encoder;
+                encoder.setRenderPipelineState(state);
+                // SAFETY: as the dispatch's bindings, each at the stage whose function the case's
+                // entry is; the draw's vertices are the points the vertex caller writes a word
+                // for each of, or the three of the fragment caller's own triangle.
+                unsafe {
+                    if *stage == MTLRenderStages::Fragment {
+                        encoder.setFragmentBuffer_offset_atIndex(Some(&out), 0, 0);
+                        if bound.is_some() {
+                            encoder
+                                .setFragmentVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
+                        }
+                        encoder.drawPrimitives_vertexStart_vertexCount(
+                            MTLPrimitiveType::Triangle,
+                            0,
+                            3,
+                        );
+                    } else {
+                        encoder.setVertexBuffer_offset_atIndex(Some(&out), 0, 0);
+                        if bound.is_some() {
+                            encoder.setVertexVisibleFunctionTable_atBufferIndex(bound, TABLE_INDEX);
+                        }
+                        encoder.drawPrimitives_vertexStart_vertexCount(
+                            MTLPrimitiveType::Point,
+                            0,
+                            threads as NSUInteger,
+                        );
+                    }
+                }
+                encoder.endEncoding();
+                command_buffer
+            }
+        };
         command_buffer.commit();
         command_buffer.waitUntilCompleted();
         let status = Value::unit_variant(status_word(command_buffer.status()));
@@ -12191,6 +12253,13 @@ type AskedHandle<'a> = (
     &'a str,
     Option<Retained<ProtocolObject<dyn MTLFunctionHandle>>>,
 );
+
+/// `descriptor`'s colour attachment 0 in the format of [`Side::render_target`]'s target.
+fn draws_into_target(descriptor: &MTLRenderPipelineDescriptor) {
+    // SAFETY: attachment 0 is inside the eight every Metal pipeline descriptor holds.
+    let color = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
+    color.setPixelFormat(TARGET_PIXEL_FORMAT);
+}
 
 /// The pipeline state a case's handles and table come from, on this side: a compute state, or a
 /// render state and the one stage the case asks about.

@@ -987,8 +987,8 @@ MTLComputePipeline.h	MTLComputePipelineState	protocol	MTLComputePipelineState		I
 MTLComputePipeline.h	MTLComputePipelineState	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLComputePipeline.h	MTLComputePipelineState	property	reflection		M			the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler	S	reflection
 MTLComputePipeline.h	MTLComputePipelineState	method	functionHandleWithName:		M			a handle by function name	S	function-handles
-MTLComputePipeline.h	MTLComputePipelineState	method	functionHandleWithBinaryFunction:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithBinaryFunctions:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLComputePipeline.h	MTLComputePipelineState	method	functionHandleWithBinaryFunction:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLComputePipeline.h	MTLComputePipelineState	property	device		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLComputePipeline.h	MTLComputePipelineState	property	maxTotalThreadsPerThreadgroup		I	runtime	ComputePipelineState::max_total_threads_per_threadgroup			
 MTLComputePipeline.h	MTLComputePipelineState	property	threadExecutionWidth		I	runtime	ComputePipelineState::thread_execution_width			
@@ -997,7 +997,7 @@ MTLComputePipeline.h	MTLComputePipelineState	method	imageblockMemoryLengthForDim
 MTLComputePipeline.h	MTLComputePipelineState	property	supportIndirectCommandBuffers		I	runtime	ComputePipelineState::support_indirect_command_buffers			
 MTLComputePipeline.h	MTLComputePipelineState	property	gpuResourceID		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLComputePipeline.h	MTLComputePipelineState	method	functionHandleWithFunction:		I	runtime	ComputePipelineState::function_handle			
-MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithAdditionalBinaryFunctions:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLComputePipeline.h	MTLComputePipelineState	method	newComputePipelineStateWithAdditionalBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLComputePipeline.h	MTLComputePipelineState	method	newVisibleFunctionTableWithDescriptor:		I	runtime	ComputePipelineState::new_visible_function_table			
 MTLComputePipeline.h	MTLComputePipelineState	method	newIntersectionFunctionTableWithDescriptor:		O			ray tracing		
 MTLComputePipeline.h	MTLComputePipelineState	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
@@ -1150,8 +1150,8 @@ MTLDevice.h	MTLDevice	method	supportsCounterSampling:		M			the runtime samples n
 MTLDevice.h	MTLDevice	method	supportsVertexAmplificationCount:		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLDevice.h	MTLDevice	property	supportsDynamicLibraries		M			capability query	S	queries
 MTLDevice.h	MTLDevice	property	supportsRenderDynamicLibraries		M			capability query	S	queries
-MTLDevice.h	MTLDevice	method	newDynamicLibrary:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLDevice.h	MTLDevice	method	newDynamicLibraryWithURL:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLDevice.h	MTLDevice	method	newDynamicLibrary:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDevice.h	MTLDevice	method	newDynamicLibraryWithURL:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLDevice.h	MTLDevice	method	newBinaryArchiveWithDescriptor:error:		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLDevice.h	MTLDevice	property	supportsPlacementSparse		M			capability query; the runtime makes no placement-sparse buffers, so NO	S	queries
 MTLDevice.h	MTLDevice	property	supportsRaytracing		M			capability query: the runtime builds no ray tracing, so NO is its answer (the query, not ray tracing)	S	queries
@@ -1161,7 +1161,7 @@ MTLDevice.h	MTLDevice	method	newAccelerationStructureWithDescriptor:		O			ray tr
 MTLDevice.h	MTLDevice	method	heapAccelerationStructureSizeAndAlignWithSize:		O			ray tracing		
 MTLDevice.h	MTLDevice	method	heapAccelerationStructureSizeAndAlignWithDescriptor:		O			ray tracing		
 MTLDevice.h	MTLDevice	property	supportsFunctionPointers		I	runtime	Device::supports_function_pointers			
-MTLDevice.h	MTLDevice	property	supportsFunctionPointersFromRender		M			capability query	S	queries
+MTLDevice.h	MTLDevice	property	supportsFunctionPointersFromRender		I	runtime	Device::supports_function_pointers_from_render			
 MTLDevice.h	MTLDevice	property	supportsRaytracingFromRender		M			capability query: NO (as `supportsRaytracing`)	S	queries
 MTLDevice.h	MTLDevice	property	supportsPrimitiveMotionBlur		M			capability query: NO (as `supportsRaytracing`)	S	queries
 MTLDevice.h	MTLDevice	property	shouldMaximizeConcurrentCompilation		M			a compile-concurrency hint; the runtime compiles on the calling thread	S	queries
@@ -1200,11 +1200,11 @@ MTLDrawable.h	MTLDrawable	method	presentAfterMinimumDuration:		O			presentation:
 MTLDrawable.h	MTLDrawable	method	addPresentedHandler:		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
 MTLDrawable.h	MTLDrawable	property	presentedTime		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
 MTLDrawable.h	MTLDrawable	property	drawableID		O			presentation: no `CAMetalLayer` or drawables; the consumer presents the Vulkan image		
-MTLDynamicLibrary.h	MTLDynamicLibrary	protocol	MTLDynamicLibrary		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	protocol	MTLDynamicLibrary		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLDynamicLibrary.h	MTLDynamicLibrary	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
-MTLDynamicLibrary.h	MTLDynamicLibrary	property	device		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLDynamicLibrary.h	MTLDynamicLibrary	property	installName		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLDynamicLibrary.h	MTLDynamicLibrary	method	serializeToURL:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	property	device		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	property	installName		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLDynamicLibrary.h	MTLDynamicLibrary	method	serializeToURL:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLEvent.h	MTLEvent	protocol	MTLEvent		I	runtime	Event			
 MTLEvent.h	MTLEvent	property	device		I	runtime	Event::device			
 MTLEvent.h	MTLEvent	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
@@ -1564,8 +1564,8 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexSamplerState:a
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexSamplerStates:withRange:		I	runtime	RenderCommandEncoder::set_vertex_sampler_state	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexSamplerState:lodMinClamp:lodMaxClamp:atIndex:		I	runtime	RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:		I	runtime	RenderCommandEncoder::set_vertex_sampler_state_with_lod_clamps	a loop of it		
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexVisibleFunctionTable:atBufferIndex:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexVisibleFunctionTables:withBufferRange:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexVisibleFunctionTable:atBufferIndex:		I	runtime	RenderCommandEncoder::set_vertex_visible_function_table			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexVisibleFunctionTables:withBufferRange:		I	runtime	RenderCommandEncoder::set_vertex_visible_function_table	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexIntersectionFunctionTable:atBufferIndex:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexIntersectionFunctionTables:withBufferRange:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setVertexAccelerationStructure:atBufferIndex:		O			ray tracing		
@@ -1590,8 +1590,8 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentSamplerState
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentSamplerStates:withRange:		I	runtime	RenderCommandEncoder::set_fragment_sampler_state	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentSamplerState:lodMinClamp:lodMaxClamp:atIndex:		I	runtime	RenderCommandEncoder::set_fragment_sampler_state_with_lod_clamps			
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:		I	runtime	RenderCommandEncoder::set_fragment_sampler_state_with_lod_clamps	a loop of it		
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentVisibleFunctionTable:atBufferIndex:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentVisibleFunctionTables:withBufferRange:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentVisibleFunctionTable:atBufferIndex:		I	runtime	RenderCommandEncoder::set_fragment_visible_function_table			
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentVisibleFunctionTables:withBufferRange:		I	runtime	RenderCommandEncoder::set_fragment_visible_function_table	a loop of it		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentIntersectionFunctionTable:atBufferIndex:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentIntersectionFunctionTables:withBufferRange:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setFragmentAccelerationStructure:atBufferIndex:		O			ray tracing		
@@ -1659,8 +1659,8 @@ MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileSamplerState:atI
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileSamplerStates:withRange:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileSamplerState:lodMinClamp:lodMaxClamp:atIndex:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileSamplerStates:lodMinClamps:lodMaxClamps:withRange:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileVisibleFunctionTable:atBufferIndex:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileVisibleFunctionTables:withBufferRange:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileVisibleFunctionTable:atBufferIndex:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileVisibleFunctionTables:withBufferRange:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileIntersectionFunctionTable:atBufferIndex:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileIntersectionFunctionTables:withBufferRange:		O			ray tracing		
 MTLRenderCommandEncoder.h	MTLRenderCommandEncoder	method	setTileAccelerationStructure:atBufferIndex:		O			ray tracing		
@@ -1792,17 +1792,17 @@ MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	maxVertexCallStackDepth
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	maxFragmentCallStackDepth		I	translator	RenderPipelineDescriptor.max_fragment_call_stack_depth			
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	method	reset		I	translator	RenderPipelineDescriptor::new	a plain value: assign a new one		
 MTLRenderPipeline.h	MTLRenderPipelineDescriptor	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	class	MTLRenderPipelineFunctionsDescriptor		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	vertexAdditionalBinaryFunctions		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	fragmentAdditionalBinaryFunctions		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	tileAdditionalBinaryFunctions		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	class	MTLRenderPipelineFunctionsDescriptor		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	vertexAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	fragmentAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineFunctionsDescriptor	property	tileAdditionalBinaryFunctions		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLRenderPipeline.h	MTLRenderPipelineState	protocol	MTLRenderPipelineState		I	runtime	RenderPipelineState			
 MTLRenderPipeline.h	MTLRenderPipelineState	property	label		O			the consumer's (metal2vulkan-runtime's README, What the consumer implements)		
 MTLRenderPipeline.h	MTLRenderPipelineState	property	device		M			a query or call metal2vulkan-runtime does not answer	S	queries
 MTLRenderPipeline.h	MTLRenderPipelineState	property	reflection		M			the state's reflection after creation (macOS 26), nil for a state a device made, set only by Metal 4's compiler	S	reflection
 MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithName:stage:		M			a handle by function name	S	function-handles
-MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithBinaryFunction:stage:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithBinaryFunctions:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithBinaryFunction:stage:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineDescriptorForSpecialization		M			pipeline specialization (macOS 26): a descriptor to finish an unspecialized state	M	specialization
 MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadsPerThreadgroup		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderPipeline.h	MTLRenderPipelineState	property	threadgroupSizeMatchesTileSize		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
@@ -1815,10 +1815,10 @@ MTLRenderPipeline.h	MTLRenderPipelineState	property	objectThreadExecutionWidth		
 MTLRenderPipeline.h	MTLRenderPipelineState	property	meshThreadExecutionWidth		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
 MTLRenderPipeline.h	MTLRenderPipelineState	property	maxTotalThreadgroupsPerMeshGrid		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
 MTLRenderPipeline.h	MTLRenderPipelineState	property	gpuResourceID		M			a query or call metal2vulkan-runtime does not answer	S	queries
-MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithFunction:stage:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
-MTLRenderPipeline.h	MTLRenderPipelineState	method	newVisibleFunctionTableWithDescriptor:stage:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineState	method	functionHandleWithFunction:stage:		I	runtime	RenderPipelineState::function_handle			
+MTLRenderPipeline.h	MTLRenderPipelineState	method	newVisibleFunctionTableWithDescriptor:stage:		I	runtime	RenderPipelineState::new_visible_function_table			
 MTLRenderPipeline.h	MTLRenderPipelineState	method	newIntersectionFunctionTableWithDescriptor:stage:		O			ray tracing		
-MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithAdditionalBinaryFunctions:error:		M			function tables of the render stages, binary functions and dynamic libraries; a draw's function that reads a function table is refused (`Gap::DrawInput`)	L	function-tables
+MTLRenderPipeline.h	MTLRenderPipelineState	method	newRenderPipelineStateWithAdditionalBinaryFunctions:error:		M			tile functions' function tables, binary functions and dynamic libraries	L	function-tables
 MTLRenderPipeline.h	MTLRenderPipelineState	property	shaderValidation		M			shader validation (not scheduled)	L	shadervalidation
 MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerTileThreadgroup		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
 MTLRenderPipeline.h	MTLRenderPipelineState	property	requiredThreadsPerObjectThreadgroup		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh

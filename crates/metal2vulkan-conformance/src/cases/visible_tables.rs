@@ -84,9 +84,10 @@
 //! and plain Metal's answer was never measured, so every handle every case here places comes from
 //! the state that made the table.
 //!
-//! **A dispatch through a render stage's table.** The two `:stage:` selectors are what this family
-//! reaches, and it reaches them by making the state, taking the handle and making the table. The
-//! vertex and tile *callers* exist as committed fixtures and executing them is a round of its own.
+//! **A dispatch through a tile function's table.** The tile caller exists as a committed fixture,
+//! and the runtime has no tile functions. A draw calls through a vertex and through a fragment
+//! function's table (`visible-tables-draw-*`), each by the rows a compute case asks: the entries in
+//! two orders, which tell the functions apart, a null entry, and no table bound.
 //!
 //! # Why this family is safe
 //!
@@ -130,6 +131,10 @@ const COMPUTE_ENTRY: &str = "visible_table_dispatch";
 /// `:stage:` pair is read off.
 const VERTEX_CALLER: &str = "vft_vertex_caller";
 const VERTEX_ENTRY: &str = "vft_vertex_dispatch";
+
+/// The caller whose **fragment** function calls through a table.
+const FRAGMENT_CALLER: &str = "vft_fragment_caller";
+const FRAGMENT_ENTRY: &str = "vft_fragment_dispatch";
 
 /// The threads a compute case runs, which is also the words it reads back.
 ///
@@ -223,8 +228,38 @@ const fn stage(stage: StageAsked, entries: &'static [Entry<'static>]) -> TableSp
     }
 }
 
+/// A drawing case's spec: a draw of the state `maker` makes of `entry`, through a table of
+/// `entries` bound at its function's table index.
+const fn draw(
+    maker: Maker,
+    entry: &'static str,
+    entries: &'static [Entry<'static>],
+) -> TableSpec<'static> {
+    TableSpec {
+        maker,
+        entry,
+        binding: Binding::Bound,
+        threads: Some(THREADS),
+        ..stage(StageAsked::Vertex, entries)
+    }
+}
+
+/// [`draw`] through the vertex function's table, its points' vertices the threads.
+const fn draw_vertex(entries: &'static [Entry<'static>]) -> TableSpec<'static> {
+    draw(
+        Maker::DrawingStage(StageAsked::Vertex),
+        VERTEX_ENTRY,
+        entries,
+    )
+}
+
+/// [`draw`] through the fragment function's table, its pixels the threads.
+const fn draw_fragment(entries: &'static [Entry<'static>]) -> TableSpec<'static> {
+    draw(Maker::DrawingFragment, FRAGMENT_ENTRY, entries)
+}
+
 /// Every case of the family, each named after what it sweeps.
-const CASES: [(&str, TableSpec<'static>); 18] = [
+const CASES: [(&str, TableSpec<'static>); 24] = [
     // The size sweep: every `functionCount` a case may ask, each of which moves the words.
     ("visible-tables-compute-size-0", compute(0, &[])),
     (
@@ -320,9 +355,28 @@ const CASES: [(&str, TableSpec<'static>); 18] = [
         "visible-tables-stage-vertex-and-fragment",
         stage(StageAsked::VertexAndFragment, &[]),
     ),
+    // A draw through each drawing stage's table: two orders, a null entry, and no table bound.
+    ("visible-tables-draw-vertex", draw_vertex(&ADD_MUL)),
+    ("visible-tables-draw-vertex-swapped", draw_vertex(&MUL_ADD)),
+    ("visible-tables-draw-fragment", draw_fragment(&ADD_MUL)),
+    (
+        "visible-tables-draw-fragment-swapped",
+        draw_fragment(&MUL_ADD),
+    ),
+    (
+        "visible-tables-draw-fragment-one-entry-nil",
+        draw_fragment(&[Entry::Function("table_add"), Entry::Nil]),
+    ),
+    (
+        "visible-tables-draw-fragment-table-unbound",
+        TableSpec {
+            binding: Binding::Unbound,
+            ..draw_fragment(&ADD_MUL)
+        },
+    ),
 ];
 
-/// A case over one state, one table and one dispatch.
+/// A case over one state, one table and one dispatch or draw.
 pub struct VisibleTablesCase {
     name: &'static str,
     spec: TableSpec<'static>,
@@ -343,6 +397,7 @@ impl VisibleTablesCase {
             name: match self.spec.maker {
                 Maker::Compute => COMPUTE_CALLER,
                 Maker::DrawingStage(_) | Maker::TileStage(_) => VERTEX_CALLER,
+                Maker::DrawingFragment => FRAGMENT_CALLER,
             },
             entry: self.spec.entry,
         }

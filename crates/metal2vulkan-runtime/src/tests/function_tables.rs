@@ -1,4 +1,4 @@
-//! Visible-function tables of compute pipeline states (`crate::function_table`), under a device
+//! Visible-function tables of compute and render pipeline states (`crate::function_table`), under a device
 //! cfg on every device of the cfg's kind, through the owned engine fixtures
 //! `visible_table_caller` and `visible_table_functions`: `visible_table_dispatch` calls entry
 //! `tid % size` of the table at buffer 1 with `(tid, 3)` and writes the result at `out[tid]`,
@@ -20,6 +20,9 @@
 //! - An entry past the table's size is `Refusal::FunctionTableIndex` and writes nothing; two
 //!   tables answer two non-zero resource IDs.
 //!
+//! A draw calls through its vertex and its fragment function's tables the same way, through the
+//! owned fixtures `vft_vertex_caller` and `vft_fragment_caller`.
+//!
 //! `llvm-as` assembles the fixtures; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -27,11 +30,14 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, DispatchType, Error,
-        FunctionDescriptor, FunctionHandle, Library, LinkedFunction, MemoryClass, Refusal,
-        SizeAndAlign, StageSource, VisibleFunctionTable, VisibleFunctionTableDescriptor,
+        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
+        DispatchType, DrawInputCause, Error, FunctionDescriptor, FunctionHandle, Gap, Library,
+        LinkedFunction, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineKind, SizeAndAlign,
+        StageSource, StoreAction, TextureDescriptor, TextureType, TextureUsage,
+        VisibleFunctionTable, VisibleFunctionTableDescriptor,
     };
-    use metal2vulkan::pipeline::LinkedFunctions;
+    use metal2vulkan::pipeline::{LinkedFunctions, Stage};
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
     /// The threads of each dispatch, and the words each writes.
@@ -197,6 +203,155 @@ mod on_device {
                 assert_eq!(words(out), expect, "{name}: dispatch {at}");
             }
             println!("{name}: every entry called the function it holds");
+        });
+    }
+
+    /// A draw calls through its vertex function's table and through its fragment function's, as a
+    /// dispatch calls through its kernel's (the owned fixtures `vft_vertex_caller`, whose vertex
+    /// `vid` writes `out[vid]` of a draw of points with rasterization disabled, and
+    /// `vft_fragment_caller`, whose fragment at pixel `x` writes `out[x]`): the function each
+    /// entry holds, a null entry's marker, an unbound slot's, and an entry set after the encoding.
+    /// A handle is the stage's that links the function: the other stage, and a mesh or a kernel's,
+    /// answers none.
+    #[test]
+    fn every_device_calls_through_the_tables_of_a_draw() {
+        let (Some(vertices), Some(fragments), Some(functions)) = (
+            library("vft_vertex_caller"),
+            library("vft_fragment_caller"),
+            library("visible_table_functions"),
+        ) else {
+            return;
+        };
+        let function = |name: &str| functions.function(name).expect(name);
+        let linked = LinkedFunctions::new()
+            .with_function(function("table_add"))
+            .with_function(function("table_mul"));
+        let source = |library: &Library, name: &str| {
+            FunctionDescriptor::new(library.function(name).expect(name))
+        };
+        let attachment = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        let mut points = RenderPipelineDescriptor::new(StageSource::Function(
+            source(&vertices, "vft_vertex_dispatch").with_linked(linked.clone()),
+        ));
+        points.rasterization_enabled = false;
+        points.color_attachments[0] = attachment;
+        let mut pixels = RenderPipelineDescriptor::new(StageSource::Function(source(
+            &fragments,
+            "vft_fragment_vertex",
+        )));
+        pixels.fragment = Some(StageSource::Function(
+            source(&fragments, "vft_fragment_dispatch").with_linked(linked),
+        ));
+        pixels.color_attachments[0] = attachment;
+        let mut commands = points.clone();
+        commands.support_indirect_command_buffers = true;
+        let add: Op = |a, b| a + b;
+        let mul: Op = |a, b| a * b;
+        each_device(Label::FunctionTablesDrawn, |name, _, device| {
+            assert!(device.supports_function_pointers_from_render(), "{name}");
+            // No command of an indirect command buffer binds a table.
+            let refused =
+                device.new_render_pipeline_state(&commands, crate::tests::no_constexpr_samplers);
+            assert!(
+                matches!(
+                    refused,
+                    Err(Error::Unsupported(Gap::RenderPipeline {
+                        kind: RenderPipelineKind::DrawInput {
+                            cause: DrawInputCause::Slot
+                        }
+                    }))
+                ),
+                "{name}: {:?}",
+                refused.err()
+            );
+            let mut arena = Arena::new(&device);
+            let mut target =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA32Uint, THREADS, 1);
+            target.usage = TextureUsage::RENDER_TARGET;
+            let target = (device.new_texture_for_views(&target))
+                .unwrap_or_else(|error| panic!("{name}: the target: {error}"));
+            let mut pass = RenderPassDescriptor::default();
+            pass.color_attachments[0].texture = Some(target);
+            pass.color_attachments[0].load_action = LoadAction::Clear;
+            pass.color_attachments[0].store_action = StoreAction::Store;
+            let queue = device.new_command_queue(1).expect("a queue");
+            for (descriptor, stage) in [(&points, Stage::Vertex), (&pixels, Stage::Fragment)] {
+                let case = format!("{name}: {stage:?}");
+                let state = (device
+                    .new_render_pipeline_state(descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{case}: {error}"));
+                let linked = |f: &str| LinkedFunction::new(function(f));
+                for other in [
+                    Stage::Vertex,
+                    Stage::Fragment,
+                    Stage::Object,
+                    Stage::Mesh,
+                    Stage::Kernel,
+                ] {
+                    let word = (state.function_handle(&linked("table_add"), other))
+                        .map(FunctionHandle::word);
+                    assert_eq!(word, (other == stage).then_some(2), "{case}: {other:?}");
+                }
+                assert_eq!(state.function_handle(&linked("table_sub"), stage), None);
+                let handle = |f: &str| state.function_handle(&linked(f), stage);
+                let (h_add, h_mul) = (handle("table_add"), handle("table_mul"));
+                let table = |entries: &[Option<FunctionHandle>]| {
+                    let count = entries.len() as u64;
+                    let table = state
+                        .new_visible_function_table(&VisibleFunctionTableDescriptor::new(count))
+                        .unwrap_or_else(|error| panic!("{case}: a table: {error}"));
+                    table.set_functions(entries, 0).expect("the range");
+                    table
+                };
+                let late = table(&[h_mul, h_mul]);
+                let tables = [
+                    Some(table(&[h_add, h_mul])),
+                    Some(table(&[h_mul, h_add])),
+                    Some(table(&[h_add, None, h_mul])),
+                    None,
+                    Some(late.clone()),
+                ];
+                let outs = [(); 5].map(|()| arena.buffer());
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{case}: {error}"));
+                (encoder.set_render_pipeline_state(&state)).expect("the state");
+                for (out, table) in outs.iter().zip(&tables) {
+                    let table = table.as_ref();
+                    match stage {
+                        Stage::Vertex => {
+                            encoder.set_vertex_buffer(Some(out), 0, 0).expect("out");
+                            (encoder.set_vertex_visible_function_table(table, 1))
+                                .expect("the table");
+                            encoder.draw_primitives(PrimitiveType::Point, 0, THREADS, 1, 0)
+                        }
+                        _ => {
+                            encoder.set_fragment_buffer(Some(out), 0, 0).expect("out");
+                            (encoder.set_fragment_visible_function_table(table, 1))
+                                .expect("the table");
+                            encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        }
+                    }
+                    .unwrap_or_else(|error| panic!("{case}: a draw: {error}"));
+                }
+                encoder.end_encoding();
+                // Set after the encoding, before the commit: the entry the draw calls.
+                late.set_function(h_add, 0).expect("entry 0");
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{case}");
+                let expect = [
+                    expected(&[Some(add), Some(mul)]),
+                    expected(&[Some(mul), Some(add)]),
+                    expected(&[Some(add), None, Some(mul)]),
+                    vec![0xffff_ffff; THREADS as usize],
+                    expected(&[Some(add), Some(mul)]),
+                ];
+                for (at, (out, expect)) in outs.iter().zip(expect).enumerate() {
+                    assert_eq!(words(out), expect, "{case}: draw {at}");
+                }
+            }
+            println!("{name}: a draw's functions called through their tables");
         });
     }
 
