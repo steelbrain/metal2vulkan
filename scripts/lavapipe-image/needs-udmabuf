@@ -1,9 +1,45 @@
 # What needs a dma-buf export, which lavapipe makes through /dev/udmabuf. Where the lavapipe
 # image's containers get no /dev/udmabuf, `lavapipe-image nextest` skips each test and
-# `lavapipe-image replay` each case named here, and says so in the log. Measured by a run without
-# the node: each of these fails there, and passes with it.
+# `lavapipe-image replay` each case named here, and says so in the log. Measured by a run with
+# the node and a run without it: without it, each of these fails, or passes having run nothing. A
+# test that leaves out only its dma-buf part there is not named: it still runs the rest.
 test metal2vulkan-validation replay::rt_replay::a_video_surface_is_waited_for_at_its_ready_point_once
 test metal2vulkan-validation replay::rt_replay::the_play_s_own_textures_take_its_video_and_exported_surface_planes
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_dma_buf_import_holds_one_fd_of_its_own_while_it_or_a_texture_over_it_lives
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_over_a_dma_buf_at_a_pitch_its_driver_misreads_is_copied_under_misread
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_over_a_dma_buf_reads_its_rows_at_its_pitch_in_every_read
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_over_a_dma_buf_takes_its_own_import_below_the_allocation_bound_and_the_copy_past_it
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_over_a_dma_buf_with_no_fd_to_spare_is_copied_under_allocations
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::a_texture_whose_own_dma_buf_import_fails_closes_only_its_own_fd
+test metal2vulkan-runtime tests::dma_buf_modifier::on_device::every_device_lays_a_texture_over_a_dma_buf_in_the_form_its_queries_give
+test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss
+test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on
+test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_imports_dma_bufs_behind_one_buffer_or_refuses_typed
+test metal2vulkan-runtime tests::dma_bufs::on_device::every_device_times_submissions_beside_live_dma_bufs
+test metal2vulkan-runtime tests::fetch::on_device::every_device_fetches_a_modifier_plane_through_the_loop_or_its_shadow
+test metal2vulkan-runtime tests::import::on_device::every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write
+test metal2vulkan-runtime tests::import::on_device::every_device_takes_its_dma_buf_type_by_the_rule
+test metal2vulkan-runtime tests::import_overs::on_device::every_device_draws_into_a_render_target_over_a_dma_buf_exact
+test metal2vulkan-runtime tests::import_overs::on_device::every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout
+test metal2vulkan-runtime tests::import_overs::on_device::every_device_reads_a_texture_over_a_dma_buf_and_the_buffer_under_it_exact
+test metal2vulkan-runtime tests::import_replay::on_device::every_device_keeps_an_imports_padding_from_its_shaders
+test metal2vulkan-runtime tests::import_time::on_device::every_device_times_a_dma_buf_import_by_part
+test metal2vulkan-runtime tests::import_time::on_device::every_device_times_a_guest_view_dma_buf_import
+test metal2vulkan-runtime tests::import_time::on_device::every_device_times_one_dma_buf_import
+test metal2vulkan-runtime tests::managed::on_device::every_device_makes_a_managed_buffer_over_an_imported_dma_buf
+test metal2vulkan-runtime tests::surface::on_device::a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension
+test metal2vulkan-runtime tests::surface_modifiers::on_device::every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place
+test metal2vulkan-runtime tests::surface_modifiers::on_device::every_device_views_a_modifier_plane_made_with_no_index
+test metal2vulkan-runtime tests::surface_modifiers::on_device::modifiers_the_device_does_not_list_leave_a_surface_the_form_it_takes_with_none
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_answers_a_release_point_given_on_a_lost_device_with_the_loss
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_hands_a_surface_over_by_the_time_its_writers_completed_handler_runs
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_holds_each_release_point_by_one_kernel_call
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_imports_a_release_point_again_after_its_import_failed_once
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_uses_a_surface_given_no_release_point_without_waiting
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_waits_for_a_copy_form_surfaces_release_point_at_its_blocks_acquire
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_waits_for_a_release_point_at_its_next_use_of_the_surface
+test metal2vulkan-runtime tests::surface_release::on_device::every_device_waits_for_a_release_point_where_its_only_use_is_a_bind
 case surface-textures-420v-luma-r8
 case surface-textures-420v-chroma-rg8
 case surface-textures-x420-luma-r16

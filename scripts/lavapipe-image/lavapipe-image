@@ -351,6 +351,7 @@ nextest)
         cp "$filters" "$kept"
         while read -r binary test; do
             set_line="binary_id(=$binary) & test(=$test)"
+            grep -qxF "$set_line" "$kept" || continue
             echo "lavapipe-image: skipped $binary $test: it needs a dma-buf export, and the containers get no /dev/udmabuf"
             grep -vxF "$set_line" "$kept" >"$kept.next" || true
             mv "$kept.next" "$kept"
