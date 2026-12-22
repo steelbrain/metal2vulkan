@@ -1519,8 +1519,8 @@ mod on_device {
             );
             e.end_encoding();
             run(name, &command_buffer);
-            let drawn = marks(name, &read(&color, 16));
             let submitted = submitted(device.core().device.handle());
+            let drawn = marks(name, &read(&color, 16));
             let order = submitted.last().expect("the command buffer's commands");
             println!("{name}: a range a dispatch wrote, executed first in its pass: {order:?}");
             let at: Vec<usize> = (order.iter().enumerate())
