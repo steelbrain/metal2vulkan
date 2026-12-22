@@ -416,6 +416,8 @@ pub(crate) enum Metric {
     InPassBarriers,
     /// [`Metrics::unslotted_attachment_reads`].
     UnslottedAttachmentReads,
+    /// [`Metrics::unread_texture_declarations`].
+    UnreadTextureDeclarations,
     /// [`Metrics::sparse_binds`].
     SparseBinds,
     /// [`Metrics::sparse_bind_reads`].
@@ -588,6 +590,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::AttachmentInPlaceReads,
     Metric::InPassBarriers,
     Metric::UnslottedAttachmentReads,
+    Metric::UnreadTextureDeclarations,
     Metric::SparseBinds,
     Metric::SparseBindReads,
     Metric::Resolves,
@@ -1281,6 +1284,7 @@ struct Atomics {
     attachment_in_place_reads: AtomicU64,
     in_pass_barriers: AtomicU64,
     unslotted_attachment_reads: AtomicU64,
+    unread_texture_declarations: AtomicU64,
     allocations_freed: AtomicU64,
     submissions_during_frees: AtomicU64,
     submit_call_nanos_during_frees: AtomicU64,
@@ -1639,6 +1643,7 @@ impl Counters {
             Metric::AttachmentInPlaceReads => &a.attachment_in_place_reads,
             Metric::InPassBarriers => &a.in_pass_barriers,
             Metric::UnslottedAttachmentReads => &a.unslotted_attachment_reads,
+            Metric::UnreadTextureDeclarations => &a.unread_texture_declarations,
             Metric::SparseBinds => &a.sparse_binds,
             Metric::SparseBindReads => &a.sparse_bind_reads,
             Metric::Resolves => &a.resolves,
@@ -3127,6 +3132,7 @@ impl Counters {
             attachment_in_place_reads: a.attachment_in_place_reads.load(Relaxed),
             in_pass_barriers: a.in_pass_barriers.load(Relaxed),
             unslotted_attachment_reads: a.unslotted_attachment_reads.load(Relaxed),
+            unread_texture_declarations: a.unread_texture_declarations.load(Relaxed),
             allocations_freed: a.allocations_freed.load(Relaxed),
             submissions_during_frees: a.submissions_during_frees.load(Relaxed),
             submit_call_nanos_during_frees: a.submit_call_nanos_during_frees.load(Relaxed),
@@ -4456,6 +4462,14 @@ pub struct Metrics {
     /// that may read so, not of reads made: a draw whose functions read other textures beyond
     /// their slots counts too. The image is back in its home layout once the pass ends.
     pub unslotted_attachment_reads: u64,
+    /// Declarations ([`use_resource`](crate::ComputeCommandEncoder::use_resource) of either
+    /// encoder) of a read of a texture made without `ShaderRead` usage, whose sampled element is
+    /// null: a function that reads it through an argument buffer or a resource ID reads zeros,
+    /// with nothing refused, where plain Metal reads its texels. A declaration of a write beside
+    /// the read, of a texture made for shader writes, does not count, as such a texture may be
+    /// declared so and only written. A count of declarations, not of reads made; a program that
+    /// declares nothing, as Metal asks it to, is not seen.
+    pub unread_texture_declarations: u64,
     /// Copies of a tiled texture's buffer into its image of its own
     /// ([`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture)): one at the texture's
     /// first use in the command stream, and one after each

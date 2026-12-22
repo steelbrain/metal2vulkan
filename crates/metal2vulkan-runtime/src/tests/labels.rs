@@ -1030,6 +1030,7 @@ labels! {
     SimdNanMinMax = "simd_nan_min_max",
     SizeQueryReads = "size_query_reads",
     SlotUsage = "slot_usage",
+    SlotUsageDeclared = "slot_usage_declared",
     SmallLevels = "small_levels",
     Spill = "spill",
     Square = "square",

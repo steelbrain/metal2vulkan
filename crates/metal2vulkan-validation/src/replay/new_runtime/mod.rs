@@ -3666,6 +3666,10 @@ impl Backend for NewRuntime {
                 "unslotted_attachment_reads",
                 metrics.unslotted_attachment_reads,
             ),
+            (
+                "unread_texture_declarations",
+                metrics.unread_texture_declarations,
+            ),
             ("bytes_zeroed", metrics.bytes_zeroed),
             ("takes_from_free_ranges", metrics.takes_from_free_ranges),
             ("block_zero_fills", metrics.block_zero_fills),

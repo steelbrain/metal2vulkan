@@ -4079,6 +4079,11 @@ same colour with the larger mantissas.
   views of a multiple of six are built; a non-square array's image is not. A view of a pixel
   format Metal does not
   view the texture as is `Refusal::TextureViewFormat`.
+- A texture made without `ShaderRead` usage has a null sampled element, or no index at all, so a
+  function that reads it through an argument buffer or a resource ID reads zeros and nothing
+  refuses it, where plain Metal reads its texels. A slot that reads one is refused
+  (`Refusal::TextureUsageAtSlot`). `Metrics::unread_texture_declarations` counts the
+  `use_resource` calls that declare such a read; a read no call declares is not seen.
 - A swizzle reaches a texture's sampled element alone, as Apple defines it for reads and
   samples. A swizzled texture, or a view made with a swizzle or of a swizzled texture, has a
   storage element and attachment views that map each channel to itself, as Vulkan requires of

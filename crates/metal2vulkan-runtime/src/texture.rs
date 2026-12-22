@@ -10196,6 +10196,16 @@ pub(crate) trait TextureObject {
         usage_taken(&self.object().descriptor)
     }
 
+    /// Whether a `use_resource` declaration of `access` declares a read of it that finds its
+    /// sampled element null ([`Metrics::unread_texture_declarations`](crate::Metrics)): it was made
+    /// without `ShaderRead` usage, and the declaration is not of a write it was made for.
+    fn declared_unread(&self, access: Access) -> bool {
+        let usage = self.metal_usage();
+        access.reads()
+            && !usage.contains(TextureUsage::SHADER_READ)
+            && !(access.writes() && usage.contains(TextureUsage::SHADER_WRITE))
+    }
+
     /// Its level count as a function's `get_num_mip_levels` of a storage texture and the bounds of
     /// its levels read it (`PushField::TextureLevels`): its own where shaders reach it at an
     /// index, else 0, as nil's, whose resource ID it pushes.

@@ -1138,6 +1138,11 @@ impl ComputeCommandEncoder {
         let Some(access) = usage.access() else {
             return Ok(());
         };
+        if let Resource::Texture(texture) = resource {
+            if texture.declared_unread(access) {
+                self.building().count(Metric::UnreadTextureDeclarations);
+            }
+        }
         // What it writes of Shared memory is settled before the host sees its progress, where
         // the Shared type is not host-coherent (`crate::coherence`).
         if access.writes() {
