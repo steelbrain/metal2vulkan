@@ -126,18 +126,20 @@ pub(super) fn decode(
     for &(kind, ops) in &lists {
         let site = Site::module();
         match kind {
-            Named::Version => abi.air_version = Some(version(m, single(ops, &site)?, &site)?),
+            Named::Version => {
+                let read = |id| version(Ops::node(m, id, site.clone())?, "air.version");
+                abi.air_version = Some(stated(ops, &site, "air.version", cx.meter, read)?);
+            }
             Named::LanguageVersion => {
-                let mut n = Ops::node(m, single(ops, &site)?, site.clone())?;
-                if n.string(Some("air.language_version"))? != b"Metal" {
-                    return Err(site.err(AbiError::BadValue, Some("air.language_version")));
-                }
-                abi.language = Some(LanguageVersion(Version {
-                    major: n.u32(None)?,
-                    minor: n.u32(None)?,
-                    patch: n.u32(None)?,
-                }));
-                n.finish()?;
+                let key = "air.language_version";
+                let read = |id| {
+                    let mut n = Ops::node(m, id, site.clone())?;
+                    if n.string(Some(key))? != b"Metal" {
+                        return Err(site.err(AbiError::BadValue, Some(key)));
+                    }
+                    version(n, key).map(LanguageVersion)
+                };
+                abi.language = Some(stated(ops, &site, key, cx.meter, read)?);
             }
             Named::CompileOptions => abi.compile = compile_options(m, ops, &site, cx.meter)?,
             Named::ModuleFlags => {
@@ -259,7 +261,9 @@ pub(super) fn decode(
                 }
             }
             Named::Signature => {
-                abi.linkage_signature = Some(signature(m, single(ops, &site)?, &site)?);
+                let read = |id| signature(m, id, &site);
+                let signature = stated(ops, &site, "air.signature", cx.meter, read)?;
+                abi.linkage_signature = Some(signature);
             }
         }
     }
@@ -301,17 +305,31 @@ fn strings(
     Ok(())
 }
 
-/// The one node of a single-node list.
-fn single(ops: &[MdId], site: &Site) -> Result<MdId, Error> {
-    match ops {
-        [one] => Ok(*one),
-        _ => Err(site.err(AbiError::BadValue, None)),
+/// What the list `key` states, each of its nodes read by `read`. A module Metal links at run time
+/// merges its modules' lists, so a list may state its value once for each: a repeat states nothing
+/// new. Two values, or a list without a node, are refused: the format gives neither precedence.
+fn stated<T: PartialEq>(
+    ops: &[MdId],
+    site: &Site,
+    key: &'static str,
+    meter: &mut Meter,
+    read: impl Fn(MdId) -> Result<T, Error>,
+) -> Result<T, Error> {
+    let bad = || site.err(AbiError::BadValue, Some(key));
+    let (&first, rest) = ops.split_first().ok_or_else(bad)?;
+    let value = read(first)?;
+    for &id in rest {
+        meter.tick(1)?;
+        if read(id)? != value {
+            return Err(bad());
+        }
     }
+    Ok(value)
 }
 
-fn version(m: &Module, id: MdId, site: &Site) -> Result<Version, Error> {
-    let key = Some("air.version");
-    let mut n = Ops::node(m, id, site.clone())?;
+/// The three numbers of a version, the rest of node `n` of the list `key`.
+fn version(mut n: Ops<'_>, key: &'static str) -> Result<Version, Error> {
+    let key = Some(key);
     let v = Version {
         major: n.u32(key)?,
         minor: n.u32(key)?,
@@ -549,15 +567,16 @@ fn entry(
     cx.meter.tick(1)?;
     let m = cx.m;
     let module_site = Site::module();
+    let list = NAMED.iter().find(|(_, k)| *k == stage).map(|&(s, _)| s);
     let mut n = Ops::node(m, id, module_site.clone())?;
-    let func = match n.next(None)? {
+    let func = match n.next(list)? {
         Tok::Func(f) => f,
-        _ => return Err(module_site.err(AbiError::BadValue, None)),
+        _ => return Err(module_site.err(AbiError::BadValue, list)),
     };
     let name = m
         .func(func)
         .and_then(|f| m.symbols().get(f.name))
-        .ok_or_else(|| module_site.err(AbiError::BadValue, None))?;
+        .ok_or_else(|| module_site.err(AbiError::BadValue, list))?;
     let name = kept_diag(name, cx.meter)?;
     let site = Site {
         entry: Some(name.clone()),
@@ -582,7 +601,7 @@ fn entry(
         Named::Mesh => Stage::Mesh {
             max_total_threads: None,
         },
-        _ => return Err(module_site.err(AbiError::BadValue, None)),
+        _ => return Err(module_site.err(AbiError::BadValue, list)),
     };
     let mut user_annotation = None;
     while !n.is_done() {
