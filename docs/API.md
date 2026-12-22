@@ -259,10 +259,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   by no border and reads one level, of textures that read a channel in each color lane and 1 in
   alpha, the routine is a gather a channel; for
   any other state, which the default says, it is a loop of a fetch a texel. A constexpr sampler's
-  state is the function's own. Every other sample (a handle's, a 1D, 3D or cube texture's, one
-  through an anisotropic sampler, any in a function of more) takes the transfer after the device's
-  filter of
-  the codes, so one that mixes texels of unlike codes lies far from Metal's
+  state is the function's own. Every other sample (a handle's, one through an argument
+  buffer's sampler, a 1D, 3D or cube texture's, one through an anisotropic sampler, any in a
+  function of more) takes the transfer after the device's filter of the codes, so one that mixes texels of unlike codes lies far from Metal's
   (`PrecisionNote::SrgbTexelDecode` gives the size), and a border texel reads the transfer of the
   border's code. A function lowered without the inputs holds no transfer and
   reads such a texture's raw UNORM fields. The two inputs enter the compile key only where set, and
@@ -2578,8 +2577,8 @@ category, and says what makes an operation carry the note and what may differ. E
   such a centre, is the value's nearest, a tie away from zero, as Metal's is; another sample's is
   the device's narrowing. A draw that samples between texels so takes 1.3 to 2.0 times the GPU time
   it takes with the device's filter, by the card and the number of samples (the runtime's README,
-  Known gaps of textures, has the figures). A sample through a handle, of a 1D, 3D or cube texture
-  or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
+  Known gaps of textures, has the figures). A sample through a handle or an argument
+  buffer's sampler, of a 1D, 3D or cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
   of the codes: one that mixes texels of unlike codes lies far from Metal's and can take the other
   sign (up to 0.45 apart inside a texture of random codes). A read, a gather and a nearest sample
   inside the texture mix none. Where a storage

@@ -3666,8 +3666,8 @@ same colour with the larger mantissas.
   Xe (Mesa 26.2.6), and stayed within 1% on an RTX 3090 (NVIDIA 620.85.02) and a Radeon 780M
   (RADV, Mesa 26.3.2); a sample of a plane itself takes 1.9 to 2.6 times as long, its four texels
   fetched and filtered in the function. With none alive the function runs its own content.
-- A filtered sample of a `BGR10_XR_sRGB` texture through a handle, of a 1D, 3D or cube one,
-  through an anisotropic sampler, or in a function of more than 16 samples that may filter
+- A filtered sample of a `BGR10_XR_sRGB` texture through a handle or an argument buffer's
+  sampler, of a 1D, 3D or cube one, through an anisotropic sampler, or in a function of more than 16 samples that may filter
   such textures at slots, decodes the device's filter of the codes, where Metal filters the
   decoded values. Between texels of unlike codes the two lie far apart, up to 0.45 and of unlike
   sign between random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather

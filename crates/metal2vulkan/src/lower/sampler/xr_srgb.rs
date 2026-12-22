@@ -12,7 +12,8 @@
 //!   texture slot ([`reaches`]). A 1D, 3D or cube texture's sample keeps the device's filter of the
 //!   codes, as one through an anisotropic sampler does (`PrecisionNote::SrgbTexelDecode`): their
 //!   footprints are not built here. So does a sample through
-//!   a handle: a function that may reach the format so is lowered for every texture its handles
+//!   an argument buffer's sampler, whose word no draw holds to one value, and one through a handle:
+//!   a function that may reach the format so is lowered for every texture its handles
 //!   reach, and a driver compiles the routine again at each call. A site whose constexpr sampler
 //!   filters nothing is the device's sample alone.
 //! - **The sampler** is read as its word (`metal::sampler::SamplerWord`), a constexpr sampler's
