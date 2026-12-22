@@ -650,6 +650,11 @@ pub(crate) mod on_device {
 
             // RG32Float premultiplied over (`One + OneMinusSourceAlpha`, `Add`), 2 draws x 2 instances.
             let rg = readable(&device, PixelFormat::RG32Float, 1, 4097);
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                rg.takes_input(),
+                "{name}: lavapipe takes an RG32Float input"
+            );
             if rg.takes_input() {
                 let mut d = descriptor(&library, "colored_fragment", PixelFormat::RG32Float);
                 let c = d.color_attachments[0].as_mut().unwrap();
@@ -688,11 +693,18 @@ pub(crate) mod on_device {
                     "{name}: RG32Float One + OneMinusSourceAlpha exact"
                 );
                 println!("{name}: RG32Float shader blend exact, {counted:?}");
+            } else {
+                println!("SKIPPED: {name}: RG32Float takes no input attachment usage");
             }
 
             // RGBA32Float source-over (`SourceAlpha + OneMinusSourceAlpha` RGB, `One + OneMinusSourceAlpha` A)
             // and `Max` blend op.
             let rgba = readable(&device, PixelFormat::RGBA32Float, 1, 4098);
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                rgba.takes_input(),
+                "{name}: lavapipe takes an RGBA32Float input"
+            );
             if rgba.takes_input() {
                 let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA32Float);
                 let c = d.color_attachments[0].as_mut().unwrap();
@@ -770,6 +782,8 @@ pub(crate) mod on_device {
                     "{name}: RGBA32Float Max exact"
                 );
                 println!("{name}: RGBA32Float shader blend + Max exact, {counted:?}");
+            } else {
+                println!("SKIPPED: {name}: RGBA32Float takes no input attachment usage");
             }
         });
     }
