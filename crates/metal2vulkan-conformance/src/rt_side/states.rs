@@ -6,8 +6,8 @@
 
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
-    Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
-    Handle, RangeWrite, Side, StageInput,
+    Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, Failure, FragmentFill,
+    FragmentFilled, Handle, RangeWrite, Side, StageInput,
 };
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
