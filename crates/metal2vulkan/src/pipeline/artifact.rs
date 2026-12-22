@@ -1642,6 +1642,9 @@ pub enum PrecisionNote {
     /// in a conversion that is otherwise Metal's: a channel stored to a packed 16-bit attachment
     /// rendered through its word view, the alpha of the pipeline's private alpha test, and a depth
     /// reference the pipeline's private clamp mask clamps, whose comparison may then pass or fail.
+    /// An extended-range output whose blend stores the source, and the alpha plane of
+    /// `RGB10A8_2P_XR10`, clamp by `NClamp`, whose operands Vulkan assumes are no NaN in any entry
+    /// ([`PrecisionNote::ExtendedRangeBlend`]): a NaN channel there may store any code.
     /// A texture buffer held as
     /// words (`metal::format::texel_buffer_form`) converts its extended-range texels the same way,
     /// and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and

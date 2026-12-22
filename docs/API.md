@@ -3278,7 +3278,9 @@ category, and says what makes an operation carry the note and what may differ. E
   as Metal does, by `OpIsNan`; in an entry that declares no `SignedZeroInfNanPreserve` for 32 bits
   Vulkan lets a device assume that no value is a NaN or an infinity, so there a NaN lane's code may
   be any of the lane's, and a NaN explicit level of an extended-range sample, which Metal reads as
-  0, may read any level. A function whose entry declares no such mode records this note for the same
+  0, may read any level. An extended-range output whose blend stores the source, and the alpha
+  plane of `RGB10A8_2P_XR10`, clamp by `NClamp`, whose operands Vulkan assumes are no NaN in any
+  entry (`PrecisionNote::ExtendedRangeBlend`): a NaN channel there may store any code. A function whose entry declares no such mode records this note for the same
   reason where it takes a NaN as 0 in a conversion that is otherwise Metal's: a channel stored to a
   packed 16-bit attachment rendered through its word view, the alpha of the pipeline's private alpha
   test, and a depth reference `fragmentDepthCompareClampMask` clamps, whose comparison may then pass
