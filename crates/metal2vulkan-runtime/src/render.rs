@@ -129,8 +129,8 @@ use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    specialize, Axis, BufferKind, CombinedSampler, MeshPipelineDescriptor, NumberedSampler,
-    PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
+    specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, MeshPipelineDescriptor,
+    NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
     RenderPipelineKeys, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
@@ -197,6 +197,10 @@ pub(crate) struct RenderInner {
     /// (`newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s), of which the
     /// state keeps nothing: no pass makes its content again.
     descriptor: Option<RenderPipelineDescriptor>,
+    /// A mesh state's linked functions, its object, mesh and fragment functions', which number
+    /// their handles ([`RenderPipelineState::function_handle`]); none for any other state, whose
+    /// descriptor holds them.
+    mesh_linked: Option<Box<[LinkedFunctions; 3]>>,
     /// The state of the content's depth range twin ([`RenderPipelineState::folded`]), made at the
     /// state's first draw that needs it.
     folded: OnceLock<RenderPipelineState>,
@@ -1456,6 +1460,11 @@ impl crate::Device {
                 tag: AtomicU64::new(0),
                 numbered,
                 descriptor: None,
+                mesh_linked: Some(Box::new([
+                    linked(descriptor.object.as_ref()),
+                    linked(Some(&descriptor.mesh)),
+                    linked(descriptor.fragment.as_ref()),
+                ])),
                 folded: OnceLock::new(),
                 taken: Mutex::default(),
                 extended: Mutex::default(),
@@ -1590,6 +1599,7 @@ fn render_pipeline_state(
             tag: AtomicU64::new(0),
             numbered,
             descriptor: Some(descriptor.clone()),
+            mesh_linked: None,
             folded: OnceLock::new(),
             taken: Mutex::default(),
             extended: Mutex::default(),
@@ -1752,6 +1762,11 @@ fn draws(
             {
                 buffers.push((at, slot.index, access(buffer.access)));
             }
+            // A visible-function table, read as its words at the slot's pushed address: the
+            // table's own, which no command writes (`crate::function_table`).
+            (SlotClass::Buffer, SlotInterface::Buffer(buffer))
+                if buffer.kind == BufferKind::VisibleFunctionTable
+                    && matches!(at, VERTEX | FRAGMENT) => {}
             (SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((at, slot.index, texture_access(texture.access)));
                 let used = texture.access;
@@ -2136,6 +2151,11 @@ fn unbuilt(
         ],
         (None, false) => &[ShaderStage::VERTEX, ShaderStage::FRAGMENT],
     };
+    // A function table, which no command of an indirect command buffer binds.
+    let table = indirect
+        && pipeline.interface.slots.values().any(|slot| {
+            matches!(slot, SlotInterface::Buffer(buffer) if buffer.kind != BufferKind::Buffer)
+        });
     let synthesized = g.line_band.is_some()
         || (pipeline.stages.iter()).any(|stage| !stages.contains(&stage.stage));
     let unenabled = !(requirements.features).is_subset(&enabled.features)
@@ -2148,6 +2168,10 @@ fn unbuilt(
         RenderPipelineKind::DepthStencilFormats
     } else if tessellated {
         RenderPipelineKind::Tessellation
+    } else if table {
+        RenderPipelineKind::DrawInput {
+            cause: DrawInputCause::Slot,
+        }
     } else if synthesized {
         RenderPipelineKind::SynthesizedStages
     } else if !(g.dynamic_states.iter()).all(|state| {
@@ -3862,6 +3886,7 @@ impl RenderPipelineState {
                 tag: AtomicU64::new(0),
                 numbered,
                 descriptor: Some(descriptor.clone()),
+                mesh_linked: None,
                 folded: OnceLock::new(),
                 taken: Mutex::default(),
                 extended: Mutex::default(),
@@ -4325,6 +4350,40 @@ impl RenderPipelineState {
     /// Whether `core` is the device this state was made on.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Arc::ptr_eq(&self.inner.compiled.core, core)
+    }
+}
+
+/// The functions `stage` links; none for one the consumer compiled, or no stage.
+fn linked(stage: Option<&StageSource>) -> LinkedFunctions {
+    match stage {
+        Some(StageSource::Function(function)) => function.linked.clone(),
+        _ => LinkedFunctions::new(),
+    }
+}
+
+impl RenderInner {
+    /// The device core the state was made on.
+    pub(crate) fn core(&self) -> &Arc<Core> {
+        &self.compiled.core
+    }
+
+    /// The functions the state's function of `stage` links; none for a stage it has none of.
+    pub(crate) fn linked(&self, stage: Stage) -> Option<&LinkedFunctions> {
+        if let Some(linked) = &self.mesh_linked {
+            let [object, mesh, fragment] = &**linked;
+            return match stage {
+                Stage::Object => Some(object),
+                Stage::Mesh => Some(mesh),
+                Stage::Fragment => Some(fragment),
+                _ => None,
+            };
+        }
+        let descriptor = self.descriptor.as_ref()?;
+        match (stage, &descriptor.vertex, &descriptor.fragment) {
+            (Stage::Vertex, StageSource::Function(f), _)
+            | (Stage::Fragment, _, Some(StageSource::Function(f))) => Some(&f.linked),
+            _ => None,
+        }
     }
 }
 

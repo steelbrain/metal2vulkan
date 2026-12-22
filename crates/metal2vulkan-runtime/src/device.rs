@@ -1498,9 +1498,15 @@ impl Device {
     /// when the state is made, which needs no Vulkan feature
     /// ([`VisibleFunctionTable`](crate::VisibleFunctionTable)); a call through a function pointer
     /// the translator does not trace to a table entry or a function is its typed refusal
-    /// (`DynamicCall`). The render stages' answer (`supportsFunctionPointersFromRender`) is not
-    /// given: a render pipeline state of a function that reads a table is refused.
+    /// (`DynamicCall`).
     pub fn supports_function_pointers(&self) -> bool {
+        true
+    }
+
+    /// `supportsFunctionPointersFromRender`: true on every device above the floor, a vertex or a
+    /// fragment function's call through a visible-function table being the switch a kernel's is
+    /// ([`supports_function_pointers`](Self::supports_function_pointers)).
+    pub fn supports_function_pointers_from_render(&self) -> bool {
         true
     }
 

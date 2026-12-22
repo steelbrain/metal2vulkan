@@ -2448,6 +2448,44 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// `setVertexVisibleFunctionTable:atBufferIndex:`
+    /// (`setVertexVisibleFunctionTables:withBufferRange:` is a loop of it): the table takes the
+    /// vertex function's buffer argument `index`, which its `visible_function_table` argument there
+    /// reads, as a buffer bound there would. `None` unbinds the slot, which then reads as a null
+    /// table. The command buffer keeps the table's words until it retires.
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    pub fn set_vertex_visible_function_table(
+        &mut self,
+        table: Option<&VisibleFunctionTable>,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_function_table(VERTEX, table, index)
+    }
+
+    /// `setFragmentVisibleFunctionTable:atBufferIndex:`
+    /// (`setFragmentVisibleFunctionTables:withBufferRange:` is a loop of it), as
+    /// [`set_vertex_visible_function_table`](Self::set_vertex_visible_function_table).
+    pub fn set_fragment_visible_function_table(
+        &mut self,
+        table: Option<&VisibleFunctionTable>,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_function_table(FRAGMENT, table, index)
+    }
+
+    /// The words of `bound` at buffer index `index` of `table`.
+    fn set_function_table(
+        &mut self,
+        table: usize,
+        bound: Option<&VisibleFunctionTable>,
+        index: u32,
+    ) -> Result<(), Error> {
+        let device = &self.building().device;
+        let words = bound.map(|bound| Buffer::of(Arc::clone(&bound.words), device.clone()));
+        self.set_buffer(table, words.as_ref(), 0, 0, index)
+    }
+
     /// `setVertexBufferOffset:atIndex:`. A layout of `MTLBufferLayoutStrideDynamic` at the slot
     /// reads a stride of 0 after it, as after [`set_vertex_buffer`](Self::set_vertex_buffer).
     ///

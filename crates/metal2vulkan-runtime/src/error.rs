@@ -2373,10 +2373,12 @@ pub enum DrawInputCause {
         /// The fact's name (`RuntimeFact::name`), such as `"FlatGrid"`.
         fact: &'static str,
     },
-    /// An argument slot the encoder does not bind: a visible or intersection function table at a
-    /// buffer index, or a slot whose class and argument differ. Metal's counterpart is
-    /// `setVertexVisibleFunctionTable:atBufferIndex:`, `setFragmentVisibleFunctionTable:atBufferIndex:`
-    /// and their intersection function table siblings.
+    /// An argument slot the encoder does not bind: an intersection function table at a buffer
+    /// index, a visible function table at an object or mesh function's, where Metal has no call
+    /// that binds one either, or at any function's of a state made for indirect command buffers,
+    /// whose commands bind buffers alone; or a slot whose class and argument differ. Metal's
+    /// counterpart is `setVertexIntersectionFunctionTable:atBufferIndex:` and
+    /// `setFragmentIntersectionFunctionTable:atBufferIndex:`.
     Slot,
     /// A pushed parameter the encoder does not fill: a `PushField` or a placement the runtime does
     /// not name, one of a stage that does not take it, or one that a draw writes only into its
