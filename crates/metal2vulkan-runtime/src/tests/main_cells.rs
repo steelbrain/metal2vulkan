@@ -198,6 +198,7 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         planes: [0, 0b100],
         plane_handles: false,
         srgb_handles: false,
+        padded_handles: false,
     };
     assert!(bare_vertex_untouched(
         1u64 << 32,
@@ -261,6 +262,14 @@ fn bare_vertex_reuses_untouched_lowering_only() {
         &clean_aliases,
         Chroma {
             srgb_handles: true,
+            ..clean_chroma
+        }
+    ));
+    assert!(!bare_vertex_untouched(
+        0,
+        &clean_aliases,
+        Chroma {
+            padded_handles: true,
             ..clean_chroma
         }
     ));

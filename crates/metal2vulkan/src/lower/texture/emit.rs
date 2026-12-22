@@ -384,10 +384,24 @@ fn image(
     image: &ImageRef,
     level: Option<ValueId>,
 ) -> BResult<Loaded> {
+    image_as(cx, fb, image, level, false)
+}
+
+fn image_as(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    image: &ImageRef,
+    level: Option<ValueId>,
+    padded: bool,
+) -> BResult<Loaded> {
     let index = match *image {
         ImageRef::Slot(index) => index,
         ImageRef::Heap { group, handle } => {
-            let h = heap_element(cx, fb, group, handle)?;
+            let h = if padded {
+                padded_element(cx, fb, group, handle)?
+            } else {
+                heap_element(cx, fb, group, handle)?
+            };
             return Ok(Loaded {
                 decl: h.decl,
                 img: h.img,
@@ -667,6 +681,57 @@ pub(crate) fn heap_element(
     handle: ValueId,
 ) -> BResult<HeapElement> {
     let declared = heap_declared(cx, group)?;
+    heap_element_of(cx, fb, declared, handle)
+}
+
+pub(crate) fn padded_test(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    image: ImageRef,
+) -> BResult<Option<SValue>> {
+    let ImageRef::Heap { group, handle } = image else {
+        return Ok(None);
+    };
+    if cx
+        .plan
+        .families
+        .texture
+        .heap
+        .get(&group)
+        .and_then(|h| h.padded)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let h = cx.operand(fb, handle)?;
+    let mask = u32s(
+        fb,
+        1,
+        super::extended_unorm::HANDLE_EXTENDED
+            | super::chroma::HANDLE_CHROMA
+            | (7 << (super::HANDLE_WORD_SHIFT + 6)),
+    )?;
+    let tag = u32s(fb, 1, super::PADDED_MARK)?;
+    let bits = fb.binary(BinOp::BitwiseAnd, h, mask)?;
+    Ok(Some(fb.binary(BinOp::IEqual, bits, tag)?))
+}
+
+pub(crate) fn padded_element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    group: u32,
+    handle: ValueId,
+) -> BResult<HeapElement> {
+    let Some(declared) = cx
+        .plan
+        .families
+        .texture
+        .heap
+        .get(&group)
+        .and_then(|h| h.padded)
+    else {
+        return Err(cx.fail("missing unsigned plane declaration"));
+    };
     heap_element_of(cx, fb, declared, handle)
 }
 
@@ -1684,6 +1749,27 @@ fn read_texel<'c>(
     fb: &mut FunctionBuilder<'_>,
     r: &Read,
 ) -> BResult<ReadTexel> {
+    let Some(test) = padded_test(cx, fb, r.image)? else {
+        return read_as(cx, fb, r);
+    };
+    let mut raw = r.clone();
+    raw.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
+    let codes: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        let ReadTexel { texel, live } = read_as(cx, fb, &raw)?;
+        Ok(ArmEnd::FallThrough(vec![live_or_zero(fb, live, texel)?]))
+    });
+    let plain: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        let ReadTexel { texel, live } = read_as(cx, fb, r)?;
+        Ok(ArmEnd::FallThrough(vec![live_or_zero(fb, live, texel)?]))
+    });
+    let merged = fb.if_(cx, test, codes, Some(plain))?.0;
+    match merged[..] {
+        [texel] => Ok(ReadTexel { texel, live: None }),
+        _ => Err(cx.fail("missing plane read")),
+    }
+}
+
+fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<ReadTexel> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
     // A storage read's level is its level views'; a sampled read's, its `Lod`.
@@ -1698,7 +1784,7 @@ fn read_texel<'c>(
         live,
         within,
         flagged,
-    } = image(cx, fb, &r.image, view)?;
+    } = image_as(cx, fb, &r.image, view, r.extended.is_some())?;
     // A sampled cube's element is its cube view, whose read samples it ([`cube_face_texel`]),
     // checked in the shader; the planner gives such a read no other form.
     if decl.dim == Dim::Cube {
@@ -1879,14 +1965,32 @@ fn read_texel<'c>(
     Ok(ReadTexel { texel, live })
 }
 
-fn write(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
+    let Some(test) = padded_test(cx, fb, w.image)? else {
+        return write_as(cx, fb, w);
+    };
+    let mut raw = w.clone();
+    raw.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
+    let codes: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        write_as(cx, fb, &raw)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    let plain: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        write_as(cx, fb, w)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(cx, test, codes, Some(plain))?;
+    Ok(())
+}
+
+fn write_as(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
     let Loaded {
         decl,
         img,
         live,
         within,
         ..
-    } = image(cx, fb, &w.image, w.level)?;
+    } = image_as(cx, fb, &w.image, w.level, w.extended.is_some())?;
     let coord = coordinate(cx, fb, &decl, &w.at)?;
     // A two-plane 3D texture's write stores level 0's texel `(x, y)` of its first slice, and
     // nothing past the level's width or height or at another level ([`planes_volume`]).

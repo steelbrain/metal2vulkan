@@ -182,12 +182,19 @@ test. The marks are the translator's own, formed in the shader from the word; no
 | 4:2:2 (`LoweringInputs::chroma_handles`) | 29 | 16: `BGRG422`; the rest 0 |
 | `BGR10_XR`, `BGRA10_XR` | 30; 28 is the word's bit 12 | the word's bits 0-13 in bits 16-29 |
 | `RGB10A8_2P_XR10` | 29 and 30 | the word's bits 0-12 in bits 16-28 |
+| `R10UnormX6`, `RG10UnormX12` (`LoweringInputs::padded_handles`) | 30, 28 as in the word | 21 for the two-channel form, bits 22-24 hold `010` |
 | `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_handles`) | 28, 29 and 30 | the word's bits 0-11 in bits 16-27 |
 | two-plane, held as its planes (`LoweringInputs::two_plane_handles`) | 28 and 29 | 16: full range; 17-18: the matrix as the word's bits 14-15; 19-22: the shape |
 
 The shape bits of a two-plane format: 19, its codes are bytes (else the high 10 bits of 16-bit
 words); 20, its chroma plane holds a pair for each luma row (4:2:2, 4:4:4); 21, for each luma
 column (4:4:4); 22, its texels read the codes themselves (`RGB*_2P`), not converted.
+
+A compute function lowered under `padded_handles` tests bit 30 set, bit 29 clear and bits
+22-24 equal to `010` before using an unsigned image for a padded plane. These are the blue
+channel's border values. Neither plane has a blue channel. No ordinary border maps opaque black
+to one and opaque white to zero. Bit 21, the green channel at opaque white, distinguishes
+`RG10UnormX12` from `R10UnormX6` when sampling.
 
 Each reader tests as many of the marks as the function's other handles make it:
 
@@ -197,7 +204,7 @@ Each reader tests as many of the marks as the function's other handles make it:
   function lowered under `two_plane_handles` or `xr_srgb_handles`;
 - an `RGB10A8_2P_XR10` reader tests bits 29 and 30, both set, and under `xr_srgb_handles` bit 28
   too, clear, as the format has alpha;
-- the extended-range decode maps the codes of every handle with bit 30 set, and under
+- the extended-range decode maps the codes of the remaining handles with bit 30 set, and under
   `xr_srgb_handles` takes the sRGB transfer where bits 28-30 are all set.
 
 A function lowered without `xr_srgb_handles` marks no `BGR10_XR_sRGB` texture: its handle keeps the

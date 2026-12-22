@@ -283,6 +283,7 @@ mod serde_round_trips {
             two_plane_handles: true,
             xr_srgb_slots: BTreeSet::from([slot(Stage::Fragment, SlotClass::Texture, 4)]),
             xr_srgb_handles: true,
+            padded_handles: true,
             input_attachments: BTreeMap::from([(0, SampledType::Float), (2, SampledType::Uint)]),
             tile_image_attachments: true,
             texture_rows: true,

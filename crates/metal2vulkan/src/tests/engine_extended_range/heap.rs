@@ -1,6 +1,6 @@
 //! A texture an argument buffer holds: a `half` read, sample or gather of it rounds its texel
-//! through the device's conversion. An extended-range member of an argument buffer is the
-//! runtime's refusal (its known gaps), so no read here decodes one.
+//! through the device's conversion. Under padded_handles each may read a
+//! single-level 10-bit plane through the same argument.
 
 use super::*;
 
@@ -140,18 +140,21 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
     let entry = EntryRef::Name("k");
     let inputs = LowerInputs::new();
     let cases = [
-        ("read", half_read_kernel()),
+        ("read", half_read_kernel(), 2),
         (
             "nearest sample",
             sampling_kernel(Sampling::HalfSample(words(false, false))),
+            1,
         ),
         (
             "gather",
             sampling_kernel(Sampling::HalfGather(words(false, false))),
+            4,
         ),
         (
             "linear sample",
             sampling_kernel(Sampling::HalfSample(words(true, false))),
+            4,
         ),
     ];
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -162,15 +165,37 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
         .expect("device")
         .profile()
         .clone();
-    for (name, source) in &cases {
+    for (name, source, fetches) in &cases {
         let Some(bc) = assemble("heap_half", source) else {
             return;
         };
-        {
-            let what = name.to_string();
+        for padded in [false, true] {
+            let mut inputs = inputs.clone();
+            inputs.padded_handles = padded;
+            let what = format!("{name}, padded handles {padded}");
             let a = compile_bitcode(&bc, entry, &consts, &p, &inputs, &mut meter(), SPIRV_WORDS)
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            if padded {
+                assert!(
+                    a.precision.contains(&PrecisionNote::DevicePackConversion),
+                    "{what}"
+                );
+                // A read has one fetch per image class. For a constexpr
+                // sampler only its chosen footprint needs any fetches.
+                let n =
+                    crate::pipeline::testing::count_op(&a.module.words, crate::spv::Op::ImageFetch);
+                assert_eq!(n, *fetches, "{what}");
+                let (plan, _) = typed_module_with(&bc, "k", &p, &inputs).unwrap();
+                assert!(
+                    plan.families
+                        .texture
+                        .heap
+                        .values()
+                        .any(|h| h.padded.is_some()),
+                    "{what}"
+                );
+            }
             assert!(
                 a.precision.contains(&PrecisionNote::NativeHalfConversion),
                 "{what}: {:?}",

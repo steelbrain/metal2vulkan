@@ -599,6 +599,8 @@ pub enum PixelPosition {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Sampling {
     pub source: Source,
+    /// An unsigned plane is one arm of this handle access.
+    pub padded: bool,
     pub op: SampleOp,
     /// The plane coordinate: `lanes` floats.
     pub coord: ValueId,
@@ -861,6 +863,11 @@ impl Sampling {
         base + wrap
             + heap
             + coded
+            + if self.padded {
+                extended::padded_words(matches!(self.op, SampleOp::Gather { .. }))
+            } else {
+                0
+            }
             + half
             + centre
             + word

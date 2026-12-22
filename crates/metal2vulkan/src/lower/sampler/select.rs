@@ -1738,7 +1738,12 @@ fn select_one(
             .is_some_and(|s| cx.inputs.chroma_pairs.contains(&s.slot)),
         ImageRef::Heap { .. } => cx.inputs.chroma_handles,
     };
-    if decodes && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
+    let padded = image.heap() && !integer && crate::lower::texture::padded_shape(cx, shape);
+    if padded && matches!(op, SampleOp::Bicubic(_)) {
+        return Err(bicubic_refused());
+    }
+    if (decodes || padded) && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. })
+    {
         let nearest = match sampler {
             SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
                 super::state_of(words)?.mag_filter != crate::air::abi::Filter::Linear
@@ -2011,6 +2016,7 @@ fn select_one(
     let clamp_reference = clamps_reference(cx, comparison, sampler)?;
     let sampling = Sampling {
         source,
+        padded: padded && !matches!(op, SampleOp::QueryLevel { .. } | SampleOp::Lod { .. }),
         op,
         coord: id(cx, coord)?,
         lanes,

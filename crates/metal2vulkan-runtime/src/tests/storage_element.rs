@@ -331,15 +331,106 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len()) };
     }
 
-    #[test]
-    fn every_device_refuses_a_declared_write_of_a_texture_with_no_storage_element() {
-        let library = match llvm_assemble_text(ARGUMENT_KERNELS) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+    /// The two kernels above, or None where llvm-as is missing.
+    fn argument_kernels() -> Option<Library> {
+        match llvm_assemble_text(ARGUMENT_KERNELS) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
                 eprintln!("SKIPPED: {why}");
-                return;
+                None
             }
             Err(error) => panic!("the argument kernels: {error:?}"),
+        }
+    }
+
+    /// A read takes only the high ten bits. A write through the same argument ID
+    /// clears all six padding bits in each channel, or keeps the storage refusal
+    /// where the device has no formatless storage element.
+    #[test]
+    fn every_device_reads_and_writes_padded_planes_by_resource_id() {
+        let Some(library) = argument_kernels() else {
+            return;
+        };
+        each_device(Label::PaddedPhotoStorage, |name, _, device| {
+            let _grant = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
+            let read = state(&device, &library, "argument_read");
+            let write = state(&device, &library, "argument_write");
+            let mut arena = Arena::new(&device);
+            let (argument, out) = (arena.buffer(), arena.buffer());
+            let region = Region {
+                origin: [0; 3],
+                size: [2, 2, 1],
+            };
+            for (i, format) in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12]
+                .into_iter()
+                .enumerate()
+            {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
+                d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+                d.storage_mode = StorageMode::Shared;
+                let parent = device.new_texture(&d, Some(1 + i as u32)).unwrap();
+                let texels = |pair: [u16; 2]| -> Vec<u8> {
+                    pair[..=i]
+                        .repeat(4)
+                        .into_iter()
+                        .flat_map(u16::to_le_bytes)
+                        .collect()
+                };
+                let words = texels([(393 << 6) | 63, (765 << 6) | 63]);
+                let size = words.len() as u64;
+                let row = size / 2;
+                let view = parent
+                    .new_texture_view(format, TextureType::Type2D, 0..1, 0..1, Some(3 + i as u32))
+                    .unwrap();
+                for plane in [&parent, &view] {
+                    parent
+                        .replace_region(region, 0, 0, crate::HostBytes::from(&words[..]), row, size)
+                        .unwrap();
+                    place_id(&argument, plane);
+                    let run = |state, usage, grid| {
+                        encoded(&device, |encoder| {
+                            encoder.set_compute_pipeline_state(state)?;
+                            encoder.set_buffer(Some(&argument), 0, 0)?;
+                            encoder.set_buffer(Some(&out), 0, 1)?;
+                            encoder.use_resource(Resource::Texture(plane), usage)?;
+                            encoder.dispatch_threadgroups([1; 3], grid)
+                        })
+                    };
+                    run(&read, ResourceUsage::READ, [1; 3]).unwrap();
+                    let contents = out.contents().expect("a Shared buffer");
+                    // SAFETY: the output buffer holds a float and its dispatch finished.
+                    let red = unsafe { contents.cast::<f32>().as_ptr().read() };
+                    assert!(
+                        (red - 393.0 / 1023.0).abs() <= f32::EPSILON,
+                        "{name}: {format:?}: {red}"
+                    );
+                    let result = run(&write, ResourceUsage::WRITE, [2, 2, 1]);
+                    if let Some(absent) = plane.unstored() {
+                        assert!(
+                            matches!(result,
+                                Err(Error::Unsupported(Gap::StorageElement {
+                                    slot: None, pixel_format, case, backing: TextureBacking::Texture,
+                                })) if pixel_format == absent && case == lacks(plane)
+                            ),
+                            "{name}: {format:?}: {result:?}"
+                        );
+                        continue;
+                    }
+                    result.unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    let mut bytes = vec![0; words.len()];
+                    parent
+                        .get_bytes(&mut bytes, row, size, region, 0, 0)
+                        .unwrap();
+                    assert_eq!(bytes, texels([1023 << 6, 512 << 6]), "{name}: {format:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn every_device_refuses_a_declared_write_of_a_texture_with_no_storage_element() {
+        let Some(library) = argument_kernels() else {
+            return;
         };
         each_device(Label::DeclaredStorageElements, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 16))

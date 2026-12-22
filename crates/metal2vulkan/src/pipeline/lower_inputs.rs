@@ -806,6 +806,10 @@ pub struct LoweringInputs {
     /// (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_handles: bool,
+    /// Lower compute argument-buffer accesses to single-level 2D R10UnormX6 and
+    /// RG10UnormX12 images through their unsigned code views.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub padded_handles: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments
     /// of their own index (`VariantKey::input_attachments`), each with the numeric class its image
     /// reads as: those below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) whose image is

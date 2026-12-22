@@ -846,6 +846,7 @@ labels! {
     PaddedPhotoDraw = "padded_photo_draw",
     PaddedPhotoHeap = "padded_photo_heap",
     PaddedPhotoPlanes = "padded_photo_planes",
+    PaddedPhotoStorage = "padded_photo_storage",
     PassCountsAlphaPlane = "pass_counts_alpha_plane",
     PassCountsAlphaPlaneUnread = "pass_counts_alpha_plane_unread",
     PassCountsCopyFirst = "pass_counts_copy_first",

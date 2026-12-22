@@ -167,6 +167,9 @@ pub(crate) struct Chroma {
     pub(crate) planes: [u128; 2],
     pub(crate) plane_handles: bool,
     pub(crate) srgb_handles: bool,
+    /// A compute encoder declared an integer-backed padded plane and the function
+    /// can reach it by handle.
+    pub(crate) padded_handles: bool,
 }
 
 impl Chroma {
@@ -177,6 +180,7 @@ impl Chroma {
             || self.handles
             || self.plane_handles
             || self.srgb_handles
+            || self.padded_handles
     }
 
     /// Whether a content is made for a 4:2:2 texture: some slot, or a handle.

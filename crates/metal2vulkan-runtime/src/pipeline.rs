@@ -1393,6 +1393,7 @@ impl Compiled {
                 inputs.xr_srgb_slots = chroma_slots(Stage::Kernel, chroma.srgb(0));
                 inputs.xr_srgb_handles = chroma.srgb_handles;
                 inputs.texture_rows = rows;
+                inputs.padded_handles = chroma.padded_handles;
                 // Constant-space slots through uniform buffers where the device binds them so,
                 // which this state can lower again as storage buffers for a dispatch that needs
                 // it (`LoweringInputs::uniform_constant_buffers`); the slots no uniform range

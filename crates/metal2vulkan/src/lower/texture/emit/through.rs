@@ -372,7 +372,13 @@ fn border_bits(
             let h = cx.operand(fb, handle)?;
             let heap = cx.plan.families.texture.heap.get(&group);
             let buffer = heap.and_then(|h| h.decl).map(|d| d.dim) == Some(Dim::Buffer);
-            super::heap_border_texels(fb, h, buffer)
+            let bits = super::heap_border_texels(fb, h, buffer)?;
+            if let Some(photo) = super::padded_test(cx, fb, ImageRef::Heap { group, handle })? {
+                let mask = super::u32s(fb, 1, !(7 << 6))?;
+                let restored = fb.binary(BinOp::BitwiseAnd, bits, mask)?;
+                return fb.select(photo, restored, bits);
+            }
+            Ok(bits)
         }
     }
 }

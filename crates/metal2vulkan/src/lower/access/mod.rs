@@ -868,6 +868,9 @@ pub struct AccessPlan {
     /// (`lower::texture::HANDLE_WORD`) and, where the word names such a format,
     /// `extended_unorm::HANDLE_EXTENDED`.
     pub heap_extended: bool,
+    /// Under padded_handles a float 2D access may select a padded plane's
+    /// unsigned view. Its format is carried in the handle beside the index.
+    pub heap_padded: bool,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
     /// `LoweringInputs::chroma_handles`: each heap handle carries whether its texture is of a
     /// 4:2:2 format (`lower::texture::chroma::HANDLE_CHROMA`), and each such access through a
