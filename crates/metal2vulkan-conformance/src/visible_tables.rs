@@ -104,7 +104,7 @@ impl Maker {
 
     /// The words a case's input fingerprint covers.
     pub fn words(&self) -> Vec<u8> {
-        let (kind, stage) = match self {
+        let (kind, stage) = match *self {
             Maker::Compute => ("compute", None),
             Maker::DrawingStage(stage) => ("drawing", Some(stage)),
             Maker::DrawingFragment => ("fragment", Some(StageAsked::Fragment)),
