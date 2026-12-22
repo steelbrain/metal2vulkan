@@ -67,6 +67,10 @@ impl Refusal {
             Refusal::MemorylessView => RefusalBasis::MetalMeasured,
             Refusal::TextureRegion { .. } => RefusalBasis::Ours,
             Refusal::TextureBytesLayout { .. } => RefusalBasis::Ours,
+            Refusal::NoTextureContents { .. } => RefusalBasis::Ours,
+            Refusal::TextureContentsDiffer { .. } => RefusalBasis::Ours,
+            Refusal::TextureContentsPiece { .. } => RefusalBasis::Ours,
+            Refusal::ContentsInFlight { .. } => RefusalBasis::Ours,
             Refusal::BufferCopyLayout { .. } => RefusalBasis::MetalMeasured,
             Refusal::FillRange { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureViewRange { .. } => RefusalBasis::MetalMeasured,
@@ -145,6 +149,7 @@ impl Limit {
             Limit::ExportType { .. } => RefusalBasis::Device,
             Limit::NoSyncFile => RefusalBasis::Device,
             Limit::TextureSamples { .. } => RefusalBasis::Device,
+            Limit::TextureContentsSamples { .. } => RefusalBasis::Device,
             Limit::NoCaptureReplay { .. } => RefusalBasis::Device,
             Limit::ReplayAddress { .. } => RefusalBasis::Device,
         }

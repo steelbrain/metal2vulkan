@@ -32,7 +32,7 @@ use crate::counters::{home_moves, Metric};
 use crate::error::{Error, Gap, Refusal, TextureBytesCause};
 use crate::hazard::Access;
 use crate::over::Reached;
-use crate::own::DrawKey;
+use crate::own::{sample_write, DrawKey, SampleRun};
 use crate::pipeline::PUSH_STAGES;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{place, Attachment, Placed, Region, Texture, TextureObject};
@@ -59,24 +59,18 @@ impl Samples {
     /// The parameter block of the runtime's own work over the copy ([`SampleBytes`]): the
     /// texture's element `element` and the bit `bit` in it.
     fn block(&self, element: u32, bit: u32) -> [u8; SampleBytes::BYTES as usize] {
-        let mut block = [0; SampleBytes::BYTES as usize];
-        let mut put = |at: u32, bytes: &[u8]| {
-            block[at as usize..][..bytes.len()].copy_from_slice(bytes);
-        };
-        put(SampleBytes::ADDRESS_AT, &self.first.to_le_bytes());
-        put(SampleBytes::ROW_AT, &self.row.to_le_bytes());
-        put(SampleBytes::ORIGIN_AT, &self.placed.origin[0].to_le_bytes());
-        put(
-            SampleBytes::ORIGIN_AT + 4,
-            &self.placed.origin[1].to_le_bytes(),
-        );
-        put(SampleBytes::WIDTH_AT, &self.placed.size[0].to_le_bytes());
-        put(SampleBytes::SAMPLES_AT, &self.samples.to_le_bytes());
-        put(SampleBytes::TEXTURE_AT, &element.to_le_bytes());
-        put(SampleBytes::BIT_AT, &bit.to_le_bytes());
-        put(SampleBytes::LAYER_AT, &self.slice.to_le_bytes());
-        put(SampleBytes::HEIGHT_AT, &self.placed.size[1].to_le_bytes());
-        block
+        let ([x, y, _], [width, height, _]) = (self.placed.origin, self.placed.size);
+        SampleRun {
+            address: self.first,
+            row: self.row,
+            origin: [x, y],
+            size: [width, height],
+            samples: self.samples,
+            element,
+            slice: self.slice,
+            bit,
+        }
+        .block()
     }
 }
 
@@ -84,8 +78,8 @@ impl Samples {
 enum Work {
     /// The kernel into the buffer, and the texture's element it reads.
     Dispatch(vk::Pipeline, u32),
-    /// The draw into the texture, its write and the attachment it renders.
-    Draw(vk::Pipeline, SampleWrite, Attachment),
+    /// The draw into the texture, what it is made for and the attachment it renders.
+    Draw(vk::Pipeline, DrawKey, Attachment),
 }
 
 /// The aspect a copy of `option` moves of a multisample texture of `side`, and the unit it moves
@@ -280,21 +274,12 @@ impl BlitCommandEncoder {
             None => {
                 let [level, layer] = [samples.placed.level, samples.placed.layer];
                 let attachment = texture.attachment_view(level, layer, None, 1)?;
-                let write = match samples.aspect {
-                    SampleAspect::Depth16 => SampleWrite::Depth16,
-                    SampleAspect::Stencil
-                        if core.translator.profile().fragment().stencil_export =>
-                    {
-                        SampleWrite::StencilExport
-                    }
-                    SampleAspect::Stencil => SampleWrite::StencilBit,
-                };
                 let key = DrawKey {
-                    write,
+                    write: sample_write(&core, samples.aspect),
                     format: attachment.format,
                     samples: attachment.samples,
                 };
-                Work::Draw(core.own.draw(&core, key)?, write, attachment)
+                Work::Draw(core.own.draw(&core, key)?, key, attachment)
             }
         };
         let building = self.building();
@@ -379,7 +364,8 @@ impl BlitCommandEncoder {
                 building.count(Metric::BlitBarriers);
                 building.barrier(command, Reach::Commands, Metric::BlitBarriers);
             }
-            Work::Draw(pipeline, write, attachment) => {
+            Work::Draw(pipeline, key, attachment) => {
+                let depth = key.write == SampleWrite::Depth16;
                 building.hold_attachment_view(&attachment);
                 let stage = vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
                     | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
@@ -398,14 +384,7 @@ impl BlitCommandEncoder {
                     .dst_access_mask(
                         vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
                     )];
-                // Each draw's bit (8 for none), stencil reference and write mask: for a stencil
-                // written by bits the draw that clears it, then one a bit.
-                let draws: Vec<(u32, u32, u32)> = match write {
-                    SampleWrite::StencilBit => std::iter::once((8, 0, 0xff))
-                        .chain((0..8).map(|bit| (bit, 0xff, 1 << bit)))
-                        .collect(),
-                    _ => vec![(8, 0, 0xff)],
-                };
+                let draws = key.draws();
                 let mut blocks = Vec::with_capacity(draws.len());
                 for &(bit, ..) in &draws {
                     blocks.push(building.write_ring_placed(&samples.block(0, bit))?.address);
@@ -428,9 +407,9 @@ impl BlitCommandEncoder {
                 let info = vk::RenderingInfo::default()
                     .render_area(area)
                     .layer_count(1);
-                let info = match write {
-                    SampleWrite::Depth16 => info.depth_attachment(&target),
-                    _ => info.stencil_attachment(&target),
+                let info = match depth {
+                    true => info.depth_attachment(&target),
+                    false => info.stencil_attachment(&target),
                 };
                 let [level_width, level_height] = attachment.extent;
                 let viewport = vk::Viewport {
@@ -463,7 +442,7 @@ impl BlitCommandEncoder {
                     device.cmd_set_viewport(command, 0, &[viewport]);
                     device.cmd_set_scissor(command, 0, &[area]);
                     for (&(_, reference, mask), &block) in draws.iter().zip(&blocks) {
-                        if write != SampleWrite::Depth16 {
+                        if !depth {
                             device.cmd_set_stencil_reference(command, faces, reference);
                             device.cmd_set_stencil_write_mask(command, faces, mask);
                         }

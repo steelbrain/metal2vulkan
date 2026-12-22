@@ -303,7 +303,7 @@ impl Placement {
 
     /// A texture that is stale, as the submit thread has staged the segments: its next write
     /// moves it, whether or not a link is left.
-    fn owes_move(&self) -> bool {
+    pub(crate) fn owes_move(&self) -> bool {
         self.moved.is_some() && self.stale.load(Relaxed)
     }
 
@@ -324,6 +324,18 @@ impl Placement {
             let me: *const Placement = self;
             (lock(self.heap.places()).unmoved).retain(|place| !std::ptr::eq(place.as_ptr(), me));
             self.heap.unmoved(false);
+        }
+    }
+
+    /// A texture whose bytes were written by no use the runtime sees, as a consumer that gives a
+    /// heap's bytes back writes them (`Texture::import_nothing`): it is stale, as after another
+    /// placement's write, so its next write moves it. Under the work lock, with no command buffer
+    /// in flight.
+    pub(crate) fn overwritten(&self) {
+        let _links = lock(&self.links);
+        self.stale.store(true, Relaxed);
+        if !self.linked.swap(true, Relaxed) {
+            self.heap.linked(true);
         }
     }
 

@@ -1,7 +1,9 @@
 //! The modules that move the bytes of a buffer to and from each sample of a multisample texture's
 //! depth or stencil aspect: Metal's `copyFromBuffer:...toTexture:...options:` and
 //! `copyFromTexture:...toBuffer:...options:` of a multisample texture, which Vulkan's copy
-//! commands do not take (a buffer copy's image is single-sample).
+//! commands do not take (a buffer copy's image is single-sample). The units of a 24-bit and a
+//! 32-bit float depth and of a colour texel are a consumer's own, for work with no Metal
+//! counterpart, as a save of a multisample texture's contents is.
 //!
 //! Metal's layout, as measured (Apple's documentation says nothing of a multisample copy): copy
 //! unit `i` of a row of the region (a stencil's byte, a 16-bit depth's two) is texel `i / n` of the
@@ -52,6 +54,56 @@ pub enum SampleAspect {
     /// A 16-bit unsigned normalized depth: two bytes a sample, the depth's code `c`, the depth
     /// `c / 65535`.
     Depth16,
+    /// A 24-bit unsigned normalized depth: four bytes a sample, the depth's code `c` as a `u32`,
+    /// the depth `c / 16777215`.
+    Depth24,
+    /// A 32-bit float depth: four bytes a sample, the bits of the `float` a fetch reads.
+    Depth32,
+    /// A colour texel of an image of unsigned integers, as its bytes: the kernel reads the image
+    /// through an unsigned sampled view, and the draw writes one of that format at location 0, so
+    /// each byte is moved as it is, whatever format the image itself is of.
+    Color(TexelBytes),
+}
+
+/// The bytes of a colour texel ([`SampleAspect::Color`]), and the unsigned integer format whose
+/// lanes they are. Exhaustive: a runtime makes an image of each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TexelBytes {
+    /// One byte, `R8_UINT`.
+    One,
+    /// Two, `R16_UINT`.
+    Two,
+    /// Four, `R32_UINT`.
+    Four,
+    /// Eight, `R32G32_UINT`.
+    Eight,
+    /// Sixteen, `R32G32B32A32_UINT`.
+    Sixteen,
+}
+
+impl TexelBytes {
+    /// The texel of `bytes` bytes; `None` where no texel of that many bytes is one of these.
+    pub fn of(bytes: u32) -> Option<TexelBytes> {
+        match bytes {
+            1 => Some(TexelBytes::One),
+            2 => Some(TexelBytes::Two),
+            4 => Some(TexelBytes::Four),
+            8 => Some(TexelBytes::Eight),
+            16 => Some(TexelBytes::Sixteen),
+            _ => None,
+        }
+    }
+
+    /// How many bytes it has.
+    pub fn bytes(self) -> u32 {
+        match self {
+            TexelBytes::One => 1,
+            TexelBytes::Two => 2,
+            TexelBytes::Four => 4,
+            TexelBytes::Eight => 8,
+            TexelBytes::Sixteen => 16,
+        }
+    }
 }
 
 impl SampleAspect {
@@ -60,6 +112,16 @@ impl SampleAspect {
         match self {
             SampleAspect::Stencil => 1,
             SampleAspect::Depth16 => 2,
+            SampleAspect::Depth24 | SampleAspect::Depth32 => 4,
+            SampleAspect::Color(texel) => texel.bytes(),
+        }
+    }
+
+    /// Whether a fetch of it gives unsigned integers, not `float`s.
+    fn unsigned(self) -> bool {
+        match self {
+            SampleAspect::Stencil | SampleAspect::Color(_) => true,
+            SampleAspect::Depth16 | SampleAspect::Depth24 | SampleAspect::Depth32 => false,
         }
     }
 }
@@ -71,6 +133,18 @@ pub enum SampleWrite {
     /// writes depth under the compare `ALWAYS`. A device that converts it to the code by rounding
     /// to nearest, as Vulkan says implementations should, or toward zero, stores `c`.
     Depth16,
+    /// A 24-bit depth's code `c` as `FragDepth`, the `float` nearest `c / 16777215`, for a draw as
+    /// [`SampleWrite::Depth16`]'s. That `float` is `c / 16777215` or less than half a code past
+    /// it, so a device that rounds to nearest, as Vulkan says implementations should, or toward
+    /// zero, stores `c`.
+    Depth24,
+    /// A 32-bit float depth's bits as `FragDepth`, for a draw as [`SampleWrite::Depth16`]'s with
+    /// the viewport's depth range `[0, 1]`: Vulkan clamps a depth outside that range where the
+    /// device has not enabled `VK_EXT_depth_range_unrestricted`.
+    Depth32,
+    /// A colour texel's bytes as the lanes of location 0's unsigned integers, for a draw into an
+    /// attachment of the texel's format ([`TexelBytes`]), which stores each lane as it is.
+    Color(TexelBytes),
     /// A stencil's value as `FragStencilRefEXT` (`VK_EXT_shader_stencil_export`), for a draw that
     /// replaces the stencil under the compare `ALWAYS` with every bit written.
     StencilExport,
@@ -87,6 +161,9 @@ impl SampleWrite {
     pub fn aspect(self) -> SampleAspect {
         match self {
             SampleWrite::Depth16 => SampleAspect::Depth16,
+            SampleWrite::Depth24 => SampleAspect::Depth24,
+            SampleWrite::Depth32 => SampleAspect::Depth32,
+            SampleWrite::Color(texel) => SampleAspect::Color(texel),
             SampleWrite::StencilExport | SampleWrite::StencilBit => SampleAspect::Stencil,
         }
     }
@@ -625,11 +702,11 @@ pub(super) fn verified(module: TypedModule, profile: &DeviceProfile) -> Result<V
 }
 
 /// The heap class of the kernel's image array of `aspect`: 2D multisample sampled images, arrayed
-/// where `arrayed`, unsigned for a stencil, float for a depth.
+/// where `arrayed`, unsigned for a stencil or a colour texel's bytes, float for a depth.
 fn heap_kind(aspect: SampleAspect, arrayed: bool) -> ResourceKind {
-    let sampled_type = match aspect {
-        SampleAspect::Stencil => SampledType::Uint,
-        SampleAspect::Depth16 => SampledType::Float,
+    let sampled_type = match aspect.unsigned() {
+        true => SampledType::Uint,
+        false => SampledType::Float,
     };
     ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
         dim: ImageDim::D2,
@@ -698,6 +775,67 @@ fn aligned(bytes: u32) -> MemAccess {
     }
 }
 
+/// The `u32` lane `lane` of the unit at device address `address`.
+fn lane_address(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    address: Value,
+    lane: u32,
+) -> BResult<Value> {
+    match lane {
+        0 => Ok(address),
+        lane => {
+            let offset = k32(fb, 4 * lane)?;
+            advance(fb, t, address, offset)
+        }
+    }
+}
+
+/// Stores the low `bytes` bytes, at most four, of `first`, a `u32`, at device address `to`.
+fn store_low(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    to: Value,
+    first: Value,
+    bytes: u32,
+) -> BResult<()> {
+    let ty = match bytes {
+        1 => t.u8_,
+        2 => t.u16_,
+        _ => t.u32_,
+    };
+    let value = match bytes {
+        1 | 2 => fb.convert(ConvOp::UConvert, first, ty)?,
+        _ => first,
+    };
+    let to = fb.device_place(to, ty)?;
+    fb.store(to, value, aligned(bytes))
+}
+
+/// The `bytes` bytes at device address `from`, at most four, as a `u32`.
+fn load_low(fb: &mut FunctionBuilder<'_>, t: &Types, from: Value, bytes: u32) -> BResult<Value> {
+    let ty = match bytes {
+        1 => t.u8_,
+        2 => t.u16_,
+        _ => t.u32_,
+    };
+    let from = fb.device_place_read_only(from, ty)?;
+    let value = fb.load(from, aligned(bytes))?;
+    match bytes {
+        1 | 2 => fb.convert(ConvOp::UConvert, value, t.u32_),
+        _ => Ok(value),
+    }
+}
+
+/// The code of an unsigned normalized depth of `steps` steps nearest `depth`, as a `u32`: exact
+/// from any fetch within half a code of `c / steps`.
+fn depth_code(fb: &mut FunctionBuilder<'_>, t: &Types, depth: Value, steps: f32) -> BResult<Value> {
+    let scale = f32_value(fb, t.f32_, steps)?;
+    let scaled = fb.binary(BinOp::FMul, depth, scale)?;
+    let code = fb.glsl(GlslOp::RoundEven, &[scaled])?;
+    fb.convert(ConvOp::ConvertFToU, code, t.u32_)
+}
+
 /// The block's address, from the push range.
 pub(super) fn block_address(
     fb: &mut FunctionBuilder<'_>,
@@ -734,9 +872,9 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
         len: 2 + u8::from(arrayed),
     })?;
     let void = mb.ty(Type::Void)?;
-    let sampled_type = match aspect {
-        SampleAspect::Stencil => t.u32_,
-        SampleAspect::Depth16 => t.f32_,
+    let sampled_type = match aspect.unsigned() {
+        true => t.u32_,
+        false => t.f32_,
     };
     let image = mb.ty(Type::Image(ImageType {
         sampled_type,
@@ -814,21 +952,27 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
         let offset = fb.binary(BinOp::IAdd, line, along)?;
         let to = advance(fb, &t, address, offset)?;
         match aspect {
-            SampleAspect::Stencil => {
-                let byte = fb.convert(ConvOp::UConvert, first, t.u8_)?;
-                let to = fb.device_place(to, t.u8_)?;
-                fb.store(to, byte, aligned(1))?;
-            }
+            SampleAspect::Stencil => store_low(fb, &t, to, first, 1)?,
             SampleAspect::Depth16 => {
-                // The code nearest the depth's `float`: exact from any fetch within half a code
-                // of `c / 65535`.
-                let scale = f32_value(fb, t.f32_, 65535.0)?;
-                let scaled = fb.binary(BinOp::FMul, first, scale)?;
-                let code = fb.glsl(GlslOp::RoundEven, &[scaled])?;
-                let code = fb.convert(ConvOp::ConvertFToU, code, t.u32_)?;
-                let code = fb.convert(ConvOp::UConvert, code, t.u16_)?;
-                let to = fb.device_place(to, t.u16_)?;
-                fb.store(to, code, aligned(2))?;
+                let code = depth_code(fb, &t, first, 65535.0)?;
+                store_low(fb, &t, to, code, 2)?;
+            }
+            SampleAspect::Depth24 => {
+                let code = depth_code(fb, &t, first, 16777215.0)?;
+                store_low(fb, &t, to, code, 4)?;
+            }
+            SampleAspect::Depth32 => {
+                let bits = fb.convert(ConvOp::Bitcast, first, t.u32_)?;
+                store_low(fb, &t, to, bits, 4)?;
+            }
+            SampleAspect::Color(texel_bytes) => {
+                let bytes = texel_bytes.bytes();
+                store_low(fb, &t, to, first, bytes.min(4))?;
+                for lane in 1..bytes / 4 {
+                    let value = fb.composite_extract(texel, &[lane])?;
+                    let to = lane_address(fb, &t, to, lane)?;
+                    store_low(fb, &t, to, value, 4)?;
+                }
             }
         }
         Ok(ArmEnd::FallThrough(Vec::new()))
@@ -892,6 +1036,8 @@ enum Output {
     Depth(crate::spirv::ids::GlobalId),
     Stencil(crate::spirv::ids::GlobalId),
     Bit,
+    /// A colour output of four `u32` lanes, and their vector's type.
+    Color(crate::spirv::ids::GlobalId, TypeId),
 }
 
 /// The fragment stage of `write`.
@@ -908,7 +1054,7 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let frag_coord = mb.builtin(crate::spv::BuiltIn::FragCoord, IoDir::Input, vec4)?;
     let sample_id = mb.builtin(crate::spv::BuiltIn::SampleId, IoDir::Input, t.i32_)?;
     let output = match write {
-        SampleWrite::Depth16 => {
+        SampleWrite::Depth16 | SampleWrite::Depth24 | SampleWrite::Depth32 => {
             Output::Depth(mb.builtin(crate::spv::BuiltIn::FragDepth, IoDir::Output, t.f32_)?)
         }
         SampleWrite::StencilExport => Output::Stencil(mb.builtin(
@@ -917,6 +1063,13 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
             t.i32_,
         )?),
         SampleWrite::StencilBit => Output::Bit,
+        SampleWrite::Color(_) => {
+            let lanes = mb.ty(Type::Vector {
+                elem: t.u32_,
+                len: 4,
+            })?;
+            Output::Color(mb.fixed_io(0, IoDir::Output, lanes, false)?, lanes)
+        }
     };
     let mut fb = mb.function(void)?;
     let push = fb.module().global_value(push)?;
@@ -956,28 +1109,36 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let zero = k32(&mut fb, 0)?;
     let offset = fb.select(inside, offset, zero)?;
     let from = advance(&mut fb, &t, address, offset)?;
-    let unit = match write.aspect() {
-        SampleAspect::Stencil => {
-            let from = fb.device_place_read_only(from, t.u8_)?;
-            let byte = fb.load(from, aligned(1))?;
-            fb.convert(ConvOp::UConvert, byte, t.u32_)?
-        }
-        SampleAspect::Depth16 => {
-            let from = fb.device_place_read_only(from, t.u16_)?;
-            let code = fb.load(from, aligned(2))?;
-            fb.convert(ConvOp::UConvert, code, t.u32_)?
-        }
-    };
+    let unit = load_low(&mut fb, &t, from, write.aspect().unit().min(4))?;
     let mut modes = Vec::new();
     match output {
         Output::Depth(depth) => {
-            let code = fb.convert(ConvOp::ConvertUToF, unit, t.f32_)?;
-            let quarter = f32_value(&mut fb, t.f32_, 0.25)?;
-            let code = fb.binary(BinOp::FAdd, code, quarter)?;
-            let steps = f32_value(&mut fb, t.f32_, 65535.0)?;
-            let value = fb.binary(BinOp::FDiv, code, steps)?;
-            let one = f32_value(&mut fb, t.f32_, 1.0)?;
-            let value = fb.glsl(GlslOp::FMin, &[value, one])?;
+            let value = match write {
+                SampleWrite::Depth32 => fb.convert(ConvOp::Bitcast, unit, t.f32_)?,
+                SampleWrite::Depth24 => {
+                    // The `float` nearest `c / (2^24 - 1)`, with no division, whose rounding is
+                    // the device's: `x = c / 2^24` is exact, and `c / (2^24 - 1)` lies past it by
+                    // half a step of `x`'s `float` to one, so the nearest is the next one up.
+                    let code = fb.convert(ConvOp::ConvertUToF, unit, t.f32_)?;
+                    let step = f32_value(&mut fb, t.f32_, 1.0 / 16777216.0)?;
+                    let below = fb.binary(BinOp::FMul, code, step)?;
+                    let below = fb.convert(ConvOp::Bitcast, below, t.u32_)?;
+                    let one = k32(&mut fb, 1)?;
+                    let above = fb.binary(BinOp::IAdd, below, one)?;
+                    let set = fb.binary(BinOp::INotEqual, unit, zero)?;
+                    let bits = fb.select(set, above, zero)?;
+                    fb.convert(ConvOp::Bitcast, bits, t.f32_)?
+                }
+                _ => {
+                    let code = fb.convert(ConvOp::ConvertUToF, unit, t.f32_)?;
+                    let quarter = f32_value(&mut fb, t.f32_, 0.25)?;
+                    let code = fb.binary(BinOp::FAdd, code, quarter)?;
+                    let steps = f32_value(&mut fb, t.f32_, 65535.0)?;
+                    let value = fb.binary(BinOp::FDiv, code, steps)?;
+                    let one = f32_value(&mut fb, t.f32_, 1.0)?;
+                    fb.glsl(GlslOp::FMin, &[value, one])?
+                }
+            };
             let depth = fb.module().global_value(depth)?;
             fb.store(depth, value, MemAccess::default())?;
             modes.push(ExecMode::DepthReplacing);
@@ -987,6 +1148,17 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
             let stencil = fb.module().global_value(stencil)?;
             fb.store(stencil, value, MemAccess::default())?;
             modes.push(ExecMode::StencilRefReplacing);
+        }
+        Output::Color(color, lanes) => {
+            let mut values = [unit, zero, zero, zero];
+            let words = write.aspect().unit() / 4;
+            for lane in 1..words {
+                let from = lane_address(&mut fb, &t, from, lane)?;
+                values[lane as usize] = load_low(&mut fb, &t, from, 4)?;
+            }
+            let value = fb.composite_construct(lanes, &values)?;
+            let color = fb.module().global_value(color)?;
+            fb.store(color, value, MemAccess::default())?;
         }
         Output::Bit => {
             let bit = word(&mut fb, &t, block, SampleBytes::BIT_AT)?;

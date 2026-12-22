@@ -790,6 +790,50 @@ pub enum Refusal {
         /// The bytes given.
         len: u64,
     },
+    /// A texture whose contents the runtime does not save or restore
+    /// ([`Texture::contents_info`](crate::Texture::contents_info),
+    /// [`Texture::export_contents`](crate::Texture::export_contents),
+    /// [`Texture::import_contents`](crate::Texture::import_contents)): they are another object's.
+    /// Metal has no counterpart.
+    ///
+    /// Basis: ours (each texel is saved once, by the object that holds it).
+    NoTextureContents {
+        /// Why.
+        cause: TextureContentsCause,
+    },
+    /// An import ([`Texture::import_contents`](crate::Texture::import_contents)) of the contents
+    /// of a texture this one is not made as: nothing is written. Metal has no counterpart.
+    ///
+    /// Basis: ours (the pieces' cut and bits follow from the texture they are of).
+    TextureContentsDiffer {
+        /// The first thing that differs.
+        differs: TextureContentsDiffers,
+    },
+    /// A piece the contents do not have, or bytes that do not take it: fewer than the piece's for
+    /// [`Texture::export_contents`](crate::Texture::export_contents), other than its for
+    /// [`Texture::import_contents`](crate::Texture::import_contents). Metal has no counterpart.
+    ///
+    /// Basis: ours (a public call's check of its arguments).
+    TextureContentsPiece {
+        /// The piece named.
+        piece: u32,
+        /// The bytes given.
+        len: u64,
+        /// The piece's bytes; `None` where the contents have no such piece.
+        needs: Option<u64>,
+    },
+    /// [`Texture::export_contents`](crate::Texture::export_contents) or
+    /// [`Texture::import_contents`](crate::Texture::import_contents) while a command buffer of the
+    /// device is committed and not yet completed, which may write the texture:
+    /// [`Device::wait_idle`](crate::Device::wait_idle) first, and take its answer. Metal has no
+    /// counterpart.
+    ///
+    /// Basis: ours (contents are of one moment, never part before and part after a command
+    /// buffer).
+    ContentsInFlight {
+        /// The command buffers in flight.
+        command_buffers: u64,
+    },
     /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) or
     /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
     /// whose offset or row stride, for a format of single texels, is no whole number of its
@@ -1997,6 +2041,50 @@ pub enum StageGap {
     /// A render pipeline's vertex or fragment stage past the render stages' bound, 99,109: no
     /// helper compiles render stages.
     RenderStage,
+}
+
+/// Why a texture's contents are not saved or restored ([`Refusal::NoTextureContents`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureContentsCause {
+    /// A view: its parent's contents are the image's.
+    View,
+    /// A texture over a buffer or a surface's planes, or a texture buffer: its texels are the
+    /// buffer's bytes, which the consumer saves with the buffer's block. A tiled texture
+    /// ([`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture)) is not one: its texels
+    /// are its own.
+    OverBuffer,
+    /// A surface's plane, in memory another API shares.
+    SurfacePlane,
+    /// A drawable: its texels are the swapchain's.
+    Drawable,
+    /// An import into a texture of `Memoryless` storage, which holds nothing between passes
+    /// ([`Texture::contents_info`](crate::Texture::contents_info) answers `None` for it).
+    Memoryless,
+}
+
+/// What a texture is made as that contents given to it are not of
+/// ([`Refusal::TextureContentsDiffer`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureContentsDiffers {
+    /// The version of the runtime's form of the contents.
+    Form,
+    /// The pixel format.
+    PixelFormat,
+    /// The texture type.
+    TextureType,
+    /// The width, height or depth.
+    Size,
+    /// The mipmap levels.
+    Levels,
+    /// The slices, a cube's six faces each one.
+    Slices,
+    /// The samples.
+    Samples,
+    /// The Vulkan format that holds the texels, of the texture's image or of its second plane: the
+    /// device, or the texture's usage, holds the pixel format in another.
+    Held,
 }
 
 /// Why the runtime does not move a texture's bytes ([`Gap::TextureBytes`]).
@@ -3257,6 +3345,19 @@ pub enum Limit {
         /// The counts the device makes, one bit each (`VkSampleCountFlags`).
         counts: u32,
     },
+    /// The contents of a multisample texture
+    /// ([`Texture::contents_info`](crate::Texture::contents_info)) of a sample count at which the
+    /// device does not make the images its samples pass through: of a colour, the unsigned
+    /// integer format of the texel's bytes, sampled and as a colour attachment; of a depth or a
+    /// stencil, the texture's own format, sampled and as an attachment. Metal has no counterpart.
+    ///
+    /// Basis: device (the image format query's `sampleCounts`).
+    TextureContentsSamples {
+        /// The texture's sample count.
+        sample_count: u32,
+        /// The counts the device makes those images of, one bit each (`VkSampleCountFlags`).
+        counts: u32,
+    },
     /// A replay of a block's address
     /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) on a device that does
     /// not enable `bufferDeviceAddressCaptureReplay`
@@ -3715,6 +3816,48 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "rows {bytes_per_row} and images {bytes_per_image} bytes apart in {len} bytes do not hold the region"
+            ),
+            Refusal::NoTextureContents { cause } => write!(
+                f,
+                "the texture's contents are not its own to save or restore: {}",
+                match cause {
+                    TextureContentsCause::View => "it is a view, and they are its parent's",
+                    TextureContentsCause::OverBuffer => "its texels are a buffer's bytes",
+                    TextureContentsCause::SurfacePlane => {
+                        "it is a surface's plane, in memory another API shares"
+                    }
+                    TextureContentsCause::Drawable => "it is a drawable's",
+                    TextureContentsCause::Memoryless => "it is Memoryless and holds none",
+                }
+            ),
+            Refusal::TextureContentsDiffer { differs } => write!(
+                f,
+                "the contents are of a texture of another {}",
+                match differs {
+                    TextureContentsDiffers::Form => "version of the runtime's form",
+                    TextureContentsDiffers::PixelFormat => "pixel format",
+                    TextureContentsDiffers::TextureType => "type",
+                    TextureContentsDiffers::Size => "size",
+                    TextureContentsDiffers::Levels => "level count",
+                    TextureContentsDiffers::Slices => "slice count",
+                    TextureContentsDiffers::Samples => "sample count",
+                    TextureContentsDiffers::Held => "Vulkan format",
+                }
+            ),
+            Refusal::TextureContentsPiece {
+                piece,
+                len,
+                needs: Some(needs),
+            } => write!(
+                f,
+                "piece {piece} of the texture's contents is {needs} bytes, not {len}"
+            ),
+            Refusal::TextureContentsPiece {
+                piece, needs: None, ..
+            } => write!(f, "the texture's contents have no piece {piece}"),
+            Refusal::ContentsInFlight { command_buffers } => write!(
+                f,
+                "{command_buffers} command buffers are in flight, which may write the contents"
             ),
             Refusal::BufferCopyLayout {
                 offset,
@@ -4274,6 +4417,13 @@ impl fmt::Display for Limit {
             } => write!(
                 f,
                 "a sample count of {sample_count} is not among the device's ({counts:#x})"
+            ),
+            Limit::TextureContentsSamples {
+                sample_count,
+                counts,
+            } => write!(
+                f,
+                "the device moves no contents of {sample_count} samples (its counts are {counts:#x})"
             ),
             Limit::NoCaptureReplay { gap } => f.write_str(match gap {
                 ReplayGap::Feature => {

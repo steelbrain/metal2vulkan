@@ -402,7 +402,13 @@ the runtime's, the command line's, the compile worker's and every validation too
   `FragStencilRefEXT`, or, on a device without stencil export, no output, the invocation demoted
   where the bit `SampleBytes::BIT_AT` names is clear in its unit, for a draw a bit. Both take
   `SampleBytes`' parameter block, its device address the one push field at offset 0
-  (`PushField::ArgumentTableAddress`).
+  (`PushField::ArgumentTableAddress`). Three more units are a consumer's own, for work with no
+  Metal counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
+  depth's code in the low bits of its word (`SampleAspect::Depth24`), a 32-bit float depth's bits
+  (`SampleAspect::Depth32`), and a colour texel's bytes (`SampleAspect::Color` of a `TexelBytes`),
+  which both modules move as the unsigned integers of a view of the format that has them
+  (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or `R32G32B32A32_UINT`), so that no conversion
+  touches a NaN, a signed zero or an sRGB code.
 - **A kernel's bound buffers** (`DeviceProfile::binds_kernel_buffers`). Under the identity
   domains, on a device that answers this query, a kernel reaches each buffer argument through a
   storage buffer of set 0 bound over that buffer, not at its address. The descriptor covers the
@@ -2466,8 +2472,11 @@ category, and says what makes an operation carry the note and what may differ. E
   `PrecisionNote::RestrictedDepthUpload`: An upload into a 32-bit float depth (`Depth32Float`, or
   the depth of `Depth32Float_Stencil8`), the device's copy into the depth aspect
   (`vkCmdCopyBufferToImage`), on every device. On `metal2vulkan-runtime` it is the static note
-  `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region` and a blit's `copy_from_buffer` into
-  one, decided by the format, never by the bytes. Metal keeps every
+  `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region`, a blit's `copy_from_buffer` and
+  `Texture::import_contents` into one, decided by the format, never by the bytes; an import's
+  samples, where the texture has more than one, go in as a fragment's depth
+  (`SampleWrite::Depth32`) under a viewport depth range of `[0, 1]`, which Vulkan clamps to that
+  range. Metal keeps every
   `float` there bit for bit, and its comparisons compare it unclamped (measured on an Apple M3 Max
   under macOS 27.0.1, and an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS
   26.7.1: negative values, values above 1, denormals, infinities and NaNs). Vulkan takes no value
@@ -2514,7 +2523,12 @@ category, and says what makes an operation carry the note and what may differ. E
   (`convertFloatToUint`). A device that rounds to nearest, as Vulkan says implementations should,
   or toward zero stores `c`, Metal's code: the `float`'s error is far below a quarter code. Cost:
   a device that rounded up would store `c + 1`, one code above Metal's, which a later depth test
-  or read sees.
+  or read sees. The runtime's save and restore of a multisample texture's contents
+  (`Texture::export_contents`, `Texture::import_contents`) carries it for a 16-bit and a 24-bit
+  depth: a 24-bit depth's samples come out as the `float`s a fetch gives, whose steps past one half
+  are as wide as the codes', so on a device whose fetch is not the `float` nearest `c / 16777215`
+  a code saved may be `c + 1`. llvmpipe's (Mesa 26.3.2) is not: about one code in three of a noise
+  came back one higher.
 - `metal2vulkan-degrade-cube-gradient-footprint` (precision).
   `PrecisionNote::CubeGradientFootprint`: An explicit-gradient sample of a cube texture takes
   Metal's footprint in the form Vulkan's rule reads, in every stage on every device. Cost: the

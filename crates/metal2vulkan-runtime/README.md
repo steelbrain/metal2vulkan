@@ -288,8 +288,9 @@ the pass ends (`plane_copies_in`, `plane_copy_in_bytes`, `plane_copies_out` and
 (`bound_dispatches`) or at their device addresses (`address_dispatches`), with the sets written
 for the bound ones and those that kept the set written last (`buffer_sets_written`,
 `buffer_sets_held`, Bound kernel buffers below); the blit copies between a buffer and a
-multisample texture's samples, each the runtime's own draw or dispatch (`sample_copies`, Blit
-encoders below); the render pipeline states made whose fragment module interpolates an input at
+multisample texture's samples, each the runtime's own draw or dispatch, and the pieces of a
+multisample texture's contents saved or restored (`sample_copies`, Blit encoders and A texture's
+contents, saved and restored below); the render pipeline states made whose fragment module interpolates an input at
 a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
 a content, from the translator's pipeline; the render contents' `VkPipeline`s linked from graphics
 pipeline libraries and the libraries made (`pipelines_linked`, `libraries_made`, with the live
@@ -817,7 +818,8 @@ enables it (Chosen by a query, "Capture and replay"):
 - The block's bytes are not kept: the consumer copies them out before the process ends and back
   in after the replay. Nor is anything but the pool's blocks: an import's address, a texture's
   image, a sampler state and every other object is made again by the consumer, and its device
-  address or resource ID is a new one.
+  address or resource ID is a new one. What a texture's image held is saved and given back by its
+  own calls (A texture's contents, saved and restored).
 - `Device::wait_idle(timeout)` is the wait before a consumer reads its blocks out: true once
   every command buffer committed is no longer in flight and every upload recorded has completed
   on the GPU, waited on the runtime's own completion with nothing stopped; false where the
@@ -3305,6 +3307,70 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   nor writes has null elements, and one not made for shader writes has no storage element. Plain
   Metal reads and writes such a texture all the same; its validation asserts (M3 Max, macOS 27.0.1).
 
+### A texture's contents, saved and restored
+
+For the consumer that ends a device and makes its textures again on a later one (Replaying a
+block's address), `Texture::contents_info`, `Texture::export_contents` and
+`Texture::import_contents` move what a texture's image holds, which no block's bytes show. Metal
+has no counterpart. A program that never calls them pays nothing: no pipeline, set, image or memory
+of theirs exists before the first call.
+
+- **What moves.** Every level, slice, cube face and sample of a texture of the runtime's own
+  image, Shared, Managed or Private, in a heap or not, a tiled one included: colour, compressed
+  blocks, depth, stencil, and both planes of a format held in two. The bytes are the texels' bits in
+  the format the image holds them in, never an optimally tiled image's memory, whose layout is the
+  driver's. A `TextureContentsInfo` is plain data: the form (the format, the type, the size, the
+  levels, slices and samples, and the Vulkan formats that hold them), the bytes, the pieces and the
+  longest piece. An import into a texture of another form is refused naming what differs
+  (`Refusal::TextureContentsDiffer`); the usage, the storage mode and the swizzle may differ. A
+  Managed texture has one image, which holds what `replace_region` gave it and what the GPU wrote.
+- **In pieces.** A piece is whole rows (of a level whose row alone is longer, part of one), at
+  most 4 MiB, one cut for one form. The consumer names pieces by number, in any order. Each call
+  is one submission through one span of the staging regions, waited for, so a save of any length
+  holds one piece beside the consumer's own bytes.
+- **Asked before.** `contents_info` submits nothing and waits for nothing, and refuses all that a
+  save of the texture would be refused for (`Refusal::NoTextureContents`): a view (its parent is
+  what is saved), a texture over a buffer (its buffer's block holds its texels), a surface's plane
+  (another API's memory), a drawable's texture (the swapchain's image), and a multisample texture whose
+  samples the device has no image to pass through (`Limit::TextureContentsSamples`).
+- **Nothing to save.** It answers `None` for a texture that holds nothing a program may rely on: a
+  Memoryless one; a tiled one that owes a fill from its buffer, made or announced since its last
+  use; and a heap's texture whose bytes another resource of the heap wrote last, or that was placed
+  over another's bytes and never written. Metal leaves the next read of the last undefined too, so
+  nothing a program relies on is lost.
+- **Work in flight.** An export and an import are refused while a command buffer is
+  (`Refusal::ContentsInFlight`): a consumer calls them once `Device::wait_idle` answered
+  true. Every `replace_region` before the call goes ahead of it.
+- **Restoring a heap.** Its textures are made first, then the bytes of its block are given back,
+  then each texture's contents, or `Texture::import_nothing` for one whose answer was `None`. A
+  texture's making and its import may write its bytes in the block, so neither may follow the bytes
+  of a live buffer it lies under. `import_nothing` makes the restored texture answer `None` as the
+  first did, and a tiled one owe its fill.
+- **After an import** the texture is as after a `replace_region` of it: the same copy commands wrote
+  it, its image is at home, and nothing is owed that would write over it later.
+- **How.** A texture of one sample goes through `vkCmdCopyImageToBuffer` and
+  `vkCmdCopyBufferToImage`, which move a colour's bits as they are. No Vulkan command copies
+  between a buffer and a multisample image, so a piece of one passes through an image of the
+  runtime's own, of the texture's format and samples and the piece's size, by `vkCmdCopyImage`; the
+  runtime's own kernel fetches each sample out of it and its own draw writes each into it, a
+  colour's through a view of the unsigned integer format of its bytes. The texture needs no usage
+  for that, and the piece's image and its device memory live for the call alone. Of a format of
+  depth and stencil both, that image takes the box's texels before the draw and both aspects go
+  back. An import into a depth moves every slice to the copies' source and home again first, for
+  the driver's resolve that writes into the next slice (Known gaps of textures).
+
+What is not kept: a 32-bit float depth below the least normal `float`, or `-0.0`, may come back as
+`+0.0`, and one outside `[0, 1]` (which only an upload leaves there) as the device's own
+(`Texture::FLOAT_DEPTH_UPLOAD_NOTE`). Both routes in have those bounds: the device's copy into the
+depth aspect of one sample, a fragment's depth for more. A 24-bit depth's samples, of more than
+one a texel, come out as the `float`s a fetch gives, so a code may come back one higher on a device
+whose fetch is not the nearest `float` (`Texture::SAMPLE_DEPTH_COPY_NOTE`). And a texel may come
+back as another code of the same value where the device's own copy commands change it: RADV (Mesa
+26.3.2) copies an image it compresses (DCC, from a size on) as the values of its format, in a
+program's blits as here, so on a Radeon 780M a NaN of `RGBA16Float` came back as the NaN `0xfe00`,
+an `R8Snorm` sample of `0x80` as `0x81`, both -1, and an `RGB9E5Float` sample as the word of the
+same colour with the larger mantissas.
+
 ### Known gaps of textures
 
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
@@ -3312,6 +3378,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
   2048 x 2048 that is 128 to 256 KiB more on an RX 7900 XTX (RADV, Mesa 26.3.2) and 60 KiB to
   2.25 MiB more on an Iris Xe (ANV, Mesa 26.2.6). One sample takes no more.
+- On ANV (Mesa 26.2.6, an Iris Xe) a depth array of 16 samples whose height is one or two past a
+  multiple of four can lose the first two rows of a slice: where a pass cleared the slice before
+  it, the driver's resolve of that one, at its first use as a copy's source after the pass, writes
+  the clear on into the next slice (plain Vulkan shows it, with no shader: clears, layout moves and
+  a copy). A program's own passes and copies meet it, and `Texture::export_contents` then reads the
+  slice as damaged; an import restores such an array whole. Of the other heights to 33, and of 1,
+  2, 4 and 8 samples, none did.
 - Eligible standalone `Memoryless` textures take transient lazily allocated memory (Textures
   above). On devices without a lazily allocated memory type (lavapipe, the RX 550, the RX 7900
   XTX, the Radeon 780M, the Iris Xe and the RTX 3090), for heap-placed memoryless textures, for

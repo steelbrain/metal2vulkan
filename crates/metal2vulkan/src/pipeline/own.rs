@@ -13,7 +13,8 @@ mod visibility;
 
 pub use converted::{ConvertedLayout, ConvertedPlanes, YCbCrStoreBlock};
 pub use samples::{
-    own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, YCbCrDraw,
+    own_draw, own_ycbcr_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite, TexelBytes,
+    YCbCrDraw,
 };
 pub use visibility::VisibilityResults;
 
@@ -39,10 +40,10 @@ pub enum OwnKernel {
     /// vertex function's range test skips. The range is clamped to the buffer's commands. Its
     /// parameter block is [`ExecutionCounts`]'s, and it is dispatched with a workgroup a part.
     ExecutionCounts,
-    /// The units of each sample of a region of a multisample texture's depth or stencil aspect,
+    /// The units of each sample of a region of a multisample texture's depth, stencil or colour,
     /// read through the texture's element of set 1's sampled-image array (binding 0) and stored
-    /// into memory at a device address: Metal's copy of such a texture into a buffer, in Metal's
-    /// layout (`samples`'s module docs). Its parameter block is [`SampleBytes`]'s; it is
+    /// into memory at a device address: of a stencil or a 16-bit depth, Metal's copy of such a
+    /// texture into a buffer, in Metal's layout (`samples`'s module docs). Its parameter block is [`SampleBytes`]'s; it is
     /// dispatched with `ceil(width * samples / 64)` workgroups along x and one a row of the
     /// region along y.
     SamplesToBytes {

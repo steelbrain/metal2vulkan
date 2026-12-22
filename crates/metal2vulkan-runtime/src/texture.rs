@@ -79,6 +79,10 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod contents;
+
+pub use contents::TextureContentsInfo;
+
 /// `MTLStorageMode` of a texture. Shared, Managed, Private and Memoryless textures are all device
 /// images; Shared and Managed differ from Private only in that [`Texture::replace_region`] and
 /// [`Texture::get_bytes`] take them, and Memoryless from Private only in what Metal refuses of it.
@@ -3657,7 +3661,7 @@ impl Plan {
         let looped = render && self.plane_loop;
         let inputs = render && self.plane_inputs;
         let sampled = self.read || looped;
-        let mut usage = vk::ImageUsageFlags::TRANSFER_DST;
+        let mut usage = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
         if sampled {
             usage |= vk::ImageUsageFlags::SAMPLED;
         }
@@ -7442,10 +7446,20 @@ impl TextureInner {
         layout: vk::ImageLayout,
         access: vk::AccessFlags2,
     ) -> vk::ImageMemoryBarrier2<'static> {
+        self.away_of(self.imaged(), placed, layout, access)
+    }
+
+    /// [`away`](Self::away) of `image`: the texture's own, or its second plane.
+    fn away_of(
+        &self,
+        image: &Image,
+        placed: &Placed,
+        layout: vk::ImageLayout,
+        access: vk::AccessFlags2,
+    ) -> vk::ImageMemoryBarrier2<'static> {
         use vk::AccessFlags2 as Access;
         use vk::PipelineStageFlags2 as Stage;
-        let image = self.imaged();
-        self.barrier(placed, image.home, image.copy_layout(layout))
+        self.barrier_of(image, placed, image.home, image.copy_layout(layout))
             .src_stage_mask(Stage::ALL_COMMANDS)
             .src_access_mask(Access::MEMORY_WRITE)
             .dst_stage_mask(Stage::COPY)
@@ -7499,6 +7513,16 @@ impl TextureInner {
     /// `TRANSFER_DST_OPTIMAL`, or within one subresource, in `GENERAL`) visible to every later
     /// command.
     fn back(&self, placed: &Placed, layout: vk::ImageLayout) -> vk::ImageMemoryBarrier2<'static> {
+        self.back_of(self.imaged(), placed, layout)
+    }
+
+    /// [`back`](Self::back) of `image`: the texture's own, or its second plane.
+    fn back_of(
+        &self,
+        image: &Image,
+        placed: &Placed,
+        layout: vk::ImageLayout,
+    ) -> vk::ImageMemoryBarrier2<'static> {
         use vk::AccessFlags2 as Access;
         use vk::PipelineStageFlags2 as Stage;
         let written = match layout {
@@ -7507,8 +7531,7 @@ impl TextureInner {
             }
             _ => Access::NONE,
         };
-        let image = self.imaged();
-        self.barrier(placed, image.copy_layout(layout), image.home)
+        self.barrier_of(image, placed, image.copy_layout(layout), image.home)
             .src_stage_mask(Stage::COPY)
             .src_access_mask(written)
             .dst_stage_mask(Stage::ALL_COMMANDS)
@@ -7522,7 +7545,17 @@ impl TextureInner {
         old: vk::ImageLayout,
         new: vk::ImageLayout,
     ) -> vk::ImageMemoryBarrier2<'static> {
-        let image = self.imaged();
+        self.barrier_of(self.imaged(), placed, old, new)
+    }
+
+    /// [`barrier`](Self::barrier) of `image`: the texture's own, or its second plane.
+    fn barrier_of(
+        &self,
+        image: &Image,
+        placed: &Placed,
+        old: vk::ImageLayout,
+        new: vk::ImageLayout,
+    ) -> vk::ImageMemoryBarrier2<'static> {
         let volume = self.descriptor.texture_type == TextureType::Type3D;
         let [base_array_layer, layer_count] = barrier_layers(volume, placed.layer, 1);
         vk::ImageMemoryBarrier2::default()
@@ -8708,12 +8741,15 @@ impl Texture {
     /// No Metal counterpart: the static note of an upload into a 32-bit float depth
     /// (`Depth32Float`, or the depth of `Depth32Float_Stencil8`) by [`Texture::replace_region`]
     /// or a blit's copy from a buffer
-    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)):
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)),
+    /// and of an import of its contents ([`Texture::import_contents`]):
     /// the device's copy into the depth aspect, which Vulkan defines for a value within `[0, 1]`
     /// alone (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), where Metal keeps every `float`. The
     /// runtime enables no `VK_EXT_depth_range_unrestricted` and reads no uploaded value, so on
     /// every device a texel uploaded outside `[0, 1]` is the device's, and a denormal or `-0.0`
-    /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep).
+    /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep). An
+    /// import into a multisample texture writes a fragment's depth in the copy's place, with the
+    /// same bounds.
     pub const FLOAT_DEPTH_UPLOAD_NOTE: PrecisionNote = PrecisionNote::RestrictedDepthUpload;
 
     /// No Metal counterpart: the static note of a blit's copy from a buffer into the 16-bit
@@ -8723,7 +8759,8 @@ impl Texture {
     /// (1 for 65535): the device converts it to a code, which Vulkan lets be either of the two
     /// codes nearest it. A device that rounds to nearest, as Vulkan says implementations should,
     /// or toward zero stores `c`, Metal's code; one that rounds up would store `c + 1`
-    /// (docs/API.md's catalogue names the devices measured).
+    /// (docs/API.md's catalogue names the devices measured). It is the note of a multisample 16-bit
+    /// or 24-bit depth's contents saved and restored too ([`Texture::import_contents`]).
     pub const SAMPLE_DEPTH_COPY_NOTE: PrecisionNote = PrecisionNote::RoundedSampleDepthCopy;
 
     /// `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:`: the bytes of

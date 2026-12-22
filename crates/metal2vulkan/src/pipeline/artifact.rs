@@ -2167,6 +2167,12 @@ pub enum PrecisionNote {
     /// decided by the format and never by the bytes: no pipeline stage records it;
     /// `metal2vulkan-runtime`'s texture carries it (`Texture::SAMPLE_DEPTH_COPY_NOTE`).
     ///
+    /// A runtime's save and restore of a multisample texture's contents carries it too, for a
+    /// 16-bit and a 24-bit depth (`Texture::import_contents`). A 24-bit depth's samples come out
+    /// as the `float`s a fetch gives, whose steps past one half are as wide as the codes': a
+    /// device whose fetch is not the `float` nearest `c / 16777215` may give the next one, and the
+    /// saved code is then `c + 1`.
+    ///
     /// Validation derives no tolerance from it, and builds none, though one could bound the
     /// difference: a difference is noted, which the note explains.
     RoundedSampleDepthCopy,

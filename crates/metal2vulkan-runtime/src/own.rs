@@ -5,8 +5,12 @@
 //! `pipelines` gauge), and destroyed with the device.
 //!
 //! A draw's pipeline is made for one [`DrawKey`]: its write, and the format and samples of the
-//! depth or stencil attachment it renders into, dynamic rendering's. They are bounded: three
-//! writes, a device's depth and stencil formats Metal's formats take, and its sample counts.
+//! attachment it renders into, dynamic rendering's. They are bounded: ten writes, a device's depth
+//! and stencil formats Metal's formats take or the one format of a colour texel's bytes, and its
+//! sample counts.
+//!
+//! A kernel that reads an image of the runtime's own, which no index of set 1 names, reads it
+//! through a set 1 of its own that holds that image alone ([`Reads`]).
 
 use crate::counters::Gauge;
 use crate::device::{lock, Core};
@@ -14,18 +18,90 @@ use crate::error::Error;
 use crate::pipeline::made_through_cache;
 use ash::vk;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_ycbcr_draw, OwnKernel, SampleWrite, YCbCrDraw,
+    own_draw, own_kernel, own_ycbcr_draw, OwnKernel, SampleAspect, SampleBytes, SampleWrite,
+    YCbCrDraw,
 };
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 /// What one of the runtime's own draws is made for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DrawKey {
     pub(crate) write: SampleWrite,
-    /// The format of the depth or stencil attachment it renders into.
+    /// The format of the attachment it renders into.
     pub(crate) format: vk::Format,
     /// The attachment's samples, one bit.
     pub(crate) samples: vk::SampleCountFlags,
+}
+
+impl DrawKey {
+    /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
+    /// 8 for none), stencil reference and stencil write mask: for a stencil written by bits the
+    /// draw that clears it, then one a bit; else one.
+    pub(crate) fn draws(self) -> Vec<(u32, u32, u32)> {
+        match self.write {
+            SampleWrite::StencilBit => std::iter::once((8, 0, 0xff))
+                .chain((0..8).map(|bit| (bit, 0xff, 1 << bit)))
+                .collect(),
+            _ => vec![(8, 0, 0xff)],
+        }
+    }
+}
+
+/// How `core`'s device writes the samples of `aspect`: a stencil through its export where the
+/// device has it, else bit by bit.
+pub(crate) fn sample_write(core: &Core, aspect: SampleAspect) -> SampleWrite {
+    match aspect {
+        SampleAspect::Depth16 => SampleWrite::Depth16,
+        SampleAspect::Depth24 => SampleWrite::Depth24,
+        SampleAspect::Depth32 => SampleWrite::Depth32,
+        SampleAspect::Color(texel) => SampleWrite::Color(texel),
+        SampleAspect::Stencil => match core.translator.profile().fragment().stencil_export {
+            true => SampleWrite::StencilExport,
+            false => SampleWrite::StencilBit,
+        },
+    }
+}
+
+/// The parameter block of the runtime's own work over the samples of a region ([`SampleBytes`]).
+#[derive(Clone, Copy)]
+pub(crate) struct SampleRun {
+    /// The device address of the region's first unit.
+    pub(crate) address: u64,
+    /// The bytes from one row's first unit to the next's.
+    pub(crate) row: u32,
+    pub(crate) origin: [u32; 2],
+    pub(crate) size: [u32; 2],
+    pub(crate) samples: u32,
+    /// The kernel's: the image's element of set 1's sampled-image array, and its slice there.
+    pub(crate) element: u32,
+    pub(crate) slice: u32,
+    /// The bit a [`SampleWrite::StencilBit`] draw writes.
+    pub(crate) bit: u32,
+}
+
+impl SampleRun {
+    /// The block's bytes.
+    pub(crate) fn block(&self) -> [u8; SampleBytes::BYTES as usize] {
+        let mut block = [0; SampleBytes::BYTES as usize];
+        let mut put = |at: u32, bytes: &[u8]| {
+            block[at as usize..][..bytes.len()].copy_from_slice(bytes);
+        };
+        put(SampleBytes::ADDRESS_AT, &self.address.to_le_bytes());
+        for (at, value) in [
+            (SampleBytes::ROW_AT, self.row),
+            (SampleBytes::ORIGIN_AT, self.origin[0]),
+            (SampleBytes::ORIGIN_AT + 4, self.origin[1]),
+            (SampleBytes::WIDTH_AT, self.size[0]),
+            (SampleBytes::SAMPLES_AT, self.samples),
+            (SampleBytes::TEXTURE_AT, self.element),
+            (SampleBytes::BIT_AT, self.bit),
+            (SampleBytes::LAYER_AT, self.slice),
+            (SampleBytes::HEIGHT_AT, self.size[1]),
+        ] {
+            put(at, &value.to_le_bytes());
+        }
+        block
+    }
 }
 
 /// A device's own kernels and draws made so far: each with its modules and its pipeline.
@@ -34,6 +110,135 @@ pub(crate) struct OwnKernels {
     made: Mutex<Vec<(OwnKernel, vk::ShaderModule, vk::Pipeline)>>,
     drawn: Mutex<Vec<(DrawKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     ycbcr: Mutex<Vec<(YCbCrDraw, [vk::ShaderModule; 2], vk::Pipeline)>>,
+    /// Made at the first use ([`OwnKernels::reads`]).
+    reads: Mutex<Option<Reads>>,
+}
+
+/// What the runtime's own kernels read an image of its own through: a set of set 1's place that
+/// holds one sampled image at binding 0, where a kernel's sampled-image array is, so the kernel
+/// reads the image at index 0 of it; the pipeline layout of that set and the push range; and the
+/// kernels made with it. One use at a time writes the set and waits for its work before the next.
+pub(crate) struct Reads {
+    /// Set 0's layout, of no binding, and set 1's.
+    sets: [vk::DescriptorSetLayout; 2],
+    pool: vk::DescriptorPool,
+    pub(crate) set: vk::DescriptorSet,
+    pub(crate) layout: vk::PipelineLayout,
+    made: Vec<(OwnKernel, vk::ShaderModule, vk::Pipeline)>,
+}
+
+impl Reads {
+    /// The layouts, the pool and the set, of `core`'s device; what was made is destroyed where a
+    /// later call fails.
+    fn new(core: &Core) -> Result<Reads, Error> {
+        let mut reads = Reads {
+            sets: [vk::DescriptorSetLayout::null(); 2],
+            pool: vk::DescriptorPool::null(),
+            set: vk::DescriptorSet::null(),
+            layout: vk::PipelineLayout::null(),
+            made: Vec::new(),
+        };
+        match reads.make(core) {
+            Ok(()) => Ok(reads),
+            Err(error) => {
+                // SAFETY: nothing uses what was made.
+                unsafe { reads.destroy(core) };
+                Err(error)
+            }
+        }
+    }
+
+    fn make(&mut self, core: &Core) -> Result<(), Error> {
+        let device = &core.device;
+        let image = [vk::DescriptorSetLayoutBinding::default()
+            .binding(0)
+            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+            .descriptor_count(1)
+            .stage_flags(vk::ShaderStageFlags::COMPUTE)];
+        for (layout, bindings) in self.sets.iter_mut().zip([&[][..], &image[..]]) {
+            let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(bindings);
+            // SAFETY: the device is live.
+            *layout = unsafe { device.create_descriptor_set_layout(&info, None) }
+                .map_err(Error::vulkan("vkCreateDescriptorSetLayout"))?;
+        }
+        let sizes = [vk::DescriptorPoolSize::default()
+            .ty(vk::DescriptorType::SAMPLED_IMAGE)
+            .descriptor_count(1)];
+        let info = vk::DescriptorPoolCreateInfo::default()
+            .max_sets(1)
+            .pool_sizes(&sizes);
+        // SAFETY: the device is live.
+        self.pool = unsafe { device.create_descriptor_pool(&info, None) }
+            .map_err(Error::vulkan("vkCreateDescriptorPool"))?;
+        let info = vk::DescriptorSetAllocateInfo::default()
+            .descriptor_pool(self.pool)
+            .set_layouts(&self.sets[1..]);
+        // SAFETY: the pool holds the one set, of the layout.
+        let sets = unsafe { device.allocate_descriptor_sets(&info) }
+            .map_err(Error::vulkan("vkAllocateDescriptorSets"))?;
+        self.set = sets[0];
+        // The one push field of the runtime's own kernels: their block's device address.
+        let push = [vk::PushConstantRange {
+            stage_flags: vk::ShaderStageFlags::COMPUTE,
+            offset: 0,
+            size: 8,
+        }];
+        let info = vk::PipelineLayoutCreateInfo::default()
+            .set_layouts(&self.sets)
+            .push_constant_ranges(&push);
+        // SAFETY: the set layouts are the device's.
+        self.layout = unsafe { device.create_pipeline_layout(&info, None) }
+            .map_err(Error::vulkan("vkCreatePipelineLayout"))?;
+        Ok(())
+    }
+
+    /// `kernel`'s pipeline of this layout, made now where it is not yet.
+    ///
+    /// Err: as [`OwnKernels::pipeline`].
+    pub(crate) fn pipeline(
+        &mut self,
+        core: &Core,
+        kernel: OwnKernel,
+    ) -> Result<vk::Pipeline, Error> {
+        kernel_pipeline(core, &mut self.made, kernel, self.layout)
+    }
+
+    /// The set's image is `view`, in the general layout.
+    ///
+    /// # Safety
+    ///
+    /// No work that uses the set is pending, and the view outlives the work that will.
+    pub(crate) unsafe fn hold(&self, core: &Core, view: vk::ImageView) {
+        let image = [vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(vk::ImageLayout::GENERAL)];
+        let write = vk::WriteDescriptorSet::default()
+            .dst_set(self.set)
+            .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
+            .image_info(&image);
+        // SAFETY: the caller's contract; the set is this one's, of one sampled image.
+        unsafe { core.device.update_descriptor_sets(&[write], &[]) };
+    }
+
+    /// # Safety
+    ///
+    /// No command buffer that used any of it is pending, and none uses it again.
+    unsafe fn destroy(&mut self, core: &Core) {
+        let device = &core.device;
+        // SAFETY: the caller's contract; a null handle is destroyed as nothing.
+        unsafe {
+            for (_, module, pipeline) in self.made.drain(..) {
+                device.destroy_pipeline(pipeline, None);
+                device.destroy_shader_module(module, None);
+                core.counters.fall(Gauge::Pipelines);
+            }
+            device.destroy_pipeline_layout(self.layout, None);
+            device.destroy_descriptor_pool(self.pool, None);
+            for layout in self.sets {
+                device.destroy_descriptor_set_layout(layout, None);
+            }
+        }
+    }
 }
 
 /// `words` as a shader module of `core`'s device.
@@ -46,52 +251,90 @@ fn module(core: &Core, words: &[u32]) -> Result<vk::ShaderModule, Error> {
     })
 }
 
+/// `kernel`'s pipeline of `layout` among `made`, made now where it is not yet
+/// ([`OwnKernels::pipeline`]).
+fn kernel_pipeline(
+    core: &Core,
+    made: &mut Vec<(OwnKernel, vk::ShaderModule, vk::Pipeline)>,
+    kernel: OwnKernel,
+    layout: vk::PipelineLayout,
+) -> Result<vk::Pipeline, Error> {
+    if let Some(&(_, _, pipeline)) = made.iter().find(|(held, ..)| *held == kernel) {
+        return Ok(pipeline);
+    }
+    let words = own_kernel(kernel, core.translator.profile()).map_err(Error::translation)?;
+    let module = module(core, &words)?;
+    let stage = vk::PipelineShaderStageCreateInfo::default()
+        .stage(vk::ShaderStageFlags::COMPUTE)
+        .module(module)
+        .name(c"main");
+    let info = vk::ComputePipelineCreateInfo::default()
+        .stage(stage)
+        .layout(layout);
+    let pipeline = made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
+        let info = info.push_next(feedback);
+        // SAFETY: the module, the layout and the cache are the device's; the feedback is
+        // Vulkan 1.3's.
+        unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
+    });
+    match pipeline {
+        Ok(pipeline) => {
+            made.push((kernel, module, pipeline));
+            Ok(pipeline)
+        }
+        Err(error) => {
+            // SAFETY: no pipeline was made of the module.
+            unsafe { core.device.destroy_shader_module(module, None) };
+            Err(error)
+        }
+    }
+}
+
+/// A device's [`Reads`], held by one caller.
+pub(crate) struct OwnReads<'a>(MutexGuard<'a, Option<Reads>>);
+
+impl std::ops::Deref for OwnReads<'_> {
+    type Target = Reads;
+    fn deref(&self) -> &Reads {
+        (self.0.as_ref()).expect("made as it was taken")
+    }
+}
+
+impl std::ops::DerefMut for OwnReads<'_> {
+    fn deref_mut(&mut self) -> &mut Reads {
+        (self.0.as_mut()).expect("made as it was taken")
+    }
+}
+
 impl OwnKernels {
+    /// What a kernel reads an image of the runtime's own through, made now where it is not yet,
+    /// for the caller alone until it lets go of it.
+    ///
+    /// Err: [`Error::Vulkan`] where a layout, the pool or the set cannot be made.
+    pub(crate) fn reads(&self, core: &Core) -> Result<OwnReads<'_>, Error> {
+        let mut reads = lock(&self.reads);
+        if reads.is_none() {
+            *reads = Some(Reads::new(core)?);
+        }
+        Ok(OwnReads(reads))
+    }
+
     /// `kernel`'s pipeline on `core`'s device, made now where it is not yet: the calling thread
     /// waits for it, a first-use wait, as another that asks meanwhile does.
     ///
     /// Err: [`Error::Translation`] where the translator makes no module of it for the device's
     /// profile; [`Error::Vulkan`] where the module or the pipeline cannot be made.
     pub(crate) fn pipeline(&self, core: &Core, kernel: OwnKernel) -> Result<vk::Pipeline, Error> {
-        let mut made = lock(&self.made);
-        if let Some(&(_, _, pipeline)) = made.iter().find(|(held, ..)| *held == kernel) {
-            return Ok(pipeline);
-        }
-        let words = own_kernel(kernel, core.translator.profile()).map_err(Error::translation)?;
-        let module = module(core, &words)?;
-        let stage = vk::PipelineShaderStageCreateInfo::default()
-            .stage(vk::ShaderStageFlags::COMPUTE)
-            .module(module)
-            .name(c"main");
-        let info = vk::ComputePipelineCreateInfo::default()
-            .stage(stage)
-            .layout(core.layout);
-        let pipeline = made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
-            let info = info.push_next(feedback);
-            // SAFETY: the module, the layout and the cache are the device's; the feedback is
-            // Vulkan 1.3's.
-            unsafe { core.device.create_compute_pipelines(cache, &[info], None) }
-        });
-        match pipeline {
-            Ok(pipeline) => {
-                made.push((kernel, module, pipeline));
-                Ok(pipeline)
-            }
-            Err(error) => {
-                // SAFETY: no pipeline was made of the module.
-                unsafe { core.device.destroy_shader_module(module, None) };
-                Err(error)
-            }
-        }
+        kernel_pipeline(core, &mut lock(&self.made), kernel, core.layout)
     }
 
     /// The pipeline of the draw `key` on `core`'s device, made now where it is not yet, as
     /// [`pipeline`](Self::pipeline) makes a kernel's. It draws one triangle (`VertexIndex` 0 to 2,
-    /// no vertex input) into dynamic rendering's depth attachment ([`SampleWrite::Depth16`]: depth
-    /// test `ALWAYS`, depth writes on) or stencil attachment (the stencil writes: stencil test
-    /// `ALWAYS`, pass `REPLACE`, its write mask and reference dynamic) of `key`'s format and
-    /// samples, every sample shaded (`minSampleShading` 1), with the viewport and scissor dynamic
-    /// and no colour attachment.
+    /// no vertex input) into dynamic rendering's depth attachment (the depth writes: depth
+    /// test `ALWAYS`, depth writes on), stencil attachment (the stencil writes: stencil test
+    /// `ALWAYS`, pass `REPLACE`, its write mask and reference dynamic) or one colour attachment
+    /// (a colour texel's bytes, unblended) of `key`'s format and samples, every sample shaded
+    /// (`minSampleShading` 1), with the viewport and scissor dynamic.
     ///
     /// Err: [`Error::Translation`] where the translator makes no module of it for the device's
     /// profile; [`Error::Vulkan`] where a module or the pipeline cannot be made.
@@ -135,7 +378,12 @@ impl OwnKernels {
             .rasterization_samples(key.samples)
             .sample_shading_enable(true)
             .min_sample_shading(1.0);
-        let depth = key.write == SampleWrite::Depth16;
+        let aspect = key.write.aspect();
+        let (depth, stencil) = match aspect {
+            SampleAspect::Depth16 | SampleAspect::Depth24 | SampleAspect::Depth32 => (true, false),
+            SampleAspect::Stencil => (false, true),
+            SampleAspect::Color(_) => (false, false),
+        };
         let face = vk::StencilOpState {
             fail_op: vk::StencilOp::KEEP,
             pass_op: vk::StencilOp::REPLACE,
@@ -149,23 +397,29 @@ impl OwnKernels {
             .depth_test_enable(depth)
             .depth_write_enable(depth)
             .depth_compare_op(vk::CompareOp::ALWAYS)
-            .stencil_test_enable(!depth)
+            .stencil_test_enable(stencil)
             .front(face)
             .back(face);
-        let blend = vk::PipelineColorBlendStateCreateInfo::default();
+        let written = [vk::PipelineColorBlendAttachmentState::default()
+            .color_write_mask(vk::ColorComponentFlags::RGBA)];
+        let formats = [key.format];
+        let colors = usize::from(!depth && !stencil);
+        let blend =
+            vk::PipelineColorBlendStateCreateInfo::default().attachments(&written[..colors]);
         let mut dynamic = vec![vk::DynamicState::VIEWPORT, vk::DynamicState::SCISSOR];
-        if !depth {
+        if stencil {
             dynamic.extend([
                 vk::DynamicState::STENCIL_WRITE_MASK,
                 vk::DynamicState::STENCIL_REFERENCE,
             ]);
         }
         let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dynamic);
-        let mut rendering = match depth {
-            true => vk::PipelineRenderingCreateInfo::default().depth_attachment_format(key.format),
-            false => {
-                vk::PipelineRenderingCreateInfo::default().stencil_attachment_format(key.format)
-            }
+        let rendering =
+            vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&formats[..colors]);
+        let mut rendering = match (depth, stencil) {
+            (true, _) => rendering.depth_attachment_format(key.format),
+            (_, true) => rendering.stencil_attachment_format(key.format),
+            (false, false) => rendering,
         };
         let info = vk::GraphicsPipelineCreateInfo::default()
             .stages(&stages)
@@ -310,6 +564,10 @@ impl OwnKernels {
     ///
     /// No command buffer that used one is pending, and none is used again.
     pub(crate) unsafe fn destroy(&self, core: &Core) {
+        if let Some(mut reads) = lock(&self.reads).take() {
+            // SAFETY: the caller's contract.
+            unsafe { reads.destroy(core) };
+        }
         for (_, module, pipeline) in lock(&self.made).drain(..) {
             // SAFETY: the caller's contract.
             unsafe {

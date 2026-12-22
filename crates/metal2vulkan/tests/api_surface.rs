@@ -335,6 +335,7 @@ surface! {
         enum SampleAspect E;
         struct SampleBytes E;
         enum SampleWrite E;
+        enum TexelBytes E;
         struct VisibilityResults E;
         enum YCbCrDraw E;
         enum ConvertedLayout N;

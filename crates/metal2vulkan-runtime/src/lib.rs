@@ -100,8 +100,8 @@ pub use error::{
     DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit, PartialThreadgroupsCause,
     PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
     ReplayDiffers, ReplayGap, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
-    TextureBacking, TextureBytesCause, TextureFormatCause, TextureViewKind, TwoPlaneGap,
-    Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
+    TextureBacking, TextureBytesCause, TextureContentsCause, TextureContentsDiffers,
+    TextureFormatCause, TextureViewKind, TwoPlaneGap, Unreplayable, WorkGroupLimit, YCbCrPlanesGap,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
@@ -189,6 +189,7 @@ pub use surface::{
     PlaneLayout, PlaneSpec, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
 };
 pub use texture::{
-    HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture, TextureDescriptor,
+    HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture, TextureContentsInfo,
+    TextureDescriptor,
 };
 pub use times::{host_time, HOST_DOMAIN};
