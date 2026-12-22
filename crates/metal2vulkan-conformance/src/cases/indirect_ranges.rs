@@ -52,7 +52,7 @@
 //!
 //! Three more rows make copies whose commands are counted down from each buffer's last, which the
 //! function finds by `command_buffer::size()`, so a size other than the buffer's eight commands
-//! copies other commands, or none ([`SIZED_COPIER`]):
+//! copies other commands, or none (`SIZED_COPIER`):
 //!
 //! | Row | The draws | The copies |
 //! |---|---|---|
