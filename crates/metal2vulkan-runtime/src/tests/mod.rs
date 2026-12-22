@@ -208,6 +208,7 @@ mod releases_done;
 mod render;
 mod render_pass;
 mod render_tables;
+mod repeated_frames;
 mod repeats;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod reported_loss;
