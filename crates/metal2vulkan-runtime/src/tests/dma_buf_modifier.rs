@@ -1655,6 +1655,10 @@ mod on_device {
                 };
                 let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
                 let core = device.core();
+                // The block-maker thread's internals made and its makes ahead of need held: the
+                // allocations counted below are the textures' alone.
+                core.pool.await_internals();
+                let _ahead = core.pool.hold_ahead();
                 for reused in [false, true] {
                     let stand_in = match reused {
                         false => &core.over_import_refused,
@@ -1726,7 +1730,11 @@ mod on_device {
                 println!("{test}: {name}: {arm}: route {routed:?}, with neither stand-in: {taken}");
                 refusing(&device, false);
                 drop((texture, buffer, block));
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                // The texture's own import too, which the block-maker thread frees apart from the
+                // block's: the next arm counts no fall of it.
+                wait_until(&device, "the releases", || {
+                    released.load(Ordering::SeqCst) && counters.gauges().over_imports == 0
+                });
                 drop(file);
             }
         });
