@@ -190,11 +190,18 @@ The shape bits of a two-plane format: 19, its codes are bytes (else the high 10 
 words); 20, its chroma plane holds a pair for each luma row (4:2:2, 4:4:4); 21, for each luma
 column (4:4:4); 22, its texels read the codes themselves (`RGB*_2P`), not converted.
 
-A compute function lowered under `padded_handles` tests bit 30 set, bit 29 clear and bits
-22-24 equal to `010` before using an unsigned image for a padded plane. These are the blue
-channel's border values. Neither plane has a blue channel. No ordinary border maps opaque black
-to one and opaque white to zero. Bit 21, the green channel at opaque white, distinguishes
-`RG10UnormX12` from `R10UnormX6` when sampling.
+A function lowered under `padded_handles` tests bit 30 set, bit 29 clear and bits 22-24 equal to
+`010` before using an unsigned image for a padded plane. These are the blue channel's border
+values. Neither plane has a blue channel. No ordinary border maps opaque black to one and opaque
+white to zero. Bit 21, the green channel at opaque white, distinguishes `RG10UnormX12` from
+`R10UnormX6` when sampling.
+
+These two formats need the word more than the others: their image is an unsigned one, so an ID
+that holds only the index (its high 32 bits 0) sends a `float` read, sample or write to an image
+of another numeric type, whose result Vulkan leaves undefined. The shader cannot detect this: a
+handle without marks is a format's that needs none, and nothing in it names the image's type. The
+runtime does not read the IDs an argument buffer holds, so it reports nothing either. Write the
+whole 64-bit `gpuResourceID`.
 
 Each reader tests as many of the marks as the function's other handles make it:
 

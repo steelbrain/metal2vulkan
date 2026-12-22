@@ -868,8 +868,10 @@ pub struct AccessPlan {
     /// (`lower::texture::HANDLE_WORD`) and, where the word names such a format,
     /// `extended_unorm::HANDLE_EXTENDED`.
     pub heap_extended: bool,
-    /// Under padded_handles a float 2D access may select a padded plane's
-    /// unsigned view. Its format is carried in the handle beside the index.
+    /// A `float` access of a plain 2D texture through a handle, a write too, takes a padded 10-bit
+    /// plane's codes where the texture's word names one (`LoweringInputs::padded_handles`): each
+    /// heap handle carries the marks [`heap_extended`](Self::heap_extended)'s do
+    /// (`lower::texture::PADDED_MARK`).
     pub heap_padded: bool,
     /// With [`heap_extended`](Self::heap_extended), the function is lowered under
     /// `LoweringInputs::chroma_handles`: each heap handle carries whether its texture is of a
@@ -893,6 +895,12 @@ pub struct AccessPlan {
 }
 
 impl AccessPlan {
+    /// Whether each heap handle carries the marks of its texture's format
+    /// (`lower::texture::extended_unorm::handle_marks`) beside its word's low bits.
+    pub fn marks_handles(&self) -> bool {
+        self.heap_extended || self.heap_padded
+    }
+
     /// The form of the function's heap texture handles: flagged where they carry the
     /// out-of-bounds alpha ([`heap_alpha`](Self::heap_alpha)).
     pub fn lookup(&self) -> crate::memory::handles::Lookup {

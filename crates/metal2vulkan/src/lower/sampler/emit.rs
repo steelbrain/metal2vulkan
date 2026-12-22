@@ -1,7 +1,7 @@
 //! Emission of the sampling strategies.
 
 use crate::lower::emit::EmitCx;
-use crate::lower::texture::{heap_element, held_texel, live_or_zero, with_word};
+use crate::lower::texture::{held_texel, live_or_zero, sampled_heap_element, with_word};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::ops::image::ArmedOffset;
 use crate::spirv::builder::FunctionBuilder;
@@ -591,7 +591,7 @@ pub(super) fn sampled_image(
     fb: &mut FunctionBuilder<'_>,
     source: Source,
 ) -> BResult<(SValue, CombinedImage, Option<SValue>)> {
-    let (parts, image, live) = sampled_parts(cx, fb, source)?;
+    let (parts, image, live) = sampled_parts(cx, fb, source, false)?;
     Ok((fb.sampled_image(parts.img, parts.sampler)?, image, live))
 }
 
@@ -603,11 +603,13 @@ pub(super) struct Parts {
 }
 
 /// [`sampled_image`]'s image and sampler, before `OpSampledImage` joins them, its image facts and
-/// whether a heap element's handle is live.
+/// whether a heap element's handle is live. Where `padded`, a handle that names a padded plane
+/// reads the null element (`texture::sampled_heap_element`).
 pub(super) fn sampled_parts(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     source: Source,
+    padded: bool,
 ) -> BResult<(Parts, CombinedImage, Option<SValue>)> {
     match source {
         Source::Combined(key) => {
@@ -621,7 +623,7 @@ pub(super) fn sampled_parts(
             let Some(use_) = cx.plan.families.sampler.heap_identity.get(&key).copied() else {
                 return Err(cx.fail(format!("heap sampler {key:?} has no identity use")));
             };
-            let element = heap_element(cx, fb, key.group, handle)?;
+            let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let sampler = identity_sampler(cx, fb, key.sampler, use_)?;
             let image = CombinedImage {
                 plane: super::plane_of(element.decl.dim),
@@ -642,7 +644,7 @@ pub(super) fn sampled_parts(
             let Some(g) = cx.decl.families.sampler.heap_samplers.get(&key).copied() else {
                 return Err(cx.fail(format!("argument sampler array {key:?} is not declared")));
             };
-            let element = heap_element(cx, fb, key.group, handle)?;
+            let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             // The element of the sampler handle's table entry; a missed or null handle is the null
             // entry's element 0, the neutral sampler.
             let index = heap_sampler_field(cx, fb, sampler, EntryField::Element)?;
@@ -679,7 +681,7 @@ pub(super) fn sampled_parts(
             let Some(g) = cx.decl.families.sampler.identity.get(&use_).copied() else {
                 return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
             };
-            let element = heap_element(cx, fb, key.group, handle)?;
+            let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
             let index = identity_element(cx, fb, sampler, key, use_)?;
             let base = fb.module().global_value(g)?;
             let p = fb.access_chain_non_uniform(base, index)?;
@@ -795,41 +797,37 @@ pub(super) fn sampled_value<'c>(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    use crate::lower::texture::{padded_test, ImageRef};
-    let (group, handle) = match s.source {
-        Source::Combined(_) => return sampled_native(cx, fb, s, grads),
-        Source::Heap { key, handle } => (key.group, handle),
-        Source::HeapSampler { key, handle, .. } => (key.group, handle),
-        Source::HeapArray { key, handle, .. } => (key.group, handle),
-    };
-    if !s.padded {
-        return sampled_native(cx, fb, s, grads);
-    }
-    let Some(test) = padded_test(cx, fb, ImageRef::Heap { group, handle })? else {
+    let (Some(_), Some((group, handle))) = (s.padded, s.source.heap_element()) else {
         return sampled_native(cx, fb, s, grads);
     };
-    let raw: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
-        let v = super::extended::padded_sample(cx, fb, s, group, handle)?;
+    let h = cx.operand(fb, handle)?;
+    let slopes = super::extended::padded_slopes(cx, fb, s, grads)?;
+    // The device's sample keeps its place, so an implicit level's derivatives stay in the
+    // fragment's uniform control flow: of the null element where the handle names a plane, whose
+    // value the plane's own replaces.
+    let native = sampled_native(cx, fb, s, grads)?;
+    let test = crate::lower::texture::padded_mark(fb, h)?;
+    let plane: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+        let v = super::extended::padded_sample(cx, fb, s, (group, h), slopes)?;
         Ok(ArmEnd::FallThrough(vec![v]))
     });
-    let ordinary: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
-        let v = sampled_native(cx, fb, s, grads)?;
-        Ok(ArmEnd::FallThrough(vec![v]))
-    });
-    let Merged(merged) = fb.if_(cx, test, raw, Some(ordinary))?;
+    let other: ArmFn<'_, EmitCx<'c>> = Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![native])));
+    let Merged(merged) = fb.if_(cx, test, plane, Some(other))?;
     match merged[..] {
         [v] => Ok(v),
-        _ => Err(cx.fail("missing padded sample")),
+        _ => Err(cx.fail("a padded plane's sample without its merged value")),
     }
 }
 
+/// [`sampled_value`] of a sampling `s` as the device samples its image: of the null element where
+/// `s` may reach a padded plane and its handle names one.
 fn sampled_native(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    let (parts, image, live) = sampled_parts(cx, fb, s.source)?;
+    let (parts, image, live) = sampled_parts(cx, fb, s.source, s.padded.is_some())?;
     let si = fb.sampled_image(parts.img, parts.sampler)?;
     if let SampleOp::QueryLevel { min } = &s.op {
         let x = query_level(cx, fb, si, *min)?;
@@ -1838,7 +1836,7 @@ fn f32_const(fb: &mut FunctionBuilder<'_>, bits: u32) -> BResult<SValue> {
 /// The explicit level of a sample outside a fragment function (`Lod::Base`): Metal's default level
 /// 0 shifted by the whole bias (Metal does not clamp it to `maxSamplerLodBias`, and an explicit
 /// level is not clamped there either), then bounded below by the minimum-LOD clamp.
-fn base_level(
+pub(super) fn base_level(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     bias: Option<ValueId>,

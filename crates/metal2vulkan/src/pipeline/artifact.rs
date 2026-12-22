@@ -579,14 +579,16 @@ pub enum PrecisionNote {
     /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), an
     /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGRA10_XR_sRGB`,
     /// `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
-    /// the slot's `extended_range` variant), and a 4:2:2 texture's linear sample of its decoded
+    /// the slot's `extended_range` variant, or a padded 10-bit plane through a handle in a function
+    /// lowered under `LoweringInputs::padded_handles`), and a 4:2:2 texture's linear sample of its decoded
     /// texels (`GBGR422`, `BGRG422`, in a function lowered for it,
     /// `LoweringInputs::chroma_pairs`), whose bicubic sample is the bicubic filter's. A
     /// `BGR10_XR_sRGB` texture's filter at a slot is integers and not this note's
     /// ([`PrecisionNote::SrgbTexelDecode`]). The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
-    /// a mip filter reads, and each format's clamp are Metal's; the arithmetic is the device's:
+    /// a mip filter reads, and each format's clamp are Metal's, but for a sampler's `maxAnisotropy`
+    /// above 1, which filters as 1; the arithmetic is the device's:
     /// the Catmull-Rom weights computed in `f32` from the fraction and the taps summed by its
     /// multiply and add, a bilinear, trilinear or level blend by its `FMix` at the `f32`
     /// fractions, and a `half` result the device's narrowing of the `f32` value. Metal's own

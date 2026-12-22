@@ -387,6 +387,8 @@ fn image(
     image_as(cx, fb, image, level, false)
 }
 
+/// [`image`], the unsigned image of the plane a heap handle names where `padded`
+/// ([`padded_image`]).
 fn image_as(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -397,11 +399,18 @@ fn image_as(
     let index = match *image {
         ImageRef::Slot(index) => index,
         ImageRef::Heap { group, handle } => {
-            let h = if padded {
-                padded_element(cx, fb, group, handle)?
-            } else {
-                heap_element(cx, fb, group, handle)?
-            };
+            if padded {
+                let h = cx.operand(fb, handle)?;
+                let (decl, img) = padded_image(cx, fb, group, h)?;
+                return Ok(Loaded {
+                    decl,
+                    img,
+                    live: None,
+                    within: None,
+                    flagged: None,
+                });
+            }
+            let h = heap_element(cx, fb, group, handle)?;
             return Ok(Loaded {
                 decl: h.decl,
                 img: h.img,
@@ -596,8 +605,8 @@ pub(crate) fn heap_element_index(
     let access = &cx.plan.families.access;
     // Every handle carries its word's low bits where the function reads a heap texture's border
     // texels (`AccessPlan::heap_border`) or maps an extended-range texture's codes
-    // (`AccessPlan::heap_extended`, beside `extended_unorm::HANDLE_EXTENDED`).
-    if access.heap_border || access.heap_extended {
+    // (`AccessPlan::marks_handles`, beside `extended_unorm::HANDLE_EXTENDED`).
+    if access.heap_border || access.marks_handles() {
         let element = u32s(fb, 1, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
         return fb.binary(BinOp::BitwiseAnd, h, element);
     }
@@ -684,6 +693,38 @@ pub(crate) fn heap_element(
     heap_element_of(cx, fb, declared, handle)
 }
 
+/// [`heap_element`] of a texel access of a sampler's: where `padded`, the null element for a
+/// handle that names a padded plane ([`padded_mark`]), whose unsigned image a `float` access may
+/// not reach and whose value the site replaces with the plane's own.
+pub(crate) fn sampled_heap_element(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (group, handle): (u32, ValueId),
+    padded: bool,
+) -> BResult<HeapElement> {
+    if !padded {
+        return heap_element(cx, fb, group, handle);
+    }
+    let declared = heap_declared(cx, group)?;
+    let h = cx.operand(fb, handle)?;
+    let element = heap_element_index(cx, fb, h)?;
+    let plane = padded_mark(fb, h)?;
+    let null = u32s(fb, 1, 0)?;
+    let element = fb.select(plane, null, element)?;
+    heap_element_at(cx, fb, declared, (element, h))
+}
+
+/// Whether heap handle `h` (a `u32`) carries [`super::PADDED_MARK`]: its texture is a padded plane
+/// (`LoweringInputs::padded_handles`), a `bool`.
+pub(crate) fn padded_mark(fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
+    let mask = u32s(fb, 1, super::PADDED_MASK)?;
+    let mark = u32s(fb, 1, super::PADDED_MARK)?;
+    let bits = fb.binary(BinOp::BitwiseAnd, h, mask)?;
+    fb.binary(BinOp::IEqual, bits, mark)
+}
+
+/// [`padded_mark`] of access `image`'s handle, where its heap group may hold a padded plane;
+/// `None` for any other image.
 pub(crate) fn padded_test(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -692,47 +733,29 @@ pub(crate) fn padded_test(
     let ImageRef::Heap { group, handle } = image else {
         return Ok(None);
     };
-    if cx
-        .plan
-        .families
-        .texture
-        .heap
-        .get(&group)
-        .and_then(|h| h.padded)
-        .is_none()
-    {
+    let heap = cx.plan.families.texture.heap.get(&group);
+    if heap.and_then(|h| h.padded).is_none() {
         return Ok(None);
     }
     let h = cx.operand(fb, handle)?;
-    let mask = u32s(
-        fb,
-        1,
-        super::extended_unorm::HANDLE_EXTENDED
-            | super::chroma::HANDLE_CHROMA
-            | (7 << (super::HANDLE_WORD_SHIFT + 6)),
-    )?;
-    let tag = u32s(fb, 1, super::PADDED_MARK)?;
-    let bits = fb.binary(BinOp::BitwiseAnd, h, mask)?;
-    Ok(Some(fb.binary(BinOp::IEqual, bits, tag)?))
+    Ok(Some(padded_mark(fb, h)?))
 }
 
-pub(crate) fn padded_element(
+/// The unsigned image of the padded plane heap handle `h` (a `u32`) of group `group` names, and its
+/// declaration.
+pub(crate) fn padded_image(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     group: u32,
-    handle: ValueId,
-) -> BResult<HeapElement> {
-    let Some(declared) = cx
-        .plan
-        .families
-        .texture
-        .heap
-        .get(&group)
-        .and_then(|h| h.padded)
-    else {
-        return Err(cx.fail("missing unsigned plane declaration"));
+    h: SValue,
+) -> BResult<(ImageDecl, SValue)> {
+    let heap = cx.plan.families.texture.heap.get(&group);
+    let Some(declared) = heap.and_then(|h| h.padded) else {
+        return Err(cx.fail(format!("heap group {group} declares no unsigned planes")));
     };
-    heap_element_of(cx, fb, declared, handle)
+    let element = heap_element_index(cx, fb, h)?;
+    let e = heap_element_at(cx, fb, declared, (element, h))?;
+    Ok((e.decl, e.img))
 }
 
 /// The pointer to the element of heap handle `handle` in the array of heap group `group`'s `R32`
@@ -747,35 +770,45 @@ pub(crate) fn heap_element_pointer(
     let Some((class, decl)) = h.and_then(|h| h.atomic) else {
         return Err(cx.fail(format!("heap group {group} has no atomic class")));
     };
-    let (pointer, _) = heap_pointer_of(cx, fb, class, handle)?;
-    Ok((decl, pointer))
+    let h = cx.operand(fb, handle)?;
+    let element = heap_element_index(cx, fb, h)?;
+    Ok((decl, heap_pointer_of(cx, fb, class, element)?))
 }
 
-/// The pointer to the element of heap handle `handle` in the array of heap class `class`, and the
-/// handle's operand.
+/// The pointer to element `element` of the array of heap class `class`.
 fn heap_pointer_of(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     class: crate::pipeline::sym::ImageHandleClass,
-    handle: ValueId,
-) -> BResult<(SValue, SValue)> {
+    element: SValue,
+) -> BResult<SValue> {
     let Some(g) = cx.decl.families.texture.heap.get(&class).copied() else {
         return Err(cx.fail(format!("heap class {class:?} is not declared")));
     };
     let base = fb.module().global_value(g)?;
-    let h = cx.operand(fb, handle)?;
-    let element = heap_element_index(cx, fb, h)?;
-    Ok((fb.access_chain_non_uniform(base, element)?, h))
+    fb.access_chain_non_uniform(base, element)
 }
 
 /// The element of heap handle `handle` in the array of heap class `class`, declared `decl`.
 fn heap_element_of(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    (class, decl): (crate::pipeline::sym::ImageHandleClass, ImageDecl),
+    declared: (crate::pipeline::sym::ImageHandleClass, ImageDecl),
     handle: ValueId,
 ) -> BResult<HeapElement> {
-    let (p, h) = heap_pointer_of(cx, fb, class, handle)?;
+    let h = cx.operand(fb, handle)?;
+    let element = heap_element_index(cx, fb, h)?;
+    heap_element_at(cx, fb, declared, (element, h))
+}
+
+/// Element `element` of the array of heap class `class`, declared `decl`, for handle `h`.
+fn heap_element_at(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (class, decl): (crate::pipeline::sym::ImageHandleClass, ImageDecl),
+    (element, h): (SValue, SValue),
+) -> BResult<HeapElement> {
+    let p = heap_pointer_of(cx, fb, class, element)?;
     let flagged = match cx.plan.families.access.heap_alpha {
         true => Some(HeapFlags(h)),
         false => None,
@@ -1745,6 +1778,9 @@ fn unchecked_in_range(
     Ok(ok)
 }
 
+/// The texel of read `r`: where its handle may name a padded plane ([`padded_test`]), the plane's
+/// codes through its unsigned image, decoded, in one arm and the read of any other texture in the
+/// other.
 fn read_texel<'c>(
     cx: &mut EmitCx<'c>,
     fb: &mut FunctionBuilder<'_>,
@@ -1753,8 +1789,10 @@ fn read_texel<'c>(
     let Some(test) = padded_test(cx, fb, r.image)? else {
         return read_as(cx, fb, r);
     };
+    // The code an out-of-bounds fetch reads is not Metal's texel there, so the shader selects it.
     let mut raw = r.clone();
     raw.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
+    raw.check = super::ReadCheck::Shader;
     let codes: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
         let ReadTexel { texel, live } = read_as(cx, fb, &raw)?;
         Ok(ArmEnd::FallThrough(vec![live_or_zero(fb, live, texel)?]))
@@ -1770,6 +1808,8 @@ fn read_texel<'c>(
     }
 }
 
+/// The texel of read `r` through the image it names: under `r.extended`, a heap handle's unsigned
+/// image.
 fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<ReadTexel> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
@@ -1952,7 +1992,13 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     };
     let texel = match inb {
         Some(inb) => {
-            let oob = out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?;
+            let oob = match (r.image, r.extended) {
+                // Neither padded plane has an alpha, whatever the handle's flag.
+                (ImageRef::Heap { .. }, Some(_)) => {
+                    crate::lower::arith::extended_range::per_lane_f(fb, [0.0, 0.0, 0.0, 1.0])?
+                }
+                _ => out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?,
+            };
             fb.select(inb, texel, oob)?
         }
         None => texel,
@@ -1966,6 +2012,8 @@ fn read_as<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, r: &Read) -> B
     Ok(ReadTexel { texel, live })
 }
 
+/// Write `w`: a padded plane's codes through its unsigned image where its handle names one
+/// ([`padded_test`]), else the texel as any other texture stores it.
 fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
     let Some(test) = padded_test(cx, fb, w.image)? else {
         return write_as(cx, fb, w);
@@ -1984,6 +2032,7 @@ fn write<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BR
     Ok(())
 }
 
+/// Write `w` through the image it names: under `w.extended`, a heap handle's unsigned image.
 fn write_as(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
     let Loaded {
         decl,

@@ -20,6 +20,7 @@ use crate::memory::handles::Candidate;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 
+use super::routine::{Padded, PlaneTaps, Shape};
 use super::{
     BiasReach, BindingKey, CubeFootprint, HeapKey, HeapSamplerKey, Lod, MinLevel, Offset, Pixel,
     PixelPosition, SampleOp, Sampling, Source,
@@ -599,12 +600,16 @@ fn select_heap_array(
     }
     let elements = u32::try_from(arms.len())
         .map_err(|_| cx.invariant("constexpr sampler candidates past u32"))?;
-    // A candidate's sampling but for its sampler.
+    // A candidate's sampling but for its sampler, whose filters a padded plane's sample through the
+    // array reads from the chosen element's word.
     let shape = |x: &Sampling| -> Option<Sampling> {
         let mut y = x.clone();
         let Source::Heap { handle, key } = y.source else {
             return None;
         };
+        if matches!(y.op, SampleOp::Sample { .. }) {
+            y.padded = y.padded.map(|_| PlaneTaps::Either);
+        }
         y.source = Source::Heap {
             handle,
             key: HeapKey {
@@ -652,6 +657,9 @@ fn select_heap_array(
     let index =
         u32::try_from(index).map_err(|_| cx.invariant("constexpr sampler arrays past u32"))?;
     let mut x = one;
+    if let Some(taps) = x.padded {
+        note_plane(cx, &x.op, x.texel, taps);
+    }
     let Source::Heap { handle, key } = x.source else {
         return Err(cx.invariant("a heap sampling without its heap source"));
     };
@@ -1281,9 +1289,16 @@ fn select_extended(
                     return Err(cx.invariant("an unplanned sampler slot"));
                 };
                 s.linear = true;
-                // A direct linear padded plane has exactly one level. Every mip
-                // filter and clamp selects that level, without specializing the sampler.
+                // A direct linear padded plane has exactly one level, which every mip filter and
+                // clamp selects, so the sampler specializes nothing: the level asked for only
+                // chooses between the word's filters.
                 let plane = form.linear_padded_plane() && shape.dim == ImageDim::D2 && !shape.array;
+                if gather.is_none() && plane && !matches!(at_level, LevelAt::Explicit(None)) {
+                    level = Level::Filter { at: at_level };
+                    if matches!(at_level, LevelAt::Derived { .. }) {
+                        cx.precision.insert(PrecisionNote::DeviceSampleLevel);
+                    }
+                }
                 if gather.is_none() && !plane {
                     s.fetch_levels = true;
                     s.min_level |= form.blends_levels();
@@ -1350,7 +1365,7 @@ fn select_extended(
     // A linear mip filter's blend of two levels: a runtime sampler slot's where the word bound
     // there states one.
     match level {
-        Level::Base => {}
+        Level::Base | Level::Filter { .. } => {}
         Level::Stated { stated, .. } => {
             if stated.linear {
                 cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
@@ -1391,6 +1406,63 @@ fn select_extended(
     // Its routine, counted once in the module (`routine::Extended`).
     super::routine::note_extended(&mut cx.families.sampler, &sample);
     Ok(TextureStrategy::ExtendedSample(Box::new(sample)))
+}
+
+/// The texels sampling `op` through sampler `sampler` reads of a padded plane, by the sampler's
+/// filters; `None` for an operation that reads none.
+fn plane_taps(op: &SampleOp, sampler: SamplerArg) -> Result<Option<PlaneTaps>, Error> {
+    use crate::metal::sampler::SamplerWord;
+    Ok(Some(match op {
+        SampleOp::Gather {
+            component,
+            dref: None,
+            ..
+        } => PlaneTaps::Gather(*component),
+        SampleOp::PixelFetch { .. } => PlaneTaps::Nearest,
+        SampleOp::Sample { dref: None, .. } => match sampler {
+            SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                match super::constexpr::word(words)?.0 & SamplerWord::LINEAR {
+                    0 => PlaneTaps::Nearest,
+                    SamplerWord::LINEAR => PlaneTaps::Linear,
+                    _ => PlaneTaps::Either,
+                }
+            }
+            SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => PlaneTaps::Either,
+        },
+        // A bicubic sampler reaches no handle's texture (`bicubic::check`).
+        _ => return Ok(None),
+    }))
+}
+
+/// Record what sampling `op` of a padded plane through a handle, its texel read as `form`, takes for
+/// `taps`: its routine, and the notes of a filter's arithmetic and of a level from gradients, which
+/// chooses between two filters.
+fn note_plane(cx: &mut SelectCx<'_>, op: &SampleOp, form: Option<TexelForm>, taps: PlaneTaps) {
+    if matches!(taps, PlaneTaps::Linear | PlaneTaps::Either) {
+        cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
+    }
+    let slopes = matches!(
+        op,
+        SampleOp::Sample {
+            lod: Lod::Implicit { .. } | Lod::Grad(..) | Lod::Hoisted,
+            ..
+        }
+    );
+    if taps == PlaneTaps::Either && slopes {
+        cx.precision.insert(PrecisionNote::DeviceSampleLevel);
+    }
+    let offset = match op {
+        SampleOp::Sample { offset, .. }
+        | SampleOp::Gather { offset, .. }
+        | SampleOp::PixelFetch { offset } => offset.is_some(),
+        _ => false,
+    };
+    let shape = Shape::Padded(Padded {
+        taps,
+        half: form.is_some_and(|f| f.conv == TexelConv::F16),
+        offset,
+    });
+    super::routine::note(&mut cx.families.sampler, shape);
 }
 
 /// Select sampling call `inst` (sample, gather, or LOD query) of `image` (a texture slot, or a
@@ -1738,12 +1810,7 @@ fn select_one(
             .is_some_and(|s| cx.inputs.chroma_pairs.contains(&s.slot)),
         ImageRef::Heap { .. } => cx.inputs.chroma_handles,
     };
-    let padded = image.heap() && !integer && crate::lower::texture::padded_shape(cx, shape);
-    if padded && matches!(op, SampleOp::Bicubic(_)) {
-        return Err(bicubic_refused());
-    }
-    if (decodes || padded) && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. })
-    {
+    if decodes && plane && !integer && matches!(op, SampleOp::Sample { dref: None, .. }) {
         let nearest = match sampler {
             SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
                 super::state_of(words)?.mag_filter != crate::air::abi::Filter::Linear
@@ -1831,6 +1898,15 @@ fn select_one(
             }
             _ => {}
         }
+    }
+    // A padded plane a handle may name: its texels by the sampler's filters, in the routine its
+    // sites call (`extended`).
+    let padded = match image.heap() && !integer && crate::lower::texture::padded_shape(cx, shape) {
+        true => plane_taps(&op, sampler)?,
+        false => None,
+    };
+    if let Some(taps) = padded {
+        note_plane(cx, &op, form, taps);
     }
     // An argument buffer's sampler is scaled behind its handle's pixel-coordinate flag.
     let pixel = match sampler {
@@ -2045,7 +2121,7 @@ fn select_one(
     let clamp_reference = clamps_reference(cx, comparison, sampler)?;
     let sampling = Sampling {
         source,
-        padded: padded && !matches!(op, SampleOp::QueryLevel { .. } | SampleOp::Lod { .. }),
+        padded,
         op,
         coord: id(cx, coord)?,
         lanes,

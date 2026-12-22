@@ -309,6 +309,18 @@ pub enum Source {
     },
 }
 
+impl Source {
+    /// The heap group and handle of an argument buffer's texture; `None` for a texture slot.
+    pub(super) fn heap_element(&self) -> Option<(u32, ValueId)> {
+        match *self {
+            Source::Combined(_) => None,
+            Source::Heap { handle, key } => Some((key.group, handle)),
+            Source::HeapSampler { handle, key, .. } => Some((key.group, handle)),
+            Source::HeapArray { handle, key, .. } => Some((key.group, handle)),
+        }
+    }
+}
+
 /// How a fragment's nonzero bias reaches the level. Metal shifts the level by its own reading of
 /// the bias `b`, `B = clamp(floor(half(b) · 64) / 64, -32, 31.984375)` (`emit::metal_bias`; an
 /// Apple M4, every quad of five samplers alike), the whole of it: Vulkan clamps the `Bias` operand,
@@ -600,8 +612,9 @@ pub enum PixelPosition {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Sampling {
     pub source: Source,
-    /// An unsigned plane is one arm of this handle access.
-    pub padded: bool,
+    /// The handle may name a padded plane (`LoweringInputs::padded_handles`), whose texels are
+    /// these: the site then takes its routine's value (`extended::padded_sample`).
+    pub padded: Option<routine::PlaneTaps>,
     pub op: SampleOp,
     /// The plane coordinate: `lanes` floats.
     pub coord: ValueId,
@@ -869,10 +882,9 @@ impl Sampling {
         base + wrap
             + heap
             + coded
-            + if self.padded {
-                extended::padded_words(matches!(self.op, SampleOp::Gather { .. }))
-            } else {
-                0
+            + match self.padded {
+                Some(_) => routine::CALL_WORDS + extended::PADDED_SITE_WORDS,
+                None => 0,
             }
             + half
             + centre

@@ -808,8 +808,15 @@ pub struct LoweringInputs {
     /// through a handle (`StageInterface::handle_float_images`) compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub xr_srgb_handles: bool,
-    /// Lower compute argument-buffer accesses to single-level 2D R10UnormX6 and
-    /// RG10UnormX12 images through their unsigned code views.
+    /// Whether the function may reach a linear padded 10-bit plane (`R10Unorm_X6` or
+    /// `RG10Unorm_X12`, one level, unswizzled) through a handle (an argument buffer's texture, a
+    /// resource ID): its `float` and `half` reads, samples, gathers and writes of plain 2D textures
+    /// through handles take the plane's codes where the handle's word names one of the two formats
+    /// (`docs/RESOURCE-ID.md`), through the unsigned image at the same index, and decode or encode
+    /// them. A runtime sets it for a function that makes such an access
+    /// (`StageInterface::handle_float_images`, `StageInterface::handle_float_writes`) while such a
+    /// texture lives; a function that makes none compiles as without it. A sample takes its
+    /// sampler's filters by fetches (`PrecisionNote::BicubicFilterArithmetic`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub padded_handles: bool,
     /// The colour attachments a fragment function's render pass object takes as input attachments

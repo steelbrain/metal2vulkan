@@ -205,11 +205,6 @@ pub(crate) mod chroma;
 mod cooperative;
 mod emit;
 
-// A blue border triplet of 010 cannot occur in a texture word: a channel
-// taking one at opaque black also takes one at opaque white. Both padded
-// plane formats have a zero blue channel. Keep bit 29 clear (chroma).
-pub(crate) const PADDED_MARK: u32 =
-    extended_unorm::HANDLE_EXTENDED | (0b010 << (HANDLE_WORD_SHIFT + 6));
 pub(crate) mod extended_unorm;
 pub(crate) mod planes;
 mod rows;
@@ -218,10 +213,25 @@ mod slot;
 mod status;
 mod words;
 
+/// The marks of a handle to a padded plane (`docs/RESOURCE-ID.md`, "A heap handle's marks"), in a
+/// function lowered under `LoweringInputs::padded_handles`: the bit of the formats held as codes,
+/// and the word's blue border texels reading 1 at opaque black and 0 at opaque white, which no
+/// texture's word holds, as a channel that reads 1 at opaque black reads 1 at opaque white too.
+/// Neither plane has a blue channel, so its own word holds 0 there.
+pub(crate) const PADDED_MARK: u32 =
+    extended_unorm::HANDLE_EXTENDED | (0b010 << (HANDLE_WORD_SHIFT + 6));
+/// The bits [`PADDED_MARK`] is tested in: its own, the other blue border texels, and the 4:2:2
+/// mark, which a handle whose word's bits another kind of texture replaced holds.
+pub(crate) const PADDED_MASK: u32 =
+    extended_unorm::HANDLE_EXTENDED | chroma::HANDLE_CHROMA | (0b111 << (HANDLE_WORD_SHIFT + 6));
+/// The word's green border texel at opaque white in a handle: set for `RG10Unorm_X12`, clear for
+/// `R10Unorm_X6`.
+pub(crate) const PADDED_GREEN: u32 = 1 << (HANDLE_WORD_SHIFT + 5);
+
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, heap_element, identity_id, identity_word, live_or_zero, padded_element, padded_test,
-    rgb9e5_word, slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
+    dispatch, identity_id, identity_word, live_or_zero, padded_image, padded_mark, rgb9e5_word,
+    sampled_heap_element, slot_image, with_word, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
@@ -348,15 +358,15 @@ impl ImageRef {
     }
 }
 
-/// A compute function under a declaration of a padded plane can reach one
-/// through a float 2D handle. A texture slot has its own, fixed format.
+/// Whether a `float` access of shape `shape` through a handle may reach a padded plane, a
+/// single-level 2D texture, in a function lowered for them (`LoweringInputs::padded_handles`).
 pub(crate) fn padded_shape(cx: &SelectCx<'_>, shape: ImageShape) -> bool {
-    cx.inputs.padded_handles
-        && cx.stage == crate::pipeline::sym::Stage::Kernel
-        && shape.dim == ImageDim::D2
-        && !shape.array
-        && !shape.ms
-        && !shape.depth
+    cx.inputs.padded_handles && plain_2d(shape)
+}
+
+/// Whether `shape` is a plain 2D texture's.
+fn plain_2d(shape: ImageShape) -> bool {
+    shape.dim == ImageDim::D2 && !shape.array && !shape.ms && !shape.depth
 }
 
 /// A `read`.
@@ -392,7 +402,8 @@ pub struct Read {
     /// raw texel ([`extended_range::decode`](crate::lower::arith::extended_range::decode)), and
     /// selects Metal's out-of-bounds texel (zero, alpha the format's) in the shader.
     pub extended: Option<crate::metal::format::ExtendedRange>,
-    /// An unsigned plane is one arm of this handle access.
+    /// The handle may name a padded plane ([`padded_shape`]), whose codes one arm of the access
+    /// reaches.
     pub padded: bool,
     /// A read of a texture of MSL's `memory_coherence_device` (`Texture::device_coherent`): its
     /// coherence, as a buffer's `*_coherent` access takes it ([`device_coherent`]), in place of
@@ -515,7 +526,8 @@ pub struct Write {
     /// The slot's variant binds a texture of this extended-range format: the write encodes the
     /// raw texel ([`extended_range::encode`](crate::lower::arith::extended_range::encode)).
     pub extended: Option<crate::metal::format::ExtendedRange>,
-    /// An unsigned plane is one arm of this handle access.
+    /// The handle may name a padded plane ([`padded_shape`]), whose codes one arm of the access
+    /// reaches.
     pub padded: bool,
     /// The slot's storage class ([`storage_class`]): a converting one moves or encodes the
     /// written channels (`RotateArgb`'s rotation, `SrgbEncode`'s codes).
@@ -929,6 +941,9 @@ pub struct TexturePlan {
     pub words: words::WordsPlan,
     /// The textures that are rows of their buffers the function's accesses reach (`rows`).
     pub rows: rows::RowsPlan,
+    /// The function writes a plain 2D `float` texture through a handle, which may be a padded
+    /// plane (`StageInterface::handle_float_writes`).
+    pub handle_float_writes: bool,
 }
 
 impl TexturePlan {
@@ -2126,7 +2141,7 @@ fn select_read(
         matches!(image, ImageRef::Slot(_)) && slot::samples_cube_element(storage, shape);
     let padded = image.heap() && float && padded_shape(cx, shape);
     let check = match slot::read_check(cx, shape.dim == ImageDim::Buffer) {
-        ReadCheck::Device if extended.is_some() || padded || cube_element => ReadCheck::Shader,
+        ReadCheck::Device if extended.is_some() || cube_element => ReadCheck::Shader,
         c => c,
     };
     // A storage read at a level reads the slot's level views, and past the bound level count
@@ -2374,6 +2389,11 @@ fn select_write(
         storage_level(cx, ops, image)?
     };
     slot::stage_stores(cx)?;
+    // A write a padded plane may take, whichever inputs the function is lowered under
+    // (`StageInterface::handle_float_writes`).
+    let plane =
+        image.heap() && matches!(texel.conv, TexelConv::F16 | TexelConv::F32) && plain_2d(shape);
+    cx.families.texture.handle_float_writes |= plane;
     let value = ops
         .get(TexRole::Value)
         .ok_or_else(|| cx.invariant("a texture write without a value"))?;
@@ -2410,9 +2430,7 @@ fn select_write(
         texel,
         guard,
         extended,
-        padded: image.heap()
-            && matches!(texel.conv, TexelConv::F16 | TexelConv::F32)
-            && padded_shape(cx, shape),
+        padded: plane && cx.inputs.padded_handles,
         class,
         saturate,
         half_up,

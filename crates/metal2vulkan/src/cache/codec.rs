@@ -1109,8 +1109,8 @@ codec_struct! {
         stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, command_writes, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
-        private_bytes, handle_float_images, in_place_colors, in_place_textures,
-        handle_image_writes,
+        private_bytes, handle_float_images, handle_float_writes, in_place_colors,
+        in_place_textures, handle_image_writes,
     }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
@@ -1314,7 +1314,7 @@ codec_struct! {
         reaches_command_buffers, command_writes, texture_writing_stages,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
-        handle_image_writes,
+        handle_float_writes, handle_image_writes,
     }
     PipelineLayout { sets, push_constants }
     DescriptorSetLayout { set, bindings, flags }

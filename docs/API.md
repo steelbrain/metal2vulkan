@@ -258,10 +258,14 @@ the runtime's, the command line's, the compile worker's and every validation too
   `LoweringInputs::extended_range` entry and bind its unsigned image.
   `metal::format::ExtendedRange::linear_padded_plane` identifies these formats. Its
   `padded_plane_clear` gives the integer clear values with zero padding.
-  For a compute kernel that can reach these planes through an argument buffer, set
-  `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word.
-  The handle selects the unsigned image at the same index. A write needs storage writes without
-  a format for that view. The runtime selects the variant for explicit `use_resource` declarations.
+  For a function of any stage that may reach one through a handle, set
+  `LoweringInputs::padded_handles` and supply the full texture resource ID, including its word
+  (docs/RESOURCE-ID.md says what an ID without it does).
+  `StageInterface::handle_float_images` says whether the function may read or sample a plain
+  `float` texture so and `StageInterface::handle_float_writes` whether it may write one; one that
+  does neither compiles as without the input. The handle selects the unsigned image at the same
+  index. A write needs storage writes without a format for that view. The runtime sets the input
+  while a plane that shaders may reach lives on the device.
   A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's
@@ -2391,14 +2395,16 @@ category, and says what makes an operation carry the note and what may differ. E
   where Metal does.
 - `metal2vulkan-degrade-bicubic-filter-arithmetic` (precision).
   `PrecisionNote::BicubicFilterArithmetic`: a filter emulated by fetches (Metal's bicubic filter on
-  every format, an extended-range texture's linear, 3D and linear-mip-filter samples, and a 4:2:2
+  every format, an extended-range texture's linear, 3D and linear-mip-filter samples, a padded
+  10-bit plane's through a handle (`LoweringInputs::padded_handles`), and a 4:2:2
   texture's linear sample of its decoded texels, in a function lowered for it,
   `LoweringInputs::chroma_pairs` or `chroma_handles`) sums its
   taps in the device's arithmetic (not a `BGR10_XR_sRGB` texture's, whose filter at a slot of
   `LoweringInputs::xr_srgb_slots` is integers): the Catmull-Rom weights computed in `f32` from the fraction, the
   taps summed by the device's multiply and add, a bilinear, trilinear or level blend by its `FMix`
   at the `f32` fractions, and a `half` result the device's narrowing. The footprint, addressing,
-  filter choice, level and clamps are Metal's. Metal's fixed-point weights, exact grid sums, float
+  filter choice, level and clamps are Metal's. Anisotropy is not reproduced: a sampler whose
+  `maxAnisotropy` is above 1 filters as one of 1. Metal's fixed-point weights, exact grid sums, float
   accumulators and sixty-fourth level fractions are not reproduced: a lane may differ by a few grid
   steps (`1/4080` at 8 bits), by up to `2.1e-3` on an extended-range sRGB texture's bicubic sample,
   and by up to `1/64` of the two levels' difference under a linear mip filter. An extended-range
@@ -2424,7 +2430,8 @@ category, and says what makes an operation carry the note and what may differ. E
   bound sampler filters (a linear minification or magnification filter, anisotropy or a linear
   mip filter): a nearest sampler's sample is the decoded texel at Metal's position.
   Through an argument buffer it holds only where the command can name a texture held by its raw
-  texels in a form the function filters (the padded forms; not a bfloat one).
+  texels in a form the function filters (the padded forms; not a bfloat one), and always in a
+  function lowered under `padded_handles` that samples through one with a linear filter.
 - `metal2vulkan-degrade-device-nan-encoding` (precision). `PrecisionNote::DeviceNanEncoding`: A
   `float` NaN result's bit pattern follows the device: Metal answers the canonical `0x7fc00000` for
   the NaN results of its float arithmetic and functions, and Vulkan states no encoding, so a device

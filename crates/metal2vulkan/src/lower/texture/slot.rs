@@ -279,7 +279,8 @@ pub struct HeapPlan {
     /// The `R32ui` / `R32i` class and declaration a texture atomic on the group goes through, set
     /// by [`finish`]: [`HeapPlan::class`] itself where that is the group's `R32` class.
     pub atomic: Option<(ImageHandleClass, ImageDecl)>,
-    /// Unsigned class of the same binding for a dynamically selected 10-bit plane.
+    /// Under `LoweringInputs::padded_handles`, the unsigned class and declaration a padded plane's
+    /// texels are reached through, set by [`finish`]: the same binding's.
     pub padded: Option<(ImageHandleClass, ImageDecl)>,
     /// A `read_write` storage group whose level count is queried: the sampled class of its shape
     /// and its declaration, set by [`finish`]. A query of a storage image needs a sampled one, so
@@ -1261,8 +1262,11 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         let padded = if super::padded_shape(cx, shape) && h.texel == Some(TexelClass::Float) {
             let mut raw = h.clone();
             raw.texel = Some(TexelClass::Uint);
+            // Metal lists neither plane among its `read_write` formats, so a storage read of one
+            // is no program's, and what the device lacks for it refuses nothing here.
+            raw.uses.read &= h.access == ImageAccess::Sampled;
             let (class, mut decl) = declare_heap_as(cx, &raw, shape, false)?;
-            // R16_UINT supplies zero for G. A write to it discards G.
+            // A read of `R16_UINT` gives 0 for green, and a write to it drops green's code.
             decl.extended = Some(crate::metal::format::ExtendedRange::Rg10X12);
             Some((class, decl))
         } else {
@@ -1271,12 +1275,11 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         heap.push((*group, declared, atomic, levels, padded));
     }
     if heap.iter().any(|(_, _, _, _, p)| p.is_some()) {
-        // The two planes use the same conversion, with the same precision note.
+        // Both planes' conversion is the two-channel form's, with its precision note.
         cx.families
             .arith
             .converts(crate::metal::format::ExtendedRange::Rg10X12);
         cx.families.access.heap_padded = true;
-        cx.families.access.heap_extended = true;
     }
     if let Some(needs) = input {
         return Err(needs);
@@ -1285,7 +1288,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     // store through any other at the same element, whichever of the array's classes each goes
     // through (a group's atomic its `R32` class, its reads and writes the formatless one).
     let mut array_uses: std::collections::BTreeMap<ImageHandleClass, Uses> = Default::default();
-    // A padded plane can meet the unsigned array's other accesses too.
+    // A padded plane's accesses go through the unsigned class's array too.
     for (group, (class, _), _, _, padded) in &heap {
         if let Some(h) = cx.families.texture.heap.get(group) {
             for class in std::iter::once(*class).chain(padded.map(|(c, _)| c)) {

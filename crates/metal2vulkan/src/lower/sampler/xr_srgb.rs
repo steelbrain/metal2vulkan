@@ -671,7 +671,7 @@ fn level_of_detail(
         Level::Gradients { grad, bias, floor } => (grad, bias, floor),
     };
     let axes = shape.image.plane;
-    let mut level = super::extended::gradient_level(fb, t, grad, (axes, img))?;
+    let mut level = super::extended::derived_level(fb, t, (axes, img), grad, None)?;
     if let Some(bias) = bias {
         level = fb.binary(BinOp::FAdd, level, bias)?;
     }

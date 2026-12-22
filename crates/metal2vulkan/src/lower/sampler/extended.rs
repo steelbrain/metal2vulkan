@@ -27,11 +27,19 @@
 //! other lanes do, where Metal filters it as an 8-bit unorm code on `1/(16 · 255)`.
 //!
 //! **A runtime sampler** reads its pushed resource ID's word (`PushField::SlotGuestBase`): the
-//! sample is linear where the word states linear minification and magnification, else nearest; the
-//! taps follow the word's address modes, border color, and coordinates, and its level the word's
-//! mip filter (below). No check refuses a bound word that states anything else: mixed filters
-//! sample as nearest, where Metal's sample is not measured, and so does a `Cubic` filter, whose word
-//! is the nearest filter's. Mixed and cubic filtering of a padded plane remain open gaps.
+//! sample takes the word's minification filter where its level is above 0 before the texture's
+//! levels clamp it, else its magnification filter ([`word_filter`], the rule of `level`); the taps
+//! follow the word's address modes, border color, and coordinates, and its level the word's mip
+//! filter (below). A `Cubic` filter's word is the nearest filter's (`docs/RESOURCE-ID.md`).
+//! Anisotropy, which Metal leaves to the device, is not reproduced: the sample is the isotropic
+//! one (`PrecisionNote::BicubicFilterArithmetic`).
+//!
+//! **A padded plane reached through a handle** (`LoweringInputs::padded_handles`: `R10Unorm_X6`
+//! and `RG10Unorm_X12`, one level, unswizzled) takes the same filters from its sampler's word, a
+//! constexpr sampler's the word of its state (`chroma::sampler_word`), in one routine for each
+//! filter, gather, result type and offset shape (`routine::Padded`), which every site calls with
+//! its handle. The site keeps the device's sample of its float image, implicit derivatives and
+//! all, at the null element where the handle names a plane (`texture::sampled_heap_element`).
 //!
 //! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured
 //! on the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
@@ -180,8 +188,8 @@ use super::bicubic::{
     footprint_of_image, missing_routine, scalar, value, Addressing, Bicubic, Bits, Footprint, Tap,
     TapAddress, TapBase, Taps, Texels, Tys,
 };
-use super::routine::{Extended, Shape};
-use super::{CombinedImage, Pixel};
+use super::routine::{Extended, Padded, PlaneTaps, Shape};
+use super::{CombinedImage, Pixel, Sampling};
 
 /// A sample of an extended-range texture slot, emulated by fetches of its raw texels (module
 /// docs).
@@ -238,8 +246,8 @@ pub enum State {
 /// The level an extended-range sample reads (module docs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
-    /// The base level: a single-level padded plane through a runtime sampler, a constexpr
-    /// sampler without a mip filter, a gather or a bicubic sample.
+    /// The base level: a constexpr sampler without a mip filter, a gather, a bicubic sample, or a
+    /// single-level padded plane through a runtime sampler at level 0.
     Base,
     /// A constexpr sampler's mip filter and level clamp, at the level `at` names.
     Stated { stated: Stated, at: LevelAt },
@@ -247,6 +255,9 @@ pub enum Level {
     /// clamp leaves (`SamplerWord::LEVEL_MIN`, `SamplerWord::LEVEL_MAX`), and under a linear one
     /// its slot's `SamplerMinLevel` specialization, at the level `at` names.
     Word { sampler: u32, at: LevelAt },
+    /// The base level of a single-level padded plane through a runtime sampler: the level `at`
+    /// names only chooses between the word's filters ([`word_filter`]).
+    Filter { at: LevelAt },
 }
 
 impl Level {
@@ -256,6 +267,7 @@ impl Level {
             Level::Base => Mip::Base,
             Level::Stated { stated, .. } => Mip::Stated(stated),
             Level::Word { sampler, .. } => Mip::Word(sampler),
+            Level::Filter { .. } => Mip::Filter,
         }
     }
 }
@@ -270,6 +282,8 @@ pub enum Mip {
     Stated(Stated),
     /// The runtime sampler in this slot's.
     Word(u32),
+    /// The base level, with a level that chooses the filter ([`Level::Filter`]).
+    Filter,
 }
 
 /// A constexpr sampler's mip filter (linear, else nearest) and level clamp, the bounds `half`s'
@@ -361,7 +375,7 @@ impl Sample {
     /// derivatives or gradients, and the status composite.
     pub(crate) fn words(&self) -> u32 {
         let derived = match self.level {
-            Level::Stated { at, .. } | Level::Word { at, .. } => {
+            Level::Stated { at, .. } | Level::Word { at, .. } | Level::Filter { at } => {
                 matches!(at, LevelAt::Derived { .. })
             }
             Level::Base => false,
@@ -445,7 +459,7 @@ impl Sample {
     /// A level from derivatives or gradients is its site's ([`words`](Self::words)).
     fn level_words(&self) -> (u32, bool) {
         let blends = match self.level {
-            Level::Base => return (0, false),
+            Level::Base | Level::Filter { .. } => return (0, false),
             Level::Stated { stated, .. } => stated.linear,
             Level::Word { .. } => self.form.blends_levels(),
         };
@@ -500,7 +514,9 @@ pub(crate) fn emit(
     };
     let level = match e.level {
         Level::Base => None,
-        Level::Stated { at, .. } | Level::Word { at, .. } => Some(level_at(cx, fb, e, coord, at)?),
+        Level::Stated { at, .. } | Level::Word { at, .. } | Level::Filter { at } => {
+            Some(level_at(cx, fb, e, coord, at)?)
+        }
     };
     // A constant texel offset is the call's value, so the samples at every offset call one
     // routine.
@@ -520,7 +536,9 @@ pub(crate) fn emit(
     let f = match cx.sampling.get(&shape, &tys) {
         Some(f) => f,
         None => {
-            let Shape::Extended(r) = &shape;
+            let Shape::Extended(r) = &shape else {
+                return Err(cx.fail("missing extended-range sampler shape"));
+            };
             let mut rcx = cx.for_new_function();
             let made = define(&mut rcx, fb.module(), r, &tys);
             cx.adopt(rcx);
@@ -552,7 +570,18 @@ fn level_at(
         }
         LevelAt::Derived { bias, grad } => {
             let (_, img) = crate::lower::texture::slot_image(cx, fb, e.texture)?;
-            derived_level(cx, fb, &t, (coord, e.axes() as u8, img), (bias, grad))
+            let grad = match grad {
+                Some((dx, dy)) => (cx.operand(fb, dx)?, cx.operand(fb, dy)?),
+                None => (
+                    fb.derivative(DerivOp::DPdx, coord)?,
+                    fb.derivative(DerivOp::DPdy, coord)?,
+                ),
+            };
+            let bias = match bias {
+                Some(b) => Some(cx.operand(fb, b)?),
+                None => None,
+            };
+            derived_level(fb, &t, (e.axes() as u8, img), grad, bias)
         }
     }
 }
@@ -593,9 +622,14 @@ fn define(
     fb.finish()
 }
 
-/// The handle test and sampler word, and the 2D taps of this site's gather
-/// or both magnification filters, each with its address and conversion.
-pub(super) fn padded_words(gather: bool) -> u32 {
+/// The census words the sample of a padded plane reached through a handle adds at its site beside
+/// its routine's call: the handle's test, the null element's select, the level and the filter it
+/// chooses, and the branch.
+pub(super) const PADDED_SITE_WORDS: u32 = DERIVED_WORDS + 128;
+
+/// The census words of routine `r`'s body: the plane's element, its channels' select, and the
+/// taps of its gather or filters, each addressed by the sampler's word and decoded.
+pub(super) fn padded_words(r: Padded) -> u32 {
     let decode = crate::lower::arith::extended_range::DECODE_WORDS;
     let position = 2
         * (super::position::POSITION_WORDS
@@ -604,95 +638,215 @@ pub(super) fn padded_words(gather: bool) -> u32 {
     let tap = 2 * super::linear::WORD_TAP_WORDS;
     let quad = super::linear::PLANE_WORDS + 4 * decode + position + 2 * tap;
     let nearest = NEAREST_WORDS + decode + position + tap;
-    128 + super::linear::WORD_WORDS + quad + if gather { 0 } else { BRANCH_WORDS + nearest }
+    let taps = match r.taps {
+        PlaneTaps::Gather(_) | PlaneTaps::Linear => quad,
+        PlaneTaps::Nearest => nearest,
+        PlaneTaps::Either => quad + BRANCH_WORDS + nearest,
+    };
+    96 + super::linear::WORD_WORDS + taps
 }
 
-/// A single-level photo plane. Decode integer codes at each tap before
-/// filtering. The green border bit distinguishes the two channel counts.
+/// The gradients of a sample that takes its level from them, and the bias it adds.
+#[derive(Clone, Copy)]
+pub(super) struct Slopes {
+    grad: (SValue, SValue),
+    bias: Option<SValue>,
+}
+
+/// The gradients the filter of padded sampling `s` follows, taken in the sample's own position
+/// (an implicit derivative needs the fragment's uniform control flow): the sample's own, `grads`
+/// where its switch-at-use hoisted them, or the fragment's derivatives of its coordinate. `None`
+/// where its sampler has one filter, or its level is explicit.
+pub(super) fn padded_slopes(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    grads: Option<(SValue, SValue)>,
+) -> BResult<Option<Slopes>> {
+    use super::{Lod, SampleOp};
+    let (Some(PlaneTaps::Either), SampleOp::Sample { lod, .. }) = (s.padded, &s.op) else {
+        return Ok(None);
+    };
+    Ok(match *lod {
+        Lod::Implicit { bias, .. } => {
+            let coord = cx.operand(fb, s.coord)?;
+            let bias = match bias {
+                Some(b) => {
+                    let b = cx.operand(fb, b)?;
+                    Some(super::emit::metal_bias(fb, b)?)
+                }
+                None => None,
+            };
+            Some(Slopes {
+                grad: (
+                    fb.derivative(DerivOp::DPdx, coord)?,
+                    fb.derivative(DerivOp::DPdy, coord)?,
+                ),
+                bias,
+            })
+        }
+        Lod::Grad(dx, dy) => Some(Slopes {
+            grad: (cx.operand(fb, dx)?, cx.operand(fb, dy)?),
+            bias: None,
+        }),
+        Lod::Hoisted => grads.map(|grad| Slopes { grad, bias: None }),
+        Lod::Level(_) | Lod::Base { .. } | Lod::CubeGrad(..) => None,
+    })
+}
+
+/// The sample, gather or pixel fetch `s` of the padded plane its handle `h` of heap group `group`
+/// names, its filter following `slopes` ([`padded_slopes`]): its shape's routine's value
+/// (module docs), in the open block of the site's branch.
 pub(super) fn padded_sample(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    s: &super::Sampling,
-    group: u32,
-    handle: ValueId,
+    s: &Sampling,
+    (group, h): (u32, SValue),
+    slopes: Option<Slopes>,
 ) -> BResult<SValue> {
-    use super::{chroma, SampleOp};
-    use crate::lower::texture::{padded_element, TexelConv};
-    let (offset, gather) = match &s.op {
-        SampleOp::Sample { offset, .. } | SampleOp::PixelFetch { offset } => (offset, None),
-        SampleOp::Gather {
-            offset, component, ..
-        } => (offset, Some(*component)),
-        _ => return Err(cx.fail("unsupported padded sampling operation")),
+    use super::{chroma, Lod, SampleOp};
+    use crate::lower::texture::{padded_image, TexelConv};
+    let Some(taps) = s.padded else {
+        return Err(cx.fail("a padded sample without its taps"));
     };
-    let (offset, passed) = chroma::offsets(cx, fb, offset.as_ref(), 2)?;
-    let at = At {
-        coord: cx.operand(fb, s.coord)?,
-        layer: None,
-        offset,
-        passed,
-        level: None,
-        half: s.texel.is_some_and(|v| v.conv == TexelConv::F16),
+    let offset = match &s.op {
+        SampleOp::Sample { offset, .. }
+        | SampleOp::PixelFetch { offset }
+        | SampleOp::Gather { offset, .. } => offset,
+        _ => return Err(cx.fail("a padded sampling of another operation")),
     };
-    let element = padded_element(cx, fb, group, handle)?;
     let t = Tys::new(fb)?;
-    let h = cx.operand(fb, handle)?;
-    let green = scalar(
-        fb,
-        t.u32_,
-        1 << (crate::lower::texture::HANDLE_WORD_SHIFT + 5),
-    )?;
-    let green = value(fb, green)?;
-    let white = fb.binary(BinOp::BitwiseAnd, h, green)?;
-    let rg = fb.binary(BinOp::IEqual, white, green)?;
-    let form = ExtendedRange::Rg10X12;
-    let both = scalar(fb, t.u32_, u64::from(flags(form)))?;
-    let one = scalar(fb, t.u32_, u64::from(flags(ExtendedRange::R10X6)))?;
-    let (both, one) = (value(fb, both)?, value(fb, one)?);
-    let tex = Texture {
-        img: element.img,
-        form,
-        flags: fb.select(rg, both, one)?,
-        image: CombinedImage {
-            plane: 2,
-            arrayed: false,
-            texel: element.decl.texel,
-        },
-    };
-    let sampler = chroma::sampler_word(cx, fb, s)?;
-    let word = match sampler {
+    let word = match chroma::sampler_word(cx, fb, s)? {
         chroma::Word::Read(v) => v,
         chroma::Word::Known(w) => {
             let w = scalar(fb, t.u32_, u64::from(w))?;
             value(fb, w)?
         }
     };
-    let addressing = Addressing::Word { word, axes: 2 };
-    let x = if let Some(component) = gather {
-        gathered(cx, fb, &t, &at, &tex, addressing, component)?
-    } else if let chroma::Word::Known(w) = sampler {
-        if w & SamplerWord::LINEAR == SamplerWord::LINEAR {
-            filtered(cx, fb, &t, &at, &tex, addressing)?
-        } else {
-            nearest(cx, fb, &t, &at, &tex, addressing)?
-        }
-    } else {
-        let linear = word_linear(fb, &t, word)?;
-        let yes: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
-            let x = filtered(cx, fb, &t, &at, &tex, addressing)?;
-            Ok(ArmEnd::FallThrough(vec![x]))
-        });
-        let no: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
-            let x = nearest(cx, fb, &t, &at, &tex, addressing)?;
-            Ok(ArmEnd::FallThrough(vec![x]))
-        });
-        let Merged(merged) = fb.if_(cx, linear, yes, Some(no))?;
-        match merged[..] {
-            [x] => x,
-            _ => return Err(cx.fail("missing padded filter result")),
+    let mut args = vec![h, cx.operand(fb, s.coord)?, word];
+    if let (PlaneTaps::Either, SampleOp::Sample { lod, min_lod, .. }) = (taps, &s.op) {
+        let level = match (slopes, *lod) {
+            (Some(Slopes { grad, bias }), _) => {
+                let (_, img) = padded_image(cx, fb, group, h)?;
+                Some(derived_level(fb, &t, (AXES as u8, img), grad, bias)?)
+            }
+            (None, Lod::Level(Some(l))) => Some(cx.operand(fb, l)?),
+            (None, Lod::Base { bias, min }) => Some(super::emit::base_level(cx, fb, bias, min)?),
+            _ => None,
+        };
+        let level = match (level, *min_lod) {
+            (Some(l), Some(min)) => {
+                let min = cx.operand(fb, min)?;
+                Some(fb.glsl(GlslOp::FMax, &[l, min])?)
+            }
+            (l, _) => l,
+        };
+        args.push(word_filter(fb, &t, word, level)?);
+    }
+    let (constant, dynamic) = chroma::offsets(cx, fb, offset.as_ref(), AXES as u8)?;
+    if let Some(k) = constant {
+        args.push(super::emit::const_offset(fb, k)?);
+    }
+    args.extend(dynamic.map(|(v, _)| v));
+    let mut tys = Vec::with_capacity(args.len());
+    for &v in &args {
+        tys.push(fb.value_ty(v)?);
+    }
+    let r = Padded {
+        taps,
+        half: s.texel.is_some_and(|v| v.conv == TexelConv::F16),
+        offset: offset.is_some(),
+    };
+    let shape = Shape::Padded(r);
+    let f = match cx.sampling.get(&shape, &tys) {
+        Some(f) => f,
+        None => {
+            let mut rcx = cx.for_new_function();
+            let made = define_padded(&mut rcx, fb.module(), (r, group), &tys);
+            cx.adopt(rcx);
+            let f = made?;
+            cx.sampling.insert(shape, tys, f);
+            f
         }
     };
+    let x = fb.call(f, &args)?.ok_or_else(missing_routine)?;
     crate::lower::texture::with_word(cx, fb, &s.result, x, None)
+}
+
+/// Define routine `r` ([`Padded`]) in `mb`, its parameters of types `tys` in [`padded_sample`]'s
+/// order. Every group a padded plane is reached through declares the one unsigned array, so
+/// `group` is any of them.
+fn define_padded(
+    cx: &mut EmitCx<'_>,
+    mb: &mut ModuleBuilder,
+    (r, group): (Padded, u32),
+    tys: &[TypeId],
+) -> BResult<FuncId> {
+    let f32_ = mb.ty(crate::spirv::ir::Type::Float { width: 32 })?;
+    let ret = mb.ty(crate::spirv::ir::Type::Vector { elem: f32_, len: 4 })?;
+    let mut fb = mb.kept_routine(ret)?;
+    let mut params = Vec::with_capacity(tys.len());
+    for &ty in tys {
+        params.push(fb.param(ty)?);
+    }
+    let x = padded_value(cx, &mut fb, (r, group), &params)?;
+    fb.ret(Some(x))?;
+    fb.finish()
+}
+
+/// The value of routine `r` ([`Padded`]) at its parameters `params`, in the open block.
+fn padded_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (r, group): (Padded, u32),
+    params: &[SValue],
+) -> BResult<SValue> {
+    let chosen = r.taps == PlaneTaps::Either;
+    let want = 3 + usize::from(chosen) + usize::from(r.offset);
+    let (&[h, coord, word], rest) = match params.split_first_chunk::<3>() {
+        Some(split) if params.len() == want => split,
+        _ => return Err(cx.fail("a padded plane's routine without its parameters")),
+    };
+    let linear = rest.first().copied().filter(|_| chosen);
+    let passed = rest.last().filter(|_| r.offset).map(|&v| (v, AXES as u8));
+    let t = Tys::new(fb)?;
+    let (decl, img) = crate::lower::texture::padded_image(cx, fb, group, h)?;
+    // Which channels the plane has decides its border texels alone: the image of a one-channel
+    // plane reads a green of 0, which is its decoded texel's.
+    let green = scalar(fb, t.u32_, u64::from(crate::lower::texture::PADDED_GREEN))?;
+    let green = value(fb, green)?;
+    let have = fb.binary(BinOp::BitwiseAnd, h, green)?;
+    let rg = fb.binary(BinOp::IEqual, have, green)?;
+    let form = ExtendedRange::Rg10X12;
+    let both = scalar(fb, t.u32_, u64::from(flags(form)))?;
+    let one = scalar(fb, t.u32_, u64::from(flags(ExtendedRange::R10X6)))?;
+    let (both, one) = (value(fb, both)?, value(fb, one)?);
+    let tex = Texture {
+        img,
+        form,
+        flags: fb.select(rg, both, one)?,
+        image: CombinedImage {
+            plane: AXES as u8,
+            arrayed: false,
+            texel: decl.texel,
+        },
+    };
+    let at = At {
+        coord,
+        layer: None,
+        offset: None,
+        passed,
+        level: None,
+        half: r.half,
+    };
+    let addressing = Addressing::Word { word, axes: AXES };
+    match (r.taps, linear) {
+        (PlaneTaps::Gather(c), _) => gathered(cx, fb, &t, &at, &tex, addressing, c),
+        (PlaneTaps::Nearest, _) => nearest(cx, fb, &t, &at, &tex, addressing),
+        (PlaneTaps::Linear, _) => filtered(cx, fb, &t, &at, &tex, addressing),
+        (PlaneTaps::Either, Some(linear)) => either(cx, fb, &t, &at, &tex, (linear, addressing)),
+        (PlaneTaps::Either, None) => Err(cx.fail("a padded plane's routine without its filter")),
+    }
 }
 
 /// The texel of extended-range sample shape `r` at coordinate `coord`, `layer` and the
@@ -761,13 +915,13 @@ fn sampled(
         };
     }
     let x = match levels(cx, fb, &t, r, level, &tex)? {
-        None => filters(cx, fb, &t, &at, &tex, &r.state)?,
+        None => filters(cx, fb, &t, &at, &tex, (&r.state, level))?,
         Some(Levels { first, blend: None }) => {
             let at = At {
                 level: Some(first),
                 ..at
             };
-            filters(cx, fb, &t, &at, &tex, &r.state)?
+            filters(cx, fb, &t, &at, &tex, (&r.state, level))?
         }
         // A linear mip filter's two levels, blended by the device's `FMix` where the second
         // weighs anything.
@@ -780,13 +934,13 @@ fn sampled(
             let blends = fb.binary(BinOp::FOrdNotEqual, weight, zero)?;
             let (t, tex, state) = (&t, &tex, &r.state);
             let both: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-                let mut x = [first, second].map(|level| At {
-                    level: Some(level),
+                let mut x = [first, second].map(|taps| At {
+                    level: Some(taps),
                     half: false,
                     ..at
                 });
                 for at in &mut x {
-                    at.coord = filters(cx, fb, t, at, tex, state)?;
+                    at.coord = filters(cx, fb, t, at, tex, (state, level))?;
                 }
                 let [a, b] = x.map(|at| at.coord);
                 let w = fb.composite_construct(t.vec4, &[weight; 4])?;
@@ -799,7 +953,7 @@ fn sampled(
                     level: Some(first),
                     ..at
                 };
-                let x = filters(cx, fb, t, &at, tex, state)?;
+                let x = filters(cx, fb, t, &at, tex, (state, level))?;
                 Ok(ArmEnd::FallThrough(vec![x]))
             });
             let Merged(merged) = fb.if_(cx, blends, both, Some(one))?;
@@ -833,14 +987,15 @@ fn footprint_of(
 }
 
 /// The filtered texel at `at` of `tex` by `state`: a constexpr sampler's linear or
-/// nearest filter, or the filter a runtime sampler's word states.
+/// nearest filter, or the filter a runtime sampler's word states at the sample's level `level`
+/// ([`word_filter`]).
 pub(super) fn filters(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
     at: &At<'_>,
     tex: &Texture,
-    state: &State,
+    (state, level): (&State, Option<SValue>),
 ) -> BResult<SValue> {
     match state {
         State::Constant {
@@ -863,21 +1018,33 @@ pub(super) fn filters(
             let word = super::emit::sampler_word(cx, fb, Pixel::Spec(*sampler))?;
             let axes = usize::from(tex.image.plane);
             let addressing = Addressing::Word { word, axes };
-            let linear = word_linear(fb, t, word)?;
-            let filtered: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-                let x = filtered(cx, fb, t, at, tex, addressing)?;
-                Ok(ArmEnd::FallThrough(vec![x]))
-            });
-            let nearest: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
-                let x = nearest(cx, fb, t, at, tex, addressing)?;
-                Ok(ArmEnd::FallThrough(vec![x]))
-            });
-            let Merged(merged) = fb.if_(cx, linear, filtered, Some(nearest))?;
-            match merged[..] {
-                [x] => Ok(x),
-                _ => Err(cx.fail("an extended-range sample's branch without its texel")),
-            }
+            let linear = word_filter(fb, t, word, level)?;
+            either(cx, fb, t, at, tex, (linear, addressing))
         }
+    }
+}
+
+/// The linear sample at `at` of `tex` where `linear` (a `bool`), else the nearest one.
+fn either(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    at: &At<'_>,
+    tex: &Texture,
+    (linear, addressing): (SValue, Addressing<'_>),
+) -> BResult<SValue> {
+    let filtered: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
+        let x = filtered(cx, fb, t, at, tex, addressing)?;
+        Ok(ArmEnd::FallThrough(vec![x]))
+    });
+    let nearest: ArmFn<'_, EmitCx<'_>> = Box::new(move |fb, cx| {
+        let x = nearest(cx, fb, t, at, tex, addressing)?;
+        Ok(ArmEnd::FallThrough(vec![x]))
+    });
+    let Merged(merged) = fb.if_(cx, linear, filtered, Some(nearest))?;
+    match merged[..] {
+        [x] => Ok(x),
+        _ => Err(cx.fail("an extended-range sample's branch without its texel")),
     }
 }
 
@@ -899,7 +1066,7 @@ fn levels(
     x: Option<SValue>,
     tex: &Texture,
 ) -> BResult<Option<Levels>> {
-    if r.level == Mip::Base {
+    if matches!(r.level, Mip::Base | Mip::Filter) {
         return Ok(None);
     }
     let Some(x) = x else {
@@ -931,7 +1098,7 @@ fn levels(
         Ok((l0, l1, w))
     };
     let levels = match r.level {
-        Mip::Base => return Ok(None),
+        Mip::Base | Mip::Filter => return Ok(None),
         Mip::Stated(stated) => {
             let min = scalar(fb, t.f32_, u64::from(stated.min))?;
             let min = value(fb, min)?;
@@ -997,41 +1164,15 @@ fn levels(
     Ok(Some(levels))
 }
 
-/// Vulkan's level of detail of a sample at coordinate `coord` of `axes` plane axes of image `img`
-/// at a level from derivatives or gradients (module docs): `log2` of the longer of the
-/// coordinate's two gradients in texels of the base level (the fragment's derivatives, or
-/// `grad`), plus `bias`.
-fn derived_level(
-    cx: &mut EmitCx<'_>,
+/// Vulkan's level of detail of a sample of `axes` plane axes of image `img` whose coordinate has
+/// the gradients `(dx, dy)` (module docs): `log2` of the longer of the two in texels of the base
+/// level, plus `bias`.
+pub(super) fn derived_level(
     fb: &mut FunctionBuilder<'_>,
     t: &Tys,
-    (coord, axes, img): (SValue, u8, SValue),
-    (bias, grad): (Option<ValueId>, Option<(ValueId, ValueId)>),
-) -> BResult<SValue> {
-    let grad = match grad {
-        Some((dx, dy)) => (cx.operand(fb, dx)?, cx.operand(fb, dy)?),
-        None => (
-            fb.derivative(DerivOp::DPdx, coord)?,
-            fb.derivative(DerivOp::DPdy, coord)?,
-        ),
-    };
-    let lambda = gradient_level(fb, t, grad, (axes, img))?;
-    match bias {
-        Some(b) => {
-            let b = cx.operand(fb, b)?;
-            fb.binary(BinOp::FAdd, lambda, b)
-        }
-        None => Ok(lambda),
-    }
-}
-
-/// Vulkan's level of detail of the coordinate gradients `dx` and `dy`, of `axes` plane axes of
-/// image `img`: `log2` of the longer of the two in texels of the base level.
-pub(super) fn gradient_level(
-    fb: &mut FunctionBuilder<'_>,
-    t: &Tys,
-    (dx, dy): (SValue, SValue),
     (axes, img): (u8, SValue),
+    (dx, dy): (SValue, SValue),
+    bias: Option<SValue>,
 ) -> BResult<SValue> {
     let zero = scalar(fb, t.u32_, 0)?;
     let zero = value(fb, zero)?;
@@ -1052,7 +1193,11 @@ pub(super) fn gradient_level(
     let gx = fb.glsl(GlslOp::Length, &[gx])?;
     let gy = fb.glsl(GlslOp::Length, &[gy])?;
     let rho = fb.glsl(GlslOp::FMax, &[gx, gy])?;
-    fb.glsl(GlslOp::Log2, &[rho])
+    let lambda = fb.glsl(GlslOp::Log2, &[rho])?;
+    match bias {
+        Some(b) => fb.binary(BinOp::FAdd, lambda, b),
+        None => Ok(lambda),
+    }
 }
 
 /// The linear sample at `at` of `tex` under `addressing`: the device's `FMix` of the four taps'
@@ -1188,16 +1333,41 @@ fn quad_taps(
         .map_err(|_| cx.fail("an extended-range linear footprint without its taps"))
 }
 
-/// Whether runtime sampler word `word` states linear minification and magnification (a `bool`): a
-/// mip filter, which the word's level reads, filters nothing within a level.
-pub(super) fn word_linear(fb: &mut FunctionBuilder<'_>, t: &Tys, word: SValue) -> BResult<SValue> {
-    let mask = SamplerWord::MIN_LINEAR | SamplerWord::MAG_LINEAR;
-    let mask = scalar(fb, t.u32_, u64::from(mask))?;
-    let mask = value(fb, mask)?;
-    let want = scalar(fb, t.u32_, u64::from(SamplerWord::LINEAR))?;
-    let want = value(fb, want)?;
-    let have = fb.binary(BinOp::BitwiseAnd, word, mask)?;
-    fb.binary(BinOp::IEqual, have, want)
+/// Whether a sample at level `level` (an `f32`; `None`: level 0) through a sampler of word `word`
+/// filters linearly (a `bool`): by the word's minification filter where the level, clamped into
+/// the sampler's clamp, is above 0 on Metal's grid of sixty-fourths, and by its magnification
+/// filter elsewhere (`level`'s rule, which the texture's own levels do not clamp). The clamp is
+/// the word's, whole levels: a bound of at most half a level reads as 0.
+pub(super) fn word_filter(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Tys,
+    word: SValue,
+    level: Option<SValue>,
+) -> BResult<SValue> {
+    let constant = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
+        let c = scalar(fb, t.u32_, u64::from(v))?;
+        value(fb, c)
+    };
+    let zero = constant(fb, 0)?;
+    let min = constant(fb, SamplerWord::LEVEL_MIN)?;
+    let min = fb.binary(BinOp::BitwiseAnd, word, min)?;
+    let mut minifies = fb.binary(BinOp::INotEqual, min, zero)?;
+    if let Some(level) = level {
+        let step = scalar(fb, t.f32_, u64::from((1f32 / 64.0).to_bits()))?;
+        let step = value(fb, step)?;
+        let above = fb.binary(BinOp::FOrdGreaterThanEqual, level, step)?;
+        let above = fb.binary(BinOp::LogicalOr, above, minifies)?;
+        // The field holds 15 less the level: all ones is a maximum of level 0.
+        let max = constant(fb, SamplerWord::LEVEL_MAX)?;
+        let have = fb.binary(BinOp::BitwiseAnd, word, max)?;
+        let clamped = fb.binary(BinOp::INotEqual, have, max)?;
+        minifies = fb.binary(BinOp::LogicalAnd, above, clamped)?;
+    }
+    let min = constant(fb, SamplerWord::MIN_LINEAR)?;
+    let mag = constant(fb, SamplerWord::MAG_LINEAR)?;
+    let bit = fb.select(minifies, min, mag)?;
+    let have = fb.binary(BinOp::BitwiseAnd, word, bit)?;
+    fb.binary(BinOp::INotEqual, have, zero)
 }
 
 /// The bicubic sample `cubic` at `at` of `tex` in `form` (module docs): the bicubic filter of the

@@ -473,6 +473,7 @@ mod serde_round_trips {
                 index: None,
             }],
             handle_float_images: true,
+            handle_float_writes: true,
             handle_image_writes: true,
         });
         round_trip(&RuntimeDependency {

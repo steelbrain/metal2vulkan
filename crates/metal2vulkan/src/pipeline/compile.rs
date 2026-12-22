@@ -3690,6 +3690,7 @@ fn stage_interface(
         in_place_textures: (plan.families.texture.in_place.keys().copied()).collect(),
         private_bytes: plan.private_bytes,
         handle_float_images: plan.families.access.heap_extended,
+        handle_float_writes: plan.families.texture.handle_float_writes,
         handle_image_writes: unbound.image_writes,
     }
 }

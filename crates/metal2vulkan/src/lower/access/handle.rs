@@ -1274,7 +1274,7 @@ pub fn emit(
 /// buffer's texture as a `float` sampled image, with `lower::texture::extended_unorm`'s
 /// `HANDLE_EXTENDED` where the word names a format held as UNORM codes, and
 /// `lower::texture::planes::HANDLE_PLANES` beside it for `RGB10A8_2P_XR10`
-/// (`AccessPlan::heap_extended`), or reaches an argument buffer's texture
+/// (`AccessPlan::marks_handles`), or reaches an argument buffer's texture
 /// buffer held as words and its stage's `SpecKey::TexelBufferWords` holds
 /// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
@@ -1308,7 +1308,7 @@ fn emit_identity_handle(
     // Where the function reads an argument buffer's texture through a sampler, samples, gathers or
     // reads one as a `float` sampled image, or reaches an argument buffer's texture buffer held as
     // words, the word's low bits, which the heap accesses mask off.
-    let extended = cx.plan.families.access.heap_extended;
+    let extended = cx.plan.families.access.marks_handles();
     let border = cx.plan.families.access.heap_border || extended;
     let h = match border || cx.plan.families.texture.words.heap {
         true => {

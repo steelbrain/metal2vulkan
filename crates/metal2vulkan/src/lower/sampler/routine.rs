@@ -23,8 +23,12 @@
 //! gradients), and its constant texel offset, which the routine places on each lane, so the
 //! samples at every offset call one routine; the site keeps the result's status word.
 //!
-//! **Not routines.** A heap image's sample (an argument buffer's), whose `NonUniform` handle a
-//! call would carry (a later step's check); a switch-at-use's shared emulation
+//! A padded photo plane reached through a handle ([`Padded`]) passes its handle, the coordinate,
+//! the sampler's word, the filter its level chooses, and any texel offset: the routine indexes the
+//! unsigned image array itself, its access `NonUniform` there, so the handle crosses as a plain
+//! integer and the many sites of a function lowered for such planes each add a call.
+//!
+//! **Not routines.** A heap image's other samples; a switch-at-use's shared emulation
 //! (`sampler::shared_value`), which runs once already; a gather's fetches; and the bicubic filter's
 //! site code.
 //!
@@ -60,6 +64,8 @@ pub const CALL_WORDS: u32 = 32;
 pub enum Shape {
     /// An extended-range texture's sample (`extended`).
     Extended(Box<Extended>),
+    /// A padded photo plane's sample or gather through a handle.
+    Padded(Padded),
 }
 
 impl Shape {
@@ -67,6 +73,7 @@ impl Shape {
     pub fn census_name(&self) -> &'static str {
         match self {
             Shape::Extended(_) => "sampler.extended_range.routine",
+            Shape::Padded(_) => "sampler.padded_plane.routine",
         }
     }
 
@@ -75,6 +82,7 @@ impl Shape {
     pub fn words(&self) -> u32 {
         match self {
             Shape::Extended(e) => e.words + ROUTINE_WORDS,
+            Shape::Padded(r) => extended::padded_words(*r) + ROUTINE_WORDS,
         }
     }
 }
@@ -134,9 +142,38 @@ impl Extended {
     }
 }
 
+/// The texels a sample or gather of a padded plane reads through a handle
+/// (`LoweringInputs::padded_handles`), by its operation and its sampler's filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PlaneTaps {
+    /// A gather of this component: the four texels of the linear footprint.
+    Gather(u32),
+    /// One texel: a pixel fetch, or a constexpr sampler's nearest filters.
+    Nearest,
+    /// The linear footprint: a constexpr sampler's linear filters.
+    Linear,
+    /// Either, as the call's `bool` says: a sampler read in the function, or a constexpr one that
+    /// minifies and magnifies with different filters.
+    Either,
+}
+
+/// A padded plane's sample or gather through a handle, without the operands its call passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Padded {
+    pub taps: PlaneTaps,
+    /// The result is `half`, else `float`.
+    pub half: bool,
+    /// The call passes a texel offset.
+    pub offset: bool,
+}
+
 /// Note the routine of extended-range sample `e` in `plan`, its shape once, for the census.
 pub(super) fn note_extended(plan: &mut SamplerPlan, e: &extended::Sample) {
-    let shape = Shape::Extended(Box::new(Extended::of(e)));
+    note(plan, Shape::Extended(Box::new(Extended::of(e))));
+}
+
+/// Count each distinct routine body once.
+pub(super) fn note(plan: &mut SamplerPlan, shape: Shape) {
     if !plan.routines.contains(&shape) {
         plan.routines.push(shape);
     }
