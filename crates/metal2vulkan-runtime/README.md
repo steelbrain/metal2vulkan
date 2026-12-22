@@ -2592,10 +2592,12 @@ updated after bind and updated while unused elements are pending, so an object's
 once, as it is made, with no lock, and never rewritten for layouts.
 
 Set 2 is the second-plane array, on a device whose update-after-bind limits hold it beside set 1
-(`DeviceProfile::second_planes`: 262,144 sampled images a stage and a set, with the per-stage
+(`DeviceProfile::second_planes`: 262,400 sampled images a stage and a set, with the per-stage
 resources and the descriptors in all pools that go with them; the floor holds 196,608): binding 0,
 65,536 sampled images whose element `i` is the second plane of texture `i` where Metal holds its
-format in two planes, a null descriptor elsewhere. The device makes its layout and no set of it.
+format in two planes, a null descriptor elsewhere, and 256 elements past them, one for the life of
+each texture over a surface's two planes whose alpha a draw reads as its own attachment's through
+the feedback loop (Known gaps of textures). The device makes its layout and no set of it.
 The first texture with a second plane makes its pool and its one set, every element null, which
 stay until the device drops (`Gauges::second_plane_sets`, 0 until then), so a device on which no
 such texture lives holds no descriptor of it, and only a pipeline whose functions read a second
@@ -3823,10 +3825,13 @@ same colour with the larger mantissas.
   feedback loop, every `RGB10A8_2P_XR10` render target the device makes (`Device::new_texture`,
   `Device::new_heap_texture`) has its alpha plane at home in the feedback layout, read or not, and its pass renders
   it there; RADV keeps an image in that layout uncompressed (no DCC), so a pass that renders such
-  a plane may cost more there than one in the attachment layout. A draw on that device whose
-  plane the image format query did not make in the feedback layout, or whose texture lies over a
-  surface's two planes (`Buffer::new_ycbcr_texture`, whose alpha plane is never at home there),
-  is `Gap::Draw` of `FetchedAttachment`.
+  a plane may cost more there than one in the attachment layout. A texture over a surface's
+  two planes (`Buffer::new_ycbcr_texture`) keeps its alpha plane at home in its own layout: a
+  draw that reads its alpha moves both planes to the feedback layout for the rest of the pass, as
+  a read of any attachment through the loop moves its image, and the texture holds one of set 2's
+  256 elements for such reads from then on. A draw on that device whose plane's image did not take
+  the feedback usage, or whose texture finds none of those elements free, is `Gap::Draw` of
+  `FetchedAttachment`.
   Without the loop, the read needs the colour and alpha planes as input attachments.
   Both Vulkan colour indices must be below 4. The alpha planes follow the last Metal colour
   in attachment order. A pipeline past that bound still needs

@@ -3892,6 +3892,11 @@ impl RenderCommandEncoder {
                 t.layout = looped;
             }
         }
+        for t in &mut self.pass.planes {
+            if (moves.iter()).any(|m| m.moved.image == t.attachment.image) {
+                t.layout = looped;
+            }
+        }
         // A read declaration that covers an attachment now held out of its home layout.
         let held = (self.pass.held()).any(|attachment| self.declared.reads(attachment));
         self.declared.held |= held;
@@ -6398,14 +6403,43 @@ impl RenderCommandEncoder {
             if !readable {
                 return fetched();
             }
-            // Its alpha plane, read through its set-2 element, which holds the plane at home in
-            // the feedback layout, the layout the pass renders it in: where the device's image
-            // format query made the plane so (`Plan::plane_loop`).
+            // Its alpha plane, read through set 2 in the feedback layout: its texture's own
+            // element, where the pass renders the plane in that layout, its home, as the device's
+            // image format query made it (`Plan::plane_loop`); or, for one over a surface's bytes,
+            // an element the texture takes for such reads, the draw moving the plane there with
+            // its colour plane (`Move`).
+            let mut plane_move = None;
             if draws.planes_fetched.binary_search(&color).is_ok() {
-                let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
-                let plane = (self.pass.planes.iter()).find(|p| p.texture.hazard_id() == hazard);
-                if !texture.looped() || plane.is_none_or(|p| p.layout != looped) {
+                if !texture.looped() {
                     return fetched();
+                }
+                let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+                match TextureObject::object(texture).alpha_plane() {
+                    None => {
+                        let plane =
+                            (self.pass.planes.iter()).find(|p| p.texture.hazard_id() == hazard);
+                        if plane.is_none_or(|p| p.layout != looped) {
+                            return fetched();
+                        }
+                    }
+                    Some(alpha) => {
+                        let image = alpha.image();
+                        let plane = (self.pass.planes.iter()).find(|p| p.attachment.image == image);
+                        let element = TextureObject::object(texture).ensure_plane_fetch()?;
+                        let (Some(p), Some(_)) = (plane, element) else {
+                            return fetched();
+                        };
+                        plane_move = (p.layout != looped).then(|| Move {
+                            moved: Moved {
+                                hazard: p.texture.hazard_id(),
+                                image,
+                                whole: alpha.whole(),
+                                home: p.attachment.home,
+                            },
+                            rendered: p.range(),
+                            from: p.layout,
+                        });
+                    }
                 }
             }
             if texture.ensure_fetched_element()?.is_none() {
@@ -6437,6 +6471,8 @@ impl RenderCommandEncoder {
                     from: target.layout,
                 });
             }
+            // After its colour plane's, whose hazard id it shares over one buffer.
+            found.moves.extend(plane_move);
         }
         // In-place-only colour reads (such as 32-bit float shader blends) have no pushed sampled
         // fallback and must read the pass's own input attachment or coherent tile image.
@@ -7853,12 +7889,17 @@ fn fill_push(
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }
             // The pass's attachment's texture's own index, whose set-2 element is its alpha
-            // plane, which the draw's attachment reads checked (`attachment_reads`).
+            // plane, or, of one over a surface's two planes, the element it took for such reads:
+            // which the draw's attachment reads checked (`attachment_reads`).
             FieldValue::FetchedPlane(color) => {
                 let index = (pass.colors.get(color as usize))
                     .and_then(Option::as_ref)
                     .map_or(0, |target| {
-                        TextureObject::gpu_resource_id(&target.texture).index
+                        let object = TextureObject::object(&target.texture);
+                        match object.alpha_plane() {
+                            Some(_) => object.plane_fetch(),
+                            None => TextureObject::gpu_resource_id(&target.texture).index,
+                        }
                     });
                 bytes[at..at + 4].copy_from_slice(&index.to_le_bytes());
             }

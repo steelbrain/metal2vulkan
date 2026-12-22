@@ -422,6 +422,16 @@ pub(crate) const LEVEL_RUN: u32 = 16;
 /// Optional tail elements past `2 * TEXTURES` in set 1 for unswizzled `[[color(n)]]` fetches.
 pub(crate) const FETCH_ELEMENTS: u32 = 4096;
 
+/// The elements of set 2's second-plane array: one an index a texture's resource ID may hold, and
+/// past them [`PLANE_FETCHES`].
+pub(crate) const PLANE_ELEMENTS: u32 = TEXTURES + PLANE_FETCHES;
+
+/// The elements of set 2's array past [`TEXTURES`], through which a draw's `[[color(n)]]` read of
+/// an attachment over a surface's two planes reads its alpha plane in the attachment feedback
+/// layout (`crate::texture`'s `PlaneFetch`): one a texture so read, for its life. The translator's
+/// `DeviceProfile::second_planes` counts them against the device's limits.
+pub(crate) const PLANE_FETCHES: u32 = 256;
+
 /// The indices of each sampler array a resource ID reaches: 0, nil, and the consumer's grants, 1
 /// to 3,999. 4000 is Vulkan's minimum `maxSamplerAllocationCount`, so every device can hold a
 /// sampler at every index.
@@ -2342,7 +2352,7 @@ pub(crate) fn fetch_elements(
     buffers: u32,
     inputs: bool,
 ) -> u32 {
-    let sampled = SAMPLED_IMAGES + u32::from(second_planes) * TEXTURES + FETCH_ELEMENTS;
+    let sampled = SAMPLED_IMAGES + u32::from(second_planes) * PLANE_ELEMENTS + FETCH_ELEMENTS;
     let arrays = sampled + 2 * TEXTURES + LEVEL_ELEMENTS;
     let fragment = max_color_attachments.saturating_add(u32::from(inputs) * IN_PLACE_COLORS);
     let extra = fragment.max(buffers);

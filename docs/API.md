@@ -1184,8 +1184,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane takes that lane from
   the attachment's alpha plane at the fragment's pixel, its byte's value rounded to `half`.
   With the attachment feedback loop the consumer pushes the second-plane array's element
-  (`PushField::FetchedPlane`, the texture's own index), which holds the plane at home in the
-  feedback layout. Without it, `LoweringInputs::input_attachments` must name both planes as
+  (`PushField::FetchedPlane`), which holds the plane in the feedback layout: the texture's own
+  index where the plane is at home there, else an element of the consumer's own. Without it, `LoweringInputs::input_attachments` must name both planes as
   float inputs below `IN_PLACE_COLORS` (4). The function reads alpha from the second input's
   red lane. With neither form the read is `Unsupported{FramebufferFetch}` needing
   `VkFeature::AttachmentFeedbackLoopLayout` at the color attachment.
@@ -1601,8 +1601,9 @@ for dependency in &pipeline.dependencies {
   texture at resource ID `i` whose format Metal holds in two planes, a null descriptor elsewhere.
   A layout with set 3 (below) and no second plane holds set 2 empty. The consumer allocates
   set 2 only once a texture of a two-plane format lives. Beside set 1 it
-  needs 262,144 update-after-bind sampled images a stage
-  and a set (the runtime's floor holds 196,608), with the per-stage resources and the
+  needs 262,400 update-after-bind sampled images a stage
+  and a set (the runtime's floor holds 196,608), 256 of them elements the consumer's array may hold
+  past the textures' for views of its own, with the per-stage resources and the
   descriptors in all pools that go with them (`DeviceProfile::second_planes`); a device below
   that is refused such a layout and maps no texture of a two-plane format.
 - A layout whose fragment function reads a colour attachment in place has set

@@ -53,7 +53,10 @@
 //! Set 2 is the second-plane array (`pipeline::SECOND_PLANE_SET`), on a device whose limits hold
 //! it beside set 1 (`DeviceProfile::second_planes`): binding 0, 65,536 sampled images, element `i`
 //! the sampled view of the second plane of the texture at index `i` whose format Metal holds in
-//! two planes, a null descriptor elsewhere and again with the index. Its layout is made with the
+//! two planes, a null descriptor elsewhere and again with the index; then 256 more
+//! (`floor::PLANE_FETCHES`), each the alpha plane, in the attachment feedback layout, of a texture
+//! over a surface's two planes that a draw reads as its own attachment
+//! ([`Arrays::place_plane_fetch`]), which no resource ID reaches. Its layout is made with the
 //! device; its pool and its one set only with the first texture that has a second plane, kept
 //! until the device's drop ([`Gauge::SecondPlaneSets`]), so a device on which no such texture
 //! lives holds no descriptor of it. Only a pipeline whose functions read a second plane takes it.
@@ -74,8 +77,8 @@ use crate::counters::{Counters, Gauge, Metric, Part};
 use crate::device::lock;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor::{
-    BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, SAMPLERS, SAMPLER_ARRAYS, SAMPLER_ELEMENTS,
-    SAMPLER_VARIANTS, TEXTURES,
+    BelowFloor, Missing, LEVEL_ELEMENTS, LEVEL_RUN, PLANE_ELEMENTS, SAMPLERS, SAMPLER_ARRAYS,
+    SAMPLER_ELEMENTS, SAMPLER_VARIANTS, TEXTURES,
 };
 use crate::Device;
 use ash::vk;
@@ -262,6 +265,9 @@ pub(crate) struct Grants {
     runs: Vec<u32>,
     /// Free fetch-tail elements past `2 * TEXTURES` for unswizzled attachment fetches.
     fetches: Vec<u32>,
+    /// The elements of set 2 past its textures no texture holds, the lowest last
+    /// ([`PLANE_FETCHES`](crate::floor::PLANE_FETCHES)).
+    plane_fetches: Vec<u32>,
 }
 
 impl Grants {
@@ -279,6 +285,7 @@ impl Grants {
                 .rev()
                 .collect(),
             fetches: Vec::new(),
+            plane_fetches: (TEXTURES..PLANE_ELEMENTS).rev().collect(),
         }
     }
 
@@ -1110,6 +1117,12 @@ impl Arrays {
         lock(&self.grants).fetches.len()
     }
 
+    /// The free elements of set 2 past its textures ([`Arrays::place_plane_fetch`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn free_plane_fetches(&self) -> usize {
+        lock(&self.grants).plane_fetches.len()
+    }
+
     /// Places an unswizzled fetch view in the fetch tail.
     ///
     /// # Safety
@@ -1137,6 +1150,70 @@ impl Arrays {
         // SAFETY: the caller's contract; the lock is held.
         unsafe { self.write_fetched(device, element, NULL_SAMPLED) };
         grants.fetches.push(element);
+    }
+
+    /// Places `sampled`, an alpha plane's view, at an element of set 2 past its textures, set 2
+    /// made where it is not yet ([`Arrays::plane_set_made`]); `None` where every one is taken or
+    /// the device holds no second-plane array.
+    ///
+    /// Err: [`Error::Vulkan`] where set 2 cannot be made.
+    ///
+    /// # Safety
+    ///
+    /// `sampled.0` is live and of `device`, in `sampled.1` whenever work reads the element.
+    pub(crate) unsafe fn place_plane_fetch(
+        &self,
+        device: &ash::Device,
+        counters: &Counters,
+        sampled: Sampled,
+    ) -> Result<Option<u32>, Error> {
+        // SAFETY: the device is the set's.
+        let Some(set) = unsafe { self.plane_set_made(device, counters) }? else {
+            return Ok(None);
+        };
+        let mut grants = lock(&self.grants);
+        let Some(element) = grants.plane_fetches.pop() else {
+            return Ok(None);
+        };
+        // SAFETY: the caller's contract; the lock is held and no work uses the free element.
+        unsafe { self.write_plane(device, set, element, sampled) };
+        Ok(Some(element))
+    }
+
+    /// Vacates `element` of set 2 past its textures and writes it null.
+    ///
+    /// # Safety
+    ///
+    /// `element` came from [`Arrays::place_plane_fetch`] and no work in flight reads it.
+    pub(crate) unsafe fn vacate_plane_fetch(&self, device: &ash::Device, element: u32) {
+        let set = self.plane_set();
+        let mut grants = lock(&self.grants);
+        if let Some(set) = set {
+            // SAFETY: the caller's contract; the lock is held.
+            unsafe { self.write_plane(device, set, element, NULL_SAMPLED) };
+        }
+        grants.plane_fetches.push(element);
+    }
+
+    /// Writes a view and its layout at `element` of `set`, set 2.
+    ///
+    /// # Safety
+    ///
+    /// The grants' lock is held, `element` is below [`PLANE_ELEMENTS`] and no work in flight
+    /// reads it, and the view is null or live in the layout given whenever work reads it.
+    unsafe fn write_plane(
+        &self,
+        device: &ash::Device,
+        set: vk::DescriptorSet,
+        element: u32,
+        (view, layout): Sampled,
+    ) {
+        let info = [vk::DescriptorImageInfo::default()
+            .image_view(view)
+            .image_layout(layout)];
+        let update = write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &info);
+        // SAFETY: the caller's contract.
+        unsafe { self.update(device, &[update.dst_array_element(element)]) };
     }
 
     /// Writes `sampled` at `element` of set 1's sampled-texture array.
@@ -1578,14 +1655,14 @@ pub(crate) unsafe fn supported(
     }
 }
 
-/// Runs `f` with set 2's layout, the second-plane array's: binding 0, [`TEXTURES`] sampled images
+/// Runs `f` with set 2's layout, the second-plane array's: binding 0, [`PLANE_ELEMENTS`] sampled images
 /// at every stage, partially bound and updated after bind, also while work that uses the set is
 /// pending, as set 1's arrays are.
 pub(crate) fn with_planes_layout<R>(f: impl FnOnce(&vk::DescriptorSetLayoutCreateInfo) -> R) -> R {
     let bindings = [vk::DescriptorSetLayoutBinding::default()
         .binding(0)
         .descriptor_type(vk::DescriptorType::SAMPLED_IMAGE)
-        .descriptor_count(TEXTURES)
+        .descriptor_count(PLANE_ELEMENTS)
         .stage_flags(vk::ShaderStageFlags::ALL)];
     let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND
         | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND
@@ -1636,7 +1713,7 @@ pub(crate) unsafe fn make_plane_set(
 ) -> Result<(vk::DescriptorPool, vk::DescriptorSet), Error> {
     let sizes = [vk::DescriptorPoolSize {
         ty: vk::DescriptorType::SAMPLED_IMAGE,
-        descriptor_count: TEXTURES,
+        descriptor_count: PLANE_ELEMENTS,
     }];
     let info = vk::DescriptorPoolCreateInfo::default()
         .flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND)
@@ -1665,7 +1742,7 @@ pub(crate) unsafe fn make_plane_set(
         vk::DescriptorImageInfo::default()
             .image_view(NULL_SAMPLED.0)
             .image_layout(NULL_SAMPLED.1);
-        TEXTURES as usize
+        PLANE_ELEMENTS as usize
     ];
     let writes = [write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &nulls)];
     // SAFETY: the set is new and no command buffer uses it; a null image view is a null

@@ -362,6 +362,10 @@ struct Planes {
     /// element is its own sampled view (`Device::texture_answered` names the element's readers).
     /// It goes before the plane's image.
     element: Option<vk::ImageView>,
+    /// An alpha plane's element for a draw that reads the texture as its own attachment
+    /// (`PushField::FetchedPlane`) through the attachment feedback loop; `None` for a chroma
+    /// plane.
+    fetch: Option<PlaneFetch>,
     /// A two-plane RGB or converted texture's image of floats, where a pass may render the
     /// texture (its `RenderTarget` usage, or Metal's unknown usage): `None` for any other texture.
     floats: Option<Floats>,
@@ -378,6 +382,71 @@ struct Planes {
     /// ([`linear_stores`]): its planes are made without storage, and a pass into it is refused
     /// (`YCbCrPlanesGap::LinearStorage`). `false` for any other texture.
     unstored: bool,
+}
+
+/// The element of set 2 past its textures ([`PLANE_FETCHES`](crate::floor::PLANE_FETCHES)) through
+/// which a draw reads the alpha plane over a surface's bytes of its own attachment, taken at the
+/// first draw that does and kept for the texture's life: a view of the plane in the attachment
+/// feedback layout, which the draw's pass moves it to, as it moves the colour plane's image. The
+/// texture's own element there names the plane's home, the general layout, in which the host
+/// reaches a linear image's bytes.
+struct PlaneFetch {
+    /// The mapping of the plane's byte (`metal::format::second_plane`).
+    components: vk::ComponentMapping,
+    /// The element, 0 until one is taken.
+    element: std::sync::atomic::AtomicU32,
+    placed: Mutex<Option<(u32, vk::ImageView)>>,
+}
+
+impl PlaneFetch {
+    /// The element, taken where none is yet, of `plane`; `None` where the plane's image did not
+    /// take the feedback usage or every element is taken.
+    ///
+    /// Err: [`Error::Vulkan`] where the view or set 2 cannot be made.
+    fn ensure(&self, plane: &TextureInner) -> Result<Option<u32>, Error> {
+        use std::sync::atomic::Ordering::{Acquire, Release};
+        let taken = self.element.load(Acquire);
+        if taken != 0 {
+            return Ok(Some(taken));
+        }
+        let (core, image) = (&plane.core, plane.imaged());
+        if !image.looped() || !image.made_usage.contains(vk::ImageUsageFlags::SAMPLED) {
+            return Ok(None);
+        }
+        let mut placed = lock(&self.placed);
+        if let Some((element, _)) = *placed {
+            return Ok(Some(element));
+        }
+        let usage = sampled_view_usage(image.made_usage, None, self.components);
+        // SAFETY: the plane's image is bound, of its format, of one level and layer, with the
+        // sampled usage.
+        let view = unsafe {
+            let (ty, color) = (vk::ImageViewType::TYPE_2D, vk::ImageAspectFlags::COLOR);
+            image_view(
+                core,
+                image.image,
+                ty,
+                image.format,
+                self.components,
+                whole(color),
+                usage,
+            )
+        }?;
+        let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+        // SAFETY: the view was made just above on the device, and each draw that reads the element
+        // moves the plane to the feedback layout first (`crate::render_encoder`).
+        let made = unsafe {
+            (core.arrays).place_plane_fetch(&core.device, &core.counters, (view, looped))
+        };
+        let Ok(Some(element)) = made else {
+            // SAFETY: no element holds the view, so no work reads it.
+            unsafe { core.device.destroy_image_view(view, None) };
+            return made;
+        };
+        *placed = Some((element, view));
+        self.element.store(element, Release);
+        Ok(Some(element))
+    }
 }
 
 /// The formats held as their planes that render through a half-float image: the two-plane RGB
@@ -423,6 +492,14 @@ impl Drop for Planes {
         let core = &self.plane.inner.core;
         if let Some(element) = self.element {
             (core.pool).release(core, Free::PlaneView(element));
+        }
+        let fetched = (self.fetch.as_mut()).and_then(|fetch| {
+            (fetch.placed.get_mut())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+        });
+        if let Some((element, view)) = fetched {
+            (core.pool).release(core, Free::PlaneFetched(element, view));
         }
         let made = (self.floats.as_mut()).and_then(|floats| {
             (floats.made.get_mut())
@@ -3227,8 +3304,8 @@ impl Device {
         //   texture: its usage has `ShaderRead`, Metal's unknown usage among them;
         // - a draw's `[[color(n)]]` read of its attachment's alpha (`PushField::FetchedPlane`),
         //   where the plane is at home in the attachment feedback layout, as only the second image
-        //   of a texture the device makes is (`Plan::plane_loop`): `crate::render_encoder` refuses
-        //   that read of any other plane;
+        //   of a texture the device makes is (`Plan::plane_loop`): an alpha plane over a surface's
+        //   bytes is read there through an element of its own ([`PlaneFetch`]);
         // - a pass's load of the planes into their image of floats
         //   (`YCbCrDraw::LoadRgb84442p` or `YCbCrDraw::LoadRgb84202p`).
         // The second plane over a surface's bytes is the element where its view is made: a
@@ -7469,6 +7546,34 @@ impl TextureInner {
             .filter(|_| formats::second_plane(self.descriptor.pixel_format).is_some())
     }
 
+    /// The element of set 2 a draw reads the alpha plane over a surface's bytes of its own
+    /// attachment through ([`PlaneFetch`]), of a texture with an
+    /// [`alpha_plane`](Self::alpha_plane): the one it has taken, 0 for none.
+    pub(crate) fn plane_fetch(&self) -> u32 {
+        (self.plane_fetches()).map_or(0, |fetch| {
+            fetch.element.load(std::sync::atomic::Ordering::Acquire)
+        })
+    }
+
+    /// [`plane_fetch`](Self::plane_fetch), taken where it has none yet; `None` where it can take
+    /// none.
+    ///
+    /// Err: as [`PlaneFetch::ensure`].
+    pub(crate) fn ensure_plane_fetch(&self) -> Result<Option<u32>, Error> {
+        match (self.plane_fetches(), self.alpha_plane()) {
+            (Some(fetch), Some(plane)) => fetch.ensure(&plane.inner),
+            _ => Ok(None),
+        }
+    }
+
+    /// Its alpha plane's [`PlaneFetch`], of the texture that holds both planes.
+    fn plane_fetches(&self) -> Option<&PlaneFetch> {
+        let root = self.view.as_ref().map_or(self, |view| &view.parent);
+        root.planes
+            .as_ref()
+            .and_then(|planes| planes.fetch.as_ref())
+    }
+
     /// Whether it is a two-plane YCbCr texture held as its planes ([`Buffer::new_ycbcr_texture`]),
     /// whose texels its two planes hold: a texture over a surface's two planes without an alpha
     /// plane of its own.
@@ -11377,9 +11482,12 @@ impl Buffer {
     /// view, its byte in every lane, is the texture's element of the second-plane array, from which
     /// a function lowered for the texture reads its alpha; one of `RenderTarget` usage alone has
     /// it too, and is read all the same, where both planes are in place or the device has unified
-    /// image layouts, and a null element elsewhere. A draw's read of its alpha (`[[color(n)]]`) is
-    /// [`Gap::Draw`] of [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment), as its
-    /// alpha plane is never at home in the attachment feedback layout. A pass renders the
+    /// image layouts, and a null element elsewhere. A draw's read of its alpha (`[[color(n)]]`),
+    /// on a device with the attachment feedback loop, moves both planes to the feedback layout for
+    /// the rest of its pass and reads the alpha plane through an element of set 2 the texture
+    /// takes at the first such draw, one of 256: with none free, and where the plane's image did
+    /// not take the feedback usage, it is [`Gap::Draw`] of
+    /// [`DrawKind::FetchedAttachment`](crate::DrawKind::FetchedAttachment). A pass renders the
     /// texture's colour words and its alpha plane, as two colour attachments, into the buffer's
     /// bytes (or the copies' images, which go back to them).
     /// Its copies move its colour words alone, as Metal's do. A view in its own format reads and
@@ -11511,6 +11619,7 @@ impl Buffer {
             planes: Box::new(Planes {
                 plane: chroma,
                 element: None,
+                fetch: None,
                 floats,
                 converted,
                 store_run: Mutex::new(None),
@@ -11574,7 +11683,13 @@ impl Buffer {
         // but the runtime reads it all the same, its plane at home in a layout an element names.
         let read =
             taken.contains(TextureUsage::SHADER_READ) || alpha.inner.unasked == Some(image.home);
-        let mapped = (plan.second_of(d).and_then(|second| second.sampled)).filter(|_| read);
+        let mapped = plan.second_of(d).and_then(|second| second.sampled);
+        let fetch = mapped.map(|(components, _)| PlaneFetch {
+            components,
+            element: std::sync::atomic::AtomicU32::new(0),
+            placed: Mutex::new(None),
+        });
+        let mapped = mapped.filter(|_| read);
         let element = match (mapped, image.sampled) {
             (Some((components, aspect)), Some(_)) => {
                 let usage = sampled_view_usage(image.made_usage, None, components);
@@ -11601,6 +11716,7 @@ impl Buffer {
             planes: Box::new(Planes {
                 plane: alpha,
                 element,
+                fetch,
                 floats: None,
                 converted: None,
                 store_run: Mutex::new(None),

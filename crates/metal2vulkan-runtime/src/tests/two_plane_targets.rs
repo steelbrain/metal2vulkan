@@ -1382,4 +1382,82 @@ mod on_device {
             drop(queue);
         });
     }
+
+    /// A surface's texture takes one element of set 2 past the textures for its alpha plane's
+    /// fetches and keeps it for its life. With every one taken a texture gets none, and its draw is
+    /// refused; it gets one once another goes back.
+    #[test]
+    fn every_device_gives_a_surface_s_alpha_plane_a_fetch_element_while_one_is_free() {
+        use crate::floor::PLANE_FETCHES;
+        use ash::vk;
+        let null = (
+            vk::ImageView::null(),
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+        );
+        each_device(Label::TwoPlaneSurfaceFetchElements, |name, _, device| {
+            let (core, all) = (device.core(), PLANE_FETCHES as usize);
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let made = |form| surface_texture(name, &device, TextureUsage::RENDER_TARGET, form);
+            let (_first_buffer, first, ..) = made(FORMS[1]);
+            let alpha = first.object().alpha_plane().expect("its alpha plane");
+            if !alpha.looped() {
+                assert_eq!(
+                    ok(name, first.object().ensure_plane_fetch()),
+                    None,
+                    "{name}"
+                );
+                println!("{name}: no feedback usage: no element taken");
+                return;
+            }
+            assert_eq!(core.arrays.free_plane_fetches(), all, "{name}: none taken");
+            let element = ok(name, first.object().ensure_plane_fetch()).expect("an element");
+            let again = ok(name, first.object().ensure_plane_fetch());
+            assert_eq!(again, Some(element), "{name}: kept");
+            assert_eq!(first.object().plane_fetch(), element, "{name}");
+            let held: Vec<u32> = std::iter::from_fn(|| {
+                // SAFETY: a null descriptor, which no work reads.
+                let placed =
+                    unsafe { (core.arrays).place_plane_fetch(&core.device, &core.counters, null) };
+                ok(name, placed)
+            })
+            .collect();
+            assert_eq!(held.len(), all - 1, "{name}: every other element");
+            let (_second_buffer, second, ..) = made(FORMS[0]);
+            assert_eq!(
+                ok(name, second.object().ensure_plane_fetch()),
+                None,
+                "{name}: all taken"
+            );
+            assert_eq!(second.object().plane_fetch(), 0, "{name}");
+            drop(first);
+            let gone = std::time::Instant::now();
+            while core.arrays.free_plane_fetches() == 0 {
+                assert!(
+                    gone.elapsed().as_secs() < 10,
+                    "{name}: the element never went back"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            if second
+                .object()
+                .alpha_plane()
+                .expect("its alpha plane")
+                .looped()
+            {
+                let taken = ok(name, second.object().ensure_plane_fetch());
+                assert_eq!(taken, Some(element), "{name}: the element given back");
+            }
+            drop(second);
+            for element in held {
+                // SAFETY: the element was placed above and no work reads it.
+                unsafe { core.arrays.vacate_plane_fetch(&core.device, element) };
+            }
+            println!("{name}: {all} elements, each taken once and given back");
+        });
+    }
+
+    fn ok<T>(name: &str, result: Result<T, Error>) -> T {
+        result.unwrap_or_else(|e| panic!("{name}: {e}"))
+    }
 }

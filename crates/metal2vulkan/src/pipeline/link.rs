@@ -941,8 +941,9 @@ const _: () = assert!(IDENTITY_TEXTURES.is_power_of_two());
 /// The sampled images of a layout with the second-plane array, sets 1 and 2
 /// ([`DeviceProfile::second_planes`](crate::device::DeviceProfile::second_planes)): the
 /// sampled-image array's textures and second elements, the uniform texel buffers, which count as
-/// sampled images, and the second planes, [`IDENTITY_TEXTURES`] each.
-pub(crate) const SECOND_PLANE_SAMPLED_IMAGES: u32 = 4 * IDENTITY_TEXTURES;
+/// sampled images, and the second planes, [`IDENTITY_TEXTURES`] each, and 256 elements more, which
+/// a consumer's second-plane array may hold past the textures' for elements of its own.
+pub(crate) const SECOND_PLANE_SAMPLED_IMAGES: u32 = 4 * IDENTITY_TEXTURES + 256;
 
 /// Set 1's storage images: the storage-image array's textures and the level elements past them, and
 /// the storage texel buffers, which count as storage images, [`IDENTITY_TEXTURES`] each.

@@ -157,8 +157,9 @@ impl DeviceProfile {
     /// the second plane of the texture at index `i` whose format Metal holds in two planes, which
     /// a function lowered for such textures reads beside the texture's own. It is the device's
     /// update-after-bind limits holding the array beside set 1's arrays in one layout: per stage
-    /// and per set, 262,144 sampled images (the sampled-image array's textures and second
-    /// elements, the uniform texel buffers, and the second planes, 65,536 each); per stage, the
+    /// and per set, 262,400 sampled images (the sampled-image array's textures and second
+    /// elements, the uniform texel buffers, and the second planes, 65,536 each, and 256 elements a
+    /// consumer's array may hold past those, whose index it pushes); per stage, the
     /// resources those, 196,608 storage images (the storage-image array's textures and level
     /// elements and the storage texel buffers) and the device's `maxColorAttachments`; and in all
     /// pools those with 24,000 sampler descriptors. A device that answers otherwise holds no such

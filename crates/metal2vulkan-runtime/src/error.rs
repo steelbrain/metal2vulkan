@@ -2586,8 +2586,9 @@ pub enum DrawKind {
     /// and slice the pass renders one layer of, that no shader reaches (made with no index), whose
     /// image another attachment of the pass shares (two planes of one surface), that the pass
     /// renders in a stand-in, as `AttachmentRead` says, or that the device reads no attachment
-    /// through, as `AttachmentRead` says, a drawable's texture among them. Metal reads the
-    /// attachment at the fragment's pixel.
+    /// through, as `AttachmentRead` says, a drawable's texture among them; and a read of an
+    /// `RGB10A8_2P_XR10` texture's alpha over a surface's bytes with 256 other such textures so
+    /// read alive. Metal reads the attachment at the fragment's pixel.
     FetchedAttachment,
     /// A draw at a base instance other than 0 through a pipeline state that steps a vertex layout
     /// per instance at a rate above 1, on a device that does not report
