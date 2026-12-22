@@ -182,6 +182,7 @@ pub mod rgb10a2_srgb;
 pub mod rotated_planes;
 pub mod rotated_targets;
 pub mod sample_fills;
+pub mod sample_position_reads;
 pub mod sample_positions;
 pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
@@ -658,6 +659,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(tiled_textures::all());
     cases.extend(fresh_contents::all());
     cases.extend(sample_positions::all());
+    cases.extend(sample_position_reads::all());
     cases.extend(
         fetch_ordered::all()
             .into_iter()
