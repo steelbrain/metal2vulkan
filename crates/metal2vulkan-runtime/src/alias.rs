@@ -313,7 +313,7 @@ impl Placement {
         self.unmoved.load(Relaxed)
     }
 
-    fn key(&self) -> usize {
+    pub(crate) fn key(&self) -> usize {
         std::ptr::from_ref(self) as usize
     }
 

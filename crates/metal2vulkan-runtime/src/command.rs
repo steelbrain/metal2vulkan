@@ -406,8 +406,9 @@ pub(crate) struct Building {
     /// acquisition generation it matched ([`CommandBuffer::present_drawable`]).
     presents: Vec<(Texture, vk::Semaphore, u64)>,
     /// The last encoder in this segment left this shadow up to date at every level
-    /// except the one it rendered. Its attachment keeps the image and shadow alive.
-    pub(crate) shadow_levels: Option<(vk::Image, u32)>,
+    /// except the one it rendered, alongside its heap placement key where placed on a heap.
+    /// Its attachment keeps the image, shadow and placement alive.
+    pub(crate) shadow_levels: Option<(vk::Image, u32, Option<usize>)>,
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
@@ -2174,7 +2175,18 @@ impl Building {
             .aliased
             .get_or_insert_with(Box::default);
         let marks = self.marks.get_or_insert_with(Box::default);
-        Ok(marks.used(uses, segment, part))
+        let moves = marks.used(uses, segment, part);
+        if self.shadow_levels.is_some_and(|(_, _, pk)| {
+            pk.is_some_and(|k| {
+                !moves.is_empty()
+                    || uses
+                        .iter()
+                        .any(|(place, access)| access.writes() && place.key() != k)
+            })
+        }) {
+            self.shadow_levels = None;
+        }
+        Ok(moves)
     }
 
     /// Whether a heap placement of the device has links (`crate::alias`): where none has, a
