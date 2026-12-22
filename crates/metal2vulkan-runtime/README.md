@@ -241,8 +241,9 @@ driver left invalid counted in neither;
 the `vkQueueSubmit2` calls that met one of the block-maker thread's frees, made during it or
 inside the driver as it began (`submissions_during_frees`), and their time inside the driver
 (`submit_call_nanos_during_frees`), the time a driver may have held them behind the frees; the
-pool's allocations made within a second after a free of an idle allocation of their class
-(`shared_remade_after_frees`, `private_remade_after_frees`), memory given back and taken again;
+pool's allocations made within a second after a free of an idle allocation of their class and
+length, which would have served their takes (`shared_remade_after_frees`,
+`private_remade_after_frees`), memory given back and taken again;
 four histograms of each command buffer's stages, in 23 power-of-two buckets from under 2 us to
 2^22 us (about 4.19 s) or more, filled from the times the command buffer already reports: commit
 to scheduled (`commit_to_scheduled`, counted as it is scheduled), scheduled to GPU start, the GPU

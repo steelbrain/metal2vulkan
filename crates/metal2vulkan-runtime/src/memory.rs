@@ -117,8 +117,8 @@ pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 /// the oldest owned one given back.
 const BIND_POLL_NANOS: u64 = 1_000_000;
 
-/// How soon after a free of its class, in nanoseconds of [`host_time`](crate::host_time), an
-/// allocation of the pool is counted as one remade
+/// How soon after a free of its class and length, in nanoseconds of
+/// [`host_time`](crate::host_time), an allocation of the pool is counted as one remade
 /// ([`Metrics::shared_remade_after_frees`](crate::Metrics::shared_remade_after_frees)): a second.
 /// A preprocess region is counted so after one freed past the bound
 /// ([`Metrics::preprocess_regions_remade`](crate::Metrics::preprocess_regions_remade)).
@@ -127,6 +127,35 @@ const REMADE_WITHIN_NANOS: u64 = 1_000_000_000;
 /// Whether what is made at `now` is made within [`REMADE_WITHIN_NANOS`] of a free at `freed`.
 pub(crate) fn remade(freed: u64, now: u64) -> bool {
     now.saturating_sub(freed) < REMADE_WITHIN_NANOS
+}
+
+/// How many of a class's last frees the pool notes to count what it makes again
+/// ([`Freed`]): past them the oldest note goes, and an allocation of its length counts as new.
+const FREES_NOTED: usize = 64;
+
+/// A class's idle allocations freed within the last [`REMADE_WITHIN_NANOS`], each as its length
+/// and when its free ended, oldest first: at most [`FREES_NOTED`].
+#[derive(Default)]
+struct Freed(VecDeque<(u64, u64)>);
+
+impl Freed {
+    /// An idle allocation of `len` bytes whose free ended at `at`.
+    fn note(&mut self, len: u64, at: u64) {
+        while (self.0.front()).is_some_and(|&(_, freed)| !remade(freed, at))
+            || self.0.len() >= FREES_NOTED
+        {
+            self.0.pop_front();
+        }
+        self.0.push_back((len, at));
+    }
+
+    /// Whether an allocation of `len` bytes made at `now` is one made again: one of that length,
+    /// which would have served its takes, was freed within the time. That free's note goes, so
+    /// each free counts one make at most.
+    fn remade(&mut self, len: u64, now: u64) -> bool {
+        let at = (self.0.iter()).rposition(|&(freed_len, at)| freed_len == len && remade(at, now));
+        at.and_then(|at| self.0.remove(at)).is_some()
+    }
 }
 
 /// A texture block or an allocation is sparse while it holds something and what it holds is less
@@ -1412,9 +1441,8 @@ struct State {
     /// ([`Limit::HostMemory`]). It tries again once the charge is below it, or after the class's
     /// next take or give-back. The class is not marked failed for it.
     limited: [Option<u64>; 2],
-    /// Per class, when the block-maker thread's last free of an idle allocation of it ended, in
-    /// nanoseconds of [`host_time`](crate::host_time); 0 before one.
-    freed_at: [u64; 2],
+    /// Per class, the idle allocations of it freed last ([`Freed`]).
+    freed: [Freed; 2],
     /// The frees of the pool's in flight, on any thread ([`Freeing`]), by number, and the next
     /// number: an allocation that failed for want of memory waits for those in flight before its
     /// retry ([`Pool::await_frees`]). At most one a thread.
@@ -1583,7 +1611,6 @@ pub(crate) unsafe fn free(device: &ash::Device, memory: vk::DeviceMemory) {
 struct Make {
     block: BlockId,
     allocation: AllocationId,
-    freed_at: u64,
     started: u64,
 }
 
@@ -1645,7 +1672,7 @@ impl Pool {
                 handing_off_release: false,
                 failed: [false, false],
                 limited: [None, None],
-                freed_at: [0, 0],
+                freed: Default::default(),
                 freeing: Vec::new(),
                 free_next: 0,
                 free_asked: 0,
@@ -2440,7 +2467,6 @@ impl Pool {
         Ok(Err(Make {
             block: id,
             allocation: allocation_number(&mut state),
-            freed_at: state.freed_at[index],
             started: make_started,
         }))
     }
@@ -2508,15 +2534,8 @@ impl Pool {
     ) -> Result<Memory, Error> {
         let started = make.started;
         let length = len.max(ALLOCATION_LEN);
-        let mut allocation = make_allocation(
-            core,
-            class,
-            length,
-            Some(site),
-            make.allocation,
-            make.freed_at,
-            None,
-        )?;
+        let mut allocation =
+            make_allocation(core, class, length, Some(site), make.allocation, None)?;
         let made = crate::host_time();
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
@@ -2818,9 +2837,10 @@ impl Pool {
                 self.settle(&mut state, class);
                 let free = Freeing::begin(self, &mut state);
                 drop(state);
+                let len = allocation.len;
                 free_idle(core, allocation, Cause::Short);
                 free.ended();
-                self.lock().freed_at[class.index()] = crate::host_time();
+                self.lock().freed[class.index()].note(len, crate::host_time());
             }
         }
         // And what it began to free since, which it does while a replay runs.
@@ -2916,24 +2936,14 @@ impl Pool {
             self.idle_at(&state, wanted, alloc_len)
         };
         self.clear(core, met, wanted, alloc_len);
-        let (number, freed_at) = {
-            let mut state = self.lock();
-            (allocation_number(&mut state), state.freed_at[index])
-        };
+        let number = allocation_number(&mut self.lock());
         let opaque = Opaque {
             buffer: capture.opaque_buffer_address,
             memory: capture.opaque_memory_address,
         };
         let making = crate::host_time();
-        let mut allocation = make_allocation(
-            core,
-            class,
-            alloc_len,
-            Some(site),
-            number,
-            freed_at,
-            Some(opaque),
-        )?;
+        let mut allocation =
+            make_allocation(core, class, alloc_len, Some(site), number, Some(opaque))?;
         allocation.made = (making, crate::host_time().saturating_sub(making));
         // A device that takes the capture's addresses gives the allocation the capture's device
         // address; one that made it elsewhere gave the guest's addresses nothing.
@@ -3445,16 +3455,12 @@ pub(crate) fn buffer_alignment(device: &ash::Device) -> u64 {
 /// limit refused it ([`Limit::HostMemory`]).
 fn ahead(core: &Core, class: MemoryClass) -> Result<Allocation, Option<u64>> {
     let started = crate::host_time();
-    let (id, freed_at) = {
-        let mut state = core.pool.lock();
-        (allocation_number(&mut state), state.freed_at[class.index()])
+    let id = allocation_number(&mut core.pool.lock());
+    let mut allocation = match make_allocation(core, class, ALLOCATION_LEN, None, id, None) {
+        Ok(allocation) => allocation,
+        Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Some(held)),
+        Err(_) => return Err(None),
     };
-    let mut allocation =
-        match make_allocation(core, class, ALLOCATION_LEN, None, id, freed_at, None) {
-            Ok(allocation) => allocation,
-            Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Some(held)),
-            Err(_) => return Err(None),
-        };
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
@@ -4019,11 +4025,11 @@ fn idle_step<'a>(
     let free = Freeing::begin(pool, &mut state);
     pool.changed.notify_all();
     drop(state);
-    let class = allocation.class;
+    let (class, len) = (allocation.class, allocation.len);
     free_idle(core, allocation, cause);
     free.ended();
     let mut state = pool.lock();
-    state.freed_at[class.index()] = crate::host_time();
+    state.freed[class.index()].note(len, crate::host_time());
     (state, Idle::Freed)
 }
 
@@ -4317,7 +4323,6 @@ fn make_allocation(
     len: u64,
     site: Option<Site>,
     id: AllocationId,
-    freed_at: u64,
     replay: Option<Opaque>,
 ) -> Result<Allocation, Error> {
     let device = &core.device;
@@ -4392,7 +4397,7 @@ fn make_allocation(
     if class == MemoryClass::Private {
         core.counters.made_private(len);
     }
-    if freed_at != 0 && remade(freed_at, crate::host_time()) {
+    if core.pool.lock().freed[class.index()].remade(len, crate::host_time()) {
         (core.counters).remade_after_free(class == MemoryClass::Shared);
     }
     core.counters.rise_by(class.allocation_gauge(), len);

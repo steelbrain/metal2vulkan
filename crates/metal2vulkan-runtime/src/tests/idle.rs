@@ -156,7 +156,9 @@ mod on_device {
     /// allocation of its own length, are taken and given back in turn. After each give-back's
     /// pass the class's idle long bytes are at most the bound; every free is counted over the
     /// bound; the lengths kept are the newest, so the frees took the oldest first; and the
-    /// newest is never freed. Without the bound nothing is freed.
+    /// newest is never freed. Without the bound nothing is freed. None of the lengths' makes counts
+    /// as memory made again (`Metrics::private_remade_after_frees`), though each comes right after a
+    /// free of its class; a make of a length just freed does.
     #[test]
     fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
         use crate::memory::{ALLOCATION_LEN, IDLE_LONG_BYTES};
@@ -207,6 +209,31 @@ mod on_device {
                 lens[lens.len() - kept.len()..],
                 "{name}: the lengths kept, the newest"
             );
+            // Each length was new, so none of the makes made a freed one again, however soon after
+            // a free it came.
+            let remade = |metrics: &Metrics| metrics.private_remade_after_frees;
+            assert_eq!(
+                remade(&after) - remade(&before),
+                0,
+                "{name}: makes of lengths never freed counted as made again"
+            );
+            // A length taken again right after the pass that freed it is one: a few tries, as a
+            // stalled host may let the second pass first.
+            let again = (0..10).any(|_| {
+                let held = idle_long();
+                take_and_give_back(name, &device, len);
+                len = (len + len / 100).next_multiple_of(64 << 10);
+                pool.await_pass();
+                let now = idle_long();
+                let freed = (held.into_iter()).find(|len| !now.contains(len));
+                let Some(freed) = freed else {
+                    return false;
+                };
+                let before = counters.metrics();
+                take_and_give_back(name, &device, freed);
+                remade(&counters.metrics()) - remade(&before) == 1
+            });
+            assert!(again, "{name}: no make of a length just freed counted");
             drop(clock);
         });
     }

@@ -2487,7 +2487,7 @@ impl Counters {
     }
 
     /// An allocation of the pool, of the Shared class where `shared`, made within a second after
-    /// the block-maker thread freed one of its class ([`Metrics::shared_remade_after_frees`]).
+    /// an idle one of its class and length was freed ([`Metrics::shared_remade_after_frees`]).
     pub(crate) fn remade_after_free(&self, shared: bool) {
         let a = &self.atomics;
         let atomic = if shared {
@@ -4769,10 +4769,12 @@ pub struct Metrics {
     /// return, in total: the time the driver may have held them behind the frees, with their own
     /// time in the driver. Each call's time is added as it returns.
     pub submit_call_nanos_during_frees: u64,
-    /// Allocations of the pool's Shared class, unit or long, made within a second after the
-    /// block-maker thread freed an idle allocation of the class: memory given back and taken
-    /// again, the pool looping. Each such allocation costs its own `vkAllocateMemory` and, a
-    /// second or more later, its free.
+    /// Allocations of the pool's Shared class, unit or long, made within a second after an idle
+    /// allocation of the class and of the same length was freed, which would have served the takes
+    /// of this one: memory given back and taken again, the pool looping. Each free counts one such
+    /// allocation at most. An allocation of another length, or past those freed, is the program's
+    /// growth and is not counted. Each one counted costs its own `vkAllocateMemory` and, a second
+    /// or more later, its free.
     pub shared_remade_after_frees: u64,
     /// As [`shared_remade_after_frees`](Self::shared_remade_after_frees), of the Private class.
     pub private_remade_after_frees: u64,
