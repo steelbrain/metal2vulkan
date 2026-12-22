@@ -4016,6 +4016,9 @@ fn submit(
             None => core.recorders.give_back(core, recorder),
         }
     }
+    // The host time just before the submission's calls, 0 where a failure left none to make: the
+    // kernel end of a command buffer that presents, below.
+    let mut called = 0;
     if ok.is_ok() {
         // The host's writes to the Shared memory its command buffers and copy-ins reach are the
         // GPU's before it runs, where the Shared type is not host-coherent (`crate::coherence`).
@@ -4040,7 +4043,8 @@ fn submit(
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (core.work.asking).store(true, Ordering::SeqCst);
         let mut queue = lock(&core.queue);
-        (core.counters).queue_lock_wait(times::host_time().saturating_sub(asked));
+        called = times::host_time();
+        (core.counters).queue_lock_wait(called.saturating_sub(asked));
         // A bind of an import over several dma-bufs since the last submission: this one waits for
         // it, and every later command, in this submission and after it, is ordered after that
         // wait (`crate::import::Sparse`).
@@ -4125,8 +4129,10 @@ fn submit(
             // here, its own scheduled handlers' included, waits on a submitted signal. They run
             // before the completion thread learns of it below, so before its completed handlers.
             // One whose submission failed, or that was withdrawn from it, is not scheduled; its
-            // scheduled handlers run as it retires.
-            let now = times::host_time();
+            // scheduled handlers run as it retires. Its kernel end is the host time before the
+            // calls, not after them, as the GPU may have run it by their return: no command
+            // buffer an Apple M3 Max ran ended on the GPU before its kernel end (probe
+            // `command_buffer_time_order.m` in the conformance crate).
             for (cb, pending, error) in &mut finished {
                 if error.is_none() && withdrawn.contains(&pending.seq) {
                     *error = Some(CommandBufferError::OutOfMemory);
@@ -4134,7 +4140,7 @@ fn submit(
                 }
                 if error.is_none() && pending.gpu.presents() {
                     let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-                    cb.scheduled(now, !scheduled.is_empty());
+                    cb.scheduled(called, !scheduled.is_empty());
                     if !scheduled.is_empty() {
                         command::run_scheduled(Arc::clone(cb), scheduled);
                     }
@@ -4263,6 +4269,10 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
         // held.
         false => unsafe { core.device.queue_submit2(*queue, &infos, vk::Fence::null()) },
     };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    std::thread::sleep(std::time::Duration::from_millis(
+        core.late_submits.load(Ordering::Relaxed),
+    ));
     let nanos = times::host_time().saturating_sub(began);
     core.counters.submit_call(nanos);
     let met_free = call.met_free();

@@ -3477,7 +3477,7 @@ pub struct Metrics {
     /// spans of 2^22 us (about 4.19 s) or more. The span runs from the host time at the commit to
     /// the [`kernel_end_time`](crate::CommandBuffer::kernel_end_time): its last segment joining a
     /// submission, passed to `vkQueueSubmit2` at once or held in its queue's group, or for one
-    /// that presents a drawable, that call's return. Counted as each is scheduled; one that ends
+    /// that presents a drawable, just before that call. Counted as each is scheduled; one that ends
     /// unscheduled counts none.
     pub commit_to_scheduled: [u64; STAGE_BUCKETS],
     /// The spans [`commit_to_scheduled`](Self::commit_to_scheduled) counts, summed, in
@@ -3488,7 +3488,8 @@ pub struct Metrics {
     /// [`kernel_end_time`](crate::CommandBuffer::kernel_end_time) to their
     /// [`gpu_start_time`](crate::CommandBuffer::gpu_start_time), in the buckets of
     /// [`commit_to_scheduled`](Self::commit_to_scheduled); 0 where the GPU start is placed before
-    /// the kernel end, as for one that presents, scheduled once its call returned. Counted on the
+    /// the kernel end, as for one whose first commands went before an event wait among them. For
+    /// one that presents, the span holds its `vkQueueSubmit2` calls. Counted on the
     /// completion thread as each retires, before its handlers run; one without GPU times counts
     /// none here or in the two below, and nor does one with nothing for the GPU whose submission
     /// is a Managed buffer's copy-in: the copy's GPU run is the runtime's own

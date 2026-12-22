@@ -872,6 +872,7 @@ labels! {
     PresentHeadless = "present_headless",
     PresentHoldsSubmissions = "present_holds_submissions",
     PresentInputViews = "present_input_views",
+    PresentKernelEnd = "present_kernel_end",
     PresentOutOfMemory = "present_out_of_memory",
     PresentRefusals = "present_refusals",
     PresentTwo = "present_two",

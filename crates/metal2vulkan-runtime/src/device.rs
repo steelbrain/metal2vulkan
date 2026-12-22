@@ -408,6 +408,10 @@ pub(crate) struct Core {
     /// driver before [`fail_submits`](Self::fail_submits) takes the next.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) pass_submits: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many milliseconds each of the submit thread's `vkQueueSubmit2`
+    /// calls takes to return once the driver has its work, a driver's slow return.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) late_submits: std::sync::atomic::AtomicU64,
     /// For the device tests: how many more begins of an upload's command buffer
     /// (`submit::Upload::begin`) fail as `vkBeginCommandBuffer` out of device memory, in place of
     /// the driver's calls, the upload's recorder taken and given back.
@@ -1295,6 +1299,8 @@ impl Device {
             fail_submits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             pass_submits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            late_submits: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_record_begins: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

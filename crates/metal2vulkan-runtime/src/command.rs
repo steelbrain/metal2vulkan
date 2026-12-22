@@ -1451,8 +1451,13 @@ impl CommandBuffer {
     }
 
     /// `kernelEndTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
-    /// seconds: the host time at which it was scheduled, its last segment joining a submission; 0
-    /// before then, and for one that ended without being scheduled.
+    /// seconds: the host time at which it was scheduled, its last segment joining a submission, or
+    /// for one that presents a drawable, just before the `vkQueueSubmit2` calls that schedule it; 0
+    /// before then, and for one that ended without being scheduled. Where it has GPU times, never
+    /// later than its [`gpu_end_time`](Self::gpu_end_time), nor than its
+    /// [`gpu_start_time`](Self::gpu_start_time) but where an event's wait or signal, or a texture
+    /// placed over heap memory they used, parts its commands: the first of those may run before
+    /// the last are scheduled, as an Apple M3 Max runs the ones before an event's wait.
     pub fn kernel_end_time(&self) -> u64 {
         self.state().times.kernel_end
     }
@@ -1461,42 +1466,45 @@ impl CommandBuffer {
     /// the timestamp written where its first commands began, placed on the host clock by the
     /// device's last pairing of its clock with the host's, never later than the completion the
     /// runtime observed and never earlier than [`kernel_start_time`](Self::kernel_start_time),
-    /// before which none of its work goes to the GPU. A device with clock calibration pairs by
-    /// reading both clocks together (`vkGetCalibratedTimestampsKHR`, or the EXT's, as the device
-    /// starts and again at a completion once 100 ms have passed since the last). A device without
-    /// it pairs by the completion: the latest end timestamp of the command buffers the runtime saw
-    /// complete together, at the host time it saw them, taken at the first completion and again at
-    /// a completion once 100 ms have passed. Where Metal reports the moment the GPU began, such a
-    /// device reports one later by up to the time the runtime took to see a completion. On either,
-    /// two command buffers of one queue can be reported overlapping, or a later one starting before
-    /// an earlier one's end or start, by up to the difference of two completions' latencies
-    /// without clock calibration, and by up to the calibration's error with it (the runtime's
-    /// known gaps). 0 until it completes; for one that ended with an error, its run's times where
-    /// the GPU ran it, as Metal reports them for such a command buffer, and 0 where no timestamp
-    /// was read (the device lost, out of memory, or it ended before its work was submitted). One
-    /// whose segments hold no commands, no event wait and no event signal writes no timestamp:
-    /// where it completed or ended [`InvalidResource`](CommandBufferError::InvalidResource), its
-    /// start and end are one time, the latest GPU end of its queue's command buffers before it, or
-    /// its kernel end where that is later, as Metal reports for a command buffer that does no work.
+    /// before which none of its work goes to the GPU, nor than
+    /// [`kernel_end_time`](Self::kernel_end_time) where nothing parts its commands. A device with
+    /// clock calibration pairs by reading both clocks together (`vkGetCalibratedTimestampsKHR`, or
+    /// the EXT's, as the device starts and again at a completion once 100 ms have passed since the
+    /// last). A device without it pairs by the completion: the latest end timestamp of the command
+    /// buffers the runtime saw complete together, at the host time it saw them, taken at the first
+    /// completion and again at a completion once 100 ms have passed. Where Metal reports the moment
+    /// the GPU began, such a device reports one later by up to the time the runtime took to see a
+    /// completion. On either, two command buffers of one queue can be reported
+    /// overlapping, or a later one starting before an earlier one's end or start, by up to the difference of two completions'
+    /// latencies without clock calibration, and by up to the calibration's error with it (the
+    /// runtime's known gaps). 0 until it completes; for one that ended with an error, its run's
+    /// times where the GPU ran it, as Metal reports them for such a command buffer, and 0 where no
+    /// timestamp was read (the device lost, out of memory, or it ended before its work was
+    /// submitted). One whose segments hold no commands, no event wait and no event signal writes no
+    /// timestamp: where it completed or ended
+    /// [`InvalidResource`](CommandBufferError::InvalidResource), its start and end are one time,
+    /// the latest GPU end of its queue's command buffers before it, or its kernel end where that is
+    /// later, as Metal reports for a command buffer that does no work.
     pub fn gpu_start_time(&self) -> u64 {
         self.state().times.gpu_start
     }
 
     /// `GPUEndTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives seconds:
-    /// the timestamp written as the last command of its last segment, after the copies back of
-    /// the images its commands wrote to their buffers and its end barrier (with the moves of the
+    /// the timestamp written as the last command of its last segment, after the copies back of the
+    /// images its commands wrote to their buffers and its end barrier (with the moves of the
     /// drawables it presents), so that from [`gpu_start_time`](Self::gpu_start_time) it spans all
     /// the GPU work done for it. Placed on the host clock by the device's last pairing as
     /// [`gpu_start_time`](Self::gpu_start_time) is, with its differences from Metal's, and never
-    /// later than the completion the runtime observed; their difference is the two timestamps'
-    /// own span on every device, but for a span longer than the host time from
-    /// [`kernel_start_time`](Self::kernel_start_time) to that completion, which no run between
-    /// the two takes on the host's clock: its end is the completion. The uploads and copy-ins the
-    /// runtime submits ahead of it are not in it
+    /// later than the completion the runtime observed nor earlier than
+    /// [`kernel_end_time`](Self::kernel_end_time); their difference is the two timestamps' own span
+    /// on every device, but for a span longer than the host time from the earliest its kernel times
+    /// let it begin to that completion, which no run between the two takes on the host's clock: its
+    /// end is the completion. The uploads and copy-ins the runtime submits ahead of it are not in
+    /// it
     /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
-    /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran
-    /// it, and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its
-    /// start time for one that writes no timestamp.
+    /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran it,
+    /// and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its start
+    /// time for one that writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
     }
@@ -3035,7 +3043,8 @@ impl Building {
 
 impl CbInner {
     /// The last segment joined a submission at `now`: passed to `vkQueueSubmit2` at once, or held
-    /// in its queue's group. With `handlers`, its scheduled handlers are still to run
+    /// in its queue's group; or for one that presents a drawable, went in the calls begun at `now`,
+    /// which returned. With `handlers`, its scheduled handlers are still to run
     /// ([`run_scheduled`]), and a wait for its scheduling waits for them.
     pub(crate) fn scheduled(&self, now: u64, handlers: bool) {
         let mut state = lock(&self.state);
@@ -3068,10 +3077,13 @@ impl CbInner {
 
     /// Its kernel start ([`CommandBuffer::kernel_start_time`]): the host time at its commit, raised
     /// as it is scheduled to the time its queue's command buffer before it was, before any of its
-    /// work goes to the GPU, so its GPU times are placed no earlier (`Calibration::place`). Final
-    /// before the completion thread learns of its submission.
-    pub(crate) fn kernel_start(&self) -> u64 {
-        lock(&self.state).times.kernel_start
+    /// work goes to the GPU; and its kernel end ([`CommandBuffer::kernel_end_time`]), before its
+    /// last segment goes. So its GPU times are placed no earlier than each allows
+    /// (`complete::Retiree::earliest_start`). Final before the completion thread learns of its
+    /// submission.
+    pub(crate) fn kernel_times(&self) -> (u64, u64) {
+        let times = &lock(&self.state).times;
+        (times.kernel_start, times.kernel_end)
     }
 
     /// Its start and end timestamps, once its submission signalled having recorded both: none

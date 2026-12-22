@@ -4304,8 +4304,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Metal's (`mach_absolute_time`) does not. Metal gives seconds. `kernel_start_time` is the commit, or
   once it is scheduled, the `kernel_end_time` of its queue's command buffer before it where that
   is later, as Metal schedules a queue's command buffers in order; `kernel_end_time` is the time
-  it was scheduled. `gpu_start_time` and `gpu_end_time` are two
-  timestamp queries, one written where its first commands begin and one as the last command of
+  it was scheduled: as its last segment joined a submission, or for one that presents a drawable,
+  just before the `vkQueueSubmit2` calls that schedule it. `gpu_start_time` and `gpu_end_time`
+  are two timestamp queries, one written where its first commands begin and one as the last command of
   its last segment, after the copies back of the images its commands wrote and its end barrier,
   so the two span all the GPU work done for it, read once it completes with no wait, and placed
   on the host clock by the device's last pairing of a GPU tick with a host time. A device with
@@ -4321,19 +4322,27 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   time the completion thread observed the command buffer complete: where the pairing would place
   the end after it, the pairing's host time moves earlier by the excess, for that command buffer
   and every later one, so the two times move together and `gpu_end_time - gpu_start_time` stays
-  the two timestamps' own span. Nor is `gpu_start_time` ever earlier than `kernel_start_time`,
-  before which none of the command buffer's work goes to the GPU: where the pairing would place
-  the start before it, the pairing's host time moves later by the deficit, in the same way. A
-  span longer than the host time from `kernel_start_time` to the completion observed, which no run
-  between the two takes on the host clock, fits neither bound: its start is `kernel_start_time`
-  and its end that completion. Mesa's drivers read the two clocks of a calibration in turn, in
+  the two timestamps' own span. Nor is `gpu_end_time` ever earlier than
+  `kernel_end_time`, after which the last of the command buffer's work goes to the GPU, or
+  `gpu_start_time` than `kernel_start_time`, before which none does, nor than `kernel_end_time`
+  where its commands are one segment (an event's wait or signal parts them, and so does a texture
+  placed over heap memory the commands before used): where the pairing would place either
+  earlier, the pairing's host time moves later by the deficit, in the same way. Metal's
+  documentation states no order between the kernel times and the GPU times. An Apple M3 Max
+  (macOS 27.0.1) reported this one for each of 7,840 command buffers, 80 of them presenting, and
+  began the 40 whose commands an event's wait parted before their `kernelEndTime` (probe
+  `command_buffer_time_order.m` in the conformance crate). A span longer than the host time from
+  the earliest such start to the completion observed, which no run between the two takes on the
+  host clock, fits neither bound: its start is that earliest one and its end that completion.
+  Mesa's drivers read the two clocks of a calibration in turn, in
   the order asked, the GPU's first, so a calibration's host time trails its GPU tick by the time
   between the reads; a pairing by a completion trails it by the time the thread took to see the
   completion; and each completion bounds either from above. A command buffer placed before a move
   keeps its times, so a later one keeps its order against it only where the move is no larger
-  than the gap between them on the GPU: with clock calibration a move needs a calibration that
-  trails its tick by more than a completion's latency, and without it each later completion seen
-  sooner after its end than the pairing's makes one (Known gaps). Over 2,000 calibrated timestamps
+  than the gap between them on the GPU: with clock
+  calibration a move needs a calibration that trails its tick by more than a completion's
+  latency, and without it each later completion seen sooner after its end than the pairing's makes
+  one (Known gaps). Over 2,000 calibrated timestamps
   calls on each card, read as the runtime reads them, the GPU's domain first, 1,000 of them 1 ms
   apart with the GPU idle and 1,000 right after a completion, the host clock read around the calls
   showed the host value taken after the GPU tick it pairs in 557 of them on an Iris Xe with Mesa
@@ -4630,7 +4639,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   and resets the ring, where Metal runs the command buffer within its own watchdog's longer bound.
 - On a device without clock calibration, GPU times are placed by its completions, each later than
   the GPU's own by up to the time the completion thread took to see a completion, and earlier by
-  no more than the clocks' drift over 100 ms, never before the command buffer's `kernel_start_time`. Two command buffers of one queue can then be reported overlapping, or a later one starting
+  no more than the clocks' drift over 100 ms, never before the command buffer's kernel times allow. Two command buffers of one queue can then be reported overlapping, or a later one starting
   before an earlier one's end, by up to the difference of two completions' latencies; each span is
   exact (`gpu_end_time - gpu_start_time`).
 - With clock calibration, too, two command buffers of one queue can be reported overlapping, or a

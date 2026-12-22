@@ -12,15 +12,16 @@
 //! The GPU times are the two timestamps placed on the host clock by the device's last pairing of a
 //! GPU tick with a host time ([`Calibration`]), the pairing moved earlier where it would place a
 //! command buffer's end after the host time the completion thread saw it complete, and later where
-//! it would place its start before its kernel start. A device with clock calibration
+//! it would place its end before its kernel end, or its start before its kernel start (before its
+//! kernel end too, where all its commands went to the GPU after it). A device with clock calibration
 //! (`VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, whose time domains hold
 //! both of [`TIME_DOMAINS`](crate::floor::TIME_DOMAINS)) pairs by reading both clocks together: as
 //! the device starts, then at a completion once [`CALIBRATION_PERIOD`] has passed since the last. A
 //! device without it pairs by the completion itself: the latest end timestamp of the completion
 //! thread's round with the host time the thread saw the round complete, taken at its first
 //! completion, then at a completion once [`CALIBRATION_PERIOD`] has passed since the last. The
-//! kernel times are the host time at commit and when the submit call that passed the last segment
-//! returned.
+//! kernel times are the host time at commit and as its last segment joined a submission, or for one
+//! that presents a drawable, just before the submit calls that passed it.
 
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
@@ -313,7 +314,8 @@ impl Calibration {
     }
 
     /// The host times of a command buffer's two timestamps, apart by the ticks' own span
-    /// ([`Ticks::span`]), between `from`, its kernel start, and `seen`, the host time the
+    /// ([`Ticks::span`]), between `from`, the earliest host time its commands can have begun
+    /// (`complete::Retiree::earliest_start`, by its kernel times), and `seen`, the host time the
     /// completion thread saw it complete. Where its end would fall after `seen`, the pairing's
     /// host time moves earlier by that excess, and where its start would fall before `from`,
     /// later by that deficit, for this placement and every later one, so the two move together.
@@ -321,14 +323,14 @@ impl Calibration {
     /// drivers read the domains in turn, in the order asked, the GPU's first) or where it is a
     /// completion seen after its end ([`seen`](Self::seen)), and each completion bounds it from
     /// above. It is early where the host's clock is read before the GPU's tick, or where the
-    /// GPU's clock runs slow against the host's since the pairing, and each kernel start bounds it
-    /// from below: none of a command buffer's work goes to the GPU before its commit, or before
-    /// its queue's command buffer before it is scheduled. So a move only takes it toward the
-    /// moment of the tick. A command buffer placed before a move keeps its times: one placed
-    /// after a move earlier of more than the gap between the two starts before the earlier one's
-    /// end. A span longer than the host time from `from` to `seen`, which no run between the two
-    /// can take on the host's clock, fits neither bound: its start is `from` and its end `seen`.
-    /// A float-to-integer cast saturates at 0.
+    /// GPU's clock runs slow against the host's since the pairing, and each `from` bounds it from
+    /// below: none of a command buffer's work goes to the GPU before its commit, or before its
+    /// queue's command buffer before it is scheduled, and the last of it goes after its kernel
+    /// end. So a move only takes it toward the moment of the tick. A command buffer placed before
+    /// a move keeps its times: one placed after a move earlier of more than the gap between the
+    /// two starts before the earlier one's end. A span longer than the host time from `from` to
+    /// `seen`, which no run between the two can take on the host's clock, fits neither bound: its
+    /// start is `from` and its end `seen`. A float-to-integer cast saturates at 0.
     pub(crate) fn place(
         &mut self,
         ticks: &Ticks,

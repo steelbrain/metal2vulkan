@@ -2064,13 +2064,15 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A command buffer's GPU times never begin before its kernel start, by however much a
+    /// A command buffer's GPU times never begin before its kernel end, by however much a
     /// pairing's host time leads its GPU tick, and stay apart by their timestamps' own span: on a
     /// device with clock calibration, each calibration here read a second early, whose placed
     /// times would fall a second before their commits; on one without, whose pairing is a
-    /// completion seen after its end, as the device's clocks give it.
+    /// completion seen after its end, as the device's clocks give it. One an event's signal parts,
+    /// whose first commands may go before it is scheduled, begins no earlier than its kernel start
+    /// and ends no earlier than its kernel end.
     #[test]
-    fn every_device_places_gpu_times_no_earlier_than_their_kernel_start() {
+    fn every_device_places_gpu_times_no_earlier_than_their_kernel_times() {
         each_device_in_both_time_forms(Label::CommandTimesEarly, |name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
@@ -2116,16 +2118,34 @@ pub(crate) mod on_device {
                 (8, 8),
                 "{name}: every one placed"
             );
+            let kernel = |cb: &CommandBuffer| (cb.kernel_start_time(), cb.kernel_end_time());
             for (((start, end, handled), span), command_buffer) in
                 ends.iter().zip(&spans).zip(&committed)
             {
-                let kernel_start = command_buffer.kernel_start_time();
+                let (from, to) = kernel(command_buffer);
                 assert!(
-                    0 < kernel_start && kernel_start <= *start && start <= end && end <= handled,
-                    "{name}: kernel start {kernel_start}, GPU {start}..{end}, handler {handled}"
+                    0 < from && from <= to && to <= *start && start <= end && end <= handled,
+                    "{name}: kernel {from}..{to}, GPU {start}..{end}, handler {handled}"
                 );
                 assert_eq!(end - start, *span, "{name}: the span of {start} {end}");
             }
+            // By a pairing of its own.
+            thread::sleep(Duration::from_nanos(
+                crate::times::CALIBRATION_PERIOD * 3 / 2,
+            ));
+            let event = shared_event(&device);
+            let parted = queue.command_buffer().expect("a command buffer");
+            fill(&parted, &buffer, 8);
+            (parted.encode_signal_event(event.as_event(), 1)).expect("a signal");
+            fill(&parted, &buffer, 9);
+            parted.commit().expect("a commit");
+            finished(name, &parted);
+            let (from, to) = kernel(&parted);
+            let (start, end) = (parted.gpu_start_time(), parted.gpu_end_time());
+            assert!(
+                0 < from && from <= to && from <= start && start <= end && to <= end,
+                "{name}: parted: kernel {from}..{to}, GPU {start}..{end}"
+            );
             if core.calibrated.is_some() {
                 let read = device.counters().metrics().calibrations - calibrations;
                 assert!(read >= 1, "{name}: no calibration read a second early");

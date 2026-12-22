@@ -526,6 +526,84 @@ mod on_device {
         });
     }
 
+    /// A command buffer that presents ends its scheduling before its submission's calls, not as
+    /// they return, when the GPU may have run it already: with the driver's `vkQueueSubmit2` made
+    /// to return [`LATE`] after it took the work (`Core::late_submits`), its kernel end is that
+    /// long before a wait for its scheduling returns, and no later than its GPU start and end, the
+    /// order an Apple M3 Max reports for each command buffer that presents (probe
+    /// `command_buffer_time_order.m` in the conformance crate).
+    #[test]
+    fn every_device_ends_a_presenting_command_buffers_scheduling_before_the_gpu_ran_it() {
+        /// The calls' late return: past any fill's own latency.
+        const LATE: Duration = Duration::from_millis(100);
+        each_device(Label::PresentKernelEnd, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let info = swapchain(USAGE);
+            let stand_in = StandIn::new(&device, &info);
+            let ready = semaphore(&device);
+            let mut arena = Arena::new(&device);
+            let out = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            // SAFETY: the stand-in is made with `info` on the device, in the undefined layout,
+            // and is destroyed as a swapchain may be, below.
+            let drawable = unsafe {
+                device.new_drawable_texture(
+                    &descriptor(TextureUsage::RENDER_TARGET),
+                    Some(4096),
+                    stand_in.image,
+                    &info,
+                )
+            }
+            .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"));
+            settled(&device);
+            // SAFETY: the stand-in is the test's, in the undefined layout, and nothing reads it.
+            unsafe { drawable.drawable_acquired() }.expect("an acquire");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let clear = ClearColor::new(0.2, 0.6, 0.0, 1.0);
+            pass(&command_buffer, &drawable, Some(clear));
+            // SAFETY: `ready` is a binary semaphore of the device, unsignalled with no signal or
+            // wait pending, and lives past the command buffer.
+            unsafe { command_buffer.present_drawable(&drawable, ready) }
+                .unwrap_or_else(|error| panic!("{name}: a present: {error}"));
+            let late = &device.core().late_submits;
+            late.store(LATE.as_millis() as u64, Ordering::Relaxed);
+            command_buffer.commit().expect("a commit");
+            command_buffer
+                .wait_until_scheduled()
+                .expect("a wait outside a handler");
+            let scheduled = host_time();
+            late.store(0, Ordering::Relaxed);
+            show(&device, stand_in.image, ready, &out).expect("the stand-in present");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let kernel = (
+                command_buffer.kernel_start_time(),
+                command_buffer.kernel_end_time(),
+            );
+            let gpu = (
+                command_buffer.gpu_start_time(),
+                command_buffer.gpu_end_time(),
+            );
+            println!("{name}: a presenting command buffer: kernel {kernel:?}, GPU {gpu:?}, seen scheduled at {scheduled}");
+            assert!(
+                kernel.1 + LATE.as_nanos() as u64 <= scheduled,
+                "{name}: scheduled at {}, before the calls that returned by {scheduled}",
+                kernel.1
+            );
+            assert!(
+                0 < kernel.0 && kernel.0 <= kernel.1 && kernel.1 <= gpu.0 && gpu.0 <= gpu.1,
+                "{name}: kernel {kernel:?}, GPU {gpu:?}"
+            );
+            drop((command_buffer, drawable));
+            // SAFETY: every submission that used the image or the semaphore has completed, and
+            // nothing uses either again.
+            unsafe {
+                stand_in.destroy(&device);
+                device.raw().device.destroy_semaphore(ready, None);
+            }
+        });
+    }
+
     /// A drawable whose swapchain gives its images the input attachment usage, as a consumer's
     /// may, is viewed as an attachment with that usage only on a device without the attachment
     /// feedback loop, whose own inputs form reads it in place (`crate::render_pass`). On a device

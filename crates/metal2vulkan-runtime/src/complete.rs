@@ -755,13 +755,20 @@ impl Retiree {
         }
     }
 
-    /// A command buffer's kernel start ([`CbInner::kernel_start`]), no later than its GPU start
-    /// (`Calibration::place`); 0 for anything else.
-    fn kernel_start(&self) -> u64 {
-        match &self.item {
-            Item::Command { cb, .. } => cb.kernel_start(),
-            _ => 0,
-        }
+    /// The earliest host time the commands of a command buffer whose GPU run took `run`
+    /// nanoseconds can have begun, by its kernel times ([`CbInner::kernel_times`]), for
+    /// `Calibration::place`; 0 for anything else. None began before its kernel start. Its last
+    /// segment went to the GPU after its kernel end, so none of one segment began before that,
+    /// and one of several, whose first may have gone before it, did not end before it.
+    fn earliest_start(&self, run: u64) -> u64 {
+        let Item::Command { cb, gpu, .. } = &self.item else {
+            return 0;
+        };
+        let (start, end) = cb.kernel_times();
+        start.max(match gpu.segments.len() {
+            1 => end,
+            _ => end.saturating_sub(run),
+        })
     }
 
     /// In flight at a loss.
@@ -1022,7 +1029,8 @@ pub(crate) fn run(core: Arc<Core>) {
             // Each completed command buffer's timestamps are placed on the host clock by the
             // last pairing, taken again first where the period has passed since it, moved
             // earlier where it would place an end after the host time the thread saw it complete,
-            // and later where it would place a start before the command buffer's kernel start.
+            // and later where it would place a start or an end before the command buffer's kernel
+            // times allow (`Retiree::earliest_start`).
             // A device with clock calibration reads both clocks; one without pairs the round's
             // latest end with that host time, so the round's own command buffers are placed by
             // it, the device's first included. The round's steps are timed by clock reads around
@@ -1075,13 +1083,13 @@ pub(crate) fn run(core: Arc<Core>) {
                         last_end = Some(end);
                     }
                 }
-                let times = stamps
-                    .zip(calibration.as_mut())
-                    .map(|(stamps, calibration)| {
-                        let within = (retiree.kernel_start(), seen);
-                        calibration.place(&core.ticks, stamps, within)
-                    });
                 let gpu_run = stamps.map(|(start, end)| core.ticks.span(start, end));
+                let times = (stamps.zip(gpu_run)).zip(calibration.as_mut()).map(
+                    |((stamps, run), calibration)| {
+                        let within = (retiree.earliest_start(run), seen);
+                        calibration.place(&core.ticks, stamps, within)
+                    },
+                );
                 let early = retiree.value < retiree.last;
                 if !early {
                     for (queue, run) in deferred.drain(..) {
