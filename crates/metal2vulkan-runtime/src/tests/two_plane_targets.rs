@@ -1115,14 +1115,18 @@ mod on_device {
         (buffer, texture, at, rows)
     }
 
-    /// Whether a function reads a surface's texture of render-target usage alone, its planes in
-    /// images of their own where `apart`: where the images are at home in a layout an element
-    /// names. In place they are at home in the general layout. An image of its own is there under
-    /// unified image layouts, and on a device without the attachment feedback loop, where a colour
-    /// target is an input attachment; else it is at home in the attachment layout.
-    fn reads_unasked(device: &Device, apart: bool) -> bool {
+    /// Whether a function reads `texture`, a surface's texture of render-target usage alone: where
+    /// its planes are at home in a layout an element names. In place they are at home in the
+    /// general layout. In images of their own, which every device makes one rounding past the
+    /// pitch and a device makes at the pitch too where it lays no linear image over the buffer's
+    /// memory (`Texture::copied_over`), they are there under unified image layouts, and on a
+    /// device without the attachment feedback loop, where a colour target is an input attachment;
+    /// else they are at home in the attachment layout.
+    fn reads_unasked(device: &Device, texture: &Texture) -> bool {
         let core = device.core();
-        !apart || core.capabilities.unified_layouts || !core.capabilities.feedback_loop
+        texture.copied_over().is_none()
+            || core.capabilities.unified_layouts
+            || !core.capabilities.feedback_loop
     }
 
     /// The forms of [`surface_texture`]'s planes, each at a texture index of its own: in place
@@ -1161,8 +1165,8 @@ mod on_device {
                     };
                     let parent = view(&original, first + 2);
                     let child = view(&parent, first + 4);
-                    let readable =
-                        usage.contains(TextureUsage::SHADER_READ) || reads_unasked(&device, apart);
+                    let readable = usage.contains(TextureUsage::SHADER_READ)
+                        || reads_unasked(&device, &original);
                     assert_eq!(parent.two_plane(), readable, "{name}: the view's element");
                     assert_eq!(child.two_plane(), readable, "{name}: its view's element");
                     drop((original, parent));
@@ -1256,7 +1260,7 @@ mod on_device {
                 let (buffer, target, ..) = surface_texture(name, &device, usage, (index, apart));
                 assert_eq!(planed(), 0, "{name}: {apart}: no read of it declared");
                 let read = target.uses().contains(TextureUsage::SHADER_READ);
-                if !reads_unasked(&device, apart) {
+                if !reads_unasked(&device, &target) {
                     assert!(!read, "{name}: a copy at home in the attachment layout");
                     let answers = readers.encode(name, &device, &target).answers;
                     for slot in [&answers[0], &answers[2]] {
