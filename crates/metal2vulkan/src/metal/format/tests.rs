@@ -2862,11 +2862,12 @@ fn the_srgb_straggler_is_held_for_copies_alone_and_keeps_its_footprint() {
 /// one asserted here. That is the measurement, not a restatement of the rule: a red of
 /// `0.0333404541` is half 0.033325195, whose product with 15 is 0.49988, which stores 0, while the
 /// exact product 0.50011 would store 1.
-/// A color attachment whose clear the device converts into a unorm, snorm or sRGB code is
-/// `normalized_color`: the 8-, 10- and 16-bit unorm formats, the packed ones, `A8Unorm`, the snorm
-/// formats and the sRGB ones. A float, integer, extended-range or depth format is not.
+/// An attachment whose clear the device converts is `clear_converted`: the 8-, 10- and 16-bit
+/// unorm formats, the packed ones, `A8Unorm`, the snorm and sRGB formats, the half-float and
+/// small-float ones, and the unorm depths. A 32-bit float, integer, extended-range or stencil
+/// format, and one no pass renders, is not.
 #[test]
-fn normalized_colors_are_the_unorm_snorm_and_srgb_attachments() {
+fn a_clear_is_converted_into_every_attachment_of_other_than_32_bit_floats_and_integers() {
     use PixelFormat as P;
     for pf in [
         P::RGBA8Unorm,
@@ -2878,20 +2879,28 @@ fn normalized_colors_are_the_unorm_snorm_and_srgb_attachments() {
         P::B5G6R5Unorm,
         P::A8Unorm,
         P::RG8Snorm,
-    ] {
-        assert!(normalized_color(pf), "{pf:?}");
-    }
-    for pf in [
+        P::R16Float,
         P::RGBA16Float,
-        P::RGBA32Float,
         P::RG11B10Float,
         P::RGB9E5Float,
-        P::RGBA8Uint,
-        P::BGR10XR,
         P::Depth16Unorm,
-        P::Depth32Float,
+        P::Depth24UnormStencil8,
     ] {
-        assert!(!normalized_color(pf), "{pf:?}");
+        assert!(clear_converted(pf), "{pf:?}");
+    }
+    for pf in [
+        P::R32Float,
+        P::RGBA32Float,
+        P::RGBA8Uint,
+        P::RGBA16Sint,
+        P::BGR10XR,
+        P::YCBCR84202P,
+        P::Depth32Float,
+        P::Depth32FloatStencil8,
+        P::Stencil8,
+        P::BC1RGBA,
+    ] {
+        assert!(!clear_converted(pf), "{pf:?}");
     }
 }
 

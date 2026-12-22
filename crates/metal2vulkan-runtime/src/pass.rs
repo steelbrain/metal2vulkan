@@ -482,14 +482,15 @@ impl RenderPassDescriptor {
     /// planes (two-plane RGB or converted) and its color resolves, each once,
     /// in [`PrecisionNote`]'s order, decided by the descriptor alone, never by a clear's colour,
     /// and returned by value, with nothing allocated ([`PassNotes`]).
-    /// [`PrecisionNote::DeviceColorConversion`] where a color attachment whose texture (or view)
-    /// has a unorm, snorm or sRGB format (`metal::format::normalized_color`, which each texture
-    /// and view answers once, at its making) loads by `Clear`:
-    /// the device converts the clear colour's `float` to the stored code, which Vulkan lets be
-    /// either code nearest the value and, for an sRGB channel, the device's own encoding, where
-    /// Metal stores its own clear's code (an sRGB channel's through its twelve-bit table); and a
-    /// target rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in
-    /// `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
+    /// [`PrecisionNote::DeviceColorConversion`] where a color or depth attachment whose clear the
+    /// device converts, by its texture's (or view's) format (`metal::format::clear_converted`,
+    /// which each texture and view answers once, at its making), loads by `Clear`. The device
+    /// converts the clear value's `float`: for a unorm or snorm channel, and a `Depth16Unorm` or
+    /// `Depth24Unorm_Stencil8` depth, Vulkan lets it store either code nearest the value, for an
+    /// sRGB channel its own encoding, and for a half-float or small-float channel its own
+    /// rounding, where Metal stores its own clear's code (an sRGB channel's through its twelve-bit
+    /// table); and a target rendered through its 8-bit sRGB word stores the codes of the sRGB
+    /// transfer in `f64`. Metal's codes for such a clear are unmeasured. Also where a color attachment's texture
     /// is `RGB8_444_2P` or `RGB8_420_2P` and its store action is not `DontCare`, whatever its
     /// load: the pass holds the texture's values in its image of floats as `half`s, as Metal's
     /// tile holds them, each the nearest-even `half` of the `float` written there (the clear
@@ -512,17 +513,21 @@ impl RenderPassDescriptor {
     /// (or is `Unknown` with a resolve texture), as Vulkan's `AVERAGE` leaves the average's
     /// rounding, and an sRGB format's conversion, to the device. Empty where neither holds: an
     /// integer clear's code is the runtime's own (truncated and saturated), a 32-bit float clear
-    /// stores the `float`, and a depth or stencil resolve keeps one sample's value, or the least or
-    /// greatest. A clear of a half-float or small-float channel, and of a `Depth16Unorm` depth,
-    /// which the device converts too, carry no note yet (the runtime's known gaps of render
-    /// encoders).
+    /// or 32-bit depth stores the `float`, and a depth or stencil resolve keeps one sample's value,
+    /// or the least or greatest.
     pub fn precision_notes(&self) -> PassNotes {
         let mut notes = PassNotes::default();
+        let depth = &self.depth_attachment;
+        if depth.load_action == LoadAction::Clear
+            && (depth.texture.as_ref()).is_some_and(Texture::clear_converted)
+        {
+            notes = notes.with(0);
+        }
         for c in &self.color_attachments {
             let Some(texture) = &c.texture else {
                 continue;
             };
-            if c.load_action == LoadAction::Clear && texture.normalized_color() {
+            if c.load_action == LoadAction::Clear && texture.clear_converted() {
                 notes = notes.with(0);
             }
             let stores_planes = crate::texture::renders_planes(texture.descriptor().pixel_format)

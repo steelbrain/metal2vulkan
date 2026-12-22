@@ -2505,26 +2505,32 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     Some(WriteConversion::Rules(rules))
 }
 
-/// Whether a color attachment of `pf` has a unorm, snorm or sRGB channel (a `Unorm`, `HalfUnorm`,
-/// `Snorm` or `Srgb` [`ChannelWrite`] rule of its color writes): one whose stored code a render
-/// pass's clear takes from the device's conversion of the clear colour's `float`, which Vulkan
-/// lets be either code nearest the value (`convertFloatToUint`, `convertFloatToInt`), and, for an
-/// sRGB channel, the device's own encoding. `false` for a float, integer, extended-range, YCbCr,
-/// depth or stencil format, and for one that is no color attachment.
-pub fn normalized_color(pf: PixelFormat) -> bool {
-    let normalized = |rule: &ChannelWrite| {
+/// Whether a render pass's clear of an attachment of `pf` stores the device's conversion of the
+/// clear value's `float`: a color attachment with a unorm, snorm or sRGB channel, whose code
+/// Vulkan lets be either one nearest the value (`convertFloatToUint`, `convertFloatToInt`), an
+/// sRGB channel's by the device's own encoding; one with a channel of a float narrower than 32
+/// bits (a half float, `RG11B10Float`, `RGB9E5Float`), which the device rounds its own way; and a
+/// depth attachment of a unorm depth (`Depth16Unorm`, `Depth24Unorm_Stencil8`). `false` for a
+/// 32-bit float, whose clear stores the `float`, for an integer, extended-range or YCbCr format,
+/// whose clear's codes are Metal's own, and for a format no pass renders.
+pub fn clear_converted(pf: PixelFormat) -> bool {
+    use PixelFormat as P;
+    let converted = |rule: &ChannelWrite| {
         matches!(
             rule,
             ChannelWrite::Unorm { .. }
                 | ChannelWrite::HalfUnorm { .. }
                 | ChannelWrite::Snorm { .. }
                 | ChannelWrite::Srgb
+                | ChannelWrite::FloatTowardZero { .. }
         )
     };
-    matches!(
-        write_conversion(pf),
-        Some(WriteConversion::Rules(rules)) if rules.iter().flatten().any(normalized)
-    )
+    match write_conversion(pf) {
+        Some(WriteConversion::Rules(rules)) => rules.iter().flatten().any(converted),
+        Some(WriteConversion::Unmeasured) => true,
+        Some(_) => false,
+        None => matches!(pf, P::Depth16Unorm | P::Depth24UnormStencil8),
+    }
 }
 
 /// Whether an out-of-bounds `read` of a texture (or texture buffer) of `pf` reads alpha 1 rather

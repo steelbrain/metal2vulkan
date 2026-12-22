@@ -3209,6 +3209,7 @@ fn	metal2vulkan::metal::format::bicubic_texels_word	pub fn bicubic_texels_word(p
 fn	metal2vulkan::metal::format::block_extent	pub fn block_extent(pf: PixelFormat) -> Option<[u32; 2]>
 fn	metal2vulkan::metal::format::bound_texel_format	pub fn bound_texel_format(pf: PixelFormat) -> u32
 fn	metal2vulkan::metal::format::byte_format	pub fn byte_format(pf: PixelFormat) -> Option<vk::Format>
+fn	metal2vulkan::metal::format::clear_converted	pub fn clear_converted(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::color_record	pub fn color_record(formats: &[Option<PixelFormat>]) -> Option<Vec<Option<(u32, u32)>>>
 fn	metal2vulkan::metal::format::copies_only	pub fn copies_only(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::direct_format	pub fn direct_format(pf: PixelFormat) -> Option<vk::Format>
@@ -3219,7 +3220,6 @@ fn	metal2vulkan::metal::format::image_view_type	pub fn image_view_type(ty: Textu
 fn	metal2vulkan::metal::format::imageblock_sample_length	pub fn imageblock_sample_length(formats: &[Option<PixelFormat>]) -> Option<u32>
 fn	metal2vulkan::metal::format::integer_channels_word	pub fn integer_channels_word(pf: PixelFormat) -> u32
 fn	metal2vulkan::metal::format::is_depth_stencil	pub fn is_depth_stencil(pf: PixelFormat) -> bool
-fn	metal2vulkan::metal::format::normalized_color	pub fn normalized_color(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::plane_formats	pub fn plane_formats(pf: PixelFormat) -> Option<[PixelFormat; 2]>
 fn	metal2vulkan::metal::format::required_storage_texel_buffer	pub fn required_storage_texel_buffer(f: vk::Format) -> bool
 fn	metal2vulkan::metal::format::rotated_channels	pub fn rotated_channels(pf: PixelFormat) -> bool

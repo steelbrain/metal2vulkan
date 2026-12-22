@@ -1111,8 +1111,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   render it): the fragment function writes the bytes of the device's sRGB encode
   (`DevicePackConversion`), and a pass clears it to the codes of the sRGB transfer of the clear's
   channels in `f64`, where Metal's clear encodes through its twelve-bit table
-  (`DeviceColorConversion`, which the runtime's render pass announces for every clear of a unorm,
-  snorm or sRGB attachment). Where the device does not sample the format's
+  (`DeviceColorConversion`, which the runtime's render pass announces for every clear the device
+  converts). Where the device does not sample the format's
   own image (the RTX 5080's `R8G8_SRGB`, lavapipe's `R8_SRGB` and `R8G8_SRGB`), no word serves it:
   the runtime makes no texture of the format (`Gap::TextureFormat`), and a pipeline into such an
   attachment is refused as the device lacking the format. A partial mask, and a blend of one other than one and zero, are refused as the device lacking the
@@ -1979,8 +1979,8 @@ the translated module, the pixel format, the descriptor or the state, on every d
   opaque-black border;
 - `DepthStencilState::precision_note`: `DepthDenormals` where the state tests or writes depth;
 - `RenderPassDescriptor::precision_notes` (a `PassNotes` value, which allocates nothing):
-  `DeviceColorConversion` where a color attachment of a unorm, snorm or sRGB format loads by
-  `Clear`, or one of `RGB8_444_2P` or `RGB8_420_2P` stores by an action other than `DontCare`, and
+  `DeviceColorConversion` where a color attachment of a unorm, snorm, sRGB, half-float or
+  small-float format, or a depth attachment of a unorm depth, loads by `Clear`, or one of `RGB8_444_2P` or `RGB8_420_2P` stores by an action other than `DontCare`, and
   `DeviceRoundedResolve` where a color attachment resolves;
 - `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` (`DeviceFilteredMipmaps`, of `generate_mipmaps`, and
   of a tiled texture's levels past the first of a filterable format, `Buffer::new_tiled_texture`),
@@ -2671,12 +2671,14 @@ category, and says what makes an operation carry the note and what may differ. E
   (Mesa 26.2.6) on the Radeon 780M, 36,884 of 65,536 words apart for a `half` converted from a
   `float` and 31,621 for a `half` the function loads, with fast math and without it; a `float`
   output stores Metal's word at all 65,536.
-  Also a render pass's `Clear` of a color attachment of a unorm, snorm or sRGB format, a view in
-  one included (`metal::format::normalized_color`; the runtime's
-  `RenderPassDescriptor::precision_notes`, decided by the descriptor, never by the colour): the
-  device converts the clear colour's `float`, which Vulkan lets store either code nearest the
-  value (`convertFloatToUint`, `convertFloatToInt`, "Implementations should round to nearest")
-  and treats as linear for an sRGB format, encoding it by the device's own transfer; a target
+  Also a render pass's `Clear` of a color attachment of a unorm, snorm, sRGB, half-float or
+  small-float format, or of a `Depth16Unorm` or `Depth24Unorm_Stencil8` depth, a view in one
+  included (`metal::format::clear_converted`; the runtime's
+  `RenderPassDescriptor::precision_notes`, decided by the descriptor, never by the value): the
+  device converts the clear value's `float`, which Vulkan lets store either code nearest the
+  value (`convertFloatToUint`, `convertFloatToInt`, "Implementations should round to nearest"),
+  treats as linear for an sRGB format, encoding it by the device's own transfer, and lets a
+  half-float or small-float channel round its own way; a target
   rendered through its 8-bit sRGB word stores the codes of the sRGB transfer in `f64`. Metal's
   clear codes are unmeasured: its rule at a tie between two codes, on each of its clear routes (an
   extended-range target's clear stores another code at a tie on one of them,

@@ -305,11 +305,11 @@ pub(crate) struct TextureInner {
     /// in two planes, which only the functions the runtime lowers for it read
     /// ([`TextureObject::two_plane`], [`Gauge::TwoPlaneTextures`]).
     two_plane: bool,
-    /// Whether its pixel format, a view's own, has a unorm, snorm or sRGB channel
-    /// (`metal::format::normalized_color`), decided at its making: a render pass's `Clear` of it
+    /// Whether the device converts a clear of its pixel format, a view's own
+    /// (`metal::format::clear_converted`), decided at its making: a render pass's `Clear` of it
     /// carries [`PrecisionNote::DeviceColorConversion`]
     /// ([`RenderPassDescriptor::precision_notes`](crate::RenderPassDescriptor::precision_notes)).
-    normalized_color: bool,
+    clear_converted: bool,
     /// What a texture over a surface's two planes holds beside its own image
     /// ([`Buffer::new_ycbcr_texture`]); `None` for any other texture.
     planes: Option<Box<Planes>>,
@@ -2743,7 +2743,7 @@ impl Device {
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
         }
-        let normalized_color = formats::normalized_color(d.pixel_format);
+        let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -2768,7 +2768,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
-            normalized_color,
+            clear_converted,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -3336,7 +3336,7 @@ impl Device {
             ),
             None => (d, plan.word, None),
         };
-        let normalized_color = formats::normalized_color(descriptor.pixel_format);
+        let clear_converted = formats::clear_converted(descriptor.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor,
@@ -3361,7 +3361,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane,
-            normalized_color,
+            clear_converted,
             planes,
             rows,
             stencil: Mutex::new(None),
@@ -8686,7 +8686,7 @@ impl Texture {
             form: named.form,
             owed: named.owed.clone(),
         });
-        let normalized_color = formats::normalized_color(d.pixel_format);
+        let clear_converted = formats::clear_converted(d.pixel_format);
         let view = TextureInner {
             core: Arc::clone(&inner.core),
             descriptor: TextureDescriptor {
@@ -8721,7 +8721,7 @@ impl Texture {
             shadow,
             levels: Mutex::new(None),
             two_plane,
-            normalized_color,
+            clear_converted,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -8911,10 +8911,10 @@ impl Texture {
         TextureObject::descriptor(self)
     }
 
-    /// Whether its pixel format, a view's own, has a unorm, snorm or sRGB channel, as decided at
-    /// its making (`TextureInner::normalized_color`).
-    pub(crate) fn normalized_color(&self) -> bool {
-        self.inner.normalized_color
+    /// Whether the device converts a render pass's clear of its pixel format, a view's own, as
+    /// decided at its making (`TextureInner::clear_converted`).
+    pub(crate) fn clear_converted(&self) -> bool {
+        self.inner.clear_converted
     }
 
     /// No Metal counterpart: the static note of a read, sample or gather of its texels, where its
@@ -12145,7 +12145,7 @@ impl Device {
             form: Form::InPlace,
             owed: None,
         };
-        let normalized_color = formats::normalized_color(d.pixel_format);
+        let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -12184,7 +12184,7 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
             two_plane: false,
-            normalized_color,
+            clear_converted,
             planes: None,
             rows: None,
             transient_fetch: None,
@@ -12488,7 +12488,7 @@ impl Device {
         if plan.emulation == FormatEmulation::ChromaPairs {
             core.counters.rise(Gauge::ChromaTextures);
         }
-        let normalized_color = formats::normalized_color(d.pixel_format);
+        let clear_converted = formats::clear_converted(d.pixel_format);
         let inner = TextureInner {
             core: Arc::clone(core),
             descriptor: d,
@@ -12513,7 +12513,7 @@ impl Device {
             shadow,
             levels: Mutex::new(None),
             two_plane: false,
-            normalized_color,
+            clear_converted,
             planes: None,
             rows: None,
             transient_fetch: None,

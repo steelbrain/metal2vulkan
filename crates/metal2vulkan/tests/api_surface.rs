@@ -603,7 +603,7 @@ surface! {
         fn ycbcr_pass_refused;
         fn ycbcr_clear;
         fn extended_unorm_clear;
-        fn normalized_color;
+        fn clear_converted;
         fn second_plane;
         fn second_plane_clear;
         fn second_plane_attachments;

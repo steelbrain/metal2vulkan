@@ -8785,14 +8785,14 @@ cache is answered compile-required on both.
   resolve of the samples the attachment held there. The same pass under `Clear` resolved the clear
   value into the whole 600 by 600 resolve texture, where here it reaches the band alone, as with the
   whole-level clear above.
-- A `Clear` load of a colour attachment of a unorm, snorm or sRGB format stores the device's
-  conversion of the clear colour's `float`: Vulkan lets it store either code nearest the value
-  and encodes an sRGB channel by the device's own transfer, where Metal stores its own clear's
-  code, which is unmeasured, at a tie between two codes and through its twelve-bit sRGB table
+- A `Clear` load of an attachment that holds anything but 32-bit floats or integers stores the
+  device's conversion of the clear value's `float`. Of a unorm or snorm colour, and a
+  `Depth16Unorm` or `Depth24Unorm_Stencil8` depth, Vulkan lets it store either code nearest the
+  value; an sRGB channel is encoded by the device's own transfer; and a half-float or small-float
+  channel is narrowed by the device's own rounding. Metal stores its own clear's code, which is
+  unmeasured, at a tie between two codes and through its twelve-bit sRGB table
   (`PrecisionNote::DeviceColorConversion`, which `RenderPassDescriptor::precision_notes` announces
-  for such a pass, decided by its descriptor). Two clears of the same kind carry no note yet: a
-  `Depth16Unorm` depth clear, which Vulkan converts the same way, and a clear of a half-float or
-  small-float colour channel, which the device narrows from `f32` by its own rounding.
+  for such a pass, decided by its descriptor).
 - Outside the depth and stencil exception above (Render encoders), a `DontCare` store action
   stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does. An `Unknown` one always stores.
   Vulkan fixes a rendering's store operation as the rendering begins, and
