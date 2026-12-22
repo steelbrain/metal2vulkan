@@ -871,6 +871,7 @@ const OBSERVED: &[(&str, &str)] = &[
         "v2i32 (v2i32, p2, i32)",
     ),
     ("air.get_num_samples.i32", "i32 (i32)"),
+    ("air.get_num_samples.i32", "i32 ()"),
     ("air.quad_is_helper_thread", "i1 ()"),
     ("air.simd_is_helper_thread", "i1 ()"),
     // Pull-model interpolation (`pull_model_interpolants`).

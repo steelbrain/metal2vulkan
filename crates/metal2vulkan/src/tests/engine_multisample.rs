@@ -22,7 +22,8 @@
 //!   implementation-defined position (`[[position]]`'s z, a centroid varying) notes
 //!   `PrecisionNote::MultisamplePosition`.
 //! - `get_num_samples()` reads the `SampleCount` specialization constant, which the pipeline's
-//!   plan sets to its sample count (the owned fixture `engine/spc_num_samples`).
+//!   plan sets to its sample count (the owned fixture `engine/spc_num_samples`), also where the
+//!   call has no operand, as Metal 1.1 to 2.0 compile it (`engine/sample_count_metal20`).
 //!
 //! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for
 //! each stage module; on `moltenvk-m3` the multisampled fragment modules also convert to MSL and
@@ -44,7 +45,9 @@ use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, moltenvk_msl_compile, AssembleError};
+use crate::pipeline::testing::{
+    engine_dir, llvm_assemble, moltenvk_msl_compile, profile, typed_module, AssembleError,
+};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 
@@ -618,4 +621,23 @@ fn a_center_varying_at_sample_rate_needs_the_interpolation_functions() {
             );
         }
     }
+}
+
+/// The sample count as Metal 2.0 compiles it, a call without the later operand, is the same code.
+#[test]
+fn the_sample_count_reads_alike_without_its_operand() {
+    let code = |fixture: &str| {
+        let bc = match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
+            Ok(b) => b,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return None;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("{fixture}: {why}"),
+        };
+        let p = profile("moltenvk-m3").expect("profile");
+        let (_, m) = typed_module(&bc, fixture, &p).unwrap_or_else(|e| panic!("{fixture}: {e}"));
+        Some(format!("{:?}", m.blocks()))
+    };
+    assert_eq!(code("sample_count_metal20"), code("spc_num_samples"));
 }
