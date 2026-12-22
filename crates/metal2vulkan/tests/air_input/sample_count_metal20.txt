@@ -1,0 +1,51 @@
+target triple = "air64_v20-apple-macosx10.13.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t2 = type i32 ()
+%t4 = type [2 x i32]
+c5 = %t4 [27, 3]
+
+define %t2 @f0 "sample_count_metal20" memory(NoModRef, NoModRef, NoModRef) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" {
+bb0:
+  %i0 = tail call i32 @f1 [air Fragment(NumSamples { operand: false })]()
+  ret %i0
+}
+
+declare %t2 @f1 "air.get_num_samples.i32" memory(NoModRef, NoModRef, NoModRef)
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.render_target"
+!md4 = !"air.arg_type_name"
+!md5 = !"uint"
+!md6 = !"air.compile.denorms_disable"
+!md7 = !"air.compile.fast_math_enable"
+!md8 = !"air.compile.framebuffer_fetch_disable"
+!md9 = !"Apple metal version 32023.928 (metalfe-32023.928.1)"
+!md10 = !"Metal"
+!md11 = i32 2
+!md12 = %t4 c5
+!md13 = i32 1
+!md14 = i32 4
+!md15 = i32 7
+!md16 = ptr addrspace(0) @f0
+!md17 = i32 0
+!md18 = !{!md11, !md0, !md12}
+!md19 = !{!md13, !md1, !md14}
+!md20 = !{!md15, !md2, !md11}
+!md21 = !{!md3, !md17, !md17, !md4, !md5}
+!md22 = !{!md21}
+!md23 = !{}
+!md24 = !{!md16, !md22, !md23}
+!md25 = !{!md6}
+!md26 = !{!md7}
+!md27 = !{!md8}
+!md28 = !{!md9}
+!md29 = !{!md11, !md17, !md17}
+!md30 = !{!md10, !md11, !md17, !md17}
+!"llvm.module.flags" = !{!md18, !md19, !md20}
+!"air.fragment" = !{!md24}
+!"air.compile_options" = !{!md25, !md26, !md27}
+!"llvm.ident" = !{!md28}
+!"air.version" = !{!md29}
+!"air.language_version" = !{!md30}

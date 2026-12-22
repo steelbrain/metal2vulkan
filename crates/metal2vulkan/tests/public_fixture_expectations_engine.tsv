@@ -477,6 +477,8 @@ engine/bcx_rules.air.ll	bcx_rules	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_rules.ll	bcx_rules	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_table.air.ll	bcx_table	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_table.ll	bcx_table	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/bits_routines.air.ll	bits_routines	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/bits_routines.ll	bits_routines	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/buffer_end_byte_load.air.ll	buffer_end_byte_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/buffer_end_byte_load.ll	buffer_end_byte_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/buffer_end_byte_load_constant.air.ll	buffer_end_byte_load_constant	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -927,6 +929,12 @@ engine/fca_vertex_unread_attribute.air.ll	fca_vertex_unread_attribute	ok	ok	ok	o
 engine/fca_vertex_unread_attribute.air.ll	fca_fragment_unread_attribute	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fca_vertex_unread_attribute.ll	fca_vertex_unread_attribute	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fca_vertex_unread_attribute.ll	fca_fragment_unread_attribute	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.air.ll	float_compare_exchange_device	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.air.ll	float_compare_exchange_threadgroup	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.air.ll	float_compare_exchange_thread	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.ll	float_compare_exchange_device	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.ll	float_compare_exchange_threadgroup	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/float_compare_exchange.ll	float_compare_exchange_thread	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fmx2_divide_edges.air.ll	fmx2_divide_edges	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fmx2_divide_edges.ll	fmx2_divide_edges	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fmx2_divide_fast.air.ll	fmx2_divide_fast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2217,6 +2225,10 @@ engine/ncw_constant_colors.ll	ncw_constant_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/ncw_constant_colors.ll	ncw_constant_nan	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ncw_constant_colors.ll	ncw_constant_pair	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ncw_constant_colors.ll	ncw_computed_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/nextafter_steps.air.ll	nextafter_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/nextafter_steps.air.ll	nextafter_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/nextafter_steps.ll	nextafter_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/nextafter_steps.ll	nextafter_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/nil_slots.air.ll	nil_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/nil_slots.air.ll	nil_post_tess	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}	NeedsInput{VertexDescriptor { attribute: 5 }}
 engine/nil_slots.air.ll	nil_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -2909,6 +2921,8 @@ engine/rvc_simd_vertex.air.ll	simd_functions_in_a_vertex_function	ok	ok	ok	Unsup
 engine/rvc_simd_vertex.ll	simd_functions_in_a_vertex_function	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}
 engine/rvc_simd_vertex_fill.air.ll	simd_shuffle_and_fill_down_in_a_vertex_function	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}
 engine/rvc_simd_vertex_fill.ll	simd_shuffle_and_fill_down_in_a_vertex_function	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}	ok	ok	ok	Unsupported{SubgroupOperations; AnyOf[[Property(SubgroupStage(Vertex))]]}
+engine/sample_count_metal20.air.ll	sample_count_metal20	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/sample_count_metal20.ll	sample_count_metal20	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sample_fill.air.ll	sample_read_color	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sample_fill.air.ll	sample_read_depth	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sample_fill.air.ll	sample_read_stencil	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -3185,6 +3199,8 @@ engine/simd_uniform.ll	loop_k	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/simd_uniform.ll	barrier_k	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/simd_uniform.ll	divergent_k	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/simd_uniform.ll	region_k	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/simd_votes.air.ll	simd_votes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/simd_votes.ll	simd_votes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/slow_reads.air.ll	slow_whole	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/slow_reads.air.ll	slow_fetch_beside	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/slow_reads.air.ll	slow_fetch_beside_early	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

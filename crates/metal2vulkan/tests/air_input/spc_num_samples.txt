@@ -8,7 +8,7 @@ c5 = %t5 [27, 0]
 
 define %t2 @f0 "spc_num_samples" memory(NoModRef, NoModRef, NoModRef) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" {
 bb0:
-  %i0 = tail call i32 @f1 [air Fragment(NumSamples)](i32 0)
+  %i0 = tail call i32 @f1 [air Fragment(NumSamples { operand: true })](i32 0)
   ret %i0
 }
 
