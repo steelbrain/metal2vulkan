@@ -181,7 +181,8 @@ pub(crate) mod on_device {
     };
     use crate::tests::compute::on_device::{add, add_unbound, quiet_step, step, WORDS};
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, state as render_state, target, vertices, Buffers,
+        descriptor, examples, floats, pass, read as read_texels, state as render_state, target,
+        texels, vertices, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -1423,6 +1424,61 @@ pub(crate) mod on_device {
             run(&last, 0);
             println!("managed beside a name: {name}: device copy {copied}");
             drop((queue, state, managed, zero, out, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// [`every_device_takes_the_bytes_left_out_between_two_named_ranges`] for a draw: a buffer of
+    /// zeros, the three positions of a triangle over the whole target written 64 bytes into it,
+    /// the 64 bytes ahead of them and the last 64 named, a draw that reads the positions. Every
+    /// texel is the triangle's; from the zeros the draw would cover none.
+    #[test]
+    fn every_device_draws_from_the_bytes_left_out_between_two_named_ranges() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device_in_both_forms(Label::ManagedBesideANameDrawn, |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let state = render_state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (_, colors) = vertices(&device, &mut buffers);
+            let format = PixelFormat::RGBA8Unorm;
+            let color = target(&device, format, TextureUsage::RENDER_TARGET);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let drawn = || {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.set_vertex_buffer(Some(&managed), 64, 0));
+                // The three blue ones.
+                ok(encoder.set_vertex_buffer(Some(&colors), 48, 1));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished("the draw", &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                read_texels(&color, 4)
+            };
+            write(&managed, 0, &[0; 256]);
+            let black = texels(|_, _| [0.0, 0.0, 0.0, 1.0]);
+            assert!(drawn() == black, "{name}: the zeros cover no texel");
+            write(&managed, 64, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            for start in [0, 192] {
+                ok(managed.did_modify_range(start, 64));
+            }
+            assert!(
+                drawn() == texels(|_, _| BLUE),
+                "{name}: the draw reads the positions written (device copy: {copied})"
+            );
+            println!("managed beside a name, drawn: {name}: device copy {copied}");
+            drop((queue, state, managed, color, colors, buffers));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

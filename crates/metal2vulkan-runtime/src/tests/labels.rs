@@ -714,6 +714,7 @@ labels! {
     Managed = "managed",
     ManagedAtCommit = "managed_at_commit",
     ManagedBesideAName = "managed_beside_a_name",
+    ManagedBesideANameDrawn = "managed_beside_a_name_drawn",
     ManagedBuffersGone = "managed_buffers_gone",
     ManagedCaptureHeld = "managed_capture_held",
     ManagedCaptureInstructions = "managed_capture_instructions",
