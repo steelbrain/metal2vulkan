@@ -18,6 +18,9 @@
 //! - `coverage_outputs`' memory writers return a color, one also a sample mask, without a sample
 //!   index: they run as the device runs them, with no loop, recording `DeviceFragmentRuns`.
 //! - `rt6_mark_sample` runs per sample without reading the coverage: no loop.
+//! - A memory writer that reads no coverage and blends its color in the function, over its own read
+//!   of the attachment, runs per sample, and records `DeviceFragmentRuns` as it does where Vulkan
+//!   blends the color.
 //! - `coverage_loop`'s memory writers read `[[sample_id]]` and loop at four samples wherever the
 //!   device makes them; each of
 //!   its functions holding one thing the loop does not fit (early fragment tests, a discard, a
@@ -767,4 +770,108 @@ fn coverage_reading_color_writers_run_as_the_device_runs_them() {
         }
     }
     assert!(plain >= 12, "{plain} compiled as written");
+}
+
+/// `runs_f4` counts its runs in a buffer and returns a color, reading neither `[[sample_mask]]`
+/// nor a sample index.
+const RUNS_F4: &str = r#"
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
+define <4 x float> @runs_f4(ptr addrspace(1) noundef %0) {
+  %r = tail call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %0, i32 1, i32 0, i32 2, i1 true)
+  ret <4 x float> <float 5.000000e-01, float 2.500000e-01, float 0.000000e+00, float 5.000000e-01>
+}
+!air.fragment = !{!0}
+!air.version = !{!5}
+!air.language_version = !{!6}
+!0 = !{ptr @runs_f4, !1, !3}
+!1 = !{!2}
+!2 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+!3 = !{!4}
+!4 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.struct_type_info", !7, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"metal::_atomic", !"air.arg_name", !"out"}
+!5 = !{i32 2, i32 8, i32 0}
+!6 = !{!"Metal", i32 4, i32 0, i32 0}
+!7 = !{i32 0, i32 4, i32 0, !"uint", !"__s"}
+"#;
+
+/// A blend the function computes over its own read of the attachment runs the function per sample
+/// (`SampleId`), where Vulkan's blend runs it as the device chooses. A function that writes memory
+/// records `PrecisionNote::DeviceFragmentRuns` at four samples under either, and at one sample
+/// under neither: a 32-bit float target's blend on lavapipe with and without native blending, and
+/// `BGR10_XR`'s blend of the source's color with and without `dualSrcBlend`. None is refused.
+#[test]
+fn a_memory_writer_whose_blend_the_function_computes_records_the_devices_runs() {
+    use crate::cache::VariantKey;
+    use crate::device::requirements::VkFeature;
+    use crate::metal::BlendFactor;
+    use crate::pipeline::StageEntries;
+    use crate::vk::{Format, FormatFeatureFlags2};
+    let Some(cover) = library("rt6_attachmentless") else {
+        return;
+    };
+    let air = metal2vulkan_devtools::llvm_assemble_text(RUNS_F4).expect("runs_f4");
+    let lib = Library::from_air(&air).expect("library");
+    let device = |in_function: bool| {
+        let mut d = description("lavapipe");
+        d.features.remove(&VkFeature::AttachmentFeedbackLoopLayout);
+        if in_function {
+            d.features.remove(&VkFeature::DualSrcBlend);
+            let f = d.formats.formats.get_mut(&Format::R32G32_SFLOAT);
+            let tiling = &mut f.expect("RG32Float").optimal_tiling;
+            *tiling = tiling.difference(FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
+        }
+        Device::from_queries(d).expect("device")
+    };
+    let budget = Budget::standard();
+    for (format, factor) in [
+        (PixelFormat::RG32Float, BlendFactor::OneMinusSourceAlpha),
+        (PixelFormat::BGR10XR, BlendFactor::OneMinusSourceColor),
+    ] {
+        for in_function in [false, true] {
+            let dev = device(in_function);
+            for samples in [1, 4] {
+                let what = format!("{format:?} in the function {in_function} at {samples}");
+                let mut d = render(&cover, function(&lib, "runs_f4"), samples, false);
+                let mut c = ColorAttachmentDescriptor::new(format);
+                c.blending_enabled = true;
+                c.destination_rgb_blend_factor = factor;
+                d.color_attachments[0] = Some(c);
+                let mut variant = VariantKey::new();
+                variant.input_attachments = true;
+                let inputs = dev
+                    .render_variant_key(&d, &variant, &budget, &StageEntries::new())
+                    .expect("keys")
+                    .fragment_inputs
+                    .expect("the fragment function's inputs");
+                let f = FunctionDescriptor::new(lib.function("runs_f4").expect("function"));
+                let f = dev
+                    .compile_function(&f, &inputs, &budget)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(
+                    f.artifact().interface.in_place_colors,
+                    if in_function { vec![0] } else { Vec::new() },
+                    "{what}"
+                );
+                d.fragment = Some(StageSource::Compiled(f));
+                let p = dev
+                    .compile_render_pipeline(&d, &budget)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert_eq!(
+                    shape(fragment_words(&p)).sample_id,
+                    in_function && samples > 1,
+                    "{what}"
+                );
+                assert_eq!(
+                    noted(&p, PrecisionNote::DeviceFragmentRuns),
+                    samples > 1,
+                    "{what}"
+                );
+                for m in &p.stages {
+                    check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                        .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
+                }
+            }
+        }
+    }
 }

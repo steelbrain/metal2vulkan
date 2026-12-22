@@ -8215,10 +8215,11 @@ cache is answered compile-required on both.
   and 4,200.8 µs at 3648 × 2038, against 644.2 µs and 2,341.2 µs for the same pass reading
   another texture. At 3648 × 2038 a pass that reads its target after a barrier takes 4,836.4 µs,
   and one that loads its target and reads it at its first draw 3,849.6 µs.
-- With the shader's blend on a multisampled 32-bit float target (Render encoders), the fragment
-  function runs once per sample, so a function that writes device memory or uses atomics repeats
-  those writes; Metal runs it once per pixel. The shader's blend of a `half` output into such a
-  target is unaudited against Metal.
+- On a multisampled target whose blend the fragment function computes (Render encoders), the
+  function runs per sample. One that writes device memory or uses atomics repeats those writes as
+  often as it runs, which `PrecisionNote::DeviceFragmentRuns` states for every such pipeline of
+  more than one sample, however it blends (docs/API.md, section 9). The shader's blend of a `half`
+  output into a 32-bit float target is unaudited against Metal.
 
 ## Indirect command buffers
 
