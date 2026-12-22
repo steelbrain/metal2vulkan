@@ -92,8 +92,8 @@ fn every_encoder_moves_what_its_command_buffer_records_into_within_its_bound() {
 }
 
 /// A span from a scheduling to a GPU start lies under the GPU spans kept as their union clipped
-/// to it: overlapping spans count once, one outside it not at all, one of no length is not kept,
-/// and past `SPANS_KEPT` the oldest are no longer kept.
+/// to it, whatever order they came in: overlapping spans count once, one outside it not at all,
+/// one of no length is not kept, and past `SPANS_KEPT` spans apart the oldest are no longer kept.
 #[test]
 fn a_span_counts_the_part_under_the_latest_gpu_spans_once() {
     let mut spans = Spans::new();
@@ -113,14 +113,22 @@ fn a_span_counts_the_part_under_the_latest_gpu_spans_once() {
     assert_eq!(spans.covered(25, 65), 20);
     assert_eq!(spans.covered(40, 60), 0);
     assert_eq!(spans.covered(100, 100), 0);
+    // One that joins three into one, out of their order.
+    spans.push((65, 95));
+    assert_eq!(spans.covered(0, 500), 30 + 140 + 100);
+    // One earlier than them all, and one within another.
+    spans.push((2, 4));
+    spans.push((310, 320));
+    assert_eq!(spans.covered(0, 500), 2 + 30 + 140 + 100);
     for at in 0..SPANS_KEPT as u64 {
-        spans.push((1_000 + at, 1_001 + at));
+        spans.push((1_000 + 2 * at, 1_001 + 2 * at));
     }
     assert_eq!(spans.covered(0, 1_000), 0, "the first spans no longer kept");
-    assert_eq!(
-        spans.covered(1_000, 1_000 + SPANS_KEPT as u64),
-        SPANS_KEPT as u64
-    );
+    let kept = SPANS_KEPT as u64;
+    assert_eq!(spans.covered(1_000, 1_000 + 2 * kept), kept);
+    spans.push((10, 20));
+    assert_eq!(spans.covered(0, 1_000), 0, "one before every span kept");
+    assert_eq!(spans.covered(0, 1_000 + 2 * kept), kept);
 }
 
 /// A command buffer's span from its GPU end to its handlers splits at the round's host times,

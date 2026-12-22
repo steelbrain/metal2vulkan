@@ -27,6 +27,7 @@ use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::readback;
 use ash::vk;
+use std::collections::VecDeque;
 use std::sync::{Mutex, PoisonError};
 
 /// No Metal counterpart: the host clock every time of a command buffer counts, its GPU times
@@ -377,57 +378,56 @@ impl Calibration {
 pub(crate) const SPANS_KEPT: usize = 128;
 
 /// The completion thread's latest GPU spans on the host clock, of the command buffers it retired
-/// with both timestamps, the program's and the runtime's own: [`SPANS_KEPT`] of them, the oldest
-/// replaced first, in place, with nothing allocated.
-pub(crate) struct Spans {
-    spans: [(u64, u64); SPANS_KEPT],
-    next: usize,
-    kept: usize,
-}
+/// with both timestamps, the program's and the runtime's own, those that meet merged into one: in
+/// order, apart from each other, the latest [`SPANS_KEPT`] of them, in one allocation made with
+/// it.
+pub(crate) struct Spans(VecDeque<(u64, u64)>);
 
 impl Spans {
     pub(crate) fn new() -> Spans {
-        Spans {
-            spans: [(0, 0); SPANS_KEPT],
-            next: 0,
-            kept: 0,
-        }
+        Spans(VecDeque::with_capacity(SPANS_KEPT))
     }
 
-    /// One more span, from `start` to `end`; one of no length is not kept.
-    pub(crate) fn push(&mut self, (start, end): (u64, u64)) {
+    /// One more span, from `start` to `end`, merged with those it meets, which are the last ones
+    /// where spans come in the order they end; one of no length is not kept.
+    pub(crate) fn push(&mut self, (mut start, mut end): (u64, u64)) {
         if end <= start {
             return;
         }
-        self.spans[self.next] = (start, end);
-        self.next = (self.next + 1) % SPANS_KEPT;
-        self.kept = (self.kept + 1).min(SPANS_KEPT);
+        let spans = &mut self.0;
+        let mut after = spans.len();
+        while after > 0 && spans[after - 1].0 > end {
+            after -= 1;
+        }
+        let mut at = after;
+        while at > 0 && spans[at - 1].1 >= start {
+            at -= 1;
+            start = start.min(spans[at].0);
+            end = end.max(spans[at].1);
+        }
+        if at < after {
+            spans[at] = (start, end);
+            spans.drain(at + 1..after);
+            return;
+        }
+        if spans.len() == SPANS_KEPT {
+            if at == 0 {
+                return;
+            }
+            spans.pop_front();
+            at -= 1;
+        }
+        spans.insert(at, (start, end));
     }
 
-    /// The nanoseconds from `from` to `to` that lie under any span kept, the spans merged where
-    /// they overlap (`Metrics::scheduled_to_gpu_start_behind_nanos`): one pass over the spans
-    /// kept, then a sort of those that meet the range, in place.
+    /// The nanoseconds from `from` to `to` that lie under any span kept
+    /// (`Metrics::scheduled_to_gpu_start_behind_nanos`): from the latest span back to the last
+    /// that ends by `from`.
     pub(crate) fn covered(&self, from: u64, to: u64) -> u64 {
-        let mut met = [(0, 0); SPANS_KEPT];
-        let mut count = 0;
-        for &(start, end) in &self.spans[..self.kept] {
-            let (start, end) = (start.max(from), end.min(to));
-            if start < end {
-                met[count] = (start, end);
-                count += 1;
-            }
-        }
-        let met = &mut met[..count];
-        met.sort_unstable();
-        let (mut covered, mut reached) = (0, from);
-        for &(start, end) in met.iter() {
-            let start = start.max(reached);
-            if start < end {
-                covered += end - start;
-                reached = end;
-            }
-        }
-        covered
+        (self.0.iter().rev())
+            .take_while(|&&(_, end)| end > from)
+            .map(|&(start, end)| end.min(to).saturating_sub(start.max(from)))
+            .sum()
     }
 }
 
