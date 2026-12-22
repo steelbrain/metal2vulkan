@@ -1435,8 +1435,11 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: a Private texture: {error}"));
                 index += 1;
                 read(name, &device, &queue, &warm, shape);
-                let before = counters.gauges();
                 let core = std::sync::Arc::clone(device.core());
+                // The block-maker thread's makes ahead of need held: the allocations counted below
+                // are the textures' alone.
+                let _ahead = core.pool.hold_ahead();
+                let before = counters.gauges();
                 let cap = u32::try_from(2 * (before.blocks + 2)).expect("a cap");
                 let bound = u64::from(cap / 2);
                 core.allocation_cap.store(cap, Ordering::Relaxed);
