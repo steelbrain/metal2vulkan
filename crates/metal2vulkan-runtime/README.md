@@ -8247,10 +8247,11 @@ cache is answered compile-required on both.
   pipelines that read input attachments take
   `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`; one that
   reads none takes no flag in that subpass. A fragment reading an input attachment then sees
-  colour writes from earlier primitives of the same draw at its pixel, and from every earlier draw
-  of the pass, so such a read records no barrier for them: a pass records one at its first draw
-  that reads a colour it cleared, whose clear no fragment wrote, and no other. The no inputs form
-  takes neither flag.
+  colour writes from earlier primitives of the same draw at its pixel. Between draws that take
+  the flag the read needs no barrier. On an Adreno 840 a read after a draw without the flag can
+  miss that draw's writes, even after a Metal memory barrier. The pass keeps the by-region
+  barrier where Metal orders a read after such a write to the colour it reads. The first read
+  of a colour the pass cleared still waits on a barrier. The no inputs form takes neither flag.
   Each draw that reads so counts in `Metrics::attachment_in_place_reads`. Any other read of an
   attachment of the pass takes the copy form above: a slot read beyond the fragment's own pixel,
   of a view of another format, level, layer or components, of a format its image holds otherwise
