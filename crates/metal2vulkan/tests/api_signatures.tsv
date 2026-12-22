@@ -2166,6 +2166,7 @@ field	metal2vulkan-runtime::floor::Capabilities.attachment_reads	pub attachment_
 field	metal2vulkan-runtime::floor::Capabilities.buffer_int64_atomics	pub buffer_int64_atomics: bool
 field	metal2vulkan-runtime::floor::Capabilities.constant_views	pub constant_views: bool
 field	metal2vulkan-runtime::floor::Capabilities.driver_bugs	pub driver_bugs: Vec<DriverBug>
+field	metal2vulkan-runtime::floor::Capabilities.dual_source_blend	pub dual_source_blend: bool
 field	metal2vulkan-runtime::floor::Capabilities.extensions	pub extensions: Vec<&'static CStr>
 field	metal2vulkan-runtime::floor::Capabilities.features	pub features: Features
 field	metal2vulkan-runtime::floor::Capabilities.feedback_loop	pub feedback_loop: bool

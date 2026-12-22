@@ -111,7 +111,6 @@ pub(super) fn at_the_floor() -> Queried {
     features.core.independent_blend = vk::TRUE;
     features.core.fragment_stores_and_atomics = vk::TRUE;
     features.core.tessellation_shader = vk::TRUE;
-    features.core.dual_src_blend = vk::TRUE;
     features.core.sample_rate_shading = vk::TRUE;
     features.core.vertex_pipeline_stores_and_atomics = vk::TRUE;
     features.core.occlusion_query_precise = vk::TRUE;
@@ -385,7 +384,6 @@ fn the_translator_sees_only_what_device_creation_enables() {
         .features
         .contains(&VkFeature::FragmentStoresAndAtomics));
     assert!(enables.features.contains(&VkFeature::TessellationShader));
-    assert!(enables.features.contains(&VkFeature::DualSrcBlend));
     assert!(enables
         .features
         .contains(&VkFeature::VertexPipelineStoresAndAtomics));
@@ -428,6 +426,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.maximal_reconvergence);
     assert!(!capabilities.subgroup_uniform_control_flow);
     assert!(!capabilities.texel_offset_operand);
+    assert!(!capabilities.dual_source_blend);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -464,7 +463,6 @@ fn a_device_at_the_floor_is_above_it() {
     assert_eq!(enabled.core.independent_blend, vk::TRUE);
     assert_eq!(enabled.core.fragment_stores_and_atomics, vk::TRUE);
     assert_eq!(enabled.core.tessellation_shader, vk::TRUE);
-    assert_eq!(enabled.core.dual_src_blend, vk::TRUE);
     assert_eq!(enabled.core.vertex_pipeline_stores_and_atomics, vk::TRUE);
     assert_eq!(enabled.core.occlusion_query_precise, vk::TRUE);
     assert_eq!(enabled.vulkan11.multiview, vk::TRUE);
@@ -649,10 +647,6 @@ fn each_missing_feature_is_named() {
         (
             |f| f.core.tessellation_shader = vk::FALSE,
             feature(CORE, "tessellationShader"),
-        ),
-        (
-            |f| f.core.dual_src_blend = vk::FALSE,
-            feature(CORE, "dualSrcBlend"),
         ),
         (
             |f| f.core.sample_rate_shading = vk::FALSE,
@@ -2176,7 +2170,7 @@ fn a_set_layout_the_device_does_not_support_is_named() {
 #[test]
 fn the_optional_features_decide_the_capabilities() {
     type Set = fn(&mut Features);
-    let cases: [(Set, &str); 8] = [
+    let cases: [(Set, &str); 9] = [
         (|f| f.vulkan12.shader_float16 = vk::TRUE, "float16"),
         (
             |f| f.core.shader_storage_image_read_without_format = vk::TRUE,
@@ -2206,6 +2200,7 @@ fn the_optional_features_decide_the_capabilities() {
             |f| f.maintenance8.maintenance8 = vk::TRUE,
             "texel_offset_operand",
         ),
+        (|f| f.core.dual_src_blend = vk::TRUE, "dual_source_blend"),
     ];
     assert_eq!(
         cases.len(),
@@ -2231,6 +2226,7 @@ fn the_optional_features_decide_the_capabilities() {
                 capabilities.subgroup_uniform_control_flow,
             ),
             ("texel_offset_operand", capabilities.texel_offset_operand),
+            ("dual_source_blend", capabilities.dual_source_blend),
         ];
         for (name, value) in answers {
             assert_eq!(

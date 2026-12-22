@@ -1691,10 +1691,8 @@ fn a_dual_source_blend_needs_dual_src_blend() {
             "{factor:?}"
         );
     }
-    // `runtime-floor` without `dualSrcBlend`, which the runtime's floor requires.
-    let floor =
-        crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::DualSrcBlend])
-            .expect("profile");
+    // `runtime-floor`, whose floor does not require `dualSrcBlend`.
+    let floor = profile("runtime-floor");
     assert!(!floor.fields().fragment.dual_src_blend);
     assert_eq!(
         link(

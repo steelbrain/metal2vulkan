@@ -29,7 +29,6 @@
     "feature_limits": [
       "VkPhysicalDeviceProperties.maxClipDistances: 0 -> 8 (shaderClipDistance)",
       "VkPhysicalDeviceProperties.maxDrawIndexedIndexValue: 16777215 -> 4294967295 (fullDrawIndexUint32)",
-      "VkPhysicalDeviceProperties.maxFragmentDualSrcAttachments: 0 -> 1 (dualSrcBlend)",
       "VkPhysicalDeviceProperties.maxInterpolationOffset: 0.0 -> 0.4375 (sampleRateShading)",
       "VkPhysicalDeviceProperties.maxSamplerAnisotropy: 1 -> 16 (samplerAnisotropy)",
       "VkPhysicalDeviceProperties.maxTessellationControlPerPatchOutputComponents: 0 -> 120 (tessellationShader)",
@@ -834,7 +833,7 @@
             "maxGeometryTotalOutputComponents": 0,
             "maxFragmentInputComponents": 64,
             "maxFragmentOutputAttachments": 4,
-            "maxFragmentDualSrcAttachments": 1,
+            "maxFragmentDualSrcAttachments": 0,
             "maxFragmentCombinedOutputResources": 4,
             "maxComputeSharedMemorySize": 16384,
             "maxComputeWorkGroupCount": [
@@ -1145,7 +1144,6 @@
           "tessellationShader": true,
           "shaderTessellationAndGeometryPointSize": true,
           "largePoints": true,
-          "dualSrcBlend": true,
           "sampleRateShading": true,
           "vertexPipelineStoresAndAtomics": true,
           "multiViewport": true,

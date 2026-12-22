@@ -876,10 +876,6 @@ pub(crate) const REQUIRED: &[Feature] = &[
     // without it a device draws only points of size 1.0. Vulkan 1.4 and Roadmap 2022 require it
     // of every device.
     feature!(core.large_points),
-    // A fragment function's second output for a colour attachment (`[[color(0), index(1)]]`)
-    // blends with its first, as Metal's dual-source blending does. A device without it is below
-    // the floor.
-    feature!(core.dual_src_blend => DualSrcBlend),
     // A fragment function that reads its `[[sample_id]]`, or an interpolant at a sample, runs once
     // per covered sample, as Metal runs it. Vulkan 1.4 and Roadmap 2022 require it of every device.
     feature!(core.sample_rate_shading => SampleRateShading),
@@ -968,6 +964,12 @@ pub(crate) const OPTIONAL: &[Feature] = &[
     // the device offers it, else a branch over the offset's values, each with its value as
     // `ConstOffset` (Vulkan 1.0's).
     feature!(maintenance8.maintenance8 => Maintenance8),
+    // A fragment's second output as the blend's second source: Metal's own dual-source blending,
+    // and the factors a blend into a rotated or extended-range image reads from an output the
+    // translator adds. Without it a `BGR10_XR` blend by the source's colour is the fragment
+    // function's own over an ordered read, and every other state that needs a second output is
+    // refused (`Feature::DualSourceBlending`).
+    feature!(core.dual_src_blend => DualSrcBlend),
 ];
 
 /// The features of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): its layout, its
@@ -1428,6 +1430,13 @@ pub struct Capabilities {
     /// takes the offset as its own `Offset` operand. Where it is false, the sample branches over
     /// the offset's values, each branch with its value as `ConstOffset`.
     pub texel_offset_operand: bool,
+    /// `dualSrcBlend`: a blend reads a fragment's second output, Metal's `Source1` factors and the
+    /// factors a blend into `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR` takes from a second output the
+    /// translator adds. Where it is false, a `BGR10_XR` blend whose colour's destination factor is
+    /// the source's colour or one minus it is the fragment function's own, over an ordered read of
+    /// the attachment, and every other render pipeline state that needs a second output is refused,
+    /// the translator's `DualSourceBlending`.
+    pub dual_source_blend: bool,
     /// Always true: the floor's descriptor limits hold the sampled-texture array's second
     /// elements, so a draw may read, through a texture, an attachment its own pass renders on
     /// every device, as Metal reads a render target. It reads through the attachment feedback loop
@@ -1540,6 +1549,7 @@ impl std::fmt::Debug for Capabilities {
                 &self.subgroup_uniform_control_flow,
             )
             .field("texel_offset_operand", &self.texel_offset_operand)
+            .field("dual_source_blend", &self.dual_source_blend)
             .field("attachment_reads", &self.attachment_reads)
             .field("feedback_loop", &self.feedback_loop)
             .field("unified_layouts", &self.unified_layouts)
@@ -2061,6 +2071,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             .shader_subgroup_uniform_control_flow
             == vk::TRUE,
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
+        dual_source_blend: features.core.dual_src_blend == vk::TRUE,
         attachment_reads,
         feedback_loop,
         tile_image_color_read,

@@ -3232,13 +3232,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   (`NotImplemented(Format)`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
-  dual-source blend (below). The translator has a second form for a device without `dualSrcBlend`,
-  the fragment function's blend over its own read of the destination (docs/API.md). The runtime's
-  floor requires `dualSrcBlend`, so the runtime opens no device that takes the second form: today
-  only the translator's own consumers reach it. The runtime's device tests run it through a view
-  of each device without `dualSrcBlend`: within one code of Metal's blend on every texel, through
-  the attachment feedback loop, else in place in rasterization order, and refused where the device
-  has neither.
+  dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor). On a
+  device without it, the blend is the fragment function's own over its read of the destination
+  (docs/API.md), within one code of Metal's on every texel of the runtime's device tests, which open
+  each device without the feature: through the attachment feedback loop, else in place in
+  rasterization order. A device with neither refuses the state, an `Error::Translation` naming
+  `FramebufferFetch`.
 - A blended `BGR10_XR` or `BGRA10_XR` attachment blends its codes in the device's precision,
   rounding to the field at every draw, where Metal's tile blends `half` values through the pass:
   a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
@@ -6861,6 +6860,16 @@ cache is answered compile-required on both.
   AMD's own drivers reports no `alphaToOne`: AMD's open Linux driver (AMDVLK 2025.Q2.1) on the
   Radeon 780M (`vulkaninfo`), and AMD's Windows driver by a user's report. No replay stream sets it:
   0 of the 58,976 render states of the nine streams' states-only plays on lavapipe.
+- On a device without `dualSrcBlend` (Chosen by a query, under Floor), a render pipeline that needs
+  a fragment's second output is refused at creation, an `Error::Translation` naming
+  `DualSourceBlending` and `dualSrcBlend`: a fragment function with a second output for colour
+  attachment 0 (`[[color(0), index(1)]]`), whatever its blend; a blend of a `Source1` factor; a
+  blend into `ARGB8Unorm` whose factors its rotated image gives only from a second output, straight
+  and premultiplied source-over among them; and a blend into `BGRA10_XR` whose destination factor
+  reads the source's colour or alpha. A `BGR10_XR` blend by the source's colour takes the fragment
+  function's blend there instead (Known gaps of textures). Metal has no query for dual-source
+  blending. Every device the project runs on or holds a profile of reports the feature
+  (`crates/metal2vulkan-validation/profiles`).
 - On a device without `fragmentShaderBarycentric` (Barycentrics, under Floor), a fragment function
   that reads `[[barycentric_coord]]` is refused at creation, an `Error::Translation` naming
   `Barycentrics` and `fragmentShaderBarycentric`. Of the venues run, lavapipe, ANV on the
@@ -8835,7 +8844,6 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `multiViewport` | `VkPhysicalDeviceFeatures` | several viewports and scissor rectangles (`set_viewports`, `set_scissor_rects`); every venue's driver reports it |
 | `shaderOutputViewportIndex` | `VkPhysicalDeviceVulkan12Features` | a vertex function's `[[viewport_array_index]]`, stored to `ViewportIndex`; every venue's driver reports it |
 | `largePoints` | `VkPhysicalDeviceFeatures` | a draw of points at the `[[point_size]]` its vertex function writes, up to the device's `pointSizeRange`; without it a device draws only points of size 1.0; Vulkan 1.4 and Roadmap 2022 require it |
-| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment function's second output for colour attachment 0 (`[[color(0), index(1)]]`) as the blend's second source (`Source1Color`, `Source1Alpha` and their complements) |
 | `sampleRateShading` | `VkPhysicalDeviceFeatures` | a fragment function that reads its `[[sample_id]]`, or an interpolant at a sample, run once per covered sample as Metal runs it; Vulkan 1.4 requires it |
 | `vertexPipelineStoresAndAtomics` | `VkPhysicalDeviceFeatures` | a vertex or post-tessellation vertex function's writes and atomics on device memory |
 | `occlusionQueryPrecise` | `VkPhysicalDeviceFeatures` | a `Boolean` or `Counting` visibility result (`set_visibility_result_mode`), a precise occlusion query's count; Roadmap 2022 requires it, and every venue's device profile reports it |
@@ -9084,9 +9092,9 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 ### Chosen by a query
 
-Eight features choose between two forms by the device's answer: 16-bit floats, storage-image reads
-without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, clock
-calibration, and unified image layouts (every image at home in the general layout where the device
+Nine features choose between two forms by the device's answer: 16-bit floats, storage-image reads
+without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, dual-source
+blending, clock calibration, and unified image layouts (every image at home in the general layout where the device
 has them, else in its use's layout, with the moves between; Image layouts, below). Beside them, a
 device without the attachment feedback loop reads an attachment of its own pass in place through an
 input attachment where the read is at the fragment's own pixel, and through a copy otherwise, which
@@ -9106,7 +9114,7 @@ has.
 | Clock calibration | `VK_KHR_calibrated_timestamps`, else `VK_EXT_calibrated_timestamps`, listed, with its own `vkGetPhysicalDeviceCalibrateableTimeDomainsKHR` (or the EXT's) holding both of `floor::TIME_DOMAINS` | GPU times placed by a calibration read as the device starts and again at a completion once 100 ms have passed; on a device whose query qualifies neither, by its completions, whose times may trail the GPU's and cross (Queues, command buffers and events: Known gaps) |
 | SIMD groups | `minSubgroupSize`, `maxSubgroupSize` and `requiredSubgroupSizeStages` (`VkPhysicalDeviceVulkan13Properties`); `subgroupSupportedStages` and `subgroupSupportedOperations` (`VkPhysicalDeviceVulkan11Properties`); `shaderMaximalReconvergence` (`VK_KHR_shader_maximal_reconvergence`) and `shaderSubgroupUniformControlFlow` (`VK_KHR_shader_subgroup_uniform_control_flow`) | the translator's choice of how a kernel's SIMD groups run (its tier), and their reconvergence mode: maximal where offered, else subgroup-uniform control flow where offered |
 
-The other six are one feature each:
+The others, but unified image layouts, are one feature each:
 
 | Optional feature | Structure | Used for |
 |---|---|---|
@@ -9118,6 +9126,7 @@ The other six are one feature each:
 | `shaderMaximalReconvergence` | `VkPhysicalDeviceShaderMaximalReconvergenceFeaturesKHR` | SIMD groups that reconverge as Metal's do |
 | `shaderSubgroupUniformControlFlow` | `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR` | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time (Known gaps of pipeline states) |
+| `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0 as the blend's second source: Metal's `[[color(0), index(1)]]` with `Source1Color`, `Source1Alpha` and their complements, and the factors a blend into `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR` reads from an output the translator adds; where it is false, a `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it is the fragment function's own over an ordered read (Known gaps of textures), and every other state that needs a second output is refused (Known gaps of render pipeline states) |
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
