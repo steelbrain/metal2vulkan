@@ -1,0 +1,730 @@
+{
+  "format": 1,
+  "case": "attached-depth-read-around-a-depth-write",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "attached_depth_reads.ll",
+      "entry": "adr_vertex+adr_depth+adr_vertex+adr_solid+adr_vertex+adr_depth",
+      "source_sha256": "9888786a37e3b9808afdeeae5d9503e5a00cdd344e208262810bf1c0922e51f7"
+    },
+    {
+      "fixture": "attached_depth_reads.air.ll",
+      "entry": "adr_vertex+adr_depth+adr_vertex+adr_solid+adr_vertex+adr_depth",
+      "source_sha256": "b8b756a59811eef91cd1c3a88734e2e327a38a95140e8ea5cf69625d2274a353"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9888786a37e3b9808afdeeae5d9503e5a00cdd344e208262810bf1c0922e51f7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b8b756a59811eef91cd1c3a88734e2e327a38a95140e8ea5cf69625d2274a353"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:color",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a4ead74e2478c9a99b18bd17e46c9e653d10c730ef20d00962a5b227a5a40fd8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target:combined",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "91eaae780ed174c18c6f6fd47f3b86c8f412e32f3c2a916fe70999e959e708e3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d932a351a838966ec379e5f57657fd216c51daf839c44e7a106cb563b749a5f2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:adr_vertex+adr_solid",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "cd2f91a6f68825a97d65e4056c6d1e64501a18901735b83f23683e5c1c247c02"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:adr_vertex+adr_depth",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b1b587050e5670c064479ee7f9a09738ffade2697a0765f29d568bdd20ecb92f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:adr_vertex+adr_stencil",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c0fc4ed38bddbcde6bf981fb541f5ba11b03669cbef9bf34e004de980c19f1ef"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline:adr_depth_vertex+adr_flat",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "9c9612e7741984f5bc003ccdfdcc9c0fb46983f3c8e19b222e355777442cff1c"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:prior",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "52c12c56e28667ee31007a0a4acecf66c344ab226f59546bdab06a3cb9d9866f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:read",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d5f69d40e848432a2706ce5c18f7fe826d8abb45e823ac412a8013ff3f8f5c3c"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:adr_vertex+adr_solid",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:adr_vertex+adr_depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:adr_vertex+adr_stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render-pipeline:adr_depth_vertex+adr_flat",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state:WriteBoth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state:DepthTested",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state:StencilTested",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state:StencilReplaced",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "state:DepthWritten",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:combined",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "view:stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pieces",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "pass:prior",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass:read",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:color",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:depth",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "read:stencil",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "read-back/color",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/depth",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back/stencil",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texels",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "color",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAIA/AAAAQAAAQEAAAIBAAACAPwAAAEAAAEBAAACAQAAAgD8AAABAAABAQAAAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAIA+AACgQAAAwEAAAOBAAACAPgAAoEAAAMBAAADgQAAAgD4AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQAAAQD8AAKBAAADAQAAA4EAAAEA/AACgQAAAwEAAAOBAAABAPwAAoEAAAMBAAADgQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 64,
+                            "row_pitch": 256,
+                            "rows": 16,
+                            "image_pitch": 4096,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "depth",
+                      "observed": {
+                        "value": {
+                          "bytes": "AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAIA+AACAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAQD8AAEA/AACAPgAAgD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEA/AABAPwAAgD4AAIA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AABAPwAAQD8AAIA+AACAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAQD8AAEA/AACAPgAAgD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAAA+AAAAPgAAAD4AAEA/AABAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAQD8AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AACAPgAAgD4AAIA+AACAPgAAgD4AAIA+AACAPgAAgD4AAEA/AABAPwAAQD8AAEA/AABAPwAAQD8AAEA/AABAPw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "depth",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "f32",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 64,
+                            "rows": 16,
+                            "image_pitch": 1024,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "stencil",
+                      "observed": {
+                        "value": {
+                          "bytes": "ISEhISEhISFAQEBAQEBAQCEhISEhISEhQEBAQEBAQEAhISEhISEhIUBAQEBAQEBAISEhISEhISFAQEBAQEBAQCEhISEhISEhQEBAQEBAQEAhISEhISEhIUBAQEBAQEBAISEhISEhISFAQEBAQEBAQCEhISEhISEhQEBAQEBAQEAhISEhISEhIUBAQEBAQEBAISEhISEhISFAQEBAQEBAQCEhISEhISEhQEBAQEBAQEAhISEhISEhIUBAQEBAQEBAISEhISEhISFAQEBAQEBAQCEhISEhISEhQEBAQEBAQEAhISEhISEhIUBAQEBAQEBAISEhISEhISFAQEBAQEBAQA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "stencil",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  16,
+                                  16,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 16,
+                            "row_pitch": 16,
+                            "rows": 16,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Set Stencil Reference Value Validation\nredundant setStencilReferenceValue.\nSet Stencil Reference Value Validation\nredundant setStencilReferenceValue.\nredundant setting of <AGXG15XFamilyTexture: 0xADDR>\n    label = <none>\n    textureType = MTLTextureType2D\n    pixelFormat = MTLPixelFormatDepth32Float_Stencil8\n    width = 16\n    height = 16\n    depth = 1\n    arrayLength = 1\n    mipmapLevelCount = 1\n    sampleCount = 1\n    cpuCacheMode = MTLCPUCacheModeDefaultCache\n    storageMode = MTLStorageModePrivate\n    hazardTrackingMode = MTLHazardTrackingModeTracked\n    resourceOptions = MTLResourceCPUCacheModeDefaultCache MTLResourceStorageModePrivate MTLResourceHazardTrackingModeTracked\n    usage = MTLTextureUsageShaderRead MTLTextureUsageRenderTarget MTLTextureUsagePixelFormatView\n    shareable = 0\n    framebufferOnly = 0\n    purgeableState = MTLPurgeableStateNonVolatile\n    swizzle = [MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha]\n    isCompressed = 1\n    parentTexture = <null>\n    parentRelativeLevel = 0\n    parentRelativeSlice = 0\n    buffer = <null>\n    bufferOffset = 0\n    bufferBytesPerRow = 0\n    iosurface = 0x0\n    iosurfacePlane = 0\n    allowGPUOptimizedContents = YES\n    label = <none>.\nFragment Function(adr_depth): uses Texture binding at index 0 for attached[0] which is currently being written to in this render pass. This may be a conflict."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 25.23",
+      "instrument": 241,
+      "times": {
+        "case": "attached-depth-read-around-a-depth-write",
+        "calls": 20,
+        "in_calls": 42989541,
+        "on_cpu": 1452833,
+        "blocked": 41579458,
+        "elsewhere": 8184375,
+        "spend": 51225541,
+        "spend_least": 49161456,
+        "spend_most": 53843793,
+        "per_call": [
+          {
+            "call": "depth_stencil_state",
+            "least_calls": 5,
+            "most_calls": 5,
+            "wall": 500,
+            "on_cpu": 584,
+            "blocked": 0,
+            "wall_least": 458,
+            "wall_most": 542,
+            "wall_total": 4833,
+            "on_cpu_total": 5417,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 33993291,
+            "on_cpu": 814709,
+            "blocked": 33240791,
+            "wall_least": 32046250,
+            "wall_most": 36328542,
+            "wall_total": 33993291,
+            "on_cpu_total": 814709,
+            "blocked_total": 33240791
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 375,
+            "on_cpu": 541,
+            "blocked": 0,
+            "wall_least": 333,
+            "wall_most": 1958,
+            "wall_total": 2291,
+            "on_cpu_total": 2709,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 8544625,
+            "on_cpu": 274667,
+            "blocked": 8233083,
+            "wall_least": 8275916,
+            "wall_most": 8798833,
+            "wall_total": 8544625,
+            "on_cpu_total": 274667,
+            "blocked_total": 8233083
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 4,
+            "most_calls": 4,
+            "wall": 39291,
+            "on_cpu": 39542,
+            "blocked": 0,
+            "wall_least": 35458,
+            "wall_most": 41250,
+            "wall_total": 293790,
+            "on_cpu_total": 294792,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 19875,
+            "on_cpu": 20042,
+            "blocked": 0,
+            "wall_least": 18875,
+            "wall_most": 21292,
+            "wall_total": 63875,
+            "on_cpu_total": 64291,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture_view",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4916,
+            "on_cpu": 5083,
+            "blocked": 0,
+            "wall_least": 4208,
+            "wall_most": 5292,
+            "wall_total": 4916,
+            "on_cpu_total": 5083,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 3,
+            "most_calls": 3,
+            "wall": 2709,
+            "on_cpu": 2792,
+            "blocked": 0,
+            "wall_least": 2334,
+            "wall_most": 5750,
+            "wall_total": 11541,
+            "on_cpu_total": 11958,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}
