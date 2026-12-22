@@ -13,6 +13,10 @@
 //!   the clear; after a load it goes before the rendering. A visibility result mode set before the
 //!   first draw begins the rendering once, and the draw ends none. No other cause begins it
 //!   before the first draw.
+//! - `Metrics::pass_start_barriers`: an encoder whose first draw reads its loaded target through
+//!   the feedback loop or the target's shadow records none, the move's or the copy's own barrier
+//!   ordering every earlier command and taking the target from home; nor does an encoder that
+//!   begins no rendering, which moves nothing home either.
 //! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
 //!   blend colour setters' calls that set the value the encoder holds.
 //! - `Metrics::renderings_not_begun`: an encoder with no draw begins its rendering only for a
@@ -206,6 +210,89 @@ mod on_device {
                 "pass_counts: {name}: reads through {form}: {interrupts} renderings ended, \
                  {empty} before an encoder's first draw"
             );
+            drop(color);
+        });
+    }
+
+    /// A pass after a blit in its command buffer, over a target filled red. An encoder that loads
+    /// it and whose first draw reads it, adding blue, takes it out of home in the barrier of the
+    /// move to the feedback layout, or of the copy into its shadow: no first barrier of the pass's
+    /// own, one barrier of the move or two around the copy, and one home where it moved. An
+    /// encoder that loads and stores and draws nothing records no barrier. The read is at the
+    /// fragment's own pixel through the loop, and of the first texel through the shadow, which no
+    /// input attachment takes in its place. The texels are read back.
+    #[test]
+    fn every_device_records_no_first_barrier_where_a_copy_or_a_move_goes_ahead() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let label = Label::PassCountsFirstBarrier;
+        each_device(label, |name, _, device| {
+            let looped = device.core().feedback_loop;
+            let unified = device.core().unified_layouts;
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reading = match looped {
+                true => "own_pixel_fragment",
+                false => "first_texel_fragment",
+            };
+            let reading = descriptor(&library, reading, PixelFormat::RGBA8Unorm);
+            let reading = state(name, &device, &reading);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let filled = buffers.of(&device, &[0; 64]);
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            fill(&color, [255, 0, 0, 255]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // The barriers of a loading pass after a blit, each cause's: the pass's first, its
+            // move home and those of what it records between.
+            let barriers = |draws: bool| {
+                settled(&device);
+                let before = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
+                ok(blit.fill_buffer(&filled, 0..64, 1));
+                blit.end_encoding();
+                let d = pass_of(&color, LoadAction::Load);
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                if draws {
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    ok(encoder.set_fragment_texture(Some(&color), 0));
+                    ok(encoder.set_render_pipeline_state(&reading));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                [
+                    after.pass_start_barriers - before.pass_start_barriers,
+                    after.pass_home_barriers - before.pass_home_barriers,
+                    after.other_barriers - before.other_barriers,
+                ]
+            };
+            let drawn = barriers(true);
+            assert_eq!(
+                read(&color, 4),
+                texels(|_, _| [1.0, 0.0, 1.0, 1.0]),
+                "{name}: the loaded red, read by the first draw, plus blue"
+            );
+            let empty = barriers(false);
+            println!(
+                "pass_counts: {name}: feedback loop {looped}, unified layouts {unified}: a pass \
+                 whose first draw reads its loaded target records {drawn:?} barriers (start, \
+                 home, other), one without draws {empty:?}"
+            );
+            println!("M2V-MATRIX metric {label}/pass_start_barriers {}", drawn[0]);
+            let want = match looped {
+                true => [0, 1, 1],
+                false => [0, u64::from(!unified), 2],
+            };
+            assert_eq!(drawn, want, "{name}: the reading pass's barriers");
+            assert_eq!(empty, [0; 3], "{name}: the pass without draws' barriers");
             drop(color);
         });
     }

@@ -53,6 +53,9 @@
 //!   - an execution over a range a buffer holds runs as a `Boolean` visibility mode's first draw,
 //!     its samples counted, and after a draw of a mode, whose query its count kernel splits
 //!     (counted), its samples count in the mode's word with the draws' around it.
+//!   - an execution over a range a dispatch of the same command buffer wrote, as its pass's first
+//!     command, draws the commands that range names, with a barrier recorded between the writing
+//!     dispatch and the count kernel's.
 //!   - a dispatch after executions over ranges a buffer holds (all four commands, none, and the
 //!     first record again), in the same command buffer, reads its texture through set 1, texel
 //!     for texel: the count kernel, the command buffer's first compute pipeline, leaves set 1
@@ -279,6 +282,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, pass_events, push_window_128, Options,
     };
+    use crate::tests::compute::on_device::{step, WORDS};
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
     use crate::tests::labels::Label;
     use crate::{
@@ -1458,6 +1462,79 @@ mod on_device {
                 }
             };
             println!("{name}: four encoded {what}");
+        });
+    }
+
+    /// An execution over a range as its pass's first command, the range written by a dispatch
+    /// before the pass in its command buffer (`x * 2 + 1` of each word: 0 and 1 become the
+    /// location 1 and the length 3): the count kernel, which runs ahead of the pass's rendering,
+    /// reads the range the dispatch wrote, a barrier recorded between the two dispatches.
+    #[test]
+    fn every_device_orders_the_count_kernel_after_the_dispatch_that_wrote_its_range() {
+        use crate::tests::layouts::{submitted, Ordered, Recording};
+        let _recording = Recording::start();
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::IcbDispatchedRange, |name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let encoding = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            encode(name, &device, &encoding, &commands, (&s, &s.xy, 0), N);
+            let step = step(&device);
+            let range = buffers.of(&device, &words(&[0, 1].repeat(WORDS / 2)));
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = ok(
+                name,
+                command_buffer.compute_command_encoder(DispatchType::Serial),
+            );
+            ok(name, e.set_compute_pipeline_state(&step));
+            ok(name, e.set_buffer(Some(&range), 0, 0));
+            ok(name, e.dispatch_threadgroups([4, 1, 1], [16, 1, 1]));
+            e.end_encoding();
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_cull_mode(CullMode::None);
+            ok(
+                name,
+                e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+            );
+            e.end_encoding();
+            run(name, &command_buffer);
+            let drawn = marks(name, &read(&color, 16));
+            let submitted = submitted(device.core().device.handle());
+            let order = submitted.last().expect("the command buffer's commands");
+            println!("{name}: a range a dispatch wrote, executed first in its pass: {order:?}");
+            let at: Vec<usize> = (order.iter().enumerate())
+                .filter(|(_, command)| **command == Ordered::Dispatch)
+                .map(|(at, _)| at)
+                .collect();
+            let [writes, reads] = at[..] else {
+                panic!("{name}: not the two dispatches: {order:?}");
+            };
+            assert!(
+                order[writes..reads].contains(&Ordered::Barrier),
+                "{name}: no barrier between the range's write and its read: {order:?}"
+            );
+            assert_eq!(drawn, want(&[1, 2, 3]), "{name}");
         });
     }
 

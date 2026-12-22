@@ -26,11 +26,11 @@
 //! its home layout or back for a use (`crate::counters::home_moves`, [`home_moves`]), and those
 //! to or from the attachment feedback layout ([`feedback_moves`]).
 //!
-//! Each command buffer's barriers, copies to a buffer and timestamp writes are kept in the order
-//! recorded, for every command buffer submitted ([`submitted`]). So are each barrier's entries
-//! that move ownership to or from another API's queue family, the external or the foreign one, its
-//! acquires apart from its releases: each image with its old and new layouts, and each buffer
-//! ([`transfers`]).
+//! Each command buffer's barriers, copies to a buffer, dispatches and timestamp writes are kept in
+//! the order recorded, for every command buffer submitted ([`submitted`]). So are each barrier's
+//! entries that move ownership to or from another API's queue family, the external or the foreign
+//! one, its acquires apart from its releases: each image with its old and new layouts, and each
+//! buffer ([`transfers`]).
 //!
 //! The same commands keep each image's moves in the order the queue runs them ([`moves`]): each
 //! command buffer's steps, as recorded, are taken in the order `vkQueueSubmit2` hands the command
@@ -143,6 +143,8 @@ pub(crate) enum Ordered {
     Barrier,
     /// `vkCmdCopyImageToBuffer`.
     CopyToBuffer,
+    /// `vkCmdDispatch`.
+    Dispatch,
     /// `vkCmdWriteTimestamp2` of this query.
     Stamp(u32),
 }
@@ -199,6 +201,7 @@ struct Driver {
     create_framebuffer: vk::PFN_vkCreateFramebuffer,
     cmd_begin_render_pass2: vk::PFN_vkCmdBeginRenderPass2,
     cmd_write_timestamp2: vk::PFN_vkCmdWriteTimestamp2,
+    cmd_dispatch: vk::PFN_vkCmdDispatch,
     map_memory: vk::PFN_vkMapMemory,
     allocate_memory: vk::PFN_vkAllocateMemory,
     bind_image_memory: vk::PFN_vkBindImageMemory,
@@ -756,6 +759,9 @@ pub(crate) unsafe fn recorded(
             cmd_write_timestamp2: std::mem::transmute::<*const c_void, vk::PFN_vkCmdWriteTimestamp2>(
                 load(c"vkCmdWriteTimestamp2"),
             ),
+            cmd_dispatch: std::mem::transmute::<*const c_void, vk::PFN_vkCmdDispatch>(load(
+                c"vkCmdDispatch",
+            )),
             map_memory: std::mem::transmute::<*const c_void, vk::PFN_vkMapMemory>(load(
                 c"vkMapMemory",
             )),
@@ -808,6 +814,7 @@ pub(crate) unsafe fn recorded(
             b"vkCreateFramebuffer" => create_framebuffer as *const c_void,
             b"vkCmdBeginRenderPass2" => cmd_begin_render_pass2 as *const c_void,
             b"vkCmdWriteTimestamp2" => cmd_write_timestamp2 as *const c_void,
+            b"vkCmdDispatch" => cmd_dispatch as *const c_void,
             b"vkMapMemory" => map_memory as *const c_void,
             b"vkAllocateMemory" => allocate_memory as *const c_void,
             b"vkBindImageMemory" => bind_image_memory as *const c_void,
@@ -1381,6 +1388,13 @@ unsafe extern "system" fn cmd_write_timestamp2(
     ordered(command_buffer, Ordered::Stamp(query));
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_write_timestamp2)(command_buffer, stage, pool, query) }
+}
+
+unsafe extern "system" fn cmd_dispatch(command_buffer: vk::CommandBuffer, x: u32, y: u32, z: u32) {
+    let (_, driver) = driver_of(command_buffer);
+    ordered(command_buffer, Ordered::Dispatch);
+    // SAFETY: the caller's arguments, passed on.
+    unsafe { (driver.cmd_dispatch)(command_buffer, x, y, z) }
 }
 
 unsafe extern "system" fn cmd_blit_image(
