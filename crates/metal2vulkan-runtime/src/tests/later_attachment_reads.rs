@@ -16,6 +16,11 @@
 //! levels the pass before it copied (`crate::shadow`), which a level only a later attachment
 //! renders must not be among.
 //!
+//! And two passes over a pyramid in a heap, without the loop: the first renders a texture placed
+//! over the pyramid's bytes as colour attachment 0 and the pyramid's level 1 as colour attachment 1,
+//! and samples the pyramid; the second renders level 2 and samples it. The second copies every
+//! level it samples again, as the first's draws wrote over them after its own copies.
+//!
 //! `examples/runtime_examples`' `first_level_fragment` samples the first level of its texture.
 //! `llvm-as` assembles it; without it the test skips visibly.
 
@@ -27,10 +32,10 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::{
-        AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, IndexClass,
-        LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StorageMode, TextureDescriptor, TextureType,
-        TextureUsage,
+        AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, HeapRange,
+        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StorageMode,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
 
@@ -260,6 +265,94 @@ mod on_device {
                     "{name}: a draw that samples the pyramid while the pass renders two of its \
                      levels: {refused:?}"
                 );
+            },
+        );
+    }
+    /// A pass that renders over the bytes of the pyramid its draw samples keeps no level for the
+    /// next pass, whichever attachment it is: the one placed over the bytes is colour attachment 0,
+    /// before the pyramid's level.
+    #[test]
+    fn every_device_copies_a_heap_pyramid_again_after_a_pass_that_renders_over_its_bytes() {
+        let Some(library) = examples() else {
+            return;
+        };
+        const LEVELS: u32 = 4;
+        const WIDTH: u32 = 1 << (LEVELS - 1);
+        let format = PixelFormat::RGBA8Unorm;
+        let alone = descriptor(&library, "first_level_fragment", format);
+        let mut beside = descriptor(&library, "first_level_fragment", format);
+        let mut masked = ColorAttachmentDescriptor::new(format);
+        masked.write_mask = ColorWriteMask::NONE;
+        beside.color_attachments[1] = Some(masked);
+        each_device_and_without(
+            Label::LaterAttachmentOverHeap,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                    device.grant_indices(class, first, 4).expect("a grant");
+                }
+                let make = |d: &RenderPipelineDescriptor| {
+                    (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR])))
+                        .expect("a pipeline")
+                };
+                let (alone, beside) = (make(&alone), make(&beside));
+                let len = MemoryClass::Private.block_len();
+                let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
+                let heap = HeapRange {
+                    block: block.id,
+                    offset: 0,
+                    len,
+                };
+                let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+                td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                td.storage_mode = StorageMode::Private;
+                td.mipmap_level_count = LEVELS;
+                let chain = (device.new_heap_texture(&td, Some(4096), heap, 0)).expect("a pyramid");
+                td.mipmap_level_count = 1;
+                let over = (device.new_heap_texture(&td, Some(4097), heap, 0))
+                    .expect("a texture over its bytes");
+                let mut buffers = Buffers::new(&device);
+                let (positions, colors) = vertices(&device, &mut buffers);
+                let queue = device.new_command_queue(4).expect("a queue");
+                let cb = queue.command_buffer().expect("a command buffer");
+                let counters = device.counters();
+                // One draw over the whole target, sampling the pyramid; its copies into a shadow.
+                let copies = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
+                    let before = counters.metrics().attachment_read_copies;
+                    let mut e = cb.render_command_encoder(at).expect("a pass");
+                    e.set_render_pipeline_state(pipeline).expect("pipeline");
+                    e.set_vertex_buffer(Some(&positions), 0, 0)
+                        .expect("positions");
+                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                    e.set_fragment_texture(Some(&chain), 0)
+                        .expect("the pyramid");
+                    (e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0)).expect("a draw");
+                    e.end_encoding();
+                    counters.metrics().attachment_read_copies - before
+                };
+                let level = |level: u32| {
+                    let mut at = pass(&chain, None);
+                    at.color_attachments[0].level = level;
+                    at
+                };
+                let mut both = pass(&over, None);
+                both.color_attachments[1] = level(1).color_attachments[0].clone();
+                // The rendered level is cleared in the shadow, not copied, so a full copy is of the
+                // three others; one that kept the levels is of the level the pass before rendered.
+                let kept = [copies(&level(1), &alone), copies(&level(2), &alone)];
+                let over_it = [copies(&both, &beside), copies(&level(2), &alone)];
+                run(name, &cb);
+                println!(
+                    "{name}: copies into the shadow, two passes over the pyramid {kept:?}, the \
+                     first rendering over its bytes {over_it:?}"
+                );
+                let want = match device.core().feedback_loop {
+                    true => [[0, 0], [0, 0]],
+                    false => [[3, 1], [3, 3]],
+                };
+                assert_eq!([kept, over_it], want, "{name}: the copies of each pass");
+                drop((chain, over, buffers, queue));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             },
         );
     }

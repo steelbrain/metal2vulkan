@@ -350,8 +350,8 @@ struct Shadowed {
     /// The pass resolves into the image: each end of its rendering may write it other than as
     /// its attachment.
     resolved: bool,
-    /// Heap placement key where the attachment texture is placed on a heap, used to invalidate
-    /// cross-pass shadow reuse when another heap placement writes.
+    /// Its key among the heap placements (`crate::alias`), where the attachment is a heap texture:
+    /// the next pass keeps its levels only while no other placement is written.
     placement: Option<usize>,
 }
 
@@ -6602,6 +6602,24 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// Whether the pass wrote a heap placement with links other than by its draws' functions, once
+    /// a draw copied into the shadow of the attachment of hazard id `shadowed`, a heap texture:
+    /// another attachment, which its draws render, or the visibility result buffer, which its end
+    /// writes. Either may lie over the shadowed attachment's bytes, as may an attachment over a
+    /// buffer, which has no placement of its own. The next pass's uses do not always show it: they
+    /// owe the shadowed attachment a move only where the other was marked written after it
+    /// (`crate::alias`), and one pass marks its attachments in their order, whichever is over which.
+    fn wrote_over(&self, shadowed: u32) -> bool {
+        let linked = |place: Option<&Arc<alias::Placement>>| place.is_some_and(|p| p.linked());
+        let results = (self.visibility.as_ref()).filter(|_| !self.results.is_empty());
+        results.is_some_and(|buffer| linked(buffer.placement()))
+            || (self.pass.targets()).any(|t| {
+                t.texture.hazard_id() != shadowed
+                    && (t.texture.backing() != crate::TextureBacking::Texture
+                        || linked(TextureObject::object(&t.texture).placement()))
+            })
+    }
+
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, and the moves of
     /// the heap textures it writes that an alias's write left stale, recorded between the
     /// rendering's end and its new beginning.
@@ -6631,13 +6649,6 @@ impl RenderCommandEncoder {
         if uses.is_empty() {
             return Ok(());
         }
-        let wrote_other = uses.iter().any(|(place, access)| {
-            access.writes()
-                && self
-                    .shadowed
-                    .iter()
-                    .any(|s| s.placement.is_some_and(|pk| pk != place.key()))
-        });
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let mut moves = building.aliases(&uses, true)?;
@@ -6647,9 +6658,6 @@ impl RenderCommandEncoder {
         let pass = &self.pass;
         moves.retain(|m| !pass.targets().any(|t| t.attachment.image == m.image));
         if moves.is_empty() {
-            if wrote_other {
-                self.shadows_written();
-            }
             return Ok(());
         }
         self.shadows_written();
@@ -7319,13 +7327,8 @@ impl RenderCommandEncoder {
         self.tables.iter_mut().for_each(Tables::clear);
         // SAFETY: an encoder ends once, `building` taken above, and uses no table after it.
         building.gpu_kept().render_tables = Some(unsafe { self.tables.give_back() });
-        let visibility_aliased = !self.results.is_empty()
-            && self
-                .visibility
-                .as_ref()
-                .is_some_and(|b| b.placement().is_some_and(|p| p.linked()));
         building.shadow_levels = match self.shadowed.as_slice() {
-            [s] if s.held.pyramid && !(visibility_aliased && s.placement.is_some()) => {
+            [s] if s.held.pyramid && !(s.placement.is_some() && self.wrote_over(s.hazard)) => {
                 Some((s.shadow, s.rendered.0, s.placement))
             }
             _ => None,
