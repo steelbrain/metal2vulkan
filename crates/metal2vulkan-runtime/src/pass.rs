@@ -641,6 +641,19 @@ pub(crate) struct Resolve {
 }
 
 impl Resolve {
+    /// The resolve of a pass that goes on ([`Pass::continued`]), into the same level and layers,
+    /// which are at home between the two.
+    fn continued(&self) -> Resolve {
+        Resolve {
+            texture: self.texture.clone(),
+            attachment: self.attachment.clone(),
+            copy: self.copy.clone(),
+            stand_in: None,
+            at_home: false,
+            ..*self
+        }
+    }
+
     /// Whether the pass moves its image out of home and back: where it resolves into a layout
     /// other than home, and for a resolve image (`copy`), which each pass moves from undefined and
     /// whose move at the pass's end orders the resolve's writes before its copy, of the same
@@ -905,6 +918,21 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// The attachment of a pass that goes on ([`Pass::continued`]): the same level and layers,
+    /// loaded.
+    fn continued(&self) -> Target {
+        Target {
+            texture: self.texture.clone(),
+            attachment: self.attachment.clone(),
+            load: vk::AttachmentLoadOp::LOAD,
+            resolve: (self.resolve.as_deref()).map(|resolve| Box::new(resolve.continued())),
+            stand_in: None,
+            ycbcr: None,
+            at_home: false,
+            ..*self
+        }
+    }
+
     /// Whether the pass moves its image out of home and back.
     pub(crate) fn moves(&self) -> bool {
         self.layout != self.attachment.home
@@ -1285,6 +1313,32 @@ impl Pass {
             .flatten();
         (self.targets().filter(|t| t.moves()).map(|t| &t.texture))
             .chain(resolves.filter(|r| r.moves()).map(|r| &r.texture))
+    }
+
+    /// The pass of a render encoder that goes on in another command buffer
+    /// (`RenderCommandEncoder::continue_in`): the same attachments, areas and resolves, every
+    /// attachment loaded and none cleared. The pass has no attachment rendered through another
+    /// image (`YCbCrTarget`, [`StandIn`]), and moved none to the feedback layout.
+    pub(crate) fn continued(&self) -> Pass {
+        let colors: Vec<_> = (self.colors.iter())
+            .map(|t| t.as_ref().map(Target::continued))
+            .collect();
+        let planes: Vec<_> = self.planes.iter().map(Target::continued).collect();
+        let mut pass = Pass {
+            formats: Formats::of(&colors, &planes),
+            colors,
+            planes,
+            depth: self.depth.as_ref().map(Target::continued),
+            stencil: self.stencil.as_ref().map(Target::continued),
+            positions: self.positions.clone(),
+            objects: None,
+            ..*self
+        };
+        // Its depth and stencil image is at home between the two, whatever a draw read of it.
+        if pass.still != 0 {
+            pass.set_still(vk::ImageAspectFlags::empty());
+        }
+        pass
     }
 
     /// Records `vkCmdBeginRendering` of the pass into `command`; `resumed`, again after the

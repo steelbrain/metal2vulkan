@@ -73,7 +73,7 @@ use crate::memory::{self, Due, Internal, Mapping, Pass, Stamp, Wake};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
 use std::ptr::NonNull;
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
 /// A chunk's length: the most one write takes.
 pub(crate) const CHUNK: u64 = 64 * 1024;
@@ -753,8 +753,17 @@ pub(crate) struct Writes {
     /// Bytes used of the last chunk.
     used: u64,
     /// The blocks of the writes longer than a chunk, each given back to the block-maker thread
-    /// to free once the command buffer retired or never ran.
-    own: Vec<memory::Loose>,
+    /// to free once the command buffer retired or never ran, and what it shares with another.
+    own: Vec<Own>,
+}
+
+/// What a command buffer's part of the ring holds beside its own chunks.
+enum Own {
+    /// The block of a write longer than a chunk.
+    Block(memory::Loose),
+    /// Writes two command buffers' commands read ([`Writes::share`]): the last of the two to
+    /// retire, or to drop uncommitted, gives them back.
+    Shared(Arc<Writes>),
 }
 
 impl Writes {
@@ -878,11 +887,11 @@ impl Writes {
             let end = skew + bytes.len() as u64;
             std::ptr::write_bytes(host.at(end).as_ptr(), 0, tail as usize);
         }
-        self.own.push(memory::Loose::RingBlock {
+        self.own.push(Own::Block(memory::Loose::RingBlock {
             buffer: made.buffer,
             memory: made.memory,
             bytes: made.bytes,
-        });
+        }));
         Ok(Placed {
             address: address + skew,
             buffer: made.buffer,
@@ -918,9 +927,26 @@ impl Writes {
             core.ring.give_back(core, self.chunks);
         }
         for own in self.own {
-            // SAFETY: the command buffer that wrote the block retired or never ran, so no pending
-            // work reads it, and the block's buffer is the only thing bound to its memory.
-            unsafe { core.pool.give_back_loose(own) };
+            match own {
+                // SAFETY: the command buffer that wrote the block retired or never ran, and so
+                // did one that shares its writes, so no pending work reads it, and the block's
+                // buffer is the only thing bound to its memory.
+                Own::Block(block) => unsafe { core.pool.give_back_loose(block) },
+                Own::Shared(shared) => {
+                    if let Some(writes) = Arc::into_inner(shared) {
+                        writes.give_back(core);
+                    }
+                }
+            }
         }
+    }
+
+    /// Everything written so far, held by `next`'s command buffer too, whose commands read some of
+    /// it: it goes back to the ring once both retired or dropped. This one's next write takes a
+    /// new chunk.
+    pub(crate) fn share(&mut self, next: &mut Writes) {
+        let shared = Arc::new(std::mem::take(self));
+        next.own.push(Own::Shared(Arc::clone(&shared)));
+        self.own.push(Own::Shared(shared));
     }
 }

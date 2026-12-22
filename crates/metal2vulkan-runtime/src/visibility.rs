@@ -233,9 +233,20 @@ impl Results {
         self.taken.contains(&offset)
     }
 
-    /// Whether no mode of the encoder took an offset.
+    /// Whether no mode of the encoder started a segment in its command buffer: one started is
+    /// open, or ended to be copied, or summed.
     pub(crate) fn is_empty(&self) -> bool {
-        self.taken.is_empty()
+        self.segment.is_none() && self.copied.is_empty() && self.sums.is_none()
+    }
+
+    /// The results of an encoder that goes on in another command buffer, with no mode set
+    /// (`RenderCommandEncoder::continue_in`): none yet, every offset taken still taken.
+    pub(crate) fn continued(&self) -> Results {
+        Results {
+            accumulate: self.accumulate,
+            taken: self.taken.clone(),
+            ..Results::default()
+        }
     }
 
     /// Whether a mode's segment is open, its query to end inside the rendering

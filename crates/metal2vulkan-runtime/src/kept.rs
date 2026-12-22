@@ -46,11 +46,6 @@ pub(crate) trait Handle {
     fn address(&self) -> usize {
         Self::address_of(self.object())
     }
-
-    /// The object as a command buffer keeps it: one more count of its `Arc`, none of the device.
-    fn kept(&self) -> Self::Kept {
-        self.object().clone()
-    }
 }
 
 /// An object borrowed from what a recording keeps: the object alone, as the list keeps it
@@ -276,6 +271,7 @@ impl<T: Handle> Kept<T> {
     /// # Safety
     ///
     /// As [`keep`](Self::keep).
+    #[inline(always)]
     pub(crate) unsafe fn keep_object(&mut self, object: &T::Kept) -> Lent<T> {
         if self.addresses.insert(T::address_of(object) as u64) {
             self.list.push(object.clone());
@@ -290,18 +286,24 @@ impl<T: Handle> Kept<T> {
     /// # Safety
     ///
     /// As [`keep`](Self::keep).
-    pub(crate) unsafe fn keep_first(&mut self, object: &T) -> (Lent<T>, bool) {
-        let first = self.hold(object);
+    pub(crate) unsafe fn keep_first(&mut self, object: &T::Kept) -> (Lent<T>, bool) {
+        let first = self.hold_object(object);
         // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
         // no borrow.
-        (unsafe { Lent::of(object.object()) }, first)
+        (unsafe { Lent::of(object) }, first)
     }
 
     /// Keeps `object` where it is not kept yet: whether it was not.
     pub(crate) fn hold(&mut self, object: &T) -> bool {
-        let first = self.addresses.insert(object.address() as u64);
+        self.hold_object(object.object())
+    }
+
+    /// [`hold`](Self::hold) of an object itself.
+    #[inline(always)]
+    pub(crate) fn hold_object(&mut self, object: &T::Kept) -> bool {
+        let first = self.addresses.insert(T::address_of(object) as u64);
         if first {
-            self.list.push(object.kept());
+            self.list.push(object.clone());
         }
         first
     }

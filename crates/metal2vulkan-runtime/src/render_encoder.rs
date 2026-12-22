@@ -775,6 +775,62 @@ impl Tables {
         self.memoryless = 0;
     }
 
+    /// Binds what `from`, tables of an encoder of another recording, binds, lent by `building`:
+    /// whether a slot of it holds bytes in the other recording's part of the ring.
+    ///
+    /// # Safety
+    ///
+    /// As [`Building::lend_buffer`]: the tables are of an encoder of `building`'s command buffer.
+    unsafe fn carry(&mut self, from: &Tables, building: &mut Building) -> bool {
+        let Filled {
+            mut buffers,
+            mut textures,
+            mut samplers,
+        } = from.filled;
+        let mut bytes = false;
+        while buffers != 0 {
+            let slot = buffers.trailing_zeros() as usize;
+            buffers &= buffers - 1;
+            let bound = match &from.buffers[slot] {
+                Bound::Buffer {
+                    buffer,
+                    offset,
+                    stride,
+                } => Bound::Buffer {
+                    // SAFETY: the caller's.
+                    buffer: unsafe { building.lend_buffer_object(buffer) },
+                    offset: *offset,
+                    stride: *stride,
+                },
+                &Bound::Bytes(placed, length, stride) => {
+                    bytes = true;
+                    Bound::Bytes(placed, length, stride)
+                }
+                Bound::Empty => continue,
+            };
+            self.set_buffer(slot, bound);
+        }
+        while textures != 0 {
+            let slot = textures.trailing_zeros();
+            textures &= textures - 1;
+            if let Some(texture) = &from.textures[slot as usize] {
+                // SAFETY: the caller's.
+                let lent = unsafe { building.lend_texture_object(texture) };
+                self.set_texture(slot, Some(lent));
+            }
+        }
+        while samplers != 0 {
+            let slot = samplers.trailing_zeros();
+            samplers &= samplers - 1;
+            if let Some(sampler) = &from.samplers[slot as usize] {
+                // SAFETY: the caller's.
+                let lent = unsafe { building.gpu_kept().samplers.keep_object(sampler) };
+                self.set_sampler(slot, Some(lent));
+            }
+        }
+        bytes
+    }
+
     /// For the tests: the slots that hold something.
     #[cfg(test)]
     pub(crate) fn bound(&self) -> usize {
@@ -1384,116 +1440,128 @@ impl CommandBuffer {
         &self,
         descriptor: &RenderPassDescriptor,
     ) -> Result<RenderCommandEncoder, Error> {
+        self.encoder(Source::New(descriptor))
+    }
+
+    /// An encoder of the pass of `source`, with nothing bound and Metal's defaults set.
+    ///
+    /// Err: as [`render_command_encoder`](Self::render_command_encoder), the command buffer then
+    /// open for another encoder.
+    fn encoder(&self, source: Source) -> Result<RenderCommandEncoder, Error> {
         let mut building = self.open_encoder()?;
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
         let mut pass = building.gpu_kept().pass.take().unwrap_or_default();
-        match begin(&mut building, &core, descriptor, &mut pass) {
-            Ok(Opened {
-                command,
-                visibility,
-                away_deferred,
-                opens_pass,
-            }) => {
-                let [width, height] = pass.area;
-                let misses_unflagged = core.misses_unflagged()
-                    && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
-                let raster = Raster {
-                    positions: pass.positions.is_some(),
-                    ..Raster::default()
-                };
-                let tables =
-                    Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
-                Ok(RenderCommandEncoder {
-                    command_buffer: self.clone(),
-                    core,
-                    building: Some(building),
-                    command,
-                    discard: crate::render_pass::transient_resolve(&pass, descriptor),
-                    secondary: false,
-                    tables,
-                    memoryless: false,
-                    samples_away: false,
-                    pipeline: None,
-                    base: None,
-                    words: 0,
-                    aliases: Aliases::default(),
-                    chroma: Chroma::default(),
-                    folded: Fold::default(),
-                    factors: None,
-                    factor_stride: 0,
-                    factor_scale: 0.0,
-                    patch_indices: [0; 2],
-                    renders_into: false,
-                    depths: Depths::default(),
-                    mapped: 0,
-                    refused: Some(DrawKind::AttachmentFormats),
-                    fold: Fold::default(),
-                    tests: Tests::of(&DepthStencilDescriptor::default()),
-                    viewports: [Viewport {
-                        origin_x: 0.0,
-                        origin_y: 0.0,
-                        width: f64::from(width),
-                        height: f64::from(height),
-                        znear: 0.0,
-                        zfar: 1.0,
-                    }; MAX_VIEWPORTS],
-                    viewport_count: 1,
-                    scissors: [[[0, width], [0, height]]; MAX_VIEWPORTS],
-                    scissor_count: 1,
-                    cull_mode: CullMode::None,
-                    winding: Winding::Clockwise,
-                    stencil_reference: [0; 2],
-                    blend_color: [0.0; 4],
-                    alpha_test: alpha_test_code(1.0),
-                    line_width: 1.0,
-                    raster,
-                    depth_bias: [0.0; 3],
-                    hidden: false,
-                    primitives: None,
-                    dirty: ALL,
-                    visibility,
-                    results: Results::new(
-                        descriptor.visibility_result_type == VisibilityResultType::Accumulate,
-                    ),
-                    wrote: false,
-                    drew: false,
-                    pass_drew: false,
-                    begun: false,
-                    away_deferred,
-                    opens_pass,
-                    took_back: false,
-                    owed: false,
-                    moved: Vec::new(),
-                    away: Away::default(),
-                    shadowed: Vec::new(),
-                    shadow_slots: Vec::new(),
-                    in_place: InPlace::default(),
-                    pixel_owed: false,
-                    cleared: 0,
-                    misses_unflagged,
-                    unflagged: 0,
-                    read_alone: 0,
-                    sampled_alone: 0,
-                    inputs: None,
-                    inputs_bound: false,
-                    facts: Facts::default(),
-                    declared: Declarations::default(),
-                    push: Vec::new(),
-                    blocks: Default::default(),
-                    push_filled: false,
-                    dirty_offsets: [0; TABLES],
-                    pass: Loan::new(pass),
-                })
-            }
+        let begun = begin(&mut building, &core, &source, &mut pass);
+        let Opened {
+            command,
+            visibility,
+            away_deferred,
+            opens_pass,
+        } = match begun {
+            Ok(opened) => opened,
             Err(error) => {
                 pass.clear();
                 building.gpu_kept().pass = Some(pass);
                 self.close_encoder(building);
-                Err(error)
+                return Err(error);
             }
-        }
+        };
+        let (discard, results) = match source {
+            Source::New(d) => (
+                crate::render_pass::transient_resolve(&pass, d),
+                Results::new(d.visibility_result_type == VisibilityResultType::Accumulate),
+            ),
+            Source::Continued(from) => (false, from.results.continued()),
+        };
+        let [width, height] = pass.area;
+        let misses_unflagged = core.misses_unflagged()
+            && (pass.objects.as_ref()).is_some_and(|objects| objects.inputs());
+        let raster = Raster {
+            positions: pass.positions.is_some(),
+            ..Raster::default()
+        };
+        let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
+        Ok(RenderCommandEncoder {
+            command_buffer: self.clone(),
+            core,
+            building: Some(building),
+            command,
+            discard,
+            secondary: false,
+            tables,
+            memoryless: false,
+            samples_away: false,
+            pipeline: None,
+            base: None,
+            words: 0,
+            aliases: Aliases::default(),
+            chroma: Chroma::default(),
+            folded: Fold::default(),
+            factors: None,
+            factor_stride: 0,
+            factor_scale: 0.0,
+            patch_indices: [0; 2],
+            renders_into: false,
+            depths: Depths::default(),
+            mapped: 0,
+            refused: Some(DrawKind::AttachmentFormats),
+            fold: Fold::default(),
+            tests: Tests::of(&DepthStencilDescriptor::default()),
+            viewports: [Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: f64::from(width),
+                height: f64::from(height),
+                znear: 0.0,
+                zfar: 1.0,
+            }; MAX_VIEWPORTS],
+            viewport_count: 1,
+            scissors: [[[0, width], [0, height]]; MAX_VIEWPORTS],
+            scissor_count: 1,
+            cull_mode: CullMode::None,
+            winding: Winding::Clockwise,
+            stencil_reference: [0; 2],
+            blend_color: [0.0; 4],
+            alpha_test: alpha_test_code(1.0),
+            line_width: 1.0,
+            raster,
+            depth_bias: [0.0; 3],
+            hidden: false,
+            primitives: None,
+            dirty: ALL,
+            visibility,
+            results,
+            wrote: false,
+            drew: false,
+            pass_drew: false,
+            begun: false,
+            away_deferred,
+            opens_pass,
+            took_back: false,
+            owed: false,
+            moved: Vec::new(),
+            away: Away::default(),
+            shadowed: Vec::new(),
+            shadow_slots: Vec::new(),
+            in_place: InPlace::default(),
+            pixel_owed: false,
+            cleared: 0,
+            misses_unflagged,
+            unflagged: 0,
+            read_alone: 0,
+            sampled_alone: 0,
+            inputs: None,
+            inputs_bound: false,
+            facts: Facts::default(),
+            declared: Declarations::default(),
+            push: Vec::new(),
+            blocks: Default::default(),
+            push_filled: false,
+            dirty_offsets: [0; TABLES],
+            pass: Loan::new(pass),
+        })
     }
 }
 
@@ -1576,7 +1644,16 @@ struct Opened {
     opens_pass: bool,
 }
 
-/// Checks `descriptor` into `pass`, which holds nothing, and marks what its pass writes; the
+/// Where the pass of an encoder comes from ([`CommandBuffer::encoder`]).
+enum Source<'a> {
+    /// A descriptor, checked first.
+    New(&'a RenderPassDescriptor),
+    /// The pass of an encoder that goes on in this command buffer
+    /// ([`RenderCommandEncoder::continue_in`]).
+    Continued(&'a RenderCommandEncoder),
+}
+
+/// Puts the pass of `source` into `pass`, which holds nothing, and marks what it writes; the
 /// visibility result buffer borrowed. The rendering begins later, at the encoder's first command
 /// that needs it ([`RenderCommandEncoder::rendering`]), and the pass's first barrier with it
 /// ([`RenderCommandEncoder::flush_away`]), but in a pass with stand-ins, a two-plane load or a
@@ -1584,14 +1661,37 @@ struct Opened {
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
-    descriptor: &RenderPassDescriptor,
+    source: &Source,
     pass: &mut Pass,
 ) -> Result<Opened, Error> {
-    pass.check(core, descriptor)?;
-    // Make the image of floats, pipelines and parameter blocks before recording commands.
-    // A pass may mix 4:4:4 and 4:2:0. Each load reads the planes through their index and
-    // each store reads the image through the second element (`crate::pass::YCbCrTarget`).
-    pass.floats(&building.device)?;
+    // The visibility result buffer is kept as Metal's pass holds it; its writes are the encoder's,
+    // at its first mode and its end.
+    let visibility = match *source {
+        Source::New(descriptor) => {
+            pass.check(core, descriptor)?;
+            // Make the image of floats before recording commands.
+            pass.floats(&building.device)?;
+            for (c, slot) in descriptor.color_attachments.iter().zip(&pass.colors) {
+                if let (Some(original), Some(t)) = (&c.texture, slot) {
+                    if original.hazard_id() != t.texture.hazard_id() {
+                        building.keep_texture(original);
+                    }
+                }
+            }
+            (descriptor.visibility_result_buffer.as_ref())
+                // SAFETY: the encoder holds the borrow, and it ends before its command buffer
+                // commits.
+                .map(|buffer| unsafe { building.lend_buffer(buffer) })
+        }
+        Source::Continued(from) => {
+            *pass = from.pass.continued();
+            // SAFETY: as above.
+            (from.visibility.as_ref()).map(|buffer| unsafe { building.lend_buffer_object(buffer) })
+        }
+    };
+    // Make the pipelines and parameter blocks before recording commands. A pass may mix 4:4:4 and
+    // 4:2:0. Each load reads the planes through their index and each store reads the image through
+    // the second element (`crate::pass::YCbCrTarget`).
     let mut planes_in = false;
     let mut wider_clear = false;
     let own = |draw| core.own.ycbcr_draw(core, draw);
@@ -1689,13 +1789,6 @@ fn begin(
             }
         }
     }
-    for (c, slot) in descriptor.color_attachments.iter().zip(&pass.colors) {
-        if let (Some(original), Some(t)) = (&c.texture, slot) {
-            if original.hazard_id() != t.texture.hazard_id() {
-                building.keep_texture(original);
-            }
-        }
-    }
     if pass.resolving {
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
@@ -1710,11 +1803,6 @@ fn begin(
     if let Some(objects) = &pass.objects {
         building.keep_render_pass(objects.held());
     }
-    // Kept as Metal's pass holds it; its writes are the encoder's, at its first mode and its end.
-    let visibility = (descriptor.visibility_result_buffer.as_ref()).map(|buffer| {
-        // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
-        unsafe { building.lend_buffer(buffer) }
-    });
     // Heap textures it renders into that an alias's write left stale move from undefined first
     // (`crate::alias`).
     if building.aliased() {
@@ -1922,6 +2010,18 @@ fn begin(
         away_deferred: false,
         opens_pass: false,
     })
+}
+
+/// A read of each texture of the heap in block `heap` not yet moved from the undefined layout it is
+/// made in ([`RenderCommandEncoder::use_heap`]).
+fn read_unmoved(building: &mut Building, heap: BlockId) -> Result<(), Error> {
+    let unmoved = alias::unmoved(building.device.core(), heap);
+    let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
+    if !uses.is_empty() {
+        // A read moves nothing in place, so the rendering goes on.
+        building.aliases(&uses, true)?;
+    }
+    Ok(())
 }
 
 /// Before the end of a rendering the encoder began: the attachment feedback loop's enable set to
@@ -4398,12 +4498,7 @@ impl RenderCommandEncoder {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
-        let unmoved = alias::unmoved(building.device.core(), heap);
-        let uses = alias::uses(unmoved.iter().map(|place| (Some(place), Access::Read)));
-        if !uses.is_empty() {
-            // A read moves nothing in place, so the rendering goes on.
-            building.aliases(&uses, true)?;
-        }
+        read_unmoved(building, heap)?;
         if !self.declared.heaps.contains(&heap) {
             self.declared.heaps.push(heap);
             // An attachment in the heap that the pass holds out of its home layout.
@@ -7707,6 +7802,9 @@ fn store_converted(
     building.wrote_texture_managed(&y.chroma);
     building.owe_pass();
 }
+
+mod pass_cut;
+pub use pass_cut::{KeptWhole, PassCut};
 
 #[cfg(test)]
 #[path = "tests/render_offsets.rs"]

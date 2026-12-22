@@ -909,6 +909,7 @@ fn evict_idle(core: &Core, views: &mut Vec<(Arc<AttachmentView>, u64)>, room: us
 }
 
 /// A level and slices of a texture as a render pass attachment ([`Texture::attachment`]).
+#[derive(Clone)]
 pub(crate) struct Attachment {
     /// The image view of the level and layers, every aspect, with the identity swizzle.
     pub(crate) view: vk::ImageView,
@@ -1341,6 +1342,7 @@ impl Drop for StandIn {
 
 /// A pass's resolve into a texture's resolve image (`Resolved`): the copy of what it resolved
 /// into the bytes shaders reach of the buffer the texture lies over, at the texture's pitch.
+#[derive(Clone)]
 pub(crate) struct ResolveCopy {
     /// The `VkBuffer` of those bytes: the block's, or a Managed buffer's device copy's.
     pub(crate) buffer: vk::Buffer,
@@ -8077,6 +8079,22 @@ impl TextureInner {
         self.place.as_ref()
     }
 
+    /// Its image, where it is a surface's plane in memory another API shares (a Direct3D 11
+    /// texture's, `Device::import_d3d11_surface` on Windows, or an exported surface's in place),
+    /// which each `vkQueueSubmit2` part that reaches it hands over at its start and its end
+    /// ([`Image::handed`], `crate::handed`): read from its fields, with no count taken.
+    pub(crate) fn handed_image(&self) -> Option<&Arc<Image>> {
+        self.image_of().filter(|image| image.surface())
+    }
+
+    /// The exported block of the buffer it lies over, where it is a texture over a buffer in one,
+    /// whose copies in and back read and write that block (`crate::handed`): read from its
+    /// fields, with no count taken.
+    pub(crate) fn handed_block(&self) -> Option<&Arc<Block>> {
+        let (block, _) = self.over()?.held();
+        block.memory.handed_family().is_some().then_some(block)
+    }
+
     /// Its image: its own, or a view's parent's; `None` for a texture buffer.
     fn image_of(&self) -> Option<&Arc<Image>> {
         match &self.body {
@@ -12679,22 +12697,6 @@ impl Texture {
     /// The texture's image, for an upload to hold.
     pub(crate) fn held_image(&self) -> Arc<Image> {
         Arc::clone(self.inner.imaged())
-    }
-
-    /// Its image, where it is a surface's plane in memory another API shares (a Direct3D 11
-    /// texture's, `Device::import_d3d11_surface` on Windows, or an exported surface's in place),
-    /// which each `vkQueueSubmit2` part that reaches it hands over at its start and its end
-    /// ([`Image::handed`], `crate::handed`): read from its fields, with no count taken.
-    pub(crate) fn handed_image(&self) -> Option<&Arc<Image>> {
-        self.inner.image_of().filter(|image| image.surface())
-    }
-
-    /// The exported block of the buffer it lies over, where it is a texture over a buffer in one,
-    /// whose copies in and back read and write that block (`crate::handed`): read from its
-    /// fields, with no count taken.
-    pub(crate) fn handed_block(&self) -> Option<&Arc<Block>> {
-        let (block, _) = self.inner.over()?.held();
-        block.memory.handed_family().is_some().then_some(block)
     }
 
     /// Whether this texture is a standalone transient `Memoryless` colour target that lazily

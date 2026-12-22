@@ -7745,6 +7745,22 @@ cache is answered compile-required on both.
   image the pass's load clears or resolves into, for which the rendering begins first. An encoder
   that draws nothing, clears nothing, resolves nothing and holds no query records no rendering,
   its loads and stores changing nothing (`Metrics::renderings_not_begun`).
+- `RenderCommandEncoder::continue_in(&next)` has no Metal counterpart: it cuts the open pass in two
+  between two command buffers of one queue, so the GPU can start on the first piece while the
+  second is encoded. The pass so far ends in the encoder's command buffer, every attachment
+  stored, and the encoder goes on in `next`, which loads them, with all it had set: its bindings,
+  the bytes of `set_*_bytes`, its pipeline, dynamic and depth-stencil state, its `use_resource` and
+  `use_heap` declarations, the visibility offsets taken and the fences of the first command buffer.
+  The caller commits the first command buffer, then `next` once the encoder ended; the runtime
+  submits nothing for it and cuts no pass by itself. It answers `PassCut::Cut`, or
+  `PassCut::Whole` with a `KeptWhole` where the pass goes on as it was: a memoryless attachment or
+  resolve texture, a visibility result mode set, a colour attachment read through a texture by a
+  draw of the pass, an attachment rendered through another image (two YCbCr planes, or a stand-in),
+  a command buffer that failed already, or a `next` of another queue. `pass_kept_whole` answers the
+  same without one. The bytes are not copied: both command buffers hold the first one's part of
+  the parameter ring until the later of the two retires. Each piece resolves as it ends, as Vulkan
+  fixes a resolve where a rendering begins; the last holds the whole pass. A cut stores and loads
+  every attachment, `DontCare` ones too, which costs most on a tile-based GPU.
 - `RenderPassDescriptor` is `MTLRenderPassDescriptor`: eight color attachments
   (`MAX_COLOR_ATTACHMENTS`), a depth and a stencil attachment, `renderTargetWidth`,
   `renderTargetHeight`, `defaultRasterSampleCount` and `renderTargetArrayLength`. Each attachment is one level of its texture

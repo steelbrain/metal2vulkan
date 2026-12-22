@@ -3,7 +3,8 @@
 //! its rendering only where a draw reads what an earlier one, or the load, wrote, or writes after a
 //! read. The conformance cases `attached_depth_reads` hold the values Metal answers; these hold how
 //! often the rendering ends, and the reads Metal leaves open, which the runtime orders after the
-//! draws and the load before them.
+//! draws and the load before them. A pass cut in two before each of its draws but the first
+//! (`RenderCommandEncoder::continue_in`) holds the same colours.
 //!
 //! `engine/attached_depth_reads`' functions, which `llvm-as` assembles; without it the test skips
 //! visibly.
@@ -16,8 +17,8 @@ use super::labels::Label;
 use crate::{
     AttachmentReadCause, Buffer, ColorAttachmentDescriptor, CompareFunction,
     DepthStencilDescriptor, DrawKind, Error, FunctionDescriptor, Gap, IndexClass, LoadAction,
-    PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect,
-    StageSource, StoreAction,
+    PassCut, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
+    ScissorRect, StageSource, StoreAction,
 };
 use metal2vulkan_devtools::engine_dir;
 
@@ -113,9 +114,9 @@ const SHAPES: [Shape; 5] = [
     },
 ];
 
-/// Each shape, on every device in its own form and without the attachment feedback loop: its
-/// colour, its rendering interruptions, and no copy. Then a draw that reads the depth it writes,
-/// which is refused, and leaves the encoder to draw on.
+/// Each shape, on every device in its own form and without the attachment feedback loop, whole and
+/// cut: its colour, whole its rendering interruptions, and no copy. Then a draw that reads the
+/// depth it writes, which is refused, and leaves the encoder to draw on.
 #[test]
 fn every_device_reads_the_depth_its_pass_attaches() {
     let Some(library) = library(&engine_dir().join("attached_depth_reads.ll")) else {
@@ -154,8 +155,11 @@ fn every_device_reads_the_depth_its_pass_attaches() {
         let ok = |result: Result<(), Error>| {
             result.unwrap_or_else(|error| panic!("{name}: {error}"));
         };
-        for shape in &SHAPES {
-            let what = shape.what;
+        for (shape, cut) in SHAPES
+            .iter()
+            .flat_map(|shape| [(shape, false), (shape, true)])
+        {
+            let what = &format!("{}{}", shape.what, if cut { ", cut" } else { "" });
             // A target's colour is cleared, and a loaded depth is what the first shape left.
             if matches!(shape.load, LoadAction::Load) {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -169,11 +173,19 @@ fn every_device_reads_the_depth_its_pass_attaches() {
                 run(name, &command_buffer);
             }
             let before = device.counters().metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = command_buffer
                 .render_command_encoder(&pass(&color, &depth, shape.load))
                 .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-            for draw in shape.draws {
+            for (at, draw) in shape.draws.iter().enumerate() {
+                if cut && at > 0 {
+                    let next = queue.command_buffer().expect("a command buffer");
+                    let answer = (encoder.continue_in(&next))
+                        .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                    assert_eq!(answer, PassCut::Cut, "{name}: {what}");
+                    ok(command_buffer.commit());
+                    command_buffer = next;
+                }
                 match *draw {
                     Write { left, depth: z } => {
                         encode(&mut encoder, &depths, z, left, (&solid, &writing), &depth);
@@ -186,11 +198,13 @@ fn every_device_reads_the_depth_its_pass_attaches() {
             encoder.end_encoding();
             run(name, &command_buffer);
             let after = device.counters().metrics();
-            assert_eq!(
-                after.rendering_interrupts - before.rendering_interrupts,
-                shape.interrupts,
-                "{name}: {what}: the pass's rendering interruptions"
-            );
+            if !cut {
+                assert_eq!(
+                    after.rendering_interrupts - before.rendering_interrupts,
+                    shape.interrupts,
+                    "{name}: {what}: the pass's rendering interruptions"
+                );
+            }
             assert_eq!(
                 after.attachment_read_copies - before.attachment_read_copies,
                 0,

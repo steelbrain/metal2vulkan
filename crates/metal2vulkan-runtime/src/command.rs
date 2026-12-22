@@ -975,7 +975,7 @@ impl CommandBuffer {
     }
 
     /// The device, while the command buffer is not committed. Err: [`Refusal::Committed`].
-    fn device(&self) -> Result<Device, Error> {
+    pub(crate) fn device(&self) -> Result<Device, Error> {
         self.building(|building| Ok(building.device.clone()))
     }
 
@@ -1581,8 +1581,7 @@ impl CommandBuffer {
         }
     }
 
-    /// For the device tests: its queue.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    /// Its queue.
     pub(crate) fn queue(&self) -> &Arc<QueueInner> {
         &self.inner.queue
     }
@@ -2771,6 +2770,29 @@ impl Building {
         self.tally.count_by(metric, n);
     }
 
+    /// An encoder of `before`'s command buffer goes on in this one
+    /// (`RenderCommandEncoder::continue_in`): the fences `before` waits on and updates and the
+    /// blocks it keeps are this one's too, and, where the encoder's tables hold bytes in `before`'s
+    /// part of the ring (`bytes`), that part is held until both retired.
+    pub(crate) fn carry(&mut self, before: &mut Building, bytes: bool) {
+        self.gpu.fences.carry(&before.gpu.fences);
+        for block in &before.gpu.blocks {
+            self.keep_block(block);
+        }
+        for block in &before.gpu.read_blocks {
+            self.keep_read_block(block);
+        }
+        if bytes {
+            before.gpu.ring.share(&mut self.gpu.ring);
+        }
+    }
+
+    /// Whether a command used a texture of `Memoryless` storage
+    /// ([`invalid_resource`](Self::invalid_resource)).
+    pub(crate) fn invalid(&self) -> bool {
+        self.gpu.invalid_resource
+    }
+
     /// A command used a texture of `Memoryless` storage as plain Metal fails the command buffer
     /// for: the command records nothing, and the command buffer retires with
     /// [`CommandBufferError::InvalidResource`] where nothing else ended it.
@@ -2816,8 +2838,14 @@ impl Building {
     /// index buffer, and inlined there it costs each later draw a few instructions.
     #[inline(never)]
     pub(crate) fn keep(&mut self, buffer: &Buffer) {
-        if self.gpu.kept.buffers.hold(buffer) {
-            self.name_managed(BufferObject::object(buffer));
+        self.keep_object(BufferObject::object(buffer));
+    }
+
+    /// [`keep`](Self::keep) of a buffer itself, which another recording keeps.
+    #[inline(always)]
+    pub(crate) fn keep_object(&mut self, buffer: &Arc<BufferInner>) {
+        if self.gpu.kept.buffers.hold_object(buffer) {
+            self.name_managed(buffer);
         }
         // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
         // command buffer retires or drops.
@@ -2863,6 +2891,17 @@ impl Building {
     ///
     /// The borrow is used only until the command buffer commits: in an encoder's tables.
     pub(crate) unsafe fn lend_buffer(&mut self, buffer: &Buffer) -> Lent<Buffer> {
+        // SAFETY: the caller's.
+        unsafe { self.lend_buffer_object(BufferObject::object(buffer)) }
+    }
+
+    /// [`lend_buffer`](Self::lend_buffer) of a buffer itself, which another recording keeps.
+    ///
+    /// # Safety
+    ///
+    /// As [`lend_buffer`](Self::lend_buffer).
+    #[inline(always)]
+    pub(crate) unsafe fn lend_buffer_object(&mut self, buffer: &Arc<BufferInner>) -> Lent<Buffer> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
             self.buffer_lends += 1;
@@ -2871,7 +2910,7 @@ impl Building {
         // only once the command buffer retired.
         let (lent, first) = unsafe { self.gpu.kept.buffers.keep_first(buffer) };
         if first {
-            self.name_managed(BufferObject::object(buffer));
+            self.name_managed(buffer);
         }
         // SAFETY: hold, then note: the list keeps `buffer` now, which holds its block, until the
         // command buffer retires or drops.
@@ -3051,7 +3090,7 @@ impl Building {
     /// in memory another API shares is noted for the current segment too, whose `vkQueueSubmit2`
     /// part hands it over ([`Segment::handed`]), with no count and no lock.
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
-        self.hold_texture(texture);
+        self.hold_texture(TextureObject::object(texture));
         self.imaged_managed(texture);
     }
 
@@ -3059,14 +3098,12 @@ impl Building {
     /// copies in: a texture with rows, bound to a compute encoder's slot, is marked by the
     /// dispatch that uses its image, a slot that takes its rows using none
     /// ([`imaged_managed`](Self::imaged_managed)).
-    fn hold_texture(&mut self, texture: &Texture) {
-        if self.gpu.kept.textures.hold(texture) {
+    fn hold_texture(&mut self, texture: &Arc<TextureInner>) {
+        if self.gpu.kept.textures.hold_object(texture) {
             // A tiled texture takes a fill it owes as the submit thread stages this segment, where
             // no submission took it first (`crate::tiled`).
             if texture.tiled() {
-                self.last()
-                    .fills
-                    .push(Arc::clone(TextureObject::object(texture)));
+                self.last().fills.push(Arc::clone(texture));
             }
             if let Some(buffer) = texture.over_buffer() {
                 self.name_managed(buffer);
@@ -3091,9 +3128,24 @@ impl Building {
     ///
     /// As [`lend_buffer`](Self::lend_buffer).
     pub(crate) unsafe fn lend_texture(&mut self, texture: &Texture) -> Lent<Texture> {
-        self.keep_texture(texture);
+        // SAFETY: the caller's.
+        unsafe { self.lend_texture_object(TextureObject::object(texture)) }
+    }
+
+    /// [`lend_texture`](Self::lend_texture) of a texture itself, which another recording keeps.
+    ///
+    /// # Safety
+    ///
+    /// As [`lend_buffer`](Self::lend_buffer).
+    #[inline(always)]
+    pub(crate) unsafe fn lend_texture_object(
+        &mut self,
+        texture: &Arc<TextureInner>,
+    ) -> Lent<Texture> {
+        self.hold_texture(texture);
+        self.imaged_managed(texture);
         // SAFETY: as `lend_buffer`; the texture is kept now.
-        unsafe { self.gpu.kept.textures.keep(texture) }
+        unsafe { self.gpu.kept.textures.keep_object(texture) }
     }
 
     /// Lends `texture` for a compute encoder's slot, as [`lend_texture`](Self::lend_texture)
@@ -3104,7 +3156,7 @@ impl Building {
     ///
     /// As [`lend_buffer`](Self::lend_buffer).
     pub(crate) unsafe fn lend_slot_texture(&mut self, texture: &Texture) -> Lent<Texture> {
-        self.hold_texture(texture);
+        self.hold_texture(TextureObject::object(texture));
         if texture.texel_rows().is_none() {
             self.imaged_managed(texture);
         }

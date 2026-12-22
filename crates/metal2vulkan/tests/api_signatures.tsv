@@ -700,6 +700,7 @@ enum	metal2vulkan-runtime::Gap	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[no
 enum	metal2vulkan-runtime::ImportHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ImportHandle
 enum	metal2vulkan-runtime::IndexClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndexClass
 enum	metal2vulkan-runtime::IndirectCommandsKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndirectCommandsKind
+enum	metal2vulkan-runtime::KeptWhole	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum KeptWhole
 enum	metal2vulkan-runtime::KernelInputKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum KernelInputKind
 enum	metal2vulkan-runtime::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Limit
 enum	metal2vulkan-runtime::LoadAction	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LoadAction
@@ -710,6 +711,7 @@ enum	metal2vulkan-runtime::NumberedSampler	#[cfg_attr(feature = "serde", derive(
 enum	metal2vulkan-runtime::OverCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum OverCause
 enum	metal2vulkan-runtime::PartialThreadgroupsCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsCause
 enum	metal2vulkan-runtime::PartialThreadgroupsSite	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PartialThreadgroupsSite
+enum	metal2vulkan-runtime::PassCut	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PassCut
 enum	metal2vulkan-runtime::PlaneLayoutCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlaneLayoutCause
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
 enum	metal2vulkan-runtime::RangeKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RangeKind
@@ -6579,6 +6581,7 @@ method	metal2vulkan-runtime::PrecisionNote::of_float_operator	pub fn of_float_op
 method	metal2vulkan-runtime::PrecisionNote::of_math_call	pub fn of_math_call(call: Math, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan-runtime::Refusal::basis	pub fn basis(self) -> RefusalBasis
 method	metal2vulkan-runtime::RenderCommandEncoder::barrier_after_queue_stages	pub fn barrier_after_queue_stages(&mut self)
+method	metal2vulkan-runtime::RenderCommandEncoder::continue_in	pub fn continue_in(&mut self, next: &CommandBuffer) -> Result<PassCut, Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches	pub fn draw_indexed_patches(&mut self, number_of_patch_control_points: u32, patch_start: u32, patch_count: u32, indices: PatchIndexBuffers<'_>, instance_count: u32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches_indirect	pub fn draw_indexed_patches_indirect(&mut self, number_of_patch_control_points: u32, indices: PatchIndexBuffers<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives	pub fn draw_indexed_primitives(&mut self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>
@@ -6594,6 +6597,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::end_encoding	pub fn end_encod
 method	metal2vulkan-runtime::RenderCommandEncoder::execute_commands_in_buffer	pub fn execute_commands_in_buffer(&mut self, buffer: &IndirectCommandBuffer, range: std::ops::Range<u32>) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::execute_commands_in_buffer_with_range	pub fn execute_commands_in_buffer_with_range(&mut self, buffer: &IndirectCommandBuffer, range_buffer: &Buffer, offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::memory_barrier	pub fn memory_barrier(&mut self) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::pass_kept_whole	pub fn pass_kept_whole(&self) -> Option<KeptWhole>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_alpha_test_reference_value	pub fn set_alpha_test_reference_value(&mut self, value: f32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_blend_color	pub fn set_blend_color(&mut self, red: f32, green: f32, blue: f32, alpha: f32)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_color_store_action	pub fn set_color_store_action(&mut self, action: StoreAction, index: usize) -> Result<(), Error>
@@ -9061,6 +9065,12 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::StateAfterExecution	StateAft
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
+variant	metal2vulkan-runtime::KeptWhole::AttachmentRead	AttachmentRead
+variant	metal2vulkan-runtime::KeptWhole::Failing	Failing
+variant	metal2vulkan-runtime::KeptWhole::Memoryless	Memoryless
+variant	metal2vulkan-runtime::KeptWhole::OtherQueue	OtherQueue
+variant	metal2vulkan-runtime::KeptWhole::Planes	Planes
+variant	metal2vulkan-runtime::KeptWhole::Visibility	Visibility
 variant	metal2vulkan-runtime::KernelInputKind::ArgumentBlock	ArgumentBlock
 variant	metal2vulkan-runtime::KernelInputKind::ConstexprSampler	ConstexprSampler
 variant	metal2vulkan-runtime::KernelInputKind::DescriptorSet	DescriptorSet
@@ -9136,6 +9146,8 @@ variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { w
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
+variant	metal2vulkan-runtime::PassCut::Cut	Cut
+variant	metal2vulkan-runtime::PassCut::Whole	Whole(KeptWhole)
 variant	metal2vulkan-runtime::PlaneLayoutCause::Misread	Misread
 variant	metal2vulkan-runtime::PlaneLayoutCause::Moved	Moved
 variant	metal2vulkan-runtime::PlaneLayoutCause::PastDmaBuf	PastDmaBuf

@@ -101,6 +101,17 @@ impl Fences {
         }
     }
 
+    /// An encoder of the command buffer that waits on and updates `before` goes on in this one:
+    /// each fence is waited on and updated here too.
+    pub(crate) fn carry(&mut self, before: &Fences) {
+        for fence in &before.waited {
+            self.wait(fence);
+        }
+        for fence in &before.updated {
+            self.update(fence);
+        }
+    }
+
     /// Whether an encoder waits on a fence.
     pub(crate) fn waits(&self) -> bool {
         !self.waited.is_empty()

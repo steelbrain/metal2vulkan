@@ -182,6 +182,7 @@ mod padded_handles;
 mod partial_copies;
 mod pass;
 mod pass_counts;
+mod pass_cut;
 mod patch;
 mod payload_flags;
 mod pipeline_creations;

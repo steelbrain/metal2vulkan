@@ -145,6 +145,7 @@ impl Locations {
 
 /// A pass's custom sample locations, checked ([`check`], placed by [`locations`]): Vulkan's,
 /// sample `i`'s at `i`, for every pixel.
+#[derive(Clone)]
 pub(crate) struct PassPositions {
     loader: ash::ext::sample_locations::Device,
     samples: vk::SampleCountFlags,
