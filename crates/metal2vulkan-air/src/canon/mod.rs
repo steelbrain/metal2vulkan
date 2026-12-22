@@ -1155,7 +1155,7 @@ fn inline_rounds(
         fcs: r.fcs,
         name: r.name,
     };
-    let mut body = members::read(body, parts, &params, m)?;
+    let mut body = members::read(body, parts, &params, r.tables, m)?;
     let mut rounds = 0usize;
     while let Some(pass) = devirt::pass(&body, parts, stubs, &cx, m)? {
         // Each body a round replaces is freed as the round makes its successor.
@@ -1185,7 +1185,7 @@ fn inline_rounds(
             m,
         )?;
         body = erased_entry(parts, r.func, inlined, r.emap, m)?;
-        body = members::read(body, parts, &params, m)?;
+        body = members::read(body, parts, &params, r.tables, m)?;
     }
     // A table parameter keeps its role when anything but a word load or its address uses it.
     let mut rewritten = Vec::new();

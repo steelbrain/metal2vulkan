@@ -909,7 +909,7 @@ fn holds_fn_ptrs(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> b
 
 /// Push to `out` the operands `kind` carries when it is a carrier of a function pointer: a
 /// `phi`, a `select` (its condition aside), a `freeze`, or a no-op cast. Whether it is one.
-fn carried(kind: &InstKind, out: &mut Vec<Value>) -> bool {
+pub(super) fn carried(kind: &InstKind, out: &mut Vec<Value>) -> bool {
     match kind {
         InstKind::Phi { incoming, .. } => {
             out.extend(incoming.iter().map(|&(x, _)| x));

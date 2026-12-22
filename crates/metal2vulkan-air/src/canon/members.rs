@@ -24,17 +24,18 @@
 //! devirtualization knows.
 //!
 //! The struct values nothing reads after that are removed, so the pointers they held have no use
-//! but their own. A body with no table operation and no call through a pointer is left as it is, as
-//! is one with a member read of a struct that has no such form.
+//! but their own. A body whose structs hold no pointer devirtualization may carry ([`concerned`]) is
+//! left as it is, as is one with a member read of a struct that has no such form.
 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
-use crate::ir::{Block, BlockId, Body, Callee, Const, Constant, FastMath, Idx, Inst, InstId};
-use crate::ir::{InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
+use crate::ir::{Block, BlockId, Body, Call, Callee, Const, ConstExpr, Constant, FastMath, Idx};
+use crate::ir::{Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
 
+use super::devirt::{self, TableParam};
 use super::fold::Folder;
 use super::rewrite::{filled, invariant, scoped};
 
@@ -90,31 +91,18 @@ struct Plan {
 }
 
 /// The members of struct values of `body`, the inlined body of an entry with parameters of types
-/// `params`, read as the module docs say.
+/// `params` and table parameters `tables`, read as the module docs say.
 pub(super) fn read(
     body: Body,
     parts: &mut ModuleParts,
     params: &[TypeId],
+    tables: &[TableParam],
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let mut calls = false;
-    for inst in body.insts.values() {
-        m.tick(1)?;
-        if let InstKind::Call(c) = &inst.kind {
-            calls |= matches!(
-                c.callee,
-                Callee::Indirect { .. }
-                    | Callee::Air {
-                        op: AirIntrinsic::FunctionTable(_),
-                        ..
-                    }
-            );
-        }
-    }
-    if !calls {
-        return Ok(body);
-    }
     let out = scoped(m, |m, held| {
+        if !concerned(&body, parts, (params, tables), m, held)? {
+            return Ok(None);
+        }
         let Some(plan) = plan(&body, parts, params, m, held)? else {
             return Ok(None);
         };
@@ -127,6 +115,215 @@ pub(super) fn read(
         }
         None => body,
     })
+}
+
+/// The pointers of a body's own uses and structs, as [`concerned`] reads them.
+#[derive(Default)]
+struct Pointers {
+    /// The callees of calls through a pointer, the tables used, and what a function's address is
+    /// compared with.
+    used: Vec<Value>,
+    /// The pointers inserted into struct values.
+    given: Vec<Value>,
+    /// Whether the body stores a function's address.
+    stored: bool,
+}
+
+/// Whether devirtualization may carry a pointer that a struct value of `body` holds. It may where
+/// the body calls through a pointer or uses a table, and
+///
+/// - a pointer called, a table used, or a value compared with a function's address is read out of
+///   a struct;
+/// - a struct is given a function's address, a table's entry, a table parameter or a pointer one
+///   of those uses reads too, or, in a body that stores a function's address, a pointer loaded
+///   from memory; or
+/// - a default constructor makes a table.
+///
+/// Any other struct's pointers are data, which devirtualization leaves alone, so the body is not
+/// made again to read them.
+fn concerned(
+    body: &Body,
+    parts: &ModuleParts,
+    (params, tables): (&[TypeId], &[TableParam]),
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<bool, Error> {
+    let Some(p) = pointers(body, parts, params, m, held)? else {
+        return Ok(true);
+    };
+    if p.used.is_empty() {
+        return Ok(false);
+    }
+    let mut used = filled(m, held, body.insts.len(), false)?;
+    let member = |_: InstId, kind: &InstKind| matches!(kind, InstKind::ExtractValue { .. });
+    if traced(body, p.used, &mut used, member, m, held)? {
+        return Ok(true);
+    }
+    let table = |v: &Value| matches!(v, Value::Arg(a) if tables.iter().any(|t| t.arg == a.raw()));
+    if p.given.iter().any(table) {
+        return Ok(true);
+    }
+    let mut seen = filled(m, held, body.insts.len(), false)?;
+    let carried = |i: InstId, kind: &InstKind| match kind {
+        InstKind::Phi { incoming, .. } if incoming.iter().any(|(v, _)| table(v)) => true,
+        InstKind::Select { t, f, .. } if table(t) || table(f) => true,
+        InstKind::Freeze(v) | InstKind::Cast { v, .. } if table(v) => true,
+        InstKind::Call(c) => is_table_op(c),
+        InstKind::Load { .. } if p.stored => true,
+        _ => used.get(i.index()).copied().unwrap_or(false),
+    };
+    traced(body, p.given, &mut seen, carried, m, held)
+}
+
+/// The [`Pointers`] of `body`; `None` where a struct is given a function's address or a default
+/// constructor makes a table, and an empty set where nothing is called through a pointer and no
+/// table is used. It looks at each instruction once, and further only at the few kinds that name
+/// a function's address, call or carry a struct that holds a pointer.
+fn pointers(
+    body: &Body,
+    parts: &ModuleParts,
+    params: &[TypeId],
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Option<Pointers>, Error> {
+    m.tick(u32::try_from(body.insts.len()).unwrap_or(u32::MAX))?;
+    let mut p = Pointers::default();
+    let mut calls = false;
+    let mut address = false;
+    let mut last = None;
+    // Whether a struct type holds a pointer. Neighbours in a chain of insertions have one type.
+    let mut holder = |ty: TypeId, m: &mut Meter| -> Result<bool, Error> {
+        if let Some((_, h)) = last.filter(|&(t, _)| t == ty) {
+            return Ok(h);
+        }
+        let h = holds_pointer(&parts.types, ty, m)?;
+        last = Some((ty, h));
+        Ok(h)
+    };
+    for inst in body.insts.values() {
+        match &inst.kind {
+            InstKind::Call(c) => {
+                let used = match c.callee {
+                    Callee::Indirect { callee, .. } => Some(callee),
+                    _ if is_table_op(c) => {
+                        let null = AirIntrinsic::FunctionTable(FunctionTable::NullVisible);
+                        address |= matches!(c.callee, Callee::Air { op, .. } if op == null);
+                        c.args.first().copied()
+                    }
+                    _ => continue,
+                };
+                calls = true;
+                charge::<Value>(1, m, held)?;
+                p.used.extend(used);
+            }
+            InstKind::ICmp { a, b, .. } => {
+                for (x, y) in [(*a, *b), (*b, *a)] {
+                    if holds_address(parts, x, m)? {
+                        charge::<Value>(1, m, held)?;
+                        p.used.push(y);
+                    }
+                }
+            }
+            InstKind::Store { val, .. } => p.stored |= holds_address(parts, *val, m)?,
+            InstKind::InsertValue { agg, val, .. } if holder(inst.ty, m)? => {
+                address |= holds_address(parts, *agg, m)? || holds_address(parts, *val, m)?;
+                let ty = match *val {
+                    Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
+                    Value::Arg(a) => params.get(a.index()).copied(),
+                    Value::Const(_) => None,
+                };
+                if let Some(Type::Ptr { .. }) = ty.and_then(|t| parts.types.get(t)) {
+                    charge::<Value>(1, m, held)?;
+                    p.given.push(*val);
+                }
+            }
+            InstKind::ExtractValue { agg, .. } => address |= holds_address(parts, *agg, m)?,
+            InstKind::Phi { incoming, .. } if is_struct(&parts.types, inst.ty) => {
+                for &(v, _) in incoming.iter() {
+                    address |= holds_address(parts, v, m)?;
+                }
+            }
+            InstKind::Select { t, f, .. } if is_struct(&parts.types, inst.ty) => {
+                address |= holds_address(parts, *t, m)? || holds_address(parts, *f, m)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(match (calls, address) {
+        (false, _) => Some(Pointers::default()),
+        (true, false) => Some(p),
+        (true, true) => None,
+    })
+}
+
+/// Whether `c` is an operation on a function table.
+fn is_table_op(c: &Call) -> bool {
+    matches!(
+        c.callee,
+        Callee::Air {
+            op: AirIntrinsic::FunctionTable(_),
+            ..
+        }
+    )
+}
+
+/// Whether the constant `v` is a function's address, converted or not, or holds one.
+fn holds_address(parts: &ModuleParts, v: Value, m: &mut Meter) -> Result<bool, Error> {
+    let Value::Const(c) = v else {
+        return Ok(false);
+    };
+    match parts.consts.get(c).map(|k| &k.value) {
+        Some(Const::FuncAddr(_)) => return Ok(true),
+        Some(Const::Aggregate(_) | Const::Expr(ConstExpr::Cast { .. })) => {}
+        _ => return Ok(false),
+    }
+    let mut stack = vec![c];
+    while let Some(c) = stack.pop() {
+        m.tick(1)?;
+        match parts.consts.get(c).map(|k| &k.value) {
+            Some(Const::FuncAddr(_)) => return Ok(true),
+            Some(Const::Aggregate(of)) => stack.extend(of.iter().copied()),
+            Some(Const::Expr(ConstExpr::Cast { ops, .. })) => stack.extend(ops),
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+/// Whether `found` holds of an instruction the values `from` are carried from, back through each
+/// `phi`, `select`, `freeze` and cast. Each instruction looked at is marked in `seen`.
+fn traced(
+    body: &Body,
+    from: Vec<Value>,
+    seen: &mut [bool],
+    found: impl Fn(InstId, &InstKind) -> bool,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<bool, Error> {
+    let mut work = from;
+    let mut carried = Vec::new();
+    while let Some(v) = work.pop() {
+        m.tick(1)?;
+        let Value::Inst(i) = v else { continue };
+        let (Some(inst), Some(seen)) = (body.insts.get(i), seen.get_mut(i.index())) else {
+            return Err(invariant("a pointer out of range"));
+        };
+        if *seen {
+            continue;
+        }
+        *seen = true;
+        if found(i, &inst.kind) {
+            return Ok(true);
+        }
+        if let InstKind::Cast { v, .. } = inst.kind {
+            carried.push(v);
+        } else {
+            devirt::carried(&inst.kind, &mut carried);
+        }
+        charge::<Value>(carried.len(), m, held)?;
+        work.append(&mut carried);
+    }
+    Ok(false)
 }
 
 /// Whether a value of type `ty` is a struct or array that holds a pointer.
