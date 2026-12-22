@@ -1097,6 +1097,16 @@ mod on_device {
         (buffer, texture, at, rows)
     }
 
+    /// Whether a function reads a surface's texture of render-target usage alone, its planes in
+    /// images of their own where `apart`: where the images are at home in a layout an element
+    /// names. In place they are at home in the general layout. An image of its own is there under
+    /// unified image layouts, and on a device without the attachment feedback loop, where a colour
+    /// target is an input attachment; else it is at home in the attachment layout.
+    fn reads_unasked(device: &Device, apart: bool) -> bool {
+        let core = device.core();
+        !apart || core.unified_layouts || !core.feedback_loop
+    }
+
     /// The forms of [`surface_texture`]'s planes, each at a texture index of its own: in place
     /// where the device's linear image lies at its pitch, and in an image of its own.
     const FORMS: [(u32, bool); 2] = [(1, false), (2, true)];
@@ -1104,8 +1114,7 @@ mod on_device {
     /// A view of a view of a surface's RGB10A8_2P_XR10 texture keeps both planes after the
     /// texture and first view go. A kernel reads the surface's alpha bytes through it. A clear
     /// through it reaches both planes, including where each needs a copy, and where the view
-    /// has render-target usage alone, which a kernel reads all the same but where its planes are
-    /// copies at home in the attachment layout.
+    /// has render-target usage alone, which a kernel reads all the same where [`reads_unasked`].
     #[test]
     fn every_device_reads_and_renders_both_planes_through_a_surface_s_own_format_view() {
         let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
@@ -1136,9 +1145,8 @@ mod on_device {
                     };
                     let parent = view(&original, first + 2);
                     let child = view(&parent, first + 4);
-                    let readable = usage.contains(TextureUsage::SHADER_READ)
-                        || !apart
-                        || device.core().unified_layouts;
+                    let readable =
+                        usage.contains(TextureUsage::SHADER_READ) || reads_unasked(&device, apart);
                     assert_eq!(parent.two_plane(), readable, "{name}: the view's element");
                     assert_eq!(child.two_plane(), readable, "{name}: its view's element");
                     drop((original, parent));
@@ -1210,9 +1218,8 @@ mod on_device {
     /// A surface's texture of the format of render-target usage alone, in each of [`FORMS`]
     /// ([`surface_texture`]), which functions read all the same, as plain Metal's do. It has its
     /// sampled element of set 1 and, of its alpha plane, its element of set 2 where both planes are
-    /// at home in a layout an element names: in place, and in images of their own under unified
-    /// image layouts. A kernel and a fragment function, each at a slot and through an argument
-    /// buffer, then read what they read of one made with `ShaderRead` usage too, bit for bit, and
+    /// at home in a layout an element names ([`reads_unasked`]). A kernel and a fragment function,
+    /// each at a slot and through an argument buffer, then read what they read of one made with `ShaderRead` usage too, bit for bit, and
     /// a kernel reads every byte of the alpha plane. It counts among the textures held in two
     /// planes (`Gauges::two_plane_textures`) from the first read an encoder declares of it. Else a
     /// dispatch whose slot reads it is `Refusal::TextureUsageAtSlot`. Under the validation layer, a
@@ -1237,7 +1244,7 @@ mod on_device {
                 let (buffer, target, ..) = surface_texture(name, &device, usage, (index, apart));
                 assert_eq!(planed(), 0, "{name}: {apart}: no read of it declared");
                 let read = target.uses().contains(TextureUsage::SHADER_READ);
-                if apart && !device.core().unified_layouts {
+                if !reads_unasked(&device, apart) {
                     assert!(!read, "{name}: a copy at home in the attachment layout");
                     let answers = readers.encode(name, &device, &target).answers;
                     for slot in [&answers[0], &answers[2]] {

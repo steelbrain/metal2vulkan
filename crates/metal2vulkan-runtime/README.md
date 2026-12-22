@@ -4247,7 +4247,8 @@ same colour with the larger mantissas.
   and nothing refuses it, where plain Metal reads its texels. A slot that reads one is refused
   (`Refusal::TextureUsageAtSlot`). `Metrics::unread_texture_declarations` counts the
   `use_resource` calls that declare such a read; a read no call declares is not seen.
-- On a device without unified image layouts (the RX 550 and the Iris Xe), a colour render target
+- On a device with the attachment feedback loop and without unified image layouts (the RX 550 and
+  the Iris Xe), whose colour targets are at home in the attachment layout, a colour render target
   made without `ShaderRead` usage that lies in a heap where another resource's bytes meet its, in an
   image of its own over a buffer or over an import, or is tiled, reads so too, as other uses of its
   bytes may come between an encoder's commands. Of any other, a function that reads it through a resource ID no `use_resource` of the
@@ -4487,8 +4488,10 @@ same colour with the larger mantissas.
   the second, its alpha bytes, whose view with its byte in every lane is the texture's element of
   set 2 where its usage has `ShaderRead`, and of a texture of `RenderTarget` usage alone where
   both planes are at home in a layout an element names (Textures): in place, and as copies on a
-  device with unified image layouts. As copies on another device it is null, and so is the element
-  of its colour words. Each is the image `Buffer::new_texture` makes at its plane's start and pitch: in place
+  device with unified image layouts, or without the attachment feedback loop, whose colour targets
+  are input attachments at home in the general layout. As copies on another device it is null, and
+  so is the element of its colour words. Each is the image `Buffer::new_texture` makes at its
+  plane's start and pitch: in place
   where the device's linear image lies there, and otherwise that plane's counted copy
   (`Metrics::over_copies`, of its cause), an image of the runtime's that the submissions copy the
   surface's bytes into and back, copies Metal does not make. A pass renders both planes as two
