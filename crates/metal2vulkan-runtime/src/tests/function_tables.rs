@@ -21,6 +21,10 @@
 //!   inside a struct are the ones called, with the struct's integer beside them, and the table a
 //!   default constructor makes there is the null one (the owned fixtures `struct_call_caller` and
 //!   `struct_call_functions`): the words Metal writes on an Apple M3 Max.
+//! - A table whose resource ID an argument buffer holds is the one called, its size and entries read
+//!   there, with nothing said of it to the encoder: a member's, an array element's or a selected
+//!   one's; an empty table, a null entry and the resource ID 0 write their markers (the owned
+//!   fixture `uni_argument_tables`): the words Metal writes on an Apple M3 Max.
 //! - An entry past the table's size is `Refusal::FunctionTableIndex` and writes nothing; two
 //!   tables answer two non-zero resource IDs.
 //!
@@ -473,6 +477,122 @@ mod on_device {
                 "{name}: past the block"
             );
             println!("{name}: a placed table called the functions its entries hold");
+        });
+    }
+
+    /// The kernels of `uni_argument_tables`, with the byte of its argument buffer each reads its
+    /// first resource ID at, the operand its calls take beside `tid`, and the tables ([`tables_by_id`])
+    /// whose resource IDs lie there.
+    const BY_ID: [(&str, usize, u32, [usize; 2]); 8] = [
+        ("argument_table_dispatch", 0, 3, [0, 3]),
+        ("argument_table_dispatch", 0, 3, [1, 3]),
+        ("argument_table_dispatch", 0, 3, [2, 3]),
+        ("argument_table_dispatch", 0, 3, [3, 0]),
+        ("argument_table_array_dispatch", 8, 5, [0, 1]),
+        ("argument_table_array_dispatch", 8, 5, [3, 2]),
+        ("argument_table_select", 0, 7, [0, 1]),
+        ("argument_table_select", 0, 7, [1, 3]),
+    ];
+
+    /// The tables [`BY_ID`] names, each its entries: two of two orders, the second with a null
+    /// entry, one of no entries, and the null table, whose resource ID is 0.
+    fn tables_by_id() -> [Option<Vec<Option<(&'static str, Op)>>>; 4] {
+        let add: (&str, Op) = ("table_add", |a, b| a + b);
+        let mul: (&str, Op) = ("table_mul", |a, b| a * b);
+        [
+            Some(vec![Some(add), Some(mul)]),
+            Some(vec![Some(mul), None, Some(add)]),
+            Some(vec![]),
+            None,
+        ]
+    }
+
+    /// What `kernel` writes for thread `tid` through the tables `at` of [`BY_ID`]: the first
+    /// kernel through the first table, the others through one picked by the thread.
+    fn by_id(kernel: &str, k: u32, at: [usize; 2], tid: u32) -> u32 {
+        let (table, i) = match kernel {
+            "argument_table_dispatch" => (at[0], tid),
+            "argument_table_array_dispatch" => (at[(tid & 1) as usize], tid >> 1),
+            _ => (at[(!tid & 1) as usize], tid >> 1),
+        };
+        match &tables_by_id()[table] {
+            None => 0xffff_ffff,
+            Some(entries) if entries.is_empty() => 0xffff_fffe,
+            Some(entries) => match entries[i as usize % entries.len()] {
+                None => 0xffff_fffd,
+                Some((_, f)) => f(tid, k),
+            },
+        }
+    }
+
+    #[test]
+    fn every_device_calls_through_the_table_an_argument_buffer_holds() {
+        let (Some(caller), Some(functions)) = (
+            library("uni_argument_tables"),
+            library("visible_table_functions"),
+        ) else {
+            return;
+        };
+        let function = |name: &str| functions.function(name).expect(name);
+        each_device(Label::FunctionTablesById, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            // Each case's state, the state's own tables, the argument buffer, and what it writes.
+            let made = BY_ID.map(|(kernel, first, _, at)| {
+                let linked = LinkedFunctions::new()
+                    .with_function(function("table_add"))
+                    .with_function(function("table_mul"));
+                let caller = caller.function(kernel).expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(caller).with_linked(linked),
+                ));
+                let state = (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+                let tables = tables_by_id().map(|entries| {
+                    let entries = entries?;
+                    let descriptor = VisibleFunctionTableDescriptor::new(entries.len() as u64);
+                    let table = (state.new_visible_function_table(&descriptor))
+                        .unwrap_or_else(|error| panic!("{name}: a table: {error}"));
+                    let handles: Vec<_> = (entries.iter())
+                        .map(|entry| {
+                            let (f, _) = (*entry)?;
+                            state.function_handle(&LinkedFunction::new(function(f)))
+                        })
+                        .collect();
+                    table.set_functions(&handles, 0).expect("the range");
+                    Some(table)
+                });
+                let ids = at.map(|t| tables[t].as_ref().map_or(0, |t| t.gpu_resource_id()));
+                let (out, args) = (arena.buffer(), arena.buffer());
+                let contents = args.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 256 bytes, and no work that reads it is committed yet.
+                unsafe {
+                    let ids_at = contents.as_ptr().cast::<u8>().add(first);
+                    ids_at.cast::<[u64; 2]>().write_unaligned(ids);
+                }
+                (state, tables, args, out)
+            });
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            for (state, _, args, out) in &made {
+                encoder
+                    .set_compute_pipeline_state(state)
+                    .expect("the state");
+                encoder.set_buffer(Some(out), 0, 0).expect("out");
+                encoder.set_buffer(Some(args), 0, 1).expect("the arguments");
+                (encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])).expect("a dispatch");
+            }
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            for ((kernel, _, k, at), (.., out)) in BY_ID.into_iter().zip(&made) {
+                let expect: Vec<u32> = (0..THREADS).map(|t| by_id(kernel, k, at, t)).collect();
+                assert_eq!(words(out), expect, "{name}: {kernel} through {at:?}");
+            }
+            println!("{name}: called through the tables an argument buffer held");
         });
     }
 
