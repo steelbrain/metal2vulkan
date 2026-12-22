@@ -6,7 +6,8 @@
 //! byte `b` times the `f32` nearest `1 / 255`); a write takes the value, a NaN as 0, clamped to the
 //! codes' range (alpha to `[0, 1]`), times 510, `RoundEven`, plus 384 ([`encode`]), as
 //! `arith::pack` encodes `rgb10a2`. A padded format's code `c` reads `float(c)` times the `f32`
-//! nearest `1 / 1023` (`RGB10A2Unorm_sRGB`'s alpha `1 / 3`) and writes `RoundEven(clamp(v, 0, 1) ·
+//! nearest `1 / 1023` (`RGB10A2Unorm_sRGB`'s alpha `1 / 3`), one `f32` step below the quotient at
+//! 24 of the 1,024 codes, as no product by one `f32` avoids, and writes `RoundEven(clamp(v, 0, 1) ·
 //! 1023)`. An `_sRGB` color channel goes through the MSL transfer by the device's `Pow`
 //! (`arith::pack`'s): a read decodes the magnitude of the linear value of its code, signed, and a
 //! write encodes the magnitude of the value, signed, before the code's rounding;

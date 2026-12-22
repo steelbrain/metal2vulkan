@@ -485,11 +485,18 @@ fn half(h: u16) -> f32 {
 /// 0 and alpha 1, whatever the low 6 bits hold (every word; `RG10Unorm_X12_sRGB` reads its codes
 /// so too); and writes `RoundEven(clamp(v, 0, 1) · 1023)` of the `f32` product (a NaN 0) in its
 /// word's top 10 bits, the low 6 bits zero (a grid, and three `f32`s about every midpoint, each
-/// lane). The product misses Metal's correctly rounded quotient at some codes.
+/// lane). The product is Metal's correctly rounded quotient but at 24 of the 1,024 codes, where it
+/// is one `f32` step below: the worst case the module docs state.
 #[test]
 fn padded_forms_read_and_write_the_devices_codes() {
     let value = |w: u32| (w >> 6) as f32 * reciprocal(1023.0);
-    let mut apart = 0;
+    let quotient = |w: u32| (f64::from(w >> 6) / 1023.0) as f32;
+    let low = (0..1024u32).filter(|c| {
+        let steps = quotient(c << 6).to_bits() - value(c << 6).to_bits();
+        assert!(steps <= 1, "code {c}: {steps} steps");
+        steps == 1
+    });
+    assert_eq!(low.count(), 24);
     for form in [
         ExtendedRange::R10X6,
         ExtendedRange::Rg10X12,
@@ -511,7 +518,6 @@ fn padded_forms_read_and_write_the_devices_codes() {
             assert_eq!(*f, want.map(f32::to_bits), "{form:?} words {l:x?}");
             let want = want.map(|v| to_half(f64::from(v), false).to_bits());
             assert_eq!(*h, want, "{form:?} half, words {l:x?}");
-            apart += usize::from(value(l[0]) != (f64::from(l[0] >> 6) / 1023.0) as f32);
         }
         if form == ExtendedRange::Rg10X12Srgb {
             continue;
@@ -541,7 +547,6 @@ fn padded_forms_read_and_write_the_devices_codes() {
             assert_eq!(*g, [code(r) << 6, green, 0, 0], "{form:?} values {r}, {gr}");
         }
     }
-    assert!(apart > 0, "the product never misses the quotient");
 }
 
 /// Metal's `float` of bfloat code `c`, as bits (`metal::format::ExtendedRange::R16Bfloat`): the
