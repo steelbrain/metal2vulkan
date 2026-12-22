@@ -99,7 +99,7 @@ mod on_device {
                 (encoder.viewports[0].znear as f32).to_bits(),
                 ((encoder.viewports[0].zfar - encoder.viewports[0].znear) as f32).to_bits(),
                 encoder.factor_stride as u32,
-                encoder.factor_scale.map_or(0, f32::to_bits),
+                encoder.factor_scale.to_bits(),
             ],
             (
                 &encoder.moved,
