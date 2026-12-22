@@ -7,8 +7,7 @@ use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::error::{
-    ArgumentBufferCause, Capability, Error, Feature, InternalError, InternalKind, LowerFamily,
-    Unsupported,
+    Capability, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
 };
 use crate::lower::access::handle::HandleTarget;
 use crate::lower::select::SelectCx;
@@ -23,7 +22,7 @@ use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 use super::routine::{Padded, PlaneTaps, Shape};
 use super::{
     BiasReach, BindingKey, CubeFootprint, HeapKey, HeapSamplerKey, Lod, MinLevel, Offset, Pixel,
-    PixelPosition, SampleOp, Sampling, Source,
+    PixelPosition, SampleOp, Sampling, SlotSamplerKey, Source,
 };
 
 fn refuse() -> Error {
@@ -292,12 +291,8 @@ pub fn select_sampling(
     if texture == HandleTarget::One(Candidate::Absent) {
         return AbsentArgument::select(cx, at, inst);
     }
-    // A static texture sampled through an argument buffer's sampler would pair the slot's own
-    // image with the heap sampler; it is not implemented.
-    if crate::lower::access::handle::heap_sampler_target(cx, smp)?.is_some() {
-        return Err(
-            Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
-        );
+    if let Some(handle) = crate::lower::access::handle::heap_sampler_target(cx, smp)? {
+        return select_slot_sampler(cx, call, texture, handle);
     }
     let sampler = crate::lower::access::handle::sampler_target(cx, smp, m)?;
     // A sampling through the absent sampler is the absent read too.
@@ -308,12 +303,7 @@ pub fn select_sampling(
         // A sample of the null texture (a `null`, `undef`, or `poison` handle; an absent texture
         // argument's observed reads are absent reads) is the null arm alone, zero, as any read of
         // it; it reads no image and has no tangled instruction.
-        return Ok(TextureStrategy::Switch(Box::new(Switch {
-            handles: Vec::new(),
-            arms: Vec::new(),
-            null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
-            prelude: Prelude::Nothing,
-        })));
+        return null_texture(cx, at, inst);
     }
     if matches!(sampler, HandleTarget::Null) {
         // A texture that may be present sampled through the null sampler (a `null`, `undef`, or
@@ -364,6 +354,58 @@ pub fn select_sampling(
     let prelude = prelude(cx, (hoist, queries), &arms, &ops, &samplers)?;
     Ok(TextureStrategy::Switch(Box::new(Switch {
         handles: tex_handle.into_iter().chain(smp_handle).collect(),
+        arms,
+        null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
+        prelude,
+    })))
+}
+
+/// The sampling `inst` of the null texture: zero, no image read.
+fn null_texture(cx: &SelectCx<'_>, at: InstId, inst: &Inst) -> Result<TextureStrategy, Error> {
+    Ok(TextureStrategy::Switch(Box::new(Switch {
+        handles: Vec::new(),
+        arms: Vec::new(),
+        null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
+        prelude: Prelude::Nothing,
+    })))
+}
+
+/// Select sampling call `call` of texture slot `texture` through the sampler of heap handle
+/// `sampler`, an argument buffer's. Several candidate slots are a switch-at-use over them, planned
+/// as [`select_sampling`] plans one: such a sampler has no bias of its own, as a runtime sampler
+/// slot's has none.
+fn select_slot_sampler(
+    cx: &mut SelectCx<'_>,
+    call: Call<'_>,
+    texture: HandleTarget,
+    sampler: ValueId,
+) -> Result<TextureStrategy, Error> {
+    let Call { at, inst, t, args } = call;
+    let sampler = SamplerArg::Heap(sampler);
+    let (handle, textures) = match texture {
+        HandleTarget::Null => return null_texture(cx, at, inst),
+        HandleTarget::One(Candidate::Texture(index)) => {
+            return select_slot(cx, call, index, sampler, None)
+        }
+        HandleTarget::One(_) => return Err(cx.invariant("a texture operand of a sampler")),
+        HandleTarget::Switch { handle, cands } => (handle, cands),
+    };
+    let ops = Operands { t, args };
+    let (hoist, queries) = tangled(cx, &ops, textures.len())?;
+    let mut arms = Vec::with_capacity(textures.len());
+    for c in &textures {
+        let one = match *c {
+            Candidate::Texture(index) => {
+                select_slot(cx, call, index, sampler, Some(hoist.is_some()))?
+            }
+            Candidate::Absent => AbsentArgument::select(cx, at, inst)?,
+            _ => return Err(cx.invariant("a texture operand with a sampler candidate")),
+        };
+        arms.push((vec![c.handle()], one));
+    }
+    let prelude = prelude(cx, (hoist, queries), &arms, &ops, &[])?;
+    Ok(TextureStrategy::Switch(Box::new(Switch {
+        handles: vec![handle],
         arms,
         null: NullArm::Zero(cx.lowered_repr(Value::Inst(at), inst.ty)?),
         prelude,
@@ -1831,16 +1873,17 @@ fn select_one(
         SampleOp::Sample {
             dref: None, lod, ..
         } if srgb && colors => {
-            let word = match sampler {
-                SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
-                    Some(super::constexpr::word(words)?.0)
-                }
-                SamplerArg::Static(SamplerRef::Slot(_), _) | SamplerArg::Heap(_) => None,
-            };
             let state = cx.inputs.xr_srgb_state;
-            let filters = match word {
-                Some(w) => super::xr_srgb::decodes(w),
-                None => super::xr_srgb::slots_filter(state),
+            let filters = match sampler {
+                SamplerArg::Static(SamplerRef::Constexpr(words), _) => {
+                    super::xr_srgb::decodes(super::constexpr::word(words)?.0)
+                }
+                SamplerArg::Static(SamplerRef::Slot(_), _) => super::xr_srgb::slots_filter(state),
+                // The filter in the function branches on the sampler's word, which each invocation
+                // may read from another argument buffer: a level from derivatives has no such
+                // branch. The sample keeps the device's filter of the codes
+                // (`PrecisionNote::SrgbTexelDecode`), as a texture of a handle's does.
+                SamplerArg::Heap(_) => false,
             };
             if filters {
                 let derived = matches!(lod, Lod::Implicit { .. } | Lod::Hoisted | Lod::Grad(..));
@@ -2078,10 +2121,10 @@ fn select_one(
                 key,
             }
         }
-        (ImageRef::Slot(_), SamplerArg::Heap(_)) => {
-            return Err(
-                Unsupported::argument_buffer(ArgumentBufferCause::HeapSamplerOnSlotTexture).into(),
-            )
+        (ImageRef::Slot(texture), SamplerArg::Heap(sampler)) => {
+            let key = SlotSamplerKey { texture, compare };
+            cx.families.sampler.slot_samplers.insert(key);
+            Source::SlotSampler { key, sampler }
         }
     };
     // A depth comparison, the device's, reads the texture's depth image, which Vulkan may hold

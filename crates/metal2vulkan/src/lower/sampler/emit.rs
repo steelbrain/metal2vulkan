@@ -617,6 +617,19 @@ pub(super) fn sampled_parts(
             let sampler = identity_sampler(cx, fb, key.sampler, i.use_)?;
             Ok((Parts { img, sampler }, i.combined(), None))
         }
+        // The slot's image, through the element of the sampler handle's table entry.
+        Source::SlotSampler { key, sampler } => {
+            let identity = &cx.plan.families.sampler.slot_sampler_identity;
+            let Some(i) = identity.get(&key).copied() else {
+                return Err(cx.fail(format!("slot sampler {key:?} has no identity sampling")));
+            };
+            let Some(g) = cx.decl.families.sampler.identity.get(&i.use_).copied() else {
+                return Err(cx.fail(format!("the sampler array of {:?} is not declared", i.use_)));
+            };
+            let img = slot_image(cx, fb, key.texture, i.class)?;
+            let sampler = heap_sampler(cx, fb, sampler, g)?;
+            Ok((Parts { img, sampler }, i.combined(), None))
+        }
         // The heap element through the slot's or constexpr sampler's element of the set-1 sampler
         // array of the use, as a texture slot's sampling reads it.
         Source::Heap { handle, key } => {
@@ -645,12 +658,7 @@ pub(super) fn sampled_parts(
                 return Err(cx.fail(format!("argument sampler array {key:?} is not declared")));
             };
             let element = sampled_heap_element(cx, fb, (key.group, handle), padded)?;
-            // The element of the sampler handle's table entry; a missed or null handle is the null
-            // entry's element 0, the neutral sampler.
-            let index = heap_sampler_field(cx, fb, sampler, EntryField::Element)?;
-            let base = fb.module().global_value(g)?;
-            let p = fb.access_chain_non_uniform(base, index)?;
-            let sampler = fb.load(p, MemAccess::default())?;
+            let sampler = heap_sampler(cx, fb, sampler, g)?;
             let image = CombinedImage {
                 plane: super::plane_of(element.decl.dim),
                 arrayed: element.decl.arrayed,
@@ -1228,23 +1236,42 @@ pub(super) fn identity_image(
     let Some(i) = cx.plan.families.sampler.identity.get(&key).copied() else {
         return Err(cx.fail(format!("combined binding {key:?} has no identity sampling")));
     };
-    let slot = cx
-        .plan
-        .families
-        .texture
-        .slots
-        .get(&key.texture)
-        .map(|s| s.slot);
-    let images = cx.decl.families.texture.heap.get(&i.class).copied();
+    Ok((slot_image(cx, fb, key.texture, i.class)?, i))
+}
+
+/// The image texture slot `texture`'s pushed resource ID names in the set-1 array of `class`,
+/// loaded in the open block.
+fn slot_image(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    texture: u32,
+    class: crate::pipeline::sym::ImageHandleClass,
+) -> BResult<SValue> {
+    let slot = (cx.plan.families.texture.slots.get(&texture)).map(|s| s.slot);
+    let images = cx.decl.families.texture.heap.get(&class).copied();
     let (Some(slot), Some(images)) = (slot, images) else {
-        return Err(cx.fail(format!("combined binding {key:?} is not declared")));
+        return Err(cx.fail(format!("sampled texture slot {texture} is not declared")));
     };
     let id = cx.push_field(fb, crate::pipeline::sym::PushField::SlotGuestBase(slot))?;
     let element = fb.composite_extract(id, &[0])?;
     let base = fb.module().global_value(images)?;
     let p = fb.access_chain(base, &[element])?;
-    let img = fb.load(p, MemAccess::default())?;
-    Ok((img, i))
+    fb.load(p, MemAccess::default())
+}
+
+/// The sampler of the sampler table entry an argument buffer's sampler handle `handle` names, in
+/// set-1 sampler array `samplers`; a missed or null handle is the null entry's element 0, the
+/// neutral sampler.
+fn heap_sampler(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    handle: ValueId,
+    samplers: GlobalId,
+) -> BResult<SValue> {
+    let index = heap_sampler_field(cx, fb, handle, EntryField::Element)?;
+    let base = fb.module().global_value(samplers)?;
+    let p = fb.access_chain_non_uniform(base, index)?;
+    fb.load(p, MemAccess::default())
 }
 
 /// Under the identity domains, sampler `sampler` in use `use_`: the element of the set-1 sampler
@@ -1883,7 +1910,9 @@ pub(super) fn word_pixel(s: &Sampling) -> Option<Pixel> {
                 ..
             },
         ) => Some(Pixel::Spec(n)),
-        (_, Source::HeapSampler { sampler, .. }) => Some(Pixel::Heap(sampler)),
+        (_, Source::HeapSampler { sampler, .. } | Source::SlotSampler { sampler, .. }) => {
+            Some(Pixel::Heap(sampler))
+        }
         _ => None,
     }
 }
@@ -2059,6 +2088,7 @@ pub(super) fn extended_value(
     };
     let word = match s.source {
         Source::Combined(key) => Word::Slot(key.texture),
+        Source::SlotSampler { key, .. } => Word::Slot(key.texture),
         Source::Heap { handle, .. }
         | Source::HeapSampler { handle, .. }
         | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),

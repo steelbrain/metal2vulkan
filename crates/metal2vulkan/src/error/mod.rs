@@ -1185,8 +1185,6 @@ pub enum ArgumentBufferCause {
     /// A texture or sampler value that merges a handle loaded from an argument buffer with a
     /// static one: a bound texture or sampler, an element of a handle array, a constexpr sampler.
     StaticAndHeap,
-    /// A bound texture sampled through a sampler loaded from an argument buffer.
-    HeapSamplerOnSlotTexture,
     /// The member a handle load reads, or one of the members a merge of members' addresses may
     /// read, holds no handle of the kind its use takes: a sampler member used as a texture or the
     /// reverse, a member that holds no handle, or a texture member and a sampler member.

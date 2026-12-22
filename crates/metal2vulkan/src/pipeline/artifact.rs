@@ -759,8 +759,8 @@ pub enum PrecisionNote {
     /// nearest, a tie away from zero, as Metal's is, and another sample's is the device's
     /// narrowing. A draw that samples between texels so takes 1.3 to 2.0 times the GPU time it takes
     /// with the device's filter, by the card and the number of samples (the runtime's README, Known
-    /// gaps of textures). A sample through a handle, of a 1D, 3D or cube texture or through an anisotropic
-    /// sampler, and each sample of a function of more, decodes the device's filter of the codes: one
+    /// gaps of textures). A sample through a handle or through an argument buffer's sampler, of a 1D, 3D or
+    /// cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter of the codes: one
     /// that mixes texels of unlike codes lies far from Metal's and
     /// can take the other sign (up to 0.45 apart inside a texture of random codes, the conformance
     /// case `extended-swizzles-bgr10xr-srgb`'s). A read, a gather and a nearest sample inside the

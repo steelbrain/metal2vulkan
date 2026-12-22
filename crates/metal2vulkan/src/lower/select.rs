@@ -1847,9 +1847,9 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
         ));
     }
     // Samples only of a texture slot or an argument buffer's texture through a runtime sampler
-    // slot or a constexpr sampler (`sampler::IdentitySampling`, `SamplerPlan::heap_identity`), of
-    // an argument buffer's texture through an argument buffer's sampler (its resource ID the
-    // handle, `access::handle::emit_identity_sampler`), a runtime sampler's word read from its
+    // slot, a constexpr sampler (`sampler::IdentitySampling`, `SamplerPlan::heap_identity`) or an
+    // argument buffer's sampler (its resource ID the handle,
+    // `access::handle::emit_identity_sampler`), a runtime sampler's word read from its
     // resource ID, and a 1D or 2D texture slot's bicubic sample, the bound format's treatment read
     // from its push field (`PushField::BicubicTexels`): no specialization of a slot's state.
     // Constexpr samplers a lane chooses among beside an argument buffer's texture read the set-1

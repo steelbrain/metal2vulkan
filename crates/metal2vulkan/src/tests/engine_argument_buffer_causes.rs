@@ -20,7 +20,8 @@
 //!
 //! Each outcome is printed before any is judged, so one run names every cause. A buffer of no
 //! layout read as a struct of handles at a constant offset, `engine/ubt_untyped_buffer_texture`'s
-//! `ubt_cast`, compiles (`memory::handles::plain_keys`); a pointer loaded from such a buffer is
+//! `ubt_cast`, compiles (`memory::handles::plain_keys`), and so does a bound texture sampled
+//! through an argument buffer's sampler (`k_slot_heap_sampler`); a pointer loaded from such a buffer is
 //! still `NotArgumentBuffer` (`k_not_argument_buffer`).
 //!
 //! `llvm-as` assembles the inputs; without it the test skips visibly. No GPU is used.
@@ -351,7 +352,6 @@ fn each_argument_buffer_refusal_names_its_cause() {
         ),
     ];
     for (cause, entry) in [
-        ("HeapSamplerOnSlotTexture", "k_slot_heap_sampler"),
         ("MemberKind", "k_member_kind"),
         ("MemberKind", "k_member_kind_data"),
         ("MixedAccess", "k_mixed_access"),
@@ -366,6 +366,9 @@ fn each_argument_buffer_refusal_names_its_cause() {
     }
     if let Err(e) = compile(&ubt, "ubt_cast", &m3) {
         panic!("ubt_cast, a buffer of no layout read at a constant offset, is refused: {e}");
+    }
+    if let Err(e) = compile(&text, "k_slot_heap_sampler", &m3) {
+        panic!("a bound texture through an argument buffer's sampler is refused: {e}");
     }
     let mut failed = Vec::new();
     for (cause, entry, outcome) in &outcomes {

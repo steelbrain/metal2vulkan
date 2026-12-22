@@ -77,6 +77,7 @@ pub(super) fn reaches(s: &Sampling, image: CombinedImage) -> bool {
 pub(super) fn bound(s: &Sampling) -> Bound {
     match s.source {
         Source::Combined(key) => Bound::Slot(key.texture),
+        Source::SlotSampler { key, .. } => Bound::Slot(key.texture),
         Source::Heap { handle, .. }
         | Source::HeapSampler { handle, .. }
         | Source::HeapArray { handle, .. } => Bound::Handle(handle),
@@ -167,11 +168,9 @@ pub(super) fn sampler_word(
             )?)),
             SamplerRef::Constexpr(words) => Ok(Word::Known(known(cx, words)?)),
         },
-        Source::HeapSampler { sampler, .. } => Ok(Word::Read(super::emit::sampler_word(
-            cx,
-            fb,
-            Pixel::Heap(sampler),
-        )?)),
+        Source::HeapSampler { sampler, .. } | Source::SlotSampler { sampler, .. } => Ok(
+            Word::Read(super::emit::sampler_word(cx, fb, Pixel::Heap(sampler))?),
+        ),
         Source::HeapArray { sampler, key, .. } => {
             let samplers = usize::try_from(key.array)
                 .ok()
