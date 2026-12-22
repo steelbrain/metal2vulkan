@@ -2661,15 +2661,22 @@ pub(crate) mod on_device {
     fn refuses_dual_source(name: &str, what: &str, device: &Device, d: &RenderPipelineDescriptor) {
         use metal2vulkan::device::VkFeature;
         use metal2vulkan::error::{Capability, Error as Refusal, Feature, Unsupported};
-        let refusal = Refusal::Unsupported(Unsupported::needs(
+        let refusal = Unsupported::needs(
             Feature::DualSourceBlending,
             Capability::Feature(VkFeature::DualSrcBlend),
-        ));
+        );
         let made = device
             .new_render_pipeline_state(d, crate::tests::no_constexpr_samplers)
             .and_then(|state| state.finish_pipeline());
         match made {
-            Err(Error::Translation { error, .. }) => assert_eq!(error, refusal, "{name}: {what}"),
+            Err(Error::Translation {
+                error: Refusal::Unsupported(u),
+                ..
+            }) => assert_eq!(
+                (u.feature, u.needs),
+                (refusal.feature, refusal.needs),
+                "{name}: {what}"
+            ),
             made => panic!("{name}: {what}: {:?}", made.err()),
         }
     }
