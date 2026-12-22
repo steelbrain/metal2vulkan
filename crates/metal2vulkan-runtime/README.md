@@ -739,12 +739,15 @@ in its memory.
   while a texture over the buffer in an image of its own lives. Nothing in flight reads a byte the
   whole copy takes early: it runs after every command submitted before it, and bytes the consumer
   changed and has not named are undefined to every command buffer until it names them, when they are
-  taken again. A consumer's own bytes, whose every change it names, go by
-  `Buffer::did_modify_range_only`, which takes the range alone; `Texture::replace_region` and
-  `Texture::did_modify_data` take the texture's rows alone. A consumer that brings the bytes into
-  its block itself asks first: `Buffer::modified_range` answers which bytes the copies may read for
-  a range (`ModifiedRange::range`) and names nothing, and `ModifiedRange::did_modify` names the
-  range once they are there; the commit takes those bytes or fewer, never others.
+  taken again. A consumer that cuts staging chunks of its own from a Managed buffer (the bytes of
+  its guests' `setBytes:` calls, say) names what it wrote of them with
+  `Buffer::did_modify_range_only`, which takes the range alone: it knows every byte it changed, and
+  with `did_modify_range` each commit would copy the whole chunk for the part of it written.
+  `Texture::replace_region` and `Texture::did_modify_data` take the texture's rows alone. A consumer
+  that brings the bytes into its block itself asks first: `Buffer::modified_range` answers which
+  bytes the copies may read for a range (`ModifiedRange::range`) and names nothing, and
+  `ModifiedRange::did_modify` names the range once they are there; the commit takes those bytes or
+  fewer, never others.
   `Metrics::managed_bytes_captured` counts the bytes the copies take. After them, the same
   copy-in copies each live texture over the buffer in an image of its own whose range meets those
   ranges in from the device copy, whether or not a command buffer of its submission uses the
