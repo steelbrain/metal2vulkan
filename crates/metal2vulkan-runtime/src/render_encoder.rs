@@ -6598,7 +6598,8 @@ impl RenderCommandEncoder {
         back.extend(
             (self.pass.targets())
                 .filter(|t| !t.at_home && (t.moves() || stored(t)))
-                .filter(|t| !moved.iter().any(|m| m.hazard == t.texture.hazard_id()))
+                // By image: a two-plane attachment's alpha plane shares its hazard id.
+                .filter(|t| !moved.iter().any(|m| m.image == t.attachment.image))
                 .map(|t| t.barrier(t.layout, t.attachment.home))
                 .chain(
                     moved

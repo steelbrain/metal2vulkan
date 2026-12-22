@@ -443,6 +443,13 @@ pub(crate) struct Core {
     /// in device test builds alone, and so does its read ([`Core::image_format_properties`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) extended_attachment_refused: AtomicBool,
+    /// For the device tests: the image format query refuses an `R8_UNORM` image the attachment
+    /// feedback loop usage, as a device may where it takes the usage for another format: a
+    /// two-plane target's alpha plane is then at home where shaders read it
+    /// (`texture::Plan`'s `plane_loop`). It exists in device test builds alone, and so does its
+    /// read ([`Core::image_format_properties`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) plane_loop_refused: AtomicBool,
     /// For the device tests: the image format queries the device's own kept answers asked of it
     /// ([`image_format_properties`](Self::image_format_properties)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1313,6 +1320,8 @@ impl Device {
             extended_linear_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             extended_attachment_refused: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            plane_loop_refused: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             image_format_asks: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2400,6 +2409,15 @@ impl Core {
             && query.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             && !(self.format_features(query.format).1)
                 .contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
+        {
+            return None;
+        }
+        // And for one that refuses an `R8_UNORM` image the feedback loop usage
+        // (`plane_loop_refused`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (self.plane_loop_refused).load(std::sync::atomic::Ordering::Relaxed)
+            && query.format == vk::Format::R8_UNORM
+            && (query.usage).contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT)
         {
             return None;
         }

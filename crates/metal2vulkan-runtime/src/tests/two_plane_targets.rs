@@ -22,6 +22,8 @@
 //! - a target placed in a heap over another texture's bytes moves its image and its alpha plane
 //!   from undefined at its first use, each to its own home layout (`crate::alias`), and the plane
 //!   then holds the pass's clear;
+//! - a pass that reads a target's colour alone through the attachment feedback loop moves its
+//!   alpha plane home again where the plane is at home in the layout shaders read it in;
 //! - a copy between a buffer and a texture of the format at a layout of Metal's 2-byte texels that
 //!   its colour words do not fill is `Gap::TwoPlaneUse` of `TwoPlaneGap::TexelPitch`;
 //! - a surface's texture of the format over a Shared buffer (`Buffer::new_ycbcr_texture`), its
@@ -743,6 +745,97 @@ mod on_device {
             drop(queue);
             (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
             println!("{name}: a two-plane heap target's images each move to their own home");
+        });
+    }
+
+    /// A pass whose fragment function reads a two-plane target's red, green and blue
+    /// (`xrf_fetch_read_rgb`, which writes them into colour 1 with alpha 0.25) through the
+    /// attachment feedback loop, on a device whose image format query refuses its alpha plane the
+    /// loop's usage (the device tests' stand-in, `Core`'s `plane_loop_refused`): the plane is at
+    /// home where shaders read it, and the pass moves it out and back
+    /// ([`Metrics::home_moves`](crate::Metrics::home_moves) 2, and 0 under unified image layouts),
+    /// though the colour plane, of the same texture, moved to the feedback layout. A kernel then
+    /// reads the target's alpha, each texel the clear's byte.
+    #[test]
+    fn every_device_moves_a_two_plane_targets_alpha_home_after_a_read_of_its_colour() {
+        let Some(groups) = library(&engine_dir().join("color_groups.ll")) else {
+            return;
+        };
+        let Some(fetch) = library(&engine_dir().join("xrf_fetch.ll")) else {
+            return;
+        };
+        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
+            return;
+        };
+        let function = |library: &Library, name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function(&groups, "cg_cover"));
+        d.fragment = Some(function(&fetch, "xrf_fetch_read_rgb"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(TWO));
+        d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+        let (color, alpha) = codes(CLEAR.map(|v| through_half(v as f32)));
+        each_device(Label::TwoPlaneReadHome, |name, _, device| {
+            if !device.core().feedback_loop {
+                println!("two_plane_read_home: {name}: no attachment feedback loop, nothing run");
+                return;
+            }
+            (device.core().plane_loop_refused).store(true, std::sync::atomic::Ordering::Relaxed);
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let state = state(name, &device, &d);
+            let two = target(&device, 1);
+            assert!(two.looped(), "{name}: a read of its colour takes the loop");
+            let out = texture(
+                &device,
+                PixelFormat::RGBA32Float,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(2).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let encoder = (command_buffer
+                .render_command_encoder(&pass(&[Some(&two)], Some(CLEAR))))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let moves = || device.counters().metrics().home_moves;
+            let before = moves();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer
+                .render_command_encoder(&pass(&[Some(&two), Some(&out)], None)))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let draw = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let moved = moves() - before;
+            println!("two_plane_read_home: {name}: {moved} moves out of home and back");
+            let want = match device.core().unified_layouts {
+                true => 0,
+                false => 2,
+            };
+            assert_eq!(moved, want, "{name}: the alpha plane's moves out and home");
+            for (i, texel) in read(&out, 16).as_chunks::<16>().0.iter().enumerate() {
+                let lane =
+                    |c: usize| f32::from_le_bytes(texel[4 * c..4 * c + 4].try_into().unwrap());
+                for (c, &code) in color.iter().enumerate() {
+                    let want = (code as f32 - 384.0) / 510.0;
+                    let got = lane(c);
+                    assert!(
+                        (got - want).abs() <= 1.0 / 510.0,
+                        "{name}: texel {i} channel {c}: {got} for {want}"
+                    );
+                }
+                assert_eq!(lane(3), 0.25, "{name}: texel {i}: the function's alpha");
+            }
+            let bytes = plane_bytes(name, &device, &reads, &two);
+            assert!(
+                bytes.iter().all(|&byte| u32::from(byte) == alpha),
+                "{name}: the alpha plane's bytes, {alpha} each: {bytes:?}"
+            );
         });
     }
 
