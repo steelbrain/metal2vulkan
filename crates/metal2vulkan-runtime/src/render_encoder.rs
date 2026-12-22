@@ -350,6 +350,9 @@ struct Shadowed {
     /// The pass resolves into the image: each end of its rendering may write it other than as
     /// its attachment.
     resolved: bool,
+    /// Heap placement key where the attachment texture is placed on a heap, used to invalidate
+    /// cross-pass shadow reuse when another heap placement writes.
+    placement: Option<usize>,
 }
 
 impl Shadowed {
@@ -649,7 +652,9 @@ struct ShadowRead {
 
 impl ShadowRead {
     /// A read of every level of a single-layer image, with no other way to write
-    /// its texels through a buffer, surface or overlapping heap placement.
+    /// its texels through a buffer or surface. Heap-placed textures stay eligible
+    /// because `Building::aliases` invalidates `shadow_levels` whenever another
+    /// placement writes or an alias move runs.
     fn pyramid(&self) -> bool {
         let t = &self.texture;
         !self.own_pixel
@@ -659,7 +664,6 @@ impl ShadowRead {
             && t.whole().layer_count == 1
             && t.backing() == crate::TextureBacking::Texture
             && !t.metal_usage().contains(crate::TextureUsage::SHADER_WRITE)
-            && !t.placement().is_some_and(|p| p.linked())
     }
 }
 
@@ -3913,6 +3917,9 @@ impl RenderCommandEncoder {
                         held: Held::default(),
                         cleared,
                         resolved,
+                        placement: TextureObject::object(&target.texture)
+                            .placement()
+                            .map(|p| p.key()),
                     });
                     self.shadowed.len() - 1
                 }
@@ -3941,7 +3948,7 @@ impl RenderCommandEncoder {
         if pyramid {
             let previous = self.building().shadow_levels;
             let s = &self.shadowed[0];
-            if let Some((_, last)) = previous.filter(|&(shadow, _)| shadow == s.shadow) {
+            if let Some((_, last, _)) = previous.filter(|&(shadow, _, _)| shadow == s.shadow) {
                 planned[0].retain(|p| p.area.level == last || p.area.level == s.rendered.0);
             }
         }
@@ -6624,6 +6631,13 @@ impl RenderCommandEncoder {
         if uses.is_empty() {
             return Ok(());
         }
+        let wrote_other = uses.iter().any(|(place, access)| {
+            access.writes()
+                && self
+                    .shadowed
+                    .iter()
+                    .any(|s| s.placement.is_some_and(|pk| pk != place.key()))
+        });
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
         let mut moves = building.aliases(&uses, true)?;
@@ -6633,6 +6647,9 @@ impl RenderCommandEncoder {
         let pass = &self.pass;
         moves.retain(|m| !pass.targets().any(|t| t.attachment.image == m.image));
         if moves.is_empty() {
+            if wrote_other {
+                self.shadows_written();
+            }
             return Ok(());
         }
         self.shadows_written();
@@ -7302,8 +7319,15 @@ impl RenderCommandEncoder {
         self.tables.iter_mut().for_each(Tables::clear);
         // SAFETY: an encoder ends once, `building` taken above, and uses no table after it.
         building.gpu_kept().render_tables = Some(unsafe { self.tables.give_back() });
+        let visibility_aliased = !self.results.is_empty()
+            && self
+                .visibility
+                .as_ref()
+                .is_some_and(|b| b.placement().is_some_and(|p| p.linked()));
         building.shadow_levels = match self.shadowed.as_slice() {
-            [s] if s.held.pyramid => Some((s.shadow, s.rendered.0)),
+            [s] if s.held.pyramid && !(visibility_aliased && s.placement.is_some()) => {
+                Some((s.shadow, s.rendered.0, s.placement))
+            }
             _ => None,
         };
         self.command_buffer.close_encoder(building);

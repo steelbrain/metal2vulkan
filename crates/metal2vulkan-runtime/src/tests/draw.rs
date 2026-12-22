@@ -5072,6 +5072,268 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
+    /// Successive passes over a mipmapped texture placed on a heap with overlapping peer
+    /// placements keep unchanged shadow levels across passes, and drop reuse as soon as an
+    /// aliased peer writes (directly or through a write declaration) or an alias move runs.
+    #[test]
+    fn every_device_reads_a_heap_pyramid_across_passes_and_after_an_alias_write() {
+        use crate::texture::TextureObject;
+        use crate::{HeapRange, MemoryClass, Resource, ResourceUsage};
+
+        let Some(library) = examples() else {
+            return;
+        };
+        const LEVELS: u32 = 8;
+        const WIDTH: u32 = 1 << (LEVELS - 1);
+        let format = PixelFormat::RGBA8Unorm;
+        let d = descriptor(&library, "first_level_fragment", format);
+        each_device_and_without(
+            Label::AttachmentHeapPyramid,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                    device.grant_indices(class, first, 4).expect("a grant");
+                }
+                let state = device
+                    .new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR]))
+                    .expect("a pipeline");
+                let len = MemoryClass::Private.block_len();
+                let block = (device.take_block(MemoryClass::Private, len))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let heap = HeapRange {
+                    block: block.id,
+                    offset: 0,
+                    len,
+                };
+                let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+                td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                td.mipmap_level_count = LEVELS;
+                let chain = (device.new_heap_texture(&td, Some(4096), heap, 0))
+                    .unwrap_or_else(|error| panic!("{name}: heap pyramid: {error}"));
+                td.mipmap_level_count = 1;
+                let peer = (device.new_heap_texture(&td, Some(4097), heap, 0))
+                    .unwrap_or_else(|error| panic!("{name}: overlapping peer: {error}"));
+                let peer_buf = (device.new_heap_buffer(heap, 0, 4096))
+                    .unwrap_or_else(|error| panic!("{name}: overlapping buffer: {error}"));
+                assert!(
+                    TextureObject::object(&chain)
+                        .placement()
+                        .is_some_and(|p| p.linked()),
+                    "{name}: heap pyramid placement must be linked"
+                );
+                let mut buffers = Buffers::new(&device);
+                let (positions, colors) = vertices(&device, &mut buffers);
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
+                let total: u64 = (0..LEVELS).map(bytes).sum();
+                let clear_pass = |cb: &CommandBuffer, texture: &Texture, color: [f32; 4]| {
+                    let mut clear = pass(texture, None);
+                    let [r, g, b, a] = color.map(f64::from);
+                    clear.color_attachments[0].clear_color = crate::ClearColor::new(r, g, b, a);
+                    cb.render_command_encoder(&clear)
+                        .expect("a clear")
+                        .end_encoding();
+                };
+                let sample = |cb: &CommandBuffer, level: u32, previous: Option<u32>| {
+                    let before = counters.metrics();
+                    let mut dst = pass(&chain, None);
+                    dst.color_attachments[0].level = level;
+                    let load = previous.is_some_and(|l| l > level);
+                    if load {
+                        dst.color_attachments[0].load_action = crate::LoadAction::Load;
+                    }
+                    let mut e = cb.render_command_encoder(&dst).expect("a pass");
+                    e.set_render_pipeline_state(&state).expect("pipeline");
+                    e.set_vertex_buffer(Some(&positions), 0, 0)
+                        .expect("positions");
+                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                    e.set_fragment_texture(Some(&chain), 0)
+                        .expect("the sampled levels");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("a draw");
+                    e.end_encoding();
+                    let after = counters.metrics();
+                    let (copies, size) = match (device.core().feedback_loop, previous) {
+                        (true, _) => (0, 0),
+                        (false, None) => (u64::from(LEVELS - 1), total - bytes(level)),
+                        (false, Some(l)) if l == level => (0, 0),
+                        (false, Some(l)) if load => (2, bytes(l) + bytes(level)),
+                        (false, Some(l)) => (1, bytes(l)),
+                    };
+                    let actual = (
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                        after.attachment_read_copy_bytes_first_in_pass
+                            - before.attachment_read_copy_bytes_first_in_pass,
+                    );
+                    println!(
+                    "{name}: heap pyramid level {level}, previous {previous:?}, copies and bytes {actual:?}"
+                );
+                    assert_eq!(
+                        actual,
+                        (copies, size, size),
+                        "{name}: heap pyramid level {level} after {previous:?}"
+                    );
+                };
+                let check_levels = |levels: std::ops::Range<u32>, color: [f32; 4]| {
+                    let want = rgba8(color);
+                    for level in levels {
+                        let side = WIDTH >> level;
+                        let mut got = vec![0; (side * side * 4) as usize];
+                        let region = Region {
+                            origin: [0; 3],
+                            size: [side, side, 1],
+                        };
+                        chain
+                            .get_bytes(
+                                &mut got,
+                                u64::from(side * 4),
+                                u64::from(side * side * 4),
+                                region,
+                                level,
+                                0,
+                            )
+                            .expect("read a level");
+                        assert!(
+                            got.as_chunks::<4>().0.iter().all(|pixel| *pixel == want),
+                            "{name}: heap pyramid level {level}, expected {want:?}"
+                        );
+                    }
+                };
+
+                // Consecutive mip passes on a linked heap texture reuse unchanged shadow levels.
+                let cb = queue.command_buffer().expect("a command buffer");
+                clear_pass(&cb, &chain, BLUE);
+                for level in 1..LEVELS {
+                    sample(&cb, level, (level > 1).then_some(level - 1));
+                }
+                sample(&cb, LEVELS - 1, Some(LEVELS - 1));
+                sample(&cb, LEVELS - 2, Some(LEVELS - 1));
+                run(name, &cb);
+                check_levels(1..LEVELS, BLUE);
+
+                // An aliased peer write in a render pass and a write declaration to an overlapping
+                // heap buffer inside a pass must both invalidate cross-pass shadow reuse.
+                let cb = queue.command_buffer().expect("a command buffer");
+                clear_pass(&cb, &chain, BLUE);
+                sample(&cb, 1, None);
+                sample(&cb, 2, Some(1));
+                let moves_before = counters.metrics().heap_moves;
+                clear_pass(&cb, &peer, [1.0, 0.0, 0.0, 1.0]);
+                clear_pass(&cb, &chain, GREEN);
+                sample(&cb, 1, None);
+                sample(&cb, 2, Some(1));
+                // Pass at level 3 declares a write to the overlapping heap buffer before draw 1:
+                // `Building::aliases` must clear `shadow_levels` so draw 1 copies all levels instead
+                // of reusing level 2's shadow.
+                {
+                    let before = counters.metrics();
+                    let mut dst = pass(&chain, None);
+                    dst.color_attachments[0].level = 3;
+                    let mut e = cb.render_command_encoder(&dst).expect("a pass");
+                    e.set_render_pipeline_state(&state).expect("pipeline");
+                    e.set_vertex_buffer(Some(&positions), 0, 0)
+                        .expect("positions");
+                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                    e.set_fragment_texture(Some(&chain), 0)
+                        .expect("the sampled levels");
+                    e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
+                        .expect("declare overlapping buffer write");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("draw 1");
+                    e.end_encoding();
+                    let after = counters.metrics();
+                    let want = match device.core().feedback_loop {
+                        true => (0, 0),
+                        false => (u64::from(LEVELS - 1), total - bytes(3)),
+                    };
+                    assert_eq!(
+                    (
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                    ),
+                    want,
+                    "{name}: peer write declaration before draw 1 must invalidate shadow_levels"
+                );
+                }
+                // Re-establish chain, then pass at level 3 reuses level 2 on draw 1 and declares a
+                // write to the overlapping heap buffer on draw 2 (no alias move emitted), dropping
+                // shadow reuse for level 4.
+                clear_pass(&cb, &chain, GREEN);
+                sample(&cb, 1, None);
+                sample(&cb, 2, Some(1));
+                {
+                    let before = counters.metrics();
+                    let mut dst = pass(&chain, None);
+                    dst.color_attachments[0].level = 3;
+                    let mut e = cb.render_command_encoder(&dst).expect("a pass");
+                    e.set_render_pipeline_state(&state).expect("pipeline");
+                    e.set_vertex_buffer(Some(&positions), 0, 0)
+                        .expect("positions");
+                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                    e.set_fragment_texture(Some(&chain), 0)
+                        .expect("the sampled levels");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("draw 1");
+                    e.use_resource(Resource::Buffer(&peer_buf), ResourceUsage::WRITE)
+                        .expect("declare overlapping buffer write");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("draw 2");
+                    e.end_encoding();
+                    let after = counters.metrics();
+                    let want = match device.core().feedback_loop {
+                        true => (0, 0),
+                        false => (1, bytes(2)),
+                    };
+                    assert_eq!(
+                        (
+                            after.attachment_read_copies - before.attachment_read_copies,
+                            after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                        ),
+                        want,
+                        "{name}: level 3 draw 1 should reuse level 2 before write declaration"
+                    );
+                }
+                sample(&cb, 4, None);
+                // Writing visibility results into an overlapping heap buffer at pass end must also
+                // drop cross-pass shadow reuse for the next pass.
+                clear_pass(&cb, &chain, GREEN);
+                sample(&cb, 1, None);
+                {
+                    let mut dst = pass(&chain, None);
+                    dst.color_attachments[0].level = 2;
+                    dst.visibility_result_buffer = Some(peer_buf.clone());
+                    let mut e = cb.render_command_encoder(&dst).expect("a pass");
+                    e.set_render_pipeline_state(&state).expect("pipeline");
+                    e.set_vertex_buffer(Some(&positions), 0, 0)
+                        .expect("positions");
+                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                    e.set_fragment_texture(Some(&chain), 0)
+                        .expect("the sampled levels");
+                    e.set_visibility_result_mode(VisibilityResultMode::Boolean, 0)
+                        .expect("visibility mode");
+                    e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
+                        .expect("draw with visibility");
+                    e.end_encoding();
+                }
+                sample(&cb, 3, None);
+                clear_pass(&cb, &chain, WHITE);
+                sample(&cb, 1, None);
+                sample(&cb, 2, Some(1));
+                run(name, &cb);
+                assert!(
+                    counters.metrics().heap_moves > moves_before,
+                    "{name}: alias writes must trigger heap moves"
+                );
+                check_levels(1..3, WHITE);
+
+                drop((chain, peer, peer_buf, buffers, queue));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            },
+        );
+    }
+
     /// What Metal refuses is refused, and what a draw does not build is a gap.
     #[test]
     fn every_device_refuses_the_draws_it_does_not_build() {

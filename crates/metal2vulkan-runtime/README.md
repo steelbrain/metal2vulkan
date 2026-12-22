@@ -8068,8 +8068,9 @@ cache is answered compile-required on both.
   When consecutive render encoders in one command buffer segment read a full mip chain
   on their first draw through a single shadow slot, the next can keep the levels neither
   renders. It refreshes the preceding attachment level and handles its own load as usual.
-  This holds for a single-layer 2D texture without shader writes or overlapping placements,
-  outside buffers and surfaces. A resolve, another shadow or a possible write outside the
+  This holds for a single-layer 2D texture without shader writes, outside buffers and surfaces;
+  a heap-placed texture with overlapping placements keeps it while no other placement is written
+  and no alias move runs. A resolve, another shadow or a possible write outside the
   attachment drops that knowledge, as does an intervening encoder or segment boundary.
   Where the draw reads what the shadow does not hold, the rendering ends, one barrier orders every
   earlier command before the copies and moves what they copy to the transfer layouts, the copies
