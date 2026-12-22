@@ -1301,9 +1301,6 @@ fn emit_identity_handle(
             let alpha = fb.binary(BinOp::BitwiseAnd, moved, bit)?;
             fb.binary(BinOp::BitwiseOr, index, alpha)?
         }
-        other => {
-            return Err(cx.fail(format!("an identity handle of the {other:?} form")));
-        }
     };
     // Where the function reads an argument buffer's texture through a sampler, samples, gathers or
     // reads one as a `float` sampled image, or reaches an argument buffer's texture buffer held as

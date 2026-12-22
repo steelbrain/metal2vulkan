@@ -717,7 +717,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", kept_imageblock_bytes: None", "")
                 .replace(", depth_clamp_range: false", "")
                 .replace(", rotated_weights: false", "")
-                .replace(", addressed_function_tables: false", "")
                 .replace(", unattached_colors: {}", "")
                 .replace(", sample_mask: None", "")
                 .replace(", alpha_test: None", "")
@@ -2987,7 +2986,8 @@ fn the_interface_states_whether_the_function_writes_textures() {
 /// argument buffer's texture: a read (`argument_buffer_read`) and a write
 /// (`argument_buffer_array_write`), the argument buffer's own words being a bound slot. Through an
 /// address the function loads from a buffer: loads and stores (`ob2_loaded_pointer`) and an
-/// atomic, which reads and writes (`rd_tally_fragment`). Of these, the argument buffer's textures
+/// atomic, which reads and writes (`rd_tally_fragment`). Through the resource ID of an argument
+/// buffer's visible-function table: its words (`argument_table_dispatch`). Of these, the argument buffer's textures
 /// reached through their storage images: the write, and a read of an `access::read_write`
 /// texture (`abt_frag_storage`); a sample of one is not (`abt_frag_sample`). Reaching one with no
 /// read or write of its texels (`unbound_handles`): a bound texture sampled with an argument
@@ -3038,6 +3038,11 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
             "resident_draws",
             "rd_tally_fragment",
             (true, true, false, true),
+        ),
+        (
+            "uni_argument_tables",
+            "argument_table_dispatch",
+            (true, false, false, true),
         ),
     ] {
         let Some(bc) = fixture(stem) else {

@@ -539,15 +539,6 @@ pub struct LoweringInputs {
     /// compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub rotated_weights: bool,
-    /// The function reads every visible-function table it reads by resource id through the
-    /// table's device address (`VariantKey::addressed_function_tables`): the directory's entry
-    /// of the id holds the address of the table's words in place of an element, and a read of
-    /// word `w` is checked against the table's size word, so a table whose words pass
-    /// `maxStorageBufferRange` is read whole. It declares no snapshot, and states
-    /// `RuntimeFact::FunctionTableRange` with `addressed`. A function that reads no table by
-    /// resource id compiles as without it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub addressed_function_tables: bool,
     /// Colors the fragment function's render pipeline has no attachment for, by color index:
     /// plain Metal discards what the function writes there. The function keeps no output variable
     /// at each it writes, its writes stored nowhere, so the pipeline writes no location without a

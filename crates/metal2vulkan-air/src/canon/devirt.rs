@@ -38,8 +38,8 @@
 //! of an `i64`, and `phi`, `select`, `freeze`, and no-op casts of those and of null, `undef`, or
 //! `poison`) is carried as its `i64` id: the load reads the id (`load i64` from the same
 //! address), and a table operation on it is word `w` of the table of that id
-//! ([`FunctionTable::Word`], which the access family reads through the stage's function-table
-//! directory and set-1 heap): `size()` is word 1, `is_null_visible_function_table` word 0 = 0,
+//! ([`FunctionTable::Word`], which the access family reads at the id, the device address of the
+//! table's words): `size()` is word 1, `is_null_visible_function_table` word 0 = 0,
 //! and entry `i` word `2 + i`, a function-pointer word as above. Every word of the null table
 //! itself, the constant, is 0 and reads nothing. A store of one stores its id,
 //! the 8 bytes Metal stores (a table copied into memory). An id used any other way is an

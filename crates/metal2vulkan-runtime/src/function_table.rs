@@ -2,7 +2,8 @@
 //!
 //! A kernel, a vertex or a fragment function reads a `visible_function_table` argument as the words `metal2vulkan` lays out
 //! ([`function_table_header`], then one word per entry at [`function_table_entry_offset`]), at the
-//! address its buffer index's slot pushes. A table is those words in a Shared block the runtime
+//! address its buffer index's slot pushes, or at the table's resource ID, that address, where an
+//! argument buffer holds it. A table is those words in a Shared block the runtime
 //! takes, or one the consumer names ([`ComputePipelineState::new_visible_function_table_in`]),
 //! written through the block's mapping, so a dispatch or a draw reads the entries as they stand when
 //! it runs: an entry set after the dispatch is encoded and before its command buffer commits is the
@@ -287,8 +288,8 @@ impl VisibleFunctionTable {
     }
 
     /// `gpuResourceID`: the device address of the table's words (Metal states no value). A kernel
-    /// that reads a table through an argument buffer is not built: its state is refused
-    /// ([`Gap::KernelInput`](crate::Gap::KernelInput)).
+    /// reads a table whose ID an argument buffer holds at that address, and the ID 0 as a null
+    /// table; the consumer keeps the table until its command buffer has completed.
     pub fn gpu_resource_id(&self) -> u64 {
         self.words.gpu_address()
     }

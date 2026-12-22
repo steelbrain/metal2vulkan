@@ -166,7 +166,7 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::FamilyStrategy;
 use crate::lower::texture::{ImageDecl, TexelClass, TexelConv, TexelForm};
-use crate::memory::handles::ENTRY_FIELD_WORDS;
+use crate::memory::handles::SAMPLER_FIELD_WORDS;
 use crate::metal::sampler::SamplerUse;
 use crate::pipeline::interface::SamplerSlot;
 use crate::pipeline::lower_inputs::StorageImageClass;
@@ -857,7 +857,7 @@ impl Sampling {
             Source::HeapArray { pushed, .. } => {
                 32 + ARRAY_WORDS + pushed.saturating_mul(IDENTITY_ELEMENT_WORDS)
             }
-            Source::HeapSampler { .. } | Source::SlotSampler { .. } => 56 + 2 * ENTRY_FIELD_WORDS,
+            Source::HeapSampler { .. } | Source::SlotSampler { .. } => 56 + 2 * SAMPLER_FIELD_WORDS,
         };
         // A `half` texel's exact rounding; the bicubic routines round their `half` result
         // themselves.
@@ -877,7 +877,7 @@ impl Sampling {
         // coordinates and its nearest filters.
         let word = match self.pixel {
             Pixel::Heap(_) => {
-                (1 + u32::from(self.position == PixelPosition::TexelByWord)) * ENTRY_FIELD_WORDS
+                (1 + u32::from(self.position == PixelPosition::TexelByWord)) * SAMPLER_FIELD_WORDS
             }
             _ => 0,
         };

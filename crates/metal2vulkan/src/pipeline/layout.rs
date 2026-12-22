@@ -64,8 +64,8 @@ pub struct DescriptorBinding {
 pub enum BindingSource {
     /// A Metal `[[buffer(n)]]` slot.
     Buffer(SlotRef),
-    /// A binding the translator adds for one stage (argument table, root or handle table,
-    /// constant blob).
+    /// A binding the translator adds for one stage (the pass's imageblock storage or its
+    /// tile memory).
     Synthetic {
         stage: Stage,
         binding: SyntheticBinding,

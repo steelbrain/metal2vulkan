@@ -841,7 +841,7 @@ codec_enum! {
     StorageFormatClass { NotStorage, Unknown, Format(f0) }
     HandleClass { Image(f0), SecondPlane(f0), Sampler { compare, integer }, FunctionTable }
     SyntheticBinding {
-        Imageblock, FunctionTableDirectory, TileMemory, FunctionTableSnapshot,
+        Imageblock, TileMemory,
     }
     ResourceKind {
         Buffer, Heap(f0), Synthetic(f0), AccelerationStructure(f0), TileAttachment(f0),
@@ -1232,7 +1232,6 @@ codec_enum! {
         DroppedColor { color },
         DepthClampRange,
         RotatedWeights,
-        FunctionTableRange { addressed },
         TileThreadgroup { tile_sized },
         ObjectThreadgroupArena { static_bytes, payload },
         QuadPrimitiveIds,

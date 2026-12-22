@@ -406,11 +406,9 @@ impl Plan {
         }
         // A shared routine's words are its callers', once, as are a heap handle's
         // out-of-bounds-alpha masks.
-        let access = access::routine_words(&self.families.access);
         let heap = texture::routine_words(&self.families.texture, &self.families.access);
         let sampler = sampler::routine_words(&self.families.sampler);
         for (name, words) in arith::routine_words(&self.families.arith)
-            .chain(access)
             .chain(heap)
             .chain(sampler)
         {
@@ -1826,7 +1824,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     let t = &plan.families.texture;
     // An argument buffer's texture is the element its resource ID's index names in its class's
     // array (`access::handle::emit_identity_handle`), with no other class to read it through and
-    // nothing from a handle-table entry but its word's out-of-bounds alpha.
+    // nothing of its word but the out-of-bounds alpha.
     for h in t.heap.values() {
         if h.decl.as_ref().and_then(texture::identity_class) != h.class {
             return Some((

@@ -71,7 +71,8 @@
 //! indices (`memory::handles`); a `select`, `phi`, `freeze`, or cast of them is integer arithmetic,
 //! and a handle-array parameter is a byte offset whose element loads yield the element slot's
 //! handle, clamped into the elements the load may read. A texture handle loaded from an argument
-//! buffer is its set-1 heap element, found in the stage's handle table.
+//! buffer is its set-1 heap element, the index its resource ID holds. A visible-function table
+//! loaded from one is its resource ID, the device address of its words ([`function_table`]).
 //!
 //! **Pointer values** ([`mod@pointer`]): `null`, `undef`, and `poison` pointers are the null root
 //! (a `select` side, a phi's incoming value, a GEP base, an access's pointer); compares of device
@@ -550,7 +551,7 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Object(o) => o.name(slots),
             AccessStrategy::Commands(c) => c.name(),
             AccessStrategy::CommandCount(_) => icb::Count::NAME.into(),
-            AccessStrategy::FunctionTable(t) => t.name(),
+            AccessStrategy::FunctionTable(_) => "access.function_table.word".into(),
             AccessStrategy::AbsentRead(a) => a.name().into(),
         }
     }
@@ -579,7 +580,7 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Object(o) => o.words(),
             AccessStrategy::Commands(c) => c.words(),
             AccessStrategy::CommandCount(_) => icb::Count::WORDS,
-            AccessStrategy::FunctionTable(t) => t.words(),
+            AccessStrategy::FunctionTable(_) => function_table::TableWord::WORDS,
             AccessStrategy::AbsentRead(a) => a.words(),
         }
     }
@@ -857,10 +858,9 @@ pub struct AccessPlan {
     /// (`memory::handles::Lookup::Flagged`), from the resource ID's word
     /// (`access::handle::emit_identity_handle`).
     pub heap_alpha: bool,
-    /// Some visible-function table is read by its resource id ([`function_table`]): the function
-    /// reads the stage's function-table directory, one more storage descriptor, whose search reads
-    /// the ids as this states, and the stage's function-table snapshot, one more again.
-    pub function_tables: Option<function_table::TableReads>,
+    /// Some visible-function table is read by its resource ID ([`function_table`]), which takes
+    /// the zero range's address ([`place_zero_address`]).
+    pub table_words: bool,
     /// A heap texture's read through a sampler may hand back its border texels
     /// (`lower::texture::Through`), which bits 0-11 of the texture's resource ID's word hold
     /// (`docs/RESOURCE-ID.md`), as they do a slot's: each heap handle carries its word's low bits
@@ -945,15 +945,6 @@ pub struct Declared {
     pub units: Vec<views::UnitViews>,
     /// A tile function's attachment images and render area ([`tile`]).
     pub tile: tile::TileDecl,
-    /// The stage's function-table directory and search and its snapshot, when a table is read by
-    /// its resource id.
-    pub function_tables: Option<function_table::FunctionTables>,
-}
-
-/// The module's routines the access family's strategies call, each charged once to the census: the
-/// function-table-directory search.
-pub fn routine_words(plan: &AccessPlan) -> impl Iterator<Item = (&'static str, u64)> + '_ {
-    function_table::routine_words(plan.function_tables)
 }
 
 /// Plan a used resource parameter (buffer, argument buffer, threadgroup, indirect constant).
@@ -1115,7 +1106,8 @@ pub(crate) fn note_indexed(cx: &mut SelectCx<'_>, slot: SlotRef) {
 /// clamps its offset instead, and an atomic outside its buffer runs nothing. A read whose own
 /// offset the memory plan proves one value counts too: emission checks it where its emitted
 /// offset is not a constant (a select or a phi of pointers), which is not known before it, so
-/// where every such read's emitted offset is a constant the field is placed and not read. A
+/// where every such read's emitted offset is a constant the field is placed and not read. A read of
+/// a visible-function table by its resource ID takes the field too ([`function_table`]). A
 /// `seq_cst` fence's add reaches the device's fence word past it too
 /// (`sync::barrier::total_order`), so a function with one keeps the field.
 fn place_zero_address(
@@ -1130,7 +1122,8 @@ fn place_zero_address(
         .any(|(plan, l)| matches!(l, Some(SlotLowering::Psb { .. })) && checked_read(&plan.slot));
     let pulled =
         (own.iter()).any(|(s, l)| matches!(l, SlotLowering::Psb { .. }) && checked_read(s));
-    match shared || pulled || cx.families.barrier.fence_word || access.dynamic.derefs {
+    let own_address = cx.families.barrier.fence_word || access.dynamic.derefs || access.table_words;
+    match shared || pulled || own_address {
         true => cx.push.insert(PushField::ZeroAddress),
         false => cx.push.remove(&PushField::ZeroAddress),
     };
@@ -1652,7 +1645,6 @@ pub fn declare(
             None => None,
         },
         tile: tile::declare(mb, &plan.families.access)?,
-        function_tables: function_table::declare(mb, plan)?,
         ..Declared::default()
     };
     for (i, s) in plan.slots.iter().enumerate() {

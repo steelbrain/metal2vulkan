@@ -36,10 +36,10 @@
 //!
 //! `llvm-as` assembles the module; a missing tool skips visibly.
 
+use crate::bind::FunctionTableWords;
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::error::{DescriptorError, Error, Limit};
 use crate::library::{FunctionConstantValues, Library};
-use crate::lower::access::function_table::{directory_symbol, snapshot_symbol};
 use crate::lower::select::LowerInputs;
 use crate::metal::PixelFormat;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
@@ -58,6 +58,8 @@ use crate::pipeline::{
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::TypedModule;
 
+use super::engine_word_phases::ZERO_UNMAPPED;
+
 /// `out[tid] = drec(depth[tid])`.
 const DIRECT: &str = "k_direct";
 /// `out[2 tid] = table[0](d, args)`, `out[2 tid + 1] = table[1](d, args)`.
@@ -68,8 +70,8 @@ const BIG: &str = "big_kernel";
 const POINTER: &str = "k_pointer";
 /// The functions [`TABLE`]'s pipeline links, in its table's order.
 const SUMS: [&str; 3] = ["rec_sum", "rec_even", "rec_odd"];
-/// The table's id.
-const T: u64 = 0x10;
+/// The table's resource ID: the device address of its words.
+const T: u64 = 0x5_0000_0100;
 
 /// The owned synthetic module.
 const MODULE: &str = r#"; Owned synthetic AIR, in the form Apple's compiler emits for the MSL
@@ -593,13 +595,13 @@ pub(super) fn buffer(slot: ResourceSlot, bytes: Vec<u8>) -> Buffer {
 }
 
 /// Run `m` with one thread per entry of `depths` (buffer 2), `out_words` output words a thread
-/// (buffer 0), and, for a table kernel, `tables`: the directory's bytes and the snapshot of table
-/// [`T`], with [`T`]'s id at buffer 1. The words it writes.
+/// (buffer 0), and, for a table kernel, the resource ID buffer 1 holds with the words of table
+/// [`T`]. The words it writes.
 fn dispatch(
     m: &TypedModule,
     depths: &[u32],
     out_words: usize,
-    tables: Option<&(Vec<u8>, Vec<u8>)>,
+    table: Option<(u64, &FunctionTableWords)>,
 ) -> Vec<u32> {
     let n = depths.len();
     let mut buffers = vec![
@@ -609,11 +611,19 @@ fn dispatch(
             depths.iter().flat_map(|d| d.to_le_bytes()).collect(),
         ),
     ];
-    if let Some((directory, snapshot)) = tables {
+    if let Some((id, words)) = table {
         buffers.extend([
-            buffer(slot(1), T.to_le_bytes().to_vec()),
-            buffer(directory_symbol(Stage::Kernel), directory.clone()),
-            buffer(snapshot_symbol(Stage::Kernel), snapshot.clone()),
+            buffer(slot(1), id.to_le_bytes().to_vec()),
+            Buffer {
+                slot: None,
+                address: Some(T),
+                bytes: words.to_bytes(),
+            },
+            Buffer {
+                slot: None,
+                address: Some(ZERO_UNMAPPED),
+                bytes: vec![0; 16],
+            },
         ]);
     }
     let res = Resources {
@@ -677,6 +687,32 @@ fn direct_recursion_makes_one_call_fewer_than_its_depth() {
     }
 }
 
+/// Recursion through a table an argument buffer holds, each activation reading the table's words at
+/// its resource ID: at depth `k` the stack holds `3k` activations of the three 16-byte functions
+/// it links, and every depth below them answers Metal's sum and parity. The null resource ID is
+/// the null table, whose every call yields zero.
+#[test]
+fn recursion_through_an_argument_buffer_s_table_reads_the_words_at_its_id() {
+    let Some(bitcode) = module() else {
+        return;
+    };
+    let p = profile("moltenvk-m3").expect("profile");
+    for k in [1, 2, 8] {
+        let m = typed(&bitcode, TABLE, k, &p);
+        let mut table = FunctionTableWords::new(3);
+        for (i, handle) in (0..).zip(pipeline(&bitcode, TABLE, k).1) {
+            assert!(table.set(i, Some(handle)));
+        }
+        let ds: Vec<u32> = (0..3 * k).collect();
+        let want: Vec<u32> = (ds.iter())
+            .flat_map(|&d| [sum(d, 3 * k), u32::from(d % 2 == 0)])
+            .collect();
+        assert_eq!(dispatch(&m, &ds, 2, Some((T, &table))), want, "depth {k}");
+        let null = dispatch(&m, &ds, 2, Some((0, &table)));
+        assert_eq!(null, vec![0; 2 * ds.len()], "the null table at depth {k}");
+    }
+}
+
 /// A depth whose stack passes Metal's 261728 bytes a thread is refused as Metal refuses it:
 /// Metal's stack is `k` times the linked functions' frames, each rounded up to 16 bytes. The
 /// probes' refusals (an M4 under macOS 27.0.1): `drec` alone (16 bytes) at 16359; `rec_big` alone
@@ -720,8 +756,6 @@ fn depth_zero_is_depth_one() {
     let one = typed(&bitcode, DIRECT, 1, &p);
     let zero = typed(&bitcode, DIRECT, 0, &p);
     assert_eq!(dispatch(&zero, &ds, 1, None), dispatch(&one, &ds, 1, None));
-    // The kernel that recurses directly: a table read from memory is refused under the identity
-    // domains (`IdentityCause::Descriptor`, its directory's binding).
     let key = |k| pipeline(&bitcode, DIRECT, k).0.key;
     assert_eq!(key(0), key(1));
     assert_ne!(key(1), key(8));

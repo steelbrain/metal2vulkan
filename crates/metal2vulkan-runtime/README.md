@@ -6524,7 +6524,8 @@ cache is answered compile-required on both.
   dispatch calls the entries as they stand when it runs: an entry set after the dispatch is
   encoded and before its command buffer is committed is the one it calls. An index at or past the
   table's size is `Refusal::FunctionTableIndex`, and nothing is written. `gpu_resource_id`
-  (`gpuResourceID`) is the device address of the words.
+  (`gpuResourceID`) is the device address of the words: a function reads a table whose ID an
+  argument buffer holds there, needing no `use_resource`, and reads the ID 0 as a null table.
 - `RenderPipelineState::function_handle` is `functionHandleWithFunction:stage:`, over the functions
   the state's function of that stage links, and `RenderPipelineState::new_visible_function_table`
   and `new_visible_function_table_in` make the same table a compute state's do: Metal's `stage`
@@ -6995,11 +6996,10 @@ cache is answered compile-required on both.
   layout and its pipeline cache cost nothing measurable there. The cost is paid once per driver
   cache: the driver keeps compiled pipelines across processes, and the same modules compiled again
   in a new process took 45 to 48 µs.
-- A kernel that reads anything the encoder does not supply yet, an intersection-function table, a
-  visible-function table an argument buffer holds, or a sampler or texture state the translator
-  would take from the bound object rather than from its resource ID, is refused
-  (`Gap::KernelInput`, whose `KernelInputKind` names what the runtime found: `Slot` for an
-  intersection-function table). So is a state for indirect command buffers
+- A kernel that reads anything the encoder does not supply yet, an intersection-function table, or a
+  sampler or texture state the translator would take from the bound object rather than from its
+  resource ID, is refused (`Gap::KernelInput`, whose `KernelInputKind` names what the runtime found:
+  `Slot` for an intersection-function table). So is a state for indirect command buffers
   (`Gap::IndirectCommandBuffers`, `IndirectCommandsKind::ComputeCommands`).
 - A kernel of OpenCL mode (`open_cl_mode_enabled`) reads a 1D image (`image1d_t` or
   `image1d_array_t`) as the 2D texture of height 1, or the 2D array texture of that height, that
@@ -7010,6 +7010,11 @@ cache is answered compile-required on both.
   coordinate). Test: `tests::opencl_lines`.
 - A visible-function table's words take a Shared block of their own, 64 KiB at the least, for a
   table of any size.
+- On a device whose Shared type is not host-coherent, the entries of a table a command buffer reaches
+  only through its resource ID are flushed where the consumer made the table in a block it names
+  (`new_visible_function_table_in`) and declares that block (`CommandBuffer::declare_read_block`). A
+  table in a block of its own is flushed only where the command buffer also binds it (Shared
+  memory's coherence).
 - A state whose kernel the consumer compiled (`StageSource::Compiled`), and a render state's stage
   the consumer compiled, holds no linked functions and answers no handle (`function_handle` is
   `None` for every function), so its tables hold only null entries.

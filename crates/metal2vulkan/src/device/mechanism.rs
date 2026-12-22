@@ -120,9 +120,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.
         RuntimeFact::PartialObjectThreadgroups => Mechanism::RegionSelected,
-        // A separate compile that reads the tables' words through their device addresses, which
-        // a shape whose tables may pass `maxStorageBufferRange` asks for.
-        RuntimeFact::FunctionTableRange { .. } => Mechanism::Variant,
         // The binder's regions carry the tile as Metal's threadgroup; the tile pipeline checks its
         // descriptor's flag.
         RuntimeFact::TileThreadgroup { .. } => Mechanism::RegionSelected,

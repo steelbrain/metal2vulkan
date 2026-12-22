@@ -44,8 +44,8 @@ fn resources(b: &mut ModuleBuilder, rng: &mut Rng, stage: Stage) {
         ssbo(b, res(stage, ResourceKind::Buffer, i));
     }
     if rng.below(2) == 0 {
-        let directory = ResourceKind::Synthetic(SyntheticBinding::FunctionTableDirectory);
-        ubo(b, res(stage, directory, 0), 1 + rng.below(4));
+        let synthetic = ResourceKind::Synthetic(SyntheticBinding::TileMemory);
+        ubo(b, res(stage, synthetic, 0), 1 + rng.below(4));
     }
     let u = u32_ty(b);
     for i in 0..rng.below(3) as u32 {

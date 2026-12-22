@@ -142,8 +142,8 @@ pub enum HandleClass {
         compare: bool,
         integer: bool,
     },
-    /// The visible-function tables an argument buffer can name: a read-only storage buffer of
-    /// one table's words (`pipeline::table`) per element.
+    /// The visible-function tables an argument buffer names, whose resource IDs are their words'
+    /// device addresses: the class of a pointer to one, which no array holds.
     FunctionTable,
 }
 
@@ -178,19 +178,11 @@ pub enum SyntheticBinding {
     /// layer `w` holds word `w` of every pixel's imageblock cell, which a tile dispatch whose
     /// function's explicit imageblock stands alone stages its tile's cells from and back.
     Imageblock,
-    /// The function-table directory: the handle table's layout over the visible-function tables
-    /// the pipeline state made, whose resource ids live apart from textures' and samplers'.
-    FunctionTableDirectory,
     /// The render pass's tile threadgroup memory: a storage buffer of words holding each tile's
     /// `SpecKey::TileThreadgroupLength` bytes, tile `(x, y)` at tile index
     /// `x + y · SpecKey::TileGridWidth`, which the pass keeps across its draws and tile
     /// dispatches and starts at zero (`RuntimeFact::TileThreadgroupMemory`).
     TileMemory,
-    /// The function-table snapshot: a read-only storage buffer of words the consumer writes per
-    /// command, holding a null table's record at word 0 and then each listed table's record, its
-    /// word count and its words. The stage's function-table directory gives each id the word
-    /// offset of its table's record.
-    FunctionTableSnapshot,
 }
 
 /// What kind of resource a [`ResourceSlot`] names.

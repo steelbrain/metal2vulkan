@@ -344,10 +344,6 @@ pub fn function_key(
     if inputs.rotated_weights {
         h.bytes(b"rotated-weights");
     }
-    // Appended only when set.
-    if inputs.addressed_function_tables {
-        h.bytes(b"addressed-function-tables");
-    }
     // Appended only when set, in its derived `Debug` form, as `dropped_colors` is.
     if !inputs.unattached_colors.is_empty() {
         h.bytes(b"unattached-colors")

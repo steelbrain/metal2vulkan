@@ -14,7 +14,7 @@ use crate::spirv::ir::{
 
 use crate::air::ir::ValueId;
 use crate::lower::texture::TexelClass;
-use crate::memory::handles::EntryField;
+use crate::memory::handles::SamplerField;
 use crate::metal::sampler::{SamplerUse, SamplerWord};
 use crate::pipeline::sym::{CombinedSampler, SamplerRef};
 
@@ -1213,7 +1213,7 @@ pub(crate) fn sampler_word(
             let id = sampler_id(cx, fb, n)?;
             fb.composite_extract(id, &[1])
         }
-        Pixel::Heap(handle) => heap_sampler_field(cx, fb, handle, EntryField::Flags),
+        Pixel::Heap(handle) => heap_sampler_field(cx, fb, handle, SamplerField::Word),
         Pixel::None | Pixel::Always => Err(cx.fail("a constexpr sampler's word")),
     }
 }
@@ -1268,7 +1268,7 @@ fn heap_sampler(
     handle: ValueId,
     samplers: GlobalId,
 ) -> BResult<SValue> {
-    let index = heap_sampler_field(cx, fb, handle, EntryField::Element)?;
+    let index = heap_sampler_field(cx, fb, handle, SamplerField::Element)?;
     let base = fb.module().global_value(samplers)?;
     let p = fb.access_chain_non_uniform(base, index)?;
     fb.load(p, MemAccess::default())
@@ -1320,12 +1320,12 @@ fn heap_sampler_field(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     handle: ValueId,
-    field: EntryField,
+    field: SamplerField,
 ) -> BResult<SValue> {
     let id = cx.operand(fb, handle)?;
     let word = match field {
-        EntryField::Element => 0,
-        EntryField::Flags => 1,
+        SamplerField::Element => 0,
+        SamplerField::Word => 1,
     };
     fb.composite_extract(id, &[word])
 }
@@ -1396,7 +1396,7 @@ pub(super) fn centre(
                 return Err(cx.fail("a word's texel centre without an argument buffer's sampler"));
             };
             let mask = SamplerWord::nearest_pixel(image.texel != TexelClass::Float);
-            let word = heap_sampler_field(cx, fb, handle, EntryField::Flags)?;
+            let word = heap_sampler_field(cx, fb, handle, SamplerField::Word)?;
             Centre::TexelWhere(word_states(fb, word, mask)?)
         }
     })

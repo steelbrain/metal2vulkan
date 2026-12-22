@@ -228,12 +228,6 @@ pub struct VariantKey {
     /// not draw runs. Its graphics state states it (`GraphicsState::line_band`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub line_band: Option<crate::pipeline::BandPrimitive>,
-    /// Every function that reads visible-function tables by their resource ids reads their
-    /// words through their device addresses (`LoweringInputs::addressed_function_tables`): the
-    /// variant a shape whose listed tables may pass `maxStorageBufferRange` asks for
-    /// (`FunctionTablesShape::bytes_class`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub addressed_function_tables: bool,
     /// The de-indexed form of a pipeline whose vertex function writes the primitive ID's varying
     /// (`LoweringInputs::primitive_id_indices`): the vertex
     /// function of an indexed draw of this index type runs the draw's indices as `index count`
@@ -306,7 +300,6 @@ impl VariantKey {
             && !self.depth_clamp_range
             && !self.rotated_weights
             && self.line_band.is_none()
-            && !self.addressed_function_tables
             && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
             && !self.private_list
@@ -375,7 +368,6 @@ impl VariantKey {
         out.kept_imageblock_bytes = self
             .kept_imageblock_bytes
             .filter(|_| stage == crate::pipeline::sym::Stage::Kernel);
-        out.addressed_function_tables = self.addressed_function_tables;
         out
     }
 }

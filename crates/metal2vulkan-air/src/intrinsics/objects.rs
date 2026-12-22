@@ -146,10 +146,10 @@ pub enum FunctionTable {
     SetIntersectionBuffer,
     /// Word `word` of the visible-function table whose resource id is `id`: `i32 (i64 id, i32
     /// word)`, the words of `pipeline::table` (1 for a table, its size, its entries), and 0 for
-    /// an id that names no table the pipeline state made (the null table). Not an AIR
-    /// intrinsic: no name parses to it. Devirtualization makes it of an operation on a table
-    /// loaded from memory, an argument buffer's member, and the access family reads it through the
-    /// stage's function-table directory and set-1 heap.
+    /// the null id (the null table). Not an AIR intrinsic: no name parses to it.
+    /// Devirtualization makes it of an operation on a table loaded from memory, an argument
+    /// buffer's member, and the access family reads it at the id, the device address of the
+    /// table's words.
     Word,
 }
 

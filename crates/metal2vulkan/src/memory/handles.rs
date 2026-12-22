@@ -47,21 +47,12 @@
 //!
 //! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is the
 //! guest's resource id of an `MTLSamplerState` (`access::handle::emit_identity_sampler`). Each use
-//! reads its element ([`EntryField::Element`]), the id's guarded index into the set-1 sampler array
-//! of the sampling's use (`HandleClass::Sampler`, whose element 0 is the neutral sampler), and its
-//! word ([`EntryField::Flags`]), the sampler's
+//! reads its element ([`SamplerField::Element`]), the id's guarded index into the set-1 sampler
+//! array of the sampling's use (`HandleClass::Sampler`, whose element 0 is the neutral sampler),
+//! and its word ([`SamplerField::Word`]), the sampler's
 //! [`SamplerWord`](crate::metal::sampler::SamplerWord): the state the shader reads of a sampler it
 //! learns at run time (pixel coordinates, and with them the exact fetch and the centre of a
 //! nearest pixel sampler's texel).
-//!
-//! **The handle table** ([`define_lookup`], [`lookup`]) is the search of the function-table
-//! directory (`lower::access::function_table`): a read-only storage buffer of 16-byte entries
-//! `{resource_id: u64, element: u32, flags: u32}` sorted by id, whose first entry is the null entry
-//! `{0, 0, 0}` (Metal's nil resource id), so it is never empty and every entry the search reads is
-//! inside it; it holds at most [`TABLE_CAPACITY`] entries, the reach of the [`SEARCH_STEPS`]-step
-//! branch-free search. Its element form ([`Lookup::Element`]) yields the found entry's element,
-//! [`NEUTRAL_ELEMENT`] for a miss, and its entry form ([`Lookup::Entry`]) the found entry's index,
-//! 0 for a miss, whose fields a use reads ([`entry_field`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -72,15 +63,7 @@ use crate::error::{
     AccessCause, ArgumentBufferCause as Abc, Error, Feature, InternalError, InternalKind,
     LowerFamily, Unsupported,
 };
-use crate::memory::leaf::k32;
 use crate::pipeline::sym::ImageAccess;
-use crate::pipeline::sym::ResourceSlot;
-use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
-use crate::spirv::error::BResult;
-use crate::spirv::ids::{FuncId, GlobalId as SGlobalId, TypeId, Value as SValue};
-use crate::spirv::ir::{
-    natural_layout, BinOp, ConvOp, LayoutRule, MemAccess, StorageClass, Type as SType,
-};
 
 use super::abi_index::AbiIndex;
 use super::plan::MemoryPlan;
@@ -377,27 +360,17 @@ fn walk_roots(
     Ok(())
 }
 
-/// The heap element of the null handle and of every resource id the handle table misses: each
-/// heap array's element 0 is its class's neutral.
+/// The heap element of the null handle: each heap array's element 0 is its class's neutral.
 pub const NEUTRAL_ELEMENT: u32 = 0;
-/// Bytes of one handle-table entry.
-pub const TABLE_ENTRY_BYTES: u32 = 16;
-/// The flag of a texture entry whose pixel format has no alpha
-/// (`metal::format::out_of_bounds_alpha_one`): Metal's out-of-bounds read of such a texture
-/// bound to a slot returns alpha 1 (MSL 4.1 section 2.9.1), which a read through the table takes
-/// too; no heap texture was measured.
-pub const FLAG_OUT_OF_BOUNDS_ALPHA_ONE: u32 = 1 << 1;
 /// The bit of a flagged heap handle ([`Lookup::Flagged`]) that carries its texture's
-/// out-of-bounds-alpha flag: the resource ID word's (`access::handle::emit_identity_handle`), or a
-/// handle-table entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`] through the search's flagged form.
+/// out-of-bounds-alpha flag, the resource ID word's (`access::handle::emit_identity_handle`): its
+/// pixel format has no alpha, and Metal's out-of-bounds read of such a texture bound to a slot
+/// returns alpha 1 (MSL 4.1 section 2.9.1), which a read through an argument buffer takes too; no
+/// heap texture was measured.
 pub const HANDLE_ALPHA_ONE: u32 = 1 << 31;
-// Every element is below the table's capacity, so the carried bit is no element's.
-const _: () = assert!(TABLE_CAPACITY <= 1 << HANDLE_ALPHA_ONE.trailing_zeros());
-
-/// Unrolled steps of the handle-table search.
-pub const SEARCH_STEPS: u32 = 16;
-/// The most entries (the null entry included) the search covers.
-pub const TABLE_CAPACITY: u32 = 1 << SEARCH_STEPS;
+// Every element is below the identity arrays' length, so the carried bit is no element's.
+const _: () =
+    assert!(crate::pipeline::link::IDENTITY_TEXTURES <= 1 << HANDLE_ALPHA_ONE.trailing_zeros());
 
 /// How a texture or sampler value's handle index is encoded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1605,237 +1578,43 @@ impl Stated {
     }
 }
 
-/// The handle table as a module declares it: the block's layout is the binder's 16-byte entries
-/// either way.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Table {
-    global: SGlobalId,
-    u32_ty: TypeId,
-    /// The `u64` type of the entry array `{ Entry entries[]; }`, `Entry { u64 id; u32 element;
-    /// u32 flags; }`, whose search compares each id in one instruction.
-    u64_ty: TypeId,
-}
-
-/// Declare the handle table at binding symbol `sym`: an entry array.
-pub fn declare_table(mb: &mut ModuleBuilder, sym: ResourceSlot) -> BResult<Table> {
-    let int = |width| SType::Int {
-        width,
-        signed: false,
-    };
-    let (u32_ty, u64_ty) = (mb.ty(int(32))?, mb.ty(int(64))?);
-    let fields = [u64_ty, u32_ty, u32_ty];
-    let layout = natural_layout(mb.types(), LayoutRule::Std430, false, &fields)?;
-    let entry = mb.ty(SType::Struct {
-        members: fields.into(),
-        layout: Some(layout),
-    })?;
-    let entries = mb.ty(SType::RuntimeArray {
-        elem: entry,
-        stride: Some(TABLE_ENTRY_BYTES),
-    })?;
-    let layout = natural_layout(mb.types(), LayoutRule::Std430, true, &[entries])?;
-    let block = mb.ty(SType::Struct {
-        members: [entries].into(),
-        layout: Some(layout),
-    })?;
-    let global = mb.resource(sym, StorageClass::StorageBuffer, block)?;
-    Ok(Table {
-        global,
-        u32_ty,
-        u64_ty,
-    })
-}
-
-/// Member `member` of entry `k` of the entry array `t` (0 the id, 1 the element, 2 the flags).
-fn entry_member(fb: &mut FunctionBuilder<'_>, t: Table, k: SValue, member: u32) -> BResult<SValue> {
-    let base = fb.module().global_value(t.global)?;
-    let zero = k32(fb, 0)?;
-    let m = k32(fb, member)?;
-    let p = fb.access_chain(base, &[zero, k, m])?;
-    fb.load(p, MemAccess::default())
-}
-
-/// What the handle-table search yields.
+/// What a texture handle loaded from an argument buffer carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lookup {
-    /// The entry's element.
+    /// The heap element.
     Element,
     /// The element with its out-of-bounds-alpha flag beside it, in [`HANDLE_ALPHA_ONE`]: the
-    /// handle of a module whose shader-checked heap read observes the alpha (through the search,
-    /// the entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]). Every heap access masks it off
-    /// ([`Lookup::element_mask`]).
+    /// handle of a module whose shader-checked heap read observes the alpha. Every heap access
+    /// masks it off ([`Lookup::element_mask`]).
     Flagged,
-    /// The index of the entry found, 0 (the null entry) for a miss: the handle of an argument
-    /// buffer's sampler, whose uses read the entry's element and word ([`entry_field`]).
-    Entry,
 }
 
 impl Lookup {
-    /// The entry flags this form's uses read in the handle, each with the left shift that moves it
-    /// there: the one `Flagged`'s search carries into it.
-    fn carried(self) -> Vec<(u32, u32)> {
-        match self {
-            Lookup::Flagged => vec![(
-                FLAG_OUT_OF_BOUNDS_ALPHA_ONE,
-                HANDLE_ALPHA_ONE.trailing_zeros() - FLAG_OUT_OF_BOUNDS_ALPHA_ONE.trailing_zeros(),
-            )],
-            Lookup::Element | Lookup::Entry => Vec::new(),
-        }
-    }
-
-    /// The bits of a handle this form yields that are its element, where it carries anything
-    /// beside it: every bit but the carried flags (`Flagged`). An element is below
-    /// [`TABLE_CAPACITY`], so no carried bit is ever an element's.
+    /// The bits of a handle of this form that are its element, where it carries anything beside
+    /// it: every bit but the flag's (`Flagged`).
     pub fn element_mask(self) -> Option<u32> {
-        let carried = self
-            .carried()
-            .into_iter()
-            .fold(0, |bits, (flags, shift)| bits | flags << shift);
-        (carried != 0).then_some(!carried)
-    }
-}
-
-/// `word` with each of `form`'s carried fields of the entry flags `flags` (both `u32`) moved into
-/// its handle bits ([`Lookup::carried`]).
-fn carry(
-    fb: &mut FunctionBuilder<'_>,
-    word: SValue,
-    flags: SValue,
-    form: Lookup,
-) -> BResult<SValue> {
-    let mut word = word;
-    for (carried_flags, shift) in form.carried() {
-        let mask = k32(fb, carried_flags)?;
-        let carried = fb.binary(BinOp::BitwiseAnd, flags, mask)?;
-        let shift = k32(fb, shift)?;
-        let carried = fb.binary(BinOp::ShiftLeftLogical, carried, shift)?;
-        word = fb.binary(BinOp::BitwiseOr, word, carried)?;
-    }
-    Ok(word)
-}
-
-/// A field of a handle-table entry that a use reads by the entry's index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryField {
-    /// The heap element.
-    Element,
-    /// The flags: for a sampler, its [`SamplerWord`](crate::metal::sampler::SamplerWord); for a
-    /// texture, [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], every other bit 0.
-    Flags,
-}
-
-/// An upper estimate of [`entry_field`]'s words: the access chain and the load, with their
-/// constants.
-pub const ENTRY_FIELD_WORDS: u32 = 32;
-
-/// Field `field` of entry `k` of the handle table `t`, a [`Lookup::Entry`] handle: the null
-/// entry's (element 0, word 0) for a miss. `k` is below the table's length, the search's answer.
-pub fn entry_field(
-    fb: &mut FunctionBuilder<'_>,
-    t: Table,
-    k: SValue,
-    field: EntryField,
-) -> BResult<SValue> {
-    let member = match field {
-        EntryField::Element => 1,
-        EntryField::Flags => 2,
-    };
-    entry_member(fb, t, k, member)
-}
-
-/// The index of the last entry of the handle table `t` (its largest id's), from its length
-/// (`OpArrayLength`): the null entry's, 0, where the table holds no other.
-pub fn last_entry(fb: &mut FunctionBuilder<'_>, t: Table) -> BResult<SValue> {
-    let base_ptr = fb.module().global_value(t.global)?;
-    let count = fb.array_length(base_ptr, 0)?;
-    let one = k32(fb, 1)?;
-    fb.binary(BinOp::ISub, count, one)
-}
-
-/// The heap element of the resource whose 64-bit id is `(lo, hi)`, through the handle table `t`
-/// (the module docs' layout): a branch-free binary search of [`SEARCH_STEPS`] steps for the last
-/// entry whose id is at most the key, then the entry's element if its id is the key, else
-/// [`NEUTRAL_ELEMENT`]. Entry 0 is the null entry (id 0), so the search always finds an entry,
-/// and every entry it reads is below the table's length (`OpArrayLength`). It compares each id as
-/// one `u64`. [`Lookup::Flagged`] also moves the found entry's flags it carries into their handle
-/// bits (a miss is [`NEUTRAL_ELEMENT`] without them), and [`Lookup::Entry`] yields the found
-/// entry's index in place of its element, 0 for a miss.
-pub fn lookup(
-    fb: &mut FunctionBuilder<'_>,
-    t: Table,
-    lo: SValue,
-    hi: SValue,
-    form: Lookup,
-) -> BResult<SValue> {
-    let base_ptr = fb.module().global_value(t.global)?;
-    let len = fb.array_length(base_ptr, 0)?;
-    let one = k32(fb, 1)?;
-    let zero = k32(fb, 0)?;
-    // The key as one `u64`.
-    let l = fb.convert(ConvOp::UConvert, lo, t.u64_ty)?;
-    let h = fb.convert(ConvOp::UConvert, hi, t.u64_ty)?;
-    let s = k32(fb, 32)?;
-    let h = fb.binary(BinOp::ShiftLeftLogical, h, s)?;
-    let key = fb.binary(BinOp::BitwiseOr, h, l)?;
-    let at_most_key = |fb: &mut FunctionBuilder<'_>, k: SValue| -> BResult<SValue> {
-        let id = entry_member(fb, t, k, 0)?;
-        fb.binary(BinOp::ULessThanEqual, id, key)
-    };
-    let mut base = zero;
-    let mut len = len;
-    for _ in 0..SEARCH_STEPS {
-        let half = fb.binary(BinOp::ShiftRightLogical, len, one)?;
-        let mid = fb.binary(BinOp::IAdd, base, half)?;
-        let take = at_most_key(fb, mid)?;
-        base = fb.select(take, mid, base)?;
-        len = fb.binary(BinOp::ISub, len, half)?;
-    }
-    let id = entry_member(fb, t, base, 0)?;
-    let hit = fb.binary(BinOp::IEqual, id, key)?;
-    if form == Lookup::Entry {
-        // The null entry, index 0, for a miss.
-        return fb.select(hit, base, zero);
-    }
-    let element = entry_field(fb, t, base, EntryField::Element)?;
-    let handle = match form.carried().is_empty() {
-        true => element,
-        false => {
-            let flags = entry_field(fb, t, base, EntryField::Flags)?;
-            carry(fb, element, flags, form)?
+        match self {
+            Lookup::Element => None,
+            Lookup::Flagged => Some(!HANDLE_ALPHA_ONE),
         }
-    };
-    let neutral = k32(fb, NEUTRAL_ELEMENT)?;
-    fb.select(hit, handle, neutral)
+    }
 }
 
-/// An upper estimate of [`define_lookup`]'s words, counted once per module: per search step, the
-/// id's access chain and load, the compare, and the step's arithmetic; then the
-/// entry's id and element, and the function's own instructions and types. The flagged form also
-/// reads the entry's flags (a word read) and moves each carried field (three instructions and two
-/// constants); the entry form reads no element.
-pub fn lookup_routine_words(form: Lookup) -> u32 {
-    let step = 48;
-    let carried = 48 * form.carried().len() as u32;
-    SEARCH_STEPS * step + 160 + carried
+/// A field of an argument buffer's sampler handle, the sampler's resource ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SamplerField {
+    /// The element of the set-1 sampler array: the ID's guarded index.
+    Element,
+    /// The sampler's [`SamplerWord`](crate::metal::sampler::SamplerWord).
+    Word,
 }
 
-/// Define the module's handle-table search: a function `fn(lo: u32, hi: u32) -> u32`, the heap
-/// handle of the resource id `(lo, hi)` ([`lookup`] over `t`, in `form`). Every heap handle load
-/// of the module calls it, so the search's words are paid once, not per load (as the shared wide
-/// division).
-pub fn define_lookup(mb: &mut ModuleBuilder, t: Table, form: Lookup) -> BResult<FuncId> {
-    let mut fb = mb.function(t.u32_ty)?;
-    let lo = fb.param(t.u32_ty)?;
-    let hi = fb.param(t.u32_ty)?;
-    let handle = lookup(&mut fb, t, lo, hi, form)?;
-    fb.ret(Some(handle))?;
-    fb.finish()
-}
+/// An upper estimate of the words that read a [`SamplerField`], with their constants.
+pub const SAMPLER_FIELD_WORDS: u32 = 32;
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::views;
 
     #[test]
     fn handle_indices_keep_the_classes_apart() {
@@ -1977,200 +1756,10 @@ mod tests {
         assert_eq!(array_elements(span(0, 0), 8, 0), None);
     }
 
-    /// A handle table of `n` entries: the null entry, then ids spread over both words, strictly
-    /// increasing, each with its own element.
-    fn table(n: usize) -> Vec<(u64, u32)> {
-        (0..n as u64)
-            .map(|i| match i {
-                0 => (0, NEUTRAL_ELEMENT),
-                _ => (i * 0x0000_0100_0000_0005 + 7, 1000 + i as u32),
-            })
-            .collect()
-    }
-
-    /// Present ids, the null id, ids between and around entries, and the top of the range.
-    fn keys(t: &[(u64, u32)]) -> Vec<u64> {
-        let mut k = vec![0, 1, u64::MAX];
-        for (id, _) in t {
-            k.extend([*id, id.wrapping_sub(1), id.wrapping_add(1)]);
-        }
-        k
-    }
-
-    /// The element of `id` by the library's search.
-    fn reference(t: &[(u64, u32)], id: u64) -> u32 {
-        t.binary_search_by_key(&id, |(k, _)| *k)
-            .map_or(NEUTRAL_ELEMENT, |i| t[i].1)
-    }
-
-    const KEYS: u32 = 8;
-
-    /// A kernel that looks up the [`KEYS`] ids (low, high word pairs) at the start of the
-    /// buffer at slot 1 in the handle table at slot 0 by calling [`define_lookup`]'s search in
-    /// `form`, and writes each element after them.
-    fn lookup_module(form: Lookup) -> BResult<crate::spirv::ir::TypedModule> {
-        search_module(form, |_, _, h| Ok(vec![h]))
-    }
-
-    /// [`lookup_module`] writing the words `per_key` makes of each key's handle (`per_key` of the
-    /// function, the table and the handle), each key's words after the keys in turn.
-    fn search_module(
-        form: Lookup,
-        per_key: impl Fn(&mut FunctionBuilder<'_>, Table, SValue) -> BResult<Vec<SValue>>,
-    ) -> BResult<crate::spirv::ir::TypedModule> {
-        use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-        use crate::spirv::builder::ModuleBuilder;
-        use crate::spirv::ir::{ExecMode, ExecModel, MemAccess, Type};
-        let sym = |index| ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        };
-        let mut b = ModuleBuilder::new();
-        let t = declare_table(&mut b, sym(0))?;
-        let io = views::declare_at(&mut b, sym(1))?;
-        let search = define_lookup(&mut b, t, form)?;
-        let void = b.ty(Type::Void)?;
-        let mut f = b.function(void)?;
-        let mut at = 2 * KEYS;
-        for i in 0..KEYS {
-            let at_lo = k32(&mut f, 2 * i)?;
-            let at_hi = k32(&mut f, 2 * i + 1)?;
-            let lo = views::read_word(&mut f, io, at_lo)?;
-            let hi = views::read_word(&mut f, io, at_hi)?;
-            let e = f
-                .call(search, &[lo, hi])?
-                .expect("the search returns the element");
-            for word in per_key(&mut f, t, e)? {
-                let to = k32(&mut f, at)?;
-                let p = views::word_ptr(&mut f, io, to)?;
-                f.store(p, word, MemAccess::default())?;
-                at += 1;
-            }
-        }
-        f.ret(None)?;
-        let id = f.finish()?;
-        b.entry(
-            ExecModel::GLCompute,
-            id,
-            vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
-        )?;
-        b.finalize()
-    }
-
-    /// The emitted search is the host model: over the CPU interpreter, every key of tables of
-    /// several sizes up to [`TABLE_CAPACITY`] entries (the null id, present ids, absent ids between
-    /// and beyond them) gets [`reference`]'s element, through an entry array (`u64` ids).
-    /// [`Lookup::Flagged`] also carries a found entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]
-    /// in [`HANDLE_ALPHA_ONE`], carrying no other bit of the entry; and [`Lookup::Entry`] yields
-    /// the index of the last entry of the key's id, 0 for a miss.
-    #[test]
-    fn the_emitted_search_matches_the_host_model() {
-        for form in [Lookup::Element, Lookup::Flagged, Lookup::Entry] {
-            emitted_search_matches_the_host_model(form);
-        }
-    }
-
     /// The flagged form's element mask clears exactly the bit it carries.
     #[test]
     fn a_flagged_handle_masks_off_the_bit_it_carries() {
         assert_eq!(Lookup::Element.element_mask(), None);
-        assert_eq!(Lookup::Entry.element_mask(), None);
         assert_eq!(Lookup::Flagged.element_mask(), Some(!HANDLE_ALPHA_ONE));
-    }
-
-    /// The flags of the test tables' entry of `element`: none on the null entry, else its low six
-    /// bits, scattered bits of it at 16-27, its bit 4 moved to bit 15 and its bit 3 to bit 28, so
-    /// the carried flag occurs set and clear, beside bits no form carries.
-    fn flags(element: u32) -> u32 {
-        if element == NEUTRAL_ELEMENT {
-            return 0;
-        }
-        (element % 64)
-            | ((element.wrapping_mul(2_654_435_761) >> 7) & (0xfff << 16))
-            | ((element & 16) << 11)
-            | ((element & 8) << 25)
-    }
-
-    /// The bytes of table `t`, each entry's flags [`flags`] of its element.
-    fn table_bytes(t: &[(u64, u32)]) -> Vec<u8> {
-        t.iter()
-            .flat_map(|(id, e)| {
-                [*id as u32, (*id >> 32) as u32, *e, flags(*e)]
-                    .into_iter()
-                    .flat_map(u32::to_le_bytes)
-            })
-            .collect()
-    }
-
-    fn emitted_search_matches_the_host_model(form: Lookup) {
-        use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-        use crate::spirv::interp::{run, Buffer, Config, Resources};
-        let m = lookup_module(form).expect("module");
-        let sym = |index| ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        };
-        for n in [1, 2, 3, 5, 17, 100, TABLE_CAPACITY as usize] {
-            let t = table(n);
-            let bytes = table_bytes(&t);
-            assert_eq!(bytes.len(), n * TABLE_ENTRY_BYTES as usize);
-            let all = keys(&t);
-            // The interesting keys of the large table: its ends, its middle, and absent ones.
-            let all: Vec<u64> = if n > 100 {
-                let mid = t[n / 2].0;
-                let last = t[n - 1].0;
-                vec![0, 1, t[1].0, mid, mid + 1, last, last + 1, u64::MAX]
-            } else {
-                all
-            };
-            for chunk in all.chunks(KEYS as usize) {
-                let mut io: Vec<u8> = Vec::new();
-                for i in 0..KEYS as usize {
-                    let id = chunk.get(i).copied().unwrap_or(0);
-                    io.extend((id as u32).to_le_bytes());
-                    io.extend(((id >> 32) as u32).to_le_bytes());
-                }
-                io.extend(vec![0xAA; 4 * KEYS as usize]);
-                let res = Resources {
-                    buffers: vec![
-                        Buffer {
-                            slot: Some(sym(0)),
-                            address: None,
-                            bytes: bytes.clone(),
-                        },
-                        Buffer {
-                            slot: Some(sym(1)),
-                            address: None,
-                            bytes: io,
-                        },
-                    ],
-                    push: Vec::new(),
-                    spec: Default::default(),
-                };
-                let out = run(&m, &Config::default(), res).expect("run");
-                let io = &out.buffers[1];
-                for (i, id) in chunk.iter().enumerate() {
-                    let at = 4 * (2 * KEYS as usize + i);
-                    let got = u32::from_le_bytes(io[at..at + 4].try_into().expect("word"));
-                    let e = reference(&t, *id);
-                    let carried = |flag: u32, bit: u32| match flags(e) & flag {
-                        0 => 0,
-                        _ => bit,
-                    };
-                    let want = match form {
-                        Lookup::Element => e,
-                        Lookup::Flagged => {
-                            e | carried(FLAG_OUT_OF_BOUNDS_ALPHA_ONE, HANDLE_ALPHA_ONE)
-                        }
-                        Lookup::Entry => {
-                            t.iter().rposition(|(k, _)| k == id).map_or(0, |i| i as u32)
-                        }
-                    };
-                    assert_eq!(got, want, "{form:?} n {n} id {id:#x}");
-                }
-            }
-        }
     }
 }

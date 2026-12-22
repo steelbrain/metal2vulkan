@@ -2334,7 +2334,6 @@ field	metal2vulkan::bind::indirect_commands::RenderDraws.patches	pub patches: bo
 field	metal2vulkan::bind::indirect_commands::RenderDraws.primitives	pub primitives: bool
 field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
-field	metal2vulkan::cache::VariantKey.addressed_function_tables	pub addressed_function_tables: bool
 field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
 field	metal2vulkan::cache::VariantKey.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.depth_clamp_range	pub depth_clamp_range: bool
@@ -2829,7 +2828,6 @@ field	metal2vulkan::pipeline::LinkedFunctions.functions	pub functions: Vec<Linke
 field	metal2vulkan::pipeline::LinkedFunctions.groups	pub groups: BTreeMap<String, Vec<LinkedFunction>>
 field	metal2vulkan::pipeline::LinkedFunctions.private_functions	pub private_functions: Vec<LinkedFunction>
 field	metal2vulkan::pipeline::LoweringInputs.absent_varyings	pub absent_varyings: BTreeSet<VaryingKey>
-field	metal2vulkan::pipeline::LoweringInputs.addressed_function_tables	pub addressed_function_tables: bool
 field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_red_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
 field	metal2vulkan::pipeline::LoweringInputs.amplification_draws	pub amplification_draws: Option<AmplificationDraws>
@@ -10820,7 +10818,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::EmulatedSimdgroups	EmulatedSimdgrou
 variant	metal2vulkan::pipeline::RuntimeFact::FlatGrid	FlatGrid
 variant	metal2vulkan::pipeline::RuntimeFact::FoldedGroups	FoldedGroups
 variant	metal2vulkan::pipeline::RuntimeFact::FramebufferFetch	FramebufferFetch { color: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::FunctionTableRange	FunctionTableRange { addressed: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles
 variant	metal2vulkan::pipeline::RuntimeFact::ImageViewShape	ImageViewShape { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ImageblockSize	ImageblockSize { cell_bytes: u32 }
@@ -10922,8 +10919,6 @@ variant	metal2vulkan::pipeline::Symbol::Component	Component(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::DescriptorSet	DescriptorSet(ResourceSlot)
 variant	metal2vulkan::pipeline::Symbol::Location	Location(VaryingKey)
 variant	metal2vulkan::pipeline::Symbol::SpecId	SpecId(SpecKey)
-variant	metal2vulkan::pipeline::SyntheticBinding::FunctionTableDirectory	FunctionTableDirectory
-variant	metal2vulkan::pipeline::SyntheticBinding::FunctionTableSnapshot	FunctionTableSnapshot
 variant	metal2vulkan::pipeline::SyntheticBinding::Imageblock	Imageblock
 variant	metal2vulkan::pipeline::SyntheticBinding::TileMemory	TileMemory
 variant	metal2vulkan::pipeline::TexelBytes::Eight	Eight

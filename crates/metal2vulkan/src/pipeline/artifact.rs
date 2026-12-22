@@ -188,8 +188,7 @@ impl StageModule {
 /// [`functions`](Self::functions). A driver inlines before it charges, so a module of few
 /// functions is one whose blocks are the program's; a module that calls a many-block function from
 /// many sites holds a program far larger than its own blocks, and the two cases read alike in
-/// `blocks` alone. Lowering emits such functions itself: the handle-table and root-table searches
-/// are unrolled branch-free steps, emitted once and called at every access.
+/// `blocks` alone.
 ///
 /// The counts compare one module against the next of the same shader, not one shader against
 /// another. Measured cost per block differed several-fold between a synthetic module and a real

@@ -213,13 +213,6 @@ pub enum RuntimeFact {
     /// (`LoweringInputs::rotated_weights`) and reads `[[barycentric_coord]]`: it takes Metal's
     /// weights back from a triangle drawn with Metal's last vertex first.
     RotatedWeights,
-    /// The function reads visible-function tables by their resource ids: the snapshot cannot hold
-    /// a listed table whose words pass `maxStorageBufferRange`, so the plan of a shape whose tables
-    /// may pass it
-    /// (`FunctionTablesShape::bytes_class`) asks for the variant that reads every table's words
-    /// through its device address (`VariantKey::addressed_function_tables`). `addressed` states
-    /// that this compile is that variant.
-    FunctionTableRange { addressed: bool },
     /// The tile function reads a builtin whose answer depends on its pipeline's
     /// `threadgroupSizeMatchesTileSize` (its threads per threadgroup, simdgroups or quadgroups
     /// per threadgroup or their `dispatch_` forms, its position in the grid, the threads per
@@ -380,7 +373,6 @@ impl RuntimeFact {
             RuntimeFact::DroppedColor { .. } => "DroppedColor",
             RuntimeFact::DepthClampRange => "DepthClampRange",
             RuntimeFact::RotatedWeights => "RotatedWeights",
-            RuntimeFact::FunctionTableRange { .. } => "FunctionTableRange",
             RuntimeFact::TileThreadgroup { .. } => "TileThreadgroup",
             RuntimeFact::ObjectThreadgroupArena { .. } => "ObjectThreadgroupArena",
             RuntimeFact::QuadPrimitiveIds => "QuadPrimitiveIds",

@@ -15,7 +15,8 @@
 //!   asynchronous-copy and `llvm.mem*` forms of them;
 //! - texture operations that touch texels: samples, gathers, reads and block reads (reads),
 //!   writes and imageblock slices (writes), atomics (both). Queries, null tests and fences touch
-//!   no texel.
+//!   no texel;
+//! - a read of a visible-function table loaded from memory, at its resource ID.
 //!
 //! Some operations are both, whatever their operands: an indirect command buffer's operations
 //! (its records are only reached through an argument buffer), ray tracing, and a call the
@@ -55,7 +56,7 @@
 
 use crate::air;
 use crate::air::intrinsics::{
-    Access, AccessKind, AirIntrinsic, AtomicOp, LlvmIntrinsic, SimdMatrix, TexOp,
+    Access, AccessKind, AirIntrinsic, AtomicOp, FunctionTable, LlvmIntrinsic, SimdMatrix, TexOp,
 };
 use crate::air::ir::{
     AddrSpace, Callee, CastOp, Const, ConstExpr, ConstId, Inst, InstKind, Type, Value,
@@ -216,6 +217,11 @@ pub(crate) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
                         AirIntrinsic::IndirectCommand(_)
                         | AirIntrinsic::AccelerationStructure(_) => {
                             out.add(true, true);
+                            out.handles = true;
+                        }
+                        // A visible-function table's word, read at the table's resource ID.
+                        AirIntrinsic::FunctionTable(FunctionTable::Word) => {
+                            out.add(true, false);
                             out.handles = true;
                         }
                         AirIntrinsic::Intersect(_) => out = Unbound::ALL,

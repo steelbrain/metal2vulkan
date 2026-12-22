@@ -491,7 +491,7 @@ impl Through {
         let state = match self.sampler {
             ReadSampler::Constant { .. } => 0,
             ReadSampler::Slot(_) => 40,
-            ReadSampler::Heap(_) => 40 + crate::memory::handles::ENTRY_FIELD_WORDS,
+            ReadSampler::Heap(_) => 40 + crate::memory::handles::SAMPLER_FIELD_WORDS,
         };
         let border = if self.sampler.bordered() { 64 } else { 0 };
         96 + state + border
