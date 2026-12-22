@@ -27,7 +27,7 @@
 //! but their own. A body whose structs hold no pointer devirtualization may carry ([`concerned`]) is
 //! left as it is, as is one with a member read of a struct that has no such form.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -190,16 +190,6 @@ fn pointers(
     let mut p = Pointers::default();
     let mut calls = false;
     let mut address = false;
-    let mut last = None;
-    // Whether a struct type holds a pointer. Neighbours in a chain of insertions have one type.
-    let mut holder = |ty: TypeId, m: &mut Meter| -> Result<bool, Error> {
-        if let Some((_, h)) = last.filter(|&(t, _)| t == ty) {
-            return Ok(h);
-        }
-        let h = holds_pointer(&parts.types, ty, m)?;
-        last = Some((ty, h));
-        Ok(h)
-    };
     for inst in body.insts.values() {
         match &inst.kind {
             InstKind::Call(c) => {
@@ -227,7 +217,7 @@ fn pointers(
                 }
             }
             InstKind::Store { val, .. } => p.stored |= holds_address(parts, *val, m)?,
-            InstKind::InsertValue { agg, val, .. } if holder(inst.ty, m)? => {
+            InstKind::InsertValue { agg, val, .. } if holds_pointer(&parts.types, inst.ty) => {
                 address |= holds_address(parts, *agg, m)? || holds_address(parts, *val, m)?;
                 let ty = match *val {
                     Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
@@ -331,21 +321,8 @@ fn traced(
 }
 
 /// Whether a value of type `ty` is a struct or array that holds a pointer.
-fn holds_pointer(types: &TypeTable, ty: TypeId, m: &mut Meter) -> Result<bool, Error> {
-    let mut stack = match types.get(ty) {
-        Some(Type::Struct { .. } | Type::Array { .. }) => vec![ty],
-        _ => return Ok(false),
-    };
-    while let Some(t) = stack.pop() {
-        m.tick(1)?;
-        match types.get(t) {
-            Some(Type::Ptr { .. }) => return Ok(true),
-            Some(Type::Struct { fields, .. }) => stack.extend(fields.iter().copied()),
-            Some(Type::Array { elem, .. }) => stack.push(*elem),
-            _ => {}
-        }
-    }
-    Ok(false)
+fn holds_pointer(types: &TypeTable, ty: TypeId) -> bool {
+    types.holds_pointer(ty) && is_struct(types, ty)
 }
 
 fn is_struct(types: &TypeTable, ty: TypeId) -> bool {
@@ -364,7 +341,6 @@ fn plan(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Option<Plan>, Error> {
-    let mut holds: HashMap<TypeId, bool> = HashMap::new();
     let mut reads = Vec::new();
     let mut p = Plan::default();
     for (i, inst) in body.insts.iter() {
@@ -399,15 +375,7 @@ fn plan(
             Value::Const(c) => parts.consts.ty(c),
         }
         .ok_or_else(|| invariant("a struct value out of range"))?;
-        let pointers = match holds.get(&ty) {
-            Some(&h) => h,
-            None => {
-                let h = holds_pointer(&parts.types, ty, m)?;
-                holds.insert(ty, h);
-                h
-            }
-        };
-        if pointers {
+        if holds_pointer(&parts.types, ty) {
             charge::<(InstId, Value, Box<[u32]>, TypeId)>(1, m, held)?;
             reads.push((i, *agg, indices.clone(), inst.ty));
         }
