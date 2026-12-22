@@ -330,14 +330,20 @@ impl<'m> Cx<'m, '_> {
     ) -> Result<ParamBinding, Error> {
         let node = self.node(id, Context::Input, entry)?;
         let param = node.index.unwrap_or_default();
-        let pointer = types
-            .get(param as usize)
-            .and_then(|&ty| match self.m.types().get(ty) {
-                Some(Type::Ptr { space }) => Some(*space),
-                _ => None,
-            });
         // The parameter's pointee holds the layout's members as fields ([`MemberSpace`]).
         let holder = self.pointees.param(func, param as usize);
+        let space = |ty| match self.m.types().get(ty) {
+            Some(Type::Ptr { space }) => Some(*space),
+            _ => None,
+        };
+        let pointer = match types.get(param as usize).and_then(|&ty| space(ty)) {
+            // An `array_ref` of buffers, a thread-space pointer to their pointers: its elements'
+            // space, where the module states what it points to.
+            Some(AddrSpace::Thread) => (holder.map(|ty| strip_arrays(self.m, ty)))
+                .and_then(space)
+                .or(Some(AddrSpace::Thread)),
+            pointer => pointer,
+        };
         let layouts = node.layouts(|id, site| Structs::get(self, id, site, holder))?;
         let role = self.role(
             &node,
@@ -632,7 +638,8 @@ impl<'m> Cx<'m, '_> {
     }
 
     /// The role of an input or argument-buffer node; `pointer` is the address space of an input's
-    /// parameter where its IR type is a pointer.
+    /// parameter where its IR type is a pointer, and of its elements where it is an `array_ref` of
+    /// pointers whose type the module states.
     fn role(
         &mut self,
         n: &Node,
@@ -670,8 +677,9 @@ impl<'m> Cx<'m, '_> {
                     // An older compiler's buffer node states no address space (the AIR 2.2 of
                     // macOS 13's system libraries): the parameter's pointer type is the only
                     // carrier, and a node that states one must state that one
-                    // (`check::role_type`), so it is the same answer. A thread-space pointer is an
-                    // `array_ref` of buffers, whose type does not carry its elements' space, so it
+                    // (`check::role_type`), so it is the same answer. An `array_ref` of buffers is
+                    // a thread-space pointer to theirs, whose space the parameter's pointee
+                    // carries (`Cx::param`); opaque-pointer bitcode states no pointee, so there it
                     // still needs the key.
                     (
                         None,
