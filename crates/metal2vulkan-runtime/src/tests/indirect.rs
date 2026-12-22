@@ -1188,6 +1188,88 @@ mod on_device {
         });
     }
 
+    /// An `execute_commands_in_buffer` call retires as many user-space instructions on the encoding
+    /// thread with 512 more preprocess regions idle on the device as with the few it takes: the
+    /// call takes the last region of its shape to go idle, wherever the others lie. Each arm has
+    /// its regions go idle by a command buffer of as many calls, completed, the idle clock held;
+    /// then 64 calls are counted, after one uncounted. The device is opened without the validation
+    /// layer. Printed, and held within a tenth, in an optimised build where the kernel offers the
+    /// counter (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_executes_past_many_idle_preprocess_regions_at_no_cost() {
+        const CALLS: u32 = 64;
+        const MANY: u32 = 512;
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let test = Label::IcbIdleRegionsInstructions;
+        let instance = crate::tests::validation::unlayered(test.name());
+        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), 1) else {
+                return;
+            };
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut executed = |calls: u32| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(
+                    name,
+                    command_buffer.render_command_encoder(&pass(&color, None)),
+                );
+                ok(name, e.set_render_pipeline_state(&state));
+                ok(name, e.execute_commands_in_buffer(&commands, 0..1));
+                let ((), counted) = (counter.measure(|| {
+                    for _ in 1..calls {
+                        ok(name, e.execute_commands_in_buffer(&commands, 0..1));
+                    }
+                }))
+                .expect("a count");
+                e.end_encoding();
+                run(name, &command_buffer);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while device.counters().gauges().preprocess_used_bytes > 0 {
+                    assert!(Instant::now() < deadline, "{name}: regions back");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                counted / u64::from(calls - 1)
+            };
+            let clock = device.core().pool.hold_idle_clock();
+            let mut arms = Vec::new();
+            for idle in [CALLS, CALLS + MANY] {
+                executed(idle + 1);
+                let bytes = device.counters().gauges().preprocess_idle_bytes;
+                arms.push((executed(CALLS + 1), bytes));
+            }
+            drop(clock);
+            let [(few, few_bytes), (many, many_bytes)] = arms[..] else {
+                unreachable!("two arms");
+            };
+            println!(
+                "{name}: user-space instructions an execute call: {few} with {few_bytes} bytes of \
+                 preprocess regions idle, {many} with {many_bytes}"
+            );
+            crate::tests::budget::measured(test.name(), name);
+            assert!(
+                many * 10 <= few * 11,
+                "{name}: an execute call past {MANY} more idle regions: {many} instructions \
+                 against {few}"
+            );
+        });
+    }
+
     /// Command `i` of the patch scene: its patch draw (patch start, patch count, instances, base
     /// instance), patch `i` alone, two instances for an odd command, drawn over each other.
     fn patch_draw(i: u32) -> [u32; 4] {

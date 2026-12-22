@@ -42,6 +42,7 @@ tests=(
   a_take_and_a_give_back_cost_flat_instructions_in_the_allocations
   every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget
   every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost
+  every_device_executes_past_many_idle_preprocess_regions_at_no_cost
 )
 filter="package(metal2vulkan-runtime) & test(/::($(IFS='|'; echo "${tests[*]}"))\$/)"
 args=("$@")

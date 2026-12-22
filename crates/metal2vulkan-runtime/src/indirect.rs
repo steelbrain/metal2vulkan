@@ -479,6 +479,32 @@ impl Shapes {
     }
 }
 
+/// The place in `idle`, oldest first, of the region an execution that needs `need` takes, where
+/// one made for it would have `made` bytes: the last to go idle of that size that holds it, at
+/// which the search ends, so executions of one shape again and again each look at one region
+/// however many are idle, and those idle longest come to their idle age; else the smallest that
+/// holds it, at most twice over.
+fn idle_region<'a>(
+    idle: impl DoubleEndedIterator<Item = &'a Region> + ExactSizeIterator,
+    need: &vk::MemoryRequirements,
+    made: u64,
+) -> Option<usize> {
+    let most = need.size.saturating_mul(2).max(REGION_GRANULE);
+    let mut best: Option<(usize, u64)> = None;
+    for (at, region) in idle.enumerate().rev() {
+        if !region.holds(need) {
+            continue;
+        }
+        if region.size == made {
+            return Some(at);
+        }
+        if region.size <= most && best.is_none_or(|(_, size)| region.size <= size) {
+            best = Some((at, region.size));
+        }
+    }
+    best.map(|(at, _)| at)
+}
+
 /// A preprocess region: a buffer of its own, with
 /// `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`, on its own allocation.
 pub(crate) struct Region {
@@ -787,8 +813,9 @@ impl Indirect {
 
     /// A preprocess region for `parts` parts of `shapes`, one after another
     /// ([`Shapes::part_stride`]), held by what the call answers until the command buffer it
-    /// records into retires: an idle one that holds it at most twice over, or one made now of its
-    /// bytes rounded up to 64 KiB, in a memory type its requirements and the buffer's allow, a
+    /// records into retires: an idle one that holds it at most twice over (the last to go idle of
+    /// the size one made now would have, else the smallest), or one made now of its bytes rounded
+    /// up to 64 KiB, in a memory type its requirements and the buffer's allow, a
     /// device-local one first. None where the shape needs no bytes. Nothing waits and no legal
     /// execution is refused for the pool's sake: only the device's memory bounds what is in use.
     ///
@@ -824,14 +851,10 @@ impl Indirect {
 
     /// [`executed`](Self::executed)'s region.
     fn take(&self, core: &Core, need: &vk::MemoryRequirements) -> Result<Region, Error> {
-        let most = need.size.saturating_mul(2).max(REGION_GRANULE);
+        let made = (need.size + need.alignment).next_multiple_of(REGION_GRANULE);
         let found = {
             let mut idle = lock(&self.regions);
-            let best = (idle.iter().enumerate())
-                .filter(|(_, region)| region.holds(need) && region.size <= most)
-                .min_by_key(|(_, region)| region.size)
-                .map(|(at, _)| at);
-            best.map(|at| idle.remove(at))
+            idle_region(idle.iter(), need, made).map(|at| idle.remove(at))
         };
         let region = match found {
             Some(region) => {
@@ -844,9 +867,8 @@ impl Indirect {
                 if evicted != 0 && memory::remade(evicted, core.pool.clock()) {
                     core.counters.count(Metric::PreprocessRegionsRemade);
                 }
-                let size = (need.size + need.alignment).next_multiple_of(REGION_GRANULE);
                 // SAFETY: the device is live.
-                unsafe { make_region(core, size, need.memory_type_bits) }?
+                unsafe { make_region(core, made, need.memory_type_bits) }?
             }
         };
         core.counters

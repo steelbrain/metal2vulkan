@@ -8367,7 +8367,8 @@ pass's end orders its writes before every later command.
 - After an execution the push bytes and the index buffer are undefined, as Vulkan leaves them, and
   the next draw pushes and binds its own; the pipeline and the vertex buffers stay bound.
 - Each execution takes a preprocess region when it is recorded, an idle one of the device's pool
-  or one made then, its parts' preprocess one after another, each sized by
+  (the last to go idle of the size one made then would have, else the smallest that holds it, at
+  most twice over) or one made then, its parts' preprocess one after another, each sized by
   `vkGetGeneratedCommandsMemoryRequirementsEXT` with the inherited pipeline at its part, and
   gives it back when its command buffer completes. Its sizes are those of a token per slot word
   (known gaps, below): on the 2080 a part of 64 commands of four slot words takes 69,888 bytes,
