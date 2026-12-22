@@ -915,6 +915,7 @@ const OBSERVED: &[(&str, &str)] = &[
     ),
     ("air.get_size_visible_function_table", "i32 (p1)"),
     ("air.is_null_visible_function_table", "i1 (p1)"),
+    ("air.get_null_visible_function_table", "p1 ()"),
     ("air.get_null_intersection_function_table", "p1 ()"),
     (
         "air.set_buffer_intersection_function_table.p1i8",
@@ -3400,6 +3401,7 @@ fn known_families_decode_or_are_listed() {
         "air.imageblock_data",
         "air.get_descriptor_size_tensor",
         "air.get_null_intersection_function_table",
+        "air.get_null_visible_function_table",
         "air.get_size_visible_function_table",
         "air.get_function_pointer_visible_function_table",
         "air.is_null_visible_function_table",

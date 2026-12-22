@@ -26,10 +26,11 @@
 //!    memoized size pre-pass checked against `Limit::InlinedInstructions`; a call cycle is
 //!    `Unsupported{Recursion}`. Between the pre-pass and building the inlined body, a value use of
 //!    an unsupplied constant that the entry's own entry block makes certain is refused as SCCP
-//!    would refuse it. **Devirtualization** then makes the inlined body's calls through constant
-//!    function addresses direct, reads visible-function tables as buffers of words, and makes each
-//!    call through a table a switch over the functions it may call; the direct calls this makes are
-//!    inlined in turn, round after round, until none is made.
+//!    would refuse it. **Devirtualization** then reads each member of a struct value that holds a
+//!    pointer as the value inserted into it (`members`), makes the inlined body's calls through
+//!    constant function addresses direct, reads visible-function tables as buffers of words, and
+//!    makes each call through a table a switch over the functions it may call; the direct calls this
+//!    makes are inlined in turn, round after round, until none is made.
 //! 7. **SCCP** over the inlined entry, including `air.is_function_constant_defined`, loads of
 //!    bound constants, loads of the integer fields of a constant-space global whose value is
 //!    its initializer (`const_loads`), a pointer loaded from a constant table at an index only the
@@ -139,6 +140,7 @@ mod link;
 #[cfg(test)]
 mod link_tests;
 mod matmul2d;
+mod members;
 pub mod opencl;
 mod opencl_1d;
 mod out;
@@ -1122,8 +1124,9 @@ fn reinline(
 }
 
 /// Devirtualize the inlined, erased entry `body`, inline the direct calls that makes, and repeat
-/// until a round makes none. Returns the body and the table parameters every use of which was
-/// rewritten into word loads.
+/// until a round makes none, each round over the body whose members of struct values are read as
+/// the values inserted ([`members`]). Returns the body and the table parameters every use of which
+/// was rewritten into word loads.
 ///
 /// Each round's new calls lie in code the round before inlined, so a chain of rounds longer than
 /// the module's defined functions calls some function from within its own inlined body: a round
@@ -1151,7 +1154,7 @@ fn inline_rounds(
         fcs: r.fcs,
         name: r.name,
     };
-    let mut body = body;
+    let mut body = members::read(body, parts, &params, m)?;
     let mut rounds = 0usize;
     while let Some(pass) = devirt::pass(&body, parts, stubs, &cx, m)? {
         // Each body a round replaces is freed as the round makes its successor.
@@ -1181,6 +1184,7 @@ fn inline_rounds(
             m,
         )?;
         body = erased_entry(parts, r.func, inlined, r.emap, m)?;
+        body = members::read(body, parts, &params, m)?;
     }
     // A table parameter keeps its role when anything but a word load or its address uses it.
     let mut rewritten = Vec::new();

@@ -113,6 +113,9 @@ pub enum FunctionTable {
     Size,
     /// `air.is_null_visible_function_table`: `i1 (table)`.
     IsNull,
+    /// `air.get_null_visible_function_table`: `table ()`, the table a default constructor makes.
+    /// `canon` replaces each with the null pointer.
+    NullVisible,
     /// `air.get_null_intersection_function_table`: `table ()`.
     NullIntersection,
     /// `air.set_buffer_intersection_function_table.p1i8`: `void (table, ptr addrspace(1),
@@ -133,6 +136,7 @@ impl FunctionTable {
             "get_function_pointer_visible_function_table" => FunctionTable::GetFunctionPointer,
             "get_size_visible_function_table" => FunctionTable::Size,
             "is_null_visible_function_table" => FunctionTable::IsNull,
+            "get_null_visible_function_table" => FunctionTable::NullVisible,
             "get_null_intersection_function_table" => FunctionTable::NullIntersection,
             "set_buffer_intersection_function_table.p1i8" => FunctionTable::SetIntersectionBuffer,
             _ => return None,
@@ -150,6 +154,7 @@ impl FunctionTable {
             }
             FunctionTable::Size => Signature::new(i32s, &[vft]),
             FunctionTable::IsNull => Signature::new(num(Elem::I1, 1), &[vft]),
+            FunctionTable::NullVisible => Signature::new(vft, &[]),
             FunctionTable::NullIntersection => Signature::new(ift, &[]),
             FunctionTable::SetIntersectionBuffer => {
                 Signature::new(Operand::Void, &[ift, Operand::Ptr(AddrSpace::Device), i32s])

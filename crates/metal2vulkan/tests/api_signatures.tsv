@@ -8291,6 +8291,7 @@ variant	metal2vulkan-air::intrinsics::FunctionConstant::NormalizePredicate	Norma
 variant	metal2vulkan-air::intrinsics::FunctionTable::GetFunctionPointer	GetFunctionPointer
 variant	metal2vulkan-air::intrinsics::FunctionTable::IsNull	IsNull
 variant	metal2vulkan-air::intrinsics::FunctionTable::NullIntersection	NullIntersection
+variant	metal2vulkan-air::intrinsics::FunctionTable::NullVisible	NullVisible
 variant	metal2vulkan-air::intrinsics::FunctionTable::SetIntersectionBuffer	SetIntersectionBuffer
 variant	metal2vulkan-air::intrinsics::FunctionTable::Size	Size
 variant	metal2vulkan-air::intrinsics::FunctionTable::Word	Word

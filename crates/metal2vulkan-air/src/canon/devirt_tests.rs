@@ -13,8 +13,8 @@ use crate::budget::{Budget, Meter};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
-use crate::ir::Value;
 use crate::ir::{AddrSpace, Align, BinOp, Call, CastOp, Const, FastMath, IntPredicate, TailKind};
+use crate::ir::{BlockId, InstId, Value};
 
 fn meter() -> Meter {
     Meter::new(&Budget::default())
@@ -1739,4 +1739,341 @@ fn an_escaped_table_is_a_dynamic_call_only_if_it_survives() {
     assert_eq!(u.feature, Feature::DynamicCall);
     let (module, abi) = argument_buffer_kernel(TableUse::Escaped { dead: true });
     assert!(specialize_linked(module, &abi, &request(), &[candidates()], &mut meter()).is_ok());
+}
+
+/// The struct `{ { ptr }, i32 }` a helper returns, its pointer of type `ptr`.
+fn held_ty(m: &mut ModuleBuilder, ptr: TypeId) -> TypeId {
+    let i32t = m.int(32);
+    let inner = m.struct_ty(&[ptr]);
+    m.struct_ty(&[inner, i32t])
+}
+
+/// `{ { p }, x }` in `f`, chained from `poison`.
+fn held(f: &mut FunctionBuilder<'_>, ty: TypeId, p: Value, x: Value) -> Value {
+    let poison = Value::Const(f.module().constant(ty, Const::Poison));
+    let insert = |f: &mut FunctionBuilder<'_>, agg, val, indices: &[u32]| {
+        f.push(
+            ty,
+            InstKind::InsertValue {
+                agg,
+                val,
+                indices: indices.into(),
+            },
+        )
+    };
+    let v = insert(f, poison, p, &[0, 0]);
+    insert(f, v, x, &[1])
+}
+
+/// The member of `agg` at `indices`, of type `ty`, in `f`.
+fn member(f: &mut FunctionBuilder<'_>, ty: TypeId, agg: Value, indices: &[u32]) -> Value {
+    f.push(
+        ty,
+        InstKind::ExtractValue {
+            agg,
+            indices: indices.into(),
+        },
+    )
+}
+
+/// A function that returns a function pointer inside a struct, from one of two returns, returns it
+/// as a struct value: the caller's call through its member calls the function the pointer holds,
+/// a switch over the two, and the struct's other member is the value the return made. No struct
+/// value is left.
+#[test]
+fn a_function_pointer_returned_inside_a_struct_calls_the_function_it_holds() {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let thread = m.ptr(AddrSpace::Thread);
+    let (a, b) = chosen_functions(&mut m);
+    let ty = held_ty(&mut m, thread);
+    let three = m.const_int(i32t, 3);
+    let pick_ty = m.fn_ty(ty, &[i32t]);
+    let mut f = m.define("pick", pick_ty);
+    let c = odd(&mut f, arg(0));
+    let (then, other) = (f.block(), f.block());
+    f.cond_br(c, then, other);
+    f.switch_to(then);
+    let v = held(&mut f, ty, a, arg(0));
+    f.ret(Some(v));
+    f.switch_to(other);
+    let x = f.bin(BinOp::Mul, arg(0), three);
+    let v = held(&mut f, ty, b, x);
+    f.ret(Some(v));
+    let pick = f.finish();
+    let kty = m.fn_ty(void, &[dev, i32t]);
+    let mut k = m.define("k", kty);
+    let v = call(&mut k, ty, Callee::Direct(pick), &[arg(1)]);
+    let fp = member(&mut k, thread, v, &[0, 0]);
+    let x = member(&mut k, i32t, v, &[1]);
+    let r = call_through(&mut k, fp, arg(1));
+    let r = k.bin(BinOp::Xor, r, x);
+    store(&mut k, r, arg(0));
+    k.ret(None);
+    let kf = k.finish();
+    let module = m.finish().unwrap();
+    let mut abi = abi();
+    abi.entries = vec![kernel(kf, vec![out(0)])];
+    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert!(!text.contains("call "), "{text}");
+    for op in ["add i32", "shl i32", "mul i32", "xor i32"] {
+        assert!(text.contains(op), "{op}: {text}");
+    }
+    assert!(!text.contains("value "), "a struct value is left: {text}");
+}
+
+/// A visible-function table returned inside a struct is the table its return put there: each of
+/// the caller's operations on it, through the struct inside the struct, reads a word of the table
+/// by the `i64` id loaded from the argument buffer. The struct chosen by a `select` of two such
+/// structs is the `select` of their ids, and one carried around a loop their `phi`.
+#[test]
+fn a_table_returned_inside_a_struct_reads_its_words_by_its_id() {
+    for looped in [false, true] {
+        let (module, abi) = returned_table_kernel(looped);
+        let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+            .unwrap_or_else(|e| panic!("{looped}: {e}"));
+        let text = print(&e.module);
+        assert_eq!(word_reads(&text), 2, "{looped}: {text}");
+        let merge = if looped { "phi " } else { "select " };
+        assert!(
+            text.lines().any(|l| l.contains(merge) && l.contains("i64")),
+            "{looped}: {text}"
+        );
+        assert!(!text.contains("value "), "a struct value is left: {text}");
+    }
+}
+
+/// The kernel `k(device i32* out, device Tables* args, i32 tid)` that calls entry `tid` of the
+/// table in the struct `tid & 1 != 0 ? pick(args, tid) : pick(args + 8, tid)`, and stores its size:
+/// `pick` returns the table at its address and its integer in a struct. `looped`: the struct is
+/// instead carried around a loop of `tid` turns, each making the next from the last one's.
+fn returned_table_kernel(looped: bool) -> (Module, AirAbi) {
+    let (_, mut abi) = argument_buffer_kernel(TableUse::Calls);
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i1 = m.int(1);
+    let i8t = m.int(8);
+    let i32t = m.int(32);
+    let i64t = m.int(64);
+    let dev = m.ptr(AddrSpace::Device);
+    let (ty, inner) = (held_ty(&mut m, dev), m.struct_ty(&[dev]));
+    let decl = lookup_decl(&mut m);
+    let size_ty = m.fn_ty(i32t, &[dev]);
+    let size = m.declare("air.get_size_visible_function_table", size_ty);
+    let (zero, one, eight) = (
+        m.const_int(i32t, 0),
+        m.const_int(i32t, 1),
+        m.const_int(i64t, 8),
+    );
+    let pick_ty = m.fn_ty(ty, &[dev, i32t]);
+    let mut f = m.define("pick", pick_ty);
+    let t = f.push(
+        dev,
+        InstKind::Load {
+            ptr: arg(0),
+            align: Align::from_bytes(8),
+            volatile: false,
+            atomic: None,
+            range: None,
+            speculative: false,
+        },
+    );
+    let v = held(&mut f, ty, t, arg(1));
+    f.ret(Some(v));
+    let pick = f.finish();
+    let kty = m.fn_ty(void, &[dev, dev, i32t]);
+    let mut k = m.define("k", kty);
+    let next = k.push(
+        dev,
+        InstKind::Gep {
+            src_ty: i8t,
+            base: arg(1),
+            indices: Box::new([eight]),
+            inbounds: true,
+        },
+    );
+    let first = call(&mut k, ty, Callee::Direct(pick), &[arg(1), arg(2)]);
+    let v = if looped {
+        // The loop's PHIs name instructions pushed after them, by the ids those get.
+        let Value::Inst(at) = first else {
+            panic!("a call's result");
+        };
+        let later = |n: u32| Value::Inst(InstId::new(at.raw() + n));
+        let (entry, head, body, done) = (BlockId::new(0), k.block(), k.block(), k.block());
+        let phi = |start: Value, next: Value| InstKind::Phi {
+            incoming: Box::new([(start, entry), (next, body)]),
+            fmf: FastMath::NONE,
+        };
+        k.br(head);
+        k.switch_to(head);
+        let n = k.push(i32t, phi(zero, later(8)));
+        let v = k.push(ty, phi(first, later(7)));
+        let more = k.push(
+            i1,
+            InstKind::ICmp {
+                pred: IntPredicate::Ult,
+                a: n,
+                b: arg(2),
+            },
+        );
+        k.cond_br(more, body, done);
+        k.switch_to(body);
+        let x = member(&mut k, i32t, v, &[1]);
+        let turned = call(&mut k, ty, Callee::Direct(pick), &[next, x]);
+        let step = k.bin(BinOp::Add, n, one);
+        assert_eq!((turned, step), (later(7), later(8)));
+        k.br(head);
+        k.switch_to(done);
+        v
+    } else {
+        let second = call(&mut k, ty, Callee::Direct(pick), &[next, arg(2)]);
+        let c = odd(&mut k, arg(2));
+        k.push(
+            ty,
+            InstKind::Select {
+                c,
+                t: first,
+                f: second,
+                fmf: FastMath::NONE,
+            },
+        )
+    };
+    let s = member(&mut k, inner, v, &[0]);
+    let t = member(&mut k, dev, s, &[0]);
+    let fp = lookup(&mut k, decl, t, arg(2));
+    let r = call_through(&mut k, fp, arg(2));
+    let op = AirIntrinsic::FunctionTable(FunctionTable::Size);
+    let n = call(&mut k, i32t, Callee::Air { decl: size, op }, &[t]);
+    let r = k.bin(BinOp::Xor, r, n);
+    store(&mut k, r, arg(0));
+    k.ret(None);
+    let kf = k.finish();
+    let module = m.finish().unwrap();
+    abi.entries[0].func = kf;
+    (module, abi)
+}
+
+/// A visible-function table bound at a buffer index, returned inside a struct by each return of a
+/// helper it is passed to, is the parameter still: the caller's lookup and size through the struct inside the
+/// struct read the parameter's words.
+#[test]
+fn a_bound_table_returned_inside_a_struct_is_its_parameter() {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let (ty, inner) = (held_ty(&mut m, dev), m.struct_ty(&[dev]));
+    let decl = lookup_decl(&mut m);
+    let size_ty = m.fn_ty(i32t, &[dev]);
+    let size = m.declare("air.get_size_visible_function_table", size_ty);
+    let three = m.const_int(i32t, 3);
+    let pick_ty = m.fn_ty(ty, &[dev, i32t]);
+    let mut f = m.define("pick", pick_ty);
+    let c = odd(&mut f, arg(1));
+    let (then, other) = (f.block(), f.block());
+    f.cond_br(c, then, other);
+    f.switch_to(then);
+    let v = held(&mut f, ty, arg(0), arg(1));
+    f.ret(Some(v));
+    f.switch_to(other);
+    let x = f.bin(BinOp::Mul, arg(1), three);
+    let v = held(&mut f, ty, arg(0), x);
+    f.ret(Some(v));
+    let pick = f.finish();
+    let kty = m.fn_ty(void, &[dev, dev, i32t]);
+    let mut k = m.define("k", kty);
+    let v = call(&mut k, ty, Callee::Direct(pick), &[arg(1), arg(2)]);
+    let s = member(&mut k, inner, v, &[0]);
+    let t = member(&mut k, dev, s, &[0]);
+    let x = member(&mut k, i32t, v, &[1]);
+    let fp = lookup(&mut k, decl, t, x);
+    let r = call_through(&mut k, fp, arg(2));
+    let op = AirIntrinsic::FunctionTable(FunctionTable::Size);
+    let n = call(&mut k, i32t, Callee::Air { decl: size, op }, &[t]);
+    let r = k.bin(BinOp::Xor, r, n);
+    store(&mut k, r, arg(0));
+    k.ret(None);
+    let kf = k.finish();
+    let module = m.finish().unwrap();
+    let mut abi = abi();
+    abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
+    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert!(!text.contains("call "), "{text}");
+    assert!(text.contains("switch "), "{text}");
+    assert!(!text.contains("value "), "a struct value is left: {text}");
+}
+
+/// A default-constructed table is the null table: joined with a table of an argument buffer, it is
+/// the id 0 of the `select` that chooses between them. On its own it reads no table: it is null
+/// (the kernel stores 1). No call that makes one is left.
+#[test]
+fn a_default_constructed_table_is_the_null_table() {
+    let (_, mut abi) = argument_buffer_kernel(TableUse::Calls);
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let i1 = m.int(1);
+    let i32t = m.int(32);
+    let dev = m.ptr(AddrSpace::Device);
+    let decl = lookup_decl(&mut m);
+    let make_ty = m.fn_ty(dev, &[]);
+    let make = m.declare("air.get_null_visible_function_table", make_ty);
+    let null_ty = m.fn_ty(i1, &[dev]);
+    let is_null = m.declare("air.is_null_visible_function_table", null_ty);
+    let kty = m.fn_ty(void, &[dev, dev, i32t]);
+    let mut k = m.define("k", kty);
+    let op = AirIntrinsic::FunctionTable(FunctionTable::NullVisible);
+    let none = call(&mut k, dev, Callee::Air { decl: make, op }, &[]);
+    let t = k.push(
+        dev,
+        InstKind::Load {
+            ptr: arg(1),
+            align: Align::from_bytes(8),
+            volatile: false,
+            atomic: None,
+            range: None,
+            speculative: false,
+        },
+    );
+    let c = odd(&mut k, arg(2));
+    let t = k.push(
+        dev,
+        InstKind::Select {
+            c,
+            t,
+            f: none,
+            fmf: FastMath::NONE,
+        },
+    );
+    let test = |k: &mut FunctionBuilder<'_>, table| {
+        let op = AirIntrinsic::FunctionTable(FunctionTable::IsNull);
+        let b = call(k, i1, Callee::Air { decl: is_null, op }, &[table]);
+        let op = CastOp::ZExt;
+        let w = k.push(i32t, InstKind::Cast { op, v: b });
+        store(k, w, arg(0));
+    };
+    test(&mut k, t);
+    test(&mut k, none);
+    let fp = lookup(&mut k, decl, t, arg(2));
+    let r = call_through(&mut k, fp, arg(2));
+    store(&mut k, r, arg(0));
+    k.ret(None);
+    let kf = k.finish();
+    let module = m.finish().unwrap();
+    abi.entries[0].func = kf;
+    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = print(&e.module);
+    assert!(
+        text.lines()
+            .any(|l| l.contains("select ") && l.contains("i64")),
+        "{text}"
+    );
+    assert!(!text.contains("NullVisible"), "{text}");
+    // The joined table's `is_null` and its entry; none of the null table's own.
+    assert_eq!(word_reads(&text), 2, "{text}");
 }

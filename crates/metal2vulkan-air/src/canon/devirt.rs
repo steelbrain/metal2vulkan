@@ -40,7 +40,8 @@
 //! address), and a table operation on it is word `w` of the table of that id
 //! ([`FunctionTable::Word`], which the access family reads through the stage's function-table
 //! directory and set-1 heap): `size()` is word 1, `is_null_visible_function_table` word 0 = 0,
-//! and entry `i` word `2 + i`, a function-pointer word as above. A store of one stores its id,
+//! and entry `i` word `2 + i`, a function-pointer word as above. Every word of the null table
+//! itself, the constant, is 0 and reads nothing. A store of one stores its id,
 //! the 8 bytes Metal stores (a table copied into memory). An id used any other way is an
 //! escape as a word is. A table operation on anything else (a table merged with an entry
 //! parameter, or made otherwise) is left as it is, and a call through it is `DynamicCall`.
@@ -2118,8 +2119,20 @@ impl Emit<'_> {
         }))
     }
 
-    /// Word `k` of the table whose output resource id is `id` ([`FunctionTable::Word`]).
+    /// Word `k` of the table whose output resource id is `id` ([`FunctionTable::Word`]); of the
+    /// null table's id, the zero each of its words is, which SCCP folds.
     fn table_word(&mut self, id: Value, k: Value, m: &mut Meter) -> Result<Value, Error> {
+        if id == Value::Const(self.words.zero64) {
+            let zero = Value::Const(self.words.zero);
+            let kind = InstKind::BinOp {
+                op: BinOp::Add,
+                a: zero,
+                b: zero,
+                flags: IntFlags::NONE,
+                fmf: FastMath::NONE,
+            };
+            return self.push(self.words.i32t, kind, m);
+        }
         let decl = self
             .a
             .word
