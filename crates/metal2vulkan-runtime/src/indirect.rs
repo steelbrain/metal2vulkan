@@ -1207,6 +1207,75 @@ pub(crate) fn tokens(
     })
 }
 
+/// An execution of commands, found before anything of it is recorded.
+pub(crate) struct Execution {
+    pub(crate) shapes: Shapes,
+    /// What it holds until the command buffer retires.
+    pub(crate) executed: Executed,
+    /// Its preprocess region's address.
+    pub(crate) preprocess: u64,
+}
+
+impl Execution {
+    /// Records the execution of `buffer`'s commands `commands` with `pipeline`, whose push bytes
+    /// `push` the draw recorded for its first part: one execution of each part and kind, in order,
+    /// each part's first command pushed at the base field before every execution but the first
+    /// (an execution leaves the push bytes undefined). Over a range a buffer holds, each part runs
+    /// as many as its count at `counts` says (part `p`'s at `counts + 4 * p`; 0 for a range the
+    /// CPU gave). An execution of two kinds runs each command as a part, through each kind's
+    /// layout, of which only the command's own kind draws.
+    ///
+    /// # Safety
+    ///
+    /// `command` records inside a rendering, with `pipeline` and the state its draws take bound,
+    /// and keeps `buffer`'s block and what the execution holds until it retires.
+    #[inline(never)]
+    pub(crate) unsafe fn record(
+        &self,
+        (core, command, pipeline): (&Core, vk::CommandBuffer, vk::Pipeline),
+        push: &mut [u8],
+        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, u64),
+    ) {
+        let indirect = (core.indirect.as_ref()).expect("an execution's device runs commands");
+        let shapes = &self.shapes;
+        let layout = buffer.layout();
+        let sequences = commands.end - commands.start;
+        let info = dgc::PipelineInfo::new(pipeline);
+        let base = shapes.base as usize;
+        let mut own = true;
+        for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
+            let count = (sequences - from).min(shapes.part);
+            let counted = match counts {
+                0 => 0,
+                counts => counts + 4 * part as u64,
+            };
+            let first = commands.start + from;
+            let stream = buffer.gpu_resource_id() + layout.command(first);
+            let size = u64::from(count) * u64::from(layout.stride());
+            let region = self.preprocess + shapes.part_stride() * part as u64;
+            for (kind, shape, offset) in shapes.each() {
+                if !own {
+                    push[base..base + 4].copy_from_slice(&first.to_le_bytes());
+                    // SAFETY: the caller's contract; the bytes lie in the layout's one push range.
+                    unsafe {
+                        (core.device).cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push)
+                    };
+                }
+                own = false;
+                let generated = dgc::CommandsInfo::new(
+                    &info,
+                    (shape.layout.handle(), kind.stages()),
+                    (stream, size),
+                    (region + offset, shape.preprocess_size()),
+                    (count, counted),
+                );
+                // SAFETY: the caller's contract.
+                unsafe { (indirect.dgc.execute)(command, vk::FALSE, &generated) };
+            }
+        }
+    }
+}
+
 /// Whether an execution draws with a state of `draws`: its vertex function tests its command
 /// against the execution's range, as one made with `supportIndirectCommandBuffers` does.
 pub(crate) fn executes_commands(draws: &Draws) -> bool {

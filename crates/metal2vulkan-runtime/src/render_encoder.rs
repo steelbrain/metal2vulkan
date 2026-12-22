@@ -159,7 +159,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
-use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
+use crate::indirect::{Execution, IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
@@ -5363,7 +5363,11 @@ impl RenderCommandEncoder {
                 let parts = sequences.div_ceil(shapes.part);
                 let (executed, preprocess) =
                     indirect.executed(building.device.core(), &shapes, parts)?;
-                Some((shapes, executed, preprocess))
+                Some(Box::new(Execution {
+                    shapes,
+                    executed,
+                    preprocess,
+                }))
             }
             _ => None,
         };
@@ -5932,57 +5936,13 @@ impl RenderCommandEncoder {
                         },
                         _,
                     ) => {
-                        if let (Some(indirect), Some((shapes, _, preprocess))) =
-                            (&core.indirect, &execution)
-                        {
-                            // One execution of each part and kind, in order, each part's first
-                            // command pushed at the base field before every execution but the
-                            // first, whose push is the draw's own (an execution leaves the push
-                            // bytes undefined). Over a range a buffer holds, each part runs as many
-                            // as its count says. An execution of two kinds runs each command as a
-                            // part, through each kind's layout, of which only the command's own
-                            // kind draws.
-                            let layout = buffer.layout();
-                            let info = crate::dgc::PipelineInfo::new(pipeline);
-                            let base = shapes.base as usize;
-                            let mut own = true;
-                            for (part, from) in
-                                (0..sequences).step_by(shapes.part as usize).enumerate()
-                            {
-                                let count = (sequences - from).min(shapes.part);
-                                let counted = match counts {
-                                    0 => 0,
-                                    counts => counts + 4 * part as u64,
-                                };
-                                let stream =
-                                    buffer.gpu_resource_id() + layout.command(first + from);
-                                let size = u64::from(count) * u64::from(layout.stride());
-                                let region = *preprocess + shapes.part_stride() * part as u64;
-                                for (kind, shape, offset) in shapes.each() {
-                                    if !own {
-                                        let command_index = first + from;
-                                        self.push[base..base + 4]
-                                            .copy_from_slice(&command_index.to_le_bytes());
-                                        device.cmd_push_constants(
-                                            command,
-                                            core.layout,
-                                            PUSH_STAGES,
-                                            0,
-                                            &self.push,
-                                        );
-                                    }
-                                    own = false;
-                                    let generated = crate::dgc::CommandsInfo::new(
-                                        &info,
-                                        (shape.layout.handle(), kind.stages()),
-                                        (stream, size),
-                                        (region + offset, shape.preprocess_size()),
-                                        (count, counted),
-                                    );
-                                    (indirect.dgc.execute)(command, vk::FALSE, &generated);
-                                }
-                            }
-                        }
+                        let execution = (execution.as_deref())
+                            .expect("an execution of commands is found before it records");
+                        execution.record(
+                            (core, command, pipeline),
+                            &mut self.push,
+                            (buffer, first..first + sequences, counts),
+                        );
                     }
                     (Call::Mesh(drawn, _), _) => {
                         let tasks = (core.mesh.as_ref()).expect(
@@ -6014,9 +5974,9 @@ impl RenderCommandEncoder {
         }
         // An execution holds its records, layout and region until the command buffer retires,
         // and leaves the push bytes and the index buffer undefined.
-        if let (Call::Commands { buffer, .. }, Some((_, executed, _))) = (call, execution) {
+        if let (Call::Commands { buffer, .. }, Some(execution)) = (call, execution) {
             building.keep_block(buffer.block());
-            building.keep_executed(executed);
+            building.keep_executed(execution.executed);
             building.executed_commands();
         }
         // After a draw by bits, the push bytes keep every fragment again, and the next draw
