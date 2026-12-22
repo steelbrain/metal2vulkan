@@ -7219,7 +7219,12 @@ cache is answered compile-required on both.
   renders there. On a device with unified image layouts every attachment's home is general
   (Floor: Image layouts), so no attachment moves for the pass, and a blit's or copy's image is
   copied at home with no move either; only a read through the feedback loop moves an image, to
-  the feedback layout and home. It pays a barrier an encoder owed, and the hazard sets start again. A pass that
+  the feedback layout and home. It pays a barrier an encoder owed, and the hazard sets start again. It is
+  recorded as the pass's rendering begins. Where the first draw reads an attachment the pass loads,
+  the move to the feedback layout or the copy into the shadow goes ahead of the rendering, and its
+  own barrier orders every earlier command and takes the attachment from home: with no other
+  attachment to move, the pass records no first barrier. Nor does a pass that begins no rendering
+  (`Metrics::renderings_not_begun`). A pass that
   opens its command buffer (its command buffer's first command, or the first after an event's
   signal or wait) and moves no attachment records no first barrier: every command before it is
   in a command buffer that ended with a barrier ordering it before every later command on the

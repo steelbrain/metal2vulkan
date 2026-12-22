@@ -629,8 +629,9 @@ pub(crate) struct Resolve {
     /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
     pub(crate) stand_in: Option<StandIn>,
-    /// True while the image is still in its home layout because the pass deferred its initial
-    /// transition out of home until rendering begins (or a pre-rendering shadow/feedback move).
+    /// The pass moves it and has not yet: it is in its home layout until the pass's first
+    /// barrier, or for an attachment a copy or a move ahead of the rendering
+    /// ([`Pass::leave_home`]).
     pub(crate) at_home: bool,
 }
 
@@ -890,8 +891,9 @@ pub(crate) struct Target {
     pub(crate) stand_in: Option<StandIn>,
     /// Present for two-plane RGB color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
-    /// True while the image is still in its home layout because the pass deferred its initial
-    /// transition out of home until rendering begins (or a pre-rendering shadow/feedback move).
+    /// The pass moves it and has not yet: it is in its home layout until the pass's first
+    /// barrier, or for an attachment a copy or a move ahead of the rendering
+    /// ([`Pass::leave_home`]).
     pub(crate) at_home: bool,
 }
 
@@ -1067,7 +1069,7 @@ impl Pass {
             .take(metal2vulkan::pipeline::IN_PLACE_COLORS as usize)
     }
 
-    /// Every attachment, the stencil attachment where the depth attachment shares its image too.
+    /// [`each_target`](Self::each_target), to change.
     pub(crate) fn each_target_mut(&mut self) -> impl Iterator<Item = &mut Target> {
         (self.colors.iter_mut().flatten())
             .chain(&mut self.planes)
@@ -1075,7 +1077,21 @@ impl Pass {
             .chain(&mut self.stencil)
     }
 
-    /// Every attachment's mutable resolve, colors first.
+    /// Marks the attachment of `image` moved out of home by work ahead of the rendering, the
+    /// depth's and the stencil's both where they share it; whether it was still at home
+    /// ([`Target::at_home`]). A draw reads an image so only where one attachment renders it.
+    pub(crate) fn leave_home(&mut self, image: vk::Image) -> bool {
+        let mut left = false;
+        for t in self.each_target_mut() {
+            if t.attachment.image == image {
+                left |= t.at_home;
+                t.at_home = false;
+            }
+        }
+        left
+    }
+
+    /// [`resolves`](Self::resolves), to change.
     pub(crate) fn resolves_mut(&mut self) -> impl Iterator<Item = &mut Resolve> {
         let depth_resolves = self.depth.as_ref().is_some_and(|t| t.resolve.is_some());
         let stencil = self

@@ -3611,7 +3611,9 @@ pub struct Metrics {
     pub barriers: u64,
     /// Of [`barriers`](Self::barriers), the first barrier of each render pass, before it: it pays
     /// what is owed and moves the attachments from their home layouts to the pass's (none where
-    /// the pass opens its command buffer and moves nothing).
+    /// the pass opens its command buffer and moves nothing, where a copy or a move its first draw
+    /// needs goes ahead of it and leaves nothing to move, or where the pass begins no rendering:
+    /// [`renderings_not_begun`](Self::renderings_not_begun)).
     pub pass_start_barriers: u64,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the

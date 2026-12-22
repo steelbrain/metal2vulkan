@@ -14,10 +14,16 @@
 //! command, makes their writes visible to it, and moves each attachment whose home is
 //! shader-read-only to the attachment layout; an attachment whose home is general or the
 //! attachment layout renders in it. It pays the barrier an earlier encoder owed, and the hazard
-//! sets start again. A pass that opens its segment's command buffer with no attachment to move
-//! records none: every earlier command is in a command buffer whose end barrier orders it before
-//! every later command (`record::end`). Its second, after `vkCmdEndRendering`, moves those
-//! attachments home and makes the pass's writes visible to every later command. Where none moves,
+//! sets start again. It is recorded as the rendering begins, or before an execution's count kernel
+//! ahead of it; a pass with a stand-in, a two-plane load or a wider clear records it as the
+//! encoder is made, before those. An attachment a copy into a shadow or a move to the feedback
+//! layout takes ahead of the rendering leaves home in that work's own barrier instead, which
+//! orders every earlier command too. A pass with no attachment left to move records none after
+//! such work, nor where it opens its segment's command buffer: every earlier command is then in a
+//! command buffer whose end barrier orders it before every later command (`record::end`). An
+//! encoder that begins no rendering records none either, and moves home only what such work took.
+//! Its second, after `vkCmdEndRendering`, moves those attachments home and makes the pass's
+//! writes visible to every later command. Where none moves,
 //! that barrier is owed instead (`Building::owe_pass`): the segment's next command records it
 //! first, reaching every later command, and where none follows, the segment's end barrier is it.
 //! So a command buffer of one pass whose attachments render at home records one barrier, its
@@ -46,7 +52,7 @@
 //!
 //! Through the feedback loop: at the pass's first draw that reads the image, the rendering ends,
 //! one barrier moves the whole image to the feedback layout (its rendered level and layer from the
-//! attachment layout, the rest from home), and the rendering begins again with the attachment in
+//! attachment layout, or from home before the pass's first barrier, the rest from home), and the rendering begins again with the attachment in
 //! that layout; the pass's second barrier moves the whole image home. While it is there, every
 //! draw of the pass reads the image's textures through their elements in that layout
 //! (`crate::arrays`). Every render pipeline takes the loop's enable as dynamic state
@@ -88,7 +94,8 @@
 //! that reaches neither reads the image at home. Where a draw reads what the shadow does not hold,
 //! the rendering ends, one barrier orders every earlier command before the copies and moves what
 //! they copy to the transfer layouts (the image's rendered level and layer from the attachment
-//! layout, the rest of it from home, the shadow from home), the copies are recorded, one barrier
+//! layout, or from home before the pass's first barrier, the rest of it from home, the shadow from
+//! home), the copies are recorded, one barrier
 //! moves both back, and the rendering begins again. At the pass's first draw, what it reads of the
 //! level and layer the pass cleared, inside Metal's render area, is a clear of the shadow's to the
 //! pass's clear colour instead, between the same barriers. Each draw keeps, for each shadow, the
@@ -1176,12 +1183,11 @@ pub struct RenderCommandEncoder {
     /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
     /// that records into it, or at its end where it owes one; until then nothing ends it.
     begun: bool,
-    /// True while one or more attachments/resolves still need their initial transition out of
-    /// home layout before rendering begins (`flush_away`).
+    /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
-    /// True when no memory-only barrier is owed before `rendering()` begins: either the pass
-    /// opened its command buffer, or a pre-rendering `shadow_copies`/`feedback_moves` call already
-    /// emitted a full `ALL_COMMANDS` barrier.
+    /// Every earlier command is ordered before the pass's next one by a barrier recorded already:
+    /// its command buffer's opening, or that of a copy into a shadow or a move to the feedback
+    /// layout ahead of the rendering. A first barrier that moves no image is then not recorded.
     opens_pass: bool,
     /// A copy back the encoder's work took left the pass's attachments and resolve textures
     /// behind their next write, which marks them written again
@@ -1404,9 +1410,12 @@ impl InlineBarriers {
     }
 }
 
-/// Checks `descriptor` and records its pass's first barrier, where it has one; the visibility
-/// result buffer borrowed. The rendering begins later, at the encoder's first command that needs
-/// it ([`RenderCommandEncoder::rendering`]).
+/// Checks `descriptor` and marks what its pass writes; the visibility result buffer borrowed. The
+/// rendering begins later, at the encoder's first command that needs it
+/// ([`RenderCommandEncoder::rendering`]), and the pass's first barrier with it
+/// ([`RenderCommandEncoder::flush_away`]), but in a pass with stand-ins, a two-plane load or a
+/// wider clear, whose own copies and draws are recorded here after it. The two flags are the
+/// encoder's `away_deferred` and `opens_pass`.
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
@@ -3485,21 +3494,14 @@ impl RenderCommandEncoder {
             self.rendering();
         }
         let mut images = Vec::new();
-        let mut moved_from_home = Vec::new();
         for m in &moves {
             let Moved {
                 image, whole, home, ..
             } = m.moved;
-            let from_home = !self.begun
-                && self
-                    .pass
-                    .targets()
-                    .any(|t| t.at_home && t.texture.hazard_id() == m.moved.hazard);
-            let from = if from_home {
-                moved_from_home.push(m.moved.hazard);
-                home
-            } else {
-                m.from
+            // By image: an attachment's own alpha plane shares its hazard id and stays where it is.
+            let from = match self.pass.leave_home(image) {
+                true => home,
+                false => m.from,
             };
             images.push(layout_barrier(image, m.rendered, from, looped));
             for range in around(whole, m.rendered) {
@@ -3517,12 +3519,12 @@ impl RenderCommandEncoder {
         self.moved.extend(moves.into_iter().map(|m| m.moved));
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        let result = self.interrupt(false, |building, core| {
+        self.interrupt(false, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             // SAFETY: the command buffer records outside any rendering; each range is in the
-            // layout it moves from: the attachment's in the layout the pass rendered it in, the
-            // rest of the image at home.
+            // layout it moves from: the attachment's in the layout the pass rendered it in, or at
+            // home where the pass's first barrier is still owed; the rest of the image at home.
             unsafe {
                 core.device.cmd_pipeline_barrier2(
                     command,
@@ -3533,20 +3535,9 @@ impl RenderCommandEncoder {
             };
             building.count(Metric::OtherBarriers);
             Ok(())
-        });
-        if result.is_ok() {
-            if !self.begun {
-                self.opens_pass = true;
-            }
-            if !moved_from_home.is_empty() {
-                for t in self.pass.each_target_mut() {
-                    if moved_from_home.contains(&t.texture.hazard_id()) {
-                        t.at_home = false;
-                    }
-                }
-            }
-        }
-        result
+        })?;
+        self.opens_pass = true;
+        Ok(())
     }
 
     /// Copies into each image's shadow what the draw's `reads`, each a texture and what the draw
@@ -3661,7 +3652,8 @@ impl RenderCommandEncoder {
         // A copy of a level and layer the pass's load clears, before the rendering began, takes
         // the clear: the rendering begins first.
         let mut loaded = false;
-        let mut transitioned_from_home = Vec::new();
+        // The barriers of `away` that move a rendered level and layer, each with its image and home.
+        let mut leaving = Vec::new();
         for (s, plan) in self.shadowed.iter().zip(&planned) {
             if plan.is_empty() {
                 continue;
@@ -3689,21 +3681,9 @@ impl RenderCommandEncoder {
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
             if rendered {
                 loaded |= !self.begun && self.pass.clears(s.image);
-                let direct_from_home = !self.begun
-                    && !loaded
-                    && self.pass.targets().any(|t| {
-                        t.at_home
-                            && t.attachment.image == s.image
-                            && (t.attachment.level, t.attachment.layer) == s.rendered
-                    });
-                let old = if direct_from_home {
-                    transitioned_from_home.push((s.image, s.rendered));
-                    s.home
-                } else {
-                    s.layout
-                };
+                leaving.push((away.len(), s.image, s.home));
                 let at = range((level, [layer, layer + 1]));
-                away.push(layout_barrier(s.image, at, old, source));
+                away.push(layout_barrier(s.image, at, s.layout, source));
                 back.push(layout_barrier(s.image, at, source, s.layout));
             }
             for at in rest.into_iter().map(range) {
@@ -3748,36 +3728,23 @@ impl RenderCommandEncoder {
             }
             copies.push((s.image, s.shadow, regions));
         }
-        // Only take the direct home -> TRANSFER_SRC path when no target in this batch forced
-        // `loaded` (which begins rendering and flushes deferred away barriers first).
-        if loaded && !transitioned_from_home.is_empty() {
-            for b in &mut away {
-                if let Some(&(img, (lvl, lyr))) =
-                    transitioned_from_home.iter().find(|&&(i, (l, y))| {
-                        b.image == i
-                            && b.subresource_range.base_mip_level == l
-                            && b.subresource_range.base_array_layer == y
-                    })
-                {
-                    if let Some(t) = self.pass.targets().find(|t| {
-                        t.attachment.image == img
-                            && (t.attachment.level, t.attachment.layer) == (lvl, lyr)
-                    }) {
-                        b.old_layout = t.layout;
-                    }
+        // Before the rendering, one the pass's first barrier has not moved yet leaves home here.
+        if !loaded {
+            for (at, image, home) in leaving {
+                if self.pass.leave_home(image) {
+                    away[at].old_layout = home;
                 }
             }
-            transitioned_from_home.clear();
         }
-        let result = self.interrupt(loaded, |building, core| {
+        self.interrupt(loaded, |building, core| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
             let device = &core.device;
             // SAFETY: the command buffer records outside any rendering and keeps each image until
             // it retires (its pass's attachment texture holds it, and it its shadow); each range
             // is in the layout it moves from: the rendered level and layer in the one the pass
-            // renders it in (or at home if the pass's away barrier was deferred), the rest of the
-            // image and the shadow at home; each region lies in both images, in their transfer
+            // renders it in, or at home where the pass's first barrier is still to come, the rest of
+            // the image and the shadow at home; each region lies in both images, in their transfer
             // layouts between the barriers; each cleared range is a colour level and layer of its
             // shadow, in the transfer destination layout, which no region of the copies reaches.
             unsafe {
@@ -3803,25 +3770,12 @@ impl RenderCommandEncoder {
             building.count_by(Metric::HomeMoves, home_moves(&away) + home_moves(&back));
             core.counters.attachment_read_copied(count, &copied_bytes);
             Ok(())
-        });
-        if result.is_ok() {
-            if pyramid {
-                self.shadowed[0].held.pyramid = true;
-            }
-            if !self.begun {
-                self.opens_pass = true;
-            }
-            if !transitioned_from_home.is_empty() {
-                for t in self.pass.each_target_mut() {
-                    if transitioned_from_home
-                        .contains(&(t.attachment.image, (t.attachment.level, t.attachment.layer)))
-                    {
-                        t.at_home = false;
-                    }
-                }
-            }
+        })?;
+        self.opens_pass = true;
+        if pyramid {
+            self.shadowed[0].held.pyramid = true;
         }
-        result
+        Ok(())
     }
 
     /// `useResource:usage:stages:` (`useResources:count:usage:stages:` is a loop of it, as are the
@@ -4911,7 +4865,7 @@ impl RenderCommandEncoder {
         // it first. Only a draw can need a secondary. An early interruption and a pass
         // that only clears and resolves stay inline.
         if !self.begun && self.discard {
-            // The deferred first barrier records into the primary, before its rendering.
+            // The pass's first barrier goes into the primary, ahead of the rendering.
             self.flush_away();
             let objects = self.pass.objects.as_ref().expect("a transient resolve");
             let inheritance = objects.inheritance();
@@ -5653,6 +5607,9 @@ impl RenderCommandEncoder {
         block[at(ExecutionCounts::PART_AT)..][..4].copy_from_slice(&part.to_le_bytes());
         (self.drew, self.owed) = (false, false);
         let mut counts = 0;
+        // The kernel records no barrier before it: before the rendering began, the pass's first
+        // barrier orders its read of the range after every earlier command.
+        self.flush_away();
         self.interrupt(false, |building, core| {
             let placed = building.write_ring_placed(&block)?;
             counts = placed.address + u64::from(ExecutionCounts::COUNTS_AT);
@@ -6367,13 +6324,11 @@ impl RenderCommandEncoder {
             })
     }
 
-    /// Begins the pass's rendering, with its load actions, where it has not begun: at the
-    /// encoder's first draw, the first command that records into it, at a visibility result
-    /// mode's end, whose query the rendering holds, before work recorded outside it that reads
-    /// what its load clears ([`interrupt`](Self::interrupt)), and at the encoder's end where it
-    /// owes one. Until then the encoder's work records ahead of it, and an encoder that owes none
-    /// records none (`Metrics::renderings_not_begun`).
-    /// Emits any deferred initial attachment/resolve layout transitions before rendering begins.
+    /// The pass's first barrier, where it is still to come: every earlier command before the pass,
+    /// and each attachment and resolve texture still at home to the layout the pass names. Called
+    /// as the rendering begins, and before what the encoder records ahead of the rendering with no
+    /// barrier of its own first. None where nothing is left to move and every earlier command is
+    /// ordered already (`opens_pass`).
     fn flush_away(&mut self) {
         if !self.away_deferred {
             return;
@@ -6407,9 +6362,10 @@ impl RenderCommandEncoder {
             let device = &self.core.device;
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
-            // SAFETY: the command buffer records outside any render pass and keeps each
-            // attachment's texture until it retires; each attachment marked `at_home` is still
-            // in its home layout (neither shadow copies nor feedback moves transitioned it).
+            // SAFETY: the command buffer, the primary, records outside any render pass and keeps
+            // each attachment's texture until it retires; each attachment and resolve texture
+            // still marked `at_home` is in its home layout, which no copy or move ahead of the
+            // rendering left.
             unsafe {
                 device.cmd_pipeline_barrier2(
                     self.command,
@@ -6424,6 +6380,12 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// Begins the pass's rendering, with its load actions, where it has not begun: at the
+    /// encoder's first draw, the first command that records into it, at a visibility result
+    /// mode's end, whose query the rendering holds, before work recorded outside it that reads
+    /// what its load clears ([`interrupt`](Self::interrupt)), and at the encoder's end where it
+    /// owes one. Until then the encoder's work records ahead of it, and an encoder that owes none
+    /// records none (`Metrics::renderings_not_begun`).
     fn rendering(&mut self) {
         if self.begun {
             return;
