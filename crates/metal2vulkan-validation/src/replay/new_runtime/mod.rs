@@ -2316,6 +2316,7 @@ impl NewRuntime {
                         "length",
                         "options",
                         "pinnedGpuAddress",
+                        "pinBlock",
                         "contents",
                         "noCopy",
                         "deallocator",

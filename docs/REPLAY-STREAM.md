@@ -459,8 +459,10 @@ and the (name id, value) answer pairs.
 - **Creation descriptors** are a map argument of their creation call. Option setters are a list of
   `{Setter: raw}` applied in order to the options of Metal's new descriptor: `ResourceOptions`,
   `ResourceOptionsOr` (bits or'ed in), `StorageMode`, `HazardTrackingMode`.
-  - `newBufferWithDescriptor:`: `{length, options, pinnedGpuAddress, contents, noCopy,
-    deallocator, zeroFrom}`.
+  - `newBufferWithDescriptor:`: `{length, options, pinnedGpuAddress, pinBlock, contents, noCopy,
+    deallocator, zeroFrom}`. `pinBlock` is the host's own number of the memory block the pinned
+    address lies in (nil without a pin), no object of the stream: a player does not read it, and a
+    stream recorded before the recorder wrote it lacks it.
   - `newHeapWithDescriptor:`: `{size, heapType, options, pinnedGpuAddress}`.
   - `newSamplerStateWithDescriptor:`: `{minFilter, magFilter, lodAverage, compareFunction,
     sAddressMode, tAddressMode, rAddressMode, mipFilter, maxAnisotropy, normalizedCoordinates,
@@ -518,7 +520,7 @@ and the (name id, value) answer pairs.
 | `front`, `back` | `frontFaceStencil`, `backFaceStencil` |
 | `heapType` | `type` |
 | `options` | the setters of `resourceOptions`, `storageMode` and `hazardTrackingMode` |
-| `pinnedGpuAddress`, `contents`, `noCopy`, `deallocator`, `zeroFrom` | the host's buffer creation: a pin, the bytes a copied buffer starts with or a no-copy Managed one's at its making (section 5), no-copy host memory and its deallocator, and the bytes known zero from an offset |
+| `pinnedGpuAddress`, `pinBlock`, `contents`, `noCopy`, `deallocator`, `zeroFrom` | the host's buffer creation: a pin and the number of the block it lies in, the bytes a copied buffer starts with or a no-copy Managed one's at its making (section 5), no-copy host memory and its deallocator, and the bytes known zero from an offset |
 | `openGlModeEnabled`, `openClMode` | `openGLModeEnabled`, `openCLModeEnabled` |
 | `znear`, `zfar` | `MTLViewport`'s `znear` and `zfar` |
 | `rotation`, `isDrawable`, `framebufferOnly`, `protectionOptions`, `writeSwizzleEnabled` | Apple's texture descriptor properties of those names |

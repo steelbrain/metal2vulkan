@@ -5060,6 +5060,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
                     "pinnedGpuAddress",
                     pinned.map_or(Value::Nil, Value::Address),
                 ),
+                ("pinBlock", pinned.map_or(Value::Nil, |_| Value::Uint(1))),
                 ("contents", Value::Nil),
                 ("noCopy", Value::Bool(true)),
                 ("zeroFrom", zero_from.map_or(Value::Nil, Value::Uint)),
