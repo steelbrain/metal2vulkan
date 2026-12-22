@@ -15,7 +15,7 @@ use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::{HandedList, Noted, Taken};
 use crate::hazard::{Access, Hazards, Marked};
-use crate::kept::{ByKind, Handle, Lent, Objects, Uncounted};
+use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
@@ -334,7 +334,7 @@ pub(crate) struct Building {
     /// A command recorded may write through something other than its bound slots
     /// ([`CommandBuffer::writes_unbound`]).
     writes_unbound: bool,
-    gpu: Gpu,
+    gpu: Box<Gpu>,
     handlers: Handlers,
     /// A failed secondary cannot be executed. endEncoding has no error return, so fail commit.
     secondary_error: Option<vk::Result>,
@@ -550,7 +550,13 @@ impl LastDraw {
     }
 }
 
-/// What the GPU uses: the recorder, the segments, and the blocks kept until retirement.
+/// What the GPU uses of a command buffer: the recorder, the segments, and what they keep until it
+/// retires. One allocation that moves whole: from its queue to a command buffer made, through the
+/// submit and completion threads, and back at the retirement, emptied ([`Gpu::clear`]), for the
+/// next one made. The thread that makes a command buffer allocates none of it, so the thread that
+/// retires one frees nothing the making thread allocated; only a queue's first command buffers,
+/// one per command buffer it holds at once, allocate one.
+#[derive(Default)]
 pub(crate) struct Gpu {
     pub(crate) recorder: Option<Recorder>,
     pub(crate) segments: Vec<Segment>,
@@ -564,7 +570,7 @@ pub(crate) struct Gpu {
     /// copied, once each, kept until the command buffer retires: a buffer's block and device copy
     /// with it, and a texture's and a sampler's elements of set 1 stay theirs while work may read
     /// them (`crate::kept`).
-    pub(crate) kept: Objects,
+    pub(crate) kept: ByKind,
     /// What the commands wrote into the parameter ring.
     pub(crate) ring: Writes,
     /// The textures over a Managed buffer's device copy in an image of their own whose images its
@@ -603,8 +609,7 @@ pub(crate) struct Gpu {
     pub(crate) input_sets: crate::bound::Sets,
     /// What it holds of Shared memory, where the device's Shared type is not host-coherent:
     /// what its commands may write and, from its commit, what they reach (`crate::coherence`),
-    /// boxed from its make. `None` where the type is host-coherent: one pointer, as each hand-off
-    /// moves the command buffer by value.
+    /// boxed from its make. `None` where the type is host-coherent.
     pub(crate) coherence: Option<Box<coherence::Recorded>>,
     /// A command used a texture of `Memoryless` storage as plain Metal fails the command buffer
     /// for, and recorded nothing: it retires with [`CommandBufferError::InvalidResource`]
@@ -645,7 +650,89 @@ fn nothing_for_the_gpu(segments: &[Segment]) -> bool {
     })
 }
 
+/// What a retired command buffer gives back to its device once its handlers returned.
+struct Used {
+    recorder: Option<Recorder>,
+    ring: Writes,
+    queries: Queries,
+    sets: crate::bound::Sets,
+    input_sets: crate::bound::Sets,
+}
+
+impl Used {
+    fn give_back(self, core: &Core) {
+        if let Some(recorder) = self.recorder {
+            core.recorders.give_back(core, recorder);
+        }
+        self.ring.give_back(core);
+        self.queries.give_back(core);
+        self.sets.give_back(core, &core.buffer_sets);
+        self.input_sets.give_back(core, &core.input_sets);
+    }
+}
+
+/// The most segments a record keeps room for past its command buffer.
+const SEGMENTS_KEPT: usize = 4;
+
+/// The most executions of indirect command buffers, likewise.
+const EXECUTIONS_KEPT: usize = 16;
+
+/// What [`KEPT_BOUND`] counts of a record beside [`Gpu::kept`]: itself, its segments, its
+/// executions and its five lists of handles.
+const _: () = assert!(
+    size_of::<Gpu>() - size_of::<ByKind>()
+        + SEGMENTS_KEPT * size_of::<Segment>()
+        + EXECUTIONS_KEPT * size_of::<crate::indirect::Executed>()
+        + 5 * KEPT_BOUND * size_of::<usize>()
+        <= 11 << 10
+);
+
 impl Gpu {
+    /// Empties the record for its queue's next command buffer: releases what it keeps, each list
+    /// keeping its room within a bound, and answers what goes back to the device.
+    fn clear(&mut self) -> Used {
+        let Gpu {
+            recorder,
+            segments,
+            blocks,
+            read_blocks,
+            kept,
+            ring,
+            managed_imaged,
+            copy_in_only,
+            images,
+            fences,
+            executed,
+            render_passes,
+            queries,
+            sets,
+            input_sets,
+            coherence,
+            invalid_resource,
+            unbound,
+        } = self;
+        empty(segments, SEGMENTS_KEPT);
+        empty(blocks, KEPT_BOUND);
+        empty(read_blocks, KEPT_BOUND);
+        empty(managed_imaged, KEPT_BOUND);
+        empty(images, KEPT_BOUND);
+        fences.clear();
+        empty(executed, EXECUTIONS_KEPT);
+        empty(render_passes, KEPT_BOUND);
+        kept.clear();
+        *copy_in_only = false;
+        *coherence = None;
+        *invalid_resource = false;
+        *unbound = None;
+        Used {
+            recorder: recorder.take(),
+            ring: std::mem::take(ring),
+            queries: std::mem::take(queries),
+            sets: std::mem::take(sets),
+            input_sets: std::mem::take(input_sets),
+        }
+    }
+
     /// Nothing for the GPU: no segment holds commands, a wait or a signal. Such a command buffer
     /// records no timestamps, and takes no submission unless a copy-in waits for it
     /// (`crate::capture`): the copy-in is then its submission.
@@ -718,7 +805,7 @@ pub(crate) struct Pending {
     pub(crate) next: usize,
     /// The progress value of the last submission with a segment of it; 0 before the first.
     pub(crate) value: u64,
-    pub(crate) gpu: Gpu,
+    pub(crate) gpu: Box<Gpu>,
     pub(crate) handlers: Handlers,
     /// It took a pair of timestamp queries.
     pub(crate) timed: bool,
@@ -756,10 +843,11 @@ impl Pending {
 }
 
 impl CommandBuffer {
-    /// A new command buffer of `queue`, which counted it live, keeping its objects in `kept`,
-    /// empty, the lists of a retired one where the queue had them.
-    pub(crate) fn new(queue: Arc<QueueInner>, device: Device, kept: Objects) -> CommandBuffer {
-        let coherence = (device.core().coherence.as_ref()).map(coherence::Coherence::recording);
+    /// A new command buffer of `queue`, which counted it live, recorded into `gpu`, empty, the
+    /// record of a retired one where the queue had one.
+    pub(crate) fn new(queue: Arc<QueueInner>, device: Device, mut gpu: Box<Gpu>) -> CommandBuffer {
+        gpu.segments.push(Segment::default());
+        gpu.coherence = (device.core().coherence.as_ref()).map(coherence::Coherence::recording);
         CommandBuffer {
             inner: Arc::new(CbInner {
                 queue,
@@ -780,26 +868,7 @@ impl CommandBuffer {
                         loop_log: Vec::new(),
                         reads_unbound: false,
                         writes_unbound: false,
-                        gpu: Gpu {
-                            recorder: None,
-                            segments: vec![Segment::default()],
-                            blocks: Vec::new(),
-                            read_blocks: Vec::new(),
-                            kept,
-                            ring: Writes::default(),
-                            managed_imaged: Vec::new(),
-                            copy_in_only: false,
-                            images: Vec::new(),
-                            fences: Fences::default(),
-                            executed: Vec::new(),
-                            render_passes: Vec::new(),
-                            queries: Queries::default(),
-                            sets: crate::bound::Sets::default(),
-                            input_sets: crate::bound::Sets::default(),
-                            coherence,
-                            invalid_resource: false,
-                            unbound: None,
-                        },
+                        gpu,
                         handlers: Handlers {
                             scheduled: Vec::new(),
                             submitted: Vec::new(),
@@ -1996,7 +2065,7 @@ impl Building {
     /// (`crate::handed::Taken`), whatever its segments, and dropped here. The notes go; none is
     /// read past here. A command buffer that noted none pays one length test.
     fn list_handed(&mut self) {
-        let Gpu { segments, kept, .. } = &mut self.gpu;
+        let Gpu { segments, kept, .. } = &mut *self.gpu;
         if kept.handed.is_empty() {
             return;
         }
@@ -3430,7 +3499,7 @@ pub(crate) fn run_submit_handlers(
 pub(crate) fn retire(
     core: &Core,
     inner: Arc<CbInner>,
-    gpu: Gpu,
+    mut gpu: Box<Gpu>,
     handlers: Handlers,
     error: Option<CommandBufferError>,
     written: u32,
@@ -3460,8 +3529,7 @@ pub(crate) fn retire(
     // completed: its status, a wait for it, its handlers (`crate::coherence`). Settled while it
     // still keeps every block they lie in; what it held of Shared memory goes here, so a `None`
     // is tested once.
-    let held = gpu.coherence;
-    if let Some(held) = held {
+    if let Some(held) = &gpu.coherence {
         if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
             coherence.settle(core, coherence::Point::Retirement, &reach.written);
             coherence.retired(reach);
@@ -3511,38 +3579,8 @@ pub(crate) fn retire(
         }
         (state.stamps.take(), stages)
     };
-    let Gpu {
-        recorder,
-        segments,
-        blocks,
-        read_blocks,
-        mut kept,
-        ring,
-        managed_imaged,
-        copy_in_only: _,
-        images,
-        fences,
-        executed,
-        render_passes,
-        queries,
-        sets,
-        input_sets,
-        coherence: _,
-        invalid_resource: _,
-        unbound: _,
-    } = gpu;
-    drop((
-        segments,
-        blocks,
-        read_blocks,
-        managed_imaged,
-        images,
-        fences,
-        executed,
-        render_passes,
-    ));
-    kept.clear();
-    inner.queue.release(kept);
+    let used = gpu.clear();
+    inner.queue.release(gpu);
     // Its stages from its scheduling on, by the times it already holds and the host time its
     // handlers begin (`Metrics::scheduled_to_gpu_start` and the two after it): the part of the
     // first under the spans retired before it, and the steps of the last.
@@ -3575,13 +3613,7 @@ pub(crate) fn retire(
     }
     // What it used goes back once its own handlers returned, so they waited for none of it, and
     // before a wait for its completion returns, so the waiter's next commit takes it again.
-    if let Some(recorder) = recorder {
-        core.recorders.give_back(core, recorder);
-    }
-    ring.give_back(core);
-    queries.give_back(core);
-    sets.give_back(core, &core.buffer_sets);
-    input_sets.give_back(core, &core.input_sets);
+    used.give_back(core);
     if let Some(pair) = stamps {
         times::recycle(core, pair, written);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3626,7 +3658,7 @@ impl Drop for CbInner {
         // and its place in the queue; a committed one did so when it retired.
         if let Some(Building {
             device,
-            gpu,
+            mut gpu,
             stamps,
             acquires,
             presents,
@@ -3643,29 +3675,12 @@ impl Drop for CbInner {
                 drawable.unacquire(*from_present, *generation);
             }
             let core = device.core();
-            let Gpu {
-                recorder,
-                segments,
-                mut kept,
-                ring,
-                queries,
-                sets,
-                input_sets,
-                ..
-            } = gpu;
-            unpend(&segments);
-            if let Some(recorder) = recorder {
-                core.recorders.give_back(core, recorder);
-            }
-            ring.give_back(core);
+            unpend(&gpu.segments);
+            gpu.clear().give_back(core);
             if let Some(pair) = stamps {
                 core.stamps.give_back(pair);
             }
-            queries.give_back(core);
-            sets.give_back(core, &core.buffer_sets);
-            input_sets.give_back(core, &core.input_sets);
-            kept.clear();
-            self.queue.release(kept);
+            self.queue.release(gpu);
         }
     }
 }

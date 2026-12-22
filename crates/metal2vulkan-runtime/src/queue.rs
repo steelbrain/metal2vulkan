@@ -1,11 +1,10 @@
 //! Command queues: Metal's bound on a queue's uncompleted command buffers, and abandoning a queue.
 
-use crate::command::CommandBuffer;
+use crate::command::{CommandBuffer, Gpu};
 use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Refusal};
 use crate::fault::Recent;
-use crate::kept::Objects;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
@@ -49,14 +48,16 @@ pub(crate) struct QueueInner {
     pub(crate) recent: Recent,
 }
 
-/// A queue's live command buffers: those made and not yet retired, and the kept-object lists
-/// of retired ones, empty, with their capacity, each in the allocation it came in
-/// (`crate::kept::Objects`): together at most the queue's maximum, since each list is a live
-/// command buffer's or one retired since.
+/// A queue's live command buffers: those made and not yet retired, and the records of retired
+/// ones, emptied with their lists' room, each in the allocation it came in ([`Gpu`]): together at
+/// most the queue's maximum, since each record is a live command buffer's or one retired since.
 struct Live {
     count: u32,
-    objects: Vec<Objects>,
+    records: Vec<Emptied>,
 }
+
+/// A retired command buffer's record, emptied ([`Gpu`]).
+struct Emptied(Box<Gpu>);
 
 impl Device {
     /// `newCommandQueueWithMaxCommandBufferCount:`; `newCommandQueue` is this call with 64.
@@ -78,7 +79,7 @@ impl Device {
                 max: max_command_buffer_count,
                 live: Mutex::new(Live {
                     count: 0,
-                    objects: Vec::new(),
+                    records: Vec::new(),
                 }),
                 room: Condvar::new(),
                 last_end: AtomicU64::new(0),
@@ -125,13 +126,13 @@ impl CommandQueue {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         live.count += 1;
-        let kept = live.objects.pop().unwrap_or_default();
+        let record = (live.records.pop()).map_or_else(Box::default, |record| record.0);
         drop(live);
         core.counters.rise(Gauge::CommandBuffers);
         Ok(CommandBuffer::new(
             Arc::clone(&self.inner),
             self.device.clone(),
-            kept,
+            record,
         ))
     }
 
@@ -210,14 +211,13 @@ impl QueueInner {
     }
 
     /// A command buffer of the queue retired, or was dropped uncommitted: its place goes back,
-    /// and `kept`, its kept-object lists emptied, for the next command buffer made. Its gauge
-    /// falls first, so a command buffer made in the freed place never reads one more live than
-    /// the queue holds.
-    pub(crate) fn release(&self, kept: Objects) {
+    /// and `record`, emptied, for the next command buffer made. Its gauge falls first, so a command
+    /// buffer made in the freed place never reads one more live than the queue holds.
+    pub(crate) fn release(&self, record: Box<Gpu>) {
         self.counters.fall(Gauge::CommandBuffers);
         let mut live = lock(&self.live);
         live.count -= 1;
-        live.objects.push(kept);
+        live.records.push(Emptied(record));
         drop(live);
         self.room.notify_one();
     }

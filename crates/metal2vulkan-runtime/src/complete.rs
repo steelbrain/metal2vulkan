@@ -165,13 +165,13 @@ pub(crate) struct Sent {
 enum Item {
     Command {
         cb: Arc<CbInner>,
-        gpu: Gpu,
+        gpu: Box<Gpu>,
         handlers: Handlers,
         error: Option<CommandBufferError>,
         /// How many of its two queries a submission wrote.
         written: u32,
     },
-    Upload(Upload),
+    Upload(Box<Upload>),
     /// A Managed buffer's copy-in the submission took (`crate::capture`).
     CopyIn(CopyIn),
     /// A submission with nothing else that retires: a part of a command buffer that goes at an
@@ -514,7 +514,7 @@ impl Done {
                 held,
                 last,
                 lost: false,
-                item: Item::Upload(upload),
+                item: Item::Upload(Box::new(upload)),
             });
         }
         for copy_in in copy_ins {

@@ -3,7 +3,7 @@
 //! count; clearing releases every object, and frees a list grown past the bound, and the set of
 //! blocks a recording writes too. The address hasher spreads integer keys over a set's buckets.
 
-use crate::kept::{Handle, Kept, KEPT_BOUND};
+use crate::kept::{empty, Handle, Kept, KEPT_BOUND};
 use std::sync::Arc;
 
 /// A handle of an object and of its device, as the runtime's buffers, textures and sampler
@@ -120,6 +120,19 @@ fn a_list_grown_past_the_bound_is_freed_at_its_clear() {
         assert!(kept.hold(probe), "the next recording keeps each object");
         assert!(!kept.hold(probe), "once");
     }
+}
+
+/// A record's plain list (`crate::command::Gpu`) emptied keeps its room up to its bound, for the next
+/// command buffer, and gives it back past the bound.
+#[test]
+fn a_record_s_list_keeps_its_room_within_its_bound_alone() {
+    let mut list = Vec::with_capacity(4);
+    list.extend([1u32, 2, 3, 4]);
+    empty(&mut list, 4);
+    assert_eq!((list.len(), list.capacity()), (0, 4), "within the bound");
+    list.extend([1, 2, 3, 4, 5]);
+    empty(&mut list, 4);
+    assert_eq!((list.len(), list.capacity()), (0, 0), "grown past it");
 }
 
 /// The set of blocks a recording writes (`ByKind::wrote_blocks`) holds each block once however

@@ -9,10 +9,11 @@
 //! flight.
 //! Every later use, and every binding slot an encoder fills with it, borrows the object alone
 //! ([`Lent`]), one word as the list keeps it, and changes no count. The lists and their address
-//! sets keep their capacity from one recording of a queue to the next, up to [`KEPT_BOUND`] objects each, so a recording past
-//! the first allocates for its objects only where it uses more than any before it did, or more
-//! than the bound. They live in one allocation that moves whole between the queue and its command
-//! buffers ([`Objects`]), so a command buffer allocates and frees none of it.
+//! sets keep their capacity from one recording of a queue to the next, up to [`KEPT_BOUND`]
+//! objects each, so a recording past the first allocates for its objects only where it uses more
+//! than any before it did, or more than the bound. They live in the command buffer's record
+//! (`crate::command::Gpu`), one allocation that moves whole between the queue and its command
+//! buffers, so a command buffer allocates and frees none of it.
 
 use crate::buffer::Buffer;
 use crate::handed::Noted;
@@ -143,13 +144,14 @@ impl<T> Deref for Uncounted<T> {
 /// game streams (at most 128, of textures), and a cap on memory, not a fit to them: a smaller
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
-/// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
-/// at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), and the
-/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB),
-/// and the notes of memory another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB):
-/// 29 KiB; and, however many render encoders it had, one's argument tables
-/// ([`ByKind::render_tables`], at most 12 KiB) and one checked pass with its lists' room
-/// ([`ByKind::pass`], at most 8 KiB): 49 KiB, so 3.1 MiB for a queue of 64 command buffers.
+/// At most, then, a queue keeps for each command buffer it holds at once (`crate::command::Gpu`)
+/// eight lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), the
+/// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of memory
+/// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 29 KiB; however many render
+/// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB) and checked
+/// pass with its lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
+/// (`crate::command::Gpu::clear`, at most 11 KiB): 60 KiB, so 3.8 MiB for a queue of 64 command
+/// buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// A set of numbers other than 0, addresses of objects or numbers of blocks, asked at every binding
@@ -230,6 +232,14 @@ impl Numbers {
             self.places.fill(0);
             self.len = 0;
         }
+    }
+}
+
+/// Empties `list`, keeping its room for the next recording up to `bound` items.
+pub(crate) fn empty<T>(list: &mut Vec<T>, bound: usize) {
+    list.clear();
+    if list.capacity() > bound {
+        list.shrink_to_fit();
     }
 }
 
@@ -315,28 +325,6 @@ impl<T: Handle> Kept<T> {
             self.list.clear();
             self.addresses.clear();
         }
-    }
-}
-
-/// Every object a recording keeps, by kind ([`ByKind`]), in one allocation that moves whole: from
-/// its queue to a command buffer made, and back at the command buffer's retirement, for the next
-/// one made. The thread that makes a command buffer allocates none of it, so the thread that
-/// retires one frees nothing the making thread allocated; only a queue's first command buffers,
-/// one per command buffer it holds at once, allocate one.
-#[derive(Default)]
-pub(crate) struct Objects(Box<ByKind>);
-
-impl Deref for Objects {
-    type Target = ByKind;
-
-    fn deref(&self) -> &ByKind {
-        &self.0
-    }
-}
-
-impl DerefMut for Objects {
-    fn deref_mut(&mut self) -> &mut ByKind {
-        &mut self.0
     }
 }
 
@@ -429,21 +417,13 @@ impl ByKind {
         self.render_pipelines.clear();
         self.variants.clear();
         self.contents.clear();
-        if self.managed.capacity() > KEPT_BOUND {
-            self.managed = Vec::new();
-        } else {
-            self.managed.clear();
-        }
+        empty(&mut self.managed, KEPT_BOUND);
         if self.wrote_blocks.len() > KEPT_BOUND {
             self.wrote_blocks = Numbers::default();
         } else {
             self.wrote_blocks.clear();
         }
-        if self.handed.capacity() > KEPT_BOUND {
-            self.handed = Vec::new();
-        } else {
-            self.handed.clear();
-        }
+        empty(&mut self.handed, KEPT_BOUND);
     }
 }
 
