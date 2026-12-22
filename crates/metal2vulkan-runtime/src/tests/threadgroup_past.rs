@@ -1,7 +1,7 @@
 //! A kernel's accesses past its threadgroup memory stay out of every other thread's work, on every
 //! device of the cfg's kind (docs/API.md, "Threadgroup memory"): 64 threadgroups of 64 threads
 //! each write their own word of every threadgroup array the kernel has, then store past each
-//! array's end by a distance the encoder gives, 128 words to a gibibyte, past all the kernel's
+//! array's end by a distance the encoder gives, 256 words to a gibibyte, past all the kernel's
 //! threadgroup memory. After a barrier each array still holds what its own threadgroup wrote,
 //! which a store that left for a neighbouring threadgroup's memory would not leave.
 //!
@@ -186,8 +186,9 @@ declare void @air.wg.barrier(i32, i32)
             let mut buffers = Buffers::sized(&device, u64::from(threads) * 16);
             let out = buffers.of(&device, &vec![0xEE; threads as usize * 16]);
             let queue = device.new_command_queue(1).expect("a queue");
-            // Past every array of either kernel: 128 words, a few KiB, a MiB, a GiB.
-            let distances = [128u32, 1 << 10, 1 << 13, 1 << 18, 1 << 28];
+            // Past every array of either kernel, a region's step of 512 bytes with it: 256 words, a
+            // few KiB, a MiB, a GiB.
+            let distances = [256u32, 1 << 10, 1 << 13, 1 << 18, 1 << 28];
             for ((kernel, state, sized, words), past) in
                 (kernels.iter()).flat_map(|kernel| distances.map(|past| (kernel, past)))
             {

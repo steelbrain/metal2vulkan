@@ -1031,9 +1031,11 @@ impl ComputeCommandEncoder {
         Ok(())
     }
 
-    /// `setThreadgroupMemoryLength:atIndex:`: a specialization constant of the pipeline, rounded up
-    /// to a multiple of 16 bytes, as Metal takes the length only in multiples of 16: lengths 17 and
-    /// 32 run one pipeline.
+    /// `setThreadgroupMemoryLength:atIndex:`: a specialization constant of the pipeline. A dispatch
+    /// counts it rounded up to a multiple of 16 bytes, as Metal takes the length only in multiples
+    /// of 16, and gives the kernel the next multiple of 512 where the device's threadgroup memory
+    /// has room for every length so rounded: lengths 16 and 512 run one pipeline. The README's
+    /// Compute encoders say why.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more.
     pub fn set_threadgroup_memory_length(&mut self, length: u32, index: u32) -> Result<(), Error> {
@@ -2233,11 +2235,10 @@ pub(crate) fn imageblock_checked([width, height]: [u32; 2]) -> Result<(), Error>
 }
 
 /// What a kernel's `VkPipeline` specializes of its threadgroup memory beside its own: the lengths
-/// of its threadgroup arguments, each rounded up to a multiple of 16 bytes (Metal takes a length
-/// only in multiples of 16, and a kernel reads none of the bytes past the one it asked for), in
-/// the order of `Interface::threadgroups`, held inline (a kernel takes at most [`BUFFER_SLOTS`],
-/// the indices `setThreadgroupMemoryLength:atIndex:` takes, as its state's make refuses a module
-/// with more), and its explicit imageblock's size.
+/// of its threadgroup arguments, each rounded up as [`threadgroup_memory`] says, in the order of
+/// `Interface::threadgroups`, held inline (a kernel takes at most [`BUFFER_SLOTS`], the indices
+/// `setThreadgroupMemoryLength:atIndex:` takes, as its state's make refuses a module with more),
+/// and its explicit imageblock's size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Lengths {
     words: [u32; BUFFER_SLOTS as usize],
@@ -2263,11 +2264,18 @@ impl Lengths {
     }
 }
 
+/// The step a threadgroup memory length is rounded up to where the device's limit leaves room:
+/// AMD's GFX7 to GFX12 hand a threadgroup its memory in steps of 512 bytes, which hide a program
+/// whose kernel reaches a little past the length it sets (the README's Compute encoders).
+const THREADGROUP_STEP: u32 = 512;
+
 /// The threadgroup memory lengths of `kernel`'s threadgroups, from the encoder's `set` (0 for an
-/// index it set none at), each rounded up to a multiple of 16 bytes (`u32::MAX` past the largest,
-/// which no device takes), with its imageblock's size where it reaches one, checked at workgroup
-/// `local` against the device's `max` bytes, the imageblock's cells included; its refusal names
-/// the content's `static_length` ([`Compiled::static_length`]).
+/// index it set none at), with its imageblock's size where it reaches one. Each is rounded up to a
+/// multiple of 16 bytes, as Metal takes one (`u32::MAX` past the largest, which no device takes),
+/// and all are checked at workgroup `local` against the device's `max` bytes, the imageblock's
+/// cells included; the refusal names the content's `static_length` ([`Compiled::static_length`]).
+/// Then each is rounded up to a multiple of [`THREADGROUP_STEP`], where the sum of those is within
+/// `max` too, else none is.
 pub(crate) fn threadgroup_memory(
     kernel: &Kernel,
     set: Sizes<'_>,
@@ -2289,7 +2297,10 @@ pub(crate) fn threadgroup_memory(
         None => 0,
     };
     let threads = local.iter().map(|&axis| u64::from(axis)).product::<u64>();
-    let length = (kernel.interface.memory).bytes(lengths.as_slice(), imageblock, threads);
+    let bytes = |lengths: &Lengths| {
+        (kernel.interface.memory).bytes(lengths.as_slice(), imageblock, threads)
+    };
+    let length = bytes(&lengths);
     if length > u64::from(max) {
         return Err(Error::Limit(Limit::ThreadgroupMemory {
             length,
@@ -2297,7 +2308,17 @@ pub(crate) fn threadgroup_memory(
             static_length,
         }));
     }
-    Ok(lengths)
+    if lengths.count == 0 {
+        return Ok(lengths);
+    }
+    let mut stepped = lengths;
+    for word in &mut stepped.words[..usize::from(lengths.count)] {
+        *word = (word.checked_next_multiple_of(THREADGROUP_STEP)).unwrap_or(u32::MAX);
+    }
+    match bytes(&stepped) <= u64::from(max) {
+        true => Ok(stepped),
+        false => Ok(lengths),
+    }
 }
 
 fn threadgroup_length(set: &[(u32, u32)], index: u32) -> u32 {

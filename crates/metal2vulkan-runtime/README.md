@@ -5428,6 +5428,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   arena's sink, as Metal on Apple silicon keeps it, and an access past a local array the
   translator holds as a typed object stays inside that object, a store dropped and a load's value
   unspecified (docs/API.md, "Threadgroup memory", in section 3 and in the accepted differences).
+- Each threadgroup memory length set is then rounded up to a multiple of 512 bytes, where the
+  device's limit holds every one so rounded, and else none is; 0 stays 0. A program may set a
+  threadgroup memory length a little below what its kernel reaches. AMD's GFX7 to GFX12 hand the
+  memory out in steps of 512 bytes (LLVM 23.1.5, `LDS_SIZE`), so there the kernel reaches the rest
+  of the step, which past the length would read 0 here. The rounding changes no refusal and no
+  answer: the limit above counts the lengths rounded to 16. A length whose step passes the limit
+  runs at its own bytes, and a function's own threadgroup variables are not rounded, as no call sets
+  their sizes. Tests: `tests::threadgroup_step`.
 - A threadgroup access whose index the translation does not prove in range is contained, and
   the containment costs GPU time. A typed threadgroup object's flat index takes one `umin` to the
   object's sink leaf, and an arena access one `umin` to the arena's sink, a load past the arena's
@@ -6059,7 +6067,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (Kernels past the stage bound, below). A kernel's `VkPipeline` at a threadgroup size,
   threadgroup memory lengths and an explicit imageblock's size only a dispatch gives is made at
   the consumer's `prepare_dispatch` call (below) or at the dispatch: one per module, threadgroup
-  size, threadgroup memory lengths (each rounded up to a multiple of 16 bytes) and imageblock
+  size, threadgroup memory lengths (each rounded up, Compute encoders above) and imageblock
   size, of which a module keeps 64 (Known gaps of pipeline states, below), on the encoding thread
   that first dispatches any of its states with them, which waits for it. Nothing the runtime records depends on when a compile finishes: there is one recorded
   form, made after the wait. Each such wait is counted in `Metrics::first_use_waits`, with its
@@ -6947,8 +6955,8 @@ cache is answered compile-required on both.
   evicted and made again (release build, no validation layer, the drivers' disk caches off): 313 µs
   and then 104 µs on lavapipe (llvmpipe, LLVM 23.1.4), 2,727 µs and then 5.1 µs on an RTX 3090.
   `Gauges::kernel_variants` counts the live variants. A dispatch's threadgroup memory length is
-  rounded up to a multiple of 16 bytes, the only lengths Metal takes, so lengths within one multiple
-  run one variant; each threadgroup size is a variant of its own, as a `VkPipeline` fixes its
+  rounded up to a multiple of 512 bytes where the device has room (Compute encoders, above), so the
+  lengths of one step, 32 multiples of 16, run one variant; each threadgroup size is a variant of its own, as a `VkPipeline` fixes its
   workgroup size (30,343 sizes at 1,024 threads), and so is each imageblock size. Tests:
   `tests::kernel_variants`.
 - A compute kernel with an explicit imageblock runs at the size the compute encoder's

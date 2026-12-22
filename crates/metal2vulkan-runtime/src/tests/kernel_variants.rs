@@ -1,7 +1,7 @@
 //! A kernel's variants, its `VkPipeline`s by workgroup size, threadgroup memory lengths,
 //! imageblock size and tiles, under a device cfg on every device of the cfg's kind:
 //!
-//! - threadgroup memory lengths within one multiple of 16 bytes run one variant;
+//! - threadgroup memory lengths within one step of 512 bytes run one variant;
 //! - dispatched at 70 keys, each in a command buffer of its own that retires before the next, a
 //!   kernel keeps 64: the first 8 it made and the 56 dispatched last;
 //! - one command buffer dispatches 70 keys: it holds every variant past the first 8, each
@@ -24,12 +24,12 @@ mod on_device {
     };
 
     /// The keys the walks take: 35 threadgroup sizes, one row wide, at threadgroup memory lengths
-    /// of 0 and 16 bytes.
+    /// of 0 and 512 bytes.
     const KEYS: usize = 70;
 
     /// Key `k`'s threadgroup size and threadgroup memory length: 70 and past it a third length.
     fn key(k: usize) -> ([u32; 3], u32) {
-        ([(k % 35) as u32 + 1, 1, 1], 16 * (k / 35) as u32)
+        ([(k % 35) as u32 + 1, 1, 1], 512 * (k / 35) as u32)
     }
 
     /// Whether the pipeline of key `k`'s dispatch of `state` is made.
@@ -108,10 +108,10 @@ mod on_device {
         live
     }
 
-    /// Lengths rounded up to one multiple of 16 bytes run one variant, as Metal takes a length
-    /// only in multiples of 16: 17 and 32 one, 16 and 33 others.
+    /// Lengths within one step of 512 bytes run one variant, all 32 multiples of 16 of a step; 0
+    /// and 513 run others.
     #[test]
-    fn every_device_runs_lengths_of_one_multiple_of_16_as_one_variant() {
+    fn every_device_runs_lengths_of_one_step_as_one_variant() {
         each_device(Label::KernelVariantLengths, |name, _, device| {
             let state = step_with_length(&device);
             let groups = Dispatch::Threadgroups([1, 1, 1]);
@@ -119,9 +119,11 @@ mod on_device {
                 let answer = state.dispatch_variant(groups, [4, 1, 1], &[(0, length)], [1, 1]);
                 answer.expect("a key")
             };
-            assert_eq!(variant(17).0, variant(32).0, "{name}");
-            assert_ne!(variant(16).0, variant(32).0, "{name}");
-            assert_ne!(variant(33).0, variant(32).0, "{name}");
+            for length in (1..=32).map(|n| 16 * n).chain([1, 17]) {
+                assert_eq!(variant(length).0, variant(512).0, "{name}: {length}");
+            }
+            assert_ne!(variant(0).0, variant(512).0, "{name}");
+            assert_ne!(variant(513).0, variant(512).0, "{name}");
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let queue = device.new_command_queue(1).expect("a queue");
@@ -134,9 +136,9 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
             retired(name, &device.counters(), command_buffer);
-            assert!(variant(32).1, "{name}: 32 bytes run 17's variant");
+            assert!(variant(512).1, "{name}: 512 bytes run 17's variant");
             assert_eq!(device.counters().gauges().kernel_variants, 1, "{name}");
-            println!("kernel_variant_lengths: {name}: 17 and 32 bytes run one variant");
+            println!("kernel_variant_lengths: {name}: 17 to 512 bytes run one variant");
         });
     }
 
