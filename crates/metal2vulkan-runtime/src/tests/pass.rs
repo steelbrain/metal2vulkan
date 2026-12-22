@@ -476,8 +476,9 @@ mod on_device {
             }
 
             // A load and store keeps the texels; a clear cut to 2x1 reaches 32 pixels a side, cut
-            // to the 4x2 level: the whole level. Two passes, two barriers each, and no new view;
-            // under unified image layouts the second pass's start and the command buffer's end.
+            // to the 4x2 level: the whole level. Two passes, the first beginning no rendering and
+            // recording nothing, the second two barriers, and the command buffer's end, and no new
+            // view; under unified image layouts the second pass's start and the end.
             let mut keep = RenderPassDescriptor::default();
             keep.color_attachments[0].texture = Some(colors.clone());
             keep.color_attachments[0].level = 1;
@@ -504,7 +505,7 @@ mod on_device {
                     after.barriers - before.barriers,
                     after.passes - before.passes,
                 ),
-                (1, if unified { 2 } else { 5 }, 2),
+                (1, if unified { 2 } else { 3 }, 2),
                 "{name}: submissions, barriers, passes"
             );
             assert_eq!(
