@@ -1714,7 +1714,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// control points and patches, and a plain vertex function's layouts that the de-indexed and
 /// private list forms and a pipeline made for indirect command buffers pull; the render encoder's alpha test
 /// reference code a fragment function under the private alpha test compares with
-/// (`PushField::AlphaTestReference`); the index of the sampled-texture array's element a
+/// (`PushField::AlphaTestReference`); the positions of the pass's samples
+/// (`PushField::SamplePositions`); the index of the sampled-texture array's element a
 /// fragment function reads a colour attachment through (`PushField::FetchedColor`, framebuffer
 /// fetch on a device with neither ordered form), and the second-plane array's element of its
 /// alpha plane where the attachment holds one (`PushField::FetchedPlane`); the stencil bit a fragment function whose
@@ -1768,6 +1769,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::StageInStride(_)
         | PushField::VertexBufferStride(_)
         | PushField::AlphaTestReference
+        | PushField::SamplePositions
         | PushField::FetchedColor { .. }
         | PushField::FetchedPlane { .. }
         | PushField::StencilBit

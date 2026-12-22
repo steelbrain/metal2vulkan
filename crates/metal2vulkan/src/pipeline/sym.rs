@@ -673,6 +673,12 @@ pub enum PushField {
     /// unorm code as Metal's alpha test compares it (`bind::alpha_test_code` of the reference),
     /// which the function compares its color 0's alpha's code with.
     AlphaTestReference,
+    /// Where the render pass's samples lie in a pixel, for a fragment function that calls
+    /// `get_sample_position()` (`RuntimeFact::SamplePositions`): a `uvec4` of 16 bits a sample,
+    /// sample 0 in the low half of the first word, each `x` in its low byte and `y` in its high
+    /// one, in sixteenths of a pixel from its top left corner (0 to 16). A sample the pass has none
+    /// of may hold any value.
+    SamplePositions,
     /// Under the identity domains, the sampler a sample takes through a constexpr sampler
     /// (`SamplerRef::Constexpr`), used as the field's [`CombinedSampler`] states: one `u32`, the
     /// index (1 to 3,999, `docs/RESOURCE-ID.md`) of the element of the set-1 sampler array of the

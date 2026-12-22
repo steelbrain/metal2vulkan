@@ -2643,6 +2643,7 @@ impl Parameters {
                 | FieldValue::PatchIndices
                 | FieldValue::ControlPointIndices
                 | FieldValue::AlphaTestReference
+                | FieldValue::SamplePositions
                 | FieldValue::FetchedColor(_)
                 | FieldValue::FetchedPlane(_)
                 | FieldValue::RenderTargetArrayLength

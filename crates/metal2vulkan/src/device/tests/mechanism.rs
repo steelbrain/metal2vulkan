@@ -92,6 +92,7 @@ fn every_fact() -> Vec<RuntimeFact> {
         },
         RuntimeFact::PrivateArena { slot_bytes: 28_704 },
         RuntimeFact::StencilBitDraws,
+        RuntimeFact::SamplePositions,
         RuntimeFact::RobustStorageBuffers,
         RuntimeFact::CommandCopies,
     ]
@@ -152,6 +153,7 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::GridTiles => 38,
         RuntimeFact::PrivateArena { .. } => 50,
         RuntimeFact::StencilBitDraws => 51,
+        RuntimeFact::SamplePositions => 54,
         RuntimeFact::RobustStorageBuffers => 44,
         RuntimeFact::ViewportFold => 52,
         RuntimeFact::CommandCopies => 53,
@@ -162,7 +164,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..54).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..55).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -234,7 +236,8 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::AccelerationStructureInstanceCount { .. }
                 | RuntimeFact::ViewportCount
                 | RuntimeFact::PrivateArena { .. }
-                | RuntimeFact::StencilBitDraws => Mechanism::PushConstant,
+                | RuntimeFact::StencilBitDraws
+                | RuntimeFact::SamplePositions => Mechanism::PushConstant,
                 RuntimeFact::AliasedImageblock { .. } | RuntimeFact::CommandCopies => {
                     Mechanism::None
                 }

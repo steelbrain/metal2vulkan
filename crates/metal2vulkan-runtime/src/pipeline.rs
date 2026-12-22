@@ -1196,6 +1196,9 @@ pub(crate) enum FieldValue {
     /// 8-bit unorm code a fragment function under the private alpha test compares its color 0's
     /// alpha with (`metal2vulkan::bind::alpha_test_code`), Metal's 1 until the encoder sets it.
     AlphaTestReference,
+    /// Four `u32`s: where the pass's samples lie, for a fragment function that calls
+    /// `get_sample_position()` (`PushField::SamplePositions`, `crate::positions::words`).
+    SamplePositions,
     /// A `u32`: the index of the sampled-texture array element through which the fragment
     /// function reads colour attachment `n` of the pass (`PushField::FetchedColor`), the
     /// attachment's texture's second element: its view in the feedback layout, or of its image's

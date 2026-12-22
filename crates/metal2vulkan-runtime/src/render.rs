@@ -1750,6 +1750,9 @@ fn draws(
             // the `SpecKey::SampleCount` constant, which the state's creation sets to its
             // `rasterSampleCount`, the count of every pass it draws in (`renders_into`).
             RuntimeFact::SampleCount => {}
+            // Where the pass's samples lie (`get_sample_position()`), which each draw pushes
+            // (`FieldValue::SamplePositions`).
+            RuntimeFact::SamplePositions => {}
             // The vertex amplification count (`[[amplification_count]]`): the
             // `SpecKey::AmplificationCount` constant, which the state's creation sets to 1, the
             // count of every draw of it: the runtime makes no state whose
@@ -2010,6 +2013,8 @@ fn draws(
                 // The encoder's reference, which a fragment function under the private alpha test
                 // compares its color 0's alpha with.
                 PushField::AlphaTestReference => FieldValue::AlphaTestReference,
+                // The pass's sample positions, which a fragment function reads by index.
+                PushField::SamplePositions if at == FRAGMENT => FieldValue::SamplePositions,
                 // The element a fragment function reads a colour attachment through, which the
                 // draw pushes for the pass's attachment there.
                 PushField::FetchedColor { color, .. } if at == FRAGMENT => {

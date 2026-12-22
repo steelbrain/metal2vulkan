@@ -190,6 +190,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::ViewportFold => FieldShape::UVec4Array(1),
         // The alpha test reference's code.
         PushField::AlphaTestReference => FieldShape::U32,
+        // Eight samples' positions, two bytes each.
+        PushField::SamplePositions => FieldShape::UVec4Array(1),
         // Base vertex, base instance.
         PushField::BaseVertexInstance => FieldShape::UVec2,
         // The draw's vertices per primitive, and the stencil bit a draw keeps.

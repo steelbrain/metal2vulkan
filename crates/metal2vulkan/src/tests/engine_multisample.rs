@@ -24,6 +24,8 @@
 //! - `get_num_samples()` reads the `SampleCount` specialization constant, which the pipeline's
 //!   plan sets to its sample count (the owned fixture `engine/spc_num_samples`), also where the
 //!   call has no operand, as Metal 1.1 to 2.0 compile it (`engine/sample_count_metal20`).
+//! - `get_sample_position()` reads the words the consumer pushes for the pass's samples (the owned
+//!   fixture `engine/sample_position_reads`).
 //!
 //! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile) for
 //! each stage module; on `moltenvk-m3` the multisampled fragment modules also convert to MSL and
@@ -44,9 +46,12 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    engine_dir, llvm_assemble, moltenvk_msl_compile, profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble, moltenvk_msl_compile, profile,
+    typed_module, AssembleError,
 };
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
@@ -640,4 +645,36 @@ fn the_sample_count_reads_alike_without_its_operand() {
         Some(format!("{:?}", m.blocks()))
     };
     assert_eq!(code("sample_count_metal20"), code("spc_num_samples"));
+}
+
+/// `get_sample_position()` reads the words the consumer pushes for the pass's samples, 16 bytes,
+/// and states the fact they answer, on each profile; the SPIR-V is valid there. A function that
+/// asks for the sample count alone pushes none.
+#[test]
+fn a_sample_position_reads_the_pushed_words() {
+    let bitcode = |fixture: &str| match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("{fixture}: {why}"),
+    };
+    for (fixture, reads) in [("sample_position_reads", true), ("spc_num_samples", false)] {
+        let Some(bc) = bitcode(fixture) else {
+            return;
+        };
+        for stem in ["moltenvk-m3", "runtime-floor", "amd-780m-radv"] {
+            let what = format!("{fixture} on {stem}");
+            let p = profile(stem).expect("profile");
+            let a = compile(&bc, fixture, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let pushed = (a.interface.push.fields.iter())
+                .find(|f| f.field == PushField::SamplePositions)
+                .map(|f| f.size);
+            assert_eq!(pushed, reads.then_some(16), "{what}");
+            let fact = a.facts.contains(&RuntimeFact::SamplePositions);
+            assert_eq!(fact, reads, "{what}");
+        }
+    }
 }

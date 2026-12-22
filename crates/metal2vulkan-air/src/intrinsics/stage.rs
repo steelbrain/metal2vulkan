@@ -170,6 +170,9 @@ pub enum Fragment {
         /// Whether the declaration takes the operand.
         operand: bool,
     },
+    /// `air.get_sample_position.v2f32`: `<2 x float> (i32 index, i32)`, where sample `index` of the
+    /// render pass lies in its pixel, from the top left corner.
+    SamplePosition,
     /// `air.quad_is_helper_thread` and `air.simd_is_helper_thread`: `i1 ()`, whether the calling
     /// thread is a helper. Apple's compiler takes both in every stage, and Metal answers them alike
     /// for every thread (measured): a fragment function's helper, one rasterization runs only to
@@ -198,6 +201,7 @@ impl Fragment {
                 integer: true,
             },
             "get_num_samples.i32" => Fragment::NumSamples { operand: true },
+            "get_sample_position.v2f32" => Fragment::SamplePosition,
             "quad_is_helper_thread" | "simd_is_helper_thread" => Fragment::IsHelperThread,
             _ => return None,
         })
@@ -227,6 +231,10 @@ impl Fragment {
                     true => Signature::new(i32s, &[i32s]),
                     false => Signature::new(i32s, &[]),
                 }
+            }
+            Fragment::SamplePosition => {
+                let i32s = num(Elem::I32, 1);
+                Signature::new(num(Elem::F32, 2), &[i32s, i32s])
             }
             Fragment::IsHelperThread => Signature::new(num(Elem::I1, 1), &[]),
         }

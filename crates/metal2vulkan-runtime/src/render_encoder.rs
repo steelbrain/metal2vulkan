@@ -8052,10 +8052,11 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// `shadow_slots`, which reads a shadow, through its second element, the shadow's; a colour
 /// attachment of `pass` the fragment function reads is read through its texture's second element; a
 /// slot or colour of `in_place` reads its colour's input attachment, or a colour its tile image,
-/// its word's bit 31 set; the alpha test's code and the encoder's viewport count are the encoder's;
-/// a patch draw's addresses are those of its tessellation factors, its patch indices and its
-/// control-point indices, `[factors, patches, control_points]`, each 0 where it has none, and its
-/// factors' instance stride and scale the encoder's.
+/// its word's bit 31 set; the sample positions are the pass's; the alpha test's code and the
+/// encoder's viewport count are the encoder's; a patch draw's addresses are those of its
+/// tessellation factors, its patch indices and its control-point indices, `[factors, patches,
+/// control_points]`, each 0 where it has none, and its factors' instance stride and scale the
+/// encoder's.
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     (tables, (nil, zero, whole), [factors, patches, control_points]): (
@@ -8168,6 +8169,17 @@ fn fill_push(
             }
             FieldValue::AlphaTestReference => {
                 bytes[at..at + 4].copy_from_slice(&alpha_test.to_le_bytes());
+            }
+            FieldValue::SamplePositions => {
+                let words = crate::positions::words(&pass.set_positions, pass.samples);
+                for (to, word) in bytes[at..at + 16]
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(words)
+                {
+                    *to = word.to_le_bytes();
+                }
             }
             // The pass's attachment's texture's second element, which the draw's attachment reads
             // checked (`attachment_reads`), or, where it reads the colour in place, bit 31.

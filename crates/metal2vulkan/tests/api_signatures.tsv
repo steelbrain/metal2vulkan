@@ -8303,6 +8303,7 @@ variant	metal2vulkan-air::intrinsics::Fragment::Discard	Discard
 variant	metal2vulkan-air::intrinsics::Fragment::IsHelperThread	IsHelperThread
 variant	metal2vulkan-air::intrinsics::Fragment::MapCoordinates	MapCoordinates { to_physical: bool, integer: bool }
 variant	metal2vulkan-air::intrinsics::Fragment::NumSamples	NumSamples { operand: bool }
+variant	metal2vulkan-air::intrinsics::Fragment::SamplePosition	SamplePosition
 variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentMemory	AbsentMemory(AbsentAccess)
 variant	metal2vulkan-air::intrinsics::FunctionConstant::AbsentRead	AbsentRead(super::texture::Texture)
 variant	metal2vulkan-air::intrinsics::FunctionConstant::IsDefined	IsDefined
@@ -10807,6 +10808,7 @@ variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddre
 variant	metal2vulkan::pipeline::PushField::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::PushField::ReplayRegionAddress	ReplayRegionAddress
 variant	metal2vulkan::pipeline::PushField::RowsTable	RowsTable
+variant	metal2vulkan::pipeline::PushField::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::PushField::SlotBindOffset	SlotBindOffset(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotBounds	SlotBounds(SlotRef)
 variant	metal2vulkan::pipeline::PushField::SlotGuestBase	SlotGuestBase(SlotRef)
@@ -10874,6 +10876,7 @@ variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTarge
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
+variant	metal2vulkan::pipeline::RuntimeFact::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
 variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }

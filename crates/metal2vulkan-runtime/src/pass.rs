@@ -1095,6 +1095,9 @@ pub(crate) struct Pass {
     /// than the defaults (`crate::positions::check`): its draws take pipelines made for them, and
     /// the encoder records them before its first draw.
     pub(crate) positions: Option<crate::positions::PassPositions>,
+    /// The positions its descriptor sets, as set, which a fragment function that calls
+    /// `get_sample_position()` reads (`crate::positions::words`): empty for the defaults.
+    pub(crate) set_positions: Vec<crate::SamplePosition>,
     /// On a device without the attachment feedback loop, the render pass objects, framebuffer and
     /// clear values its begins name (`crate::render_pass`), which the encoder sets as it begins
     /// the pass; `None` on a device with the loop, where the pass is a dynamic
@@ -1126,6 +1129,7 @@ impl Default for Pass {
             resolving: false,
             boxes_draws: false,
             positions: None,
+            set_positions: Vec::new(),
             still: 0,
             objects: None,
             stands_in: false,
@@ -1150,6 +1154,7 @@ impl Pass {
         self.depth = None;
         self.stencil = None;
         self.positions = None;
+        self.set_positions.clear();
         self.still = 0;
         self.objects = None;
     }
@@ -1332,6 +1337,7 @@ impl Pass {
             depth: self.depth.as_ref().map(Target::continued),
             stencil: self.stencil.as_ref().map(Target::continued),
             positions: self.positions.clone(),
+            set_positions: self.set_positions.clone(),
             objects: None,
             ..*self
         };
@@ -1936,6 +1942,7 @@ impl Pass {
             self.samples,
             self.depth.is_some(),
         )?;
+        self.set_positions.clone_from(&d.sample_positions);
         self.input_layouts(core.feedback_loop);
         Ok(())
     }

@@ -896,6 +896,7 @@ codec_enum! {
         TextureRows(f0),
         RowsTable,
         ViewportFold,
+        SamplePositions,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1248,6 +1249,7 @@ codec_enum! {
         DepthRangeFold,
         ViewportFold,
         CommandCopies,
+        SamplePositions,
     }
     Mechanism {
         Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,

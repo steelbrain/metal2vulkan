@@ -105,6 +105,30 @@ pub(crate) fn standard(samples: u32) -> Option<&'static [[f32; 2]]> {
     })
 }
 
+/// What `get_sample_position()` answers in a pass of `samples` samples whose descriptor sets
+/// `positions` (empty for the defaults), as `PushField::SamplePositions` holds it: 16 bits a
+/// sample, two samples a word, each `x` in the low byte and `y` in the high one, in sixteenths of
+/// a pixel. A set coordinate is Metal's nearest sixteenth, a tie up, and 1.0 where that is the
+/// pixel's far edge, though the sample itself lies at 15/16 there ([`on_grid`]): an Apple M3 Max
+/// answers 1.0 for 0.97 and 0.99, 0.5625 for 0.53125 and 0.5 for 0.53. A sample past the positions
+/// lies at the pixel's corner.
+pub(crate) fn words(positions: &[SamplePosition], samples: vk::SampleCountFlags) -> [u32; 4] {
+    let sixteenths = |[x, y]: [f32; 2]| {
+        let units = |c: f32| (c * GRID + 0.5).floor() as u32;
+        units(x) | units(y) << 8
+    };
+    let own = match positions {
+        [] => standard(samples.as_raw()).unwrap_or(&[]),
+        _ => &[],
+    };
+    let mut words = [0; 4];
+    let set = positions.iter().map(|p| [p.x, p.y]);
+    for (sample, at) in set.chain(own.iter().copied()).take(8).enumerate() {
+        words[sample / 2] |= sixteenths(at) << (sample % 2 * 16);
+    }
+    words
+}
+
 /// The device's custom sample locations, where it answers `programmableSamplePositionsSupported`
 /// yes ([`Locations::offered`]).
 #[derive(Clone)]

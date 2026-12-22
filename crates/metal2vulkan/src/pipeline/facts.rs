@@ -25,6 +25,10 @@ pub enum RuntimeFact {
     IndirectGroupCount,
     /// Rasterization sample count.
     SampleCount,
+    /// The fragment function calls `get_sample_position()`: it reads where the pass's samples lie
+    /// from `PushField::SamplePositions`, which the consumer writes per draw. Metal answers the
+    /// positions the pass sets (`setSamplePositions:count:`), else its default ones.
+    SamplePositions,
     /// View shape of the texture bound to the slot (cube-as-2D-array).
     ImageViewShape { slot: SlotRef },
     /// How a vertex attribute is fetched (fixed-function or pulled, and the pulled format).
@@ -350,6 +354,7 @@ impl RuntimeFact {
             RuntimeFact::DispatchGrid => "DispatchGrid",
             RuntimeFact::IndirectGroupCount => "IndirectGroupCount",
             RuntimeFact::SampleCount => "SampleCount",
+            RuntimeFact::SamplePositions => "SamplePositions",
             RuntimeFact::ImageViewShape { .. } => "ImageViewShape",
             RuntimeFact::VertexFetch { .. } => "VertexFetch",
             RuntimeFact::VertexBufferStride { .. } => "VertexBufferStride",

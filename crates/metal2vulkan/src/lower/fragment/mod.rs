@@ -19,6 +19,11 @@
 //!   specialization constant (`RuntimeFact::SampleCount`, default 1), which the binder sets to the
 //!   pipeline's `rasterizationSamples`. A call with another operand is refused: no other operand's
 //!   meaning is established.
+//! - **Sample positions** (`get_sample_position`): Vulkan has no instruction that reads where a
+//!   sample lies, so the function reads the sample's sixteenths from the words the binder pushes
+//!   (`PushField::SamplePositions`, `RuntimeFact::SamplePositions`). An index past the pass's
+//!   samples, undefined in Metal, reads one of the eight samples the words hold. Metal's header
+//!   spells the call with second operand 0; another is refused, as the count's is.
 //! - **Stencil output**: a `[[stencil]]` output is `FragStencilRefEXT` where the device has
 //!   `VK_EXT_shader_stencil_export` (`stage_io`). Without it the function stores no reference and
 //!   keeps a fragment only where its output holds the bit the draw pushes, and the consumer draws
@@ -56,11 +61,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Fragment};
-use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value};
+use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::subgroup::OpBits;
 use crate::error::{Attachment, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
-use crate::lower::arith::legal::{form_on, Form};
+use crate::lower::arith::legal::{form_on, FloatFmt, Form, Held};
 use crate::lower::arith::ops;
 use crate::lower::emit::{EmitCx, FamilyDecls};
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
@@ -68,13 +73,13 @@ use crate::lower::stage_io;
 use crate::lower::strategy::FamilyStrategy;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{SpecKey, Stage};
+use crate::pipeline::sym::{PushField, SpecKey, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, KillForm};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ExecMode, IoDir, MemAccess, QuadDirection, StorageClass,
+    BinOp, ConstBits, Constant, ConvOp, ExecMode, IoDir, MemAccess, QuadDirection, StorageClass,
     Type as SType, UnOp,
 };
 
@@ -97,6 +102,8 @@ pub enum FragmentStrategy {
     Discard,
     /// `get_num_samples()`: the `SpecKey::SampleCount` constant in the result's form.
     NumSamples(Form),
+    /// `get_sample_position(index)`: the sample's sixteenths, from the pushed words.
+    SamplePosition(ValueId),
     /// `quad_is_helper_thread()` and `simd_is_helper_thread()`: in a fragment function
     /// `OpIsHelperInvocationEXT` where a discard demotes, else the `HelperInvocation` input, or a
     /// predicated discard's `discarded`; `false` in every other stage, as Metal answers there.
@@ -118,6 +125,7 @@ impl FamilyStrategy for FragmentStrategy {
         Cow::Borrowed(match self {
             FragmentStrategy::Discard => "fragment.discard",
             FragmentStrategy::NumSamples(_) => "fragment.num_samples",
+            FragmentStrategy::SamplePosition(_) => "fragment.sample_position",
             FragmentStrategy::IsHelperThread => "fragment.is_helper_thread",
             FragmentStrategy::Interpolate(_) => "fragment.interpolate",
             FragmentStrategy::Hoisted => "fragment.interpolate_hoisted",
@@ -133,6 +141,9 @@ impl FamilyStrategy for FragmentStrategy {
         match self {
             FragmentStrategy::Discard => 24,
             FragmentStrategy::NumSamples(_) => 16,
+            // The index's word and shift, each coordinate's byte, its float and its sixteenth, and
+            // their constants.
+            FragmentStrategy::SamplePosition(_) => 96,
             FragmentStrategy::IsHelperThread => 32,
             // An offset's move and clamp, and their constants, or a sample's mask; the read is
             // the parameter's use (`stage_io`).
@@ -746,7 +757,24 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
         Fragment::NumSamples { .. } if cx.stage == Stage::Fragment => {
             num_samples(cx, inst, &call.args)
         }
-        Fragment::NumSamples { .. } => Err(not_lowered()),
+        Fragment::SamplePosition if cx.stage == Stage::Fragment => {
+            let &[index, zero] = &call.args[..] else {
+                return Err(cx.invariant("get_sample_position takes two operands"));
+            };
+            if !is_zero(cx, zero) {
+                return Err(not_lowered());
+            }
+            let ty = cx
+                .value_ty(index)
+                .ok_or_else(|| cx.invariant("a sample index without a type"))?;
+            cx.lowered_repr(index, ty)?;
+            let index =
+                (cx.values.id(index)).ok_or_else(|| cx.invariant("a sample index out of range"))?;
+            cx.facts.insert(RuntimeFact::SamplePositions);
+            cx.push.insert(PushField::SamplePositions);
+            Ok(FragmentStrategy::SamplePosition(index))
+        }
+        Fragment::NumSamples { .. } | Fragment::SamplePosition => Err(not_lowered()),
         Fragment::IsHelperThread => {
             if cx.stage == Stage::Fragment {
                 cx.families.fragment.helper_queries = true;
@@ -754,6 +782,17 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
             Ok(FragmentStrategy::IsHelperThread)
         }
     }
+}
+
+/// Whether `operand` is the constant 0.
+fn is_zero(cx: &SelectCx<'_>, operand: Value) -> bool {
+    let Value::Const(c) = operand else {
+        return false;
+    };
+    matches!(
+        cx.entry.module.consts().get(c).map(|k| &k.value),
+        Some(Const::Int(0) | Const::Null)
+    )
 }
 
 /// `get_num_samples()`: the call with operand 0, as Metal's header spells it, or with none, as it
@@ -764,15 +803,12 @@ fn num_samples(
     inst: &Inst,
     args: &[Value],
 ) -> Result<FragmentStrategy, Error> {
-    let zero = match args {
+    let read = match args {
         [] => true,
-        [Value::Const(c)] => matches!(
-            cx.entry.module.consts().get(*c).map(|k| &k.value),
-            Some(Const::Int(0) | Const::Null)
-        ),
+        [operand] => is_zero(cx, *operand),
         _ => false,
     };
-    if !zero {
+    if !read {
         return Err(not_lowered());
     }
     let form = form_on(cx.entry, cx.profile, inst.ty)?;
@@ -781,6 +817,44 @@ fn num_samples(
     }
     cx.facts.insert(RuntimeFact::SampleCount);
     Ok(FragmentStrategy::NumSamples(form))
+}
+
+/// Where sample `index` of the pass lies, from `PushField::SamplePositions`: two samples a word,
+/// four words, so the index's low 3 bits name a sample and no other is read. A sixteenth of a small
+/// integer is exact.
+fn sample_position(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: SValue,
+) -> BResult<SValue> {
+    let k = |fb: &mut FunctionBuilder<'_>, n: u32| crate::memory::leaf::k32(fb, n);
+    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let words = cx.push_field(fb, PushField::SamplePositions)?;
+    let words = fb.composite_extract(words, &[0])?;
+    let (one, three, seven) = (k(fb, 1)?, k(fb, 3)?, k(fb, 7)?);
+    let index = fb.binary(BinOp::BitwiseAnd, index, seven)?;
+    let word = fb.binary(BinOp::ShiftRightLogical, index, one)?;
+    let word = fb.vector_extract_dynamic(words, word)?;
+    let half = fb.binary(BinOp::BitwiseAnd, index, one)?;
+    let four = k(fb, 4)?;
+    let shift = fb.binary(BinOp::ShiftLeftLogical, half, four)?;
+    let sample = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+    let eight = fb.binary(BinOp::ShiftLeftLogical, one, three)?;
+    let y = fb.binary(BinOp::ShiftRightLogical, sample, eight)?;
+    let byte = k(fb, 0xff)?;
+    let sixteenth = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 1,
+    };
+    let sixteenth = ops::fsplat(fb, sixteenth, 0.0625)?;
+    let mut lanes = Vec::with_capacity(2);
+    for lane in [sample, y] {
+        let units = fb.binary(BinOp::BitwiseAnd, lane, byte)?;
+        let units = fb.convert(ConvOp::ConvertUToF, units, f32_)?;
+        lanes.push(fb.binary(BinOp::FMul, units, sixteenth)?);
+    }
+    let v2 = fb.module().ty(SType::Vector { elem: f32_, len: 2 })?;
+    fb.composite_construct(v2, &lanes)
 }
 
 /// Emit strategy `s` of instruction `at` into the open block.
@@ -828,6 +902,15 @@ pub fn emit(
             let c = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
             let x = fb.module().const_value(c)?;
             let x = ops::mask(fb, *form, x)?;
+            cx.define(result, x);
+            Ok(())
+        }
+        FragmentStrategy::SamplePosition(index) => {
+            let Some(result) = cx.plan.values.inst(at) else {
+                return Err(cx.fail(format!("{at:?} is out of range")));
+            };
+            let index = cx.operand(fb, *index)?;
+            let x = sample_position(cx, fb, index)?;
             cx.define(result, x);
             Ok(())
         }

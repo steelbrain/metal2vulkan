@@ -8881,6 +8881,10 @@ cache is answered compile-required on both.
   or no `variableSampleLocations`), answers no; a pass there that sets positions other than the
   defaults is refused (`Refusal::SamplePositions` of `Unsupported`), as Metal refuses positions on
   a device that does not support them, and a set that comes to the defaults rasterizes as none.
+  A fragment function's `get_sample_position()` answers the pass's positions, or the default ones,
+  on every device: Vulkan has no instruction that reads them, so a draw through a state whose
+  fragment function calls it pushes them, 16 bytes; no other draw does. An index past the pass's
+  samples, undefined in Metal, answers another sample's position or the pixel's corner.
   Two shapes are not built. A pass that sets other positions and has a depth attachment is
   `Gap::RenderPass` of `SamplePositions`: Vulkan takes such a pass only into a depth image made
   sample-locations-compatible, whose depth its layout transitions leave undefined unless each
