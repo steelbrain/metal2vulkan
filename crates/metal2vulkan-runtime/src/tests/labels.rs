@@ -493,6 +493,7 @@ labels! {
     ExtendedRangeSrgbClear = "extended_range_srgb_clear",
     ExtendedRangeSrgbCentre = "extended_range_srgb_centre",
     ExtendedRangeSrgbTwins = "extended_range_srgb_twins",
+    ExtendedRangeSrgbWhite = "extended_range_srgb_white",
     ExtendedRangeSrgbCompiled = "extended_range_srgb_compiled",
     ExtendedRangeSrgbDispatches = "extended_range_srgb_dispatches",
     ExtendedRangeSrgbDraws = "extended_range_srgb_draws",
