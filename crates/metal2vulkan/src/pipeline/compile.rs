@@ -2887,11 +2887,14 @@ fn lower_inputs_with(
         }
         InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect, widened) => {
             let attributes = declared_attributes(spec);
-            // The primitive ID's de-indexed form, the private list form and a state made for
-            // indirect command buffers pull every attribute, whatever the caller's projection
-            // would fetch in fixed function: a command binds its vertex buffers by address alone.
-            let pull_every =
-                variant.primitive_id_indices.is_some() || variant.private_list || indirect;
+            // The primitive ID's de-indexed form, the private list form, the pulled variant and a
+            // state made for indirect command buffers pull every attribute, whatever the caller's
+            // projection would fetch in fixed function: a command binds its vertex buffers by
+            // address alone.
+            let pull_every = variant.primitive_id_indices.is_some()
+                || variant.private_list
+                || variant.pulled_attributes
+                || indirect;
             let projection = crate::pipeline::link::vertex::vertex_fetch_projection_for(
                 desc,
                 &attributes,

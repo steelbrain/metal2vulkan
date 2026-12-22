@@ -118,6 +118,7 @@ mod serde_round_trips {
             region_viewports: true,
             depth_range_fold: true,
             viewport_fold: true,
+            pulled_attributes: true,
             input_attachments: true,
             tile_image_attachments: true,
         });

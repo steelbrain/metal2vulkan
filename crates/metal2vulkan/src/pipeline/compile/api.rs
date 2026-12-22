@@ -955,7 +955,12 @@ impl Device {
         }
         let compiled: Vec<&CompiledFunction> = std::iter::once(&vertex).chain(&fragment).collect();
         let artifacts: Vec<&FunctionArtifact> = compiled.iter().map(|c| c.artifact()).collect();
-        let linked = link(&artifacts, &LinkInputs::render_variant(d, v), p)?;
+        // A vertex function lowered apart under `VariantKey::pulled_attributes` links as it was
+        // lowered.
+        let mut linked_as = v.clone();
+        linked_as.pulled_attributes |= matches!(d.vertex, StageSource::Compiled(_))
+            && pulls_every_attribute(vertex.artifact());
+        let linked = link(&artifacts, &LinkInputs::render_variant(d, &linked_as), p)?;
         let mut stages = Vec::with_capacity(compiled.len());
         for (i, c) in compiled.iter().enumerate() {
             stages.push(stage_module(c, &linked, i)?);
@@ -1576,6 +1581,17 @@ fn refuse_stencil_bits(fragment: Option<&CompiledFunction>) -> Result<(), Error>
         true => Err(crate::lower::stage_io::stencil_export_refused()),
         false => Ok(()),
     }
+}
+
+/// Whether vertex function `a` reads attributes and fetches every one of them itself
+/// (`VertexFetch::Pulled`).
+fn pulls_every_attribute(a: &FunctionArtifact) -> bool {
+    use crate::pipeline::lower_inputs::VertexFetch;
+    let attributes = a.interface.io.attributes();
+    !attributes.is_empty()
+        && attributes
+            .values()
+            .all(|(_, fetch)| matches!(fetch, VertexFetch::Pulled { .. }))
 }
 
 /// The stage of artifact `a` has the call stack its pipeline's `maxCallStackDepth` for it,

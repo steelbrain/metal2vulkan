@@ -2,7 +2,8 @@
 //! draws each vertex at the stride the encoder bound its buffer with
 //! (`setVertexBuffer:offset:attributeStride:atIndex:` and its forms), through fixed-function vertex
 //! input and through the shader's fetch of a state made for indirect command buffers, as an Apple
-//! M3 Max draws it (the conformance crate's `vertex-stride-*` recordings).
+//! M3 Max draws it (the conformance crate's `vertex-stride-*` recordings). At a stride vertex input
+//! does not fetch at, a draw goes through the content's pulled twin.
 //! A static layout outside the device's offset, stride or alignment limits reads the same
 //! attribute in the shader, even for direct draws. So does an integer input read as a float
 //! when its scaled format is unavailable.
@@ -328,7 +329,8 @@ mod on_device {
     /// bytes, 3 at a bind offset of 4, and `MTLAttributeStrideStatic`, past every device's limit.
     /// Each vertex reads the four bytes its stride reaches, zeros past the buffer, as an Apple M3
     /// Max does (`vertex-stride-buffers-misaligned`, `vertex-stride-buffers-static`), and draws at
-    /// 8 before, between and after them read theirs.
+    /// 8 before, between and after them read theirs. One content that fetches in the shader
+    /// serves them all.
     #[test]
     fn every_device_draws_at_strides_vertex_input_does_not_fetch_at() {
         let Some(library) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
@@ -363,6 +365,7 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             let attributes = buffers.of(&device, &bytes);
             let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
+            let before = device.counters().metrics().pulled_twins;
             drawn(name, &device, &descriptor(&library, ENTRY, false), |e| {
                 for (at, (offset, stride)) in (0..).zip(DRAWS) {
                     ok(name, e.set_vertex_buffer(Some(&out), at * SEGMENT, 0));
@@ -381,6 +384,8 @@ mod on_device {
             });
             let got = words(&out, want.len());
             assert_eq!(got, want, "{name}: each vertex's element and id");
+            let made = device.counters().metrics().pulled_twins - before;
+            assert_eq!(made, 1, "{name}: one pulled twin for every such draw");
             println!("{name}: each vertex at a stride vertex input does not fetch at");
         });
     }

@@ -7313,9 +7313,19 @@ cache is answered compile-required on both.
     (`vertex-stride-*`) were recorded with Metal's API validation off; the validation layer stops
     a draw at `MTLAttributeStrideStatic` on a layout of `MTLBufferLayoutStrideDynamic` and a draw
     after any stride setter on a layout of a stride of its own, and the runtime draws both as
-    plain Metal does. A draw at a stride Vulkan's
-    vertex input does not fetch at is refused (Known gaps of render encoders); a state made for
-    indirect command buffers fetches at every stride (Indirect command buffers).
+    plain Metal does. Vulkan's
+    vertex input does not fetch at a stride past the device's `maxVertexInputBindingStride`
+    (`VUID-vkCmdBindVertexBuffers2-pStrides-03362`), `MTLAttributeStrideStatic` among them; at one
+    that is not a multiple of the component size of an attribute the layout holds, or of the whole
+    format for a packed one (`VUID-vkCmdDraw-format-10390` and `-10389`); or at one other than 0
+    below where an attribute ends (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`). A draw at such
+    a stride goes through the content's pulled twin (`VariantKey::pulled_attributes`,
+    `Metrics::pulled_twins`), whose vertex function fetches every attribute in the shader at the
+    stride the draw pushes, as a state made for indirect command buffers does (Indirect command
+    buffers): Metal reads the bytes such a stride reaches (`vertex-stride-*-misaligned`: strides
+    1, 2 and 6 of a `uint`), and at `MTLAttributeStrideStatic` the element at the bind offset and
+    zeros past it (`vertex-stride-*-static`). The first such draw of a content makes its twin at
+    encode; every other draw takes none and pays nothing.
 - The translator refuses these at creation, with `Error::Translation` naming what it needs:
   - a per-instance step rate above 1 on a device without the step rates, or past its
     `maxVertexAttribDivisor` (`VertexStepRate`, naming `vertexAttributeInstanceRateDivisor` or
@@ -8758,16 +8768,10 @@ cache is answered compile-required on both.
   buffer completes. A declared write of a texture with no storage element refuses the encoder's
   later draws that may reach one beyond their slots (the known gaps of textures).
 - Not built, and so not methods: the store action options setters and tile functions.
-- A draw through fixed-function vertex input of a layout of `MTLBufferLayoutStrideDynamic`, at a
-  stride its bind set that Vulkan's vertex input does not fetch at, is refused, `Gap::Draw` of
-  `DrawKind::VertexStride`, where Metal draws it: a stride past the device's
-  `maxVertexInputBindingStride`, `MTLAttributeStrideStatic` among them (Metal reads the element
-  at the bind offset and zeros past it, `vertex-stride-*-static`, where its API validation stops
-  the draw), one not a multiple of the component size of an attribute the layout holds (Metal
-  reads the bytes it reaches, `vertex-stride-*-misaligned`: strides 1, 2 and 6 of a `uint`), and
-  one other than 0 below where an attribute ends. A state made with
-  `supportIndirectCommandBuffers`, which fetches in its shader, draws at each of them as Metal
-  does.
+- A draw at a stride its bind set for a layout of `MTLBufferLayoutStrideDynamic` that Vulkan's
+  vertex input does not fetch at, through a state whose vertex function the consumer compiled, is
+  refused, `Gap::Draw` of `DrawKind::VertexStride`, where Metal draws it: nothing lowers that
+  function again to fetch in the shader (Render pipeline states).
   `useHeap:stages:` is `use_heap`, in the compute encoder's form: the command buffer keeps the
   block, declares no access, and moves each texture of the heap not yet moved from undefined.
 - Refused by `Gap::RenderPass`, naming its `RenderPassKind`: a depth and a stencil attachment

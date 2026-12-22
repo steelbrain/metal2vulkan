@@ -266,6 +266,13 @@ pub struct VariantKey {
     /// a viewport Vulkan takes no form of runs.
     #[cfg_attr(feature = "serde", serde(default))]
     pub viewport_fold: bool,
+    /// The vertex function fetches every attribute it reads in the shader (`VertexFetch::Pulled`),
+    /// as a state made for indirect command buffers does, with no execution range: the variant a
+    /// draw runs whose bind set a stride Vulkan's vertex input does not fetch at
+    /// (`PushField::VertexBufferStride`). Given lowered to `Device::compile_render_pipeline`, such
+    /// a function links with every attribute pulled.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub pulled_attributes: bool,
     /// The render pipeline is made against a render pass object whose one subpass takes each
     /// colour attachment below [`IN_PLACE_COLORS`](crate::pipeline::IN_PLACE_COLORS) as the
     /// input attachment of its own index too (`LoweringInputs::input_attachments`): its fragment
@@ -311,6 +318,7 @@ impl VariantKey {
             && !self.region_viewports
             && !self.depth_range_fold
             && !self.viewport_fold
+            && !self.pulled_attributes
             && !self.input_attachments
             && !self.tile_image_attachments
     }

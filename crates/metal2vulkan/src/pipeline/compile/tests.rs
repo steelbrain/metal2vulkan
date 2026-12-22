@@ -3293,6 +3293,72 @@ fn a_pipeline_for_indirect_command_buffers_pulls_its_stage_in() {
     }
 }
 
+/// A vertex function lowered apart under `VariantKey::pulled_attributes` and given to
+/// `compile_render_pipeline` as its compiled stage links as it was lowered: its attribute pulled,
+/// at its layout's stride, static or per bind, with no fixed-function binding or attribute, where
+/// the same descriptor's own lowering fetches it in fixed function. Every stage passes L3.
+#[test]
+fn a_vertex_function_lowered_to_pull_its_stage_in_links_so() {
+    use crate::pipeline::compile::StageEntries;
+    use crate::pipeline::VertexStride;
+    let Some(bc) = fixture("icb_render_stride_template") else {
+        return;
+    };
+    let vertex = Library::from_air(&bc)
+        .expect("library")
+        .function("icb_render_stride_template")
+        .expect("vertex");
+    let budget = Budget::standard();
+    for stem in ["moltenvk-m3", "runtime-floor"] {
+        let dev = device(stem);
+        for (stride, pulled) in [
+            (Some(8), VertexStride::Static(8)),
+            (None, VertexStride::PerBind),
+        ] {
+            let function = FunctionDescriptor::new(vertex.clone());
+            let mut d = RenderPipelineDescriptor::new(StageSource::Function(function.clone()));
+            d.rasterization_enabled = false;
+            // The attribute's layout at buffer 1: buffer 0 is the function's `out`.
+            let mut v = VertexDescriptor::new();
+            v.layouts
+                .insert(1, VertexBufferLayoutDescriptor::new(stride));
+            v.attributes.insert(
+                0,
+                VertexAttributeDescriptor::new(metal::VertexFormat::UInt, 0, 1),
+            );
+            d.vertex_descriptor = Some(v);
+            for pull in [false, true] {
+                let what = format!("{stem}, stride {stride:?}, pulled {pull}");
+                let mut variant = crate::cache::VariantKey::new();
+                variant.pulled_attributes = pull;
+                let keys = dev
+                    .render_variant_key(&d, &variant, &budget, &StageEntries::new())
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let inputs = keys.vertex_inputs.expect("vertex inputs");
+                let lowered = dev
+                    .compile_function(&function, &inputs, &budget)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let mut apart = d.clone();
+                apart.vertex = StageSource::Compiled(lowered);
+                let p = dev
+                    .compile_render_pipeline(&apart, &budget)
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                let input = &p.vertex_input;
+                let fixed = usize::from(!pull);
+                assert_eq!(input.bindings.len(), fixed, "{what}");
+                assert_eq!(input.attributes.len(), fixed, "{what}");
+                assert_eq!(input.pulled.len(), 1 - fixed, "{what}");
+                if pull {
+                    assert_eq!(input.pulled[0].stride, pulled, "{what}");
+                }
+                for stage in &p.stages {
+                    l3(&stage.spirv, &p.requirements, &dev);
+                }
+            }
+        }
+    }
+}
+
 /// A vertex function that writes `[[viewport_array_index]]` depends on the draw's viewport count,
 /// which its push window holds (`PushField::ViewportCount`), and writes the index as written to a
 /// flat varying (`IoRole::ViewportIndex`). In its pipeline a fragment

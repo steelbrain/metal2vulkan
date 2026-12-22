@@ -2621,9 +2621,9 @@ pub enum DrawKind {
     /// so does an indirect draw of a state without an object function, whose launcher reads the
     /// counts on the GPU.
     IndirectObjectGrid,
-    /// A draw through a pipeline state whose vertex descriptor's layout of
-    /// `MTLBufferLayoutStrideDynamic` is fetched by fixed-function vertex input, at a stride its
-    /// bind set
+    /// A draw through a pipeline state whose vertex function the consumer compiled
+    /// ([`StageSource::Compiled`]), whose vertex descriptor has a
+    /// layout of `MTLBufferLayoutStrideDynamic`, at a stride its bind set
     /// ([`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`](crate::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride))
     /// that Vulkan's vertex input does not fetch at: past the device's
     /// `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among them,
@@ -2631,8 +2631,8 @@ pub enum DrawKind {
     /// attribute the layout holds (of the whole format for a packed one,
     /// `VUID-vkCmdDraw-format-10390` and `-10389`), or other than 0 and below where an attribute
     /// ends (`VUID-vkCmdBindVertexBuffers2-pStrides-06209`). Metal draws at every such stride,
-    /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and a state made for indirect
-    /// command buffers, which fetches every attribute in the shader, draws at them too.
+    /// reading the bytes it reaches (`vertex-stride-*-misaligned`), and so does a state whose
+    /// vertex function the runtime lowers, which fetches in the shader there.
     VertexStride,
 }
 

@@ -367,6 +367,21 @@ pub(crate) enum BindingStride {
     PerBind { alignment: u32, end: u32 },
 }
 
+impl BindingStride {
+    /// Whether Vulkan's vertex input fetches at `stride`, a slot's last bind's, under `most`, the
+    /// device's `maxVertexInputBindingStride`; the descriptor's own always is.
+    pub(crate) fn fetches(self, stride: u64, most: u32) -> bool {
+        match self {
+            BindingStride::Static(_) => true,
+            BindingStride::PerBind { alignment, end } => {
+                stride <= u64::from(most)
+                    && stride.is_multiple_of(u64::from(alignment))
+                    && (stride == 0 || stride >= u64::from(end))
+            }
+        }
+    }
+}
+
 /// What a draw of a content supplies, from the translator.
 pub(crate) struct Draws {
     /// Each buffer slot a function uses: its function's table ([`VERTEX`], [`FRAGMENT`],
@@ -1306,8 +1321,8 @@ struct Fixed {
     fold: bool,
 }
 
-/// What of the viewport a twin's vertex function folds into its position
-/// ([`RenderPipelineState::folded`]).
+/// What a twin's vertex function folds of the viewport into its position, and whether it fetches
+/// its own attributes ([`RenderPipelineState::folded`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Fold {
     /// Its depth range (`VariantKey::depth_range_fold`).
@@ -1315,20 +1330,23 @@ pub(crate) struct Fold {
     /// The map from its clip space to that of the viewport the draw records in its place
     /// (`VariantKey::viewport_fold`).
     pub(crate) viewport: bool,
+    /// Its attributes, fetched in the shader at whatever stride a bind sets
+    /// (`VariantKey::pulled_attributes`).
+    pub(crate) pulled: bool,
 }
 
 impl Fold {
-    /// The folds a twin is made for: either, and both.
-    const KINDS: usize = 3;
+    /// The folds a twin is made for: each set of them but none.
+    const KINDS: usize = 7;
 
     /// Whether a draw needs a twin.
     pub(crate) fn any(self) -> bool {
-        self.depth || self.viewport
+        self.depth || self.viewport || self.pulled
     }
 
     /// The place of the twin of this fold, one that folds something.
     fn at(self) -> usize {
-        usize::from(self.depth) + 2 * usize::from(self.viewport) - 1
+        usize::from(self.depth) + 2 * usize::from(self.viewport) + 4 * usize::from(self.pulled) - 1
     }
 }
 
@@ -2422,6 +2440,7 @@ fn lowered_content(
     let mut variant = VariantKey::new();
     variant.depth_range_fold = fold.depth;
     variant.viewport_fold = fold.viewport;
+    variant.pulled_attributes = fold.pulled;
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
     let mut keys = translating(core, TranslatorCall::Render, || {
@@ -2966,6 +2985,9 @@ impl RenderCompiled {
                 }
                 if fold.viewport {
                     core.counters.count(Metric::ViewportTwins);
+                }
+                if fold.pulled {
+                    core.counters.count(Metric::PulledTwins);
                 }
                 Ok(Arc::new(made))
             }
@@ -3889,29 +3911,35 @@ impl RenderPipelineState {
     /// clips what Metal clips and clamps the depth to the viewport's `[0, 1]`
     /// (`depthClampEnable`), as Metal stores it. Through a viewport Vulkan takes no form of, it
     /// stores its position's x and y in the clip space of the viewport the draw records in its
-    /// place, through the map the draw pushes (`PushField::ViewportFold`).
+    /// place, through the map the draw pushes (`PushField::ViewportFold`). At a stride a bind set
+    /// that Vulkan's vertex input does not fetch at, it fetches every attribute in the shader, at
+    /// the stride the draw pushes (`PushField::VertexBufferStride`).
     ///
     /// Made at the state's first such draw, the twin's lowering and its `VkPipeline`'s compile a
     /// stall of that draw, and held as long as the state and its content. Its samplers are
     /// numbered at this state's indices.
     ///
-    /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport) for a mesh state or a vertex
-    /// function the consumer compiled, which have no vertex function to fold, or a twin that
-    /// stores no fold or numbers other samplers; as [`RenderCompiled::twin`].
+    /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport), or
+    /// [`DrawKind::VertexStride`](crate::DrawKind::VertexStride) for one that fetches its
+    /// attributes, for a mesh state or a vertex function the consumer compiled, which have no
+    /// vertex function to lower again, or a twin that stores no fold or numbers other samplers; as
+    /// [`RenderCompiled::twin`].
     pub(crate) fn folded(&self, fold: Fold) -> Result<RenderPipelineState, Error> {
         if let Some(state) = self.inner.folded[fold.at()].get() {
             return Ok(state.clone());
         }
-        let viewport = || {
-            Error::Unsupported(Gap::Draw {
-                kind: crate::DrawKind::Viewport,
-            })
+        let refused = || {
+            let kind = match fold.pulled {
+                true => crate::DrawKind::VertexStride,
+                false => crate::DrawKind::Viewport,
+            };
+            Error::Unsupported(Gap::Draw { kind })
         };
         let Some(descriptor) = &self.inner.descriptor else {
-            return Err(viewport());
+            return Err(refused());
         };
         if !self.lowered_stages()[VERTEX] {
-            return Err(viewport());
+            return Err(refused());
         }
         let compiled = &self.inner.compiled;
         let twin = compiled.twin(descriptor, fold)?;
@@ -3919,7 +3947,7 @@ impl RenderPipelineState {
             .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
         // A function that stores no position rasterizes nothing: it has nothing to fold.
         if (twin.fixed.fold, mapped) != (fold.depth, fold.viewport) && !twin.fixed.discard {
-            return Err(viewport());
+            return Err(refused());
         }
         let ids = &self.inner.numbered.ids;
         let numbered = number_samplers(
@@ -3928,7 +3956,7 @@ impl RenderPipelineState {
             &twin.constexprs,
             |samplers| match samplers == compiled.numbered.as_slice() {
                 true => Ok(ids.clone()),
-                false => Err(viewport()),
+                false => Err(refused()),
             },
             constexpr_unstated,
         )?;

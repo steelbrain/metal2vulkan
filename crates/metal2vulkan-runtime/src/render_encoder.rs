@@ -416,9 +416,7 @@ impl Facts {
     /// textures' storage aliases ([`RenderPipelineState::for_draws`]).
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
-    /// vertex descriptor reads that is not bound; [`Gap::Draw`] of [`DrawKind::VertexStride`] for
-    /// a stride set per bind that fixed-function vertex input does not fetch at, `max_stride`
-    /// the device's `maxVertexInputBindingStride`; [`Gap::SwizzledReadWrite`];
+    /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
     /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`]; [`Limit::LevelElements`].
     fn find(
@@ -427,7 +425,7 @@ impl Facts {
         tables: &[Tables; TABLES],
         pass: &Pass,
         declared: &Declarations,
-        (aliases, max_stride): (&Aliases, u32),
+        aliases: &Aliases,
     ) -> Result<(), Error> {
         self.vertex.clear();
         for &DrawBinding {
@@ -445,18 +443,9 @@ impl Facts {
             };
             let stride = match stride {
                 BindingStride::Static(stride) => u64::from(stride),
-                BindingStride::PerBind { alignment, end } => {
-                    let bound = tables[VERTEX].stride(index);
-                    let fetched = bound <= u64::from(max_stride)
-                        && bound.is_multiple_of(u64::from(alignment))
-                        && (bound == 0 || bound >= u64::from(end));
-                    if !fetched {
-                        return Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::VertexStride,
-                        }));
-                    }
-                    bound
-                }
+                // One Vulkan's vertex input fetches at: a draw at any other goes through the
+                // content that fetches in the shader (`RenderCommandEncoder::bind_content`).
+                BindingStride::PerBind { .. } => tables[VERTEX].stride(index),
             };
             self.vertex.push((binding, buffer, offset, stride));
         }
@@ -2142,6 +2131,8 @@ impl RenderCommandEncoder {
             depth: self.depths.reach(selects)
                 && (self.pass.depth.is_some() || compiled.reads_position_depth()),
             viewport: self.maps.reach(selects),
+            // What the buffers bound ask, found with the content (`bind_content`).
+            pulled: false,
         };
         if !fold.any() {
             return (None, none);
@@ -2204,8 +2195,8 @@ impl RenderCommandEncoder {
     /// texture at a slot of a function the consumer compiled.
     /// An execution whose commands bind their own buffer slots (`binds`) holds none of the
     /// encoder's to 4; its textures are the encoder's. Where the depth range shows
-    /// ([`fold`](Self::fold)), the draw goes through that content's twin of the fold
-    /// ([`RenderPipelineState::folded`]).
+    /// ([`fold`](Self::fold)), or a bind set a stride Vulkan's vertex input does not fetch at, the
+    /// draw goes through that content's twin for it ([`RenderPipelineState::folded`]).
     ///
     /// Err: as [`RenderPipelineState::for_draws`] and [`RenderPipelineState::folded`].
     fn bind_content(&mut self, binds: bool) -> Result<(), Error> {
@@ -2327,8 +2318,18 @@ impl RenderCommandEncoder {
             }
         }
         let words = words & lowers;
-        if (words, &aliases, chroma, self.fold)
-            == (self.words, &self.aliases, self.chroma, self.folded)
+        // A stride a bind set that Vulkan's vertex input does not fetch at: the shader fetches.
+        let most = self.core.limits.max_vertex_stride;
+        let pulled = draws.strides
+            && (draws.bindings.iter()).any(|binding| {
+                let bound = self.tables[VERTEX].stride(binding.index);
+                !binding.stride.fetches(bound, most)
+            });
+        let fold = Fold {
+            pulled,
+            ..self.fold
+        };
+        if (words, &aliases, chroma, fold) == (self.words, &self.aliases, self.chroma, self.folded)
         {
             return Ok(());
         }
@@ -2342,10 +2343,10 @@ impl RenderCommandEncoder {
                 unsafe { self.building().lend_render_pipeline(&made) }
             }
         };
-        let drawn = match self.fold.any() {
+        let drawn = match fold.any() {
             false => drawn,
             true => {
-                let folded = drawn.folded(self.fold)?;
+                let folded = drawn.folded(fold)?;
                 // SAFETY: as above.
                 unsafe { self.building().lend_render_pipeline(&folded) }
             }
@@ -2355,7 +2356,7 @@ impl RenderCommandEncoder {
         self.words = words;
         self.aliases = aliases;
         self.chroma = chroma;
-        self.folded = self.fold;
+        self.folded = fold;
         self.push_filled = false;
         Ok(())
     }
@@ -2391,11 +2392,13 @@ impl RenderCommandEncoder {
     /// A state made for indirect command buffers fetches its attributes in its shader, at the
     /// stride's low 32 bits: every stride reads as Metal reads it, `MTLAttributeStrideStatic`
     /// (`u64::MAX`) the element at the bind offset and zeros past it. Any other state fetches
-    /// through fixed-function vertex input, which takes the stride as its binding's: a draw at a
-    /// stride past the device's `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among
+    /// through fixed-function vertex input, which takes the stride as its binding's, and a draw at
+    /// a stride past the device's `maxVertexInputBindingStride` (`MTLAttributeStrideStatic` among
     /// them), not a multiple of the alignment the layout's attribute formats take, or nonzero and
-    /// below the end of the layout's last attribute is [`Gap::Draw`] of
-    /// [`DrawKind::VertexStride`], where Metal draws it.
+    /// below the end of the layout's last attribute fetches in the shader too, through a content
+    /// made at the first such draw ([`Metrics::pulled_twins`](crate::Metrics::pulled_twins)). A
+    /// state whose vertex function the consumer compiled has none: such a draw is [`Gap::Draw`] of
+    /// [`DrawKind::VertexStride`].
     ///
     /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
     pub fn set_vertex_buffer_with_attribute_stride(
@@ -5058,13 +5061,12 @@ impl RenderCommandEncoder {
             if let Some(building) = self.building.as_deref_mut() {
                 building.last_draw.vertex = None;
             }
-            let max_stride = self.core.limits.max_vertex_stride;
             (self.facts).find(
                 draws,
                 &self.tables,
                 &self.pass,
                 &self.declared,
-                (&self.aliases, max_stride),
+                &self.aliases,
             )?;
             let building = (self.building.as_deref_mut())
                 .expect("an encoder holds its command buffer's recording until it ends");
