@@ -56,14 +56,14 @@ device_tests() {
 device_tests_128() {
     local cache=$PWD/target/mesa-shader-cache-128
     mkdir -p "$cache"
-    scripts/lavapipe-image/lavapipe-image run --env LP_NATIVE_VECTOR_WIDTH=128 -- vulkaninfo > "$out/vulkaninfo-128.txt"
+    scripts/lavapipe-image/lavapipe-image run --env LP_NATIVE_VECTOR_WIDTH=128 --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 -- vulkaninfo > "$out/vulkaninfo-128.txt"
     grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$out/vulkaninfo-128.txt" | sort -u
     grep -q 'deviceName *= llvmpipe .*128 bits' "$out/vulkaninfo-128.txt"
     grep -Eq 'maxSubgroupSize *= 4$' "$out/vulkaninfo-128.txt"
     grep '^binary_id(=metal2vulkan-runtime[):]' "$out/device-tests" > "$out/device-tests-runtime"
     echo "$(wc -l < "$out/device-tests-runtime") runtime device tests at 128-bit vectors"
     scripts/lavapipe-image/lavapipe-image nextest --write "$cache" --env LP_NATIVE_VECTOR_WIDTH=128 \
-        --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
+        --env GALLIUM_OVERRIDE_CPU_CAPS=sse4.1 --env MESA_SHADER_CACHE_DIR="$cache" "$out/cpu-icd.tar.zst" "$out/device-tests-runtime" --no-fail-fast
 }
 
 replay() {

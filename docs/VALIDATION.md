@@ -634,6 +634,11 @@ scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
   forced width a Mesa shader cache directory of its own (`MESA_SHADER_CACHE_DIR`): llvmpipe keys
   its disk cache without the width (Mesa 26.2.4), and a cache shared between widths hands a shader
   texture functions of the other width, which read wrong texels or fault.
+  Where the forced width is not llvmpipe's default, each shader compile stores the default and then
+  the forced width in one global variable with no lock (Mesa 26.2.4), so a shader that another
+  thread builds at that moment can mix the two, and it reads wrong texels or crashes LLVM. On x86
+  with AVX, give a 128-bit run `GALLIUM_OVERRIDE_CPU_CAPS=sse4.1` too, as CI does: it takes AVX away
+  from llvmpipe, whose default is then 128 bits.
 
 ## The private corpus
 
