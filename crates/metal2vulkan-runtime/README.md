@@ -1926,6 +1926,25 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   an exported block that a command buffer reaches only through an address, never bound, declared
   or kept, gives its submission nothing to hand over: its part neither acquires nor releases the
   block (The hand-over contract).
+- On the Iris Xe (ANV, Mesa 26.2.6) a GPU write puts back the whole 64-byte line of memory its
+  bytes end in: what the CPU stores into the line's other bytes while the GPU works can be replaced
+  by what they held before. Every kind of write does it, into Shared memory, host memory's import
+  and a dma-buf's alike: a kernel's stores into a buffer, a blit's fill or copy, and a pass's, a
+  kernel's or a blit's writes of a texture over a buffer, in place or copied. A read does not, nor
+  does a write touch a line that holds none of its bytes. Vulkan states the host's and the device's
+  accesses of host-coherent memory apart by the byte ("If the device memory was allocated without
+  the `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` set, these guarantees must be made for an extended
+  range"), so the loss is the driver's, and since a kernel's plain store has it, no form of the
+  runtime's avoids it. The RTX 2080, RTX 5080, RX 550, Radeon 780M and lavapipe lost no byte
+  (`tests::line_bytes`). Metal promises the bytes to no program: "Ensure that all changes you
+  schedule on either the CPU or GPU for a resource that uses shared memory complete before
+  accessing that resource on the other processor" (`MTLStorageMode.shared`); an Intel UHD Graphics
+  630 under macOS 26.7.1 put older values back into the rows' padding of a texture over a buffer
+  under a kernel's writes, and an M3 Max did not. The runtime puts no two resources of its own
+  making in one line: blocks lie at 64 KiB or more, and a heap's buffers and objects at 256. Two
+  answers let a consumer do so: `Device::heap_texture_size_and_align` of a texture buffer, 16 as
+  Metal's, and `Device::minimum_linear_texture_alignment`, the texel's bytes on the Iris Xe, where
+  a Mac's 256 on that UHD 630 keeps two textures over one buffer in lines of their own.
 - On a discrete device, Shared memory is the host's, so a kernel's reads of a Shared buffer cross
   the bus at every dispatch. On the Radeon RX 7900 XTX (RADV, Mesa 26.2.6) the Shared type
   (host-visible, host-coherent and host-cached) lies in the host's 14.58 GiB heap, not the card's
