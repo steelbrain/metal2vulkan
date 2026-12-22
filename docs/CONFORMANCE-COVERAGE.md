@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1627 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9762 |
+| ledger rows (a case whose gap is recorded) | 9750 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9224,18 +9224,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `resolve-depth-filters-4` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
-| `resolve-stencil-depth-resolved-sample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). The rt side of the … |
 | `resource-aliasing` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters,… |
 | `resource-aliasing` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters,… |
 | `resource-aliasing` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters,… |

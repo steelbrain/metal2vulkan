@@ -263,11 +263,14 @@ impl RtSide<'_> {
                     plane,
                     at,
                 } => (|| {
-                    if *plane != Plane::Whole {
-                        return Err(Failure::unavailable(
-                            "copyFromTexture:toBuffer: with a blit option",
-                        ));
-                    }
+                    let option = match plane {
+                        Plane::Whole => rt::BlitOption::None,
+                        Plane::Depth => rt::BlitOption::DepthFromDepthStencil,
+                        Plane::Stencil => rt::BlitOption::StencilFromDepthStencil,
+                        Plane::RowLinearPvrtc => {
+                            return Err(Failure::unavailable("MTLBlitOptionRowLinearPVRTC"));
+                        }
+                    };
                     let (texture, into) = (self.held_texture(*texture)?, self.held(*into)?);
                     let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
                     let place = rt::TexturePlace {
@@ -280,12 +283,13 @@ impl RtSide<'_> {
                         bytes_per_row: u64::from(*row_pitch),
                         bytes_per_image: u64::from(*row_pitch) * u64::from(size[1]),
                     };
-                    let copied = blit.copy_from_texture_to_buffer(
+                    let copied = blit.copy_from_texture_to_buffer_with_options(
                         texture,
                         place,
                         [size[0], size[1], 1],
                         into,
                         layout,
+                        option,
                     );
                     blit.end_encoding();
                     copied.map_err(of_rt)
