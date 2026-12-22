@@ -3549,6 +3549,36 @@ same colour with the larger mantissas.
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
   2048 x 2048 that is 128 to 256 KiB more on an RX 7900 XTX (RADV, Mesa 26.3.2) and 60 KiB to
   2.25 MiB more on an Iris Xe (ANV, Mesa 26.2.6). One sample takes no more.
+- On RADV (Mesa 26.3.2) an RDNA3 card can lose a few colour writes of a draw of many small triangles
+  into a colour target the driver compresses: for that frame a few texels beside one another keep
+  the clear or an earlier triangle's colour where a later one won.
+  - Into a one-sample target of more than 512 x 512 texels a plain Vulkan program shows it. It draws
+    one frame of 115,200 triangles of about 256 texels each, eight deep, over and over. At
+    `RGBA8Unorm` 21 of 299 frames came out different from the first on a Radeon 780M and 9 of 599 on
+    an RX 7900 XTX, by about 3 texels each; at `RG8Unorm`, 30 of 299 and 85 of 149. Triangles of
+    65,536 texels lose none, nor does an RX 550. Mesa's OpenGL driver loses them too. AMD's own
+    Vulkan driver lost none in 24,999 frames on the 780M: it sets a field of the target's registers,
+    `LIMIT_COLOR_FETCH_TO_256B_MAX`, that Mesa leaves clear and no Vulkan state reaches.
+  - Into a 4-sample target it was seen in one recorded scene alone: 14 of 39,248 presents on the two
+    cards, by 1 to 13 of 4.3 million texels, no two presents in a row. None of 35,680 differed with
+    the driver's colour compression off, nor of 12,488 on an RTX 2080. The program above loses none
+    at 4 samples in 2,999 frames.
+
+  The runtime keeps the driver's compression, for what turning it off costs. Off for one-sample
+  targets alone (`VK_IMAGE_COMPRESSION_DISABLED_EXT`), a recorded desktop's median GPU frame took
+  28% more on the 780M and 16% more on an RX 550. Off for every colour image, the 4-sample scene's
+  took about 39% more on the 780M and 6% more on the RX 7900 XTX (plays not timed alone).
+- On a Radeon 780M a `Depth32Float` target of 4 samples can hold a block of 8 x 8 pixels in another
+  state than its compression entry says, for one frame: a shader then reads an earlier triangle's
+  depth there, or compressed words as depths, infinities and NaNs among them. A plain Vulkan program
+  shows it under RADV (Mesa 26.3.2) and under AMD's own driver (2025.Q2.1): one frame of 2,000
+  crossing triangles, with a 4-sample colour target beside the depth, came out different from the
+  first in 1 to 8 of 100,000 frames. None of 100,000 did at 1 sample or at 2, nor with the depth
+  target uncompressed, where the frame took three times as long, nor on an RX 7900 XTX; none of
+  120,000 did with no colour target; and none of 150,000 frames of the runtime's own 4-sample scene
+  did on an RTX 2080. The runtime keeps the driver's compression.
+
+  The long tests of `repeated_frames` draw what meets these two faults, and can fail on such a card.
 - On ANV (Mesa 26.2.6, an Iris Xe) a depth array of 16 samples whose height is one or two past a
   multiple of four can lose the first two rows of a slice: where a pass cleared the slice before
   it, the driver's resolve of that one, at its first use as a copy's source after the pass, writes
