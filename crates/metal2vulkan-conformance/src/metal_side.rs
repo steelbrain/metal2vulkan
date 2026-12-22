@@ -4733,7 +4733,7 @@ impl Side for MetalSide {
             run.command_types.as_raw() as usize,
         ));
         descriptor.setInheritPipelineState(true);
-        descriptor.setInheritBuffers(false);
+        descriptor.setInheritBuffers(run.inherited.is_some());
         descriptor.setMaxVertexBufferBindCount(run.bind_counts[0] as usize);
         descriptor.setMaxFragmentBufferBindCount(run.bind_counts[1] as usize);
         let commands = || {
@@ -5007,6 +5007,18 @@ impl Side for MetalSide {
             );
         }
         encoder.setRenderPipelineState(&state);
+        for bound in run.inherited.unwrap_or_default() {
+            let buffer = Some(self.held(bound.buffer)?);
+            let (offset, index) = (bound.offset as usize, bound.index as usize);
+            // SAFETY: each buffer holds from its offset what the function reads of it, and the
+            // side keeps it past the command buffer.
+            unsafe {
+                match bound.fragment {
+                    true => encoder.setFragmentBuffer_offset_atIndex(buffer, offset, index),
+                    false => encoder.setVertexBuffer_offset_atIndex(buffer, offset, index),
+                }
+            }
+        }
         // SAFETY: the range lies at the offset of the range buffer, a multiple of 4, and the
         // commands' state inherits the pipeline set just above.
         unsafe {

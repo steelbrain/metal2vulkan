@@ -3272,8 +3272,8 @@ pub struct FragmentFilled {
 
 /// One execution of a kernel-encoded indirect command buffer over a range a buffer holds, which
 /// the GPU writes first: the one shape of indirect command buffer both sides build, plain or
-/// indexed triangle draws or plain or indexed patch draws that inherit the pipeline state and bind
-/// their own buffers, encoded by a kernel through the buffer's `gpuResourceID`.
+/// indexed triangle draws or plain or indexed patch draws that inherit the pipeline state, and the
+/// encoder's buffers or bind their own, encoded by a kernel through the buffer's `gpuResourceID`.
 #[derive(Clone, Copy, Debug)]
 pub struct EncodedRange<'a> {
     /// The library of the kernel and of the drawing functions.
@@ -3290,6 +3290,9 @@ pub struct EncodedRange<'a> {
     pub command_types: IndirectCommandType,
     /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`.
     pub bind_counts: [u32; 2],
+    /// The buffers the encoder binds before the execution, whose commands inherit them
+    /// (`inheritBuffers`); `None` for commands that draw with the buffers they bind.
+    pub inherited: Option<&'a [InheritedBuffer]>,
     /// The pipeline the commands inherit: these vertex and fragment functions over one color
     /// attachment of `format`, with `supportIndirectCommandBuffers`.
     pub vertex: &'a str,
@@ -3315,6 +3318,16 @@ pub struct EncodedRange<'a> {
     /// The copies of the encoded commands the GPU makes before the execution; `None` executes the
     /// buffer the kernel encoded.
     pub copied: Option<CommandCopies<'a>>,
+}
+
+/// A buffer an encoder binds for commands that inherit its buffers ([`EncodedRange::inherited`]).
+#[derive(Clone, Copy, Debug)]
+pub struct InheritedBuffer {
+    /// Whether it is the fragment function's; else it is the vertex function's.
+    pub fragment: bool,
+    pub buffer: Handle,
+    pub offset: u64,
+    pub index: u32,
 }
 
 /// Copies of [`EncodedRange`]'s commands, made after the kernel encoded them and before the

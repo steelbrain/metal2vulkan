@@ -50,6 +50,18 @@
 //! | [`KERNEL_COPIES`], [`KERNEL_COPIES_PLAIN`] | indexed, plain | [`COPIER`]'s kernel (`render_command::copy_command`) of four commands to a second buffer, in another order; the range runs commands of the second buffer copied and not |
 //! | [`VERTEX_COPIES`] | indexed | the same copies by [`COPIER`]'s vertex function |
 //!
+//! Four rows execute commands that inherit the encoder's buffers (`inheritBuffers`), each over the
+//! commands 1 to 5 a blit's range names. The encoder binds one mark and one tint, neither the
+//! first of its buffer, so every command draws with the same two words, and the texel's vertex
+//! and base instance say which command drew it:
+//!
+//! | Row | The draws | What the commands bind |
+//! |---|---|---|
+//! | [`INHERIT`] | plain draws of `icb_inherited_draws`, whose vertex function reads its position through a vertex descriptor | nothing, under bind counts of 0 |
+//! | [`INHERIT_INDEXED`] | the same functions' indexed draws | nothing, under bind counts of 0 |
+//! | [`INHERIT_OVER_OWN`] | indexed | buffers of their own, which the execution reads none of |
+//! | [`INHERIT_INDEXED_PATCHES`] | indexed patches | buffers of their own, which the execution reads none of |
+//!
 //! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
 //! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
 //! 8 by 16, one kernel thread a command, and no function holds a loop.
@@ -57,7 +69,7 @@
 use super::indirect_commands::{fixture_inputs, shaders_of};
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, EncodedRange, Failure, Input, MetalSource, RangeWrite};
-use crate::case::{CommandCopier, CommandCopies};
+use crate::case::{CommandCopier, CommandCopies, Handle, InheritedBuffer};
 use crate::case::{Side, TARGET_TEXEL};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
@@ -113,6 +125,16 @@ pub const KERNEL_COPIES: &str = "indirect-commands-copied-by-a-kernel";
 pub const KERNEL_COPIES_PLAIN: &str = "indirect-commands-copied-by-a-kernel-plain-draws";
 pub const VERTEX_COPIES: &str = "indirect-commands-copied-by-a-vertex-function";
 
+/// The rows whose commands inherit the encoder's buffers.
+pub const INHERIT: &str = "indirect-commands-inherit-buffers";
+pub const INHERIT_INDEXED: &str = "indirect-commands-inherit-buffers-indexed-draws";
+pub const INHERIT_OVER_OWN: &str = "indirect-commands-inherit-buffers-over-their-own";
+pub const INHERIT_INDEXED_PATCHES: &str = "indirect-commands-inherit-buffers-indexed-patch-draws";
+
+/// The command whose mark the encoder binds for commands that inherit its buffers, and the one
+/// whose tint.
+const INHERITED: [u32; 2] = [3, 5];
+
 /// The owned fixture whose shaders copy commands.
 const COPIER: &str = "icb_command_copies";
 
@@ -134,6 +156,15 @@ enum Copied {
     Kernel(&'static str),
     Vertex(&'static str),
 }
+
+/// Vertex buffer 2 steps per vertex, 8 bytes a vertex: the inherited draws' positions, at
+/// [`CORNER`]'s attribute.
+const POSITIONS: [VertexBufferLayout; 1] = [VertexBufferLayout {
+    index: 2,
+    stride: VertexStride::Bytes(8),
+    step: VertexStepFunction::PerVertex,
+    rate: 1,
+}];
 
 /// The indexed patches' control point: a `float2` at attribute 0 of vertex buffer 2.
 const CORNER: [VertexAttribute; 1] = [VertexAttribute::new(0, VertexFormat::Float2, 0, 2)];
@@ -161,6 +192,10 @@ enum Draws {
     Patches,
     /// `icb_merged_ipatches`'s indexed patch draws of 16-bit control-point indices.
     IndexedPatches,
+    /// `icb_inherited_draws`'s plain draws, whose commands bind nothing.
+    Inherited,
+    /// `icb_inherited_draws`'s indexed draws of 16-bit indices, whose commands bind nothing.
+    InheritedIndexed,
 }
 
 impl Draws {
@@ -171,6 +206,7 @@ impl Draws {
             Draws::Plain => "icb_merged_draws",
             Draws::Patches => "icb_merged_patches",
             Draws::IndexedPatches => "icb_merged_ipatches",
+            Draws::Inherited | Draws::InheritedIndexed => "icb_inherited_draws",
         }
     }
 
@@ -197,14 +233,24 @@ impl Draws {
                 "icb_merged_ipatch_vertex",
                 "icb_merged_ipatch_fragment",
             ],
+            Draws::Inherited => [
+                "icb_inherited_plain",
+                "icb_inherited_vertex",
+                "icb_inherited_fragment",
+            ],
+            Draws::InheritedIndexed => [
+                "icb_inherited_indexed",
+                "icb_inherited_vertex",
+                "icb_inherited_fragment",
+            ],
         }
     }
 
     /// The buffer's `commandTypes`.
     fn command_types(self) -> IndirectCommandType {
         match self {
-            Draws::Indexed => IndirectCommandType::DRAW_INDEXED,
-            Draws::Plain => IndirectCommandType::DRAW,
+            Draws::Indexed | Draws::InheritedIndexed => IndirectCommandType::DRAW_INDEXED,
+            Draws::Plain | Draws::Inherited => IndirectCommandType::DRAW,
             Draws::Patches => IndirectCommandType::DRAW_PATCHES,
             Draws::IndexedPatches => IndirectCommandType::DRAW_INDEXED_PATCHES,
         }
@@ -216,7 +262,30 @@ impl Draws {
         match self {
             Draws::Indexed => [3, 1],
             Draws::Plain | Draws::Patches | Draws::IndexedPatches => [3, 0],
+            Draws::Inherited | Draws::InheritedIndexed => [0, 0],
         }
+    }
+
+    /// The buffers the encoder binds for commands that inherit them, of the kernel's `buffers`:
+    /// the mark of command `INHERITED[0]`, the frame, the positions, and, where the fragment
+    /// function reads one, the tint of command `INHERITED[1]`.
+    fn inherited(self, buffers: &[Handle]) -> Vec<InheritedBuffer> {
+        let [mark, tint] = INHERITED.map(|command| 4 * u64::from(command));
+        let bound = |fragment, at: usize, offset, index| InheritedBuffer {
+            fragment,
+            buffer: buffers[at],
+            offset,
+            index,
+        };
+        let mut inherited = vec![
+            bound(false, 1, mark, 0),
+            bound(false, 2, 0, 1),
+            bound(false, 3, 0, 2),
+        ];
+        if let Draws::Indexed | Draws::Inherited | Draws::InheritedIndexed = self {
+            inherited.push(bound(true, 4, tint, 0));
+        }
+        inherited
     }
 
     /// The kernel's buffers 1 and up, by name, and how many of them, from the second, the
@@ -238,7 +307,7 @@ impl Draws {
         let frame = floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0]);
         let rows = |i: u32| ((2 * i) as f32, (2 * i + 2) as f32);
         match self {
-            Draws::Indexed => {
+            Draws::Indexed | Draws::InheritedIndexed => {
                 let draws: Vec<u32> = (0..COMMANDS)
                     .flat_map(|i| [6 * (i % 2), 6, 1, 4 * i, i])
                     .collect();
@@ -263,7 +332,7 @@ impl Draws {
                     ("buffer:indices", indices),
                 ]
             }
-            Draws::Plain => {
+            Draws::Plain | Draws::Inherited => {
                 let draws: Vec<u32> = (0..COMMANDS)
                     .flat_map(|i| [6 * i, 6, 1 + i % 2, i])
                     .collect();
@@ -275,12 +344,17 @@ impl Draws {
                         ]
                     })
                     .collect();
-                vec![
+                let mut buffers = vec![
                     ("buffer:draws", words(&draws)),
                     ("buffer:marks", words(&marks)),
                     ("buffer:frame", frame),
                     ("buffer:xy", floats(&xy)),
-                ]
+                ];
+                if self == Draws::Inherited {
+                    let tints: Vec<u32> = (0..COMMANDS).map(|i| TINT + i).collect();
+                    buffers.push(("buffer:tints", words(&tints)));
+                }
+                buffers
             }
             Draws::Patches => {
                 let draws: Vec<u32> = (0..COMMANDS).flat_map(|i| [i, 1, 1 + i % 2, i]).collect();
@@ -346,6 +420,8 @@ impl Draws {
                  points a float2 at attribute 0 of buffer 2 stepped per patch control point at 8 \
                  bytes, UInt16 control-point indices"
             }
+            Draws::Inherited => "Draw, inherited state, no buffers",
+            Draws::InheritedIndexed => "DrawIndexed, inherited state, no buffers",
         }
     }
 
@@ -359,6 +435,9 @@ impl Draws {
                     TessellationState::new().indexed_by(TessellationControlPointIndexType::UInt16),
                 ),
             ),
+            Draws::Inherited | Draws::InheritedIndexed => {
+                (Some(VertexLayout::new(&CORNER, &POSITIONS)), None)
+            }
             Draws::Indexed | Draws::Plain | Draws::Patches => (None, None),
         }
     }
@@ -371,6 +450,8 @@ pub struct GpuRange {
     range: [u32; 2],
     drawn: bool,
     copied: Option<Copied>,
+    /// Whether the commands inherit the encoder's buffers.
+    inherits: bool,
 }
 
 fn words(values: &[u32]) -> Vec<u8> {
@@ -434,7 +515,7 @@ fn library(
     sites: &mut Sites,
     fixture: &'static str,
     at: &str,
-) -> Result<crate::case::Handle, Abort> {
+) -> Result<Handle, Abort> {
     let held = Fixture::new(fixture);
     let loaded = held.loaded().map_err(|why| Abort {
         at: at.to_owned(),
@@ -462,7 +543,7 @@ impl Case for GpuRange {
         // moves a texel of a quad patch of level 1, whose two triangles cover its rectangle in
         // any order and winding.
         match self.draws {
-            Draws::Indexed => Vec::new(),
+            Draws::Indexed | Draws::Inherited | Draws::InheritedIndexed => Vec::new(),
             Draws::Plain => vec![crate::replay::notice_allowance(
                 Degradation::DevicePointSize.code(),
             )],
@@ -514,6 +595,10 @@ impl Case for GpuRange {
             )
             .as_bytes(),
         ));
+        if self.inherits {
+            let bound = self.draws.inherited(&[0, 1, 2, 3, 4].map(Handle));
+            inputs.push(Input::bytes("inherited", format!("{bound:?}").as_bytes()));
+        }
         if let Some(copied) = self.copied {
             if let Copied::Kernel(_) | Copied::Vertex(_) = copied {
                 for mut input in fixture_inputs(COPIER)? {
@@ -586,6 +671,7 @@ impl Case for GpuRange {
         // the kernel reads.
         let [kernel, vertex, fragment] = self.draws.functions();
         let (vertex_layout, tessellation) = self.draws.control_points();
+        let inherited = self.inherits.then(|| self.draws.inherited(&buffers));
         let run = EncodedRange {
             library: library_handle,
             kernel,
@@ -593,6 +679,7 @@ impl Case for GpuRange {
             commands: COMMANDS,
             command_types: self.draws.command_types(),
             bind_counts: self.draws.bind_counts(),
+            inherited: inherited.as_deref(),
             vertex,
             fragment,
             format: PixelFormat::RGBA32Uint,
@@ -670,6 +757,21 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         range,
         drawn,
         copied: None,
+        inherits: false,
+    });
+    let inherited = [
+        (INHERIT, Draws::Inherited),
+        (INHERIT_INDEXED, Draws::InheritedIndexed),
+        (INHERIT_OVER_OWN, Draws::Indexed),
+        (INHERIT_INDEXED_PATCHES, Draws::IndexedPatches),
+    ];
+    let inherited = (inherited.into_iter()).map(|(name, draws)| GpuRange {
+        name,
+        draws,
+        range: [1, 5],
+        drawn: false,
+        copied: None,
+        inherits: true,
     });
     let copies = (copies.into_iter()).map(|(name, draws, range, copied)| GpuRange {
         name,
@@ -677,8 +779,9 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         range,
         drawn: false,
         copied: Some(copied),
+        inherits: false,
     });
-    (ranges.chain(copies))
+    (ranges.chain(copies).chain(inherited))
         .map(|row| Box::new(row) as Box<dyn Case>)
         .collect()
 }

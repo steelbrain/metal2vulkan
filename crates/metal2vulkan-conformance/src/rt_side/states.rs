@@ -236,6 +236,7 @@ impl RtSide<'_> {
         descriptor.command_types =
             rt::IndirectCommandType::from_bits(u64::from(run.command_types.as_raw()));
         descriptor.inherit_pipeline_state = true;
+        descriptor.inherit_buffers = run.inherited.is_some();
         descriptor.max_vertex_buffer_bind_count = run.bind_counts[0];
         descriptor.max_fragment_buffer_bind_count = run.bind_counts[1];
         let icb = (on.device)
@@ -294,6 +295,10 @@ impl RtSide<'_> {
         };
         let buffers = cloned(self, run.buffers)?;
         let used = cloned(self, run.used)?;
+        let mut inherited = Vec::new();
+        for bound in run.inherited.unwrap_or_default() {
+            inherited.push((bound, self.held(bound.buffer)?.clone()));
+        }
         let range = self.held(run.range)?.clone();
         let [width, height] = run.size;
         let mut target =
@@ -412,6 +417,14 @@ impl RtSide<'_> {
                 encoder.memory_barrier().map_err(of_rt)?;
             }
             encoder.set_render_pipeline_state(&state).map_err(of_rt)?;
+            for (bound, buffer) in &inherited {
+                let (offset, index) = (bound.offset, bound.index);
+                match bound.fragment {
+                    true => encoder.set_fragment_buffer(Some(buffer), offset, index),
+                    false => encoder.set_vertex_buffer(Some(buffer), offset, index),
+                }
+                .map_err(of_rt)?;
+            }
             (encoder.execute_commands_in_buffer_with_range(&executed, &range, run.offset))
                 .map_err(of_rt)
         })();
