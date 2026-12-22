@@ -1215,9 +1215,9 @@ pub struct RenderCommandEncoder {
     factors: Option<(Lent<Buffer>, u64)>,
     /// The instance stride the tessellation factor buffer was bound with.
     factor_stride: u64,
-    /// The tessellation factor scale as a draw pushes it (`tessellation_factor_scale`), `None`
-    /// where a state that enables the scale draws no patch: until the encoder sets one, too.
-    factor_scale: Option<f32>,
+    /// The tessellation factor scale as a draw pushes it (`tessellation_factor_scale`), 0 where a
+    /// state that enables the scale draws no patch: until the encoder sets one, too.
+    factor_scale: f32,
     /// The addresses of the patch index buffer and the control-point index buffer the push bytes
     /// hold, each 0 where the last draw had none.
     patch_indices: [u64; 2],
@@ -1240,11 +1240,11 @@ pub struct RenderCommandEncoder {
     recorded: Option<Tests>,
     /// The viewports, the first `viewport_count` of them set (`setViewports:count:`).
     viewports: [Viewport; MAX_VIEWPORTS],
-    viewport_count: usize,
+    viewport_count: u8,
     /// Metal's scissor rectangles cut to Metal's render area (`Pass::area`), per axis
     /// `[first, end)`, the first `scissor_count` of them set.
     scissors: [[[u32; 2]; 2]; MAX_VIEWPORTS],
-    scissor_count: usize,
+    scissor_count: u8,
     cull_mode: CullMode,
     winding: Winding,
     /// The front and back stencil references, saturated to 8 bits.
@@ -1409,7 +1409,7 @@ impl CommandBuffer {
                     folded: false,
                     factors: None,
                     factor_stride: 0,
-                    factor_scale: None,
+                    factor_scale: 0.0,
                     patch_indices: [0; 2],
                     renders_into: false,
                     depths: Depths::default(),
@@ -3024,7 +3024,7 @@ impl RenderCommandEncoder {
 
     /// The first `count` viewports are set: each later draw records them, and one whose vertex
     /// function writes `[[viewport_array_index]]` pushes the count.
-    fn viewports_set(&mut self, count: usize) {
+    fn viewports_set(&mut self, count: u8) {
         if count != self.viewport_count {
             self.viewport_count = count;
             self.push_filled = false;
@@ -3430,11 +3430,13 @@ impl RenderCommandEncoder {
             *at = self.checked(*viewport)?;
         }
         let count = viewports.len();
-        if self.viewport_count == count && checked[..count] == self.viewports[..count] {
+        let set = usize::from(self.viewport_count);
+        if set == count && checked[..count] == self.viewports[..count] {
             self.building().count(Metric::RepeatedStateSets);
         }
         self.viewports = checked;
-        self.viewports_set(viewports.len());
+        // At most `MAX_VIEWPORTS`, 16.
+        self.viewports_set(count as u8);
         Ok(())
     }
 
@@ -3454,11 +3456,13 @@ impl RenderCommandEncoder {
             *at = self.cut(*rect);
         }
         let count = rects.len();
-        if self.scissor_count == count && cut[..count] == self.scissors[..count] {
+        let set = usize::from(self.scissor_count);
+        if set == count && cut[..count] == self.scissors[..count] {
             self.building().count(Metric::RepeatedStateSets);
         }
         self.scissors = cut;
-        self.scissor_count = count;
+        // At most `MAX_VIEWPORTS`, 16.
+        self.scissor_count = count as u8;
         self.dirty |= VIEWPORT;
         Ok(())
     }
@@ -4581,7 +4585,7 @@ impl RenderCommandEncoder {
     /// nothing; an infinite one draws every patch at its largest level (measured on an Apple M3
     /// Max, macOS 27.0.1).
     pub fn set_tessellation_factor_scale(&mut self, scale: f32) {
-        let scale = tessellation_factor_scale(scale);
+        let scale = tessellation_factor_scale(scale).unwrap_or(0.0);
         if scale != self.factor_scale {
             self.factor_scale = scale;
             self.push_filled = false;
@@ -4890,7 +4894,7 @@ impl RenderCommandEncoder {
         };
         let index_buffer = index.map(|(buffer, ..)| buffer);
         // The scale culls every patch: no function of the draw's runs.
-        if draws.factor_scale && self.factor_scale.is_none() {
+        if draws.factor_scale && self.factor_scale == 0.0 {
             return Ok(());
         }
         // A function of the draw's that uses a texture slot holding a texture of `Memoryless`
@@ -5288,7 +5292,7 @@ impl RenderCommandEncoder {
             // the scissors this draw records (none where it hides its points). A pass with no
             // such attachment takes no box.
             if self.pass.boxes_draws && !hidden {
-                let drawn = self.drawn_over(self.viewport_count);
+                let drawn = self.drawn_over(self.viewport_count.into());
                 for t in self.pass.colors.iter_mut().flatten() {
                     if let Some(y) = t.ycbcr.as_deref_mut() {
                         y.drew(drawn);
@@ -5303,7 +5307,7 @@ impl RenderCommandEncoder {
         if !self.shadowed.is_empty() {
             let [x, y] = match hidden {
                 true => [[0, 0], [0, 0]],
-                false => self.drawn_over(self.viewport_count),
+                false => self.drawn_over(self.viewport_count.into()),
             };
             for s in &mut self.shadowed {
                 let (level, layer) = s.rendered;
@@ -5405,11 +5409,11 @@ impl RenderCommandEncoder {
                     ),
                     [
                         self.alpha_test,
-                        self.viewport_count as u32,
+                        self.viewport_count.into(),
                         (near as f32).to_bits(),
                         ((far - near) as f32).to_bits(),
                         self.factor_stride as u32,
-                        self.factor_scale.map_or(0, f32::to_bits),
+                        self.factor_scale.to_bits(),
                     ],
                     (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
                     state,
@@ -6675,7 +6679,7 @@ impl RenderCommandEncoder {
         // SAFETY: the command buffer records; each state is dynamic in every render pipeline.
         unsafe {
             // As many scissors as viewports, as Vulkan's with-count states require.
-            let count = self.viewport_count;
+            let count = usize::from(self.viewport_count);
             if dirty & VIEWPORT != 0 {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
                 for (at, viewport) in viewports.iter_mut().zip(&self.viewports[..count]) {
@@ -6767,7 +6771,7 @@ impl RenderCommandEncoder {
         let pixels = viewport_pixels(&self.viewports[at], self.pass.area);
         let scissor = match (self.scissor_count, self.scissors.get(at)) {
             (1, _) => self.scissors[0],
-            (count, Some(scissor)) if at < count => *scissor,
+            (count, Some(scissor)) if at < usize::from(count) => *scissor,
             _ => [[0, 0], [0, 0]],
         };
         [0, 1].map(|axis| {
@@ -6781,7 +6785,7 @@ impl RenderCommandEncoder {
     /// through every viewport set where its vertex function selects one, their bounds.
     fn drawn(&self, draws: &Draws) -> [[u32; 2]; 2] {
         self.drawn_over(match draws.selects_viewport {
-            true => self.viewport_count,
+            true => self.viewport_count.into(),
             false => 1,
         })
     }

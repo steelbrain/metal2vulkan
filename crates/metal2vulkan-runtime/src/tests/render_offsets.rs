@@ -95,7 +95,7 @@ mod on_device {
             (&encoder.tables, encoder.facts.nil, [0; 3]),
             [
                 encoder.alpha_test,
-                encoder.viewport_count as u32,
+                encoder.viewport_count.into(),
                 (encoder.viewports[0].znear as f32).to_bits(),
                 ((encoder.viewports[0].zfar - encoder.viewports[0].znear) as f32).to_bits(),
                 encoder.factor_stride as u32,
