@@ -232,3 +232,45 @@ fn without_stencil_export_a_function_that_writes_a_color_or_memory_refuses_the_o
     }
     assert!(seen > 0, "no committed profile lacks stencil export");
 }
+
+/// `stx_stencil_by_pixel` with a sequentially consistent device fence before it returns: the
+/// fence's add to the device's fence word is the module's one atomic, and no write of the
+/// function's, so on a device without stencil export the output is drawn by bits as without the
+/// fence.
+#[test]
+fn a_seq_cst_fence_beside_a_stencil_output_is_no_write_of_the_functions() {
+    let text = std::fs::read_to_string(engine_dir().join("stx_stencil.ll")).expect("fixture");
+    let ret = "  ret <{ i32 }> %14\n";
+    assert_eq!(text.matches(ret).count(), 1, "one function returns %14");
+    let fence = "  tail call void @air.atomic.fence(i32 1, i32 5, i32 2)\n";
+    let text = text.replacen(ret, &format!("{fence}{ret}"), 1)
+        + "\ndeclare void @air.atomic.fence(i32, i32, i32)\n";
+    let dir = std::env::temp_dir().join(format!("m2v-stencil-fence-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let path = dir.join("stx_stencil_fence.ll");
+    std::fs::write(&path, text).expect("the edited fixture");
+    let bc = assemble(&path);
+    std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
+    let Some(bc) = bc else {
+        return;
+    };
+    let mut seen = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        if p.fields().fragment.stencil_export {
+            continue;
+        }
+        seen += 1;
+        let a = compile(&bc, "stx_stencil_by_pixel", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_drawn_by_bits(&a, &stem);
+        assert!(
+            !a.interface.writes_memory,
+            "{stem}: the fence's add counted"
+        );
+        let adds = crate::spirv::testing::spirv_dis(&a.module.words)
+            .matches("OpAtomicIAdd")
+            .count();
+        assert_eq!(adds, 1, "{stem}: the fence's add");
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+    }
+    assert!(seen > 0, "no committed profile lacks stencil export");
+}
