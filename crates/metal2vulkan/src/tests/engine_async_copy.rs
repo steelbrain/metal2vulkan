@@ -1,16 +1,18 @@
 //! A simdgroup's asynchronous 2D copies and their events as Metal was measured to run them, on the
 //! CPU interpreter.
 //!
-//! The owned fixture `rfs_async_copy` fills 4 KiB of threadgroup memory with `0xee`, has every
-//! simdgroup copy the tile its parameters describe from a patterned device buffer (elements of 1, 2
-//! and 4 bytes) and wait, and writes the threadgroup memory and each simdgroup's `is_null` of its
-//! copy's event and of the null event out. Each kernel is compiled for a profile of each simdgroup
-//! tier, passes L3, and runs on the interpreter in both scheduling orders, in threadgroups of 64
-//! threads and of 40 (a second simdgroup of 8 lanes); every word must be the reference's
-//! ([`reference`], the reading the Metal probes matched). A threadgroup of 40 runs the
-//! emulated-simdgroups variant, as the runtime runs a dispatch with a partial simdgroup: a subgroup
-//! tier's module requires whole subgroups (`lower::simd::partly_live`). `llvm-as` assembles the
-//! fixture; without it the tests skip visibly.
+//! The owned fixtures `rfs_async_copy` and `rfs_async_copy_sized` (the copy as Metal 2.3 declares
+//! it, which states no alignment; it reads no event) fill 4 KiB of threadgroup memory with `0xee`,
+//! have every simdgroup copy the tile its parameters describe from a patterned device buffer
+//! (elements of 1, 2 and 4 bytes) and wait, and write the threadgroup memory out; the first also
+//! writes each simdgroup's `is_null` of its copy's event and of the null event. Each kernel is
+//! compiled for a profile of each simdgroup tier, passes L3, and runs on the interpreter in both
+//! scheduling orders, in threadgroups of 64 threads and of 40 (a second simdgroup of 8 lanes);
+//! every word must be the reference's ([`reference`], the reading the Metal probes matched). A
+//! threadgroup of 40 runs the emulated-simdgroups variant, as the runtime runs a dispatch with a
+//! partial simdgroup: a subgroup tier's module requires whole subgroups
+//! (`lower::simd::partly_live`). `llvm-as` assembles the fixtures; without it the tests skip
+//! visibly.
 
 use std::collections::BTreeMap;
 
@@ -42,27 +44,64 @@ const SRC_BYTES: usize = 4096;
 
 #[test]
 fn copies_are_metals_on_moltenvk() {
-    copies_are_metals(MOLTENVK);
+    copies_are_metals(&EVENTS, MOLTENVK);
 }
 
 #[test]
 fn copies_are_metals_on_radv() {
-    copies_are_metals(RADV);
+    copies_are_metals(&EVENTS, RADV);
 }
 
 #[test]
 fn copies_are_metals_on_lavapipe() {
-    copies_are_metals(LAVAPIPE);
+    copies_are_metals(&EVENTS, LAVAPIPE);
 }
 
-fn bitcode() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rfs_async_copy.ll")) {
+/// A copy whose call states its element's size and no alignment, the form Metal 2.3 declares.
+#[test]
+fn sized_copies_are_metals_on_moltenvk() {
+    copies_are_metals(&SIZED, MOLTENVK);
+}
+
+#[test]
+fn sized_copies_are_metals_on_radv() {
+    copies_are_metals(&SIZED, RADV);
+}
+
+#[test]
+fn sized_copies_are_metals_on_lavapipe() {
+    copies_are_metals(&SIZED, LAVAPIPE);
+}
+
+/// A fixture of copy kernels.
+struct Fixture {
+    name: &'static str,
+    /// Each kernel's suffix and the bytes of the elements it copies.
+    kernels: &'static [(&'static str, usize)],
+    /// Whether the kernels write each simdgroup's events' `is_null` after the threadgroup memory.
+    events: bool,
+}
+
+const EVENTS: Fixture = Fixture {
+    name: "rfs_async_copy",
+    kernels: &[("1", 1), ("2", 2), ("4", 4)],
+    events: true,
+};
+
+const SIZED: Fixture = Fixture {
+    name: "rfs_async_copy_sized",
+    kernels: &[("1", 1), ("2", 2), ("4", 4), ("words", 4)],
+    events: false,
+};
+
+fn bitcode(fixture: &str) -> Option<Vec<u8>> {
+    match llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(AssembleError::Rejected(why)) => panic!("rfs_async_copy: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("{fixture}: {why}"),
     }
 }
 
@@ -199,10 +238,11 @@ const CONFIGS: [(&str, Params); 12] = [
 ];
 
 /// The reference: the threadgroup memory after every simdgroup's copy of `size`-byte elements,
-/// then per simdgroup its event's `is_null` (0) and the null event's (1). Destination element
+/// then, where `events`, per simdgroup its event's `is_null` (0) and the null event's (1).
+/// Destination element
 /// `(x, y)` of the tile takes source element `(x + offset.x, y + offset.y)` when each coordinate is
 /// below the source tile's extent compared unsigned, else zero.
-fn reference(p: &Params, size: usize, simdgroups: usize) -> Vec<u32> {
+fn reference(p: &Params, size: usize, simdgroups: usize, events: bool) -> Vec<u32> {
     let mut m = vec![0xeeu8; TG_BYTES];
     for s in 0..simdgroups {
         let dst = p[10] + s as i64 * p[12];
@@ -224,28 +264,31 @@ fn reference(p: &Params, size: usize, simdgroups: usize) -> Vec<u32> {
         .iter()
         .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect();
-    for _ in 0..simdgroups {
-        words.extend([0, 1]);
+    if events {
+        for _ in 0..simdgroups {
+            words.extend([0, 1]);
+        }
     }
     words
 }
 
 /// Every configuration's threadgroup memory and events are Metal's on `profile`, for each element
 /// size, in whole and partial simdgroups.
-fn copies_are_metals((stem, widths): (&str, &[SubgroupSize])) {
-    let Some(bc) = bitcode() else {
+fn copies_are_metals(fixture: &Fixture, (stem, widths): (&str, &[SubgroupSize])) {
+    let Some(bc) = bitcode(fixture.name) else {
         return;
     };
     let src: Vec<u8> = (0..SRC_BYTES).map(src_byte).collect();
-    for size in [1usize, 2, 4] {
-        let entry = format!("rfs_async_copy_{size}");
+    for &(suffix, size) in fixture.kernels {
+        let entry = format!("{}_{suffix}", fixture.name);
         let whole = kernel(&bc, &entry, stem, false);
         let emulated = kernel(&bc, &entry, stem, true);
         for (name, p) in &CONFIGS {
             for threads in [64u32, 40] {
                 let k = if threads % 32 == 0 { &whole } else { &emulated };
                 let simdgroups = threads.div_ceil(32) as usize;
-                let words = TG_BYTES / 4 + 2 * simdgroups;
+                let want = reference(p, size, simdgroups, fixture.events);
+                let words = want.len();
                 let out = vec![0xabu8; 4 * words];
                 let params: Vec<u8> = p.iter().flat_map(|v| v.to_le_bytes()).collect();
                 let got = k.run(widths, threads, &[src.clone(), out, params]);
@@ -255,7 +298,6 @@ fn copies_are_metals((stem, widths): (&str, &[SubgroupSize])) {
                     .iter()
                     .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
                     .collect();
-                let want = reference(p, size, simdgroups);
                 if let Some(i) = (0..words).find(|&i| got[i] != want[i]) {
                     panic!(
                         "{} {name} at {threads} threads: word {i} is {:#010x}, Metal's {:#010x}",

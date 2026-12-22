@@ -906,6 +906,11 @@ const OBSERVED: &[(&str, &str)] = &[
         "air.simdgroup_async_copy_2d.p3i8.p1i8",
         "p0 (i64, i64, p3, i64, i64, v2i64, p1, i64, i64, v2i64, v2i64, i32)",
     ),
+    // Metal 2.3's form, without the element's alignment.
+    (
+        "air.simdgroup_async_copy_2d.p3i8.p1i8",
+        "p0 (i64, p3, i64, i64, v2i64, p1, i64, i64, v2i64, v2i64, i32)",
+    ),
     ("air.get_null_simdgroup_event", "p0 ()"),
     ("air.is_null_simdgroup_event", "i1 (p0)"),
     ("air.wait_simdgroup_events", "void (i32, p0)"),
