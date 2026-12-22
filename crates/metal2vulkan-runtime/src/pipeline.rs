@@ -888,6 +888,9 @@ pub(crate) struct Interface {
     pub(crate) block_address: u32,
     /// The parameters.
     pub(crate) fields: Vec<Field>,
+    /// Those of them a dispatch gives values of its own whatever the encoder has bound
+    /// ([`of_each_dispatch`]).
+    pub(crate) own_fields: Vec<Field>,
     /// Whether the kernel reads the stage-in region ([`FieldValue::StageInRegion`]), which a
     /// dispatch needs the encoder to have set.
     pub(crate) stage_in_region: bool,
@@ -1003,7 +1006,21 @@ pub(crate) enum Constant {
     TextureRows,
 }
 
+/// Those of a kernel's parameters `fields` that a dispatch gives values of its own while the
+/// encoder's state and argument tables stay as they are: its grid's region, the stage-in region,
+/// which the encoder sets apart from them, and its private arena's address.
+pub(crate) fn of_each_dispatch(fields: &[Field]) -> Vec<Field> {
+    let own = |field: &&Field| {
+        matches!(
+            field.value,
+            FieldValue::DispatchRegion | FieldValue::StageInRegion | FieldValue::PrivateArena
+        )
+    };
+    fields.iter().filter(own).copied().collect()
+}
+
 /// A parameter and where it goes.
+#[derive(Clone, Copy)]
 pub(crate) struct Field {
     pub(crate) place: Place,
     pub(crate) value: FieldValue,
@@ -2335,6 +2352,7 @@ pub(crate) fn interface(
             .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         private_arena,
         imageblock,
+        own_fields: of_each_dispatch(&fields),
         fields,
         constants,
         words,

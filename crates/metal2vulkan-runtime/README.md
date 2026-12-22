@@ -4947,7 +4947,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   at the granularity of the heap", `MTLHeap.h`'s `hazardTrackingMode`), so a write through one
   orders every later use of another. They are a table indexed by
   a small resource id with a generation counter, so clearing them is one increment. They carry
-  across the encoders of a command buffer until a barrier.
+  across the encoders of a command buffer until a barrier. A dispatch after one of the same
+  pipeline, slots and declarations that finds them as that one's marks left them walks none of its
+  resources: its accesses are marked already, and one that writes a slot or a declared resource
+  depends on that write.
 - A `Serial` encoder places one global memory barrier before a dispatch that reads or writes a
   resource in the written set, or writes one in the read set. A pipeline that reads through an
   address outside its slots conflicts with any write, before it or after it until a barrier; one
@@ -4990,7 +4993,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Fields past the window go to a 16-byte aligned block in the parameter ring, whose address is a
   field in the window. A kernel whose buffers' bounds do not all fit beside its addresses rings one:
   one of 12 buffers pushes all of its fields, and one of 24 or 30 pushes 22 addresses beside the
-  block's. `Counters::metrics`' `ring_writes` counts each block and each `set_bytes` copy.
+  block's. `Counters::metrics`' `ring_writes` counts each block and each `set_bytes` copy. A
+  dispatch after one of the same pipeline and argument tables fills only its grid's region, its
+  stage-in region and its private arena's address again, and takes the block the last one wrote
+  unless one of those is in it.
   `set_bytes` copies its bytes into the ring at the call, as Metal copies them. The ring is 2 MiB
   blocks of the floor's ring memory type (device-local, host-visible, coherent), split into 64 KiB
   chunks that a command buffer takes as it records and gives back when it retires; a block is made

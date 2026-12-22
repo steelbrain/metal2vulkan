@@ -68,6 +68,37 @@ pub(crate) struct Hazards {
     /// Since the last barrier: something was read through an address outside every resource,
     /// which may have been any resource a later write reaches.
     read_wild: bool,
+    /// The calls that changed the sets, a mark's or a barrier's: while it stays the same, so do
+    /// they ([`Marked`]).
+    changes: u64,
+}
+
+/// The sets as one dispatch's marks left them: while they are unchanged since, its next run with
+/// the same accesses finds them already marked, and its dependencies without a walk of them
+/// (`crate::encoder`'s `dispatch_hazards`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Marked {
+    /// [`Hazards::changes`] after the marks.
+    changes: u64,
+    /// The sets hold the dispatch's marks alone: they were empty before them.
+    alone: bool,
+    /// The dispatch writes a resource it names, so what it marked, it depends on.
+    pub(crate) writes: bool,
+    /// It writes: a resource it names, or through an address outside every resource.
+    pub(crate) wrote: bool,
+}
+
+impl Marked {
+    /// Whether `hazards` are as the dispatch's marks left them.
+    pub(crate) fn holds(&self, hazards: &Hazards) -> bool {
+        self.changes == hazards.changes
+    }
+
+    /// Whether the sets held its marks alone, so that a barrier and the same marks after it leave
+    /// them as they are.
+    pub(crate) fn alone(&self) -> bool {
+        self.alone
+    }
 }
 
 impl Default for Hazards {
@@ -79,6 +110,7 @@ impl Default for Hazards {
             wrote: false,
             touched: false,
             read_wild: false,
+            changes: 0,
         }
     }
 }
@@ -99,6 +131,7 @@ impl Hazards {
 
     /// Adds `access` of resource `id` to the sets.
     pub(crate) fn mark(&mut self, id: u32, access: Access) {
+        self.changes += 1;
         set(&mut self.marks, self.generation, id, access);
         if access.writes() {
             self.wrote = true;
@@ -109,11 +142,13 @@ impl Hazards {
     /// Adds `access` by the own id of a resource that takes a shared id, which [`mark`](Self::mark)
     /// adds by the shared one.
     pub(crate) fn mark_own(&mut self, id: u32, access: Access) {
+        self.changes += 1;
         set(&mut self.own, self.generation, id, access);
     }
 
     /// A write through an address outside every resource.
     pub(crate) fn mark_wild_write(&mut self) {
+        self.changes += 1;
         self.wrote = true;
         self.touched = true;
     }
@@ -121,6 +156,7 @@ impl Hazards {
     /// A read through an address outside every resource: no resource to mark, but it was touched,
     /// and any later write may be of what it read.
     pub(crate) fn mark_wild_read(&mut self) {
+        self.changes += 1;
         self.touched = true;
         self.read_wild = true;
     }
@@ -141,6 +177,42 @@ impl Hazards {
         self.read_wild
     }
 
+    /// The sets as they are now, right after the marks of a dispatch that `writes` a resource it
+    /// names and `wrote` anything, `alone` where they were empty before those marks.
+    pub(crate) fn marked(&self, alone: bool, writes: bool, wrote: bool) -> Marked {
+        Marked {
+            changes: self.changes,
+            alone,
+            writes,
+            wrote,
+        }
+    }
+
+    /// For the checks of an unoptimised build: whether the sets hold each access of `accesses`, by
+    /// its shared id and its own ([`mark`](Self::mark), [`mark_own`](Self::mark_own)), and, where
+    /// `alone`, no other resource.
+    #[cfg(debug_assertions)]
+    pub(crate) fn hold(
+        &self,
+        accesses: impl Iterator<Item = ([u32; 2], Access)>,
+        alone: bool,
+    ) -> bool {
+        let marked = |marks: &[[u32; 2]], id: u32, access: Access| {
+            marks.get(id as usize).is_some_and(|&[read, written]| {
+                (!access.reads() || read == self.generation)
+                    && (!access.writes() || written == self.generation)
+            })
+        };
+        let mut ids = std::collections::HashSet::new();
+        let each = accesses.fold(true, |held, ([tracked, own], access)| {
+            ids.insert(tracked);
+            held && marked(&self.marks, tracked, access)
+                && (own == tracked || marked(&self.own, own, access))
+        });
+        let now = |mark: &[u32; 2]| mark.contains(&self.generation);
+        each && (!alone || self.marks.iter().filter(|mark| now(mark)).count() == ids.len())
+    }
+
     /// For the device tests: whether the sets hold a table of marks.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn holds_table(&self) -> bool {
@@ -155,6 +227,7 @@ impl Hazards {
             self.generation = 0;
         }
         self.generation += 1;
+        self.changes += 1;
         self.wrote = false;
         self.touched = false;
         self.read_wild = false;

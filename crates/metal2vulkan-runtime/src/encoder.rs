@@ -4,7 +4,7 @@ use crate::alias::Placement;
 use crate::arena;
 use crate::bound::{null, Descriptor};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
-use crate::command::{Building, CommandBuffer, Owed, Unbound};
+use crate::command::{Again, Building, CommandBuffer, Owed, Unbound};
 use crate::counters::{Gauge, Metric};
 use crate::device::Core;
 use crate::error::{
@@ -20,8 +20,8 @@ use crate::kernel_map::{Aliases, Chroma};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
-    address_word, Compiled, ComputePipelineState, FieldValue, Form, Interface, Kernel, Need, Place,
-    VariantRefusal, Which, PUSH_STAGES, SQUARE,
+    address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
+    Place, VariantRefusal, Which, PUSH_STAGES, SQUARE,
 };
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
@@ -381,6 +381,10 @@ struct DispatchFacts {
     /// over a Managed buffer's device copy, found with the alignments: each dispatch marks them
     /// for their copies in ([`Building::imaged_managed`]).
     imaged: u128,
+    /// The parameters the last dispatch filled ([`Parameters`]) hold the module's fields of the
+    /// state and the argument tables as they are: a sampler, a `set_bytes` copy or a stride set
+    /// since, which change none of the facts above, clears it alone.
+    filled: bool,
 }
 
 /// Which of its state's modules a dispatch runs.
@@ -677,7 +681,10 @@ impl ComputeCommandEncoder {
                 } = &mut self.slots[slot]
                 {
                     if held.address() == buffer.address() && *at == offset {
-                        *kept = stride;
+                        if *kept != stride {
+                            *kept = stride;
+                            self.facts.filled = false;
+                        }
                         return Ok(());
                     }
                 }
@@ -835,6 +842,7 @@ impl ComputeCommandEncoder {
             None => None,
         };
         self.samplers[index as usize] = lent;
+        self.facts.filled = false;
         Ok(())
     }
 
@@ -967,6 +975,7 @@ impl ComputeCommandEncoder {
             self.changed();
         }
         self.slots[slot] = Slot::Bytes(placed, length, stride);
+        self.facts.filled = false;
         Ok(())
     }
 
@@ -1347,6 +1356,9 @@ impl ComputeCommandEncoder {
         // so the whole module answers this check and the next, once after each change; a buffer
         // bound at a multiple of 4 below its argument's alignment is the variant's below.
         if !self.facts.aligned {
+            // The content that runs is chosen again, so the facts of its module, and with them
+            // what the last dispatch left, are found again below.
+            self.facts.module = None;
             let (nil, words) =
                 check_alignments(&self.core, &self.slots, &inner.whole.interface, true)?;
             self.facts.nil = nil;
@@ -1563,13 +1575,13 @@ impl ComputeCommandEncoder {
                 access.writes()
                     && matches!(self.textures.get(slot as usize), Some(Some(t)) if t.extended_view())
             });
+            // A variant's content runs in place of the state's, kept by the command buffer.
+            if let Some(variant) = &self.facts.variant {
+                recording(&mut self.building).hold_content(variant);
+            }
             self.facts.aligned = true;
         }
-        // A variant's content runs in place of the state's, kept by the command buffer.
-        let variant = self.facts.variant.clone();
-        if let Some(variant) = &variant {
-            recording(&mut self.building).hold_content(variant);
-        }
+        let variant = self.facts.variant.as_deref();
         // The images over a Managed buffer's device copy the kernel uses of textures with rows
         // take the copies in their events owe them (`crate::over::ManagedOvers`).
         let mut imaged = self.facts.imaged;
@@ -1580,7 +1592,7 @@ impl ComputeCommandEncoder {
                 recording(&mut self.building).imaged_managed(&**texture);
             }
         }
-        let inner: &Compiled = variant.as_deref().unwrap_or(inner);
+        let inner: &Compiled = variant.unwrap_or(inner);
         let core = &*self.core;
         let limits = &core.limits;
         // A kernel that writes no memory has no effect a program can observe: once checked as
@@ -1682,7 +1694,9 @@ impl ComputeCommandEncoder {
             self.facts.managed = self.reaches_managed(interface);
             self.facts.host = self.writes_host(interface);
             self.facts.module = Some(module);
+            self.facts.filled = false;
             let building = recording(&mut self.building);
+            building.again = Again::default();
             // What the kernel may reach past its bound slots, once for the facts: the state is
             // the same until it changes, which finds the facts again, and an encoder records into
             // one command buffer (`CommandBuffer::reads_unbound`, `writes_unbound`).
@@ -1791,6 +1805,7 @@ impl ComputeCommandEncoder {
                     }
                 }
             }
+            building.again.views &= self.facts.filled;
             let wrote = building.dispatch_hazards(self.serial, interface, &accesses)?;
             let written = accesses.overs(interface, true, true);
             building.overs_after(written, interface.writes_unbound);
@@ -1834,9 +1849,14 @@ impl ComputeCommandEncoder {
                     }
                 };
                 let mut first = true;
-                for z in (0..groups[2]).step_by(limit[2] as usize) {
-                    for y in (0..groups[1]).step_by(limit[1] as usize) {
-                        for x in (0..groups[0]).step_by(limit[0] as usize) {
+                let starts = |axis: usize| {
+                    std::iter::successors(Some(0u32), move |at| {
+                        at.checked_add(limit[axis]).filter(|&at| at < groups[axis])
+                    })
+                };
+                for z in starts(2) {
+                    for y in starts(1) {
+                        for x in starts(0) {
                             let base = [x, y, z];
                             let count = std::array::from_fn(|axis| {
                                 limit[axis].min(groups[axis] - base[axis])
@@ -1846,11 +1866,12 @@ impl ComputeCommandEncoder {
                             let address = arena.map_or(0, |(address, _)| address);
                             let regions = (&region, self.stage_in_region.as_ref(), address);
                             self.parameters.fill(
-                                kernel,
+                                (interface, self.facts.filled),
                                 (bound, self.facts.nil, align, self.facts.rows),
                                 ids,
                                 regions,
                             );
+                            self.facts.filled = true;
                             let building = recording(&mut self.building);
                             // The piece reuses the slots the commands before it may have used:
                             // all but the first in a block the dispatch took new, which nothing
@@ -1883,7 +1904,9 @@ impl ComputeCommandEncoder {
                 let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
                 let regions = (&region, self.stage_in_region.as_ref(), 0);
                 let facts = (bound, self.facts.nil, align, self.facts.rows);
-                self.parameters.fill(kernel, facts, ids, regions);
+                self.parameters
+                    .fill((interface, self.facts.filled), facts, ids, regions);
+                self.facts.filled = true;
                 recording(&mut self.building).record_dispatch(
                     core,
                     (vk_pipeline, interface.planes),
@@ -2286,15 +2309,30 @@ impl Parameters {
     ///
     /// Every buffer address is a multiple of the alignment the module takes it to have, which the
     /// dispatch checked first ([`check_alignments`], which gave `nil`).
+    ///
+    /// Where they are `filled`, with the interface's fields of the same tables, only the fields
+    /// each dispatch gives values of its own are written ([`Interface::own_fields`]), and the block
+    /// goes into the ring again only where one of those is in it.
     fn fill(
         &mut self,
-        kernel: &Kernel,
-        (bound, (nil, zero), align, rows): (Bound<'_>, (u64, u64), Bases, u128),
+        (interface, filled): (&Interface, bool),
+        facts: (Bound<'_>, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
-        (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
+        regions: (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
-        let (slots, textures, samplers) = bound;
-        let interface: &Interface = &kernel.interface;
+        if filled {
+            self.write(
+                &interface.own_fields,
+                interface,
+                facts,
+                sampler_ids,
+                regions,
+            );
+            #[cfg(debug_assertions)]
+            self.check_kept(interface, facts, sampler_ids, regions);
+            return;
+        }
+        let ((slots, ..), _, align, _) = facts;
         self.push.clear();
         self.push
             .resize(interface.push_len.next_multiple_of(4) as usize, 0);
@@ -2304,10 +2342,49 @@ impl Parameters {
         self.views.extend(
             (interface.views.iter()).map(|&(slot, uniform)| view(slots, slot, align, uniform).0),
         );
-        for field in &interface.fields {
+        self.block_address = (interface.block_len > 0).then_some(interface.block_address);
+        self.write(&interface.fields, interface, facts, sampler_ids, regions);
+    }
+
+    /// For the checks of an unoptimised build: that the parameters kept from the last dispatch are
+    /// those a whole fill gives, but for the block's address in the ring.
+    #[cfg(debug_assertions)]
+    fn check_kept(
+        &self,
+        interface: &Interface,
+        facts: (Bound<'_>, (u64, u64), Bases, u128),
+        sampler_ids: &[u32],
+        regions: (&[u8; 32], Option<&[u8; 32]>, u64),
+    ) {
+        let mut whole = Parameters::default();
+        whole.fill((interface, false), facts, sampler_ids, regions);
+        if interface.block_len > 0 {
+            let at = interface.block_address as usize;
+            whole.push[at..at + 8].copy_from_slice(&self.push[at..at + 8]);
+        }
+        assert!(
+            (&whole.push, &whole.block, &whole.views) == (&self.push, &self.block, &self.views),
+            "a dispatch's parameters, kept from the last one"
+        );
+    }
+
+    /// Writes `fields`, of `interface`'s, each at its place.
+    fn write(
+        &mut self,
+        fields: &[Field],
+        interface: &Interface,
+        (bound, (nil, zero), align, rows): (Bound<'_>, (u64, u64), Bases, u128),
+        sampler_ids: &[u32],
+        (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
+    ) {
+        let (slots, textures, samplers) = bound;
+        for field in fields {
             let (bytes, at) = match field.place {
                 Place::Push(offset) => (&mut self.push, offset as usize),
-                Place::Block(offset) => (&mut self.block, offset as usize),
+                Place::Block(offset) => {
+                    self.block_address = Some(interface.block_address);
+                    (&mut self.block, offset as usize)
+                }
             };
             match field.value {
                 FieldValue::BufferAddress { slot, .. } => {
@@ -2432,7 +2509,6 @@ impl Parameters {
                 | FieldValue::GroupCounts => {}
             }
         }
-        self.block_address = (interface.block_len > 0).then_some(interface.block_address);
     }
 }
 
@@ -2455,14 +2531,30 @@ impl ComputeCommandEncoder {
     pub(crate) fn facts_held(&self) -> bool {
         self.facts.aligned
     }
+
+    /// Drops all the encoder keeps for its next dispatch from its last, as a changed binding does
+    /// (`tests::repeats`).
+    pub(crate) fn forget(&mut self) {
+        self.changed();
+    }
+
+    /// Whether the encoder's next dispatch may find its parameters filled by its last
+    /// (`tests::repeats`).
+    pub(crate) fn keeps(&self) -> bool {
+        self.facts.filled
+    }
 }
 
 /// A dispatch's parameters: the push window's bytes, the ring block's with where its address
-/// goes in the window, and the descriptors of set 0's bindings (`crate::bound`).
+/// goes in the window, and the descriptors of set 0's bindings (`crate::bound`). They stay for the
+/// next dispatch, which fills them again only where the encoder changed what they are of
+/// ([`DispatchFacts::filled`]).
 #[derive(Default)]
 struct Parameters {
     push: Vec<u8>,
     block: Vec<u8>,
+    /// Where the block's address goes in the window, while the ring does not hold the block's
+    /// bytes at the address there.
     block_address: Option<u32>,
     views: Vec<Descriptor>,
 }
@@ -2794,6 +2886,12 @@ impl Building {
     /// [`Metrics::dispatch_hazard_barriers`](crate::Metrics::dispatch_hazard_barriers): the
     /// dispatch's own dependency on a write or on a read where it has one, and otherwise the first
     /// of its other causes in the buckets' order.
+    ///
+    /// [`Again::marked`] is the sets as the encoder's last dispatch left them, of the same accesses
+    /// but for an indirect dispatch's arguments, or none. Where the sets are so still, they hold
+    /// every access of this dispatch, so its marks would change nothing, and where it writes a
+    /// resource it names, it depends on that write: neither walk of its resources runs. After its
+    /// barrier, sets that held its marks alone would hold the same again, and stay.
     fn dispatch_hazards(
         &mut self,
         serial: bool,
@@ -2807,13 +2905,34 @@ impl Building {
         // In either kind of encoder: the barriers since a write may have left indirect argument
         // reads out.
         let args = indirect && self.args_unordered();
+        let marked = self.again.marked;
         let hazards = self.hazards();
         // Metal orders the dispatch after what the sets hold in a serial encoder, and after what
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
+        let again = marked.filter(|marked| !indirect && marked.holds(hazards));
+        if let Some(again) = again.filter(|again| !ordered || again.writes) {
+            #[cfg(debug_assertions)]
+            assert!(
+                hazards.hold(accesses.each(interface), again.alone()),
+                "a dispatch's accesses, marked by the one before it"
+            );
+            if ordered {
+                self.barrier(command, reach, Metric::DispatchAfterWriteBarriers);
+                if !again.alone() {
+                    self.hazards().clear();
+                    self.mark_dispatch(interface, accesses);
+                }
+            }
+            if again.wrote {
+                self.wrote();
+            }
+            return Ok(again.wrote);
+        }
         let mut depends = Depends::default();
         let mut writes = false;
-        for ([tracked, own], access) in accesses.each(interface).filter(|_| ordered) {
+        let each = ordered.then(|| accesses.each(interface));
+        for ([tracked, own], access) in each.into_iter().flatten() {
             writes |= access.writes();
             let Some(on) = hazards.dependency(tracked, access) else {
                 continue;
@@ -2861,10 +2980,12 @@ impl Building {
         Ok(self.mark_dispatch(interface, accesses))
     }
 
-    /// Adds what a dispatch of a kernel of `interface` touches to the hazard sets. True where it
-    /// writes.
+    /// Adds what a dispatch of a kernel of `interface` touches to the hazard sets, which the
+    /// encoder's next dispatch may find so ([`Again::marked`]). True where it writes.
     fn mark_dispatch(&mut self, interface: &Interface, accesses: &Accesses<'_>) -> bool {
         let hazards = self.hazards();
+        // An indirect dispatch marks its arguments too, which the next need not read.
+        let alone = !hazards.touched() && accesses.indirect.is_none();
         let mut wrote = false;
         for ([tracked, own], access) in accesses.each(interface) {
             hazards.mark(tracked, access);
@@ -2873,6 +2994,7 @@ impl Building {
             }
             wrote |= access.writes();
         }
+        let writes = wrote;
         if interface.reads_unbound {
             hazards.mark_wild_read();
         }
@@ -2880,6 +3002,7 @@ impl Building {
             hazards.mark_wild_write();
             wrote = true;
         }
+        self.again.marked = Some(hazards.marked(alone, writes, wrote));
         if wrote {
             self.wrote();
         }
@@ -2902,8 +3025,9 @@ impl Building {
             let address = self.write_ring(&parameters.block)?;
             let at = at as usize;
             parameters.push[at..at + 8].copy_from_slice(&address.to_le_bytes());
+            parameters.block_address = None;
         }
-        let push = &parameters.push[..];
+        let Parameters { push, views, .. } = parameters;
         debug_assert!(push.len() <= core.translator.profile().push_window() as usize);
         let command = self.command(Reach::Dispatches {
             indirect: matches!(launch, Launch::Indirect(..)),
@@ -2917,9 +3041,9 @@ impl Building {
             if planes {
                 self.bind_planes(core, command, vk::PipelineBindPoint::COMPUTE)?;
             }
-            match parameters.views.is_empty() {
+            match views.is_empty() {
                 true => self.count(Metric::AddressDispatches),
-                false => self.bind_views(core, command, &parameters.views)?,
+                false => self.bind_views(core, command, views)?,
             }
             if !push.is_empty() && self.push_needed(push) {
                 device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, push);

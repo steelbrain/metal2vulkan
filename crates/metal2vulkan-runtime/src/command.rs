@@ -13,7 +13,7 @@ use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::{HandedList, Noted, Taken};
-use crate::hazard::{Access, Hazards};
+use crate::hazard::{Access, Hazards, Marked};
 use crate::kept::{Handle, Lent, Objects, Uncounted};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
@@ -362,6 +362,8 @@ pub(crate) struct Building {
     /// The set of set 0 written last, and whether the current segment's command buffer has it
     /// bound at the compute bind point (`crate::bound`).
     views: crate::bound::Held,
+    /// What the open encoder's last command left for its next.
+    pub(crate) again: Again,
     /// The graphics pipeline bound in the current segment's command buffer.
     drawn: Option<vk::Pipeline>,
     /// The attachment feedback loop's enable the current segment's command buffer holds as dynamic
@@ -417,6 +419,17 @@ pub(crate) enum LoopEvent {
     Draw { decided: bool, named: bool },
     /// The end of a rendering an encoder began.
     End,
+}
+
+/// What an encoder's last dispatch left, for its next of the same state, bindings and
+/// declarations to find rather than do again. An encoder opens with none of it, and drops what it
+/// may no longer say where it finds the facts of its next command again.
+#[derive(Default)]
+pub(crate) struct Again {
+    /// The hazard sets as the dispatch's marks left them (`crate::encoder`'s `dispatch_hazards`).
+    pub(crate) marked: Option<Marked>,
+    /// The held set of set 0 begins with the dispatch's descriptors ([`Building::bind_views`]).
+    pub(crate) views: bool,
 }
 
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
@@ -730,6 +743,7 @@ impl CommandBuffer {
                         args_unordered: false,
                         bound: None,
                         views: crate::bound::Held::default(),
+                        again: Again::default(),
                         drawn: None,
                         looped: None,
                         planes: [false; 2],
@@ -780,10 +794,9 @@ impl CommandBuffer {
         let mut state = self.state();
         state.open()?;
         state.encoding = true;
-        Ok(state
-            .building
-            .take()
-            .expect("an open command buffer is recording"))
+        let mut building = (state.building.take()).expect("an open command buffer is recording");
+        building.again = Again::default();
+        Ok(building)
     }
 
     /// Gives back what an encoder recorded into, adding what it counted to the device's counters:
@@ -2292,7 +2305,8 @@ impl Building {
     /// Binds a set of set 0 whose first bindings hold `descriptors` into `command`, the current
     /// segment's command buffer, at the compute bind point: the set written last where it begins
     /// with them, else a new one of the command buffer's, written (`crate::bound`). Counted as
-    /// a bound dispatch, and as a set written or held.
+    /// a bound dispatch, and as a set written or held. Where [`Again::views`] holds, they
+    /// are the last call's, and compared with none.
     ///
     /// # Safety
     ///
@@ -2304,11 +2318,13 @@ impl Building {
         command: vk::CommandBuffer,
         descriptors: &[crate::bound::Descriptor],
     ) -> Result<(), Error> {
+        let same = self.again.views;
         // SAFETY: by the caller; the sets are the command buffer's.
         let written = unsafe {
             self.views
-                .bind(core, (command, &mut self.gpu.sets), descriptors)
+                .bind(core, (command, &mut self.gpu.sets), (descriptors, same))
         }?;
+        self.again.views = true;
         self.tally.count(Metric::BoundDispatches);
         self.tally.count(match written {
             true => Metric::BufferSetsWritten,

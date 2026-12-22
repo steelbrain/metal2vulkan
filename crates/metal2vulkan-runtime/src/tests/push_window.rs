@@ -12,16 +12,16 @@
 //! addresses, and the other 8, the zero range's and the 30 bounds go to a block. In a window of
 //! 128 bytes a kernel of 4 buffers (104 bytes) pushes them all; ones of 12 and 30 push 6
 //! addresses, and the other 6 and 24, the zero range's and the bounds go to a block. Each kernel
-//! with a block writes one block a dispatch, whose new address each dispatch pushes. All answer
-//! the fold of their inputs, and each counts the same with every slot set again before each
-//! dispatch to the buffer and offset it holds.
+//! with a block writes it once for its three dispatches, which take it at one address and so push
+//! once. All answer the fold of their inputs, and each counts the same with every slot set again
+//! before each dispatch to the buffer and offset it holds.
 //!
 //! On a device whose translator binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`)
 //! the same kernels push no address and no check: each buffer is a view of set 0 whose bind
 //! offset is the field (`FieldValue::BindOffset`), and the robust buffer access 2 of its pipeline
-//! contains it. A kernel whose fields fit the window writes no block and pushes once for its
-//! three dispatches, which write one set and hold it twice; one with bind offsets past the window
-//! writes one block a dispatch and pushes each.
+//! contains it. Each kernel pushes once for its three dispatches, which write one set and hold it
+//! twice; one whose fields fit the window writes no block, and one with bind offsets past it one
+//! block for the three.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -95,23 +95,15 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
         (k + 1).wrapping_mul(0x9e37_79b9) ^ gid.wrapping_mul(0x85eb_ca6b)
     }
 
-    /// A kernel's buffers, its addresses and check fields in the block, its blocks a dispatch, and
-    /// its pushes over the dispatches.
-    type Case = (u32, (usize, usize), u64, u64);
+    /// A kernel's buffers, its addresses and check fields in the block, and its blocks over the
+    /// dispatches.
+    type Case = (u32, (usize, usize), u64);
 
     /// The cases in a push window of `window` bytes.
     fn cases(window: u32) -> [Case; 3] {
         match window {
-            256 => [
-                (12, (0, 0), 0, 1),
-                (24, (2, 25), 1, DISPATCHES),
-                (30, (8, 31), 1, DISPATCHES),
-            ],
-            128 => [
-                (4, (0, 0), 0, 1),
-                (12, (6, 13), 1, DISPATCHES),
-                (30, (24, 31), 1, DISPATCHES),
-            ],
+            256 => [(12, (0, 0), 0), (24, (2, 25), 1), (30, (8, 31), 1)],
+            128 => [(4, (0, 0), 0), (12, (6, 13), 1), (30, (24, 31), 1)],
             other => panic!("no cases for a push window of {other} bytes"),
         }
     }
@@ -121,8 +113,8 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// addresses below their tail and have the other 2 and 8 in their block with every check
     /// field. In a window of 128 bytes the kernel of 4 buffers does what the 12 do at 256, and the
     /// kernels of 12 and 30 push 6 and have the other 6 and 24 in their block. Each with a block
-    /// writes one block a dispatch, whose new address each dispatch pushes. Each answers the fold
-    /// of its inputs.
+    /// writes it once for its three dispatches, and pushes once. Each answers the fold of its
+    /// inputs.
     #[test]
     fn every_device_pushes_the_buffers_its_window_holds_and_rings_the_rest() {
         if let Err(AssembleError::Missing(why)) = llvm_assemble_text(&kernel(2)) {
@@ -170,14 +162,14 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     }
 
     /// Kernel `wide` of `buffers` buffers on `device`, its push window `window` bytes: its
-    /// addresses and check fields in the block, its blocks a dispatch and its pushes over the
-    /// dispatches are as the case gives, and it answers the fold of its inputs. On a device that
-    /// binds kernel buffers, each buffer is a view with no address and no check, its blocks a
-    /// dispatch and pushes as its bind offsets in the block give, and its sets as the module's
-    /// doc says. With `rebound`, every slot is set again to the buffer and offset it holds before
-    /// each dispatch, and all of that holds the same.
+    /// addresses and check fields in the block and its blocks over the dispatches are as the case
+    /// gives, it pushes once, and it answers the fold of its inputs. On a device that binds kernel
+    /// buffers, each buffer is a view with no address and no check, its blocks as its bind offsets
+    /// past the window give, and its sets as the module's doc says. With `rebound`, every slot is
+    /// set again to the buffer and offset it holds before each dispatch, and all of that holds the
+    /// same.
     fn wide(name: &str, device: &crate::Device, window: u32, case: Case, rebound: bool) {
-        let (buffers, (addresses, checks), blocks, pushes) = case;
+        let (buffers, (addresses, checks), blocks) = case;
         let binds = device.translator().profile().binds_kernel_buffers();
         let bitcode = llvm_assemble_text(&kernel(buffers)).expect("wide");
         let library = Library::from_air(&bitcode).expect("the library");
@@ -211,19 +203,16 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 (Place::Block(_), _) => panic!("{what}: another field in the block"),
             }
         }
-        let (addresses, checks, blocks, pushes) = match binds {
+        let (addresses, checks, blocks) = match binds {
             true => {
                 assert_eq!(
                     interface.views.len(),
                     buffers as usize,
                     "{what}: a view for each buffer"
                 );
-                match offsets {
-                    0 => (0, 0, 0, 1),
-                    _ => (0, 0, 1, DISPATCHES),
-                }
+                (0, 0, u64::from(offsets > 0))
             }
-            false => (addresses, checks, blocks, pushes),
+            false => (addresses, checks, blocks),
         };
         assert_eq!(
             ringed,
@@ -285,14 +274,10 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
         let after = device.counters().metrics();
         let writes = after.ring_writes - before.ring_writes;
         assert_eq!(command_buffer.error(), None, "{what}");
-        assert_eq!(writes, blocks * DISPATCHES, "{what}: ring writes");
+        assert_eq!(writes, blocks, "{what}: ring writes");
         let pushed = after.pushes - before.pushes;
         let held = after.pushes_held - before.pushes_held;
-        assert_eq!(
-            (pushed, held),
-            (pushes, DISPATCHES - pushes),
-            "{what}: pushes, held"
-        );
+        assert_eq!((pushed, held), (1, DISPATCHES - 1), "{what}: pushes, held");
         let sets = (
             after.buffer_sets_written - before.buffer_sets_written,
             after.buffer_sets_held - before.buffer_sets_held,

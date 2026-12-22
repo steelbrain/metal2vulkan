@@ -1212,7 +1212,11 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 
     /// A Shared buffer of `LEN` bytes in a block of its own, and a texture of `usage` over it at
     /// index 4096, one alignment past the device's own pitch: an image of its own.
-    fn copied(name: &str, device: &Device, usage: TextureUsage) -> (Block, Buffer, Texture) {
+    pub(crate) fn copied(
+        name: &str,
+        device: &Device,
+        usage: TextureUsage,
+    ) -> (Block, Buffer, Texture) {
         let cpu =
             (device.take_block(MemoryClass::Shared, 1)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let buffer =

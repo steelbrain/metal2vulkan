@@ -441,6 +441,7 @@ impl Held {
     /// that name a buffer before the null ones, which end with a null at each binding the set's
     /// last write named a buffer at and this one does not write ([`Pooled::named`]): the set then
     /// names a buffer only where `descriptors` do. Whether a set was written.
+    /// Where `same`, the held set begins with `descriptors`: they are those of the last bind.
     ///
     /// # Safety
     ///
@@ -450,11 +451,15 @@ impl Held {
         &mut self,
         core: &Core,
         (command, sets): (vk::CommandBuffer, &mut Sets),
-        descriptors: &[Descriptor],
+        (descriptors, same): (&[Descriptor], bool),
     ) -> Result<bool, Error> {
+        debug_assert!(
+            !same || (self.set.is_some() && self.descriptors.starts_with(descriptors)),
+            "the last bind's descriptors, which the held set begins with"
+        );
         let held = self
             .set
-            .filter(|_| self.descriptors.starts_with(descriptors));
+            .filter(|_| same || self.descriptors.starts_with(descriptors));
         let (set, written) = match held {
             Some(_) if self.bound => return Ok(false),
             Some(set) => (set, false),

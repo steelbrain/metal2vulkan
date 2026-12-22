@@ -4278,8 +4278,9 @@ pub struct Metrics {
     pub cache_bytes_written: u64,
     /// Writes into the parameter ring: a dispatch's parameter block, its fields past the push
     /// window (`DeviceProfile::push_window`: a kernel with more than 24 buffer addresses beside
-    /// its dispatch region at 256 bytes, more than 8 at 128), each `set_bytes` copy, a render
-    /// encoder's too, and each page of a render pass's summed visibility results.
+    /// its dispatch region at 256 bytes, more than 8 at 128), where the encoder's last dispatch
+    /// did not write the same, each `set_bytes` copy, a render encoder's too, and each page of a
+    /// render pass's summed visibility results.
     pub ring_writes: u64,
     /// `vkCmdPushConstants` recorded: a draw's or a dispatch's push bytes, where the command
     /// buffer did not already hold them.

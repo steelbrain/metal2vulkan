@@ -19,7 +19,8 @@
 //!   set in turn 1,000 times with one draw each: two contents for the pass, two lookups;
 //! - two compute states that may reach a `float` texture through a handle (`engine/px_edges`'
 //!   `pe_argument_sample` and `pe_argument_gather`), set in turn with one dispatch each, 1,000
-//!   times, while the `GBGR422` texture lives: two contents, two lookups;
+//!   times, while the `GBGR422` texture lives, then dispatched twice with it gone and twice with
+//!   another made, nothing set between: two contents, two lookups;
 //! - with the map held to 8 entries, twelve such render states of twelve write masks, each drawn
 //!   once in each of three rounds while the `GBGR422` texture lives: twelve contents made at
 //!   encode (`Metrics::translations_at_encode`), not one a draw;
@@ -256,7 +257,7 @@ mod on_device {
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
-            let _chroma = four_two_two(name, &device);
+            let chroma_alive = four_two_two(name, &device);
 
             // Draws of two states that may reach a texture through a handle.
             let handles =
@@ -331,6 +332,16 @@ mod on_device {
                     dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
                 }
             }
+            // The 4:2:2 texture gone, then another made, between dispatches that set nothing:
+            // each runs the content the textures alive ask for, the last two one for them.
+            drop(chroma_alive);
+            for _ in 0..2 {
+                dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
+            }
+            let _chroma = four_two_two(name, &device);
+            for _ in 0..2 {
+                dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
+            }
             encoder.end_encoding();
             run(name, &command_buffer);
             let [lookups, made, chroma, launches] = moved(&before, &device.counters().metrics());
@@ -340,8 +351,8 @@ mod on_device {
             );
             assert_eq!(
                 launches,
-                2 * ROUNDS,
-                "{name}: dispatches: every one ran a 4:2:2 content"
+                2 * ROUNDS + 2,
+                "{name}: dispatches: every one ran a 4:2:2 content while a texture lived"
             );
             assert_eq!(
                 (made, chroma),

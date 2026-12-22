@@ -304,6 +304,7 @@ labels! {
     ComputeQuadEdge = "compute_quad_edge",
     ComputeQuads = "compute_quads",
     ComputeRefusals = "compute_refusals",
+    ComputeRepeats = "compute_repeats",
     ComputeRing = "compute_ring",
     ComputeRowBarrier = "compute_row_barrier",
     ComputeRowBarrierAcrossWaves = "compute_row_barrier_across_waves",

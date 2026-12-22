@@ -46,7 +46,11 @@ pub(crate) mod on_device {
         }
     }
 
-    fn interface(buffers: Vec<(u32, Access)>, fields: Vec<Field>, push_len: u32) -> Interface {
+    pub(crate) fn interface(
+        buffers: Vec<(u32, Access)>,
+        fields: Vec<Field>,
+        push_len: u32,
+    ) -> Interface {
         Interface {
             buffers,
             views: Vec::new(),
@@ -71,6 +75,7 @@ pub(crate) mod on_device {
             push_len,
             block_len: 0,
             block_address: 0,
+            own_fields: crate::pipeline::of_each_dispatch(&fields),
             fields,
             stage_in_region: false,
             private_arena: None,
@@ -173,7 +178,7 @@ pub(crate) mod on_device {
     /// dispatch, an access outside every resource, a Private-arena piece, a heap's one id and
     /// another (`Metrics::dispatch_after_write_barriers` and the rest). Their sum is the
     /// dispatches' barriers grown (`Metrics::dispatch_hazard_barriers`).
-    fn sources(after: &crate::Metrics, before: &crate::Metrics) -> [u64; 9] {
+    pub(crate) fn sources(after: &crate::Metrics, before: &crate::Metrics) -> [u64; 9] {
         let of = |m: &crate::Metrics| {
             [
                 m.dispatch_after_write_barriers,
@@ -762,7 +767,7 @@ entry:
     /// and `buffers` buffers (buffer slots from 0, at least one): thread `gid` stores at word `gid`
     /// of the last buffer the bits of texel (0, 0)'s red in each texture and word `gid` of the
     /// other buffers, summed.
-    fn slots_kernel(textures: usize, buffers: usize) -> String {
+    pub(crate) fn slots_kernel(textures: usize, buffers: usize) -> String {
         let mut params = Vec::new();
         let mut meta = Vec::new();
         let mut body = String::from("  %w = zext i32 %gid to i64\n  %a0 = add i32 0, 0\n");
@@ -828,28 +833,30 @@ entry:
     /// The most user-space instructions a dispatch of [`slots_kernel`]'s four textures and eight
     /// buffers may retire on the encoding thread, its slots set once before the dispatches, on a
     /// device opened without the validation layer, its count the runtime's and the driver's, in an
-    /// optimised build: the most measured, an RTX 5080 Laptop GPU's 6 197 (NVIDIA 615.71.09), plus
-    /// a tenth (`copy_over`'s bound of a draw past kept textures). The rest measured fewer: an RTX
-    /// 3090 6 156 and an RTX 2080 at most 5 721 (NVIDIA 620.70.06), an Iris Xe 4 404 (ANV on Mesa
-    /// 26.2.6), a Radeon 780M, an RX 7900 XTX and an RX 550 3 625 each (RADV on Mesa 26.2.6) and
-    /// lavapipe 3 040 (in the lavapipe image: llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4).
-    /// It is the bar on the work every dispatch pays whatever its slots, which the difference the
-    /// next two hold cancels.
-    const DISPATCH_INSTRUCTIONS: u64 = 6_816;
+    /// optimised build: the most measured, an RTX 3090's 4 492 (NVIDIA 620.70.06), plus a tenth
+    /// (`copy_over`'s bound of a draw past kept textures), rounded up. The rest measured fewer: an
+    /// RTX 5080 Laptop GPU 4 334 (NVIDIA 615.71.09), an RTX 2080 3 884 (NVIDIA 620.70.06), an Iris
+    /// Xe 2 557 (ANV), a Radeon 780M and an RX 7900 XTX 1 840 each (RADV) and lavapipe 1 468 (in
+    /// the lavapipe image: llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4). It is the bar on the
+    /// work every dispatch pays whatever its slots, which the difference the next two hold
+    /// cancels.
+    const DISPATCH_INSTRUCTIONS: u64 = 4_942;
 
     /// The most user-space instructions a dispatch of four textures and eight buffers may retire
     /// past a dispatch of one buffer, each with its slots set once, on a device that binds a
     /// kernel's buffers (`DeviceProfile::binds_kernel_buffers`), in an optimised build: the most
-    /// measured, an RTX 2080's 1 843 (5 721 less 3 878, NVIDIA 620.70.06), plus a tenth. The rest
-    /// of the form measured less: the RTX 5080 Laptop GPU 1 775 (6 197 less 4 422), an RTX 3090
-    /// 1 763 (6 156 less 4 393), an Iris Xe 1 565 (4 403 less 2 838), and a Radeon 780M, an RX
-    /// 7900 XTX and an RX 550 1 543 each (3 625 less 2 082).
-    const BOUND_SLOTS_INSTRUCTIONS: u64 = 2_027;
+    /// measured, an RTX 2080's 230 (3 884 less 3 654, NVIDIA 620.70.06), and the 81 its driver's
+    /// count moved from one run to another, plus a tenth, rounded up. The rest of the form
+    /// measured less: an RTX 3090 228 (4 492 less 4 264), the RTX 5080 Laptop GPU 132 (4 334 less
+    /// 4 202), an Iris Xe 27 (2 557 less 2 530), and a Radeon 780M and an RX 7900 XTX 13 each
+    /// (1 840 less 1 827). A dispatch that finds the last one's slots walks none of them: what is
+    /// left is the comparison of its push bytes, and the driver's.
+    const BOUND_SLOTS_INSTRUCTIONS: u64 = 343;
 
     /// The same on a device that reaches a kernel's buffers at their addresses, in an optimised
-    /// build: lavapipe's 1 347 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
-    /// Zen 4; 3 040 less 1 693), measured at the runtime of 3c13d71e93, plus a tenth, rounded up.
-    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 1_482;
+    /// build: lavapipe's 18 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD
+    /// Zen 4; 1 468 less 1 450), rounded up to 32, fewer than three for each of the eleven slots.
+    const ADDRESS_SLOTS_INSTRUCTIONS: u64 = 32;
 
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
@@ -868,8 +875,8 @@ entry:
     /// The three bars are counts of an optimised build on the dated nightly
     /// `rust-toolchain.toml` pins. Lavapipe, RADV and ANV measured the same in every run, within
     /// two instructions, and lavapipe the same in two fresh builds whose locks held serde 1.0.229
-    /// and 1.0.230. NVIDIA's drivers did too but for an RTX 2080, which read either 5 555 to
-    /// 5 558 and 1 762 to 1 765, or 5 720 to 5 721 and 1 843, from one run to another. A toolchain
+    /// and 1.0.230. NVIDIA's drivers did too but for an RTX 2080, whose difference read one of two
+    /// values 81 apart from one run to another. A toolchain
     /// bump measures the bars again, on lavapipe and on a card of the bound form, in the commit
     /// that moves the pin.
     #[test]
@@ -1014,11 +1021,10 @@ entry:
     /// The most user-space instructions a dispatch of [`LCG_STEP`] with its own `set_bytes` of
     /// the four-byte increment before it may retire on the encoding thread, the call's and the
     /// dispatch's together, on a device that reaches a kernel's buffers at their addresses, opened
-    /// without the validation layer, in an optimised build: lavapipe's 2 551 in the lavapipe
-    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured at the runtime of
-    /// 3c13d71e93, plus a tenth, rounded up. The cards measured each bind a kernel's buffers, the
+    /// without the validation layer, in an optimised build: lavapipe's 2 357 in the lavapipe
+    /// image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. The cards measured each bind a kernel's buffers, the
     /// form [`BOUND_SET_BYTES_INSTRUCTIONS`] holds.
-    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_807;
+    const ADDRESS_SET_BYTES_INSTRUCTIONS: u64 = 2_593;
 
     /// The same on a device that binds a kernel's buffers (`DeviceProfile::binds_kernel_buffers`):
     /// the most measured, an Iris Xe's 14 955 (ANV on Mesa 26.2.6, Linux), measured at the runtime
