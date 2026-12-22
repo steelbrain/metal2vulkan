@@ -465,7 +465,8 @@ pub enum PrecisionNote {
     /// seventeen such equations, computed against an Apple M3 Max's recorded words, the two part by
     /// at most two units in the last place of a `float` at the largest operand.
     DeviceArithmetic,
-    /// Float operations LLVM requires to keep signed zeros, infinities, and NaNs run without
+    /// Float operations LLVM requires to keep signed zeros, infinities, and NaNs, or a fragment
+    /// function's own blend into a 32-bit float attachment, run without
     /// `SignedZeroInfNanPreserve`, which the device does not support at their width. Without the
     /// mode the device may answer such a zero with either sign, and Vulkan lets it assume that no
     /// operand or result is a NaN or an infinity: a NaN test and a NaN or infinite result are the
@@ -1526,7 +1527,7 @@ pub enum PrecisionNote {
     /// covers a NaN's payload moved through loads, stores and selects as well as one an operation
     /// computes. Also recorded by a fragment function whose own blend into a 32-bit float attachment
     /// sums its terms: Metal's blend answers `0x7fc00000` where the sum is a NaN (an Apple M3 Max),
-    /// and the device's NaN is its own; the blend itself declares no `SignedZeroInfNanPreserve`.
+    /// and the device's NaN is its own.
     /// Validation excuses a word in any float lane only where Metal's answer and the
     /// device's are both NaNs of the lane's format, and matches it there.
     NativeNanEncoding,

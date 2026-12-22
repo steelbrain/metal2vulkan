@@ -116,6 +116,9 @@ pub(crate) fn plan(
         cx.facts
             .insert(crate::pipeline::facts::RuntimeFact::FramebufferFetch { color });
         crate::lower::fragment::fetch::plan_sample(cx)?;
+        // The attachment's texel is any `float`: without the mode a device may take no operand of
+        // the blend as an infinity or a NaN, and drop a product with zero.
+        cx.families.arith.preserve.insert(32);
         for rule in rules.iter().take(usize::from(f.lanes)).flatten() {
             cx.precision.extend(blend_notes(*rule));
         }

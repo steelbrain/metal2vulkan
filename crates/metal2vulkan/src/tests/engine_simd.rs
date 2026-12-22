@@ -1841,7 +1841,7 @@ fn float_group_kernel(tag: &str, call: &str, flags: &str, extra: &str) -> Option
 }
 
 /// Whether `words` declares `OpExecutionMode <entry> SignedZeroInfNanPreserve <width>`.
-fn declares_signed_zero_inf_nan(words: &[u32], width: u32) -> bool {
+pub(super) fn declares_signed_zero_inf_nan(words: &[u32], width: u32) -> bool {
     let mut i = 5;
     while let Some(w) = words.get(i) {
         let len = (w >> 16) as usize;

@@ -2240,11 +2240,12 @@ category, and says what makes an operation carry the note and what may differ. E
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`).
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
   `PrecisionNote::DeviceSignedZeroInfNan`: Float operations LLVM requires to keep signed zeros,
-  infinities, and NaNs run without `SignedZeroInfNanPreserve`, which the device does not support at
-  their width. Without the mode the device may answer such a zero with either sign, and Vulkan lets
-  it assume that no operand or result is a NaN or an infinity: a NaN test and a NaN or infinite
-  result are the device's own there. A float `simd_min` or `simd_max` whose active lanes all hold a
-  NaN votes on that test, so on such a device its answer there is the device's too.
+  infinities, and NaNs, or a fragment function's own blend into a 32-bit float attachment, run
+  without `SignedZeroInfNanPreserve`, which the device does not support at their width. Without the
+  mode the device may answer such a zero with either sign, and Vulkan lets it assume that no operand
+  or result is a NaN or an infinity: a NaN test and a NaN or infinite result are the device's own
+  there. A float `simd_min` or `simd_max` whose active lanes all hold a NaN votes on that test, so on
+  such a device its answer there is the device's too.
 - `metal2vulkan-degrade-device-ray-intersection` (precision).
   `PrecisionNote::DeviceRayIntersection`: A ray intersection traversed by the device's ray query.
 - `metal2vulkan-degrade-fast-math-rewrites` (precision). `PrecisionNote::FastMathRewrites`: Float
@@ -3157,8 +3158,7 @@ category, and says what makes an operation carry the note and what may differ. E
   covers a NaN's payload moved through loads, stores and selects as well as one an operation
   computes. A fragment function whose own blend into a 32-bit float attachment
   (`ChannelWrite::FloatBlend`) sums its terms records it too: Metal's blend answers `0x7fc00000`
-  where the sum is a NaN (an Apple M3 Max), and the device's NaN is its own; the blend itself
-  declares no `SignedZeroInfNanPreserve`.
+  where the sum is a NaN (an Apple M3 Max), and the device's NaN is its own.
 - `metal2vulkan-degrade-native-min-max` (precision). `PrecisionNote::NativeMinMax`: Native device
   maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its `clamp(x, +0, 1)`) on
   `float` or `half` is the device's `GLSL.std.450` `NMin`, `NMax` or `NClamp`, and `median3`

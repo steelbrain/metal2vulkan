@@ -1500,6 +1500,15 @@ fn two_plane_multiplies_keep_their_spare_lane_and_the_alpha_equation() {
 
 /// The view of lavapipe with only the three facts the attachment depends on varied.
 fn r32_device(native: bool, ordered: bool, feedback: bool) -> crate::device::Device {
+    crate::device::Device::from_queries(r32_description(native, ordered, feedback)).unwrap()
+}
+
+/// What [`r32_device`] is made from.
+fn r32_description(
+    native: bool,
+    ordered: bool,
+    feedback: bool,
+) -> crate::device::DeviceDescription {
     use crate::device::VkFeature;
     let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
     if !feedback {
@@ -1520,7 +1529,7 @@ fn r32_device(native: bool, ordered: bool, feedback: bool) -> crate::device::Dev
             .optimal_tiling
             .difference(vk::FormatFeatureFlags2::COLOR_ATTACHMENT_BLEND);
     }
-    crate::device::Device::from_queries(desc).unwrap()
+    desc
 }
 
 #[test]
@@ -2054,6 +2063,44 @@ fn a_float_blend_notes_the_arithmetic_it_computes() {
     }
     let unwritten = notes(false, (F::One, F::One, O::Add), O::Max);
     assert_eq!(unwritten, [true, true, false, false], "the alpha channel");
+}
+
+/// A fragment function that blends a 32-bit float attachment itself declares
+/// `SignedZeroInfNanPreserve` for 32 bits, whatever the operation: the texel it blends over is any
+/// `float`, an infinity or a NaN included. On a device without the mode it records
+/// `DeviceSignedZeroInfNan` instead, and the function that a device's own blend serves does neither.
+#[test]
+fn a_float_blend_keeps_infinities_and_nans() {
+    use crate::metal::BlendOperation as O;
+    use crate::pipeline::artifact::PrecisionNote as N;
+    let Some(bc) = fixture() else { return };
+    for (native, mode, op) in [
+        (false, true, O::Add),
+        (false, true, O::Min),
+        (false, false, O::Add),
+        (true, true, O::Add),
+    ] {
+        let mut desc = r32_description(native, true, false);
+        desc.float_controls.f32.signed_zero_inf_nan_preserve = mode;
+        let device = crate::device::Device::from_queries(desc).unwrap();
+        let p = device.profile();
+        let mut r = pipeline_of(PixelFormat::R32Float, ColorWriteMask::RED, true);
+        let c = r.color_attachments[0].as_mut().expect("attachment");
+        c.rgb_blend_operation = op;
+        let mut inputs = fragment_inputs(&r, p);
+        inputs.input_attachments =
+            crate::pipeline::color_writes::input_attachments(&r.color_attachments, false, p);
+        let f = compile_with(&bc, "rt6_fill_r32float", p, &inputs).expect("compiled");
+        let (_, words) = crate::pipeline::testing::link_and_validate(&f, p).expect("a module");
+        assert_eq!(
+            (
+                super::super::engine_simd::declares_signed_zero_inf_nan(&words, 32),
+                f.precision.contains(&N::DeviceSignedZeroInfNan),
+            ),
+            (!native && mode, !native && !mode),
+            "native {native}, mode {mode}, {op:?}"
+        );
+    }
 }
 
 /// The view of lavapipe with its dual-source blending, its attachment feedback loop and its
