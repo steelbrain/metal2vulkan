@@ -708,23 +708,49 @@ fn a_buffer_without_an_address_space_takes_its_pointer_s() {
             None
         ]
     );
-    // An `array_ref` of buffers is a thread-space pointer, which does not carry its elements'
-    // space: the key is still needed.
-    let mut b = ModuleBuilder::new();
-    let thread = b.ptr(AddrSpace::Thread);
-    let void = b.void();
-    let f = entry_fn(&mut b, "k", void, &[thread]);
-    let ops = buffer_arg_without_space(0);
-    let arg = node(&mut b, &ops);
-    let inputs = node(&mut b, &[N(arg)]);
-    let outputs = node(&mut b, &[]);
-    let e = node(&mut b, &[F(f), N(outputs), N(inputs)]);
-    b.named_md("air.kernel", &[e]);
-    let m = b.finish().unwrap();
-    expect_abi(
-        decode(&m, &PointeeTable::default(), &mut meter()),
-        AbiError::MissingKey,
+}
+
+/// An `array_ref` of buffers is a thread-space pointer to the buffers' pointers, and a compiler
+/// before AIR 2.5 states no address space for it. The parameter's pointee, which typed-pointer
+/// bitcode states, carries the space: `i8 addrspace(1)**` is a table of `device` buffers, as the
+/// AIR 2.3 of macOS 11's system libraries declares one. Opaque-pointer bitcode states no pointee,
+/// so there the key is still needed, as it is where the pointee is not a pointer.
+#[test]
+fn a_buffer_table_without_an_address_space_takes_its_elements() {
+    let decoded = |pointee: Option<fn(&mut ModuleBuilder) -> TypeId>| {
+        let mut b = ModuleBuilder::new();
+        let thread = b.ptr(AddrSpace::Thread);
+        let void = b.void();
+        let f = entry_fn(&mut b, "k", void, &[thread]);
+        let ops = buffer_arg_without_space(0);
+        let arg = node(&mut b, &ops);
+        let inputs = node(&mut b, &[N(arg)]);
+        let outputs = node(&mut b, &[]);
+        let e = node(&mut b, &[F(f), N(outputs), N(inputs)]);
+        b.named_md("air.kernel", &[e]);
+        let pointee = pointee.map(|pointee| pointee(&mut b));
+        let m = b.finish().unwrap();
+        let abi = decode(&m, &PointeeTable::from_params(&[&[pointee]]), &mut meter())?;
+        match &abi.entries[0].params[0].role {
+            ParamRole::Buffer(buffer) => Ok::<AddrSpace, Error>(buffer.space),
+            other => panic!("a buffer, not {other:?}"),
+        }
+    };
+    assert_eq!(
+        decoded(Some(|b| b.ptr(AddrSpace::Device))).unwrap(),
+        AddrSpace::Device
     );
+    assert_eq!(
+        decoded(Some(|b| b.ptr(AddrSpace::Constant))).unwrap(),
+        AddrSpace::Constant
+    );
+    let array = |b: &mut ModuleBuilder| {
+        let device = b.ptr(AddrSpace::Device);
+        b.array(device, 3)
+    };
+    assert_eq!(decoded(Some(array)).unwrap(), AddrSpace::Device);
+    expect_abi(decoded(None), AbiError::MissingKey);
+    expect_abi(decoded(Some(|b| b.int(8))), AbiError::MissingKey);
 }
 
 #[test]
