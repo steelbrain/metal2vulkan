@@ -3213,6 +3213,12 @@ impl Building {
         }
     }
 
+    /// After a command recorded while no texture over a buffer in an image of its own lives
+    /// ([`copies_over`](Self::copies_over)): the segment's writes are untracked.
+    pub(crate) fn overs_untracked(&mut self) {
+        self.last().overs.untracked();
+    }
+
     /// [`overs_after`](Self::overs_after) for a command an encoder may record again unchanged:
     /// where [`Again::overs`] holds, the encoder's last command wrote the same, and no command
     /// since looked at what the segment wrote or added to it: the writes are there already and

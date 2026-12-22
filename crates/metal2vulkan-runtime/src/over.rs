@@ -460,8 +460,12 @@ impl Overs {
     }
 
     /// A command recorded while no such texture lived: its writes, untracked, count as a write
-    /// through an address that reaches every block.
+    /// through an address that reaches every block. Where one was already, with no such texture
+    /// used in the segment since its begin, that leaves nothing to mark.
     pub(crate) fn untracked(&mut self) {
+        if self.untracked && self.used.is_empty() {
+            return;
+        }
         self.after([], true);
         self.untracked = true;
     }

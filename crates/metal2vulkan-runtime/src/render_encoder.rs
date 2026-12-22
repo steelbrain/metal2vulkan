@@ -1129,6 +1129,9 @@ pub struct RenderCommandEncoder {
     /// Whether any table's texture slot holds a texture of `Memoryless` storage
     /// ([`Tables`]'s `memoryless`): a draw tests it alone where none does.
     memoryless: bool,
+    /// Whether any table's texture slot holds a texture whose image a draw that samples it moves
+    /// from home first ([`Tables`]'s `samples_away`): a draw tests it alone where none does.
+    samples_away: bool,
     /// The state a draw draws through, borrowed from what the command buffer keeps
     /// (`crate::kept`): `base`, or its content for the buffers and textures bound
     /// ([`RenderPipelineState::for_draws`]).
@@ -1331,6 +1334,7 @@ impl CommandBuffer {
                     secondary: false,
                     tables,
                     memoryless: false,
+                    samples_away: false,
                     pipeline: None,
                     base: None,
                     words: 0,
@@ -2532,6 +2536,7 @@ impl RenderCommandEncoder {
         };
         self.tables[table].set_texture(index, lent);
         self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
+        self.samples_away = self.tables.iter().any(|t| t.samples_away != 0);
         self.changed();
         Ok(())
     }
@@ -3416,6 +3421,7 @@ impl RenderCommandEncoder {
 
     /// A draw that reads no attachment, or none in place or through a shadow: its push bytes name
     /// every texture's own element.
+    #[inline]
     fn clear_attachment_reads(&mut self) {
         if !self.shadow_slots.is_empty() || self.in_place.reads() {
             self.shadow_slots.clear();
@@ -3600,6 +3606,7 @@ impl RenderCommandEncoder {
     /// rasterizes, the rendering's begin where its load clears an attachment or does not care
     /// for one, and its end where it resolves. An encoder whose work writes none of them after
     /// the copy back owes none again: its images are as the copy back left its buffers.
+    #[inline]
     fn written_again(&mut self) {
         if self.took_back {
             self.took_back = false;
@@ -5055,8 +5062,12 @@ impl RenderCommandEncoder {
             true => u8::MAX,
             false => compiled.written_colors(),
         };
-        self.draw_aliases()?;
-        self.sampled_away()?;
+        if self.core.heap_ids.any_linked() {
+            self.draw_aliases()?;
+        }
+        if self.samples_away || self.declared.samples_away != 0 {
+            self.sampled_away()?;
+        }
         let (fetched, sampled) = (reads.as_ref())
             .filter(|_| commands || written == 0)
             .map_or((0, 0), |reads| (reads.fetched, reads.sampled));
@@ -6365,10 +6376,6 @@ impl RenderCommandEncoder {
     /// (`crate::away`). One that is an attachment of the pass is the feedback loop's to move
     /// ([`attachment_reads`](Self::attachment_reads)), and one the pass resolves into stays.
     fn sampled_away(&mut self) -> Result<(), Error> {
-        let bound = self.tables.iter().any(|tables| tables.samples_away > 0);
-        if !bound && self.declared.samples_away == 0 {
-            return Ok(());
-        }
         let Some(state) = &self.pipeline else {
             return Ok(());
         };
@@ -6411,9 +6418,6 @@ impl RenderCommandEncoder {
     /// the heap textures it writes that an alias's write left stale, recorded between the
     /// rendering's end and its new beginning.
     fn draw_aliases(&mut self) -> Result<(), Error> {
-        if !self.core.heap_ids.any_linked() {
-            return Ok(());
-        }
         let met = self.away.met();
         self.move_images(&met)?;
         let Some(state) = &self.pipeline else {
@@ -6475,10 +6479,13 @@ impl RenderCommandEncoder {
         let Some(state) = &self.pipeline else {
             return;
         };
-        let draws = &state.inner.compiled.draws;
-        let written = || slots(draws, &self.tables, &self.declared.each, true, true);
         let building = (self.building.as_deref_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
+        if !building.copies_over() {
+            return building.overs_untracked();
+        }
+        let draws = &state.inner.compiled.draws;
+        let written = || slots(draws, &self.tables, &self.declared.each, true, true);
         match commands {
             true => building.overs_after(written(), draws.writes_unbound || draws.writes_memory),
             false => building.overs_after_again(written, draws.writes_unbound),
