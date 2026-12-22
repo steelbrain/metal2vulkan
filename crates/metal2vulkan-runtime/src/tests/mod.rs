@@ -233,6 +233,7 @@ mod signed_zeros;
 mod simd_nan;
 mod sites;
 mod size_query_reads;
+mod slot_argument_samplers;
 mod slot_usage;
 mod small_draws;
 mod small_levels;

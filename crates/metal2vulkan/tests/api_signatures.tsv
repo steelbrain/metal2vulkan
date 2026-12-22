@@ -10060,7 +10060,6 @@ variant	metal2vulkan::error::AccessCause::Volatile	Volatile
 variant	metal2vulkan::error::ArgumentBufferCause::HandleDefinition	HandleDefinition
 variant	metal2vulkan::error::ArgumentBufferCause::HeapCube	HeapCube
 variant	metal2vulkan::error::ArgumentBufferCause::HeapFeatures	HeapFeatures
-variant	metal2vulkan::error::ArgumentBufferCause::HeapSamplerOnSlotTexture	HeapSamplerOnSlotTexture
 variant	metal2vulkan::error::ArgumentBufferCause::MemberKind	MemberKind
 variant	metal2vulkan::error::ArgumentBufferCause::MemberOffset	MemberOffset
 variant	metal2vulkan::error::ArgumentBufferCause::MemoryLoadForm	MemoryLoadForm

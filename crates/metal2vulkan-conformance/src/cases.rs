@@ -193,6 +193,7 @@ pub mod shared_exponent_draws;
 pub mod shared_exponent_storage;
 pub mod signed_remainders;
 pub mod simdgroup_lockstep;
+pub mod slot_argument_samplers;
 pub mod snorm_tile_store;
 pub mod sparse_heaps;
 pub mod sparse_mappings;
@@ -703,6 +704,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(sampler_bind_clamps::all());
     cases.extend(sampler_crossings::boxed());
     cases.extend(one_level_filters::all());
+    cases.extend(slot_argument_samplers::all());
     cases.extend(padded_plane_handles::all());
     cases.extend(render_chains::boxed());
     cases.extend(compute_render_chains::boxed());

@@ -352,6 +352,7 @@ one.
 | `texture_view_casts` | A cube viewed as a 2D array (every level and face, and some) and as a 2D texture, a 2D texture as a 2D array, and six slices of a square 2D array as a cube: the view rendered into and the parent sampled, then the parent rendered into and the view sampled, and the view's type, levels and array length | run on Metal |
 | `indirect_private_types` | An indirect render command's read-back for each primitive type | carried; the getters are private |
 | `pixel_samplers` | A pixel-coordinate sampler's samples, through a slot, an argument buffer, a normalized control and a constexpr sampler | run on Metal |
+| `slot_argument_samplers` | A bound texture sampled and gathered, and one of two bound textures sampled, through the sampler an argument buffer holds | run on Metal |
 | `pixel_downscales` | A linear downscale by eight through a pixel-coordinate sampler, at seven texture sizes | run on Metal |
 | `chroma_pairs` | What a copy of a 4:2:2 chroma-pair texture moved, and what a kernel's `read()` of one answers | run on Metal |
 | `ycbcr_textures` | What Metal says about every two-plane YCbCr format's descriptors, and its `read()` of a `420v` surface's texels | the descriptors run on Metal; the texels carried, a YCbCr texture needs an IOSurface |

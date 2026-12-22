@@ -39,7 +39,7 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 350 |
 | of those exercised, a case reaching it loosens some site | 225 |
-| case modules | 223 |
+| case modules | 224 |
 | committed recordings | 1597 |
 | distinct SDK items the Metal leg reaches, of any status | 816 |
 | of those, reached only where this cannot name the family | 3 |
@@ -507,7 +507,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 223 |
+| case modules | 224 |
 | committed recordings | 1597 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
@@ -518,7 +518,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 26 |
 | tolerances in all | 31 |
-| modules declaring a notice (loosening no value) | 65 |
+| modules declaring a notice (loosening no value) | 66 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
@@ -695,6 +695,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shared_exponent_storage` | 5 | 5 | every field | 40 |
 | `signed_remainders` | 1 | 1 | every field | 25 |
 | `simdgroup_lockstep` | 2 | 2 | every field | 25 |
+| `slot_argument_samplers` | 0 | 0 | every field | 0 |
 | `snorm_tile_store` | 7 | 7 | 1 tolerance(s): `Degradation` | 119 |
 | `sparse_heaps` | 6 | 6 | every field | 15 |
 | `sparse_mappings` | 14 | 14 | every field | 32 |

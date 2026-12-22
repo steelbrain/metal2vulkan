@@ -1066,6 +1066,7 @@ labels! {
     SignedZeros = "signed_zeros",
     SimdNanMinMax = "simd_nan_min_max",
     SizeQueryReads = "size_query_reads",
+    SlotArgumentSamplers = "slot_argument_samplers",
     SlotUsage = "slot_usage",
     SlotUsageDeclared = "slot_usage_declared",
     SmallDrawArguments = "small_draw_arguments",
