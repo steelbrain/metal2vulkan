@@ -642,6 +642,8 @@ labels! {
     IcbPool = "icb_pool",
     IcbRefusedTypes = "icb_refused_types",
     IcbResets = "icb_resets",
+    IcbCopies = "icb_copies",
+    IcbShaderCopies = "icb_shader_copies",
     IcbStageIn = "icb_stage_in",
     IcbTokens = "icb_tokens",
     IcbTokens128 = "icb_tokens_128",

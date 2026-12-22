@@ -481,8 +481,9 @@ pub enum Refusal {
     NoPipeline,
     /// A range of an indirect command buffer's commands past them, in an execution
     /// ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer)),
-    /// a reset or an optimization
-    /// ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer),
+    /// a copy's source or destination, a reset or an optimization
+    /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer),
+    /// [`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer),
     /// [`BlitCommandEncoder::optimize_indirect_command_buffer`](crate::BlitCommandEncoder::optimize_indirect_command_buffer)),
     /// or an execution range a buffer holds at an offset that is not a multiple of 4 or whose 8
     /// bytes leave the buffer
@@ -491,6 +492,19 @@ pub enum Refusal {
     /// Basis: metal-documented (each call names commands of the buffer, and the offset of a range
     /// a buffer holds must be a multiple of 4 bytes).
     CommandRange,
+    /// A copy between two indirect command buffers
+    /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
+    /// whose commands hold different numbers of buffer slots (`maxVertexBufferBindCount` or
+    /// `maxFragmentBufferBindCount`).
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: a copy between buffers of different
+    /// descriptors writes garbled commands, and Metal's validation does not stop it).
+    CommandSlots {
+        /// The source's vertex and fragment buffer slots a command.
+        source: [u32; 2],
+        /// The destination's.
+        destination: [u32; 2],
+    },
     /// A draw of patches with a render pipeline state whose vertex function is not a
     /// post-tessellation one, or a draw of primitives with one whose vertex function is.
     ///
@@ -1884,10 +1898,14 @@ pub enum Gap {
     /// renders, and a texture over a surface's two planes
     /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)) that shaders write. A
     /// compressed, depth or stencil format is Metal's refusal ahead of this
-    /// ([`Refusal::BufferTextureFormat`]).
+    /// ([`Refusal::BufferTextureFormat`]). Metal makes no texture over a buffer of another type
+    /// either, a 2D array of one slice included: `newTextureWithDescriptor:offset:bytesPerRow:`
+    /// stops its process ("Linear texture: must be of type MTLTextureType2D"; an Apple M3 Max, an
+    /// Intel UHD Graphics 630 and a Radeon Pro 5300M).
     ///
-    /// Basis: ours (the in-place linear image and the copy form take one 2D color image, and a
-    /// texture buffer's view the texel-buffer offset alignment of Vulkan 1.3).
+    /// Basis: ours (a texture buffer's view takes the texel-buffer offset alignment of Vulkan 1.3,
+    /// and the in-place linear image and the copy form one color texel an element; the type is
+    /// Metal's rule, measured as above).
     TextureOverBuffer {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -3855,6 +3873,14 @@ impl fmt::Display for Refusal {
             Refusal::CommandRange => f.write_str(
                 "the range lies past the indirect command buffer's commands, or the range \
                  buffer's offset is not a multiple of 4 or leaves the buffer",
+            ),
+            Refusal::CommandSlots {
+                source: [vertex, fragment],
+                destination: [into_vertex, into_fragment],
+            } => write!(
+                f,
+                "commands of {vertex} vertex and {fragment} fragment buffer slots are copied over \
+                 commands of {into_vertex} and {into_fragment}"
             ),
             Refusal::PatchDraw => f.write_str(
                 "patches are drawn with a post-tessellation vertex function's pipeline state, and \

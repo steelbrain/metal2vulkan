@@ -8958,13 +8958,25 @@ pass's end orders its writes before every later command.
   too. `gpu_resource_id` is the header's
   device address, which the consumer writes into an argument buffer's `command_buffer` member; a
   function's `set_vertex_buffer`, `set_fragment_buffer`, `draw_primitives`,
-  `draw_indexed_primitives`, `draw_patches`, `draw_indexed_patches` and `reset` of a
-  `render_command` write the command's fields through it, under the identity domains. `size` is the `maxCommandCount`.
+  `draw_indexed_primitives`, `draw_patches`, `draw_indexed_patches`, `reset` and `copy_command` of
+  a `render_command` write the command's fields through it, under the identity domains. `size` is the `maxCommandCount`.
 - A new buffer's commands are copies of the device's template of reset commands of its layout (up
   to 64 KiB of commands, each drawing nothing with every slot the nil buffer's; 16 layouts kept, the
   least recently used forgotten first), in the upload of the next commit.
   `BlitCommandEncoder::reset_commands_in_buffer` copies the same commands over its range, and
   `optimize_indirect_command_buffer` records nothing.
+- `BlitCommandEncoder::copy_indirect_command_buffer`
+  (`copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`) copies the range's
+  records over the destination's commands: one `vkCmdCopyBuffer`, so a copied command keeps its
+  buffers, its indices and its draw. The two buffers' commands hold the same numbers of vertex and
+  of fragment buffer slots, else the copy is `Refusal::CommandSlots`: Metal writes garbled commands
+  between buffers of different descriptors. A copy within one buffer onto commands it reads writes
+  each command as it stood before the copy, as an M3 Max does
+  (`indirect-commands-copied-by-a-blit-up-over-their-source` and its twin down), in a
+  `vkCmdCopyBuffer` a run of as many commands as lie between the two ranges' firsts, a barrier
+  between each and the next. A function's `render_command::copy_command` copies one command's
+  record the same way, and writes nothing where the two buffers' slots differ or either index is
+  past its buffer.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.
@@ -9247,9 +9259,8 @@ pass's end orders its writes before every later command.
   vertex slots once the vertex function spills, 8 in a window of 128 bytes, above), a fixed-function vertex binding, or a
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states whatever the descriptor's other
-  `inherit*` properties say. Not built: commands the CPU encodes (`indirectRenderCommandAtIndex:`),
-  `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`, compute commands, and a
-  function's draws other than plain or indexed triangles and plain or indexed patch draws, which
+  `inherit*` properties say. Not built: commands the CPU encodes (`indirectRenderCommandAtIndex:`), compute commands and a
+  function's copies of them, and a function's draws other than plain or indexed triangles and plain or indexed patch draws, which
   the translator refuses (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as

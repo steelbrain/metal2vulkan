@@ -395,6 +395,9 @@ pub enum IndirectCommand {
     SetRenderPipeline,
     /// `air.reset_render_command`: `void (cmd, i32)`.
     ResetRenderCommand,
+    /// `air.copy_render_command`: `void (cmd, i32, cmd, i32)`: the command, then the source
+    /// command buffer and its command's index.
+    CopyRenderCommand,
     /// `air.set_{kernel,vertex}_buffer_*_command.p<space>i8`: `void (cmd, i32, ptr, i64, i32)`,
     /// the attribute stride before the buffer index (`strided`); the fragment, object and mesh
     /// forms have no `i64`. AIR 2.5 (Metal compiler 31001.723) declares the kernel and vertex
@@ -491,6 +494,7 @@ impl IndirectCommand {
             "draw_primitives_render_command" => return Some(IndirectCommand::DrawPrimitives),
             "set_pipeline_state_render_command" => return Some(IndirectCommand::SetRenderPipeline),
             "reset_render_command" => return Some(IndirectCommand::ResetRenderCommand),
+            "copy_render_command" => return Some(IndirectCommand::CopyRenderCommand),
             "set_barrier_render_command" => {
                 return Some(IndirectCommand::RenderBarrier { enabled: true })
             }
@@ -679,7 +683,9 @@ impl IndirectCommand {
             }
             IndirectCommand::DrawMesh { .. } => Signature::new(void, &[cmd, i32s, v3, v3, v3]),
             IndirectCommand::SetStageInRegion => Signature::new(void, &[cmd, i32s, v3, v3]),
-            IndirectCommand::CopyComputeCommand => Signature::new(void, &[cmd, i32s, cmd, i32s]),
+            IndirectCommand::CopyComputeCommand | IndirectCommand::CopyRenderCommand => {
+                Signature::new(void, &[cmd, i32s, cmd, i32s])
+            }
             IndirectCommand::SetImageblockSize => {
                 Signature::new(void, &[cmd, i32s, num(Elem::I16, 2)])
             }

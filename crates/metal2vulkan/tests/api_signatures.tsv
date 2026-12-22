@@ -6294,6 +6294,7 @@ method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_with_options	p
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture	pub fn copy_from_texture(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Texture, to: TexturePlace) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer	pub fn copy_from_texture_to_buffer(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer_with_options	pub fn copy_from_texture_to_buffer_with_options(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout, option: BlitOption) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_command_buffer	pub fn copy_indirect_command_buffer(&mut self, source: &IndirectCommandBuffer, source_range: Range<u32>, destination: &IndirectCommandBuffer, destination_index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::end_encoding	pub fn end_encoding(mut self)
 method	metal2vulkan-runtime::BlitCommandEncoder::fill_buffer	pub fn fill_buffer(&mut self, buffer: &Buffer, range: Range<u64>, value: u8) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::generate_mipmaps	pub fn generate_mipmaps(&mut self, texture: &Texture) -> Result<(), Error>
@@ -8345,6 +8346,7 @@ variant	metal2vulkan-air::intrinsics::Imageblock::Store	Store(NumTy)
 variant	metal2vulkan-air::intrinsics::Imageblock::Width	Width
 variant	metal2vulkan-air::intrinsics::IndirectCommand::ComputeBarrier	ComputeBarrier { enabled: bool }
 variant	metal2vulkan-air::intrinsics::IndirectCommand::CopyComputeCommand	CopyComputeCommand
+variant	metal2vulkan-air::intrinsics::IndirectCommand::CopyRenderCommand	CopyRenderCommand
 variant	metal2vulkan-air::intrinsics::IndirectCommand::Dispatch	Dispatch { exact_threads: bool }
 variant	metal2vulkan-air::intrinsics::IndirectCommand::DrawIndexedPatches	DrawIndexedPatches { patch_indices: AddrSpace, control_point_indices: AddrSpace, factors: AddrSpace }
 variant	metal2vulkan-air::intrinsics::IndirectCommand::DrawIndexedPrimitives	DrawIndexedPrimitives { space: AddrSpace, wide: bool }
@@ -9209,6 +9211,7 @@ variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout {
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
 variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
+variant	metal2vulkan-runtime::Refusal::CommandSlots	CommandSlots { source: [u32; 2], destination: [u32; 2] }
 variant	metal2vulkan-runtime::Refusal::Committed	Committed
 variant	metal2vulkan-runtime::Refusal::ContentsInFlight	ContentsInFlight { command_buffers: u64 }
 variant	metal2vulkan-runtime::Refusal::ControlPointIndexBufferOffset	ControlPointIndexBufferOffset { offset: u64, index_size: u64 }

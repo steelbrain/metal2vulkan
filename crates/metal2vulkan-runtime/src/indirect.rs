@@ -36,6 +36,7 @@ use ash::vk;
 use metal2vulkan::metal::TessellationControlPointIndexType;
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
+use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
 use crate::counters::{Gauge, Metric, Site};
 use crate::device::{lock, Core};
@@ -1140,6 +1141,52 @@ pub(crate) fn reset_regions(
         })
         .collect();
     (source, destination, regions)
+}
+
+/// The copy of `source`'s commands `range` over `destination`'s from command `to`
+/// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer)),
+/// or `None` for an empty range and one onto itself: their records, which both buffers hold in one
+/// layout, as memmove copies them ([`buffer_to_buffer`]).
+///
+/// Err: [`Refusal::CommandRange`] and [`Refusal::CommandSlots`].
+pub(crate) fn command_copy(
+    source: &IndirectCommandBuffer,
+    range: Range<u32>,
+    destination: &IndirectCommandBuffer,
+    to: u32,
+) -> Result<Option<BufferChunks>, Error> {
+    let count =
+        (range.end.checked_sub(range.start)).ok_or(Error::Refused(Refusal::CommandRange))?;
+    let end = to
+        .checked_add(count)
+        .ok_or(Error::Refused(Refusal::CommandRange))?;
+    if range.end > source.size() || end > destination.size() {
+        return Err(Error::Refused(Refusal::CommandRange));
+    }
+    let layout = source.layout();
+    if layout != destination.layout() {
+        let slots = |layout: IndirectDrawLayout| [layout.vertex_slots(), layout.fragment_slots()];
+        return Err(Error::Refused(Refusal::CommandSlots {
+            source: slots(layout),
+            destination: slots(destination.layout()),
+        }));
+    }
+    let span = |commands: &IndirectCommandBuffer| {
+        let (buffer, base) = commands.records();
+        Span {
+            buffer,
+            base,
+            len: layout.bytes(commands.size()),
+        }
+    };
+    buffer_to_buffer(
+        span(source),
+        layout.command(range.start),
+        span(destination),
+        layout.command(to),
+        u64::from(count) * u64::from(layout.stride()),
+        false,
+    )
 }
 
 impl Template {

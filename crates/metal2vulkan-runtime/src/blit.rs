@@ -50,7 +50,7 @@ use crate::encoder::Resource;
 use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
 use crate::hazard::Access;
-use crate::indirect::{reset_regions, IndirectCommandBuffer};
+use crate::indirect::{command_copy, reset_regions, IndirectCommandBuffer};
 use crate::over::Reached;
 use crate::pixel_format_info::pixel_format_info;
 use crate::record::{memory_barrier, Reach};
@@ -1128,18 +1128,46 @@ impl BlitCommandEncoder {
         let (source, destination, regions) = reset_regions(&template, buffer, range);
         building.keep_block(buffer.block());
         building.keep_block(template.block());
+        // SAFETY: the command buffer keeps both blocks until it retires; each region lies in the
+        // template and in the records (`reset_regions`).
+        unsafe { self.write_commands(source, destination, std::iter::once(regions)) }
+    }
+
+    /// Copies `copies` of `source` over an indirect command buffer's records in `destination`:
+    /// one `vkCmdCopyBuffer` each, in order, between a fill's two barriers.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    ///
+    /// # Safety
+    ///
+    /// Both buffers live until the command buffer retires, each region lies in both, and no region
+    /// overlaps another of its copy or a source of its copy.
+    unsafe fn write_commands(
+        &mut self,
+        source: vk::Buffer,
+        destination: vk::Buffer,
+        copies: impl Iterator<Item = Vec<vk::BufferCopy>>,
+    ) -> Result<(), Error> {
+        let (core, building) = self.parts();
         let command = building.ordered_command()?;
         let earlier = [memory_barrier(Reach::Commands)];
+        let between = [between()];
         let written = [written()];
         let device = &core.device;
-        // SAFETY: the command buffer records outside any render pass and keeps both blocks until
-        // it retires; each region lies in the template and in the records (`reset_regions`).
+        // SAFETY: the command buffer records outside any render pass; the rest is the caller's.
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&earlier),
             );
-            device.cmd_copy_buffer(command, source, destination, &regions);
+            for (n, regions) in copies.enumerate() {
+                if n > 0 {
+                    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
+                    device.cmd_pipeline_barrier2(command, &dependency);
+                    building.count(Metric::BlitBarriers);
+                }
+                device.cmd_copy_buffer(command, source, destination, &regions);
+            }
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&written),
@@ -1148,6 +1176,43 @@ impl BlitCommandEncoder {
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
         Ok(())
+    }
+
+    /// `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`: commands
+    /// `source_range` of `source` copied over commands `destination_index` and up of
+    /// `destination`, each with the buffers it binds and its draw: one `vkCmdCopyBuffer` of their
+    /// records between a fill's two barriers. A copy within one buffer onto commands it reads
+    /// writes each command as it stood before the copy, as an Apple M3 Max does: a
+    /// `vkCmdCopyBuffer` for each run of as many commands as lie between the two ranges' firsts.
+    /// An empty range, or one onto itself, records nothing. The command buffer keeps both buffers'
+    /// records until it retires.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::CommandRange`] for a
+    /// range past either buffer's commands; [`Refusal::CommandSlots`] for two buffers whose
+    /// commands hold different numbers of buffer slots; [`Error::Vulkan`] where the command buffer
+    /// cannot record.
+    pub fn copy_indirect_command_buffer(
+        &mut self,
+        source: &IndirectCommandBuffer,
+        source_range: Range<u32>,
+        destination: &IndirectCommandBuffer,
+        destination_index: u32,
+    ) -> Result<(), Error> {
+        let (core, building) = self.parts();
+        if !source.is_of(core) || !destination.is_of(core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let copy = command_copy(source, source_range, destination, destination_index)?;
+        let Some(chunks) = copy else {
+            return Ok(());
+        };
+        building.keep_block(source.block());
+        building.keep_block(destination.block());
+        let copies = chunks.regions().map(|region| vec![region]);
+        let (from, to) = (source.records().0, destination.records().0);
+        // SAFETY: the command buffer keeps both blocks until it retires; each chunk's region lies
+        // in both buffers' records and does not overlap its source (`command_copy`).
+        unsafe { self.write_commands(from, to, copies) }
     }
 
     /// `optimizeIndirectCommandBuffer:withRange:`: records nothing, the commands already in the

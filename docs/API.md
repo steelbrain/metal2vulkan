@@ -378,9 +378,10 @@ the runtime's, the command line's, the compile worker's and every validation too
   `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go),
   its `draw_patches` (a plain draw's arguments of patches, and the factors' and the patch
   indices' addresses in the index token's place), its `draw_indexed_patches` (the same, and the
-  control-point indices' address past that place) and its `reset` write them, each only where the
-  command's index is below the
-  buffer's capacity; any other indirect-command operation is
+  control-point indices' address past that place), its `reset` and its `copy_command` (another
+  command's record, where both buffers' commands hold the same slots) write them, each only where
+  the command's index is below the buffer's capacity (a copy's source too); any other
+  indirect-command operation, a compute command's copy among them, is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under
   `LoweringInputs::indirect_range`: it reads the execution's range at `PushField::IndirectRange`

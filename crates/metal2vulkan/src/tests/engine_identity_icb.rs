@@ -14,6 +14,10 @@
 //!   buffers of each command, no patch index buffer, factors of its own) and its indexed patch
 //!   draws (`engine/icb_merged_ipatches.ll`'s `icb_merged_ipatches`: the same, with 16-bit
 //!   control-point indices of its own) compile and validate on the same profiles.
+//! - A kernel's and a vertex function's copies of render commands (`engine/icb_command_copies.ll`)
+//!   compile and validate on the same profiles; a kernel's copy of compute commands is refused.
+//!   Run on the CPU interpreter, a copy writes the whole of one command and no other byte, and a
+//!   copy past either buffer's commands, or of a command buffer word of 0, writes nothing.
 //! - An access past an argument buffer whose first member is a command buffer, by a signed
 //!   run-time index that may reach the command buffer's field (`engine/icb_encoder_tail.ll`), is a
 //!   plain access of the field's word: it compiles and validates.
@@ -67,14 +71,16 @@ fn assemble(name: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Kernels that bind each command's buffers, draw indexed triangles of either index size, or
-/// reset commands compile and validate under the identity domains on every profile.
+/// Kernels that bind each command's buffers, draw indexed triangles of either index size, reset
+/// commands or copy them, and a vertex function that copies them, compile and validate under the identity domains on every profile.
 #[test]
 fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains() {
     let kernels = [
         ("icb_merged_indexed", "icb_indexed_16"),
         ("icb_merged_indexed", "icb_indexed_32"),
         ("icb_indexed_extras", "icb_extras_reset"),
+        ("icb_command_copies", "icb_copies_render"),
+        ("icb_command_copies", "icb_copies_render_vertex"),
     ];
     for (fixture, entry) in kernels {
         let Some(bc) = assemble(fixture) else {
@@ -397,5 +403,71 @@ fn a_kernels_command_that_names_a_nil_buffer_writes_the_nil_buffers_address() {
         ];
         let want = [slot_word(NIL), slot_word(guest(4)), NIL, 0, NIL];
         assert_eq!(written, want, "{stem}: the nil buffers' addresses");
+    }
+}
+
+/// A kernel's copy of a compute command is refused: no indirect command buffer holds one.
+#[test]
+fn a_kernels_copy_of_a_compute_command_is_refused() {
+    let Some(bc) = assemble("icb_command_copies") else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        match compile(&bc, "icb_copies_compute", &p) {
+            Err(Error::Unsupported(u)) => assert_eq!(
+                (u.feature, u.needs),
+                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
+                "{stem}"
+            ),
+            other => panic!("{stem}: {other:?}"),
+        }
+    }
+}
+
+/// A kernel's copy of a render command, run on the CPU interpreter: command 2 of three over
+/// command 0 writes command 0's every byte as command 2's, and no other byte; a copy from or to a
+/// command past the capacity, or of a command buffer whose word is 0 on either side, writes
+/// nothing (the interpreter traps on an address no buffer holds, address 0 among them).
+#[test]
+fn a_kernels_copy_of_a_command_writes_the_whole_command_alone() {
+    let Some(bc) = assemble("icb_command_copies") else {
+        return;
+    };
+    let entry = "icb_copies_render";
+    let layout = Records::new(3, 1).expect("a layout");
+    let mut records: Vec<u8> = (0..layout.bytes(3)).map(|i| (i % 251) as u8).collect();
+    let header = layout.header(3, ZERO, NIL);
+    records[..header.len()].copy_from_slice(&header);
+    let command = |i: u32| {
+        let at = layout.command(i) as usize;
+        at..at + layout.stride() as usize
+    };
+    let mut copied = records.clone();
+    copied.copy_within(command(2), command(0).start);
+    assert_ne!(copied, records);
+    for stem in ["lavapipe", "moltenvk-m3", "amd-780m-hawkpoint-radv"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        let (plan, m) = typed_module(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        for (into, from, [to, of], after) in [
+            (RECORDS, RECORDS, [0u32, 2], &copied),
+            (RECORDS, RECORDS, [3, 2], &records),
+            (RECORDS, RECORDS, [0, 3], &records),
+            (0, RECORDS, [0, 2], &records),
+            (RECORDS, 0, [0, 2], &records),
+        ] {
+            let ids = [into, from].iter().flat_map(|w| w.to_le_bytes()).collect();
+            let copies = [to, of].iter().flat_map(|w| w.to_le_bytes()).collect();
+            let out = run(
+                &m,
+                &Config::default(),
+                thread_resources(&plan, &[Some(ids), Some(copies)], &records),
+            )
+            .unwrap_or_else(|e| panic!("{stem}: {of} of {from:#x} over {to} of {into:#x}: {e}"));
+            assert!(
+                out.buffers[2] == *after,
+                "{stem}: {of} of {from:#x} over {to} of {into:#x}"
+            );
+        }
     }
 }

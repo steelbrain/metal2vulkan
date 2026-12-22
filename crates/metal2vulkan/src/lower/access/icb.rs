@@ -1,9 +1,8 @@
 //! GPU-encoded draws under the identity domains: a function's `render_command` buffer setters,
-//! plain, indexed, patch and indexed patch draws and reset write the records of an indirect command
-//! buffer
-//! (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records' device address,
-//! which an argument buffer's `command_buffer` member holds (its handle load is `object`'s
-//! word, a `u64`).
+//! plain, indexed, patch and indexed patch draws, reset and copy write the records of an indirect
+//! command buffer (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records'
+//! device address, which an argument buffer's `command_buffer` member holds (its handle load is
+//! `object`'s word, a `u64`).
 //!
 //! Each operation reads the header's capacity, slot counts and stride, and writes only where the
 //! command's index is below the capacity and, for a buffer setter, the slot below its stage's
@@ -51,9 +50,14 @@
 //! - `reset` writes the index token at the header's reset index address with no bytes and draws
 //!   of nothing at both draws' places, which is a draw of nothing of any kind; the command's slot
 //!   words stay.
+//! - `copy_command` writes every byte of another command, of the same buffer or of another, over
+//!   the command, eight bytes at a time: its slot words, its index token and its draws. It writes
+//!   nothing where either index is at or past its buffer's capacity, either word is 0, or the two
+//!   buffers' commands hold different numbers of vertex or fragment slots, between which Metal
+//!   leaves a copy undefined.
 //!
 //! Every other indirect-command operation (compute commands, mesh draws,
-//! pipeline and render state setters, barriers, copies) is
+//! pipeline and render state setters, barriers, compute commands' copies) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
 //! operation, naming what they lack.
@@ -73,7 +77,7 @@ use crate::memory::leaf::k32;
 use crate::memory::provenance::Repr;
 use crate::memory::roots::k64;
 use crate::pipeline::IndirectDrawLayout as Records;
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
@@ -130,6 +134,8 @@ pub enum Write {
     },
     /// A reset.
     Reset,
+    /// A copy of command `index` (`i32`, read as unsigned) of the buffer of word `records`.
+    Copy { records: ValueId, index: ValueId },
 }
 
 /// A buffer pointer's Metal address.
@@ -184,6 +190,7 @@ impl Command {
                 ..
             } => "access.commands.draw_indexed_patches".into(),
             Write::Reset => "access.commands.reset".into(),
+            Write::Copy { .. } => "access.commands.copy".into(),
         }
     }
 
@@ -272,10 +279,13 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
         })
     };
     // The command must be an object word: any other command handle is its family's refusal.
-    let records = arg(0)?;
-    if !matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
-        return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
-    }
+    let word = |cx: &SelectCx<'_>, records: Value| -> Result<ValueId, Error> {
+        if !matches!(records, Value::Inst(i) if cx.families.access.objects.contains(&i)) {
+            return Err(Unsupported::not_implemented(Feature::ArgumentBufferObjects).into());
+        }
+        operand(cx, records)
+    };
+    let records = word(cx, arg(0)?)?;
     let unbuilt =
         || -> Error { Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into() };
     // `MTLPrimitiveTypeTriangle` at operand `at`: an execution draws a triangle list.
@@ -359,10 +369,17 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             needs(cx)?;
             Write::Reset
         }
+        IndirectCommand::CopyRenderCommand => {
+            needs(cx)?;
+            Write::Copy {
+                records: word(cx, arg(2)?)?,
+                index: value(cx, arg(3)?)?,
+            }
+        }
         _ => return Err(unbuilt()),
     };
     Ok(Some(Command {
-        records: operand(cx, records)?,
+        records,
         index: value(cx, arg(1)?)?,
         write,
     }))
@@ -470,15 +487,109 @@ fn or_nil(fb: &mut FunctionBuilder<'_>, address: SValue, nil: SValue) -> BResult
     fb.select(null, nil, address)
 }
 
+/// The first byte of command `index` of the records at `records` (a `u64`) whose commands are
+/// `stride` bytes each: the records past the header, `index` strides on.
+fn command_at(
+    fb: &mut FunctionBuilder<'_>,
+    records: SValue,
+    index: SValue,
+    stride: SValue,
+) -> BResult<SValue> {
+    let i = wide(fb, index)?;
+    let s = wide(fb, stride)?;
+    let scaled = fb.binary(BinOp::IMul, i, s)?;
+    let first = k64(fb, u64::from(Records::HEADER_BYTES))?;
+    let past = fb.binary(BinOp::IAdd, records, first)?;
+    fb.binary(BinOp::IAdd, past, scaled)
+}
+
+/// Emit the copy of command `source` over command `target` (each a buffer's word and a command's
+/// index): `stride` bytes, eight at a time, where both indices lie below their buffer's capacity
+/// and the two buffers' commands hold the same slots, so the same stride.
+fn emit_copy(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    target: (SValue, SValue),
+    source: (SValue, SValue),
+) -> BResult<()> {
+    let to = headers(fb, target.0, None)?;
+    let from = headers(fb, source.0, None)?;
+    let (&[written, to_vertex, to_fragment, stride], &[read, from_vertex, from_fragment, _]) =
+        (to.as_slice(), from.as_slice())
+    else {
+        return Err(cx.fail("an indirect command buffer's header without its words"));
+    };
+    let mut valid = fb.binary(BinOp::ULessThan, target.1, written)?;
+    let readable = fb.binary(BinOp::ULessThan, source.1, read)?;
+    valid = fb.binary(BinOp::LogicalAnd, valid, readable)?;
+    for (to, from) in [(to_vertex, from_vertex), (to_fragment, from_fragment)] {
+        let same = fb.binary(BinOp::IEqual, to, from)?;
+        valid = fb.binary(BinOp::LogicalAnd, valid, same)?;
+    }
+    let copy: ArmFn<'_, ()> = Box::new(move |fb, _| {
+        let u32_ = fb.module().ty(SType::Int {
+            width: 32,
+            signed: false,
+        })?;
+        let u64_ = fb.module().ty(SType::Int {
+            width: 64,
+            signed: false,
+        })?;
+        let to = command_at(fb, target.0, target.1, stride)?;
+        let from = command_at(fb, source.0, source.1, stride)?;
+        let at = fb.local_var(u32_, None)?;
+        let at = fb.var_ptr(at)?;
+        let zero = k32(fb, 0)?;
+        fb.store(at, zero, MemAccess::default())?;
+        let word = MemAccess {
+            aligned: Some(8),
+            ..MemAccess::default()
+        };
+        let body: LoopFn<'_, ()> = Box::new(move |fb, cx, lc| {
+            let byte = fb.load(at, MemAccess::default())?;
+            let done = fb.binary(BinOp::UGreaterThanEqual, byte, stride)?;
+            let exit: ArmFn<'_, ()> = Box::new(move |fb, _| {
+                lc.break_(fb)?;
+                Ok(ArmEnd::Exits)
+            });
+            fb.if_(cx, done, exit, None)?;
+            let offset = wide(fb, byte)?;
+            let read = fb.binary(BinOp::IAdd, from, offset)?;
+            let read = fb.device_place(read, u64_)?;
+            let bytes = fb.load(read, word)?;
+            let write = fb.binary(BinOp::IAdd, to, offset)?;
+            let write = fb.device_place(write, u64_)?;
+            fb.store(write, bytes, word)?;
+            let eight = k32(fb, 8)?;
+            let next = fb.binary(BinOp::IAdd, byte, eight)?;
+            fb.store(at, next, MemAccess::default())
+        });
+        fb.loop_(&mut (), LoopSpec::default(), body)?;
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(&mut (), valid, copy, None)?;
+    Ok(())
+}
+
 /// Emit command `c`'s writes, where its index is below the capacity (and its slot below its
 /// stage's count); a command buffer word of 0 reads and writes nothing ([`headers`]).
 pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> BResult<()> {
     let records = cx.operand(fb, c.records)?;
+    if let Write::Copy {
+        records: source,
+        index,
+    } = c.write
+    {
+        let target = (records, cx.operand(fb, c.index)?);
+        let source = (cx.operand(fb, source)?, cx.operand(fb, index)?);
+        return emit_copy(cx, fb, target, source);
+    }
     let address = match &c.write {
         Write::Reset | Write::Plain { .. } => Some(Records::RESET_INDEX_AT),
         Write::Buffer { .. } | Write::Indexed { .. } | Write::Patches { .. } => {
             Some(Records::NIL_AT)
         }
+        Write::Copy { .. } => return Err(cx.fail("a command's copy past its own emission")),
     };
     let words = headers(fb, records, address)?;
     let [capacity, vertex_slots, fragment_slots, stride, extra @ ..] = words.as_slice() else {
@@ -494,13 +605,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     };
     let index = cx.operand(fb, c.index)?;
     let mut valid = fb.binary(BinOp::ULessThan, index, capacity)?;
-    // The command's first byte: the records past the header, `index` strides on.
-    let i = wide(fb, index)?;
-    let s = wide(fb, stride)?;
-    let scaled = fb.binary(BinOp::IMul, i, s)?;
-    let first = k64(fb, u64::from(Records::HEADER_BYTES))?;
-    let past = fb.binary(BinOp::IAdd, records, first)?;
-    let command = fb.binary(BinOp::IAdd, past, scaled)?;
+    let command = command_at(fb, records, index, stride)?;
     let eight = k32(fb, Records::SLOT_BYTES)?;
     let slots = fb.binary(BinOp::IAdd, vertex_slots, fragment_slots)?;
     let index_at = fb.binary(BinOp::IMul, slots, eight)?;
@@ -509,6 +614,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     // Each store: its address (a `u64`), its value, and its bytes (4 or 8).
     let mut stores: Vec<(SValue, SValue, u8)> = Vec::new();
     match &c.write {
+        Write::Copy { .. } => {}
         Write::Buffer {
             fragment,
             address,

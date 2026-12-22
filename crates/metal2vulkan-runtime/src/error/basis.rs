@@ -40,6 +40,7 @@ impl Refusal {
             Refusal::EncoderOpen => RefusalBasis::MetalDocumented,
             Refusal::NoPipeline => RefusalBasis::MetalDocumented,
             Refusal::CommandRange => RefusalBasis::MetalDocumented,
+            Refusal::CommandSlots { .. } => RefusalBasis::MetalMeasured,
             Refusal::PatchDraw => RefusalBasis::MetalMeasured,
             Refusal::MeshDraw => RefusalBasis::Ours,
             Refusal::NoTessellationFactorBuffer => RefusalBasis::MetalMeasured,

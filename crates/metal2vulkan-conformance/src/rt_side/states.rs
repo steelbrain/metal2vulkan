@@ -6,8 +6,8 @@
 
 use super::{keep, waited_for, RtSide, QUEUE_COMMAND_BUFFERS, WAIT};
 use crate::case::{
-    Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, Failure, FragmentFill,
-    FragmentFilled, Handle, RangeWrite, Side, StageInput,
+    Answer, CommandCopier, CommandCopies, CopyState, EncodedRange, FragmentFill, FragmentFilled,
+    Handle, RangeWrite, Side, StageInput,
 };
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_limits::{floored, ComputeLimitsSpec, ComputeStateLimits, Creation};
@@ -321,10 +321,16 @@ impl RtSide<'_> {
         compute.end_encoding();
         encoded?;
 
-        if let Some(CommandCopier::Blit { .. }) = run.copied.map(|copied| copied.by) {
-            return Err(Failure::unavailable(
-                "copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:",
-            ));
+        if let Some(CommandCopies {
+            by: CommandCopier::Blit { first, count, to },
+            ..
+        }) = run.copied
+        {
+            let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+            let copied =
+                blit.copy_indirect_command_buffer(&icb, first..first + count, &executed, to);
+            blit.end_encoding();
+            copied.map_err(of_rt)?;
         }
         let copy_uses = [
             (&icb, rt::ResourceUsage::READ),

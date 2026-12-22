@@ -954,6 +954,7 @@ const OBSERVED: &[(&str, &str)] = &[
     ("air.clear_barrier_compute_command", "void (p1, i32)"),
     ("air.reset_compute_command", "void (p1, i32)"),
     ("air.copy_compute_command", "void (p1, i32, p1, i32)"),
+    ("air.copy_render_command", "void (p1, i32, p1, i32)"),
     (
         "air.set_stage_in_region_compute_command",
         "void (p1, i32, v3i32, v3i32)",
@@ -3594,6 +3595,7 @@ fn undecoded_features_are_undecoded_prefixes() {
         // The render commands that decode.
         "air.set_pipeline_state_render_command",
         "air.reset_render_command",
+        "air.copy_render_command",
         "air.draw_indexed_primitives_render_command.p1i16",
         "air.draw_indexed_primitives_render_command.p2i32",
         "air.draw_patches_render_command.p1i32.p1i8",

@@ -2024,6 +2024,224 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A blit's copies of commands: the first three of four encoded commands into a second buffer,
+    /// from its command 1, after which the first buffer's commands are reset, then command 3 of
+    /// the second over its command 0. Each copy draws with the buffers and the indices of the
+    /// command it copies, so the second buffer's executions draw what the first's commands drew.
+    /// Then a copy of two commands onto the second of them writes each as it stood before. A copy
+    /// past either buffer's commands and one between buffers of different slots are refused.
+    #[test]
+    fn every_device_copies_commands_by_blit() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::IcbCopies, |name, _, device| {
+            let d = descriptor(3, 1);
+            let Some(from) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let into = ok(name, device.new_indirect_command_buffer(&d, N));
+            let wider = ok(
+                name,
+                device.new_indirect_command_buffer(&descriptor(4, 1), N),
+            );
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let encoder = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &from);
+            encode(name, &device, &encoder, &from, (&s, &s.xy, 0), N);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            ok(
+                name,
+                blit.copy_indirect_command_buffer(&from, 0..3, &into, 1),
+            );
+            ok(name, blit.reset_commands_in_buffer(&from, 0..N));
+            ok(
+                name,
+                blit.copy_indirect_command_buffer(&into, 3..N, &into, 0),
+            );
+            ok(
+                name,
+                blit.copy_indirect_command_buffer(&from, 2..2, &into, N),
+            );
+            for (source, range, to) in [
+                (&from, 0..N + 1, 0),
+                (&from, 0..2, N - 1),
+                (&from, 0..2, u32::MAX),
+                (&from, std::ops::Range { start: 2, end: 1 }, 0),
+            ] {
+                match blit.copy_indirect_command_buffer(source, range.clone(), &into, to) {
+                    Err(Error::Refused(Refusal::CommandRange)) => {}
+                    other => panic!("{name}: a copy of {range:?} to {to}: {other:?}"),
+                }
+            }
+            match blit.copy_indirect_command_buffer(&wider, 0..1, &into, 0) {
+                Err(Error::Refused(Refusal::CommandSlots {
+                    source: [4, 1],
+                    destination: [3, 1],
+                })) => {}
+                other => panic!("{name}: a copy between buffers of two layouts: {other:?}"),
+            }
+            blit.end_encoding();
+            run(name, &command_buffer);
+            for (range, drawing) in [(1..N, vec![0, 1, 2]), (0..1, vec![2]), (1..2, vec![0])] {
+                let copied = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&into, range.clone()))
+                });
+                let direct = drawn(name, &device, &state, |e| {
+                    for &i in &drawing {
+                        direct(name, e, (&s, &s.xy, 0), i, 4 * i as i32);
+                    }
+                });
+                assert_eq!(copied, direct, "{name}: the copies {range:?}");
+                assert_eq!(marks(name, &copied), want(&drawing), "{name}: {range:?}");
+            }
+            let reset = drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&from, 0..N))
+            });
+            assert_eq!(marks(name, &reset), want(&[]), "{name}: the source, reset");
+            // Commands 1 and 2 (the draws 0 and 1) over 2 and 3 of the same buffer: the one-run
+            // copy would write draw 0 over both.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            ok(
+                name,
+                blit.copy_indirect_command_buffer(&into, 1..3, &into, 2),
+            );
+            blit.end_encoding();
+            run(name, &command_buffer);
+            for (at, i) in [(1, 0), (2, 0), (3, 1)] {
+                let copied = drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(&into, at..at + 1))
+                });
+                assert_eq!(
+                    marks(name, &copied),
+                    want(&[i]),
+                    "{name}: over itself, {at}"
+                );
+            }
+            println!("{name}: a blit's copies of commands drew as the commands they copy");
+        });
+    }
+
+    /// A shader's copies of commands (`render_command::copy_command`), by a kernel and by a vertex
+    /// function (`engine/icb_command_copies.ll`): four commands of one buffer into another in
+    /// another order. Executed, each copy draws as the command it copies; a copy of a command past
+    /// the source's, or over one past the destination's, writes nothing.
+    #[test]
+    fn every_device_copies_commands_by_kernel_and_by_vertex_function() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let Some(copier) = library(&engine_dir().join("icb_command_copies.ll")) else {
+            return;
+        };
+        each_device(Label::IcbShaderCopies, |name, _, device| {
+            let d = descriptor(3, 1);
+            let Some(from) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let encoder = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &from);
+            encode(name, &device, &encoder, &from, (&s, &s.xy, 0), N);
+            // Each copy's destination and source command; the last two reach past a buffer.
+            let copies = [[3u32, 0], [0, 2], [1, 3], [2, 1], [N, 0], [0, N]];
+            let count = copies.len() as u32;
+            let copies = buffers.of(&device, &words(&copies.concat()));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for by_vertex in [false, true] {
+                let into = ok(name, device.new_indirect_command_buffer(&d, N));
+                let mut ids = into.gpu_resource_id().to_le_bytes().to_vec();
+                ids.extend(from.gpu_resource_id().to_le_bytes());
+                let arguments = buffers.of(&device, &ids);
+                let used = [(&from, ResourceUsage::READ), (&into, ResourceUsage::WRITE)];
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                if by_vertex {
+                    let mut d = RenderPipelineDescriptor::new(function(
+                        &copier,
+                        "icb_copies_render_vertex",
+                    ));
+                    d.rasterization_enabled = false;
+                    d.color_attachments[0] =
+                        Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                    let copy = crate::tests::draw::on_device::state(name, &device, &d);
+                    let color = target(
+                        &device,
+                        PixelFormat::RGBA32Uint,
+                        TextureUsage::RENDER_TARGET,
+                    );
+                    let mut e = ok(
+                        name,
+                        command_buffer.render_command_encoder(&pass(&color, None)),
+                    );
+                    ok(name, e.set_render_pipeline_state(&copy));
+                    ok(name, e.set_vertex_buffer(Some(&arguments), 0, 0));
+                    ok(name, e.set_vertex_buffer(Some(&copies), 0, 1));
+                    for (commands, usage) in used {
+                        ok(
+                            name,
+                            e.use_resource(Resource::IndirectCommandBuffer(commands), usage),
+                        );
+                    }
+                    ok(
+                        name,
+                        e.draw_primitives(PrimitiveType::Point, 0, count, 1, 0),
+                    );
+                    e.end_encoding();
+                } else {
+                    let copy = kernel(name, &device, &copier, "icb_copies_render");
+                    let mut e = ok(
+                        name,
+                        command_buffer.compute_command_encoder(DispatchType::Serial),
+                    );
+                    ok(name, e.set_compute_pipeline_state(&copy));
+                    ok(name, e.set_buffer(Some(&arguments), 0, 0));
+                    ok(name, e.set_buffer(Some(&copies), 0, 1));
+                    for (commands, usage) in used {
+                        ok(
+                            name,
+                            e.use_resource(Resource::IndirectCommandBuffer(commands), usage),
+                        );
+                    }
+                    ok(name, e.dispatch_threads([count, 1, 1], [count, 1, 1]));
+                    e.end_encoding();
+                }
+                run(name, &command_buffer);
+                for (at, i) in [2, 3, 1, 0].into_iter().enumerate() {
+                    let at = at as u32;
+                    let copied = drawn(name, &device, &state, |e| {
+                        ok(name, e.execute_commands_in_buffer(&into, at..at + 1))
+                    });
+                    let direct = drawn(name, &device, &state, |e| {
+                        direct(name, e, (&s, &s.xy, 0), i, 4 * i as i32);
+                    });
+                    let by = if by_vertex {
+                        "vertex function"
+                    } else {
+                        "kernel"
+                    };
+                    assert_eq!(copied, direct, "{name}: a {by}'s copy of {i} at {at}");
+                    assert_eq!(marks(name, &copied), want(&[i]), "{name}: {by}, {at}");
+                }
+            }
+            println!("{name}: a kernel's and a vertex function's copies drew as their commands");
+        });
+    }
+
     /// A GPU hazard (`m2v_gpu_hazards`, docs/VALIDATION.md; a CPU device runs it always): a
     /// kernel's reset of commands of a nil command buffer, whose `gpuResourceID` its encoder holds
     /// as 0, as a guest's encoder does once the runtime refused to make its command buffer. The

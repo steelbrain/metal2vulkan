@@ -77,7 +77,10 @@ fn encoder_operand(op: IndirectCommand, i: usize, class: HandleClass) -> bool {
         (0, HandleClass::Command) => true,
         (2, HandleClass::ComputePipelineState) => op == IndirectCommand::SetComputePipeline,
         (2, HandleClass::RenderPipelineState) => op == IndirectCommand::SetRenderPipeline,
-        (2, HandleClass::Command) => op == IndirectCommand::CopyComputeCommand,
+        (2, HandleClass::Command) => matches!(
+            op,
+            IndirectCommand::CopyComputeCommand | IndirectCommand::CopyRenderCommand
+        ),
         _ => false,
     }
 }
