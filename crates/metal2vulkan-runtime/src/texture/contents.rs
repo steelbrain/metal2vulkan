@@ -379,7 +379,10 @@ impl TextureInner {
     /// What a sample of `unit` of its image of `format` is, where the device makes the images its
     /// samples pass through, out of the texture and into it, at the texture's samples.
     ///
-    /// Err: [`Limit::TextureContentsSamples`] where it does not.
+    /// Err: [`Limit::TextureContentsSamples`] where it does not, and for a stencil where the
+    /// driver-bug row `DriverBug::MultisampleStencilCopy` applies
+    /// (`Core::multisample_stencil_copy`; for the device tests also under
+    /// `Core::multisample_stencil_copy_row`), as the copy between the two images is wrong there.
     fn passing_samples(&self, image: &Image, unit: CopyUnit) -> Result<SampleAspect, Error> {
         let sample_count = self.descriptor.sample_count;
         let refused = |counts: vk::SampleCountFlags| {
@@ -390,6 +393,12 @@ impl TextureInner {
         };
         let aspect = sample_aspect(image.format, unit)
             .ok_or_else(|| refused(vk::SampleCountFlags::empty()))?;
+        let row = self.core.multisample_stencil_copy;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let row = row || (self.core.multisample_stencil_copy_row).load(Ordering::Relaxed);
+        if row && aspect == SampleAspect::Stencil {
+            return Err(refused(vk::SampleCountFlags::empty()));
+        }
         let counts = [false, true]
             .map(|import| {
                 let plan = Plan::passing(image, aspect, import, sample_count);

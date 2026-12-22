@@ -3501,13 +3501,18 @@ pub enum Limit {
     /// ([`Texture::contents_info`](crate::Texture::contents_info)) of a sample count at which the
     /// device does not make the images its samples pass through: of a colour, the unsigned
     /// integer format of the texel's bytes, sampled and as a colour attachment; of a depth or a
-    /// stencil, the texture's own format, sampled and as an attachment. Metal has no counterpart.
+    /// stencil, the texture's own format, sampled and as an attachment. Or of a stencil, at any
+    /// count, on a driver that copies part of it between two such images
+    /// ([`DriverBug::MultisampleStencilCopy`](crate::floor::DriverBug::MultisampleStencilCopy)).
+    /// Metal has no counterpart.
     ///
-    /// Basis: device (the image format query's `sampleCounts`).
+    /// Basis: device (the image format query's `sampleCounts`, and its driver's row in the
+    /// driver-bug table).
     TextureContentsSamples {
         /// The texture's sample count.
         sample_count: u32,
-        /// The counts the device makes those images of, one bit each (`VkSampleCountFlags`).
+        /// The counts the device makes those images of, one bit each (`VkSampleCountFlags`); 0 for
+        /// a stencil on a driver of the driver-bug row.
         counts: u32,
     },
     /// A replay of a block's address

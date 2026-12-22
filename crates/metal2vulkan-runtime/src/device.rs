@@ -327,6 +327,10 @@ pub(crate) struct Core {
     /// `DRM_FORMAT_MOD_LINEAR` plane's pitch the driver misreads is the counted copy
     /// (`texture::explicit_image`).
     pub(crate) linear_plane_pitch: bool,
+    /// The driver-bug row `floor::DriverBug::MultisampleStencilCopy` applies to the device's driver
+    /// (`floor::Capabilities::driver_bugs`): a multisample stencil's contents are refused
+    /// (`crate::texture::contents`).
+    pub(crate) multisample_stencil_copy: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -521,6 +525,11 @@ pub(crate) struct Core {
     /// builds alone, and so does its read (`texture::explicit_image`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) linear_plane_pitch_row: AtomicBool,
+    /// For the device tests: the driver-bug row `floor::DriverBug::MultisampleStencilCopy` applies,
+    /// as on Intel's driver for Windows, whatever the device's driver (`multisample_stencil_copy`).
+    /// It exists in device test builds alone, and so does its read (`crate::texture::contents`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) multisample_stencil_copy_row: AtomicBool,
     /// For the device tests: where not 0, the driver lays the plane of each explicit
     /// `DRM_FORMAT_MOD_LINEAR` image of a texture over a dma-buf at this row pitch of its own,
     /// whatever pitch was asked, as AMDVLK 2025.Q2.1 lays a plane whose asked pitch is not its own:
@@ -1323,6 +1332,8 @@ impl Device {
             },
             pipeline_libraries: capabilities.pipeline_libraries,
             linear_plane_pitch: (capabilities.driver_bugs).contains(&DriverBug::LinearPlanePitch),
+            multisample_stencil_copy: (capabilities.driver_bugs)
+                .contains(&DriverBug::MultisampleStencilCopy),
             fault,
             mesh,
             indirect,
@@ -1394,6 +1405,8 @@ impl Device {
             plane_layout_moved: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             linear_plane_pitch_row: AtomicBool::new(false),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            multisample_stencil_copy_row: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             plane_layout_own_pitch: std::sync::atomic::AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), unix))]

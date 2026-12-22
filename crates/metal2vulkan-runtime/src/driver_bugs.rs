@@ -143,6 +143,23 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/makes.rs",
     },
+    // Intel's driver for Windows: `vkCmdCopyImage` between two multisample images copies part of a
+    // stencil, as if its region were not scaled to the samples. On a UHD Graphics 630 at 101.2140
+    // the repro's whole copy of a 64x64 stencil wrote its top left 32x64 texels at 2 samples, 32x32
+    // at 4, 16x32 at 8 and 16x16 at 16, of `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` alike,
+    // under full barriers and with no validation message, where the copy of a depth or a colour is
+    // whole; an RTX 5080 Laptop GPU copies every texel. In the runtime the same came of a copy of
+    // one aspect and of both, of the region in one part and in four, in the transfer layouts and in
+    // the general one, and of a slice past the first nothing arrived right. The range starts
+    // at that version, the one measured, 0x19485c: older versions are not measured, and the row
+    // does not claim them. No fixed driver is known, so it is open at the end. There the contents
+    // of a multisample stencil, which pass through such a copy, are refused.
+    DriverBug {
+        bug: DriverBug::MultisampleStencilCopy,
+        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+        versions: 0x0019_485c..,
+        repro: "crates/metal2vulkan-devtools/examples/multisample_stencil_copy_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

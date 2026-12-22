@@ -1195,6 +1195,7 @@ labels! {
     TextureContentsKept = "texture_contents_kept",
     TextureContentsLarge = "texture_contents_large",
     TextureContentsRefusals = "texture_contents_refusals",
+    TextureContentsRow = "texture_contents_row",
     TextureContentsSamples = "texture_contents_samples",
     TextureContentsSlices = "texture_contents_slices",
     TextureContentsTiled = "texture_contents_tiled",

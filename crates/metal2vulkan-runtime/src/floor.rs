@@ -1304,6 +1304,14 @@ pub enum DriverBug {
     /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
     /// Measured on a UHD Graphics 630 at 101.2140.
     CaptureReplay,
+    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
+    /// it was measured on a UHD Graphics 630, with no fixed version known: a `vkCmdCopyImage` of a
+    /// multisample image's stencil copies the region's first texels alone, half of them at 2
+    /// samples and a sixteenth at 16. Older versions are not measured, and nothing is refused there.
+    /// The contents of a multisample texture with a stencil are refused there
+    /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
+    /// pass through such a copy.
+    MultisampleStencilCopy,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

@@ -23,14 +23,23 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
     (major << 22) | (minor << 14) | (patch << 6)
 }
 
+/// The `driverVersion` of Intel's driver for Windows 101.2140, where the multisample stencil copy
+/// row starts: the build's first number above 14 bits of its second.
+const INTEL_101_2140: u32 = (101 << 14) | 2140;
+
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
-/// version, none elsewhere.
-fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
+/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; none
+/// elsewhere.
+fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
-        vk::DriverId::NVIDIA_PROPRIETARY | vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
+        vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
+        vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_2140 => {
             &[DriverBug::CaptureReplay]
+        }
+        vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
+            &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy]
         }
         vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
             &[DriverBug::PipelineLibraries]
@@ -50,7 +59,9 @@ fn rows_of(driver: vk::DriverId) -> &'static [DriverBug] {
 /// its repro read wrong, and at every version below and past them, its range being open at both
 /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
 /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
-/// drives the same cards under Linux.
+/// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
+/// Windows at 101.2140, where part of a stencil was copied, and at every version past it, its range
+/// being open at the end, at none below it, which are not measured, and to no other driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -68,6 +79,9 @@ fn each_row_applies_to_its_own_driver_alone() {
         nvidia(620, 70, 6),
         nvidia(620, 85, 2),
         nvidia(620, 85, 2) + 1,
+        INTEL_101_2140 - 1,
+        INTEL_101_2140,
+        INTEL_101_2140 + 1,
         u32::MAX,
     ];
     let named = [
@@ -82,7 +96,11 @@ fn each_row_applies_to_its_own_driver_alone() {
         {
             let bugs = applying_to(driver, version);
             let id = driver.as_raw();
-            assert_eq!(bugs, rows_of(driver), "driver ID {id} at {version:#x}");
+            assert_eq!(
+                bugs,
+                rows_of(driver, version),
+                "driver ID {id} at {version:#x}"
+            );
         }
     }
 }
@@ -181,7 +199,7 @@ fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {
         );
         assert_eq!(
             capabilities.driver_bugs,
-            rows_of(driver.driver_id),
+            rows_of(driver.driver_id, version),
             "{name}: driver ID {} at {version:#x}",
             driver.driver_id.as_raw()
         );

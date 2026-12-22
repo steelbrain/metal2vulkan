@@ -63,6 +63,7 @@ use crate::tests::draw::on_device::{
     BLACK, GREEN,
 };
 use crate::tests::labels::Label;
+use crate::tests::texture_contents::refused_by_the_row;
 use crate::{
     BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
     DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType,
@@ -711,6 +712,9 @@ fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
                 [depths.collect(), stencils.collect()]
             })
             .collect();
+        if refused_by_the_row(&device, name, &texture) {
+            return;
+        }
         let info = (texture.contents_info())
             .unwrap_or_else(|error| panic!("{name}: {error}"))
             .expect("contents");

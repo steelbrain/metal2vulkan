@@ -14,6 +14,7 @@ use crate::{
     TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 /// How long the device may take to run what a test committed.
@@ -346,6 +347,82 @@ fn every_device_restores_the_contents_of_every_format() {
     });
 }
 
+/// `answer` is the refusal of multisample `texture`'s contents with no counts.
+fn refused_with_no_counts<T: std::fmt::Debug>(
+    what: &str,
+    texture: &Texture,
+    answer: Result<T, Error>,
+) {
+    let samples = texture.descriptor().sample_count;
+    assert!(
+        matches!(
+            answer,
+            Err(Error::Limit(Limit::TextureContentsSamples { sample_count, counts: 0 }))
+                if sample_count == samples
+        ),
+        "{what}: {answer:?}"
+    );
+}
+
+/// Whether the driver-bug row of multisample stencil copies applies to `device`, whose answer for
+/// the contents of multisample `texture`, one with a stencil, is then the refusal with no counts.
+pub(crate) fn refused_by_the_row(device: &Device, what: &str, texture: &Texture) -> bool {
+    let core = device.core();
+    let row = core.multisample_stencil_copy || core.multisample_stencil_copy_row.load(Relaxed);
+    if row {
+        refused_with_no_counts(what, texture, texture.contents_info());
+        println!("SKIPPED: {what}: refused by the driver-bug row of multisample stencil copies");
+    }
+    row
+}
+
+/// Where the driver-bug row of multisample stencil copies applies, by a stand-in for the driver's
+/// on any device, the contents of a multisample texture with a stencil are refused, before a save
+/// and at an export and an import alike, and nothing else's are: a depth's and a colour's of the
+/// same samples, and a stencil's of one sample.
+#[test]
+fn every_device_refuses_a_multisample_stencil_s_contents_under_the_driver_bug_row() {
+    each_device(Label::TextureContentsRow, |name, _, device| {
+        let of = |format, sample_count| {
+            let ty = match sample_count {
+                1 => TextureType::Type2D,
+                _ => TextureType::Type2DMultisample,
+            };
+            let mut d = TextureDescriptor::new(ty, format, 16, 8);
+            (d.storage_mode, d.sample_count) = (StorageMode::Private, sample_count);
+            d.usage = TextureUsage::RENDER_TARGET;
+            (device.new_texture_for_views(&d))
+                .unwrap_or_else(|error| panic!("{name}: {format:?} x{sample_count}: {error}"))
+        };
+        let stencils = [PixelFormat::Stencil8, PixelFormat::Depth32FloatStencil8];
+        let stencils = stencils.map(|format| of(format, 4));
+        // What a save of each is elsewhere, for the import under the row.
+        let infos = stencils.each_ref().map(|texture| texture.contents_info());
+        (device.core().multisample_stencil_copy_row).store(true, Relaxed);
+        for (texture, info) in stencils.iter().zip(infos) {
+            let what = format!("{name}: {:?}", texture.descriptor().pixel_format);
+            assert!(refused_by_the_row(&device, &what, texture));
+            let mut into = vec![0; 1 << 16];
+            refused_with_no_counts(&what, texture, texture.export_contents(0, &mut into));
+            if let Ok(info) = info {
+                let info = info.unwrap_or_else(|| panic!("{what}: nothing to save"));
+                let bytes = &into[..info.largest_piece as usize];
+                let import = texture.import_contents(&info, 0, bytes.into());
+                refused_with_no_counts(&what, texture, import);
+            }
+        }
+        for (format, sample_count) in [
+            (PixelFormat::Depth32Float, 4),
+            (PixelFormat::RGBA8Unorm, 4),
+            (PixelFormat::Stencil8, 1),
+        ] {
+            let what = format!("{name}: {format:?} of {sample_count} samples");
+            let (_, pieces) = save(&what, &of(format, sample_count));
+            assert!(pieces.concat().iter().all(|&byte| byte == 0), "{what}");
+        }
+    });
+}
+
 /// The first byte that differs, by its piece, with the words around it.
 fn first_difference(want: &[Vec<u8>], got: &[Vec<u8>]) -> Option<String> {
     let (piece, (want, got)) = (want.iter().zip(got).enumerate()).find(|(_, (a, b))| a != b)?;
@@ -523,6 +600,9 @@ fn every_device_saves_the_samples_a_blit_copies() {
             // 4 samples a texel in rows of 64: every code of 16 bits once in the 32 KiB of a
             // depth's words, and noise.
             let given = noise(u64::from(unit), len as usize);
+            if format == PixelFormat::Stencil8 && refused_by_the_row(&device, &what, &texture) {
+                continue;
+            }
             let info = info(&what, &texture);
             assert_eq!((info.len, info.pieces), (len, 1), "{what}: {info:?}");
             restore(&what, &texture, &info, std::slice::from_ref(&given));

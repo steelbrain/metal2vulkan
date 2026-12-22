@@ -3518,7 +3518,9 @@ of theirs exists before the first call.
   save of the texture would be refused for (`Refusal::NoTextureContents`): a view (its parent is
   what is saved), a texture over a buffer (its buffer's block holds its texels), a surface's plane
   (another API's memory), a drawable's texture (the swapchain's image), and a multisample texture whose
-  samples the device has no image to pass through (`Limit::TextureContentsSamples`).
+  samples the device has no image to pass through (`Limit::TextureContentsSamples`), which is also
+  the answer for a multisample texture with a stencil on Intel's driver for Windows from 101.2140
+  on (Known gaps of textures).
 - **Nothing to save.** It answers `None` for a texture that holds nothing a program may rely on: a
   Memoryless one; a tiled one that owes a fill from its buffer, made or announced since its last
   use; and a heap's texture whose bytes another resource of the heap wrote last, or that was placed
@@ -3559,6 +3561,16 @@ same colour with the larger mantissas.
 
 ### Known gaps of textures
 
+- Intel's driver for Windows copies part of a multisample stencil between two images
+  (`vkCmdCopyImage`, on a UHD Graphics 630 at 101.2140: half its texels at 2 samples, a sixteenth at
+  16), which a save and a restore of such a texture's contents pass through. So there
+  `Texture::contents_info`, `export_contents` and `import_contents` of a multisample `Stencil8`,
+  `X32_Stencil8`, `X24_Stencil8`, `Depth24Unorm_Stencil8` or `Depth32Float_Stencil8` texture are
+  `Limit::TextureContentsSamples` with no counts, by the driver-bug row
+  `floor::DriverBug::MultisampleStencilCopy`. The row starts at 101.2140, the version measured, and
+  is open at the end, as no fixed driver is known; an older driver is not measured, and a save there
+  is not refused. A program's own copies of such a stencil to and from
+  a buffer use no such command and are whole there.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
   metadata too on a device that then keeps some. At 4 samples and sizes from 16 x 16 to
