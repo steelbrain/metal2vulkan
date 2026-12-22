@@ -150,6 +150,8 @@ fn a_linear_render_target_stays_in_place_without_the_sampled_usage_where_it_woul
                 !plan.read && plan.sampled.is_some(),
                 "a render target alone"
             );
+            // As `planned` has it, for the draws that read their own pass's attachment.
+            plan.usage |= U::SAMPLED;
             (plan.linear_samples, plan.linear_loop, plan.linear_inputs) = (true, looped, inputs);
             let made = fit_linear(&mut plan, bind(), |plan, _| {
                 let usage = plan.linear_usage();
