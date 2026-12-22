@@ -778,7 +778,8 @@ known gaps below).
 A device address a guest holds outlives nothing on a Mac: Metal gives no way to ask for a
 buffer's `gpuAddress` again in a later process. For a consumer that ends its process and starts
 another under the same guest (a VM's suspend and resume), rt takes a block of the pool again at
-the device address it had, through Vulkan's `bufferDeviceAddressCaptureReplay`, on a device that
+the device address it had, and imports dma-bufs again at the address an import had, through
+Vulkan's `bufferDeviceAddressCaptureReplay`, on a device that
 enables it (Chosen by a query, "Capture and replay"):
 `Device::buffer_device_address_capture_replay` answers true there.
 
@@ -786,16 +787,27 @@ enables it (Chosen by a query, "Capture and replay"):
   the capture-replay flags (`VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`,
   `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT`), from the device's start, and keeps its
   opaque capture addresses: Vulkan answers an address of memory made with the flags alone, so
-  memory made without them cannot be captured later. An imported or exported block, an allocation
+  memory made without them cannot be captured later. An exported block, an allocation
   of its own outside the pool, and every allocation of the runtime's own (a texture's, the staging
-  region, the parameter ring) are made without them. Vulkan replays no import's address
-  (`VUID-VkMemoryAllocateInfo-pNext-03332`, `-opaqueCaptureAddress-03333`).
+  region, the parameter ring) are made without them.
+- Vulkan takes no opaque capture address for imported memory
+  (`VUID-VkMemoryAllocateInfo-pNext-03332`, `-opaqueCaptureAddress-03333`), but a sparse buffer's
+  address is the buffer's own, whatever memory is bound into it. So where the device's external
+  buffer query offers a sparse buffer made with the capture-replay flag for a dma-buf, an import of
+  dma-bufs is bound into such a buffer: several behind one buffer (`Device::import_dma_bufs`), as on
+  any device that takes them, and one (`Device::import_dma_buf`) whose length is a multiple of
+  `Device::dma_buf_replay_granule()`. That call answers `None` on a device that replays no import's
+  address, so a consumer pads nothing there. An import of one dma-buf of another length, and every
+  import of host memory, is made as on a device without the feature.
 - `Block::capture_info` reads a block's `BlockCaptureInfo`: its class, its allocation's length,
-  its offset there, its length, its device address and its allocation's two opaque capture
-  addresses. It is plain data, which the consumer keeps across the process's end. An imported or
-  exported block's is refused naming which (`Refusal::Unreplayable`), so a consumer learns that one
-  lives while the guest still runs, and every block's on a device without capture and replay
-  (`Limit::NoCaptureReplay`).
+  its offset there, its length, its device address, its allocation's two opaque capture
+  addresses, and whether it is an import, whose memory has no such address. It is plain data, which
+  the consumer keeps across the process's end. A block whose address is not taken again is refused
+  naming why (`Refusal::Unreplayable`): an exported block (`Unreplayable::Exported`), a dma-buf's
+  import off the granule (`Unreplayable::ImportLength`), one that found the device's sparse address
+  space full (`Unreplayable::AddressSpace`), and any other import (`Unreplayable::Imported`). So a
+  consumer learns that one lives while the guest still runs. Every block's is refused on a device
+  without capture and replay (`Limit::NoCaptureReplay`).
 - `Device::replay_identity` answers opaque bytes that name this build of the runtime
   (`RUNTIME_VERSION`, `SEMANTICS_VERSION`, `ARTIFACT_FORMAT_VERSION`), the physical device (its
   `deviceUUID`, `vendorID` and `deviceID`) and its driver (its `driverUUID` and `driverVersion`).
@@ -813,13 +825,23 @@ enables it (Chosen by a query, "Capture and replay"):
   address of its memory (0) is refused (`Refusal::Unreplayable`), a device without capture
   and replay refuses every call saying why (`Limit::NoCaptureReplay`), and a block is answered at
   the capture's device address or not at all (`Limit::ReplayAddress`, or the device's
-  `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`). A consumer takes its captured blocks again before it
-  takes any other.
-- The block's bytes are not kept: the consumer copies them out before the process ends and back
-  in after the replay. Nor is anything but the pool's blocks: an import's address, a texture's
-  image, a sampler state and every other object is made again by the consumer, and its device
-  address or resource ID is a new one. What a texture's image held is saved and given back by its
-  own calls (A texture's contents, saved and restored).
+  `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS`).
+- `Device::import_dma_bufs_replayed(chunks, capture, identity, release)` (unix) imports dma-bufs at
+  the device address of an import's capture, into a sparse buffer made with its opaque address,
+  having freed the idle allocations there. The dma-bufs are the consumer's to make again over the
+  guest's pages. They are the capture's allocation length together (`Refusal::ReplayLength`), each a
+  multiple of the granule, and may be cut elsewhere than the first import's were; the block has the
+  capture's length. The identity, the opaque address and the block's address are checked as a taken
+  block's are, a pool block's capture is refused (`Refusal::ReplayKind`), as `take_block_replayed`
+  refuses an import's, and a failed call imports nothing and closes every fd as
+  `import_dma_bufs` does.
+- A consumer takes its captured blocks and imports again, in any order among themselves, before it
+  takes or imports anything else.
+- A block's bytes are not kept: the consumer copies them out before the process ends and back
+  in after the replay, but an import's, which are its own pages. Nor is anything but these blocks: a
+  texture's image, a sampler state and every other object is made again by the consumer, and its
+  resource ID is a new one. What a texture's image held is saved and given back by its own calls (A
+  texture's contents, saved and restored).
 - A Managed buffer with a device copy owes that copy what waits for a commit that names the
   buffer: the ranges `didModifyRange:` named and no commit took, a new buffer's first bytes, and the
   copies back of the GPU's writes to textures over the buffer in images of their own.
@@ -981,7 +1003,8 @@ consumer's.
   udmabuf is refused with `VK_ERROR_OUT_OF_DEVICE_MEMORY` in each type its query offers, and the
   process's later allocations fail too: a device-local one after either refusal, and a host-cached
   one after the refusal in the host-cached type.
-- `Device::import_dma_buf(fd, len, release)` (unix) imports a dma-buf
+- `Device::import_dma_buf((fd, bytes), length, release)` (unix) imports `bytes` of a dma-buf as a
+  block of `length` bytes (Padding, below)
   (`VK_EXT_external_memory_dma_buf`) only on a device whose Shared memory type is host-coherent,
   and only into a host-visible, host-coherent type the buffer's requirements list, chosen once
   from the fd's query (`vkGetMemoryFdPropertiesKHR`). The query's first type is the driver's word
@@ -996,8 +1019,8 @@ consumer's.
   no driver was given it; after a failed import it closes it only where it still names the same
   file, as a driver may have closed it and the number may name another file since. The block's
   `contents` is `None`: the consumer reaches the pages through its own mappings.
-- `Device::import_dma_bufs(chunks, release)` (unix) imports several dma-bufs, each fd with its
-  length, as one block over them in order, for pages more than one dma-buf holds (a udmabuf takes
+- `Device::import_dma_bufs(chunks, length, release)` (unix) imports several dma-bufs, each fd with
+  its length, as one block of `length` bytes over them in order, for pages more than one dma-buf holds (a udmabuf takes
   a bounded number of a memfd's ranges). Each length is a multiple of `Device::dma_buf_granule()`,
   where the consumer cuts the pages, the last padded; the granule is `None` where the call refuses
   (`Limit::NoImport`). The block's buffer is one sparse buffer (`VK_BUFFER_CREATE_SPARSE_BINDING_BIT`)
@@ -1027,6 +1050,35 @@ consumer's.
 
 Each call returns the block and the index of the memory type it imported into, and refuses before
 any allocation is attempted.
+
+Padding: the memory a guest names seldom ends at a multiple of the granule, so the calls for
+dma-bufs take the block's own `length` apart from the dma-bufs' bytes. The bytes past it, fewer than
+a granule, are the consumer's, which backs them with pages the guest does not own. The block's
+length ends every buffer placed in it (`Refusal::BufferPastBlock`), so it ends every descriptor and
+every length the runtime pushes: a shader's read past a buffer over the whole block reads zero, not
+the padding (Bound kernel buffers has the bytes a rounding admits, none where the block's length is
+a multiple of 4). A length of 0, past the dma-bufs' bytes, or a granule or more below them is
+refused (`Refusal::ImportLength`). The memory gauges count the bytes imported.
+
+On a device that replays an import's address (Replaying a block's address), one dma-buf's import of
+a multiple of the granule is bound into a sparse buffer too, by one bind the call does not wait for,
+as several's are. All else of it is as with a plain buffer: its memory is the one import, a texture
+over it lies in place where it did, and its copies are the same (`import_overs`). It costs
+the call and the drop more. A probe that makes the runtime's own Vulkan calls timed both forms, the
+medians of the calls that make the buffer, import the memory and bind it, then of those that free
+it, in microseconds, plain and then sparse:
+
+| Dma-buf | RX 7900 XTX | RX 550 | 780M (Hawk Point) | 780M (Phoenix) |
+|---|---|---|---|---|
+| 64 KiB, made | 14.5, 21.7 | 15.1, 23.9 | 15.4, 23.0 | 18.3, 28.0 |
+| 64 KiB, freed | 4.2, 6.5 | 4.4, 6.8 | 4.4, 6.9 | 5.9, 8.7 |
+| 1 MiB, made | 14.5, 23.5 | 15.1, 24.4 | 16.1, 26.0 | 16.9, 27.5 |
+| 16 MiB, made | 19.3, 28.4 | 19.1, 28.2 | 20.4, 29.8 | 20.8, 31.3 |
+| 256 MiB, made | 25.4, 36.3 | 34.9, 70.1 | 27.1, 38.4 | 29.6, 41.5 |
+
+The bind itself ends within 2.1 us of its call. The GPU's use of the memory did not change: a copy
+of 64 MiB out of it and into it, a fill of it and scattered shader reads of it took the same time
+within 1% on each card.
 
 On Linux 6.11 to 7.1 a udmabuf made over the pages of a large folio is malformed: one of its entries
 is a 4 KiB page at an offset past that page's size, and the AMD kernel driver's import of it then
@@ -2437,11 +2489,18 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `bufferDeviceAddressCaptureReplay` enabled and no flag on any allocation, in 4 of 6 with the
   memory's flag on every allocation of the pool, and in 4 of 6 with
   `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` on their buffers as well.
-- An imported or exported block is not taken again at its device address on any device
-  (`Refusal::Unreplayable`): Vulkan takes no opaque capture address for an import
-  (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`). A no-copy buffer over a guest's own
-  pages is such an import, so a guest that holds its `gpuAddress` finds the buffer elsewhere after a
-  resume; the consumer asks each block (`Block::capture_info`) and decides.
+- An exported block is not taken again at its device address on any device, nor an import of host
+  memory, nor any import on a device whose external buffer query offers no sparse buffer with the
+  capture-replay flag for a dma-buf (`Refusal::Unreplayable`). On the Iris Xe Mesa's Intel driver
+  (26.2.6) offers a dma-buf import for no buffer made with a flag, though such a buffer took its
+  address again there in each of 3 new processes; what the query refuses is not used. Host
+  memory has the same way on RADV, unbuilt: its consumer imports dma-bufs there. A
+  no-copy buffer over a guest's own pages is an import, so a guest that holds its `gpuAddress` finds
+  the buffer elsewhere after a resume there; the consumer asks each block (`Block::capture_info`)
+  and decides.
+- A device that replays an import's address binds one dma-buf's import into a sparse buffer whether
+  or not its consumer ever suspends, which costs host time at each import and each free (Imported
+  blocks has the figures).
 - A device that does not report `bufferDeviceAddressCaptureReplay` takes no block again either
   (`Limit::NoCaptureReplay`): Mesa's lavapipe and KosmicKrisp do not.
 - Where capture and replay is on (Chosen by a query, "Capture and replay"), a device whose
@@ -9541,7 +9600,7 @@ The others, but unified image layouts, are one feature each:
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported
-blocks), and only that call makes a sparse buffer. Elsewhere the call refuses.
+blocks), and only the imports of dma-bufs make a sparse buffer. Elsewhere that call refuses.
 
 ### Attachment reads
 
@@ -9627,6 +9686,14 @@ buffer are made with the capture-replay flags, and a block of the pool can be ta
 device address in a later process (Replaying a block's address). A device without either makes its
 memory without the flags, and refuses a replay.
 
+Where it is enabled, the device's external buffer query
+(`vkGetPhysicalDeviceExternalBufferProperties`) for a dma-buf and a buffer with
+`VK_BUFFER_CREATE_SPARSE_BINDING_BIT` and
+`VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` decides the same for imports of dma-bufs: where
+it answers importable and not dedicated-only, and the granule of such buffers holds (Imported
+blocks), `Device::dma_buf_replay_granule` is `Some`, and an import can be made again at its address.
+RADV answers so (Mesa 26.2.6, on every card measured); Mesa's Intel driver does not.
+
 The row (`src/driver_bugs.rs`) holds NVIDIA's driver (`VK_DRIVER_ID_NVIDIA_PROPRIETARY`) at every
 version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong through a linear image;
 the other versions are off because the fault is not ruled out there (Known gaps of memory blocks
@@ -9638,7 +9705,7 @@ row's.
 
 | Capture-replay feature | Structure | Used for |
 |---|---|---|
-| `bufferDeviceAddressCaptureReplay` | `VkPhysicalDeviceVulkan12Features` | the pool's allocations made so that their device addresses can be asked for again |
+| `bufferDeviceAddressCaptureReplay` | `VkPhysicalDeviceVulkan12Features` | the pool's allocations, and the sparse buffers dma-bufs are bound into, made so that their device addresses can be asked for again |
 
 ### Pipeline libraries
 

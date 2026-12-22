@@ -46,9 +46,21 @@ mod on_device {
         device: &Device,
         bytes: &[u8],
     ) -> Option<(Block, File, Arc<AtomicBool>)> {
+        imported_padded(test, name, device, bytes, bytes.len() as u64)
+    }
+
+    /// [`imported`], as a block of `bytes`' length over a dma-buf of `chunk` bytes, the rest of
+    /// them padding.
+    fn imported_padded(
+        test: &str,
+        name: &str,
+        device: &Device,
+        bytes: &[u8],
+        chunk: u64,
+    ) -> Option<(Block, File, Arc<AtomicBool>)> {
         let len = bytes.len() as u64;
-        let memfd = memfd(len);
-        let Some(fd) = udmabuf(&memfd, 0, len) else {
+        let memfd = memfd(chunk);
+        let Some(fd) = udmabuf(&memfd, 0, chunk) else {
             println!("{test}: {name}: no /dev/udmabuf here; not run");
             return None;
         };
@@ -59,7 +71,7 @@ mod on_device {
             return None;
         }
         let (release, released) = releasing();
-        match device.import_dma_buf(fd, len, release) {
+        match device.import_dma_buf((fd, chunk), len, release) {
             Ok((block, _)) => Some((block, file, released)),
             Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
                 println!("{test}: {name}: no type taken for the dma-buf; not run");
@@ -164,106 +176,131 @@ mod on_device {
     /// A texture over a dma-buf's buffer whose texels the CPU wrote is read exact by a kernel,
     /// and the buffer under it by a second kernel through its address after the texture's
     /// acquire; after the CPU writes the memfd again, both read the new bytes exact. In place, no
-    /// copy is counted and one acquire; copied, the copies are counted over the import.
+    /// copy is counted and one acquire; copied, the copies are counted over the import. Where the
+    /// dma-buf holds padding past the block to the device's granule, by which a device that replays
+    /// an import's address keeps this one's, the texture takes the same form.
     #[test]
     fn every_device_reads_a_texture_over_a_dma_buf_and_the_buffer_under_it_exact() {
         let Some(library) = examples() else {
             return;
         };
         each_device(Label::ImportOvers, |name, _, device| {
-            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let pitch = ROW.next_multiple_of(answer);
-            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
-            let Some((block, file, released)) =
-                imported("import_overs", name, &device, &round_bytes(len, 0))
-            else {
-                return;
-            };
-            let invert = kernel(name, &device, &library, "invert_texels");
-            let sum = kernel(name, &device, &library, "scale_and_offset");
-            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
-            let counters = device.counters();
-            let before = counters.metrics();
-            let mut d =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
-            d.usage = TextureUsage::SHADER_READ;
-            let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
-                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
-            assert_eq!(
-                texture.descriptor().storage_mode,
-                StorageMode::Shared,
-                "{name}"
-            );
-            let mut w = d;
-            w.usage = TextureUsage::SHADER_WRITE;
-            w.storage_mode = StorageMode::Shared;
-            let inverted = (device.new_texture(&w, Some(first + 1)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let floats = (pitch * u64::from(HEIGHT) / 4) as u32;
-            let sums_block = (device.take_block(MemoryClass::Shared, u64::from(floats) * 4))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let sums = (device.new_buffer(sums_block.id, 0, u64::from(floats) * 4, Some(0)))
-                .expect("a buffer");
-            let queue = device.new_command_queue(4).expect("a queue");
-            for round in 0..2 {
-                if round > 0 {
-                    // The CPU's next write, after the acquire: the image reads it as the buffer.
-                    (file.write_all_at(&round_bytes(len, round), 0)).expect("the CPU's bytes");
-                }
-                dispatches(
-                    name,
-                    &queue,
-                    (&invert, &sum),
-                    (&texture, &inverted),
-                    (&buffer, &sums),
-                    floats,
-                );
-                let host = round_bytes(len, round);
-                let want: Vec<u8> = (0..u64::from(HEIGHT))
-                    .flat_map(|y| (0..ROW).map(move |x| (y * pitch + x) as usize))
-                    .enumerate()
-                    .map(|(at, byte)| match at % 4 {
-                        3 => host[byte],
-                        _ => 255 - host[byte],
-                    })
-                    .collect();
-                let mut got = vec![0; want.len()];
-                let region = Region {
-                    origin: [0; 3],
-                    size: [WIDTH, HEIGHT, 1],
-                };
-                (inverted.get_bytes(&mut got, ROW, ROW * u64::from(HEIGHT), region, 0, 0))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                assert!(
-                    got == want,
-                    "{name}: round {round}: the kernel read the CPU's texels"
-                );
-                let contents = sums.contents().expect("Shared");
-                // SAFETY: the buffer's bytes, which no command writes any more.
-                let read =
-                    unsafe { std::slice::from_raw_parts(contents.as_ptr(), floats as usize * 4) };
-                let expected: Vec<u8> = (0..u64::from(floats))
-                    .flat_map(|i| (float(i, round) + i as f32).to_le_bytes())
-                    .collect();
-                assert!(
-                    read == expected.as_slice(),
-                    "{name}: round {round}: the kernel read the buffer under the texture"
-                );
-            }
-            let after = counters.metrics();
-            let taken = form(name, &texture, &before, &after);
-            drop((queue, texture, inverted, sums, sums_block, buffer, block));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            println!(
-                "import_overs: {name}: a texture over a dma-buf at pitch {pitch}: {taken}, {} \
-                 copies, {} acquires; two rounds read exact through the texture and the buffer",
-                after.over_copies - before.over_copies,
-                after.external_acquires - before.external_acquires,
-            );
+            (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
+            let whole = texture_over(name, &device, &library, 1, first);
+            let granule = device.dma_buf_granule().unwrap_or(1);
+            let padded = texture_over(name, &device, &library, granule, first + 2);
+            assert_eq!(whole, padded, "{name}: the form over a padded dma-buf");
         });
+    }
+
+    /// The test's checks over an import whose dma-buf holds padding to a multiple of `granule`,
+    /// its two textures at `first` and the index after it; the form the texture took ([`form`]),
+    /// `None` where no dma-buf is imported.
+    fn texture_over(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        granule: u64,
+        first: u32,
+    ) -> Option<&'static str> {
+        let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let pitch = ROW.next_multiple_of(answer);
+        let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
+        let bytes = round_bytes(len, 0);
+        let chunk = len.next_multiple_of(granule);
+        let (block, file, released) = imported_padded("import_overs", name, device, &bytes, chunk)?;
+        if let Some(replays) = device.dma_buf_replay_granule() {
+            assert_eq!(
+                block.capture_info().is_ok(),
+                chunk.is_multiple_of(replays),
+                "{name}: a dma-buf of {chunk} bytes taken again at its address"
+            );
+        }
+        let invert = kernel(name, device, library, "invert_texels");
+        let sum = kernel(name, device, library, "scale_and_offset");
+        let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+        let counters = device.counters();
+        let before = counters.metrics();
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+        d.usage = TextureUsage::SHADER_READ;
+        let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
+            .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+        assert_eq!(
+            texture.descriptor().storage_mode,
+            StorageMode::Shared,
+            "{name}"
+        );
+        let mut w = d;
+        w.usage = TextureUsage::SHADER_WRITE;
+        w.storage_mode = StorageMode::Shared;
+        let inverted = (device.new_texture(&w, Some(first + 1)))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let floats = (pitch * u64::from(HEIGHT) / 4) as u32;
+        let sums_block = (device.take_block(MemoryClass::Shared, u64::from(floats) * 4))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let sums = (device.new_buffer(sums_block.id, 0, u64::from(floats) * 4, Some(0)))
+            .expect("a buffer");
+        let queue = device.new_command_queue(4).expect("a queue");
+        for round in 0..2 {
+            if round > 0 {
+                // The CPU's next write, after the acquire: the image reads it as the buffer.
+                (file.write_all_at(&round_bytes(len, round), 0)).expect("the CPU's bytes");
+            }
+            dispatches(
+                name,
+                &queue,
+                (&invert, &sum),
+                (&texture, &inverted),
+                (&buffer, &sums),
+                floats,
+            );
+            let host = round_bytes(len, round);
+            let want: Vec<u8> = (0..u64::from(HEIGHT))
+                .flat_map(|y| (0..ROW).map(move |x| (y * pitch + x) as usize))
+                .enumerate()
+                .map(|(at, byte)| match at % 4 {
+                    3 => host[byte],
+                    _ => 255 - host[byte],
+                })
+                .collect();
+            let mut got = vec![0; want.len()];
+            let region = Region {
+                origin: [0; 3],
+                size: [WIDTH, HEIGHT, 1],
+            };
+            (inverted.get_bytes(&mut got, ROW, ROW * u64::from(HEIGHT), region, 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                got == want,
+                "{name}: round {round}: the kernel read the CPU's texels"
+            );
+            let contents = sums.contents().expect("Shared");
+            // SAFETY: the buffer's bytes, which no command writes any more.
+            let read =
+                unsafe { std::slice::from_raw_parts(contents.as_ptr(), floats as usize * 4) };
+            let expected: Vec<u8> = (0..u64::from(floats))
+                .flat_map(|i| (float(i, round) + i as f32).to_le_bytes())
+                .collect();
+            assert!(
+                read == expected.as_slice(),
+                "{name}: round {round}: the kernel read the buffer under the texture"
+            );
+        }
+        let after = counters.metrics();
+        let taken = form(name, &texture, &before, &after);
+        drop((queue, texture, inverted, sums, sums_block, buffer, block));
+        wait_until(device, "the release", || released.load(Ordering::SeqCst));
+        println!(
+            "import_overs: {name}: a texture over a block of {len} bytes in a dma-buf of {chunk} \
+                 at pitch {pitch}: {taken}, {} \
+                 copies, {} acquires; two rounds read exact through the texture and the buffer",
+            after.over_copies - before.over_copies,
+            after.external_acquires - before.external_acquires,
+        );
+        Some(taken)
     }
 
     /// A texture over a dma-buf's buffer in place is named in no preinitialized layout

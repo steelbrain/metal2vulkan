@@ -97,6 +97,7 @@ mod image_reads;
 mod imageblock;
 mod import;
 mod import_overs;
+mod import_replay;
 mod import_time;
 mod imported_aliases;
 mod in_place_reads;

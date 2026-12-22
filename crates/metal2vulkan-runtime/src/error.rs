@@ -340,7 +340,8 @@ pub enum Refusal {
     /// Basis: ours (an event's semaphore, a buffer's block, a texture's image, a pipeline and a
     /// block belong to the `VkDevice` that made them).
     OtherDevice,
-    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture
+    /// A replay ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and
+    /// `Device::import_dma_bufs_replayed`, on Unix) of a capture
     /// whose identity ([`Device::replay_identity`](crate::Device::replay_identity)) is not this
     /// device's: nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
     ///
@@ -366,14 +367,60 @@ pub enum Refusal {
         /// The capture's length of the allocation.
         alloc_len: u64,
     },
+    /// A replay of a capture by the other kind's call: an import's by
+    /// [`Device::take_block_replayed`](crate::Device::take_block_replayed), or a block of the
+    /// pool's by `Device::import_dma_bufs_replayed` (on Unix). Nothing is made. Metal has no
+    /// counterpart: Metal takes no buffer at an address.
+    ///
+    /// Basis: ours (the pool allocates its blocks' memory, and the consumer brings an import's).
+    ReplayKind {
+        /// The capture is an import's
+        /// ([`BlockCaptureInfo::imported`](crate::BlockCaptureInfo::imported)).
+        imported: bool,
+    },
+    /// A replay of an import (`Device::import_dma_bufs_replayed`, on Unix) with dma-bufs of another
+    /// length together than the capture's: nothing is imported. Metal has no counterpart: Metal
+    /// takes no buffer at an address.
+    ///
+    /// Basis: ours (Vulkan gives a buffer its captured address again where it is made as the one
+    /// captured was, its size included).
+    ReplayLength {
+        /// The bytes of the dma-bufs together.
+        len: u64,
+        /// The capture's
+        /// ([`BlockCaptureInfo::alloc_len`](crate::BlockCaptureInfo::alloc_len)).
+        captured: u64,
+    },
+    /// An import of dma-bufs (`Device::import_dma_buf`, `Device::import_dma_bufs` and
+    /// `Device::import_dma_bufs_replayed`, on Unix) as a block of no bytes, of more than theirs, or
+    /// of so many fewer that a granule or more of them is padding: nothing is imported. Metal's
+    /// counterpart, `newBufferWithBytesNoCopy:length:options:deallocator:`, takes one length.
+    ///
+    /// Basis: ours (padding fills the last granule alone, and a buffer in the block ends within the
+    /// memory).
+    ImportLength {
+        /// The handle asked for.
+        handle: ImportHandle,
+        /// The block's length asked for.
+        length: u64,
+        /// The bytes of the dma-bufs together.
+        len: u64,
+        /// What padding is shorter than: `Device::dma_buf_granule`, or 1, for none, on a device
+        /// without one.
+        granule: u64,
+    },
     /// A block that cannot be taken again at its device address, asked for its capture
     /// ([`Block::capture_info`](crate::Block::capture_info)), or a replay
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) of a capture that holds
-    /// no opaque address of its memory (0, which Vulkan reads as no address asked for): nothing is
-    /// made. Metal has no counterpart: Metal takes no buffer at an address.
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and
+    /// `Device::import_dma_bufs_replayed`, on Unix) of a capture that holds
+    /// no opaque address of its memory, or, of an import, of its buffer (0, which Vulkan reads as
+    /// no address asked for): nothing is made. Metal has no counterpart: Metal takes no buffer at
+    /// an address.
     ///
-    /// Basis: ours (Vulkan takes no opaque capture address for imported memory, and the runtime
-    /// makes an exported block's memory without the capture-replay flags).
+    /// Basis: ours (Vulkan takes no opaque capture address for imported memory, so an import's
+    /// address is taken again only through a sparse buffer the import is bound into, where the
+    /// device's query offers that; and the runtime makes an exported block's memory without the
+    /// capture-replay flags).
     Unreplayable {
         /// What of the block rules it out.
         cause: Unreplayable,
@@ -3312,11 +3359,11 @@ pub enum Limit {
         /// The multiple the device takes.
         alignment: u64,
     },
-    /// An import over several dma-bufs (`Device::import_dma_bufs`, on Unix) whose sparse buffer
-    /// would take the device's sparse address space past its `sparseAddressSpaceSize`, with the
-    /// sparse buffers still live (`VUID-vkCreateBuffer-flags-00911`): nothing is imported. Metal's
-    /// counterpart, `newBufferWithBytesNoCopy:length:options:deallocator:`, takes any page-aligned
-    /// memory.
+    /// An import over several dma-bufs (`Device::import_dma_bufs`, on Unix), or a replayed one
+    /// (`Device::import_dma_bufs_replayed`), whose sparse buffer would take the device's sparse
+    /// address space past its `sparseAddressSpaceSize`, with the sparse buffers still live
+    /// (`VUID-vkCreateBuffer-flags-00911`): nothing is imported. Metal's counterpart,
+    /// `newBufferWithBytesNoCopy:length:options:deallocator:`, takes any page-aligned memory.
     ///
     /// Basis: device (`sparseAddressSpaceSize`).
     SparseAddressSpace {
@@ -3391,7 +3438,8 @@ pub enum Limit {
         counts: u32,
     },
     /// A replay of a block's address
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) on a device that does
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and
+    /// `Device::import_dma_bufs_replayed`, on Unix) on a device that does
     /// not enable `bufferDeviceAddressCaptureReplay`
     /// ([`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
     /// is false): nothing is made. Metal has no counterpart: Metal takes no buffer at an address.
@@ -3403,15 +3451,16 @@ pub enum Limit {
         gap: ReplayGap,
     },
     /// A replay of a block's address
-    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed)) whose allocation the
-    /// device made at another device address than the capture's: the runtime freed it, and hands
-    /// out none of its blocks. Vulkan's capture-replay addresses are opaque, and a device that
+    /// ([`Device::take_block_replayed`](crate::Device::take_block_replayed), and
+    /// `Device::import_dma_bufs_replayed`, on Unix) whose allocation, or an import's sparse buffer,
+    /// the device made at another device address than the capture's: the runtime freed it, and
+    /// hands out no block of it. Vulkan's capture-replay addresses are opaque, and a device that
     /// takes them gives the buffer the address it had where it returns success; one that cannot
     /// returns `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` instead ([`Error::Vulkan`]). Metal has no
     /// counterpart: Metal takes no buffer at an address.
     ///
     /// Basis: device (the address `vkGetBufferDeviceAddress` gives the replayed allocation's
-    /// buffer).
+    /// buffer, or the import's).
     ReplayAddress {
         /// The device address of the capture's allocation.
         wanted: u64,
@@ -3437,11 +3486,18 @@ pub enum ReplayDiffers {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unreplayable {
     /// Its memory is an import's, which Vulkan replays at no address
-    /// (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`).
+    /// (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`): host memory's, or dma-bufs' on a
+    /// device whose `Device::dma_buf_replay_granule` (on Unix) is `None`.
     Imported,
+    /// It is a dma-buf's import whose bytes are no multiple of `Device::dma_buf_replay_granule` (on
+    /// Unix), so no sparse buffer takes them.
+    ImportLength,
+    /// It is a dma-buf's import that found the device's sparse address space
+    /// (`sparseAddressSpaceSize`) full of the live imports' buffers.
+    AddressSpace,
     /// Its memory is shared with another API: an exported block, or an exported surface's buffer.
     Exported,
-    /// The capture holds no opaque address of the block's memory.
+    /// The capture holds no opaque address of the block's memory, or, of an import, of its buffer.
     NoAddress,
 }
 
@@ -3682,14 +3738,36 @@ impl fmt::Display for Refusal {
                 "a block of {len} bytes at {offset} in an allocation of {alloc_len} bytes is no \
                  block of the pool"
             ),
+            Refusal::ReplayKind { imported } => f.write_str(match imported {
+                true => "the capture is an import's, which the call for imports takes again",
+                false => "the capture is a block of the pool's, which the call for blocks takes again",
+            }),
+            Refusal::ReplayLength { len, captured } => write!(
+                f,
+                "dma-bufs of {len} bytes together for the capture of an import of {captured} bytes"
+            ),
+            Refusal::ImportLength {
+                handle,
+                length,
+                len,
+                granule,
+            } => write!(
+                f,
+                "an import ({handle:?}) of {len} bytes as a block of {length} bytes: a block takes \
+                 all but less than {granule} bytes of its import"
+            ),
             Refusal::Unreplayable { cause } => write!(
                 f,
                 "the block cannot be taken again at its device address: {}",
                 match cause {
                     Unreplayable::Imported => "its memory is imported",
+                    Unreplayable::ImportLength =>
+                        "its dma-buf's length is no multiple of the device's replay granule",
+                    Unreplayable::AddressSpace =>
+                        "its import found the device's sparse address space full",
                     Unreplayable::Exported => "its memory is shared with another API",
                     Unreplayable::NoAddress =>
-                        "the capture holds no opaque address of its memory",
+                        "the capture holds no opaque address of it",
                 }
             ),
             Refusal::NoCommandBuffers => {

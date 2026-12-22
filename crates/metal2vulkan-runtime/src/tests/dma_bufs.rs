@@ -62,7 +62,7 @@ mod on_device {
         each_device, finished, on_each_device, shared_event, PATIENCE,
     };
     use crate::tests::compute::on_device::{add, WORDS};
-    use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::import::on_device::{import_whole, memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, IndexClass, Limit,
@@ -216,7 +216,7 @@ mod on_device {
                     println!("dma_bufs: {name}: no /dev/udmabuf here; not run");
                     return;
                 };
-                match device.import_dma_bufs(chunks, None) {
+                match import_whole(&device, chunks, None) {
                     Err(Error::Limit(Limit::NoImport {
                         handle: ImportHandle::DmaBufs,
                     })) => {}
@@ -241,7 +241,7 @@ mod on_device {
 
             // The refusals first, with nothing imported.
             let before = counters.gauges();
-            match device.import_dma_bufs(Vec::new(), None) {
+            match import_whole(&device, Vec::new(), None) {
                 Err(Error::Limit(Limit::ImportAlignment {
                     handle: ImportHandle::DmaBufs,
                     len: 0,
@@ -253,7 +253,7 @@ mod on_device {
                 .into_iter()
                 .map(|(fd, len)| (fd, len - granule / 2))
                 .collect();
-            match device.import_dma_bufs(off, None) {
+            match import_whole(&device, off, None) {
                 Err(Error::Limit(Limit::ImportAlignment {
                     handle: ImportHandle::DmaBufs,
                     len,
@@ -265,7 +265,7 @@ mod on_device {
 
             let binds = counters.metrics().sparse_binds;
             let (release, released) = releasing();
-            let (block, memory_type) = (device.import_dma_bufs(parts, release))
+            let (block, memory_type) = (import_whole(&device, parts, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(
                 (block.class, block.contents, block.len, block.offset),
@@ -365,7 +365,7 @@ mod on_device {
 
             let held = sparse.hold_binds();
             let (release, released) = releasing();
-            let (block, _) = (device.import_dma_bufs(parts, release))
+            let (block, _) = (import_whole(&device, parts, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             drop(block);
             let event = shared_event(&device);
@@ -482,7 +482,7 @@ mod on_device {
             // The bind completes.
             let held = sparse.hold_binds();
             let (release, released) = releasing();
-            let (block, _) = (device.import_dma_bufs(parts, release))
+            let (block, _) = (import_whole(&device, parts, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let before = reads();
             drop(block);
@@ -504,7 +504,7 @@ mod on_device {
             // A loss the consumer reports, while the bind waits in the driver.
             let gate = sparse.gate_binds(&core.device);
             let (release, released) = releasing();
-            let (block, _) = (device.import_dma_bufs(second, release))
+            let (block, _) = (import_whole(&device, second, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let before = reads();
             drop(block);
@@ -552,7 +552,7 @@ mod on_device {
             // The driver answers the bind's read with the loss.
             let held = sparse.hold_binds();
             let (release, released) = releasing();
-            let (block, _) = (device.import_dma_bufs(third, release))
+            let (block, _) = (import_whole(&device, third, release))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let before = reads();
             drop(block);
@@ -696,7 +696,7 @@ mod on_device {
                 }
                 for (at, &count) in COUNTS.iter().enumerate() {
                     let parts = chunks(&memfd, &lens[..count]).expect("the dma-bufs");
-                    let (block, _) = (device.import_dma_bufs(parts, None))
+                    let (block, _) = (import_whole(&device, parts, None))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     for (shape, &command) in commands.iter().enumerate() {
                         times[shape][1 + 2 * at].extend(submit_times(&device, command, SUBMITS));
@@ -710,7 +710,7 @@ mod on_device {
                         .filter_map(|chunk| {
                             let start = chunk as u64 * granule;
                             let fd = udmabuf(&memfd, start, granule).expect("a dma-buf");
-                            device.import_dma_buf(fd, granule, None).ok()
+                            device.import_dma_buf((fd, granule), granule, None).ok()
                         })
                         .collect();
                     one_each &= blocks.len() == count;

@@ -38,6 +38,8 @@ use crate::counters::Metric;
 use crate::device::lock;
 use crate::device::{Core, Device};
 use crate::error::{Error, Limit};
+#[cfg(unix)]
+use crate::error::{Refusal, Unreplayable};
 use crate::floor;
 use crate::memory::{self, ImportFailed, Mapping, Own, Release};
 use ash::vk;
@@ -200,13 +202,22 @@ impl Imports {
         }
     }
 
-    /// The imports with the sparse binding of an import over several dma-bufs, where the device
-    /// was made with it (`space`, its `sparseAddressSpaceSize`, is `Some` where
-    /// [`binds_dma_bufs`] held) and its granule holds ([`Sparse::new`]).
+    /// The imports with the sparse binding of dma-bufs, where the device was made with it (`binds`,
+    /// [`binds_dma_bufs`]'s answer) and its granule holds ([`Sparse::new`]), its buffers made for
+    /// capture and replay where that answer says so and their granule holds too; `space` is its
+    /// `sparseAddressSpaceSize`.
     #[cfg(unix)]
-    pub(crate) fn with_sparse(self, device: &ash::Device, space: Option<u64>) -> Imports {
-        let sparse = (space.filter(|_| self.dma_buf.is_some()))
-            .and_then(|space| Sparse::new(device, self.coherent, space));
+    pub(crate) fn with_sparse(
+        self,
+        device: &ash::Device,
+        space: u64,
+        binds: Option<bool>,
+    ) -> Imports {
+        let made = |replays: bool| {
+            let of = |replays| Sparse::new(device, self.coherent, space, replays);
+            (replays.then(|| of(true)).flatten()).or_else(|| of(false))
+        };
+        let sparse = (binds.filter(|_| self.dma_buf.is_some())).and_then(made);
         Imports { sparse, ..self }
     }
 
@@ -230,7 +241,11 @@ impl Imports {
 /// are in `extensions`, and a sparse buffer of the floor's usage imports a dma-buf with no
 /// dedicated allocation (`vkGetPhysicalDeviceExternalBufferProperties`, as the Vulkan rules for a
 /// sparse bind of imported memory name the handle in the buffer,
-/// `VUID-VkSparseMemoryBind-memory-02731`).
+/// `VUID-VkSparseMemoryBind-memory-02731`): `Some`, and whether, on a device made with capture and
+/// replay (`replays`), such a buffer made with
+/// `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` too imports one, so that an import's
+/// address can be taken again (`Device::import_dma_bufs_replayed`). The query answers for the
+/// flags: Mesa's Intel driver (26.2.6) imports a dma-buf for no buffer with either.
 /// Elsewhere the feature stays as the floor and the consumer leave it, and the import refuses.
 /// The feature changes nothing else: only a buffer made with `VK_BUFFER_CREATE_SPARSE_BINDING_BIT`
 /// binds sparse, and only this import makes one.
@@ -243,34 +258,58 @@ pub(crate) unsafe fn binds_dma_bufs(
     physical: vk::PhysicalDevice,
     family: &vk::QueueFamilyProperties,
     extensions: &[&std::ffi::CStr],
-) -> bool {
+    replays: bool,
+) -> Option<bool> {
     let enabled = |name: &std::ffi::CStr| extensions.contains(&name);
     if !enabled(ash::khr::external_memory_fd::NAME)
         || !enabled(ash::ext::external_memory_dma_buf::NAME)
         || !family.queue_flags.contains(vk::QueueFlags::SPARSE_BINDING)
     {
-        return false;
+        return None;
     }
     // SAFETY: the caller's.
     let features = unsafe { instance.get_physical_device_features(physical) };
-    let info = vk::PhysicalDeviceExternalBufferInfo::default()
-        .flags(vk::BufferCreateFlags::SPARSE_BINDING)
-        .usage(floor::BUFFER_USAGE)
-        .handle_type(ImportHandle::DmaBufs.vk());
-    let mut properties = vk::ExternalBufferProperties::default();
-    // SAFETY: the caller's.
-    unsafe {
-        instance.get_physical_device_external_buffer_properties(physical, &info, &mut properties)
+    let imported = |flags: vk::BufferCreateFlags| {
+        let info = vk::PhysicalDeviceExternalBufferInfo::default()
+            .flags(flags)
+            .usage(floor::BUFFER_USAGE)
+            .handle_type(ImportHandle::DmaBufs.vk());
+        let mut properties = vk::ExternalBufferProperties::default();
+        // SAFETY: the caller's.
+        unsafe {
+            instance.get_physical_device_external_buffer_properties(
+                physical,
+                &info,
+                &mut properties,
+            )
+        };
+        let offered = properties
+            .external_memory_properties
+            .external_memory_features;
+        offered.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
+            && !offered.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
     };
-    let offered = properties
-        .external_memory_properties
-        .external_memory_features;
-    features.sparse_binding == vk::TRUE
-        && offered.contains(vk::ExternalMemoryFeatureFlags::IMPORTABLE)
-        && !offered.contains(vk::ExternalMemoryFeatureFlags::DEDICATED_ONLY)
+    (features.sparse_binding == vk::TRUE && imported(sparse_flags(false)))
+        .then(|| replays && imported(sparse_flags(true)))
 }
 
-/// The sparse binding of imports over several dma-bufs ([`Device::import_dma_bufs`]).
+/// The flags of a sparse buffer dma-bufs are bound into, made for capture and replay where
+/// `replays` holds.
+pub(crate) fn sparse_flags(replays: bool) -> vk::BufferCreateFlags {
+    match replays {
+        true => {
+            vk::BufferCreateFlags::SPARSE_BINDING
+                | vk::BufferCreateFlags::DEVICE_ADDRESS_CAPTURE_REPLAY
+        }
+        false => vk::BufferCreateFlags::SPARSE_BINDING,
+    }
+}
+
+/// The sparse binding of dma-bufs' imports: of several behind one buffer
+/// ([`Device::import_dma_bufs`]), and, where the device replays an import's address
+/// ([`Sparse::replays`]), of one ([`Device::import_dma_buf`]). Vulkan takes no opaque capture
+/// address for imported memory (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`), and takes
+/// one for a buffer: a sparse buffer's address is its own, whatever is bound into it.
 ///
 /// One `vkQueueBindSparse` on the runtime's queue binds each such buffer to its imports, under
 /// the queue's lock, and signals the next value of the binds' timeline; nothing waits for it
@@ -284,6 +323,9 @@ pub(crate) unsafe fn binds_dma_bufs(
 pub(crate) struct Sparse {
     /// What a chunk's length is a multiple of ([`Device::dma_buf_granule`]).
     pub(crate) granule: u64,
+    /// Its buffers are made for capture and replay, so an import's address can be taken again
+    /// ([`Device::dma_buf_replay_granule`]).
+    pub(crate) replays: bool,
     /// The device's `sparseAddressSpaceSize`.
     space: u64,
     /// The bytes the live sparse buffers' memory requirements name, against `space`
@@ -324,15 +366,18 @@ impl Sparse {
     /// takes, so wherever the dma-buf rule takes a type for one import of an fd it takes the same
     /// type for a chunk of this one. Its granule is that buffer's alignment, in which Vulkan binds
     /// a sparse buffer's memory (`VUID-VkSparseMemoryBind-resourceOffset-09491`), rounded up to
-    /// the host's page. `None` elsewhere.
-    fn new(device: &ash::Device, coherent: u32, space: u64) -> Option<Sparse> {
+    /// the host's page. `None` elsewhere. Its buffers are made for capture and replay where
+    /// `replays` holds.
+    fn new(device: &ash::Device, coherent: u32, space: u64, replays: bool) -> Option<Sparse> {
         // SAFETY: `sysconf` reads a constant of the host.
         let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
         let handle = ImportHandle::DmaBufs.vk();
-        let plain = requirements(device, crate::memory::GRANULE, handle, false);
-        let sparse = requirements(device, crate::memory::GRANULE, handle, true);
+        let of = |flags| requirements(device, crate::memory::GRANULE, handle, flags);
+        let plain = of(vk::BufferCreateFlags::empty());
+        let sparse = of(sparse_flags(replays));
         Some(Sparse {
             granule: granule(&plain, &sparse, coherent, page)?,
+            replays,
             space,
             live: AtomicU64::new(0),
             timeline: OnceLock::new(),
@@ -385,20 +430,24 @@ impl Sparse {
         unsafe { device.wait_semaphores(&wait, u64::MAX) }.expect("the binds' completion");
     }
 
-    /// Takes `len` bytes of the sparse address space for a buffer whose memory requirements
-    /// name them. Err: [`Limit::SparseAddressSpace`].
-    fn reserve(&self, len: u64) -> Result<(), Error> {
+    /// The memory requirements of a sparse buffer of `len` bytes for dma-bufs, with the bytes of
+    /// the sparse address space they name taken for it. Err: [`Limit::SparseAddressSpace`].
+    fn reserve(&self, device: &ash::Device, len: u64) -> Result<Reserved<'_>, Limit> {
+        let handle = ImportHandle::DmaBufs.vk();
+        let needs = requirements(device, len, handle, sparse_flags(self.replays));
+        let len = needs.size;
         (self.live)
             .try_update(Relaxed, Relaxed, |live| {
                 live.checked_add(len).filter(|&total| total <= self.space)
             })
-            .map(drop)
-            .map_err(|live| {
-                Error::Limit(Limit::SparseAddressSpace {
-                    len,
-                    live,
-                    max: self.space,
-                })
+            .map(|_| Reserved {
+                sparse: self,
+                needs,
+            })
+            .map_err(|live| Limit::SparseAddressSpace {
+                len,
+                live,
+                max: self.space,
             })
     }
 
@@ -517,6 +566,32 @@ impl Sparse {
     }
 }
 
+/// The bytes of the sparse address space taken for a buffer not yet a block's
+/// ([`Sparse::reserve`]), with its memory requirements: given back as this drops, unless the
+/// block took them ([`kept`](Self::kept)).
+#[cfg(unix)]
+struct Reserved<'a> {
+    sparse: &'a Sparse,
+    needs: vk::MemoryRequirements,
+}
+
+#[cfg(unix)]
+impl Reserved<'_> {
+    /// The bytes, which the block gives back with its buffer (`memory::free_own`).
+    fn kept(self) -> u64 {
+        let bytes = self.needs.size;
+        std::mem::forget(self);
+        bytes
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Reserved<'_> {
+    fn drop(&mut self) {
+        self.sparse.unreserve(self.needs.size);
+    }
+}
+
 /// For the device tests: the binds of a device's sparse binding held as pending
 /// ([`Sparse::hold_binds`]) until this drops.
 #[cfg(all(test, target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
@@ -595,19 +670,14 @@ pub(crate) fn granule(
     (plain.memory_type_bits & coherent & !sparse.memory_type_bits == 0).then_some(granule)
 }
 
-/// The memory requirements of a buffer of `len` bytes and the floor's usage for `handle`, made
-/// with `VK_BUFFER_CREATE_SPARSE_BINDING_BIT` where `sparse` holds.
+/// The memory requirements of a buffer of `len` bytes, the floor's usage and `flags` for `handle`.
 #[cfg(unix)]
 fn requirements(
     device: &ash::Device,
     len: u64,
     handle: vk::ExternalMemoryHandleTypeFlags,
-    sparse: bool,
+    flags: vk::BufferCreateFlags,
 ) -> vk::MemoryRequirements {
-    let flags = match sparse {
-        true => vk::BufferCreateFlags::SPARSE_BINDING,
-        false => vk::BufferCreateFlags::empty(),
-    };
     let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle);
     let buffer = vk::BufferCreateInfo::default()
         .flags(flags)
@@ -618,7 +688,8 @@ fn requirements(
     let of = vk::DeviceBufferMemoryRequirements::default().create_info(&buffer);
     let mut needs = vk::MemoryRequirements2::default();
     // SAFETY: the device is live and the create info valid: its buffers import `handle`, and a
-    // sparse one is asked only of a device made with `sparseBinding` ([`binds_dma_bufs`]).
+    // sparse one is asked only of a device made with `sparseBinding`, and one for capture and
+    // replay with that feature too ([`binds_dma_bufs`], for the same flags).
     unsafe { device.get_device_buffer_memory_requirements(&of, &mut needs) };
     needs.memory_requirements
 }
@@ -680,10 +751,22 @@ pub(crate) fn host_type(offered: u32, listed: u32, coherent: u32) -> Option<u32>
 
 impl Device {
     /// `newBufferWithBytesNoCopy:length:options:deallocator:`'s memory, from a Linux dma-buf: a
-    /// block over the first `len` bytes of the dma-buf `fd`, for the consumer to place buffers in
-    /// ([`Device::new_buffer`]) as in a block it took. Shared, as Metal's no-copy buffers are:
-    /// the host reaches the bytes through the consumer's own mappings of the pages, so the
-    /// block's `contents` is `None`, and its zero mark is 0.
+    /// block over the dma-buf of `chunk`, its fd with the bytes imported of it, for the consumer to
+    /// place buffers in ([`Device::new_buffer`]) as in a block it took. Shared, as Metal's no-copy
+    /// buffers are: the host reaches the bytes through the consumer's own mappings of the pages, so
+    /// the block's `contents` is `None`, and its zero mark is 0.
+    ///
+    /// The block is `length` bytes long, the memory's own length: the bytes the chunk holds past
+    /// it are the consumer's padding, less than a granule ([`Device::dma_buf_granule`]; none on a
+    /// device without one), and no buffer placed in the block reaches them.
+    ///
+    /// The block's address can be taken again on a later device
+    /// ([`Device::import_dma_bufs_replayed`]) where [`Device::dma_buf_replay_granule`] is `Some`
+    /// and the chunk's bytes are a multiple of it: its `VkBuffer` is then a sparse one, as
+    /// [`Device::import_dma_bufs`]'s is, that the one import is bound into, by one
+    /// `vkQueueBindSparse` the call does not wait for. An import of another length is as on a
+    /// device that replays none, and [`Block::capture_info`] names the length as why
+    /// ([`Unreplayable::ImportLength`]). Textures lie in place over either.
     ///
     /// It imports only on a device whose Shared memory type is host-coherent, into the type the
     /// dma-buf rule takes from the fd's query (`vkGetMemoryFdPropertiesKHR`) and the buffer's
@@ -693,7 +776,7 @@ impl Device {
     /// host-coherent, in the first type's heap. It returns the block with the index of that type.
     /// Every refusal comes before any allocation is attempted, with nothing imported.
     ///
-    /// The call takes `fd`, the consumer's own fd of the dma-buf (a dup of it, where the consumer
+    /// The call takes the fd, the consumer's own of the dma-buf (a dup of it, where the consumer
     /// keeps one). After `Ok` the driver owns it. After a refusal (`Limit`, [`Error::Quiesced`])
     /// or a failed query the runtime closes it: no driver was given it. After a failed import
     /// (`vkAllocateMemory`'s [`Error::Vulkan`]) the runtime closes it only where it still names the
@@ -701,7 +784,7 @@ impl Device {
     /// may name another file since. After a failure past the import (binding its buffer), the
     /// import is freed, and the fd with it. On a device that enables
     /// `VK_EXT_image_drm_format_modifier` and `VK_EXT_queue_family_foreign`, the block also keeps
-    /// a duplicate of `fd` while it lives, from which a texture over a buffer in it that the
+    /// a duplicate of the fd while it lives, from which a texture over a buffer in it that the
     /// device's linear image does not take makes its own import
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): one more open fd of the process for
     /// each such block, closed when the block's import is freed.
@@ -727,27 +810,46 @@ impl Device {
     /// Err: [`Limit::NoImport`] where the device does not import a dma-buf;
     /// [`Limit::ImportCoherence`] where the device's Shared memory type is not host-coherent;
     /// [`Limit::ImportType`] where the rule takes no type;
-    /// [`Limit::ImportAlignment`] for a length of 0 or one below
-    /// the buffer's memory requirements; [`Limit::BlockLen`] past the
+    /// [`Limit::ImportAlignment`] for a chunk of 0 bytes or of fewer than
+    /// the buffer's memory requirements; [`Refusal::ImportLength`] for a `length` of 0, past the
+    /// chunk's, or a granule or more below it; [`Limit::BlockLen`] past the
     /// device's longest allocation or buffer;
     /// [`Limit::MemoryAllocations`];
-    /// [`Error::Vulkan`] where the query or the
-    /// import fails (the fd is no dma-buf of `len` bytes or more, or the device is out of memory
-    /// or lost); [`Error::Quiesced`].
+    /// [`Error::Vulkan`] where the query, the buffer, the
+    /// import or its bind fails (the fd is no dma-buf of the chunk's bytes or more, or the device
+    /// is out of memory or lost); [`Error::Quiesced`].
     #[cfg(unix)]
     pub fn import_dma_buf(
         &self,
-        fd: std::os::fd::OwnedFd,
-        len: u64,
+        chunk: (std::os::fd::OwnedFd, u64),
+        length: u64,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(Block, u32), Error> {
-        use std::os::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let core = self.core();
         let handle = ImportHandle::DmaBuf;
         if core.closed() {
             return Err(Error::Quiesced);
         }
+        let len = chunk.1;
         check_len(core, handle, len)?;
+        check_guest_length(core, handle, length, len)?;
+        // A sparse buffer, whose address a later device can give again, where the device replays
+        // one and the chunk's length binds into it; else why not.
+        let reserved = match &core.imports.sparse {
+            Some(sparse) if sparse.replays => match len.is_multiple_of(sparse.granule) {
+                true => (sparse.reserve(&core.device, len)).map_err(|_| Unreplayable::AddressSpace),
+                false => Err(Unreplayable::ImportLength),
+            },
+            _ => Err(Unreplayable::Imported),
+        };
+        let unreplayable = match reserved {
+            Ok(reserved) => {
+                return self.import_bound(handle, vec![chunk], length, reserved, None, release)
+            }
+            Err(cause) => cause,
+        };
+        let (fd, _) = chunk;
         let Some(fds) = &core.imports.dma_buf else {
             return Err(Error::Limit(Limit::NoImport { handle }));
         };
@@ -768,14 +870,7 @@ impl Device {
         )
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
-        // On a device that may lay a texture over the import as an explicit
-        // `DRM_FORMAT_MOD_LINEAR` image, the block's own duplicate of the fd, from which each such
-        // texture's own import is made (`memory::Block::dma_buf`); where the process has no fd to
-        // spare, none, and such textures are the counted copy.
-        let explicit = core.exports.foreign && core.exports.modifiers;
-        let duplicate = explicit
-            .then(|| self::duplicate(core, fd.as_fd()))
-            .flatten();
+        let duplicate = explicit_fd(core, &fd);
         let identity = identity(fd.as_raw_fd());
         let raw = fd.into_raw_fd();
         let mut import = vk::ImportMemoryFdInfoKHR::default()
@@ -791,8 +886,10 @@ impl Device {
         let own = Own::Import {
             handle,
             memory_type: index,
+            bytes: len,
+            bound: Err(unreplayable),
         };
-        match unsafe { memory::import(core, &info, handle.vk(), None, own) } {
+        match unsafe { memory::import(core, &info, length, handle.vk(), None, own) } {
             Ok(memory) => {
                 let info = memory.info();
                 let block = memory::Block::imported(memory, Arc::clone(core), release)
@@ -825,23 +922,42 @@ impl Device {
         (self.core().imports.sparse.as_ref()).map(|sparse| sparse.granule)
     }
 
+    /// No Metal counterpart: what the bytes of an import of dma-bufs are a multiple of where its
+    /// address can be taken again on a later device ([`Block::capture_info`],
+    /// [`Device::import_dma_bufs_replayed`]): [`Device::dma_buf_granule`], on a device with capture
+    /// and replay ([`Device::buffer_device_address_capture_replay`]) whose sparse buffers for
+    /// dma-bufs take its flag too. `None` where no import's address is taken again: without
+    /// either, or on a device that binds no dma-bufs into a sparse buffer. A consumer asks it
+    /// before it makes its dma-bufs: [`Device::import_dma_bufs`] takes multiples alone, and an
+    /// import of one dma-buf ([`Device::import_dma_buf`]) of another length works as ever, at an
+    /// address no later device gives again.
+    #[cfg(unix)]
+    pub fn dma_buf_replay_granule(&self) -> Option<u64> {
+        (self.core().imports.sparse.as_ref())
+            .filter(|sparse| sparse.replays)
+            .map(|sparse| sparse.granule)
+    }
+
     /// `newBufferWithBytesNoCopy:length:options:deallocator:`'s memory, from several Linux
     /// dma-bufs: one block over the dma-bufs of `chunks`, each fd with its length, in order, each
     /// starting where the one before ends, for the consumer to place buffers in
     /// ([`Device::new_buffer`]) as in a block it took. Metal's memory is one range; a consumer
     /// whose pages take more than one dma-buf (a udmabuf holds a bounded number of a memfd's
     /// ranges) cuts them at [`Device::dma_buf_granule`], the last padded, and imports them here.
-    /// As for [`Device::import_dma_buf`], the block is Shared, its `contents` is `None` and its
-    /// zero mark is 0; its `gpu_address`, and every buffer of it, run across the dma-bufs as over
-    /// one range: the block's `VkBuffer` is one sparse buffer
-    /// (`VK_BUFFER_CREATE_SPARSE_BINDING_BIT`) that each dma-buf's import is bound into at its
-    /// offset.
+    /// The block is `length` bytes long, the memory's own length: the padding past it, less than a
+    /// granule, is the consumer's, and no buffer placed in the block reaches it. As for
+    /// [`Device::import_dma_buf`], the block is Shared, its `contents` is `None` and its zero mark
+    /// is 0; its `gpu_address`, and every buffer of it, run across the dma-bufs as over one range:
+    /// the block's `VkBuffer` is one sparse buffer (`VK_BUFFER_CREATE_SPARSE_BINDING_BIT`) that
+    /// each dma-buf's import is bound into at its offset.
     ///
     /// Each fd's import takes the dma-buf rule's type ([`Device::import_dma_buf`]) of the types the
     /// sparse buffer's memory requirements list, and every fd the same one, which the call returns
     /// with the block; as there, a device whose Shared memory type is not host-coherent refuses
     /// every fd. Every refusal comes before any allocation is attempted, with nothing imported. The call takes owned fds, as [`Device::import_dma_buf`] does, and returns a block,
-    /// so a consumer that imports one dma-buf or several places its buffers the same way.
+    /// so a consumer that imports one dma-buf or several places its buffers the same way. Where
+    /// [`Device::dma_buf_replay_granule`] is `Some`, the block's address can be taken again on a
+    /// later device ([`Device::import_dma_bufs_replayed`]).
     ///
     /// One `vkQueueBindSparse` on the runtime's queue binds the imports, and the call does not
     /// wait for it: the runtime's next `vkQueueSubmit2` waits for it, once, and so does the block's
@@ -864,31 +980,124 @@ impl Device {
     /// Err: [`Limit::NoImport`] where [`Device::dma_buf_granule`] is
     /// `None`; [`Limit::ImportAlignment`] for no fds, a length of
     /// 0 or one that is no multiple of the granule (or of the sparse buffer's alignment);
-    /// [`Limit::BlockLen`] past the device's longest allocation or buffer;
-    /// [`Limit::SparseAddressSpace`];
-    /// [`Limit::ImportCoherence`] where the device's Shared memory type is not host-coherent;
-    /// [`Limit::ImportType`] where the rule takes no type for an fd, or
+    /// [`Refusal::ImportLength`] for a `length` of 0, past the chunks' bytes, or a granule or more
+    /// below them; [`Limit::BlockLen`] past the device's longest allocation or buffer;
+    /// [`Limit::SparseAddressSpace`]; [`Limit::ImportCoherence`] where the device's Shared memory
+    /// type is not host-coherent; [`Limit::ImportType`] where the rule takes no type for an fd, or
     /// another type than the first fd's (then `listed` names that type alone);
-    /// [`Limit::MemoryAllocations`];
-    /// [`Error::Vulkan`] where a query, the buffer,
-    /// an import or the bind fails (an fd is no dma-buf of its length or more, or the device is out
-    /// of memory or lost); [`Error::Quiesced`].
+    /// [`Limit::MemoryAllocations`]; [`Error::Vulkan`] where a query, the buffer, an import or the
+    /// bind fails (an fd is no dma-buf of its length or more, or the device is out of memory or
+    /// lost); [`Error::Quiesced`].
     #[cfg(unix)]
     pub fn import_dma_bufs(
         &self,
         chunks: Vec<(std::os::fd::OwnedFd, u64)>,
+        length: u64,
         release: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<(Block, u32), Error> {
-        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let core = self.core();
         let handle = ImportHandle::DmaBufs;
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        let (Some(fds), Some(sparse)) = (&core.imports.dma_buf, &core.imports.sparse) else {
+        let Some(sparse) = &core.imports.sparse else {
             return Err(Error::Limit(Limit::NoImport { handle }));
         };
+        let len = chunks_len(core, handle, sparse, &chunks)?;
+        check_guest_length(core, handle, length, len)?;
+        let reserved = sparse.reserve(&core.device, len).map_err(Error::Limit)?;
+        self.import_bound(handle, chunks, length, reserved, None, release)
+    }
+
+    /// No Metal counterpart: an import of dma-bufs at the device address of `capture`, the
+    /// [`Block::capture_info`] of an import of dma-bufs on an earlier device of the same physical
+    /// device, driver and build, whose [`Device::replay_identity`] is `identity`. The block is
+    /// [`Device::import_dma_buf`]'s where `chunks` is one dma-buf, and
+    /// [`Device::import_dma_bufs`]'s where it is several, of the capture's length
+    /// ([`BlockCaptureInfo::len`](crate::BlockCaptureInfo::len)): its sparse `VkBuffer` is made
+    /// with the capture's address (`VkBufferOpaqueCaptureAddressCreateInfo`), and the dma-bufs'
+    /// imports are bound into it. The dma-bufs are the consumer's to make again, over pages that
+    /// hold what the earlier import's held: the address belongs to the buffer, so they are cut
+    /// where the consumer likes, each a multiple of [`Device::dma_buf_replay_granule`], and are
+    /// the capture's allocation length
+    /// ([`BlockCaptureInfo::alloc_len`](crate::BlockCaptureInfo::alloc_len)) together. The block
+    /// it answers has the capture's device address, or the call fails, with nothing imported.
+    ///
+    /// It is made before the consumer takes or imports anything else, with the blocks
+    /// ([`Device::take_block_replayed`]): the pool's idle allocations at the capture's address are
+    /// freed for it, and nothing in use is.
+    ///
+    /// Err: [`Limit::NoCaptureReplay`] on a device whose
+    /// [`Device::buffer_device_address_capture_replay`] is false; [`Refusal::ReplayIdentity`] where
+    /// `identity` is another build's, device's or driver's, naming which; [`Refusal::ReplayKind`]
+    /// for the capture of a block of the pool; [`Refusal::Unreplayable`] where the capture holds no
+    /// opaque address; [`Refusal::ReplayLength`] where the chunks are not the capture's allocation
+    /// length together; [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the
+    /// device cannot make the buffer at the capture's address (something of the device holds it),
+    /// and [`Limit::ReplayAddress`] where it made it elsewhere; what [`Device::import_dma_bufs`]
+    /// returns besides; [`Error::Quiesced`].
+    #[cfg(unix)]
+    pub fn import_dma_bufs_replayed(
+        &self,
+        chunks: Vec<(std::os::fd::OwnedFd, u64)>,
+        capture: crate::BlockCaptureInfo,
+        identity: &[u8],
+        release: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Result<(Block, u32), Error> {
+        let core = self.core();
+        let handle = match chunks.len() {
+            1 => ImportHandle::DmaBuf,
+            _ => ImportHandle::DmaBufs,
+        };
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        crate::replay::check(core, &capture, true, identity)?;
+        let Some(sparse) = (core.imports.sparse.as_ref()).filter(|sparse| sparse.replays) else {
+            return Err(Error::Limit(Limit::NoImport { handle }));
+        };
+        let len = chunks_len(core, handle, sparse, &chunks)?;
+        if len != capture.alloc_len {
+            let captured = capture.alloc_len;
+            return Err(Error::Refused(Refusal::ReplayLength { len, captured }));
+        }
+        check_guest_length(core, handle, capture.len, len)?;
+        let reserved = sparse.reserve(&core.device, len).map_err(Error::Limit)?;
+        let _replaying = core.pool.clear_for_replay(core, capture.gpu_address, len)?;
+        self.import_bound(
+            handle,
+            chunks,
+            capture.len,
+            reserved,
+            Some(&capture),
+            release,
+        )
+    }
+
+    /// The block of `length` bytes over a sparse buffer that the imports of `chunks`, one dma-buf's
+    /// or several's, are bound into, each at its offset ([`Device::import_dma_buf`],
+    /// [`Device::import_dma_bufs`]); `reserved` is the buffer's memory requirements, of the chunks'
+    /// bytes, which the caller checked against the granule and the device's longest. At the device
+    /// address of `capture`, where it names one.
+    #[cfg(unix)]
+    fn import_bound(
+        &self,
+        handle: ImportHandle,
+        chunks: Vec<(std::os::fd::OwnedFd, u64)>,
+        length: u64,
+        reserved: Reserved<'_>,
+        capture: Option<&crate::BlockCaptureInfo>,
+        release: Option<Release>,
+    ) -> Result<(Block, u32), Error> {
+        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+        let core = self.core();
+        let sparse = reserved.sparse;
+        let Some(fds) = &core.imports.dma_buf else {
+            return Err(Error::Limit(Limit::NoImport { handle }));
+        };
+        let needs = reserved.needs;
         let granule = sparse.granule;
+        let len = chunks.iter().map(|&(_, bytes)| bytes).sum();
         let misaligned = |len: u64, alignment: u64| {
             Error::Limit(Limit::ImportAlignment {
                 handle,
@@ -896,27 +1105,29 @@ impl Device {
                 alignment,
             })
         };
-        if chunks.is_empty() {
-            return Err(misaligned(0, granule));
+        if !granule.is_multiple_of(needs.alignment.max(1)) {
+            return Err(misaligned(len, needs.alignment));
         }
-        let mut len = 0u64;
-        for &(_, chunk) in &chunks {
-            if chunk == 0 || !chunk.is_multiple_of(granule) {
-                return Err(misaligned(chunk, granule));
-            }
-            len = len.saturating_add(chunk);
-        }
-        check_len(core, handle, len)?;
-        // SAFETY: the device was made with `sparseBinding` for such buffers (`sparse` is `Some`),
-        // and `len` is at most its `maxBufferSize` (`check_len`).
-        let (buffer, needs) = unsafe { memory::sparse_buffer(core, len) }?;
+        let opaque = capture.map(|capture| capture.opaque_buffer_address);
+        // SAFETY: the device was made with `sparseBinding`, and for capture and replay where
+        // `sparse.replays` holds, for such buffers ([`binds_dma_bufs`]), an opaque address is asked
+        // only there (`import_dma_bufs_replayed`), and `len` is at most its `maxBufferSize`
+        // (`check_len`).
+        let buffer =
+            unsafe { memory::sparse_buffer(core, len, sparse_flags(sparse.replays), opaque) }?;
         let destroy = || {
             // SAFETY: nothing uses or binds the buffer.
             unsafe { core.device.destroy_buffer(buffer, None) }
         };
-        if !granule.is_multiple_of(needs.alignment.max(1)) {
-            destroy();
-            return Err(misaligned(len, needs.alignment));
+        if let Some(capture) = capture {
+            // SAFETY: the buffer has device-address usage and is sparse
+            // (`VUID-vkGetBufferDeviceAddress-bufferDeviceAddress-03324`).
+            let address = unsafe { memory::address_of(core, buffer) };
+            if address != capture.gpu_address {
+                destroy();
+                let wanted = capture.gpu_address;
+                return Err(Error::Limit(Limit::ReplayAddress { wanted, address }));
+            }
         }
         let mut index = None;
         for (fd, _) in &chunks {
@@ -955,19 +1166,20 @@ impl Device {
             destroy();
             return Err(misaligned(0, granule));
         };
-        if let Err(error) = sparse.reserve(needs.size) {
-            destroy();
-            return Err(error);
-        }
         let undo = |made: &[(vk::DeviceMemory, u64)]| {
             for &(memory, bytes) in made {
                 // SAFETY: nothing is bound to the import yet, and nothing uses it.
                 unsafe { memory::free_chunk(core, memory, bytes) };
             }
-            sparse.unreserve(needs.size);
             destroy();
         };
         let numbers = core.pool.own_numbers();
+        // One dma-buf's import holds what a texture in place over it takes, as an import with a
+        // plain buffer does.
+        let duplicate = match chunks.as_slice() {
+            [(fd, _)] if handle == ImportHandle::DmaBuf => explicit_fd(core, fd),
+            _ => None,
+        };
         let mut made = Vec::with_capacity(chunks.len());
         let mut rest = chunks.into_iter();
         for (fd, chunk) in rest.by_ref() {
@@ -1020,16 +1232,26 @@ impl Device {
                 return Err(error);
             }
         };
+        let bound = memory::Bound {
+            bind,
+            space: reserved.kept(),
+            // SAFETY: the buffer was made for capture and replay, with that feature enabled.
+            opaque: (sparse.replays).then(|| unsafe { memory::opaque_address_of(core, buffer) }),
+        };
         let parts = memory::SparseParts {
             buffer,
-            len,
+            len: length,
             chunks: made,
             index,
-            bind,
-            space: needs.size,
+            bound,
             numbers,
         };
-        let block = memory::sparse_block(core, parts, release);
+        let block = match handle {
+            ImportHandle::DmaBuf => {
+                memory::bound_block(core, parts, release).holding_dma_buf(duplicate)
+            }
+            _ => memory::sparse_block(core, parts, release),
+        };
         let info = block.memory.info();
         Ok((Block::claim(core, info, block), index))
     }
@@ -1136,11 +1358,15 @@ impl Device {
             memory::import(
                 core,
                 &info,
+                len,
                 handle.vk(),
                 Some(Mapping::new(pointer)),
                 Own::Import {
                     handle,
                     memory_type: index,
+                    bytes: len,
+                    #[cfg(unix)]
+                    bound: Err(Unreplayable::Imported),
                 },
             )
         }
@@ -1203,7 +1429,7 @@ pub(crate) fn surface_import(
     };
     // SAFETY: an import of the dma-buf into a type its query offered, its buffers list and its
     // planes' imports took, of at least the buffer's size.
-    match unsafe { memory::import(core, &info, handle.vk(), None, own) } {
+    match unsafe { memory::import(core, &info, len, handle.vk(), None, own) } {
         Ok(memory) => Ok(memory::Block::new(memory, Arc::clone(core))),
         Err(ImportFailed::Before(error)) => {
             // Nothing was imported, so the duplicate is still ours: closed, where it is still
@@ -1234,6 +1460,72 @@ fn check_len(core: &Core, handle: ImportHandle, len: u64) -> Result<(), Error> {
         }));
     }
     Ok(())
+}
+
+/// The bytes of `chunks` together, which the device holds in one block ([`check_len`]), each some
+/// and a multiple of the granule ([`Device::dma_buf_granule`]), and one at least: Err:
+/// [`Limit::ImportAlignment`], [`Limit::BlockLen`].
+#[cfg(unix)]
+fn chunks_len(
+    core: &Core,
+    handle: ImportHandle,
+    sparse: &Sparse,
+    chunks: &[(std::os::fd::OwnedFd, u64)],
+) -> Result<u64, Error> {
+    let alignment = sparse.granule;
+    let misaligned = |len: u64| {
+        Error::Limit(Limit::ImportAlignment {
+            handle,
+            len,
+            alignment,
+        })
+    };
+    if chunks.is_empty() {
+        return Err(misaligned(0));
+    }
+    let mut len = 0u64;
+    for &(_, chunk) in chunks {
+        if chunk == 0 || !chunk.is_multiple_of(alignment) {
+            return Err(misaligned(chunk));
+        }
+        len = len.saturating_add(chunk);
+    }
+    check_len(core, handle, len)?;
+    Ok(len)
+}
+
+/// The block's `length` in an import of `len` bytes of dma-bufs: some bytes, within them, and less
+/// than a granule below them ([`Device::dma_buf_granule`]), or all of them where the device has
+/// none. Err: [`Refusal::ImportLength`].
+#[cfg(unix)]
+fn check_guest_length(
+    core: &Core,
+    handle: ImportHandle,
+    length: u64,
+    len: u64,
+) -> Result<(), Error> {
+    let granule = (core.imports.sparse.as_ref()).map_or(1, |sparse| sparse.granule);
+    let pad = len.checked_sub(length).filter(|_| length > 0);
+    pad.filter(|&pad| pad < granule)
+        .map(drop)
+        .ok_or(Error::Refused(Refusal::ImportLength {
+            handle,
+            length,
+            len,
+            granule,
+        }))
+}
+
+/// On a device that may lay a texture over a dma-buf's one import as an explicit
+/// `DRM_FORMAT_MOD_LINEAR` image, the block's own duplicate of its `fd`, from which each such
+/// texture's own import is made (`memory::Block::dma_buf`); `None` on any other, and where the
+/// process has no fd to spare: such textures are then the counted copy.
+#[cfg(unix)]
+fn explicit_fd(core: &Core, fd: &std::os::fd::OwnedFd) -> Option<std::os::fd::OwnedFd> {
+    use std::os::fd::AsFd;
+    (core.exports.foreign && core.exports.modifiers)
+        .then(|| duplicate(core, fd.as_fd()))
+        .flatten()
 }
 
 /// The import's length holds the buffer's memory requirements.

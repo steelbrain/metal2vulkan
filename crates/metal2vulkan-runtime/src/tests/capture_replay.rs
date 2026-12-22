@@ -152,6 +152,7 @@ mod on_device {
                 gpu_address: held,
                 opaque_buffer_address: 0,
                 opaque_memory_address: 0,
+                imported: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -237,6 +238,7 @@ mod on_device {
                     gpu_address,
                     opaque_buffer_address: 0,
                     opaque_memory_address: 0,
+                    imported: false,
                 };
                 match replay(&device, capture) {
                     Err(Error::Refused(Refusal::ReplayRange { .. })) => {}
@@ -309,6 +311,7 @@ mod on_device {
                         gpu_address: at,
                         opaque_buffer_address: 0,
                         opaque_memory_address: 0,
+                        imported: false,
                     };
                     let row = (physical.check())
                         .unwrap_or_else(|below| panic!("{name}: {below}"))
@@ -426,6 +429,7 @@ mod on_device {
                 gpu_address: at,
                 opaque_buffer_address: 0,
                 opaque_memory_address: 0,
+                imported: false,
             };
             let replayed = replay(&device, capture);
             println!(
@@ -660,7 +664,7 @@ mod on_device {
     const REPLAY_CHILD: &str = "M2V_CAPTURE_REPLAY_CHILD";
 
     /// A capture as its numbers, and back: what a consumer keeps of one across a process's end.
-    fn kept(capture: &BlockCaptureInfo) -> [u64; 7] {
+    fn kept(capture: &BlockCaptureInfo) -> [u64; 8] {
         [
             (capture.class == MemoryClass::Shared).into(),
             capture.alloc_len,
@@ -669,6 +673,7 @@ mod on_device {
             capture.gpu_address,
             capture.opaque_buffer_address,
             capture.opaque_memory_address,
+            capture.imported.into(),
         ]
     }
 
@@ -695,6 +700,7 @@ mod on_device {
                 gpu_address: next(),
                 opaque_buffer_address: next(),
                 opaque_memory_address: next(),
+                imported: next() == 1,
             })
             .collect();
         let instance = crate::tests::validation::instance(&[]);

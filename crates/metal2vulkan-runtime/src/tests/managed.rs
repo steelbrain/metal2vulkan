@@ -2413,7 +2413,7 @@ pub(crate) mod on_device {
                 println!("managed over a dma-buf: {name}: no /dev/udmabuf here; not run");
                 return;
             };
-            let block = match device.import_dma_buf(fd, LEN, None) {
+            let block = match device.import_dma_buf((fd, LEN), LEN, None) {
                 Ok((block, _)) => block,
                 Err(
                     error @ Error::Limit(

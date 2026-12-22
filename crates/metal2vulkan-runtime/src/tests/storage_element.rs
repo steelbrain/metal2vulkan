@@ -1090,7 +1090,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 return None;
             }
             let (release, released) = releasing();
-            let import = match device.import_dma_buf(fd, len, release) {
+            let import = match device.import_dma_buf((fd, len), len, release) {
                 Ok((import, _)) => import,
                 Err(Error::Limit(
                     crate::Limit::ImportType { .. } | crate::Limit::ImportCoherence { .. },

@@ -1362,6 +1362,7 @@ field	metal2vulkan-runtime::AllocationInfo.make_start	pub make_start: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.alloc_len	pub alloc_len: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.class	pub class: MemoryClass
 field	metal2vulkan-runtime::BlockCaptureInfo.gpu_address	pub gpu_address: u64
+field	metal2vulkan-runtime::BlockCaptureInfo.imported	pub imported: bool
 field	metal2vulkan-runtime::BlockCaptureInfo.len	pub len: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.offset	pub offset: u64
 field	metal2vulkan-runtime::BlockCaptureInfo.opaque_buffer_address	pub opaque_buffer_address: u64
@@ -6407,6 +6408,7 @@ method	metal2vulkan-runtime::Device::buffer_device_address_capture_replay	pub fn
 method	metal2vulkan-runtime::Device::counters	pub fn counters(&self) -> Counters
 method	metal2vulkan-runtime::Device::default_sample_positions	pub fn default_sample_positions(&self, count: u32) -> Result<Vec<SamplePosition>, Error>
 method	metal2vulkan-runtime::Device::dma_buf_granule	#[cfg(unix)] pub fn dma_buf_granule(&self) -> Option<u64>
+method	metal2vulkan-runtime::Device::dma_buf_replay_granule	#[cfg(unix)] pub fn dma_buf_replay_granule(&self) -> Option<u64>
 method	metal2vulkan-runtime::Device::extensions	pub fn extensions(&self) -> &[CString]
 method	metal2vulkan-runtime::Device::features	pub fn features(&self) -> &[ConsumerFeature]
 method	metal2vulkan-runtime::Device::fill_stage	pub fn fill_stage(&self, request: &StageRequest, mut to_helper: impl Write, mut from_helper: impl Read) -> Result<StageSpans, StageFill>
@@ -6416,8 +6418,9 @@ method	metal2vulkan-runtime::Device::has_unified_memory	pub fn has_unified_memor
 method	metal2vulkan-runtime::Device::heap_buffer_size_and_align	pub fn heap_buffer_size_and_align(&self, length: u64, _options: u64) -> SizeAndAlign
 method	metal2vulkan-runtime::Device::heap_texture_size_and_align	pub fn heap_texture_size_and_align(&self, descriptor: &TextureDescriptor) -> Result<SizeAndAlign, Error>
 method	metal2vulkan-runtime::Device::import_d3d11_surface	pub fn import_d3d11_surface(&self, planes: &[D3d11Plane<'_>]) -> Result<Surface, Error>
-method	metal2vulkan-runtime::Device::import_dma_buf	#[cfg(unix)] pub fn import_dma_buf(&self, fd: std::os::fd::OwnedFd, len: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
-method	metal2vulkan-runtime::Device::import_dma_bufs	#[cfg(unix)] pub fn import_dma_bufs(&self, chunks: Vec<(std::os::fd::OwnedFd, u64)>, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
+method	metal2vulkan-runtime::Device::import_dma_buf	#[cfg(unix)] pub fn import_dma_buf(&self, chunk: (std::os::fd::OwnedFd, u64), length: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
+method	metal2vulkan-runtime::Device::import_dma_bufs	#[cfg(unix)] pub fn import_dma_bufs(&self, chunks: Vec<(std::os::fd::OwnedFd, u64)>, length: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
+method	metal2vulkan-runtime::Device::import_dma_bufs_replayed	#[cfg(unix)] pub fn import_dma_bufs_replayed(&self, chunks: Vec<(std::os::fd::OwnedFd, u64)>, capture: crate::BlockCaptureInfo, identity: &[u8], release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
 method	metal2vulkan-runtime::Device::import_host_memory	pub unsafe fn import_host_memory(&self, pointer: NonNull<u8>, len: u64, release: Option<Box<dyn FnOnce() + Send>>) -> Result<(Block, u32), Error>
 method	metal2vulkan-runtime::Device::loss	pub fn loss(&self) -> Option<DeviceLoss>
 method	metal2vulkan-runtime::Device::loss_timing	pub fn loss_timing(&self) -> Option<LossTiming>
@@ -9203,6 +9206,7 @@ variant	metal2vulkan-runtime::Refusal::FunctionTableIndex	FunctionTableIndex { i
 variant	metal2vulkan-runtime::Refusal::HeapBufferPlace	HeapBufferPlace { offset: u64, length: u64, heap_len: u64 }
 variant	metal2vulkan-runtime::Refusal::HeapTexturePlace	HeapTexturePlace { offset: u64, size: u64, align: u64, heap_len: u64 }
 variant	metal2vulkan-runtime::Refusal::ImageblockSize	ImageblockSize { width: u32, height: u32 }
+variant	metal2vulkan-runtime::Refusal::ImportLength	ImportLength { handle: ImportHandle, length: u64, len: u64, granule: u64 }
 variant	metal2vulkan-runtime::Refusal::InScheduledHandler	InScheduledHandler
 variant	metal2vulkan-runtime::Refusal::IndexBufferOffset	IndexBufferOffset { offset: u64, length: u64 }
 variant	metal2vulkan-runtime::Refusal::IndexedPatchDrawWithoutIndexType	IndexedPatchDrawWithoutIndexType
@@ -9234,6 +9238,8 @@ variant	metal2vulkan-runtime::Refusal::PatchDrawWithIndexType	PatchDrawWithIndex
 variant	metal2vulkan-runtime::Refusal::PatchIndexBufferOffset	PatchIndexBufferOffset { offset: u64 }
 variant	metal2vulkan-runtime::Refusal::PointSizeTopology	PointSizeTopology { class: PrimitiveTopologyClass }
 variant	metal2vulkan-runtime::Refusal::ReplayIdentity	ReplayIdentity { differs: ReplayDiffers }
+variant	metal2vulkan-runtime::Refusal::ReplayKind	ReplayKind { imported: bool }
+variant	metal2vulkan-runtime::Refusal::ReplayLength	ReplayLength { len: u64, captured: u64 }
 variant	metal2vulkan-runtime::Refusal::ReplayRange	ReplayRange { offset: u64, len: u64, alloc_len: u64 }
 variant	metal2vulkan-runtime::Refusal::ResolveFormat	ResolveFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ResolveTexture	ResolveTexture
@@ -9413,7 +9419,9 @@ variant	metal2vulkan-runtime::TextureViewKind::TextureType	TextureType
 variant	metal2vulkan-runtime::TwoPlaneGap::CompiledFunction	CompiledFunction
 variant	metal2vulkan-runtime::TwoPlaneGap::Swizzle	Swizzle
 variant	metal2vulkan-runtime::TwoPlaneGap::TexelPitch	TexelPitch
+variant	metal2vulkan-runtime::Unreplayable::AddressSpace	AddressSpace
 variant	metal2vulkan-runtime::Unreplayable::Exported	Exported
+variant	metal2vulkan-runtime::Unreplayable::ImportLength	ImportLength
 variant	metal2vulkan-runtime::Unreplayable::Imported	Imported
 variant	metal2vulkan-runtime::Unreplayable::NoAddress	NoAddress
 variant	metal2vulkan-runtime::VariantStart::Ahead	Ahead

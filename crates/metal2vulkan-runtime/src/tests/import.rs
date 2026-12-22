@@ -1102,6 +1102,18 @@ pub(crate) mod on_device {
         }
     }
 
+    /// `Device::import_dma_bufs` of `chunks` with nothing of them padding: the block as long as
+    /// they are together.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn import_whole(
+        device: &Device,
+        chunks: Vec<(std::os::fd::OwnedFd, u64)>,
+        release: Option<Box<dyn FnOnce() + Send>>,
+    ) -> Result<(crate::Block, u32), Error> {
+        let length = chunks.iter().map(|&(_, len)| len).sum();
+        device.import_dma_bufs(chunks, length, release)
+    }
+
     /// A dma-buf of the first `len` bytes of a memfd of that length, through `/dev/udmabuf`, and
     /// the memfd; `None` where the kernel offers no `/dev/udmabuf` to this process.
     #[cfg(target_os = "linux")]
@@ -1216,7 +1228,7 @@ pub(crate) mod on_device {
             let counters = device.counters();
             let before = counters.gauges();
             let Some(fds) = device.core().imports.dma_buf.as_ref() else {
-                match device.import_dma_buf(fd, LEN, None) {
+                match device.import_dma_buf((fd, LEN), LEN, None) {
                     Err(Error::Limit(Limit::NoImport {
                         handle: ImportHandle::DmaBuf,
                     })) => {}
@@ -1236,7 +1248,7 @@ pub(crate) mod on_device {
             let rule = &device.core().imports.dma_buf_types;
             let unkeyed = dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, rule);
             let (release, released) = releasing();
-            match device.import_dma_buf(fd, LEN, release) {
+            match device.import_dma_buf((fd, LEN), LEN, release) {
                 Err(Error::Limit(Limit::ImportCoherence {
                     handle: ImportHandle::DmaBuf,
                 })) => {}
@@ -1252,7 +1264,7 @@ pub(crate) mod on_device {
                         .collect::<Option<Vec<_>>>()
                         .expect("three dma-bufs");
                     let (release, released) = releasing();
-                    match device.import_dma_bufs(chunks, release) {
+                    match import_whole(&device, chunks, release) {
                         Err(Error::Limit(Limit::ImportCoherence {
                             handle: ImportHandle::DmaBufs,
                         })) => {}
@@ -1421,7 +1433,7 @@ pub(crate) mod on_device {
             let counters = device.counters();
             let before = counters.gauges();
             if device.core().imports.dma_buf.is_none() {
-                match device.import_dma_buf(fd, LEN, None) {
+                match device.import_dma_buf((fd, LEN), LEN, None) {
                     Err(Error::Limit(Limit::NoImport {
                         handle: ImportHandle::DmaBuf,
                     })) => {}
@@ -1431,7 +1443,7 @@ pub(crate) mod on_device {
                 return;
             }
             let (release, released) = releasing();
-            match device.import_dma_buf(fd, LEN, release) {
+            match device.import_dma_buf((fd, LEN), LEN, release) {
                 Ok((block, memory_type)) => {
                     assert_eq!(
                         (block.class, block.contents, block.len, block.offset),

@@ -4014,6 +4014,7 @@ fn check_over(
             Some(Own::Import {
                 handle: ImportHandle::DmaBuf,
                 memory_type,
+                ..
             }),
         ) if core.exports.foreign => Laid::DmaBuf {
             memory_type,
@@ -4024,6 +4025,7 @@ fn check_over(
             Some(Own::Import {
                 handle: ImportHandle::HostMemory,
                 memory_type,
+                ..
             }),
         ) if core.unified_memory() => Laid::HostMemory { memory_type },
         (None, Some(own)) => return Ok(Err(memory_cause(own))),
@@ -6691,7 +6693,7 @@ fn over_bind(
             base: memory.base(),
             memory_type,
             handle,
-            block_len: memory.len,
+            block_len: memory.bytes(),
             at: at + offset,
             bytes_per_row,
             reach: (usage.contains(TextureUsage::RENDER_TARGET) || plan.linear_resolves)

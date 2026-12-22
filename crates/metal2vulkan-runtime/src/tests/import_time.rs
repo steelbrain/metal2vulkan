@@ -8,11 +8,11 @@
 mod on_device {
     use crate::device::lock;
     #[cfg(target_os = "linux")]
-    use crate::import::dma_buf_type;
+    use crate::import::{dma_buf_type, sparse_flags};
     use crate::memory::import_requirements;
     use crate::tests::command::on_device::{finished, on_each_device};
     #[cfg(target_os = "linux")]
-    use crate::tests::import::on_device::{memfd, udmabuf};
+    use crate::tests::import::on_device::{import_whole, memfd, udmabuf};
     use crate::tests::import::on_device::{releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::{Device, MemoryClass};
@@ -515,7 +515,7 @@ mod on_device {
     fn dma_whole(device: &Device, chunks: Vec<(OwnedFd, u64)>) -> u128 {
         let (release, released) = releasing();
         let start = Instant::now();
-        let made = device.import_dma_bufs(chunks, release);
+        let made = import_whole(device, chunks, release);
         let took = start.elapsed().as_nanos();
         let (block, _) = made.unwrap_or_else(|error| panic!("an import: {error}"));
         drop(block);
@@ -535,12 +535,15 @@ mod on_device {
         let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
         let len: u64 = chunks.iter().map(|&(_, len)| len).sum();
         let timeline = crate::event::timeline(ash).expect("a timeline");
+        let flags = sparse_flags(device.dma_buf_replay_granule().is_some());
         let mut times = [0u128; DMA_PARTS.len()];
         let start = Instant::now();
         // SAFETY: the device binds dma-bufs sparse (it has a granule), and `len` is a few
         // granules, under its `maxBufferSize`.
-        let (buffer, needs) =
-            unsafe { crate::memory::sparse_buffer(core, len) }.expect("a sparse buffer");
+        let buffer = unsafe { crate::memory::sparse_buffer(core, len, flags, None) }
+            .expect("a sparse buffer");
+        // SAFETY: the buffer is live.
+        let needs = unsafe { ash.get_buffer_memory_requirements(buffer) };
         times[0] = start.elapsed().as_nanos();
         let start = Instant::now();
         let mut index = None;
@@ -647,6 +650,68 @@ mod on_device {
         let mut sorted = nanos.to_vec();
         sorted.sort_unstable();
         sorted[sorted.len() / 2]
+    }
+
+    /// `Device::import_dma_buf` of one dma-buf, at lengths a guest's memory takes: whole at 64 KiB
+    /// and past it, and blocks of 4 to 16 KiB, alone and padded to the device's replay granule
+    /// where it has one. The shapes take turns, `SHOTS` times each: the call's median and longest,
+    /// and the median time from the block's drop to its release, printed. On an instance without
+    /// the validation layer, whose own cost would be the count.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_device_times_one_dma_buf_import() {
+        const SHOTS: usize = 400;
+        let instance = crate::tests::validation::bare(&[]);
+        on_each_device(Label::ImportOneDmaBufTime, &instance, |name, _, device| {
+            if device.core().imports.dma_buf.is_none() {
+                println!("one dma-buf import time: {name}: imports no dma-buf; not timed");
+                return;
+            }
+            const KIB: u64 = 1 << 10;
+            let memfd = memfd(16384 * KIB);
+            let mut shapes = vec![64, 1024, 16384, 4, 8, 16]
+                .into_iter()
+                .map(|kib| (kib * KIB, kib * KIB))
+                .collect::<Vec<_>>();
+            if let Some(granule) = device.dma_buf_replay_granule() {
+                shapes.extend(
+                    [4, 8, 16].map(|kib| ((kib * KIB).next_multiple_of(granule), kib * KIB)),
+                );
+            }
+            let mut times = vec![(Vec::new(), Vec::new()); shapes.len()];
+            for _ in 0..SHOTS {
+                for (&(chunk, length), (calls, frees)) in shapes.iter().zip(&mut times) {
+                    let Some(fd) = udmabuf(&memfd, 0, chunk) else {
+                        println!("one dma-buf import time: {name}: no /dev/udmabuf; not timed");
+                        return;
+                    };
+                    let (release, released) = releasing();
+                    let start = Instant::now();
+                    let made = device.import_dma_buf((fd, chunk), length, release);
+                    let took = start.elapsed().as_nanos();
+                    let Ok((block, _)) = made else {
+                        println!("one dma-buf import time: {name}: no type for it; not timed");
+                        return;
+                    };
+                    let start = Instant::now();
+                    drop(block);
+                    while !released.load(Ordering::SeqCst) {
+                        std::hint::spin_loop();
+                    }
+                    frees.push(start.elapsed().as_nanos());
+                    calls.push(took);
+                }
+            }
+            for ((chunk, length), (calls, frees)) in shapes.into_iter().zip(times) {
+                println!(
+                    "one dma-buf import time: {name}: {length} bytes in a dma-buf of {chunk}: call \
+                     median {} ns, longest {} ns; drop to release median {} ns",
+                    median(&calls),
+                    calls.iter().max().expect("a shot"),
+                    median(&frees),
+                );
+            }
+        });
     }
 
     /// `Device::import_dma_bufs` of 8 dma-bufs over 29 MiB of one memfd, each one run of a whole

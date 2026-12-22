@@ -68,17 +68,32 @@ pub(crate) fn enabled(core: &Core) -> Result<(), Error> {
     (core.capture_replay).map_err(|gap| Error::Limit(Limit::NoCaptureReplay { gap }))
 }
 
-/// Whether `core` takes `capture`, one of `identity`.
+/// Whether `core` takes `capture`, one of `identity`, by the call for imports (`imports`) or by the
+/// one for blocks of the pool.
 ///
 /// Err: [`Limit::NoCaptureReplay`] on a device without capture and replay;
-/// [`Refusal::ReplayIdentity`] where the identity is another's; [`Refusal::Unreplayable`] where the
-/// capture holds no opaque address of its memory.
-pub(crate) fn check(core: &Core, capture: &BlockCaptureInfo, identity: &[u8]) -> Result<(), Error> {
+/// [`Refusal::ReplayIdentity`] where the identity is another's; [`Refusal::ReplayKind`] where the
+/// capture is the other call's; [`Refusal::Unreplayable`] where the capture holds no opaque address
+/// of its buffer, or, for a block of the pool, of its memory.
+pub(crate) fn check(
+    core: &Core,
+    capture: &BlockCaptureInfo,
+    imports: bool,
+    identity: &[u8],
+) -> Result<(), Error> {
     enabled(core)?;
     if let Some(differs) = differs(&self::identity(core), identity) {
         return Err(Error::Refused(Refusal::ReplayIdentity { differs }));
     }
-    if capture.opaque_memory_address == 0 {
+    if capture.imported != imports {
+        let imported = capture.imported;
+        return Err(Error::Refused(Refusal::ReplayKind { imported }));
+    }
+    let opaque = match imports {
+        true => capture.opaque_buffer_address,
+        false => capture.opaque_memory_address,
+    };
+    if opaque == 0 {
         let cause = Unreplayable::NoAddress;
         return Err(Error::Refused(Refusal::Unreplayable { cause }));
     }

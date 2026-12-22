@@ -142,6 +142,10 @@ it: host memory by its address (`Device::import_host_memory`) or, on Linux, a dm
 do where they refuse, is the consumer's; every refusal comes before any allocation is attempted,
 with nothing imported ([its README](../crates/metal2vulkan-runtime/README.md), "Imported blocks").
 
+A consumer that will take an import's device address again in a later process pads its dma-bufs to a
+multiple of `Device::dma_buf_replay_granule`, where that is `Some`, with pages of its own, and names
+the memory's own length apart (the same README, "Replaying a block's address").
+
 ## 7. Memory another API writes
 
 A block the consumer exports (an opaque fd or a dma-buf on a Unix host, an NT handle on Windows)

@@ -268,7 +268,7 @@ mod on_device {
         let file = File::from(memfd);
         file.write_all_at(bytes, 0).expect("the CPU's bytes");
         let (release, released) = releasing();
-        match device.import_dma_buf(fd, len, release) {
+        match device.import_dma_buf((fd, len), len, release) {
             Ok((block, _)) => Some((block, file, released)),
             Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
                 println!("{test}: {name}: no type taken for the dma-buf; not run");
@@ -1589,7 +1589,7 @@ mod on_device {
         (file.write_all_at(&round_bytes(len, 0), 0)).expect("the CPU's bytes");
         let (release, released) = releasing();
         let (_, before) = open_fds(of);
-        match device.import_dma_buf(fd, len, release) {
+        match device.import_dma_buf((fd, len), len, release) {
             Ok((block, _)) => Some(Counted {
                 block,
                 file,

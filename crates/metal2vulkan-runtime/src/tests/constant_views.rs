@@ -454,7 +454,7 @@ mod on_device {
                     println!("SKIPPED: {name}: no /dev/udmabuf here");
                     return;
                 };
-                let block = match device.import_dma_buf(fd, len, None) {
+                let block = match device.import_dma_buf((fd, len), len, None) {
                     Ok((block, _)) => block,
                     // No import of a dma-buf of host pages here, of any length.
                     Err(Error::Limit(

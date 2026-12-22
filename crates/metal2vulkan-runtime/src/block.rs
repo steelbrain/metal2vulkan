@@ -62,14 +62,17 @@ impl Block {
     /// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
     /// on a later device of the same physical device, driver and build needs, with
     /// [`Device::replay_identity`](crate::Device::replay_identity), to take this block again at
-    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)).
+    /// its device address ([`BlockCaptureInfo`](crate::BlockCaptureInfo)); for an import of
+    /// dma-bufs, what `Device::import_dma_bufs_replayed` (on Unix) needs.
     ///
     /// Err: [`Limit::NoCaptureReplay`](crate::Limit::NoCaptureReplay) on a device whose
     /// [`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
-    /// is false; [`Refusal::Unreplayable`](crate::Refusal::Unreplayable) for an imported or exported
-    /// block, whose address a later device gives no block again: a consumer that asks before it
-    /// ends its process learns there that such a block lives; [`Error::Quiesced`] once the
-    /// device is torn down.
+    /// is false; [`Refusal::Unreplayable`](crate::Refusal::Unreplayable) for a block whose address
+    /// a later device gives no block again, naming why ([`Unreplayable`](crate::Unreplayable)): an
+    /// exported block, host memory, and dma-bufs where `Device::dma_buf_replay_granule` (on Unix)
+    /// is `None`, or one whose length is no multiple of it. A consumer that asks before it ends
+    /// its process learns there that such a block lives; [`Error::Quiesced`] once the device is
+    /// torn down.
     pub fn capture_info(&self) -> Result<memory::BlockCaptureInfo, Error> {
         let (core, block) = self.held()?;
         crate::replay::enabled(&core)?;

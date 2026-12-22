@@ -946,9 +946,9 @@ impl Device {
             mut unified_layouts,
             mut graphics_pipeline_library,
         } = enabled_features;
-        // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
-        // the device's queries offer that import: it changes no other path, as only that import
-        // makes a sparse buffer.
+        // `sparseBinding` for imports of dma-bufs behind a sparse buffer
+        // (`Device::import_dma_bufs`), only where the device's queries offer that: it changes no
+        // other path, as only such an import makes a sparse buffer.
         // SAFETY: as for the floor check.
         let sparse = unsafe {
             crate::import::binds_dma_bufs(
@@ -956,10 +956,11 @@ impl Device {
                 raw,
                 &families[family as usize],
                 &capabilities.extensions,
+                capabilities.buffer_device_address_capture_replay,
             )
         };
         let core = vk::PhysicalDeviceFeatures {
-            sparse_binding: core.sparse_binding | vk::Bool32::from(sparse),
+            sparse_binding: core.sparse_binding | vk::Bool32::from(sparse.is_some()),
             ..core
         };
         let mut features = vk::PhysicalDeviceFeatures2::default()
@@ -1172,7 +1173,8 @@ impl Device {
         #[cfg(unix)]
         let imports = imports.with_sparse(
             &device,
-            sparse.then_some(properties.properties.limits.sparse_address_space_size),
+            properties.properties.limits.sparse_address_space_size,
+            sparse,
         );
         // SAFETY: as above.
         let exports = unsafe { Exports::new(vk_instance, raw, &device, &capabilities.extensions) };
@@ -1783,7 +1785,8 @@ impl Device {
     /// `bufferDeviceAddressCaptureReplay`, which it does where the device reports it and its driver
     /// is not one of [`DriverBug::CaptureReplay`]: then every allocation of the pool is made with
     /// the capture-replay flags, a block of the pool answers [`Block::capture_info`], and
-    /// [`Device::take_block_replayed`] takes one again at its device address.
+    /// [`Device::take_block_replayed`] takes one again at its device address. Whether an import's
+    /// is taken again too is `Device::dma_buf_replay_granule`'s answer, on Unix.
     pub fn buffer_device_address_capture_replay(&self) -> bool {
         self.shared.core.capture_replay.is_ok()
     }
@@ -1815,11 +1818,13 @@ impl Device {
     /// [`buffer_device_address_capture_replay`](Self::buffer_device_address_capture_replay) is
     /// false; [`Refusal::ReplayIdentity`] where `identity` is another build's, device's or
     /// driver's, naming which; [`Refusal::Unreplayable`] where the capture holds no opaque
-    /// address of its memory; [`Refusal::ReplayRange`] where the capture's block is no block of
-    /// the pool; [`Error::Vulkan`] with `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device
-    /// cannot make the allocation at the capture's addresses (another allocation of the device
-    /// holds them), and [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it
-    /// elsewhere; what [`Device::take_block`] returns besides; [`Error::Quiesced`].
+    /// address of its memory; [`Refusal::ReplayKind`] for an import's capture, which
+    /// `Device::import_dma_bufs_replayed` (on Unix) takes; [`Refusal::ReplayRange`] where the
+    /// capture's block is no block of the pool; [`Error::Vulkan`] with
+    /// `VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS` where the device cannot make the allocation at
+    /// the capture's addresses (another allocation of the device holds them), and
+    /// [`Limit::ReplayAddress`](crate::Limit::ReplayAddress) where it made it elsewhere; what
+    /// [`Device::take_block`] returns besides; [`Error::Quiesced`].
     pub fn take_block_replayed(
         &self,
         capture: memory::BlockCaptureInfo,
@@ -1829,7 +1834,7 @@ impl Device {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        crate::replay::check(core, &capture, identity)?;
+        crate::replay::check(core, &capture, false, identity)?;
         let site = Site::take(capture.class);
         let memory = (core.pool).take_replayed(core, capture, core.max_block_len, site)?;
         let info = memory.info();

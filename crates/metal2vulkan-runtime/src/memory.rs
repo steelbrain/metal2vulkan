@@ -384,8 +384,9 @@ impl AllocationId {
 }
 
 /// No Metal counterpart: what [`Device::take_block_replayed`](crate::Device::take_block_replayed)
-/// needs to take a block of the pool again at its device address on a later device, read from a
-/// block by [`Block::capture_info`](crate::Block::capture_info) on a device whose
+/// needs to take a block of the pool again at its device address on a later device, and
+/// `Device::import_dma_bufs_replayed` (on Unix) to import dma-bufs again at an import's, read from
+/// a block by [`Block::capture_info`](crate::Block::capture_info) on a device whose
 /// [`Device::buffer_device_address_capture_replay`](crate::Device::buffer_device_address_capture_replay)
 /// is true: Vulkan's capture of the block's allocation (`vkGetBufferOpaqueCaptureAddress` and
 /// `vkGetDeviceMemoryOpaqueCaptureAddress`), and where the block lies in it. Metal has no way to
@@ -400,7 +401,8 @@ impl AllocationId {
 pub struct BlockCaptureInfo {
     /// The block's storage mode.
     pub class: MemoryClass,
-    /// The length of the allocation the block is a range of.
+    /// The length of the allocation the block is a range of; of an import of dma-bufs, their bytes
+    /// together.
     pub alloc_len: u64,
     /// The offset of the block's first byte in that allocation
     /// ([`BlockInfo::offset`](crate::BlockInfo::offset)).
@@ -413,8 +415,13 @@ pub struct BlockCaptureInfo {
     pub gpu_address: u64,
     /// `vkGetBufferOpaqueCaptureAddress` of the allocation's `VkBuffer`.
     pub opaque_buffer_address: u64,
-    /// `vkGetDeviceMemoryOpaqueCaptureAddress` of the allocation's `VkDeviceMemory`.
+    /// `vkGetDeviceMemoryOpaqueCaptureAddress` of the allocation's `VkDeviceMemory`; 0 for an
+    /// import, whose memory has none (`VUID-VkMemoryAllocateInfo-opaqueCaptureAddress-03333`).
     pub opaque_memory_address: u64,
+    /// The block is an import of dma-bufs, which `Device::import_dma_bufs_replayed` (on Unix)
+    /// takes again; false for a block of the pool, which
+    /// [`Device::take_block_replayed`](crate::Device::take_block_replayed) does.
+    pub imported: bool,
 }
 
 /// Nearest Metal counterpart: the memory of a placement `MTLHeap`, which the consumer places
@@ -437,7 +444,8 @@ pub struct BlockInfo {
     /// Its storage mode.
     pub class: MemoryClass,
     /// The length asked for, rounded up to 64 KiB (to the device's `bufferImageGranularity`
-    /// where that is larger); an imported block's, the length imported.
+    /// where that is larger); an imported block's, the length it was
+    /// imported as.
     pub len: u64,
     /// The allocation it is a range of, which [`BlockMappings::map`] was told of before this
     /// block went out; an imported or exported block's own, of which no hook is told.
@@ -585,10 +593,16 @@ pub(crate) struct Memory {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Own {
     /// An import of memory the consumer brought ([`import`]): of `handle`, into the memory type
-    /// `memory_type`.
+    /// `memory_type`, of `bytes`, its allocation size, which the block's length may be below
+    /// (`crate::Device::import_dma_buf`, on Unix).
     Import {
         handle: crate::ImportHandle,
         memory_type: u32,
+        bytes: u64,
+        /// Of a dma-buf's import whose buffer is a sparse one, which its memory is bound into
+        /// ([`bound_block`]), that buffer's; else why its address is not taken again.
+        #[cfg(unix)]
+        bound: Result<Bound, Unreplayable>,
     },
     /// A dedicated allocation the consumer shares by a handle of `handle`'s kind ([`export`],
     /// [`export_surface`]), of `bytes`, its allocation size.
@@ -605,21 +619,26 @@ pub(crate) enum Own {
         /// The other API's queue family, which its hand-overs name (`crate::handed`).
         family: u32,
     },
-    /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]): its sparse buffer,
-    /// bound to its chunks' imports by the bind that signals `bind` on the binds' timeline
-    /// ([`crate::import::Sparse`]), whose memory requirements name `space` bytes of the sparse
-    /// address space. Its memory is its chunks', each a block of its own given back after it
-    /// ([`sparse_block`]).
+    /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]), of `bytes` together:
+    /// its sparse buffer, which its chunks' imports are bound into. Its memory is its chunks', each
+    /// a block of its own given back after it ([`sparse_block`]).
     #[cfg(unix)]
-    Sparse {
-        /// The bind's value.
-        bind: u64,
-        /// The bytes of the sparse address space it takes.
-        space: u64,
-    },
+    Sparse { bytes: u64, bound: Bound },
     /// One dma-buf's import under such a buffer: memory and no buffer.
     #[cfg(unix)]
     Chunk,
+}
+
+/// A sparse buffer that dma-bufs' imports are bound into ([`crate::import::Sparse`]).
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Bound {
+    /// The value its bind signals on the binds' timeline.
+    pub(crate) bind: u64,
+    /// The bytes of the sparse address space its memory requirements name.
+    pub(crate) space: u64,
+    /// Its opaque capture address, where it was made for capture and replay.
+    pub(crate) opaque: Option<u64>,
 }
 
 impl Memory {
@@ -667,13 +686,46 @@ impl Memory {
         matches!(self.own, Some(Own::Export { .. }))
     }
 
-    /// Why its device address cannot be taken again on a later device
-    /// ([`Pool::take_replayed`]): `None` for a block of the pool.
-    pub(crate) fn unreplayable(&self) -> Option<Unreplayable> {
-        match (self.own, self.imported()) {
-            (None, _) => None,
-            (_, true) => Some(Unreplayable::Imported),
-            (_, false) => Some(Unreplayable::Exported),
+    /// The bytes of its memory: an import's allocation size, which its length may be below, and
+    /// every other block's length.
+    pub(crate) fn bytes(&self) -> u64 {
+        match self.own {
+            Some(Own::Import { bytes, .. }) => bytes,
+            #[cfg(unix)]
+            Some(Own::Sparse { bytes, .. }) => bytes,
+            _ => self.len,
+        }
+    }
+
+    /// The sparse buffer it reaches its dma-bufs through, where it is such an import.
+    #[cfg(unix)]
+    fn sparse(&self) -> Option<Bound> {
+        match self.own {
+            Some(Own::Import { bound, .. }) => bound.ok(),
+            Some(Own::Sparse { bound, .. }) => Some(bound),
+            _ => None,
+        }
+    }
+
+    /// The opaque capture address of an import's buffer, by which a later device imports at its
+    /// device address (`crate::Device::import_dma_bufs_replayed`, on Unix); `None` for a block of
+    /// the pool, whose allocation holds its own ([`Pool::take_replayed`]).
+    ///
+    /// Err: why the block's device address cannot be taken again.
+    fn replayed_by(&self) -> Result<Option<u64>, Unreplayable> {
+        match self.own {
+            None => Ok(None),
+            #[cfg(unix)]
+            Some(Own::Import { bound, .. }) => {
+                (bound?.opaque.map(Some)).ok_or(Unreplayable::Imported)
+            }
+            #[cfg(unix)]
+            Some(Own::Sparse { bound, .. }) => {
+                (bound.opaque.map(Some)).ok_or(Unreplayable::Imported)
+            }
+            #[cfg(not(unix))]
+            Some(Own::Import { .. }) => Err(Unreplayable::Imported),
+            Some(_) => Err(Unreplayable::Exported),
         }
     }
 
@@ -2629,11 +2681,23 @@ impl Pool {
 
     /// What a replay of block `memory` needs ([`BlockCaptureInfo`]).
     ///
-    /// Err: [`Refusal::Unreplayable`] for a block that is an allocation of its own outside the
-    /// pool; [`Error::Quiesced`] once the teardown took the pool's allocations.
+    /// Err: [`Refusal::Unreplayable`] for an exported block, and for an import whose buffer was not
+    /// made for capture and replay; [`Error::Quiesced`] once the teardown took the pool's
+    /// allocations.
     pub(crate) fn capture_info(&self, memory: &Memory) -> Result<BlockCaptureInfo, Error> {
-        if let Some(cause) = memory.unreplayable() {
-            return Err(Error::Refused(Refusal::Unreplayable { cause }));
+        let opaque = (memory.replayed_by())
+            .map_err(|cause| Error::Refused(Refusal::Unreplayable { cause }))?;
+        if let Some(opaque) = opaque {
+            return Ok(BlockCaptureInfo {
+                class: memory.class,
+                alloc_len: memory.bytes(),
+                offset: memory.base,
+                len: memory.len,
+                gpu_address: memory.address,
+                opaque_buffer_address: opaque,
+                opaque_memory_address: 0,
+                imported: true,
+            });
         }
         let mut state = self.lock();
         let allocation = (state.find(memory.class, memory.memory)).ok_or(Error::Quiesced)?;
@@ -2645,7 +2709,88 @@ impl Pool {
             gpu_address: memory.address,
             opaque_buffer_address: allocation.opaque.buffer,
             opaque_memory_address: allocation.opaque.memory,
+            imported: false,
         })
+    }
+
+    /// Before an import's buffer is made again at the device address `wanted`, `len` bytes long
+    /// (`crate::Device::import_dma_bufs_replayed`, on Unix): the idle allocations of the pool there
+    /// are freed ([`clear`](Self::clear)), and the block-maker thread makes nothing ahead of need
+    /// until what this answers drops.
+    ///
+    /// Err: [`Error::Quiesced`].
+    #[cfg(unix)]
+    pub(crate) fn clear_for_replay(
+        &self,
+        core: &Core,
+        wanted: u64,
+        len: u64,
+    ) -> Result<Replaying<'_>, Error> {
+        {
+            let mut state = self.lock();
+            if state.stop {
+                return Err(Error::Quiesced);
+            }
+            state.replays += 1;
+        }
+        let replaying = Replaying(self);
+        self.await_maker();
+        let met = self.idle_at(&self.lock(), wanted, len);
+        self.clear(core, met);
+        Ok(replaying)
+    }
+
+    /// Waits out what the block-maker thread began before the calling replay ([`Replaying`]): a
+    /// make ahead of need may have landed at the capture's address, and a free still holds its
+    /// range until it ends.
+    fn await_maker(&self) {
+        let mut state = self.lock();
+        while state.making_ahead {
+            state = self.wait(state);
+        }
+        drop(state);
+        self.await_frees(0);
+    }
+
+    /// The idle allocations whose device addresses are among the `len` bytes at `wanted`; one
+    /// address space serves both classes.
+    fn idle_at(&self, state: &State, wanted: u64, len: u64) -> Vec<Met> {
+        let end = wanted.saturating_add(len);
+        (state.allocations.iter().flatten())
+            .filter(|a| a.live == 0 && a.address < end && wanted < a.address + a.len)
+            .map(|a| (a.class, a.memory, a.idle_since, a.wait))
+            .collect()
+    }
+
+    /// Frees the idle allocations `met` ([`idle_at`](Self::idle_at)) on this thread, each after the
+    /// consumer's unmap of it and once the work committed before it went idle has completed, as
+    /// the idle rule frees one ([`idle_step`]): one still reachable by that work stays, as does one
+    /// a take landed in since.
+    fn clear(&self, core: &Core, met: Vec<Met>) {
+        {
+            let _paced = Paced::here(core);
+            for (class, memory, since, mut wait) in met {
+                // Off the lock, as the idle rule learns it: the work lock is taken under it.
+                if !wait.over(core) {
+                    continue;
+                }
+                let mut state = self.lock();
+                // Still in the idle time whose wait was read: no take landed in it since.
+                let idle = (state.find(class, memory))
+                    .is_some_and(|a| a.live == 0 && a.idle_since == since);
+                let Some(allocation) = idle.then(|| state.take_out(class, memory)).flatten() else {
+                    continue;
+                };
+                self.settle(&mut state, class);
+                let free = Freeing::begin(self, &mut state);
+                drop(state);
+                free_idle(core, allocation, Cause::Short);
+                free.ended();
+                self.lock().freed_at[class.index()] = crate::host_time();
+            }
+        }
+        // And what it began to free since, which it does while a replay runs.
+        self.await_frees(0);
     }
 
     /// Takes block `capture` of the pool again at its device address: a free range of the
@@ -2723,54 +2868,17 @@ impl Pool {
             id
         };
         let _replaying = Replaying(self);
-        // Wait out what the block-maker thread began before the replay: a make ahead of need may
-        // have landed at the capture's address, and a free still holds its range until it ends.
-        {
-            let mut state = self.lock();
-            while state.making_ahead {
-                state = self.wait(state);
-            }
-        }
-        self.await_frees(0);
-        // The device addresses the replay's allocation takes; one address space serves both
-        // classes.
-        let end = wanted.saturating_add(alloc_len);
-        let met: Vec<(MemoryClass, vk::DeviceMemory, Stamp, Wait)> = {
+        self.await_maker();
+        let met = {
             let mut state = self.lock();
             if let Some(carve) = state.take_at(class, wanted, alloc_len, offset, len) {
                 self.settle(&mut state, class);
                 drop(state);
                 return Ok(self.took(class, carve.block(id, class, len), started, false));
             }
-            (state.allocations.iter().flatten())
-                .filter(|a| a.live == 0 && a.address < end && wanted < a.address + a.len)
-                .map(|a| (a.class, a.memory, a.idle_since, a.wait))
-                .collect()
+            self.idle_at(&state, wanted, alloc_len)
         };
-        {
-            let _paced = Paced::here(core);
-            for (class, memory, since, mut wait) in met {
-                // Off the lock, as the idle rule learns it: the work lock is taken under it.
-                if !wait.over(core) {
-                    continue;
-                }
-                let mut state = self.lock();
-                // Still in the idle time whose wait was read: no take landed in it since.
-                let idle = (state.find(class, memory))
-                    .is_some_and(|a| a.live == 0 && a.idle_since == since);
-                let Some(allocation) = idle.then(|| state.take_out(class, memory)).flatten() else {
-                    continue;
-                };
-                self.settle(&mut state, class);
-                let free = Freeing::begin(self, &mut state);
-                drop(state);
-                free_idle(core, allocation, Cause::Short);
-                free.ended();
-                self.lock().freed_at[class.index()] = crate::host_time();
-            }
-        }
-        // And what it began to free since, which it does while a replay runs.
-        self.await_frees(0);
+        self.clear(core, met);
         let (number, freed_at) = {
             let mut state = self.lock();
             (allocation_number(&mut state), state.freed_at[index])
@@ -3614,7 +3722,11 @@ pub(crate) fn run(core: Arc<Core>) {
 /// [`State::replays`] as it began: its drop, at every exit of the replay, a `?` or a panic
 /// among them, takes it out again and wakes the block-maker thread, which makes ahead of need
 /// again once no replay runs.
-struct Replaying<'a>(&'a Pool);
+pub(crate) struct Replaying<'a>(&'a Pool);
+
+/// An idle allocation a replay frees ([`Pool::clear`]): its class, its memory, when it went idle,
+/// and the wait noted then.
+type Met = (MemoryClass, vk::DeviceMemory, Stamp, Wait);
 
 impl Drop for Replaying<'_> {
     fn drop(&mut self) {
@@ -4347,7 +4459,8 @@ impl ImportFailed {
     }
 }
 
-/// Makes an import's block: a buffer of `info`'s length for `handle`, the import `info` asks
+/// Makes an import's block of `block_len` bytes: a buffer of `info`'s length, which is that or
+/// more, for `handle`, the import `info` asks
 /// for (counted against the device's allocations, [`allocate`]), bound to the buffer at its first
 /// byte, the buffer's address, and its numbers: the block's, and its allocation's, which no hook
 /// is told of. `mapping` is the host address of its bytes, where the consumer imported them by
@@ -4361,6 +4474,7 @@ impl ImportFailed {
 pub(crate) unsafe fn import(
     core: &Core,
     info: &vk::MemoryAllocateInfo<'_>,
+    block_len: u64,
     handle: vk::ExternalMemoryHandleTypeFlags,
     mapping: Option<Mapping>,
     own: Own,
@@ -4408,9 +4522,8 @@ pub(crate) unsafe fn import(
         }));
     }
     let (id, allocation) = core.pool.own_numbers();
-    let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
-    let address = unsafe { device.get_buffer_device_address(&address) };
+    let address = unsafe { address_of(core, buffer) };
     let class = match own {
         Own::Import { .. } => {
             core.counters.imported(len);
@@ -4426,7 +4539,7 @@ pub(crate) unsafe fn import(
     Ok(Memory {
         id,
         class,
-        len,
+        len: block_len,
         allocation,
         memory,
         base: 0,
@@ -4439,36 +4552,67 @@ pub(crate) unsafe fn import(
     })
 }
 
-/// Makes the sparse buffer of an import over several dma-bufs ([`crate::Device::import_dma_bufs`]):
-/// `len` bytes of the floor's usage, for dma-bufs, made with `VK_BUFFER_CREATE_SPARSE_BINDING_BIT`,
-/// bound to nothing yet; with its memory requirements.
+/// The device address of `buffer`'s first byte.
+///
+/// # Safety
+///
+/// `buffer` is `core`'s, made with device-address usage, and bound to memory unless it is sparse
+/// (`VUID-VkBufferDeviceAddressInfo-buffer-02600`).
+pub(crate) unsafe fn address_of(core: &Core, buffer: vk::Buffer) -> u64 {
+    let of = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+    // SAFETY: the caller's.
+    unsafe { core.device.get_buffer_device_address(&of) }
+}
+
+/// The opaque capture address of `buffer`.
+///
+/// # Safety
+///
+/// As for [`address_of`]; `buffer` was made for capture and replay, on a device made with that
+/// feature.
+#[cfg(unix)]
+pub(crate) unsafe fn opaque_address_of(core: &Core, buffer: vk::Buffer) -> u64 {
+    let of = vk::BufferDeviceAddressInfo::default().buffer(buffer);
+    // SAFETY: the caller's.
+    unsafe { core.device.get_buffer_opaque_capture_address(&of) }
+}
+
+/// Makes the sparse buffer dma-bufs' imports are bound into ([`crate::import::Sparse`]): `len`
+/// bytes of the floor's usage, for dma-bufs, made with `flags`, bound to nothing yet; at the opaque
+/// capture address `opaque`, where the caller replays one.
 ///
 /// Err: [`Error::Vulkan`] where the buffer cannot be made.
 ///
 /// # Safety
 ///
-/// The device was made with `sparseBinding` for such buffers ([`crate::import::binds_dma_bufs`]),
-/// and `len` is at most its `maxBufferSize`.
+/// `flags` hold `VK_BUFFER_CREATE_SPARSE_BINDING_BIT`, the device was made with the features they
+/// ask and imports a dma-buf for such buffers ([`crate::import::binds_dma_bufs`]), they hold the
+/// capture-replay flag where `opaque` is `Some`
+/// (`VUID-VkBufferCreateInfo-opaqueCaptureAddress-03337`), and `len` is at most the device's
+/// `maxBufferSize`.
 #[cfg(unix)]
 pub(crate) unsafe fn sparse_buffer(
     core: &Core,
     len: u64,
-) -> Result<(vk::Buffer, vk::MemoryRequirements), Error> {
+    flags: vk::BufferCreateFlags,
+    opaque: Option<u64>,
+) -> Result<vk::Buffer, Error> {
     let device = &core.device;
     let mut external = vk::ExternalMemoryBufferCreateInfo::default()
         .handle_types(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT);
-    let info = vk::BufferCreateInfo::default()
-        .flags(vk::BufferCreateFlags::SPARSE_BINDING)
+    let mut at = vk::BufferOpaqueCaptureAddressCreateInfo::default()
+        .opaque_capture_address(opaque.unwrap_or_default());
+    let mut info = vk::BufferCreateInfo::default()
+        .flags(flags)
         .size(len)
         .usage(floor::BUFFER_USAGE)
         .sharing_mode(vk::SharingMode::EXCLUSIVE)
         .push_next(&mut external);
+    if opaque.is_some() {
+        info = info.push_next(&mut at);
+    }
     // SAFETY: the caller's.
-    let buffer =
-        unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
-    // SAFETY: the buffer is live.
-    let needs = unsafe { device.get_buffer_memory_requirements(buffer) };
-    Ok((buffer, needs))
+    unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))
 }
 
 /// Imports one dma-buf of an import over several, `info`'s, with no buffer: counted against the
@@ -4510,18 +4654,54 @@ pub(crate) unsafe fn free_chunk(core: &Core, memory: vk::DeviceMemory, bytes: u6
     core.counters.import_freed(bytes);
 }
 
-/// What [`sparse_block`] makes a block of: the sparse buffer of `len` bytes, its chunks' imports
-/// in order with their lengths, the memory type they are of, the bind's value, the sparse address
-/// space its memory requirements name, and its numbers.
+/// What [`sparse_block`] and [`bound_block`] make a block of `len` bytes of: the sparse buffer, its
+/// chunks' imports in order with their lengths, the memory type they are of, the buffer's bind, and
+/// the block's numbers.
 #[cfg(unix)]
 pub(crate) struct SparseParts {
     pub(crate) buffer: vk::Buffer,
     pub(crate) len: u64,
     pub(crate) chunks: Vec<(vk::DeviceMemory, u64)>,
     pub(crate) index: u32,
-    pub(crate) bind: u64,
-    pub(crate) space: u64,
+    pub(crate) bound: Bound,
     pub(crate) numbers: (BlockId, AllocationId),
+}
+
+/// The block of a dma-buf's one import whose buffer is a sparse one ([`Own::Import`]'s `bound`):
+/// as an import with a plain buffer ([`import`]) in all but its buffer, its memory the import's,
+/// which an image over it binds in.
+#[cfg(unix)]
+pub(crate) fn bound_block(core: &Arc<Core>, parts: SparseParts, release: Option<Release>) -> Block {
+    let SparseParts {
+        buffer,
+        len,
+        chunks,
+        index,
+        bound,
+        numbers: (id, allocation),
+    } = parts;
+    let (memory, bytes) = chunks.first().copied().unwrap_or_default();
+    let memory = Memory {
+        id,
+        class: MemoryClass::Shared,
+        len,
+        allocation,
+        memory,
+        base: 0,
+        buffer,
+        // SAFETY: the buffer has device-address usage, and it is sparse.
+        address: unsafe { address_of(core, buffer) },
+        mapping: None,
+        device_local: core.device_local & (1 << index) != 0,
+        spilled: false,
+        own: Some(Own::Import {
+            handle: crate::ImportHandle::DmaBuf,
+            memory_type: index,
+            bytes,
+            bound: Ok(bound),
+        }),
+    };
+    Block::imported(memory, Arc::clone(core), release)
 }
 
 /// The block of an import over several dma-bufs: Shared, as an import is, over the sparse buffer
@@ -4539,15 +4719,12 @@ pub(crate) fn sparse_block(
         len,
         chunks,
         index,
-        bind,
-        space,
+        bound,
         numbers: (id, allocation),
     } = parts;
-    let address = vk::BufferDeviceAddressInfo::default().buffer(buffer);
-    // SAFETY: the buffer has device-address usage, and it is sparse
-    // (`VUID-vkGetBufferDeviceAddress-bufferDeviceAddress-03324`). Its addresses run over its
+    // SAFETY: the buffer has device-address usage, and it is sparse. Its addresses run over its
     // whole size (`VUID-VkDeviceAddress-size-11364`), across its chunks.
-    let address = unsafe { core.device.get_buffer_device_address(&address) };
+    let address = unsafe { address_of(core, buffer) };
     let device_local = core.device_local & (1 << index) != 0;
     let memory =
         |memory: vk::DeviceMemory, len: u64, buffer: vk::Buffer, address: u64, own: Own| Memory {
@@ -4568,6 +4745,7 @@ pub(crate) fn sparse_block(
         let held = memory(memory_of, chunk_len, vk::Buffer::null(), 0, Own::Chunk);
         Block::imported(held, Arc::clone(core), release)
     };
+    let bytes = chunks.iter().map(|&(_, bytes)| bytes).sum();
     let chunks = match chunks.split_last() {
         Some((&last, before)) => (before.iter())
             .map(|&before| chunk(before, None))
@@ -4575,7 +4753,7 @@ pub(crate) fn sparse_block(
             .collect(),
         None => Vec::new(),
     };
-    let own = Own::Sparse { bind, space };
+    let own = Own::Sparse { bytes, bound };
     let memory = memory(vk::DeviceMemory::null(), len, buffer, address, own);
     note(core, &memory);
     Block {
@@ -4871,30 +5049,25 @@ pub(crate) unsafe fn surface_view(
 /// Frees an imported or exported block given back: its buffer, then its memory, then runs an
 /// import's release, as the bytes are the consumer's alone again; of a surface's buffer on the
 /// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
-/// buffer alone, its bind complete ([`bound`]), and of each of its chunks, the memory alone, the
+/// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
+/// of each of its chunks, the memory alone, the
 /// last one's release after it. The submissions made during the `vkFreeMemory` are counted.
 fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
-    match memory.own {
-        // An import over several dma-bufs' buffer: its bind, the one use of it no command buffer
-        // held, completed before it was taken out of the queue, or before the teardown that frees
-        // it (`VUID-vkDestroyBuffer-buffer-00922`); its chunks, given back after it and freed in
-        // that order, free the memory.
-        #[cfg(unix)]
-        Some(Own::Sparse { space, .. }) => {
-            // SAFETY: as below, and the bind completed.
-            unsafe { core.device.destroy_buffer(memory.buffer, None) };
-            if let Some(sparse) = core.imports.sparse.as_ref() {
-                sparse.unreserve(space);
-            }
-            return;
-        }
-        // A chunk has no buffer.
-        #[cfg(unix)]
-        Some(Own::Chunk) => {}
-        // SAFETY: no GPU work that uses the block is pending (a command buffer or upload that
-        // uses it holds it until it retires), and no buffer of it is left.
-        _ => unsafe { core.device.destroy_buffer(memory.buffer, None) },
+    // SAFETY: no GPU work that uses the block is pending (a command buffer or upload that uses it
+    // holds it until it retires), and no buffer of it is left. A sparse buffer's bind, the one use
+    // of it no command buffer held, completed before it was taken out of the queue, or before the
+    // teardown that frees it (`VUID-vkDestroyBuffer-buffer-00922`). A chunk's buffer is null.
+    unsafe { core.device.destroy_buffer(memory.buffer, None) };
+    #[cfg(unix)]
+    if let (Some(bound), Some(sparse)) = (memory.sparse(), core.imports.sparse.as_ref()) {
+        sparse.unreserve(bound.space);
+    }
+    // An import over several dma-bufs: its chunks, given back after it and freed in that order,
+    // free the memory.
+    #[cfg(unix)]
+    if matches!(memory.own, Some(Own::Sparse { .. })) {
+        return;
     }
     // A surface's buffer on the opaque handle's allocation frees no memory: the block under it,
     // given back after it, does.
@@ -4912,7 +5085,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
             #[cfg(unix)]
             core.counters.surface_import_freed(memory.len);
         }
-        _ => core.counters.import_freed(memory.len),
+        _ => core.counters.import_freed(memory.bytes()),
     }
     if let Some(release) = release {
         release();
@@ -4920,16 +5093,14 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
 }
 
 /// Whether an imported or exported block given back may be freed as far as Vulkan's own work on it
-/// goes: for an import over several dma-bufs, once its bind completed, which no command buffer
-/// orders and none of the block's may have waited for, read on the host without waiting
-/// ([`Sparse::reached`](crate::import::Sparse::reached)); for every other block, at once. Its
-/// chunks, given back after it, wait behind it in the queue.
+/// goes: for an import of dma-bufs whose buffer is a sparse one, once its bind completed, which no
+/// command buffer orders and none of the block's may have waited for, read on the host without
+/// waiting ([`Sparse::reached`](crate::import::Sparse::reached)); for every other block, at once.
+/// Its chunks, given back after it, wait behind it in the queue.
 #[cfg(unix)]
 fn bound(core: &Core, memory: &Memory) -> bool {
-    match memory.own {
-        Some(Own::Sparse { bind, .. }) => {
-            (core.imports.sparse.as_ref()).is_none_or(|sparse| sparse.reached(core, bind))
-        }
+    match (memory.sparse(), core.imports.sparse.as_ref()) {
+        (Some(bound), Some(sparse)) => sparse.reached(core, bound.bind),
         _ => true,
     }
 }
