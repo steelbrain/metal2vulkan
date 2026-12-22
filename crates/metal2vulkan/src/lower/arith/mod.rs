@@ -712,6 +712,10 @@ pub struct ArithPlan {
     /// padded or bfloat form ([`ArithPlan::converts`]) by the device's arithmetic
     /// ([`extended_range`]): [`finish`] then records `PrecisionNote::DevicePackConversion`.
     pub extended_range: bool,
+    /// Whether the function takes a NaN as 0 by `OpIsNan`, as Metal does, outside a conversion that
+    /// records `PrecisionNote::DevicePackConversion` anyway ([`ArithPlan::tests_nan`]): [`finish`]
+    /// records the note where the entry declares no `SignedZeroInfNanPreserve` for 32 bits.
+    pub nan_tests: bool,
     /// How the module rounds an `f32` to `half` ([`narrow::round`]), decided by [`finish`] from
     /// the profile ([`narrow::quantize_form`]): the device's conversion to 16 bits and its
     /// widening under the float controls that make it Metal's, else that conversion as it is
@@ -741,6 +745,12 @@ impl ArithPlan {
         self.extended_range = true;
     }
 
+    /// Record that the function takes a NaN as 0 by `OpIsNan`, which a device may fold in an entry
+    /// without `SignedZeroInfNanPreserve` for 32 bits ([`ArithPlan::nan_tests`]).
+    pub fn tests_nan(&mut self) {
+        self.nan_tests = true;
+    }
+
     /// Record a fused multiply-add, selected: the device's `Fma`, on `float` or on 16-bit floats
     /// ([`ArithPlan::native_fma`]).
     pub fn take_fma(&mut self) {
@@ -765,7 +775,9 @@ pub const FAST_DIVIDE: &str = "arith.fdiv.fast";
 /// Complete the arith family's plan once every instruction and parameter is selected: declare
 /// `SignedZeroInfNanPreserve` for each required width the profile supports, and note
 /// `DeviceSignedZeroInfNan` for one it does not (the device's behavior is accepted and
-/// reported); then record `NativeFma` where a fused multiply-add takes the device's `Fma`
+/// reported), and `DevicePackConversion` where the function's own NaN tests run without the mode
+/// for 32 bits ([`ArithPlan::nan_tests`]); then record `NativeFma` where a fused multiply-add
+/// takes the device's `Fma`
 /// ([`ArithPlan::native_fma`]), and `NativeNanEncoding` where the entry reaches a signalling
 /// `float` NaN constant ([`nan::holds_signalling_float`]).
 pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
@@ -791,6 +803,10 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
         } else {
             cx.precision.insert(PrecisionNote::DeviceSignedZeroInfNan);
         }
+    }
+    // Without the mode a device may assume no NaN and fold the function's own tests.
+    if cx.families.arith.nan_tests && !cx.families.arith.modes.contains(&32) {
+        cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     // Every family selected its fused multiply-adds by now (a cube position's at selection).
     if cx.families.arith.native_fma {

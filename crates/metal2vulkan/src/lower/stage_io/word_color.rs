@@ -78,9 +78,14 @@ pub(super) fn plan(
         .word_colors
         .insert(color, word);
     cx.families.stage_io.words_written.insert(color, word);
-    // An 8-bit sRGB word encodes by the device's conversion.
-    if let WordAttachment::Srgb8 { .. } = word {
-        cx.precision.insert(PrecisionNote::DevicePackConversion);
+    match word {
+        // An 8-bit sRGB word encodes by the device's conversion.
+        WordAttachment::Srgb8 { .. } => {
+            cx.precision.insert(PrecisionNote::DevicePackConversion);
+        }
+        WordAttachment::Rgb9e5 => {}
+        // A packed channel takes a NaN as 0 by `OpIsNan` ([`encode`]).
+        WordAttachment::Packed16 { .. } => cx.families.arith.tests_nan(),
     }
     Ok(Some(IoType {
         numeric: IoNumeric::Uint,

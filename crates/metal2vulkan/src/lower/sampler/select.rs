@@ -2064,6 +2064,8 @@ fn clamps_reference(
     let clamps = mask & bit != 0;
     if clamps {
         compares.clamped |= bit;
+        // The clamp takes a NaN as 0 by `OpIsNan` (`emit::reference`).
+        cx.families.arith.tests_nan();
     }
     Ok(clamps)
 }

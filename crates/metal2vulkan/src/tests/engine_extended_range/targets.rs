@@ -433,7 +433,8 @@ fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
 /// attachment 1), keeps its interface variable's Metal type, declares four `float`s, and links with
 /// the UNORM image's format, Metal's mask on its channels (single-plane XR exchanges red and blue,
 /// `BGR10_XR`'s and the color plane's alpha bits written with its codes) and no blend, both modules
-/// passing L3; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
+/// passing L3, and notes the device's arithmetic of the codes (`DevicePackConversion`), which a
+/// blend by Vulkan of those codes does not; `RGB10A8_2P_XR10`'s alpha plane is an `R8_UNORM` attachment whose red the mask's
 /// alpha bit keeps. The sRGB twin computes these blends over a color fetch. Under premultiplied
 /// source-over, each linear format blends with Vulkan's source factor one over one minus the
 /// source alpha, which `BGRA10_XR` reads from a second output the function writes, Metal's
@@ -487,6 +488,10 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     assert_eq!(
                         f.interface.io.extended_unorm_colors,
                         BTreeMap::from([(0, recorded(ExtendedUnormColor::new(pf)))]),
+                        "{what}"
+                    );
+                    assert!(
+                        f.precision.contains(&PrecisionNote::DevicePackConversion),
                         "{what}"
                     );
                     let l = link(&[&v, &f], &render(&r), &p)
@@ -566,6 +571,13 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         continue;
                     }
                     let f = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    // Vulkan blends the linear formats' codes, so the function stores none; the sRGB
+                    // twin's it blends and encodes itself.
+                    assert_eq!(
+                        f.precision.contains(&PrecisionNote::DevicePackConversion),
+                        pf == PixelFormat::BGR10XRSRGB,
+                        "{what}"
+                    );
                     let blend = ExtendedUnormBlend::of(r.color_attachments[0].as_ref().unwrap());
                     assert_eq!(
                         f.interface.io.extended_unorm_colors,

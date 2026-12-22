@@ -20,7 +20,8 @@
 //! `arith::extended_range::write_codes`) as its field's value, over the field's maximum
 //! (`metal::format::extended_unorm_field`: a little above the code, which a device's conversion
 //! to the UNORM field stores as that code), `BGRA10_XR`'s low six bits zero; `BGR10_XR`'s alpha is
-//! 1, its two alpha bits ones, as Metal writes them.
+//! 1, its two alpha bits ones, as Metal writes them. The code is the device's arithmetic
+//! (`PrecisionNote::DevicePackConversion`).
 //!
 //! `BGR10_XR_sRGB` blends in linear light ([`linear_blend`]). When needed the
 //! destination is a decoded color fetch. The source is clamped to the linear-light values of codes
@@ -99,7 +100,13 @@ pub(super) fn plan(
     if !matches!(fmt, FloatFmt::F32 | FloatFmt::Half) {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
-    if e.pixel_format == PixelFormat::BGR10XRSRGB {
+    // The codes the function stores are the device's arithmetic (`write_codes` in [`encode`]). It
+    // stores none where Vulkan blends the image's codes, whose note is `ExtendedRangeBlend`.
+    let vulkan_blends = e.blend.is_some_and(|b| {
+        !b.stores_source(e.pixel_format)
+            && takes_shader_blend(e.pixel_format, &b, cx.profile).is_none()
+    });
+    if !vulkan_blends {
         cx.precision.insert(PrecisionNote::DevicePackConversion);
     }
     if let Some(b) = e.blend {

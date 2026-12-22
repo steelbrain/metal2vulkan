@@ -1617,7 +1617,10 @@ pub enum PrecisionNote {
     /// Metal rounds `c / D` once), a fragment function's read and write of an 8-bit sRGB attachment
     /// through its word view. So does every conversion of an extended-range, padded 10-bit or
     /// bfloat texel
-    /// (`lower::arith::extended_range`; `ArithPlan::converts` records it), on every device, no
+    /// (`lower::arith::extended_range`; `ArithPlan::converts` records it, and
+    /// `stage_io::extended_unorm_color` for the codes a fragment function stores to an XR attachment
+    /// held as UNORM codes, but where Vulkan blends those codes, [`PrecisionNote::ExtendedRangeBlend`]),
+    /// on every device, no
     /// Vulkan format holding them: a read `float(c - 384)` (a padded code's `float(c)`) times the
     /// `f32` nearest `1 / 510` (`1 / 1023`), a write `RoundEven` of the clamped value's `f32`
     /// product plus 384, an sRGB twin's colour the MSL transfer by the device's `Pow` on the
@@ -1632,13 +1635,22 @@ pub enum PrecisionNote {
     /// `RGB10A2Unorm_sRGB`'s colour within 1.64 steps) beyond the `Pow`'s bound, a `half` result
     /// within one `half` ulp. An extended-range or padded write takes a NaN lane as 0, as Metal
     /// does, by `OpIsNan`. In an entry that declares no `SignedZeroInfNanPreserve` for 32 bits
-    /// Vulkan lets a device assume that no lane is a NaN, so there a NaN lane's code may be any of
-    /// the lane's. A texture buffer held as
+    /// Vulkan lets a device assume that no value is a NaN or an infinity, so there a NaN lane's code
+    /// may be any of the lane's, and a NaN explicit level of an extended-range sample, which Metal
+    /// reads as 0, may read any level. A function whose entry declares no such mode records this
+    /// note for the same reason (`ArithPlan::nan_tests`) where it takes a NaN as 0 by `OpIsNan`
+    /// in a conversion that is otherwise Metal's: a channel stored to a packed 16-bit attachment
+    /// rendered through its word view, the alpha of the pipeline's private alpha test, and a depth
+    /// reference the pipeline's private clamp mask clamps, whose comparison may then pass or fail.
+    /// A texture buffer held as
     /// words (`metal::format::texel_buffer_form`) converts its extended-range texels the same way,
     /// and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and
     /// write record the note where the profile holds an extended-range format's texture buffers as
     /// words, and its write where it holds an 8-bit sRGB one's so, the routine converting every
-    /// format the profile holds as words. Its other conversions are exact: a normalized code to its correctly rounded
+    /// format the profile holds as words. In an entry without that mode a NaN channel of its
+    /// normalized formats may store any code too, and an infinity written to an `RG11B10Float` one
+    /// under `TextureWriteRoundingMode::NearestEven` the largest finite value. Its other
+    /// conversions are exact: a normalized code to its correctly rounded
     /// quotient, a value to the exact product's code rounded to nearest even, a half or small
     /// float exactly, and a write's half or small float toward zero, as Metal's kernel writes.
     /// Validation derives no tolerance from it.

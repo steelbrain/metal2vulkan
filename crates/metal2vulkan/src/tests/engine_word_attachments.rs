@@ -166,6 +166,12 @@ fn fragment_outputs_to_word_attachments_write_the_word() {
                     "{what}"
                 );
                 assert!(f.interface.io.color_writes.is_empty(), "{what}");
+                // The fills hold no float operation, so their entries let a device assume no NaN,
+                // which a packed channel stores as 0; an sRGB one's encode is the device's.
+                assert!(
+                    f.precision.contains(&PrecisionNote::DevicePackConversion),
+                    "{what}"
+                );
                 let color = f
                     .interface
                     .io

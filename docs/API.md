@@ -3253,7 +3253,9 @@ category, and says what makes an operation carry the note and what may differ. E
   every device. The same conversions
   serve an implicit imageblock access of a normalized attachment (a `half` load rounding the
   unpacked `float` once more), a fragment function's read and write of an 8-bit sRGB attachment
-  through its word view. So does every conversion of
+  through its word view. So does the code a fragment function stores to a `BGR10_XR`,
+  `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment held as UNORM codes, but where Vulkan
+  blends those codes (`PrecisionNote::ExtendedRangeBlend`), and every conversion of
   an extended-range, padded 10-bit or bfloat texel (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10`,
   `R10Unorm_X6`, `RG10Unorm_X12`, their sRGB twins, `RGB10A2Unorm_sRGB`, `R16Bfloat`, `RG16Bfloat`,
   `RGBA16Bfloat`), which no Vulkan format holds: a read is `float(c - 384)` (a padded code `c`)
@@ -3269,8 +3271,13 @@ category, and says what makes an operation carry the note and what may differ. E
   (`R10Unorm_X6_sRGB`'s and `RGB10A2Unorm_sRGB`'s colour 1.64 steps) beyond the `Pow`'s bound, a
   `half` result within one `half` ulp. An extended-range or padded write takes a NaN lane as 0,
   as Metal does, by `OpIsNan`; in an entry that declares no `SignedZeroInfNanPreserve` for 32 bits
-  Vulkan lets a device assume that no lane is a NaN, so there a NaN lane's code may be any of the
-  lane's. A texture buffer held as words converts its
+  Vulkan lets a device assume that no value is a NaN or an infinity, so there a NaN lane's code may
+  be any of the lane's, and a NaN explicit level of an extended-range sample, which Metal reads as
+  0, may read any level. A function whose entry declares no such mode records this note for the same
+  reason where it takes a NaN as 0 in a conversion that is otherwise Metal's: a channel stored to a
+  packed 16-bit attachment rendered through its word view, the alpha of the pipeline's private alpha
+  test, and a depth reference `fragmentDepthCompareClampMask` clamps, whose comparison may then pass
+  or fail. A texture buffer held as words converts its
   extended-range texels the same way, and encodes a write's 8-bit sRGB colour by
   `unorm4x8_srgb`'s pack; a `BGR10_XR_sRGB` write there takes the transfer alone, which at 32 of the
   16,385 steps of Metal's table (a magnitude of 0 to 2 in `1 / 8192`s) stores the code beside
@@ -3279,9 +3286,12 @@ category, and says what makes an operation carry the note and what may differ. E
   holds an
   extended-range format's texture buffers as words, and its write where it holds an 8-bit sRGB
   one's so, the routine converting every format the profile holds as words. Its other
-  conversions are exact: a normalized code to its correctly rounded quotient, a value to the exact
-  product's code rounded to nearest even, a half or small float exactly, and a write's half or
-  small float toward zero, as Metal's kernel writes. A fragment function's write in a pipeline of
+  conversions are exact, but that in an entry without that mode a NaN channel of its normalized
+  formats may store any code, and an infinity written to an `RG11B10Float` one under
+  `TextureWriteRoundingMode::NearestEven` the largest finite value: a normalized code to its
+  correctly rounded quotient, a value to the exact product's code rounded to nearest even, a half or
+  small float exactly, and a write's half or small float toward zero, as Metal's kernel writes. A
+  fragment function's write in a pipeline of
   `TextureWriteRoundingMode::NearestEven` rounds a half or small float to nearest even instead (a
   half-float channel's finite value past the largest to the infinity, an `RG11B10Float` channel's
   held at the largest finite value) and an `RGB9E5Float` word's mantissas half up, as Metal's

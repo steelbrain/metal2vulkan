@@ -823,6 +823,16 @@ fn native_logic(p: &RenderPipeline) -> bool {
     })
 }
 
+/// Whether the fragment stage of `p` notes a NaN test of the translation's own that a device may
+/// fold (`DevicePackConversion`).
+fn notes_own_nan_test(p: &RenderPipeline) -> bool {
+    p.stages.iter().any(|s| {
+        s.stage == crate::vk::ShaderStage::FRAGMENT
+            && s.precision_notes
+                .contains(&PrecisionNote::DevicePackConversion)
+    })
+}
+
 /// The private alpha test: the fragment function runs it at its returns, reading the encoder's
 /// reference as a push field for every function but `Never`, which kills every fragment; `Always`
 /// keeps the pipeline as without the test. The keys a consumer looks the pipeline up by name the
@@ -854,6 +864,7 @@ fn the_alpha_test_runs_in_the_fragment_function() {
             .fragment_inputs
             .expect("fragment inputs");
         assert_eq!(untested.alpha_test, None, "{stem}");
+        assert!(!notes_own_nan_test(&base), "{stem}");
         for raw in 0..=7u64 {
             let what = format!("{stem} function {raw}");
             let mut d = render(&lib, 1);
@@ -883,6 +894,13 @@ fn the_alpha_test_runs_in_the_fragment_function() {
             assert_eq!(keys.pipeline, p.key, "{what}");
             let inputs = keys.fragment_inputs.expect("fragment inputs");
             assert_eq!(inputs.alpha_test, Some(function), "{what}");
+            // The function holds no float operation, so its entry lets a device assume no NaN,
+            // which the tested alpha's code takes as 0; `Never` reads no alpha.
+            assert_eq!(
+                notes_own_nan_test(&p),
+                function != CompareFunction::Never,
+                "{what}"
+            );
             let Some(StageSource::Function(f)) = &d.fragment else {
                 unreachable!("a function fragment stage")
             };
@@ -959,6 +977,7 @@ fn the_depth_compare_clamp_mask_clamps_its_samplers_references() {
                 let d = pipeline(fragment, mask);
                 let p = compile(&dev, &d, &what);
                 assert_eq!(same_modules(&p, &base), clamped == 0, "{what}");
+                assert_eq!(notes_own_nan_test(&p), clamped != 0, "{what}");
                 for m in &p.stages {
                     check_words_valid(&m.spirv, &p.requirements, dev.profile())
                         .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));

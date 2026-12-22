@@ -2104,6 +2104,10 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 if !f.is_float() || f.lanes != 4 {
                     return Err(alpha_test_refused());
                 }
+                // The alpha's code takes a NaN as 0 by `OpIsNan`; `Never` reads no alpha.
+                if function != crate::metal::CompareFunction::Never {
+                    cx.families.arith.tests_nan();
+                }
                 cx.families.stage_io.alpha_test = Some(super::AlphaTest {
                     field: o.field,
                     function,
