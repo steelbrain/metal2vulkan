@@ -209,6 +209,7 @@ mod on_device {
         Region, RenderPassDescriptor, RenderPassKind, ScissorRect, StorageMode, StoreAction,
         Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
+    use metal2vulkan::metal::format as formats;
 
     fn texture(
         device: &Device,
@@ -789,13 +790,14 @@ mod on_device {
     }
 
     /// A pass's notes are its descriptor's: `DeviceColorConversion` where a colour attachment of a
-    /// unorm, snorm or sRGB format loads by `Clear`, a texture of Metal's unknown usage and an sRGB
-    /// view of a unorm texture among them; none where it loads by `Load` or `DontCare`, and none
-    /// for a float or integer attachment's clear. Each pass is encoded and run, so each format is
+    /// unorm, snorm, sRGB, half-float or small-float format, or a depth attachment of a unorm
+    /// depth, loads by `Clear`, a texture of Metal's unknown usage and an sRGB view of a unorm
+    /// texture among them; none where it loads by `Load` or `DontCare`, and none for the clear of
+    /// a 32-bit float or an integer attachment. Each pass is encoded and run, so each format is
     /// one the device renders; a format the device makes no render target of is skipped, and the
-    /// 8-bit unorm and sRGB ones are made on every device.
+    /// 8-bit unorm and sRGB, the half-float and the 16-bit depth ones are made on every device.
     #[test]
-    fn every_device_notes_a_clear_of_a_normalized_attachment() {
+    fn every_device_notes_a_clear_the_device_converts() {
         each_device(Label::ClearNotes, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let made = |pf, usage| {
@@ -805,10 +807,20 @@ mod on_device {
             };
             let notes = |what: &str, target: &Texture, load| {
                 let mut p = RenderPassDescriptor::default();
-                let c = &mut p.color_attachments[0];
-                c.texture = Some(target.clone());
-                c.load_action = load;
-                c.clear_color = ClearColor::new(0.5, 0.25, 1.0 / 3.0, 0.75);
+                match formats::is_depth_stencil(target.descriptor().pixel_format) {
+                    true => {
+                        let z = &mut p.depth_attachment;
+                        z.texture = Some(target.clone());
+                        z.load_action = load;
+                        z.clear_depth = 0.25;
+                    }
+                    false => {
+                        let c = &mut p.color_attachments[0];
+                        c.texture = Some(target.clone());
+                        c.load_action = load;
+                        c.clear_color = ClearColor::new(0.5, 0.25, 1.0 / 3.0, 0.75);
+                    }
+                }
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let encoder = (command_buffer.render_command_encoder(&p))
                     .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
@@ -826,6 +838,10 @@ mod on_device {
                 PixelFormat::RGBA16Unorm,
                 PixelFormat::RGB10A2Unorm,
                 PixelFormat::RG8Snorm,
+                PixelFormat::RGBA16Float,
+                PixelFormat::RG11B10Float,
+                PixelFormat::RGB9E5Float,
+                PixelFormat::Depth16Unorm,
             ] {
                 let target = match made(pf, TextureUsage::RENDER_TARGET) {
                     Ok(target) => target,
@@ -841,14 +857,23 @@ mod on_device {
                 noted.push(pf);
             }
             eprintln!("{name}: the clear note on {noted:?}");
-            for pf in [PixelFormat::RGBA8Unorm, PixelFormat::RGBA8UnormSRGB] {
+            for pf in [
+                PixelFormat::RGBA8Unorm,
+                PixelFormat::RGBA8UnormSRGB,
+                PixelFormat::RGBA16Float,
+                PixelFormat::Depth16Unorm,
+            ] {
                 assert!(noted.contains(&pf), "{name}: no {pf:?} target made");
             }
             let unorm = (made(PixelFormat::RGBA8Unorm, TextureUsage::RENDER_TARGET))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let depth = (made(PixelFormat::Depth16Unorm, TextureUsage::RENDER_TARGET))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
             for load in [LoadAction::Load, LoadAction::DontCare] {
-                let what = format!("RGBA8Unorm under {load:?}");
-                assert_eq!(notes(&what, &unorm, load), none, "{name}: {what}");
+                for (format, target) in [("RGBA8Unorm", &unorm), ("Depth16Unorm", &depth)] {
+                    let what = format!("{format} under {load:?}");
+                    assert_eq!(notes(&what, target, load), none, "{name}: {what}");
+                }
             }
             let unknown = (made(PixelFormat::RGBA8Unorm, TextureUsage::UNKNOWN))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -875,9 +900,9 @@ mod on_device {
                 "{name}: {what}"
             );
             for pf in [
-                PixelFormat::RGBA16Float,
                 PixelFormat::RGBA32Float,
                 PixelFormat::RGBA8Uint,
+                PixelFormat::Depth32Float,
             ] {
                 let target = (made(pf, TextureUsage::RENDER_TARGET))
                     .unwrap_or_else(|e| panic!("{name}: {pf:?}: {e}"));
