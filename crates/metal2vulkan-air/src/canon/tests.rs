@@ -1245,6 +1245,44 @@ fn predicate_gated_parameters_resolve_from_their_globals() {
     assert_eq!(b.location.count, AbiInt::Const(1));
 }
 
+/// A predicate that names a function constant's own global, as a compile for Metal 1.2 writes it,
+/// gates by the value the request gives: the argument stays where that is not zero, and goes where
+/// it is zero or none is given.
+#[test]
+fn a_predicate_that_is_a_function_constant_gates_by_its_value() {
+    for (given, kept) in [
+        (Some(int(1)), &[0, 1][..]),
+        (Some(int(0)), &[0]),
+        (None, &[0]),
+    ] {
+        let mut m = ModuleBuilder::new();
+        let void = m.void();
+        let i32t = m.int(32);
+        let dev = m.ptr(AddrSpace::Device);
+        let gate = fc_global(&mut m, "gate", i32t);
+        let fty = m.fn_ty(void, &[dev, dev]);
+        let mut f = m.define("k", fty);
+        f.ret(None);
+        let k = f.finish();
+        let module = m.finish().unwrap();
+        let gated = ParamBinding {
+            predicate: Some(Predicate {
+                global: gate,
+                name: DiagName::new("gate"),
+            }),
+            ..buffer(1, 1)
+        };
+        let abi = abi(
+            vec![kernel(k, vec![buffer(0, 0), gated])],
+            vec![fc_decl(0, gate, i32t)],
+        );
+        let constants: Vec<_> = given.clone().map(|value| (0, value)).into_iter().collect();
+        let e = specialize(module, &abi, &request(&constants), &mut meter()).unwrap();
+        let params: Vec<u32> = e.ep.params.iter().map(|p| p.param).collect();
+        assert_eq!(params, kept, "{given:?}");
+    }
+}
+
 #[test]
 fn request_errors_are_typed() {
     let spec = |constants: &[(u32, ConstValue)], entry: &str| {

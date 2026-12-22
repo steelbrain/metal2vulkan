@@ -1095,10 +1095,19 @@ fn predicates_name_a_static_initializer_integer_or_float_global() {
             Err(site.err(AbiError::BadValue, Some("air.function_constant")))
         );
     };
-    // A function-constant initializer is the constant itself, not a predicate.
-    refused(kernel_with_predicate(|b| {
-        fc_global(b, "fc0", Some(Section::FcInitializer))
-    }));
+    // A function constant's own global, as a compile for Metal 1.2 names it (`xcrun metal
+    // -std=macos-metal1.2`): the module lists it as one. A global of the same shape that no list
+    // names has no value to gate by.
+    let listed = |section: Option<Section>| {
+        kernel_with_predicate(|b| {
+            let g = fc_global(b, "fc0", section);
+            let record = node(b, &[G(g), S("short"), S("fc0"), I(0)]);
+            b.named_md("air.function_constants", &[record]);
+            g
+        })
+    };
+    assert!(listed(None).is_ok(), "{:?}", listed(None));
+    refused(kernel_with_predicate(|b| fc_global(b, "fc0", None)));
     // A `double`: the predicate's normalization takes `half` and `float` only.
     refused(kernel_with_predicate(|b| {
         let t = b.ty(Type::Double);
