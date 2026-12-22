@@ -2298,8 +2298,6 @@ pub enum IndirectCommandsKind {
     /// draws through an indirect execution set: a set of graphics pipelines is offered on none of
     /// the AMD cards, and its pipelines must share every state.
     CommandPipelines,
-    /// Commands that draw with the executing encoder's buffers (`inheritBuffers` true).
-    InheritedBuffers,
     /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
     /// `maxFragmentBufferBindCount`).
     BindCount,

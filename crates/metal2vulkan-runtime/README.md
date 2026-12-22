@@ -8941,8 +8941,8 @@ the commands a kernel or a render pipeline state's function encodes: plain trian
 (`MTLIndirectCommandTypeDraw`), indexed triangle draws (`MTLIndirectCommandTypeDrawIndexed`),
 patch draws (`MTLIndirectCommandTypeDrawPatches`) and indexed patch draws
 (`MTLIndirectCommandTypeDrawIndexedPatches`), one type or several in a buffer, that inherit the
-executing encoder's pipeline state (`inheritPipelineState`) and bind their own vertex and fragment buffers
-(`inheritBuffers` false), at most 31 of each stage. What a draw
+executing encoder's pipeline state (`inheritPipelineState`) and either bind their own vertex and
+fragment buffers, at most 31 of each stage, or draw with the encoder's (`inheritBuffers`). What a draw
 writes into the commands, an execution in a later encoder of its command buffer reads: a render
 pass's end orders its writes before every later command.
 
@@ -8997,6 +8997,11 @@ pass's end orders its writes before every later command.
   between each and the next. A function's `render_command::copy_command` copies one command's
   record the same way, and writes nothing where the two buffers' slots differ or either index is
   past its buffer.
+- Commands of a buffer made with `inheritBuffers` draw with the buffers the encoder has bound at the
+  execution, each checked as a direct draw's are, and with the strides its binds stated. A buffer
+  an encoding binds goes into the command's record, as the bind counts say, and no execution reads
+  it. Such an execution takes no token for a buffer slot, so neither `Tokens` nor a slot in a
+  parameter block refuses it.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.
@@ -9015,7 +9020,7 @@ pass's end orders its writes before every later command.
   indexed draws, and where the buffer holds both kinds, each command is a part of its own, run
   through the plain draws' layout and then the indexed draws', two executions a command, in
   command order (known gaps, below). Each execution takes a push constant token for each slot word the state's
-  functions read, and, for patch draws, for the factors' and the patch indices' addresses (and an
+  functions read of a buffer the commands bind themselves, and, for patch draws, for the factors' and the patch indices' addresses (and an
   indexed patch draw's control-point indices'), which the state's control stage reads, then, for indexed draws, the index buffer token, then a
   sequence index token and the draw token of the executed kind (a layout of draws that are not
   indexed triangle draws holds no index buffer token, `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`). An
@@ -9267,8 +9272,7 @@ pass's end orders its writes before every later command.
   (`TessellationStages`: a buffer of patch draws alone at its making, one of other draws too at an
   execution of patches), commands that set their
   own pipeline state
-  (`CommandPipelines`, on every device), commands that inherit the encoder's buffers
-  (`InheritedBuffers`), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
+  (`CommandPipelines`, on every device), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
   `maxIndirectSequenceCount` (`Capacity`), a compute state for indirect command buffers
   (`ComputeCommands`), an execution with a state made without `supportIndirectCommandBuffers`
   (`UnflaggedState`), one whose slots take more tokens than `maxIndirectCommandsTokenCount`

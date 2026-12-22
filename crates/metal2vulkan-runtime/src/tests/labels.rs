@@ -632,6 +632,7 @@ labels! {
     IcbExecutionInstructions = "icb_execution_instructions",
     IcbIdleRegionsInstructions = "icb_idle_regions_instructions",
     IcbHeldThenDispatch = "icb_held_then_dispatch",
+    IcbInheritedBuffers = "icb_inherited_buffers",
     IcbNilBind = "icb_nil_bind",
     IcbNilReset = "icb_nil_reset",
     IcbPartBytes = "icb_part_bytes",

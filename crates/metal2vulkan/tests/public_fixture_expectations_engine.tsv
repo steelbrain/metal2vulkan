@@ -1501,6 +1501,14 @@ engine/icb_inherited_dispatches.air.ll	cid_encode	Unsupported{GpuEncodedIndirect
 engine/icb_inherited_dispatches.air.ll	cid_count	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_inherited_dispatches.ll	cid_encode	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}
 engine/icb_inherited_dispatches.ll	cid_count	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.air.ll	icb_inherited_plain	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.air.ll	icb_inherited_indexed	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.air.ll	icb_inherited_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.air.ll	icb_inherited_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.ll	icb_inherited_plain	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.ll	icb_inherited_indexed	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.ll	icb_inherited_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_inherited_draws.ll	icb_inherited_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_merged_arguments.air.ll	ica_own	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_merged_arguments.air.ll	ica_inherited	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_merged_arguments.air.ll	ica_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok

@@ -2165,12 +2165,12 @@ impl RenderCommandEncoder {
     /// the slot as the alias and converts there, as Metal stores a write to the texture's format.
     /// A bind off a multiple of 4 is left to the draw's checks, which refuse it, and so is such a
     /// texture at a slot of a function the consumer compiled.
-    /// An execution's commands bind their own buffer slots, so it holds none of the encoder's to
-    /// 4; its textures are the encoder's. Where the depth range shows ([`fold`](Self::fold)), the
-    /// draw goes through that content's depth range twin ([`RenderPipelineState::folded`]).
+    /// An execution whose commands bind their own buffer slots (`binds`) holds none of the
+    /// encoder's to 4; its textures are the encoder's. Where the depth range shows
+    /// ([`fold`](Self::fold)), the draw goes through that content's depth range twin ([`RenderPipelineState::folded`]).
     ///
     /// Err: as [`RenderPipelineState::for_draws`] and [`RenderPipelineState::folded`].
-    fn bind_content(&mut self, executes: bool) -> Result<(), Error> {
+    fn bind_content(&mut self, binds: bool) -> Result<(), Error> {
         let Some(base) = self.base.clone() else {
             return Ok(());
         };
@@ -2275,7 +2275,7 @@ impl RenderCommandEncoder {
             }
         }
         let mut words = 0;
-        for &(_, table, value) in (!executes).then_some(&draws.fields).into_iter().flatten() {
+        for &(_, table, value) in (!binds).then_some(&draws.fields).into_iter().flatten() {
             let FieldValue::BufferAddress { slot, mask } = value else {
                 continue;
             };
@@ -4816,6 +4816,9 @@ impl RenderCommandEncoder {
         }
         // An execution's commands carry their own factors' addresses.
         let executes = matches!(call, Call::Commands { .. });
+        // And their own buffers, unless the buffer's commands inherit the encoder's.
+        let binds =
+            matches!(call, Call::Commands { buffer, .. } if !buffer.commands().inherits_buffers);
         if patches && !executes && self.factors.is_none() {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
@@ -4961,7 +4964,7 @@ impl RenderCommandEncoder {
         // The buffers bound, looked at again, may ask the state's content that holds some of
         // them to 4: the draw draws through it from here.
         if !self.facts.held {
-            self.bind_content(executes)?;
+            self.bind_content(binds)?;
         }
         // A draw of a content lowered for a 4:2:2 texture, or for one held in two planes.
         if self.chroma.any() {
@@ -4973,7 +4976,7 @@ impl RenderCommandEncoder {
                 && held != held.sampled(self.xr_srgb_states(self.chroma))
             {
                 self.facts.held = false;
-                self.bind_content(executes)?;
+                self.bind_content(binds)?;
             }
             if self.chroma.four_two_two() {
                 self.building().count(Metric::ChromaLaunches);
@@ -5068,15 +5071,15 @@ impl RenderCommandEncoder {
         let looped = reads.as_ref().is_some_and(|reads| reads.looped);
         if !self.facts.held {
             // A buffer argument bound to nothing reads the nil buffer (`Ring::nil`), and a checked
-            // load outside its buffer the zero range (`Ring::zero`). An execution's commands bind
-            // their own slots, so the encoder's bindings are neither read nor checked for it, and
-            // the next draw checks them.
+            // load outside its buffer the zero range (`Ring::zero`). The slots an
+            // execution's commands bind themselves are neither read nor checked for it, and the
+            // next draw checks them.
             let (mut nil, mut zero, mut whole) = (0, 0, 0);
             for &(_, table, value) in &draws.fields {
                 match value {
                     FieldValue::BufferAddress { slot, mask } => {
                         match self.tables[table].buffers.get(slot as usize) {
-                            Some(Bound::Buffer { buffer, offset, .. }) if !executes => {
+                            Some(Bound::Buffer { buffer, offset, .. }) if !binds => {
                                 check_alignment(slot, mask, buffer, *offset)?
                             }
                             Some(Bound::Buffer { .. } | Bound::Bytes(..)) => {}
@@ -5177,7 +5180,7 @@ impl RenderCommandEncoder {
                 let shapes = (indirect).shapes(
                     &self.core,
                     (compiled, pipeline),
-                    buffer.layout(),
+                    buffer.commands(),
                     kinds,
                     buffer.size(),
                 )?;
@@ -5421,8 +5424,8 @@ impl RenderCommandEncoder {
                     (&self.moved, &self.shadow_slots, &self.in_place, &self.pass),
                     state,
                 );
-                // An execution's commands bind their own slots, which go unchecked, and read their
-                // range where it lies.
+                // The slots an execution's commands bind themselves go unchecked, and they read
+                // their range where it lies.
                 if let Call::Commands {
                     buffer,
                     first,
@@ -5842,8 +5845,10 @@ impl RenderCommandEncoder {
     /// with a post-tessellation state, as patches (each one vertex of the state's patch list, as
     /// [`draw_patches`](Self::draw_patches) draws them, its factors and patch indices read at the
     /// addresses the command holds, unchecked), with the encoder's pipeline state and every
-    /// render state it set, each command with the buffers its encoding bound (the command buffer
-    /// keeps `buffer`'s records until it retires): one
+    /// render state it set, each command with the buffers its encoding bound, or, of a buffer made
+    /// with `inherit_buffers` ([`IndirectCommandBufferDescriptor`](crate::IndirectCommandBufferDescriptor)),
+    /// with the encoder's as a direct draw reads them (the command buffer keeps `buffer`'s records
+    /// until it retires): one
     /// `vkCmdExecuteGeneratedCommandsEXT` for each part from the range's first, in order, a part
     /// the most commands whose preprocess bytes (`vkGetGeneratedCommandsMemoryRequirementsEXT`)
     /// stay at or under 2 MiB, each command a sequence of the content's command layout
@@ -5852,8 +5857,8 @@ impl RenderCommandEncoder {
     /// not post-tessellation, runs each command as a part of its own through each kind's layout,
     /// plain first, two executions a command, of which only the command's own kind draws. Metal
     /// runs one execution; each part past the first, and the second kind's execution, costs GPU
-    /// and recording time (the README's known gaps). A command's buffers are read through its vertex and fragment
-    /// slots unchecked: an access of one reads and writes at the address the kernel's encoding
+    /// and recording time (the README's known gaps). The buffers a command binds are read through
+    /// its vertex and fragment slots unchecked: an access of one reads and writes at the address the kernel's encoding
     /// wrote plus its offset, as an access through a pointer loaded from memory does
     /// (`docs/API.md`, section 5). An execution leaves the encoder's state as it was: the next
     /// draw pushes its own fields again. An empty range records nothing. Each call that answers
@@ -5980,15 +5985,23 @@ impl RenderCommandEncoder {
     /// The part of an execution of `buffer`'s commands with the encoder's pipeline state
     /// ([`Shapes::part`](crate::indirect::Shapes)), as [`draw`](Self::draw) takes it.
     ///
-    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the state.
-    pub(crate) fn execution_part(&self, buffer: &IndirectCommandBuffer) -> Result<u32, Error> {
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the state and
+    /// its content.
+    pub(crate) fn execution_part(&mut self, buffer: &IndirectCommandBuffer) -> Result<u32, Error> {
         let Some(state) = &self.base else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
-        let compiled = &state.inner.compiled;
-        if compiled.mesh.is_some() {
+        if state.inner.compiled.mesh.is_some() {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
+        // The content the execution draws through, whose pipeline may take other preprocess bytes:
+        // its draw finds the facts of it again.
+        self.facts.held = false;
+        self.bind_content(!buffer.commands().inherits_buffers)?;
+        let Some(state) = &self.pipeline else {
+            return Err(Error::Refused(Refusal::NoPipeline));
+        };
+        let compiled = &state.inner.compiled;
         let Some(indirect) = &self.core.indirect else {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::Extension,
@@ -6008,7 +6021,7 @@ impl RenderCommandEncoder {
         let shapes = indirect.shapes(
             &self.core,
             (&**compiled, pipeline),
-            buffer.layout(),
+            buffer.commands(),
             kinds,
             buffer.size(),
         )?;
@@ -7764,8 +7777,8 @@ fn fill_push(
 }
 
 /// Patches `push` and `blocks`, as [`fill_push`] filled them for `draws`, for an execution of
-/// `buffer`'s commands from command `first`: the bounds of each slot a command holds are unchecked
-/// ([`UNCHECKED_BOUNDS`]), as its address is the command's own, the execution range is read at
+/// `buffer`'s commands from command `first`: the bounds of each slot a command binds itself are
+/// unchecked ([`UNCHECKED_BOUNDS`]), as its address is the command's own, the execution range is read at
 /// `range`, and the first part's first command is `first`.
 fn commands_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
@@ -7773,18 +7786,14 @@ fn commands_push(
     (buffer, first): (&IndirectCommandBuffer, u32),
     range: u64,
 ) {
-    let layout = buffer.layout();
+    let commands = buffer.commands();
     for &(place, table, value) in &draws.fields {
         let (bytes, at) = match place {
             DrawPlace::Push(offset) => (&mut *push, offset as usize),
             DrawPlace::Block(of, offset) => (&mut blocks[of], offset as usize),
         };
-        let held = match table {
-            VERTEX => layout.vertex_slots(),
-            _ => layout.fragment_slots(),
-        };
         match value {
-            FieldValue::BufferBounds(slot) if slot < held => {
+            FieldValue::BufferBounds(slot) if slot < commands.own_slots(table) => {
                 bytes[at..at + 8].copy_from_slice(&UNCHECKED_BOUNDS);
             }
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&range.to_le_bytes()),

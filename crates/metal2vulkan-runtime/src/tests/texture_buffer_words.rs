@@ -1695,7 +1695,7 @@ mod on_device {
     /// (`icb_merged_patch_vertex`, a post-tessellation vertex function), each under its layout.
     #[test]
     fn an_execution_through_the_twin_sizes_its_own_shape() {
-        use crate::indirect::CommandDraw;
+        use crate::indirect::{CommandDraw, Commands};
         use crate::render::Raster;
         use crate::tests::draw::on_device::{descriptor, examples, library, state};
         use crate::{ColorAttachmentDescriptor, RenderPipelineDescriptor};
@@ -1762,10 +1762,13 @@ mod on_device {
                     plain, twin,
                     "{name}: {what}: the twin is a pipeline of its own"
                 );
-                let layout = IndirectDrawLayout::new(0, 0).expect("a layout");
+                let commands = Commands {
+                    layout: IndirectDrawLayout::new(0, 0).expect("a layout"),
+                    inherits_buffers: false,
+                };
                 let before = indirect.held().1;
                 for pipeline in [plain, twin] {
-                    (indirect.shape(core, (compiled, pipeline), (layout, draw), 1))
+                    (indirect.shape(core, (compiled, pipeline), (commands, draw), 1))
                         .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
                 }
                 let shapes = indirect.held().1 - before;

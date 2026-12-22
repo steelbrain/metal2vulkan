@@ -245,11 +245,10 @@ pub enum ToolingRequirement {
     IndirectDrawTypes,
     /// An indirect command buffer of render commands that set their own pipeline state
     /// (`inheritPipelineState` false) or draw with the executing encoder's buffers
-    /// (`inheritBuffers` true) (`executor_contract::case_requirements`). The runtime builds commands
-    /// that inherit the pipeline state and bind their own buffers alone
+    /// (`inheritBuffers` true) (`executor_contract::case_requirements`). The engine's candidate
+    /// maps neither. The runtime builds the second, and refuses the first
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of
-    /// `IndirectCommandsKind::CommandPipelines` or `IndirectCommandsKind::InheritedBuffers`),
-    /// known gaps its README states, which are its guard.
+    /// `IndirectCommandsKind::CommandPipelines`), a known gap its README states, which is its guard.
     IndirectCommandInheritance,
     /// A command the host encodes into an indirect command buffer before its producer runs
     /// (`executor_contract::case_requirements`, the command buffer's `commands`). The runtime has

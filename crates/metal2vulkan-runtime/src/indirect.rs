@@ -143,9 +143,9 @@ impl std::ops::BitOr for IndirectCommandType {
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
 /// any of [`IndirectCommandType::DRAW`], [`IndirectCommandType::DRAW_INDEXED`],
 /// [`IndirectCommandType::DRAW_PATCHES`] and [`IndirectCommandType::DRAW_INDEXED_PATCHES`], one or
-/// several, that inherit the executing encoder's pipeline state and bind their own buffers; every
-/// other answer is [`Gap::IndirectCommandBuffers`] at [`Device::new_indirect_command_buffer`]. The
-/// render states the commands draw with are the executing encoder's, whatever Metal's `inherit*`
+/// several, that inherit the executing encoder's pipeline state, and its buffers or bind their
+/// own; every other answer is [`Gap::IndirectCommandBuffers`] at
+/// [`Device::new_indirect_command_buffer`]. The render states the commands draw with are the executing encoder's, whatever Metal's `inherit*`
 /// properties say, as an M4's commands draw with them.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -155,8 +155,8 @@ pub struct IndirectCommandBufferDescriptor {
     /// `inheritPipelineState`: commands draw with the executing encoder's pipeline state. Metal's
     /// default is false; the runtime builds true alone.
     pub inherit_pipeline_state: bool,
-    /// `inheritBuffers`: commands draw with the executing encoder's buffers. The runtime builds
-    /// false alone.
+    /// `inheritBuffers`: commands draw with the executing encoder's buffers, and not with those an
+    /// encoding bound, which the commands still hold as the bind counts say.
     pub inherit_buffers: bool,
     /// `maxVertexBufferBindCount`: the vertex buffer slots below which a command binds buffers,
     /// at most 31.
@@ -187,9 +187,29 @@ struct IcbInner {
     records: Arc<Block>,
     /// The records' first byte in `records`.
     offset: u64,
-    layout: IndirectDrawLayout,
+    commands: Commands,
     draws: CommandDraws,
     capacity: u32,
+}
+
+/// How an execution reads a buffer's commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Commands {
+    /// Their records' layout.
+    pub(crate) layout: IndirectDrawLayout,
+    /// `inheritBuffers`: they draw with the encoder's buffers, whatever their records hold.
+    pub(crate) inherits_buffers: bool,
+}
+
+impl Commands {
+    /// The slots of the function of `table` a command binds itself, from slot 0 up.
+    pub(crate) fn own_slots(self, table: usize) -> u32 {
+        match (self.inherits_buffers, table) {
+            (true, _) => 0,
+            (false, VERTEX) => self.layout.vertex_slots(),
+            (false, _) => self.layout.fragment_slots(),
+        }
+    }
 }
 
 /// The kind of draw a buffer's commands make, which picks its command layout's draw token.
@@ -362,7 +382,12 @@ impl IndirectCommandBuffer {
 
     /// Its records' layout.
     pub(crate) fn layout(&self) -> IndirectDrawLayout {
-        self.inner.layout
+        self.inner.commands.layout
+    }
+
+    /// How an execution reads its commands.
+    pub(crate) fn commands(&self) -> Commands {
+        self.inner.commands
     }
 
     /// The kinds of draw its commands may make.
@@ -372,10 +397,10 @@ impl IndirectCommandBuffer {
 }
 
 /// What tells execution shapes apart: the content's id, the pipeline the execution binds (one
-/// per class and raster state, and the words twin's apart from the plain one's), the record
-/// layout, the draw the layout's tokens make and the command count. A content's pipelines live as
-/// long as it does, and its id is never another's.
-type ShapeKey = (u64, vk::Pipeline, IndirectDrawLayout, CommandDraw, u32);
+/// per class and raster state, and the words twin's apart from the plain one's), how the
+/// commands are read, the draw the layout's tokens make and the command count. A content's
+/// pipelines live as long as it does, and its id is never another's.
+type ShapeKey = (u64, vk::Pipeline, Commands, CommandDraw, u32);
 
 /// The device's state for indirect command buffers, where it enabled
 /// `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`).
@@ -607,7 +632,7 @@ impl Indirect {
         }
     }
 
-    /// The shape of an execution of at most `capacity` commands of `layout` drawing `draw` with
+    /// The shape of an execution of at most `capacity` commands of `commands` drawing `draw` with
     /// `compiled`'s `pipeline`: the device's, or one made now, its layout the device's for its
     /// tokens ([`tokens`]) or one made now, and its part and a part's preprocess requirements
     /// queried with the pipeline ([`part`](Self::part)), which an execution with another of the
@@ -621,22 +646,22 @@ impl Indirect {
         &self,
         core: &Core,
         (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
-        (layout, draw): (IndirectDrawLayout, CommandDraw),
+        (commands, draw): (Commands, CommandDraw),
         capacity: u32,
     ) -> Result<Shape, Error> {
-        let key = (compiled.id, pipeline, layout, draw, capacity);
+        let key = (compiled.id, pipeline, commands, draw, capacity);
         if let Some(shape) = lock(&self.shapes).get(&key, ()) {
             return Ok(shape);
         }
         let refuse = |kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind });
-        let tokens = tokens(&compiled.draws, layout, draw).map_err(refuse)?;
+        let tokens = tokens(&compiled.draws, commands, draw).map_err(refuse)?;
         if tokens.count() > self.limits.tokens {
             return Err(refuse(IndirectCommandsKind::Tokens));
         }
-        let commands = self.layout(core, &tokens)?;
-        let (part, preprocess) = self.part(core, &commands, pipeline, capacity);
+        let layout = self.layout(core, &tokens)?;
+        let (part, preprocess) = self.part(core, &layout, pipeline, capacity);
         let shape = Shape {
-            layout: commands,
+            layout,
             base: tokens.base,
             part,
             preprocess,
@@ -646,8 +671,8 @@ impl Indirect {
         Ok(kept)
     }
 
-    /// The shapes of an execution of a buffer of at most `capacity` commands of `layout` that runs
-    /// `kinds` over each command with `compiled`'s `pipeline` ([`Shapes`]): the one kind's shape
+    /// The shapes of an execution of a buffer of at most `capacity` commands of `commands` that
+    /// runs `kinds` over each command with `compiled`'s `pipeline` ([`Shapes`]): the one kind's shape
     /// ([`shape`](Self::shape)), or each of two kinds' shape of one command.
     ///
     /// Err: as [`shape`](Self::shape).
@@ -655,7 +680,7 @@ impl Indirect {
         &self,
         core: &Core,
         (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
-        layout: IndirectDrawLayout,
+        commands: Commands,
         kinds: &'static [CommandDraw],
         capacity: u32,
     ) -> Result<Shapes, Error> {
@@ -663,7 +688,7 @@ impl Indirect {
             1 => capacity,
             _ => 1,
         };
-        let shape = |kind| self.shape(core, (compiled, pipeline), (layout, kind), capacity);
+        let shape = |kind| self.shape(core, (compiled, pipeline), (commands, kind), capacity);
         let first = shape(kinds[0])?;
         let second = kinds.get(1).map(|&kind| shape(kind)).transpose()?;
         let mut preprocess = first.preprocess;
@@ -1041,10 +1066,10 @@ impl Indirect {
     }
 }
 
-/// The tokens of an execution of `draws`' content's commands of `layout` drawing `draw`
+/// The tokens of an execution of `draws`' content's commands of `commands` drawing `draw`
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
-/// command holds, and for each of a patch draw's addresses the content pushes (its factors', its
-/// patch indices' and an indexed patch draw's control-point indices'), then, for indexed draws, the index buffer, then the sequence index at the
+/// command binds itself, and for each of a patch draw's addresses the content pushes (its factors',
+/// its patch indices' and an indexed patch draw's control-point indices'), then, for indexed draws, the index buffer, then the sequence index at the
 /// content's `IndirectSequence` field and the draw; the part's first command goes at its
 /// `IndirectBase` field.
 ///
@@ -1055,21 +1080,22 @@ impl Indirect {
 /// draw at base instance 0.
 pub(crate) fn tokens(
     draws: &Draws,
-    layout: IndirectDrawLayout,
+    commands: Commands,
     draw: CommandDraw,
 ) -> Result<Tokens, IndirectCommandsKind> {
+    let layout = commands.layout;
     let mut words = Vec::new();
     let (mut sequence, mut base, mut range) = (None, None, false);
     for &(place, table, value) in &draws.fields {
         match value {
             FieldValue::BufferAddress { slot, .. } => {
-                let (count, at) = match table {
-                    VERTEX => (layout.vertex_slots(), layout.vertex_slot(slot)),
-                    _ => (layout.fragment_slots(), layout.fragment_slot(slot)),
-                };
-                if slot >= count {
+                if slot >= commands.own_slots(table) {
                     continue;
                 }
+                let at = match table {
+                    VERTEX => layout.vertex_slot(slot),
+                    _ => layout.fragment_slot(slot),
+                };
                 match place {
                     DrawPlace::Push(push) => words.push((at, push)),
                     DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
@@ -1098,6 +1124,8 @@ pub(crate) fn tokens(
                 DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
             },
             FieldValue::IndirectRange => range = true,
+            // The encoder's buffers keep the strides their binds stated.
+            FieldValue::VertexStride(_) if commands.inherits_buffers => {}
             FieldValue::VertexStride(_) => return Err(IndirectCommandsKind::DrawInput),
             _ => {}
         }
@@ -1288,8 +1316,7 @@ impl Device {
     /// executions do not run the tessellation stages (a buffer of other draws too is refused at an
     /// execution of patches), [`IndirectCommandsKind::CommandPipelines`] for commands
     /// that set their own
-    /// pipeline state, [`IndirectCommandsKind::InheritedBuffers`] for commands that draw with the
-    /// encoder's buffers, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
+    /// pipeline state, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
     /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or past the device's
     /// `maxIndirectSequenceCount`; [`Refusal::InScheduledHandler`];
     /// [`Error::Quiesced`]; what taking the records' block returns; [`Error::Vulkan`] where the
@@ -1304,14 +1331,14 @@ impl Device {
             return Err(Error::Quiesced);
         }
         crate::command::not_in_scheduled_handler()?;
-        let (draws, layout) = commands_of(core, descriptor, max_command_count)?;
+        let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
         let memory = core.take_memory(
             MemoryClass::Private,
-            layout.bytes(max_command_count),
+            commands.layout.bytes(max_command_count),
             Site::PrivateTake,
         )?;
         let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        command_buffer(core, (records, 0), (draws, layout), max_command_count)
+        command_buffer(core, (records, 0), (draws, commands), max_command_count)
     }
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` with the records at
@@ -1351,10 +1378,15 @@ impl Device {
             return Err(Error::Quiesced);
         }
         crate::command::not_in_scheduled_handler()?;
-        let (draws, layout) = commands_of(core, descriptor, max_command_count)?;
-        let length = layout.bytes(max_command_count);
+        let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
+        let length = commands.layout.bytes(max_command_count);
         let records = core.object_place(MemoryClass::Private, block, offset, length)?;
-        command_buffer(core, (records, offset), (draws, layout), max_command_count)
+        command_buffer(
+            core,
+            (records, offset),
+            (draws, commands),
+            max_command_count,
+        )
     }
 
     /// Nearest Metal counterpart: the `allocatedSize` of a buffer of
@@ -1371,8 +1403,9 @@ impl Device {
         descriptor: &IndirectCommandBufferDescriptor,
         max_command_count: u32,
     ) -> Result<SizeAndAlign, Error> {
-        let (_, layout) = commands_of(self.core(), descriptor, max_command_count)?;
-        Ok(heap_buffer_size_and_align(layout.bytes(max_command_count)))
+        let (_, commands) = commands_of(self.core(), descriptor, max_command_count)?;
+        let length = commands.layout.bytes(max_command_count);
+        Ok(heap_buffer_size_and_align(length))
     }
 
     /// No Metal counterpart: what
@@ -1450,7 +1483,8 @@ fn indirect(core: &Core) -> Result<&Indirect, Error> {
     }))
 }
 
-/// The kinds of draw and the records' layout of a buffer of `count` commands of `descriptor`.
+/// The kinds of draw of a buffer of `count` commands of `descriptor`, and how an execution reads
+/// them.
 ///
 /// Err: the [`Gap::IndirectCommandBuffers`] of a buffer the runtime does not make
 /// ([`Device::new_indirect_command_buffer`]).
@@ -1458,7 +1492,7 @@ fn commands_of(
     core: &Core,
     descriptor: &IndirectCommandBufferDescriptor,
     count: u32,
-) -> Result<(CommandDraws, IndirectDrawLayout), Error> {
+) -> Result<(CommandDraws, Commands), Error> {
     let refuse = |kind| Err(Error::Unsupported(Gap::IndirectCommandBuffers { kind }));
     let limits = &indirect(core)?.limits;
     let types = descriptor.command_types;
@@ -1473,9 +1507,6 @@ fn commands_of(
     if !descriptor.inherit_pipeline_state {
         return refuse(IndirectCommandsKind::CommandPipelines);
     }
-    if descriptor.inherit_buffers {
-        return refuse(IndirectCommandsKind::InheritedBuffers);
-    }
     let Some(layout) = IndirectDrawLayout::new(
         descriptor.max_vertex_buffer_bind_count,
         descriptor.max_fragment_buffer_bind_count,
@@ -1485,10 +1516,14 @@ fn commands_of(
     if count == 0 || count > limits.sequences {
         return refuse(IndirectCommandsKind::Capacity);
     }
-    Ok((draws, layout))
+    let commands = Commands {
+        layout,
+        inherits_buffers: descriptor.inherit_buffers,
+    };
+    Ok((draws, commands))
 }
 
-/// The buffer of `capacity` commands of `draws` whose records of `layout` lie at `offset` of
+/// The buffer of `capacity` commands of `draws` whose records of `commands` lie at `offset` of
 /// `records`, a Private block that holds them there: its header and reset commands are written in
 /// the next commit's upload.
 ///
@@ -1497,10 +1532,11 @@ fn commands_of(
 fn command_buffer(
     core: &Arc<Core>,
     (records, offset): (Arc<Block>, u64),
-    (draws, layout): (CommandDraws, IndirectDrawLayout),
+    (draws, commands): (CommandDraws, Commands),
     capacity: u32,
 ) -> Result<IndirectCommandBuffer, Error> {
     let indirect = indirect(core)?;
+    let layout = commands.layout;
     let template = indirect.template(core, layout)?;
     let zeros = indirect.zeros(core)?.memory.address;
     let header = layout.header(capacity, zeros, zeros);
@@ -1510,7 +1546,7 @@ fn command_buffer(
             core: Arc::clone(core),
             records,
             offset,
-            layout,
+            commands,
             draws,
             capacity,
         }),

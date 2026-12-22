@@ -9018,7 +9018,6 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::CommandTypes	CommandTypes { 
 variant	metal2vulkan-runtime::IndirectCommandsKind::ComputeCommands	ComputeCommands
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
-variant	metal2vulkan-runtime::IndirectCommandsKind::InheritedBuffers	InheritedBuffers
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState

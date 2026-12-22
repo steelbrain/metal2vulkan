@@ -22,6 +22,11 @@
 //!     commands 0 and 1, then a direct draw of command 2, then command 3, the direct draw drawing
 //!     after an execution as it does alone. A range past the commands and a range buffer's offset
 //!     off a multiple of 4 are refused.
+//!   - the same four commands in a buffer that inherits the encoder's buffers draw as the draws
+//!     direct through the buffers the encoder binds, and not through those their encoding bound:
+//!     a mark bound again between two executions; a frame bound at a multiple of 4 below its
+//!     alignment; positions whose buffer ends before the last command's, which reads zeros past
+//!     it, its slot checked; and the range a buffer holds.
 //!   - four plain triangle draws a kernel encodes (`engine/icb_merged_draws.ll`: three vertex
 //!     buffers, vertex starts, one or two instances and base instances of their own) draw what
 //!     the same draws direct draw, in the same four executions.
@@ -90,7 +95,7 @@
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
-use crate::indirect::{tokens, CommandDraw, Tokens, UNCHECKED_BOUNDS};
+use crate::indirect::{tokens, CommandDraw, Commands, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
 use crate::render::{BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
 use crate::IndirectCommandsKind;
@@ -165,6 +170,10 @@ fn a_commands_slots_are_pushed_with_the_widest_bounds() {
 
 #[test]
 fn an_executions_tokens_are_a_token_per_slot_word() {
+    let bind = |layout| Commands {
+        layout,
+        inherits_buffers: false,
+    };
     let layout = IndirectDrawLayout::new(3, 2).expect("a layout");
     // Vertex slots 0 to 2 and fragment slot 0 lie at consecutive offsets of both the push bytes
     // and the command, and still take a token each. Fragment slot 1 follows in the command but
@@ -177,7 +186,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         (DrawPlace::Push(40), FRAGMENT, slot(1)),
         (DrawPlace::Push(48), VERTEX, slot(3)),
     ]);
-    let found = tokens(&draws(fields), layout, CommandDraw::Indexed).expect("tokens");
+    let found = tokens(&draws(fields), bind(layout), CommandDraw::Indexed).expect("tokens");
     assert_eq!(found.pushes, [(0, 0), (8, 8), (16, 16), (24, 24), (32, 40)]);
     assert_eq!((found.sequence, found.base, found.count()), (104, 108, 8));
     // Plain draws take the same tokens less the index buffer's.
@@ -187,6 +196,20 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
     };
     assert_eq!(plain.count(), 7);
 
+    // Commands that inherit the encoder's buffers take none of a slot's, wherever its word lies,
+    // and draw with the stride a bind set.
+    let inherit = Commands {
+        layout,
+        inherits_buffers: true,
+    };
+    let fields = ranged(vec![
+        (DrawPlace::Push(0), VERTEX, slot(0)),
+        (DrawPlace::Block(FRAGMENT, 0), FRAGMENT, slot(1)),
+        (DrawPlace::Push(8), VERTEX, FieldValue::VertexStride(1)),
+    ]);
+    let inherited = tokens(&draws(fields), inherit, CommandDraw::Indexed).expect("tokens");
+    assert_eq!((inherited.pushes.len(), inherited.count()), (0, 3));
+
     // Fourteen slots, two apart in the command and consecutive in the push bytes: a token each.
     let wide = IndirectDrawLayout::new(27, 0).expect("a layout");
     let fields = ranged(
@@ -195,7 +218,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
             .collect(),
     );
     assert_eq!(
-        tokens(&draws(fields), wide, CommandDraw::Indexed)
+        tokens(&draws(fields), bind(wide), CommandDraw::Indexed)
             .expect("tokens")
             .count(),
         17
@@ -208,7 +231,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         (DrawPlace::Push(16), VERTEX, FieldValue::TessellationFactors),
         (DrawPlace::Push(24), VERTEX, FieldValue::PatchIndices),
     ]);
-    let patches = tokens(&draws(fields), layout, CommandDraw::Patches).expect("tokens");
+    let patches = tokens(&draws(fields), bind(layout), CommandDraw::Patches).expect("tokens");
     let (factors, indices) = (layout.factors(), layout.patch_indices());
     assert_eq!((factors, indices), (layout.index(), layout.index() + 8));
     assert_eq!(patches.pushes, [(0, 0), (factors, 16), (indices, 24)]);
@@ -221,7 +244,8 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         (DrawPlace::Push(24), VERTEX, FieldValue::PatchIndices),
         (DrawPlace::Push(32), VERTEX, FieldValue::ControlPointIndices),
     ]);
-    let indexed = tokens(&draws(fields), layout, CommandDraw::IndexedPatches).expect("tokens");
+    let indexed =
+        tokens(&draws(fields), bind(layout), CommandDraw::IndexedPatches).expect("tokens");
     let points = layout.control_point_indices();
     assert_eq!(points, layout.index() + 16);
     assert!(points + 8 <= layout.sequence() && layout.sequence() < layout.draw());
@@ -236,14 +260,14 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         FieldValue::TessellationFactors,
     )]);
     assert_eq!(
-        tokens(&draws(spilled), layout, CommandDraw::Patches).err(),
+        tokens(&draws(spilled), bind(layout), CommandDraw::Patches).err(),
         Some(IndirectCommandsKind::DrawInput),
         "a factors' address in a parameter block"
     );
 
     let refused = |fields, why| {
         assert_eq!(
-            tokens(&draws(fields), layout, CommandDraw::Indexed).err(),
+            tokens(&draws(fields), bind(layout), CommandDraw::Indexed).err(),
             Some(why)
         );
     };
@@ -264,7 +288,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         stride: BindingStride::Static(4),
     });
     assert_eq!(
-        tokens(&bound, layout, CommandDraw::Indexed).err(),
+        tokens(&bound, bind(layout), CommandDraw::Indexed).err(),
         Some(IndirectCommandsKind::DrawInput),
         "a fixed-function vertex binding"
     );
@@ -281,7 +305,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::indirect::{
-        CommandDraw, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
+        CommandDraw, Commands, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
     };
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::render::Raster;
@@ -710,6 +734,109 @@ pub(crate) mod on_device {
             println!(
                 "{name}: four encoded commands, commands 1 and 2, the range 2 and 3 a buffer \
                  holds, and executions around a direct draw each draw as their draws direct"
+            );
+        });
+    }
+
+    #[test]
+    fn every_device_draws_commands_that_inherit_the_encoders_buffers() {
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        each_device(Label::IcbInheritedBuffers, |name, _, device| {
+            let mut d = descriptor(3, 1);
+            d.inherit_buffers = true;
+            let Some(commands) = commands(name, &device, &d, N) else {
+                return;
+            };
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let kernel = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            encode(name, &device, &kernel, &commands, (&s, &s.xy, 0), N);
+            let off_frame = buffers.of(&device, &floats(&[9.0, 8.0, 8.0, 0.0, 0.0]));
+            let three: Vec<f32> = (0..N - 1).flat_map(quad).collect();
+            let short = buffers.of(&device, &floats(&three));
+            let range = buffers.of(&device, &words(&[1, 2]));
+            let bind = |e: &mut RenderCommandEncoder, mark: u32, frame: (&Buffer, u64), xy| {
+                let mark = 4 * u64::from(mark);
+                ok(name, e.set_vertex_buffer(Some(&s.marks), mark, 0));
+                ok(name, e.set_vertex_buffer(Some(frame.0), frame.1, 1));
+                ok(name, e.set_vertex_buffer(Some(xy), 0, 2));
+                ok(name, e.set_fragment_buffer(Some(&s.tints), mark, 0));
+            };
+            // Commands `range` executed, or the same draws direct, through what the encoder bound.
+            let draw = |e: &mut RenderCommandEncoder,
+                        executed: bool,
+                        range: std::ops::Range<u32>| {
+                if executed {
+                    return ok(name, e.execute_commands_in_buffer(&commands, range));
+                }
+                for i in range {
+                    let indices = IndexBuffer {
+                        buffer: &s.indices,
+                        offset: 2 * u64::from(first(i)),
+                        index_type: IndexType::UInt16,
+                    };
+                    let base = 4 * i as i32;
+                    ok(
+                        name,
+                        e.draw_indexed_primitives(PrimitiveType::Triangle, 6, indices, 1, base, i),
+                    );
+                }
+            };
+            let both =
+                |what: &str, want: [u32; 4], body: &dyn Fn(&mut RenderCommandEncoder, bool)| {
+                    let executed = drawn(name, &device, &state, |e| body(e, true));
+                    let direct = drawn(name, &device, &state, |e| body(e, false));
+                    assert_eq!(executed, direct, "{name}: {what}");
+                    let rows: Vec<u32> = want.into_iter().flat_map(|mark| [mark; 2]).collect();
+                    assert_eq!(marks(name, &executed), rows, "{name}: {what}");
+                };
+            let [one, two] = [MARK + 1, MARK + 2];
+            both(
+                "a mark bound again",
+                [one, one, two, two],
+                &|e, executed| {
+                    bind(e, 1, (&s.frame, 0), &s.xy);
+                    draw(e, executed, 0..2);
+                    bind(e, 2, (&s.frame, 0), &s.xy);
+                    draw(e, executed, 2..N);
+                },
+            );
+            both("a frame below its alignment", [two; 4], &|e, executed| {
+                bind(e, 2, (&off_frame, 4), &s.xy);
+                draw(e, executed, 0..N);
+            });
+            both(
+                "positions past their buffer",
+                [one, one, one, 0],
+                &|e, executed| {
+                    bind(e, 1, (&s.frame, 0), &short);
+                    draw(e, executed, 0..N);
+                },
+            );
+            both(
+                "the range a buffer holds",
+                [0, one, one, 0],
+                &|e, executed| {
+                    bind(e, 1, (&s.frame, 0), &s.xy);
+                    match executed {
+                        true => ok(
+                            name,
+                            e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                        ),
+                        false => draw(e, false, 1..3),
+                    }
+                },
+            );
+            println!(
+                "{name}: commands that inherit the encoder's buffers draw as their draws direct"
             );
         });
     }
@@ -2950,6 +3077,10 @@ pub(crate) mod on_device {
             );
             let layout =
                 |vertex, fragment| IndirectDrawLayout::new(vertex, fragment).expect("a layout");
+            let own = |vertex, fragment| Commands {
+                layout: layout(vertex, fragment),
+                inherits_buffers: false,
+            };
             // A pipeline of another raster state sizes its own shape (the preprocess requirements
             // are queried with the execution's pipeline, the shape's key).
             let clamped = Raster {
@@ -2966,7 +3097,7 @@ pub(crate) mod on_device {
                 indirect.shape(
                     core,
                     (compiled, pipeline),
-                    (layout(3, 1), CommandDraw::Indexed),
+                    (own(3, 1), CommandDraw::Indexed),
                     1,
                 ),
             );
@@ -2975,7 +3106,7 @@ pub(crate) mod on_device {
                 indirect.shape(
                     core,
                     (compiled, other),
-                    (layout(3, 1), CommandDraw::Indexed),
+                    (own(3, 1), CommandDraw::Indexed),
                     1,
                 ),
             );
@@ -2993,7 +3124,7 @@ pub(crate) mod on_device {
                     indirect.shape(
                         core,
                         (compiled, pipeline),
-                        (layout(3, 1), CommandDraw::Indexed),
+                        (own(3, 1), CommandDraw::Indexed),
                         capacity,
                     ),
                 );
@@ -3006,7 +3137,7 @@ pub(crate) mod on_device {
                     indirect.shape(
                         core,
                         (compiled, pipeline),
-                        (layout(vertex, fragment), CommandDraw::Indexed),
+                        (own(vertex, fragment), CommandDraw::Indexed),
                         1,
                     ),
                 );
@@ -3109,7 +3240,10 @@ pub(crate) mod on_device {
                         true,
                     ),
                 );
-                let layout = IndirectDrawLayout::new(3, 1).expect("a layout");
+                let commands = Commands {
+                    layout: IndirectDrawLayout::new(3, 1).expect("a layout"),
+                    inherits_buffers: false,
+                };
                 // Regions of about 8 MiB, so a few dozen pass the bound: parts of a shape of 1024
                 // commands, each at most `PART_BYTES`.
                 let shapes = ok(
@@ -3117,7 +3251,7 @@ pub(crate) mod on_device {
                     indirect.shapes(
                         core,
                         (compiled, pipeline),
-                        layout,
+                        commands,
                         &[CommandDraw::Indexed],
                         1024,
                     ),
