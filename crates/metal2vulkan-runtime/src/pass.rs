@@ -636,8 +636,7 @@ pub(crate) struct Resolve {
     /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
     pub(crate) stand_in: Option<StandIn>,
     /// The pass moves it and has not yet: it is in its home layout until the pass's first
-    /// barrier, or for an attachment a copy or a move ahead of the rendering
-    /// ([`Pass::leave_home`]).
+    /// barrier, or for an attachment a copy or a move ahead of the rendering.
     pub(crate) at_home: bool,
 }
 
@@ -913,8 +912,7 @@ pub(crate) struct Target {
     /// Present for two-plane RGB color attachments rendered through a backing `RGBA16Float` image.
     pub(crate) ycbcr: Option<Box<YCbCrTarget>>,
     /// The pass moves it and has not yet: it is in its home layout until the pass's first
-    /// barrier, or for an attachment a copy or a move ahead of the rendering
-    /// ([`Pass::leave_home`]).
+    /// barrier, or for an attachment a copy or a move ahead of the rendering.
     pub(crate) at_home: bool,
 }
 
@@ -1181,20 +1179,6 @@ impl Pass {
             .chain(&mut self.planes)
             .chain(&mut self.depth)
             .chain(&mut self.stencil)
-    }
-
-    /// Marks the attachment of `image` moved out of home by work ahead of the rendering, the
-    /// depth's and the stencil's both where they share it; whether it was still at home
-    /// ([`Target::at_home`]). A draw reads an image so only where one attachment renders it.
-    pub(crate) fn leave_home(&mut self, image: vk::Image) -> bool {
-        let mut left = false;
-        for t in self.each_target_mut() {
-            if t.attachment.image == image {
-                left |= t.at_home;
-                t.at_home = false;
-            }
-        }
-        left
     }
 
     /// [`resolves`](Self::resolves), to change.

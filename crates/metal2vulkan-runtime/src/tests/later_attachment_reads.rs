@@ -4,14 +4,15 @@
 //! as colour attachment 1, which the state's write mask keeps the draw from writing.
 //!
 //! Under a device cfg, on every device of the cfg's kind: the draw, which samples the view's first
-//! level (the image's level 2), is refused as a read of a texture whose image two attachments of
-//! its pass render (`AttachmentReadCause::SharedImage`), as a read that reaches the first of them
-//! is; and a pass that renders level 1 alone draws through the same view, which reaches none of
+//! level (the image's level 2), draws through the feedback loop, and without it is refused as a
+//! read through two levels of an image two attachments of its pass render
+//! (`AttachmentReadCause::SharedImage`); and a pass that renders level 1 alone draws through the same view, which reaches none of
 //! its attachments, and reads level 2 as it was before the pass.
 //!
 //! And three passes over the whole pyramid, on each device with the attachment feedback loop and
 //! without it: the first renders level 1 and samples level 0; the second renders level 1 and clears
-//! level 0 as colour attachment 1, and its draw that samples the pyramid is refused; the third
+//! level 0 as colour attachment 1, and its draw that samples the pyramid draws level 0's cleared
+//! texels through the loop and is refused without it; the third
 //! renders level 2 and samples level 0 as the second left it. Without the loop a pass may keep the
 //! levels the pass before it copied (`crate::shadow`), which a level only a later attachment
 //! renders must not be among.
@@ -31,6 +32,7 @@ mod on_device {
         descriptor, examples, pass, run, vertices, Buffers, BLUE, CONSTEXPR, GREEN,
     };
     use crate::tests::labels::Label;
+    use crate::texture::TextureObject;
     use crate::{
         AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, HeapRange,
         IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
@@ -39,10 +41,11 @@ mod on_device {
     };
     use metal2vulkan::metal::ColorWriteMask;
 
-    /// The draw that samples level 2 through a view while the pass renders levels 1 and 2 is
-    /// refused; the one while it renders level 1 alone draws level 2's texels.
+    /// The draw that samples level 2 through a view while the pass renders levels 1 and 2 draws
+    /// through the feedback loop and is refused without it; the one while it renders level 1 alone
+    /// draws level 2's texels.
     #[test]
-    fn every_device_refuses_a_view_that_reaches_a_later_attachment_of_its_image() {
+    fn every_device_reads_a_later_attachment_of_its_image_through_the_loop_alone() {
         let Some(library) = examples() else {
             return;
         };
@@ -121,14 +124,15 @@ mod on_device {
             let alone_drawn = draw(&one, &alone);
             run(name, &cb);
             assert!(
-                matches!(
-                    beside_drawn,
-                    Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::AttachmentRead {
-                            cause: AttachmentReadCause::SharedImage
-                        }
-                    }))
-                ),
+                (chain.looped() && beside_drawn.is_ok())
+                    || matches!(
+                        beside_drawn,
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::AttachmentRead {
+                                cause: AttachmentReadCause::SharedImage
+                            }
+                        }))
+                    ),
                 "{name}: a draw that reads level 2 while colour attachment 1 renders it: \
                  {beside_drawn:?}"
             );
@@ -159,8 +163,8 @@ mod on_device {
     }
 
     /// The whole pyramid, sampled by a pass before and a pass after one that clears level 0 as its
-    /// second attachment: the later pass reads the cleared texels, and no draw reads the pyramid
-    /// while two attachments render it.
+    /// second attachment: the later pass reads the cleared texels, and a draw reads the pyramid
+    /// while two attachments render it through the feedback loop alone.
     #[test]
     fn every_device_reads_a_level_the_pass_before_cleared_as_its_later_attachment() {
         let Some(library) = examples() else {
@@ -225,11 +229,11 @@ mod on_device {
                 // pixels, which hold every texel of level 0 the third pass's draw samples.
                 let mut both = cleared(1, [0.0; 4]);
                 both.color_attachments[1] = cleared(0, GREEN).color_attachments[0].clone();
-                let refused = draw(&both, &beside);
+                let shared = draw(&both, &beside);
                 let after = draw(&cleared(2, [0.0; 4]), &alone);
                 run(name, &cb);
                 println!(
-                    "{name}: feedback loop {}: the draw beside level 0's attachment {refused:?}",
+                    "{name}: feedback loop {}: the draw beside level 0's attachment {shared:?}",
                     device.core().feedback_loop
                 );
                 before.unwrap_or_else(|error| panic!("{name}: the draw before: {error}"));
@@ -254,16 +258,17 @@ mod on_device {
                     "{name}: level 0 as the pass before cleared it, sampled into level 2: {got:?}"
                 );
                 assert!(
-                    matches!(
-                        refused,
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::AttachmentRead {
-                                cause: AttachmentReadCause::SharedImage
-                            }
-                        }))
-                    ),
+                    (chain.looped() && shared.is_ok())
+                        || matches!(
+                            shared,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::AttachmentRead {
+                                    cause: AttachmentReadCause::SharedImage
+                                }
+                            }))
+                        ),
                     "{name}: a draw that samples the pyramid while the pass renders two of its \
-                     levels: {refused:?}"
+                     levels: {shared:?}"
                 );
             },
         );

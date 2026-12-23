@@ -18,12 +18,12 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   buffers, the encoders, buffers, textures, heaps, pipeline states, events and indirect command
   buffers run on a Vulkan device through `ash`. Consecutive render passes reading a mipmapped
   attachment through a shadow can keep unchanged levels across views of part or all of
-  the mip chain. Without the attachment feedback loop, a single-level 2D view reads its own
-  slice of a layered colour attachment or of a colour image attached at disjoint slices.
-  A render pass into an
-  `RGB8_444_2P` or `RGB8_420_2P` texture over a surface's two planes renders through an image of
-  16-bit floats. An explicit converted YCbCr render target can store through a copy when a
-  plane's linear tiling lacks storage. A texture of `RGB10_420_2P` over `x420` or `xf20`
+  the mip chain. A draw may read one level or slice of a colour image that its pass renders at
+  several, as a layered attachment or as separate ones; without the attachment feedback loop,
+  through a view of one level and slice, which one slice of a multisample array may be. A render pass into an `RGB8_444_2P` or `RGB8_420_2P`
+  texture over a surface's two planes renders through an image of 16-bit floats. An explicit
+  converted YCbCr render target can store through a copy when a plane's linear tiling lacks
+  storage. A texture of `RGB10_420_2P` over `x420` or `xf20`
   supports reads, samples and gathers of its 10-bit codes. Render passes into it are refused.
   Where `floor::Capabilities::raster_order` holds (or coherent tile-image reads hold), a colour
   input attachment sees writes by earlier primitives of the same draw at the fragment's pixel.

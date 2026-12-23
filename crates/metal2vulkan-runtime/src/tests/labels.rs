@@ -789,6 +789,8 @@ labels! {
     LaterAttachmentReads = "later_attachment_reads",
     LaterCellsLines = "later_cells_lines",
     LaterCellsPoints = "later_cells_points",
+    LayerFetches = "layer_fetches",
+    LayerReads = "layer_reads",
     LayerView = "layer_view",
     Layered = "layered",
     Layouts = "layouts",

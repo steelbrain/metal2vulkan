@@ -8277,11 +8277,12 @@ cache is answered compile-required on both.
   target (Floor, Attachment reads): through the attachment feedback loop where the device has it,
   else through a copy. The texture reaches the
   attachment's level and layer, the vertex function or the fragment function reads it and nothing
-  writes it, and its image is a colour render target. The pass can render that image at only
-  one attachment through the feedback loop, which moves the whole image. Without the loop a
-  single-level 2D view of a colour image can select one rendered slice even when other attachments
-  render disjoint levels or layers of the same image. The view reads its own layer regardless of
-  which layer the fragment writes. A slot a function of any stage only queries (its width,
+  writes it, and its image is a colour render target. Other attachments of the pass may render
+  the same image at other levels or layers. Through the feedback loop, which moves the whole image
+  and with it each attachment that renders it, a draw reads any of them; without the loop, only
+  through a view of one level and one slice that is no cube and no 3D texture (a 2D texture, a 2D
+  array of one slice, or a 2D multisample texture). Such a view reads its own slice, whichever
+  layer the fragment writes. A slot a function of any stage only queries (its width,
   height, depth, array length, level count or sample count, which the translator lists with no
   access) reads no texel and is no such read:
   it moves nothing, copies nothing and is refused nothing, and its element names the texture's
@@ -8475,7 +8476,7 @@ cache is answered compile-required on both.
   own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
   attachment's, and only that attachment renders the selected subresource. An input attachment
-  follows the fragment's layer. A fixed 2D view in a layered pass therefore reads through the
+  follows the fragment's layer. A view of one slice in a layered pass therefore reads through the
   shadow. Such a pipeline's fragment
   function reads set 3, the input attachments, through the device's layout of them, the
   translator's in-place variant (`VariantKey::input_attachments`, which the runtime asks for every
@@ -8789,13 +8790,15 @@ cache is answered compile-required on both.
   a written one, one of the depth or the stencil of the pass's attachment by a draw whose own depth
   and stencil state writes it (`DepthStencil`; a draw that does not write it reads it, Render
   encoders),
-  one of an image two attachments render unless a fixed 2D view can isolate a single subresource
-  without the feedback loop, one of a surface plane the pass renders in
+  one of a texture that shares its storage with another attachment (`SharedImage`): two planes of
+  one surface, two textures over one buffer or heap range, two depth planes of a 3D texture, two
+  attachments of one image that overlap, and, without the feedback loop, two attachments of one
+  image at different levels or layers read through a view of more than one level or slice; one of a surface plane the pass renders in
   its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
   device whose format query takes neither the feedback usage nor a shadow for the image (its
   format's image, or in place over a buffer its linear image), and for a drawable's texture, any
-  read. A shadow read of a layered attachment requires a single-level 2D view and cannot read
-  a 3D texture's depth plane. On a device that
+  read. A shadow read of a layered attachment requires a view of one level and one slice that is
+  no cube, and no shadow holds a 3D texture's depth plane. On a device that
   does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a
   draw at a base instance other than 0 through a state that steps a layout per instance at a rate
   above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
@@ -8857,8 +8860,10 @@ cache is answered compile-required on both.
   neither a 2D nor a 2D array texture at its first level and slice (a cube, a 3D texture, a view
   whose first slice is not the one the pass renders, a slice past an array's first), a 2D array
   texture of a pass that renders more than one layer (the fragment's own layer would be read), a
-  texture of an image another attachment of the pass shares (two planes of one surface; an
-  `RGB10A8_2P_XR10` attachment's own alpha plane is not one), an `RGB10A8_2P_XR10` attachment
+  texture whose storage another attachment of the pass shares (two planes of one surface; an
+  `RGB10A8_2P_XR10` attachment's own alpha plane is not one, nor is an attachment of another level
+  or layer of the same image, without the feedback loop where the texture is of one level and
+  slice), an `RGB10A8_2P_XR10` attachment
   whose alpha the function needs where neither the feedback layout nor both inputs are
   available, a swizzled attachment whose feedback-loop or shadow fetch needs an unswizzled tail
   slot that the device does not hold or has exhausted, a surface plane the pass renders in its
@@ -9105,7 +9110,7 @@ cache is answered compile-required on both.
   (`Refusal::AttachmentPlace`, naming the last slice or plane the pass would render; Metal's
   validation layer stops the second, and plain Metal renders the planes in range and drops the
   layers past the depth), and a draw that needs a shadow read of a layered colour attachment
-  through anything other than a 2D view fixed to one level and layer (`Gap::Draw`,
+  through a cube or a view of more than one level or slice (`Gap::Draw`,
   `AttachmentRead` of `LayeredShadow`). A shadow cannot copy a 3D texture's depth plane even
   in a pass of one layer (`DepthPlaneShadow`). A vertex function's
   `[[render_target_array_index]]` and `[[viewport_array_index]]` are stored as the function writes

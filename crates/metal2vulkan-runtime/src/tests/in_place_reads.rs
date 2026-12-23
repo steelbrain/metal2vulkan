@@ -880,8 +880,8 @@ mod on_device {
         );
     }
 
-    /// Read each slice at the fragment's pixel and at a fixed texel. A feedback
-    /// layout transition still needs a single attachment for the whole image.
+    /// Read each slice at the fragment's pixel and at a fixed texel. Through the feedback loop
+    /// every draw reads its slice there, both attachments moved with their image.
     #[test]
     fn two_attachment_slices_read_the_addressed_colour() {
         let Some(library) = examples() else { return };
@@ -945,24 +945,8 @@ mod on_device {
                     for &(shader, view) in draws {
                         enc.set_fragment_texture(Some(view), 0).unwrap();
                         enc.set_render_pipeline_state(shader).unwrap();
-                        let draw = enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-                        if left.looped() {
-                            assert!(
-                                matches!(
-                                    draw,
-                                    Err(Error::Unsupported(crate::Gap::Draw {
-                                        kind: crate::DrawKind::AttachmentRead {
-                                            cause: crate::AttachmentReadCause::SharedImage,
-                                        }
-                                    }))
-                                ),
-                                "{name}: {draw:?}"
-                            );
-                            enc.end_encoding();
-                            run(name, &command);
-                            return;
-                        }
-                        draw.unwrap_or_else(|error| panic!("{name}: {error}"));
+                        enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                            .unwrap_or_else(|error| panic!("{name}: {error}"));
                         enc.memory_barrier().unwrap();
                     }
                     enc.end_encoding();
@@ -972,8 +956,13 @@ mod on_device {
                         after.attachment_in_place_reads - before.attachment_in_place_reads,
                         after.attachment_read_copies - before.attachment_read_copies,
                     );
+                    let looped = after.attachment_loop_reads - before.attachment_loop_reads;
+                    let reads = if left.looped() { draws.len() as u64 } else { 0 };
+                    assert_eq!(looped, reads, "{name}: reads through the loop");
                     // Without inputs the first read uses the clear colour without a copy.
-                    let want = if inputs {
+                    let want = if left.looped() {
+                        (0, 0)
+                    } else if inputs {
                         expected
                     } else if load {
                         (0, 1)

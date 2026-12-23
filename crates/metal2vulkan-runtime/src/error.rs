@@ -2631,7 +2631,7 @@ pub enum DrawKind {
     /// feedback loop nor a copy into the image's shadow reads it, `cause` naming why: from a mesh
     /// draw's object or mesh function at the rendered level and layer, written, of a depth or
     /// stencil the draw itself writes, of an image the device takes neither the feedback usage nor
-    /// a shadow for, of attachments that cannot be distinguished, through a shadow that cannot
+    /// a shadow for, of storage another attachment renders too, through a shadow that cannot
     /// hold what it reads, and of a plane the pass renders in its stand-in or stores as it ends,
     /// among the rest [`AttachmentReadCause`] lists. A slot a function only queries (its width,
     /// height, depth, array length, level count or sample count) reads no texel and is never
@@ -2763,14 +2763,16 @@ pub enum AttachmentReadCause {
     /// [`ObjectRead`](Self::ObjectRead) is. Metal's counterpart is `setMeshTexture:atIndex:` of a
     /// texture the pass renders.
     MeshRead,
-    /// Two attachments of the pass that share the texture's hazards, including planes of one
-    /// surface or textures in place over one buffer. Without a feedback layout move, a single-level
-    /// 2D view of a colour image can distinguish disjoint subresources of that image. Metal's
-    /// counterpart is a texture bound beside two render targets that share its storage.
+    /// Two attachments of the pass that share the texture's hazards: two planes of one surface,
+    /// two textures in place over one buffer or heap range, two depth planes of a 3D texture, or
+    /// two attachments of one image that overlap. Two attachments at different levels or layers of
+    /// one image are read through the feedback loop by any view, and without it by a view of one
+    /// level and one slice that is no cube; another view is refused so there. Metal's counterpart is
+    /// a texture bound beside two render targets that share its storage.
     SharedImage,
-    /// A shadow read of a layered attachment that cannot be isolated to one layer through
-    /// a single-level 2D view. Metal's counterpart is a render target of a layered pass
-    /// (`renderTargetArrayLength` above 1) bound as a texture.
+    /// Through a shadow, a layered attachment read by a cube or by a view of more than one level or
+    /// slice: a shadow's copy is of one layer. Metal's counterpart is a render target of a layered
+    /// pass (`renderTargetArrayLength` above 1) bound as a texture.
     LayeredShadow,
     /// Through a shadow, a 3D texture whose depth plane the pass renders: a shadow's copies are of
     /// layers. Metal's counterpart is a 3D render target (`depthPlane`) bound as a texture.
