@@ -2947,9 +2947,6 @@ pub enum TextureViewKind {
     /// its format and usage. A non-square array's image is not
     /// (`VUID-VkImageCreateInfo-flags-08865`).
     CubeOfArray,
-    /// Some of the slices of a texture that is not a 1D or 2D array: a 2D multisample array's, as
-    /// a multisample array. One of them as a 2D multisample texture is built.
-    Slices,
     /// A view of a texture buffer in another pixel format or texture type: its texels are its
     /// buffer's bytes, read through a buffer view of its own format. A view of its own format as
     /// a texture buffer is built ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).

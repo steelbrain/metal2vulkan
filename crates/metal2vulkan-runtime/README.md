@@ -3488,8 +3488,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   what Metal's view reports: the extent of its first level, its levels and its slices. Copies,
   `replace_region` and `get_bytes` through it reach the parent's levels and slices under it, and a
   view of a texture over a buffer names the parent's bytes in it; its hazards are its parent's. Built:
-  the parent's own pixel format, over every slice in the parent's type, a slice subrange of a 1D
-  or 2D array or of a cube array's cubes, one slice of a 1D, 2D or 2D multisample array as a 1D,
+  the parent's own pixel format, over every slice in the parent's type, a slice subrange of a 1D,
+  2D or 2D multisample array or of a cube array's cubes, one slice of a 1D, 2D or 2D multisample array as a 1D,
   2D or 2D multisample texture respectively, a 2D texture as a 2D array of its one slice, a cube's
   or a cube array's faces as
   a 2D texture (one face) or a 2D array (any faces), six of a cube array's faces as a cube, and a
@@ -4493,8 +4493,7 @@ same colour with the larger mantissas.
   buffer is scheduled.
 - Texture views that change what the replay streams' views keep are not built
   (`Gap::TextureView`, naming the kind): another pixel format the texture's image does not list,
-  another texture type than the casts built above, some of a 2D multisample array's slices as a
-  multisample array, and a
+  another texture type than the casts built above, and a
   cube view of a 2D array whose image is not cube-compatible (`TextureViewKind::CubeOfArray`): a
   square 2D array of six slices or more is made cube-compatible where the device's image format
   query takes the flag for its format and usage, and its cube views of six slices and cube array

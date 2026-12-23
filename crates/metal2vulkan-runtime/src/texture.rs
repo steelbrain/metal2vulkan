@@ -8623,7 +8623,6 @@ impl Texture {
         }
         let own_format_only =
             !flagged && !formats::views_without_usage(p.pixel_format, pixel_format);
-        let every_slice = slice_count == self::slices(p);
         let fits = match texture_type {
             T::Type1D | T::Type2D | T::Type2DMultisample => slice_count == 1,
             T::Cube => slice_count == 6,
@@ -8643,12 +8642,7 @@ impl Texture {
         // of six (`imageCubeArray`, in the floor), and any image as a 2D array of one layer, with
         // no query, so each is one form on every device.
         match (p.texture_type, texture_type) {
-            (from, to) if from == to => {
-                let subrange = matches!(to, T::Type1DArray | T::Type2DArray | T::CubeArray);
-                if !every_slice && !subrange {
-                    return gap(TextureViewKind::Slices);
-                }
-            }
+            (from, to) if from == to => {}
             (T::Type1DArray, T::Type1D) | (T::Type2DArray, T::Type2D) => {}
             (T::Type2DMultisampleArray, T::Type2DMultisample) => {}
             (T::Type2D, T::Type2DArray) => {}

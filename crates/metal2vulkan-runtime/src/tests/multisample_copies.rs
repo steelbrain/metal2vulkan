@@ -2,18 +2,24 @@
 //! device of the cfg's kind: every sample of the region's texels lands at its own sample of the
 //! destination's, and the texels outside the region keep theirs.
 //!
+//! Beside them, a view of some of a multisample array's slices as a multisample array: a kernel's
+//! read through it (`unk_read_depth_ms_array`) and a copy out of it reach those slices.
+//!
 //! The samples go in and come out through the runtime's own save and restore of a texture's
 //! contents (`Texture::import_contents`, `Texture::export_contents`), bit for bit, each sample's
-//! bytes its own.
+//! bytes its own. `llvm-as` assembles the kernel; without it the view's test skips visibly.
 
 use crate::floor::DriverBug;
 use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::draw::on_device::Buffers;
 use crate::tests::labels::Label;
 use crate::tests::texture_contents::{made, refused_by_the_row, restore, save};
 use crate::{
-    BlitCommandEncoder, Device, Error, Gap, PixelFormat, StorageMode, Texture, TextureDescriptor,
+    BlitCommandEncoder, ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor,
+    Gap, IndexClass, Library, PixelFormat, StageSource, StorageMode, Texture, TextureDescriptor,
     TexturePlace, TextureType, TextureUsage,
 };
+use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
 const WIDTH: u32 = 16;
 const HEIGHT: u32 = 12;
@@ -214,5 +220,74 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
                 false => answer.unwrap_or_else(|error| panic!("{what}: {error}")),
             }
         }
+    });
+}
+
+/// A view of slices 1 and 2 of a multisample array of four, as an array of two: its descriptor's
+/// slices, what a kernel reads of every sample through it, and what a copy of its slices moves.
+#[test]
+fn every_device_views_some_slices_of_a_multisample_array() {
+    let fixture = engine_dir().join("unk_read_depth_ms_array.ll");
+    let library = match llvm_assemble(&fixture) {
+        Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+        Err(AssembleError::Missing(why)) => {
+            println!("SKIPPED: {why}");
+            return;
+        }
+        Err(error) => panic!("{}: {error:?}", fixture.display()),
+    };
+    each_device(Label::MultisampleArrayView, |name, _, device| {
+        let format = PixelFormat::Depth32Float;
+        let array = target(name, &device, format, 4);
+        let held = filled(name, &array);
+        let slices = 1..3;
+        let kind = TextureType::Type2DMultisampleArray;
+        let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let view = (array.new_texture_view(format, kind, 0..1, slices.clone(), Some(4096)))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(view.descriptor().array_length, 2, "{name}");
+        let slice = held.len() / 4;
+        let want = &held[slices.start as usize * slice..slices.end as usize * slice];
+
+        let function = library
+            .function("unk_read_depth_ms_array")
+            .expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let state = (device
+            .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        // The kernel writes each sample's depth twice, read at 32- and at 16-bit coordinates.
+        let mut buffers = Buffers::sized(&device, 65536);
+        let read = buffers.of(&device, &vec![0xab; 2 * want.len()]);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let recorded = (encoder.set_compute_pipeline_state(&state))
+            .and_then(|()| encoder.set_texture(Some(&view), 0))
+            .and_then(|()| encoder.set_buffer(Some(&read), 0, 0))
+            .and_then(|()| encoder.dispatch_threads([want.len() as u32 / 4, 1, 1], [64, 1, 1]));
+        recorded.unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+        let contents = read.contents().expect("a Shared buffer");
+        // SAFETY: the buffer is alive and as long, and no GPU work uses it.
+        let got = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 2 * want.len()) };
+        let wrong = (want.chunks(4).zip(got.chunks(8)))
+            .filter(|(want, got)| got[..4] != **want || got[4..] != **want)
+            .count();
+        assert_eq!(wrong, 0, "{name}: samples a read through the view misses");
+
+        let destination = target(name, &device, format, 2);
+        blit(name, &device, |encoder| {
+            encoder.copy_from_texture_to_texture(&view, &destination)
+        })
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_contents(name, &destination, want);
     });
 }

@@ -9374,7 +9374,6 @@ variant	metal2vulkan-runtime::TextureFormatCause::WordOwnFormat	WordOwnFormat
 variant	metal2vulkan-runtime::TextureViewKind::CubeOfArray	CubeOfArray
 variant	metal2vulkan-runtime::TextureViewKind::PixelFormat	PixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::SecondPlane	SecondPlane
-variant	metal2vulkan-runtime::TextureViewKind::Slices	Slices
 variant	metal2vulkan-runtime::TextureViewKind::SurfacePixelFormat	SurfacePixelFormat
 variant	metal2vulkan-runtime::TextureViewKind::TextureBuffer	TextureBuffer
 variant	metal2vulkan-runtime::TextureViewKind::TextureType	TextureType

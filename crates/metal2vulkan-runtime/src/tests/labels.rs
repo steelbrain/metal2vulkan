@@ -988,6 +988,7 @@ labels! {
     MultisampleBytesDepth16Part = "multisample_bytes_depth16_part",
     MultisampleBytesOfBoth = "multisample_bytes_of_both",
     MultisampleBytesOfBothSlices = "multisample_bytes_of_both_slices",
+    MultisampleArrayView = "multisample_array_view",
     MultisampleCopies = "multisample_copies",
     MultisampleCopiesRow = "multisample_copies_row",
     MultisampleCopiesSlices = "multisample_copies_slices",
