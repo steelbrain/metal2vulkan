@@ -19,6 +19,7 @@ use crate::indirect_commands::RenderCommandStep;
 use crate::recording::ShaderRef;
 use crate::transcript::{Node, NodeName, Observed, Sites, Transcript, Value};
 use crate::verdict::device_gap_of;
+use crate::watch::{Watcher, Watching};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
     AttributeFormat, BindingAccess, CompareFunction, IndexType, IndirectCommandType, PixelFormat,
@@ -781,13 +782,101 @@ pub fn host_vector_isa() -> String {
     }
 }
 
-/// The vocabulary a case is written against.
-///
-/// Every call answers [`Answer`], so a case records what it got and carries on or stops. A side
-/// that has no public call for one answers [`Failure::unavailable`].
-pub trait Side {
+/// One line of `side!` as the trait declares it. A `required` call has no default and a call with
+/// a body has that one; every other answers [`Failure::unavailable`] with its own name, or with the
+/// text after `=`.
+macro_rules! declared {
+    ($(#[$attr:meta])* $(unwatched)? required fn $name:ident $params:tt -> $ret:ty) => {
+        $(#[$attr])*
+        fn $name $params -> $ret;
+    };
+    ($(#[$attr:meta])* $(unwatched)? fn $name:ident $params:tt -> $ret:ty $body:block) => {
+        $(#[$attr])*
+        fn $name $params -> $ret $body
+    };
+    ($(#[$attr:meta])* fn $name:ident $params:tt -> $ret:ty) => {
+        declared! { $(#[$attr])* fn $name $params -> $ret = stringify!($name) }
+    };
+    (
+        $(#[$attr:meta])*
+        fn $name:ident(&mut $this:ident $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty = $call:expr
+    ) => {
+        $(#[$attr])*
+        fn $name(&mut $this $(, $arg: $ty)*) -> $ret {
+            $(let _ = $arg;)*
+            Err(Failure::unavailable($call))
+        }
+    };
+}
+
+/// One line of `side!` as [`Watching`] forwards it: the same call of the side it wraps, inside a
+/// span named for the call, or with none for an `unwatched` one.
+macro_rules! forwarded {
+    (
+        $(#[$attr:meta])*
+        unwatched $(required)? fn $name:ident(&$this:ident) -> $ret:ty $($body:block)?
+    ) => {
+        $(#[$attr])*
+        fn $name(&$this) -> $ret {
+            $this.inner.$name()
+        }
+    };
+    (
+        $(#[$attr:meta])*
+        unwatched $(required)? fn $name:ident(&mut $this:ident) -> $ret:ty $($body:block)?
+    ) => {
+        $(#[$attr])*
+        fn $name(&mut $this) -> $ret {
+            $this.inner.$name()
+        }
+    };
+    (
+        $(#[$attr:meta])*
+        $(required)? fn $name:ident(&mut $this:ident $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty
+        $(= $call:literal)? $($body:block)?
+    ) => {
+        $(#[$attr])*
+        fn $name(&mut $this $(, $arg: $ty)*) -> $ret {
+            let _span = $this.watch(stringify!($name));
+            $this.inner.$name($($arg),*)
+        }
+    };
+}
+
+/// The trait both sides answer in and [`Watching`]'s forwarding of it, from one list of the calls,
+/// so no call can be left out of the wrapper or forwarded to another one ([`crate::watch`]).
+macro_rules! side {
+    (
+        pub trait $side:ident {
+            $(
+                $(#[$call_attr:meta])*
+                $($word:ident)+ ($($params:tt)*) -> $ret:ty $(= $call:literal)? $($body:block)?;
+            )*
+        }
+    ) => {
+        /// The vocabulary a case is written against.
+        ///
+        /// Every call answers [`Answer`], so a case records what it got and carries on or stops. A
+        /// side that has no public call for one answers [`Failure::unavailable`].
+        pub trait $side {
+            $(declared! {
+                $(#[$call_attr])*
+                $($word)+ ($($params)*) -> $ret $(= $call)? $($body)?
+            })*
+        }
+
+        impl<S: $side, W: Watcher> $side for Watching<S, W> {
+            $(forwarded! {
+                $(#[$call_attr])*
+                $($word)+ ($($params)*) -> $ret $(= $call)? $($body)?
+            })*
+        }
+    };
+}
+
+side! { pub trait Side {
     /// Where the side runs.
-    fn venue(&self) -> Venue;
+    unwatched required fn venue(&self) -> Venue;
 
     /// The macOS release and build the side runs on, as `sw_vers -productVersion` and
     /// `-buildVersion` answer them on this host (empty where it does not answer): what record mode
@@ -795,16 +884,16 @@ pub trait Side {
     /// ([`crate::record::record`]). Every side runs on its host's; a test's stub states the one it
     /// stands for.
     #[cfg(target_os = "macos")]
-    fn macos_release(&self) -> (String, String) {
+    unwatched fn macos_release(&self) -> (String, String) {
         crate::record::sw_vers()
-    }
+    };
 
     /// A library of the shader's AIR, from whichever of its forms the side reads
     /// ([`ShaderSource`]).
-    fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;
+    required fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;
 
     /// `newComputePipelineStateWithFunction:error:` of the library's `entry`.
-    fn compute_pipeline(&mut self, library: Handle, entry: &str) -> Answer<Handle>;
+    required fn compute_pipeline(&mut self, library: Handle, entry: &str) -> Answer<Handle>;
 
     /// `newComputePipelineStateWithFunction:error:` of the library's `entry` made with `constants`
     /// (`newFunctionWithName:constantValues:error:`): a kernel its function constants specialize,
@@ -814,10 +903,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         constants: &[crate::function_facts::ConstantValue],
-    ) -> Answer<Handle> {
-        let _ = (library, entry, constants);
-        Err(Failure::unavailable("compute_pipeline_with_constants"))
-    }
+    ) -> Answer<Handle>;
 
     /// `staticThreadgroupMemoryLength` of a compute pipeline state: the bytes the kernel's own
     /// `threadgroup` arrays take.
@@ -831,16 +917,13 @@ pub trait Side {
     /// own threadgroup size** instead, which such a venue refuses typed. The static threadgroup
     /// length is a fact about the shader, so it is the same wherever the shader is compiled, and
     /// comparing it is exact.
-    fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {
-        let _ = pipeline;
-        Err(Failure::unavailable("static_threadgroup_memory_length"))
-    }
+    fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64>;
 
     /// `newBufferWithBytes:length:options:` of shared storage.
-    fn buffer(&mut self, bytes: &[u8]) -> Answer<Handle>;
+    required fn buffer(&mut self, bytes: &[u8]) -> Answer<Handle>;
 
     /// `newBufferWithLength:options:` of shared storage, zeroed.
-    fn zeroed_buffer(&mut self, length: usize) -> Answer<Handle>;
+    required fn zeroed_buffer(&mut self, length: usize) -> Answer<Handle>;
 
     /// `newBufferWithBytesNoCopy:length:options:deallocator:` over pages **the side maps**, every
     /// byte the spec's pattern ([`crate::host_pages::HostBufferSpec`]).
@@ -858,10 +941,8 @@ pub trait Side {
     /// [`Side::read_buffer`] of the handle is then the **CPU's** view of the pages; a copy the GPU
     /// makes out of the buffer into an ordinary one ([`crate::render::RenderWork::CopyBuffer`]) is
     /// the **GPU's**, and the two differing is the whole answer.
-    fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("newBufferWithBytesNoCopy"))
-    }
+    fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle>
+        = "newBufferWithBytesNoCopy";
 
     /// A 2D texture of `format`, `size` texels, one level, shader-read and shader-write, of shared
     /// storage, whose level 0 is then `bytes` at `row_pitch` bytes a row
@@ -869,7 +950,7 @@ pub trait Side {
     ///
     /// Every case states its own row pitch, because that pitch is part of what the case means and
     /// a side that computed its own could disagree with the other silently.
-    fn texture_2d(
+    required fn texture_2d(
         &mut self,
         format: PixelFormat,
         size: [u32; 2],
@@ -879,7 +960,12 @@ pub trait Side {
 
     /// `getBytes:bytesPerRow:fromRegion:mipmapLevel:` of a texture's whole level 0, at `row_pitch`
     /// bytes a row.
-    fn read_texture(&mut self, texture: Handle, size: [u32; 2], row_pitch: u32) -> Answer<Vec<u8>>;
+    required fn read_texture(
+        &mut self,
+        texture: Handle,
+        size: [u32; 2],
+        row_pitch: u32,
+    ) -> Answer<Vec<u8>>;
 
     /// A 2D texture the case describes whole ([`TextureSpec`]): one level, of shared storage, in
     /// the usage its role names, whose level 0 is then `bytes` at the spec's row pitch.
@@ -888,10 +974,7 @@ pub trait Side {
     /// writes one of a format Metal holds no readable-and-writable texture of, states its role
     /// here instead. An empty `bytes` makes the texture and writes nothing into it, which is what a
     /// case that asks what a **fresh** texture reads needs.
-    fn texture_2d_in_role(&mut self, spec: &TextureSpec, bytes: &[u8]) -> Answer<Handle> {
-        let _ = (spec, bytes);
-        Err(Failure::unavailable("texture_2d_in_role"))
-    }
+    fn texture_2d_in_role(&mut self, spec: &TextureSpec, bytes: &[u8]) -> Answer<Handle>;
 
     /// [`Side::read_texture`] into a buffer that already holds `before`, so the bytes the copy does
     /// **not** write stay visible in the answer.
@@ -909,10 +992,7 @@ pub trait Side {
         size: [u32; 2],
         row_pitch: u32,
         before: &[u8],
-    ) -> Answer<Vec<u8>> {
-        let _ = (texture, size, row_pitch, before);
-        Err(Failure::unavailable("read_texture_over"))
-    }
+    ) -> Answer<Vec<u8>>;
 
     /// `newRenderPipelineStateWithDescriptor:options:reflection:error:` of `library`'s `vertex` and
     /// `fragment` functions, over one color attachment of `attachment`, asking for binding info.
@@ -926,10 +1006,7 @@ pub trait Side {
         vertex: &str,
         fragment: &str,
         attachment: PixelFormat,
-    ) -> Answer<Handle> {
-        let _ = (library, vertex, fragment, attachment);
-        Err(Failure::unavailable("render_pipeline_with_reflection"))
-    }
+    ) -> Answer<Handle>;
 
     /// How the state's function of `stage` accesses the texture at each of `indices`: the access
     /// where a used texture argument covers the slot, and `None` where none does or where the
@@ -944,10 +1021,7 @@ pub trait Side {
         pipeline: Handle,
         stage: RenderStages,
         indices: &[u64],
-    ) -> Answer<Vec<Option<BindingAccess>>> {
-        let _ = (pipeline, stage, indices);
-        Err(Failure::unavailable("texture_accesses"))
-    }
+    ) -> Answer<Vec<Option<BindingAccess>>>;
 
     /// `replaceRegion:mipmapLevel:withBytes:bytesPerRow:` of a texture's whole level 0, at
     /// `row_pitch` bytes a row.
@@ -961,10 +1035,7 @@ pub trait Side {
         size: [u32; 2],
         row_pitch: u32,
         bytes: &[u8],
-    ) -> Answer<()> {
-        let _ = (texture, size, row_pitch, bytes);
-        Err(Failure::unavailable("replace_region"))
-    }
+    ) -> Answer<()>;
 
     /// `newTextureWithDescriptor:` of the texture the case describes whole
     /// ([`crate::texture::TextureRequest`]), loaded with the request's `replaceRegion:` calls in
@@ -974,16 +1045,10 @@ pub trait Side {
     /// level count, an array's slices, a cube's faces, private storage,
     /// `allowGPUOptimizedContents`, a swizzle, or a block-compressed format whose rows are blocks,
     /// states the whole descriptor here instead.
-    fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle> {
-        let _ = request;
-        Err(Failure::unavailable("texture"))
-    }
+    fn texture(&mut self, request: &crate::texture::TextureRequest<'_>) -> Answer<Handle>;
 
     /// `newSamplerStateWithDescriptor:` of the state the case describes ([`SamplerSpec`]).
-    fn sampler(&mut self, spec: &SamplerSpec) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("sampler"))
-    }
+    fn sampler(&mut self, spec: &SamplerSpec) -> Answer<Handle>;
 
     /// A buffer of the GPU resource IDs of `slots`, in order: the argument buffer a kernel reads
     /// its texture and its sampler through, as Metal 3 writes one.
@@ -996,10 +1061,7 @@ pub trait Side {
     ///
     /// A sampler a case puts here must be one [`SamplerSpec::support_argument_buffers`] is set on:
     /// Metal has no resource ID for a sampler state made without it.
-    fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {
-        let _ = slots;
-        Err(Failure::unavailable("argument_buffer"))
-    }
+    fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle>;
 
     /// `newFunctionWithName:` of `entry`, then `newArgumentEncoderWithBufferIndex:` of
     /// `buffer_index`: the encoder of the argument buffer that function takes at that buffer
@@ -1013,10 +1075,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         buffer_index: u32,
-    ) -> Answer<Handle> {
-        let _ = (library, entry, buffer_index);
-        Err(Failure::unavailable("argument_encoder"))
-    }
+    ) -> Answer<Handle>;
 
     /// `newArgumentEncoderWithArguments:` of the descriptors `arguments` states: the encoder of a
     /// layout a program describes itself rather than taking from a function.
@@ -1026,10 +1085,7 @@ pub trait Side {
     fn argument_encoder_with_arguments(
         &mut self,
         arguments: &[crate::argument_encoders::ArgumentDescriptorSpec],
-    ) -> Answer<Handle> {
-        let _ = arguments;
-        Err(Failure::unavailable("argument_encoder_with_arguments"))
-    }
+    ) -> Answer<Handle>;
 
     /// `setLabel:` of `label`, then what the encoder answers of itself
     /// ([`EncoderFacts`](crate::argument_encoders::EncoderFacts)): `label`, `encodedLength`,
@@ -1041,10 +1097,7 @@ pub trait Side {
         &mut self,
         encoder: Handle,
         label: &str,
-    ) -> Answer<crate::argument_encoders::EncoderFacts> {
-        let _ = (encoder, label);
-        Err(Failure::unavailable("argument_encoder_facts"))
-    }
+    ) -> Answer<crate::argument_encoders::EncoderFacts>;
 
     /// `setArgumentBuffer:offset:` of `buffer` at `offset`, or
     /// `setArgumentBuffer:startOffset:arrayElement:` where `element` names one, which puts the
@@ -1058,10 +1111,7 @@ pub trait Side {
         buffer: Handle,
         offset: u64,
         element: Option<u64>,
-    ) -> Answer<()> {
-        let _ = (encoder, buffer, offset, element);
-        Err(Failure::unavailable("set_argument_buffer"))
-    }
+    ) -> Answer<()>;
 
     /// `newArgumentEncoderForBufferAtIndex:` of `index`: the encoder of the argument buffer the
     /// buffer argument at that index points at, in the same handle space as
@@ -1074,10 +1124,7 @@ pub trait Side {
     /// an encoder only for a pointer whose pointee holds a resource. So the answer is an
     /// `Option` and not a handle: a side that could only answer a handle or an error would have to
     /// call Metal's nil a refusal, and nil is Metal's answer rather than its refusal.
-    fn nested_argument_encoder(&mut self, encoder: Handle, index: u32) -> Answer<Option<Handle>> {
-        let _ = (encoder, index);
-        Err(Failure::unavailable("nested_argument_encoder"))
-    }
+    fn nested_argument_encoder(&mut self, encoder: Handle, index: u32) -> Answer<Option<Handle>>;
 
     /// One write through an argument encoder
     /// ([`ArgumentWrite`](crate::argument_encoders::ArgumentWrite)).
@@ -1089,10 +1136,7 @@ pub trait Side {
         &mut self,
         encoder: Handle,
         write: &crate::argument_encoders::ArgumentWrite,
-    ) -> Answer<()> {
-        let _ = (encoder, write);
-        Err(Failure::unavailable("encode_argument"))
-    }
+    ) -> Answer<()>;
 
     /// `newComputePipelineStateWithFunction:options:reflection:error:` of the library's `entry`,
     /// asking for binding information, and every argument the reflection answers
@@ -1106,10 +1150,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         entry: &str,
-    ) -> Answer<Vec<crate::function_bindings::BindingFacts>> {
-        let _ = (library, entry);
-        Err(Failure::unavailable("compute_pipeline_bindings"))
-    }
+    ) -> Answer<Vec<crate::function_bindings::BindingFacts>>;
 
     /// Run an archive-and-dynamic-library program ([`crate::archives::Program`]), answering one
     /// observation a step in the step order.
@@ -1127,10 +1168,7 @@ pub trait Side {
     fn archives(
         &mut self,
         program: &crate::archives::Program<'_>,
-    ) -> Answer<Vec<crate::archives::Observation>> {
-        let _ = program;
-        Err(Failure::unavailable("archives"))
-    }
+    ) -> Answer<Vec<crate::archives::Observation>>;
 
     /// `newComputePipelineStateWithFunction:options:reflection:error:` under the raw
     /// `MTLPipelineOption` value `options`, answering whether a reflection came back and what it
@@ -1148,10 +1186,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         options: u64,
-    ) -> Answer<crate::pipeline_options::OptionOutcome> {
-        let _ = (library, entry, options);
-        Err(Failure::unavailable("compute_pipeline_under_options"))
-    }
+    ) -> Answer<crate::pipeline_options::OptionOutcome>;
 
     /// `newRenderPipelineStateWithDescriptor:options:reflection:error:` of the pipeline `vertex`,
     /// `fragment` and `attachment` describe, under the raw `MTLPipelineOption` value `options`.
@@ -1167,10 +1202,7 @@ pub trait Side {
         fragment: &str,
         attachment: PixelFormat,
         options: u64,
-    ) -> Answer<crate::pipeline_options::OptionOutcome> {
-        let _ = (library, vertex, fragment, attachment, options);
-        Err(Failure::unavailable("render_pipeline_under_options"))
-    }
+    ) -> Answer<crate::pipeline_options::OptionOutcome>;
 
     /// What an `MTLRenderPipelineFunctionsDescriptor` answers after `spec`'s writes
     /// ([`FunctionsDescriptorFacts`](crate::pipeline_functions::FunctionsDescriptorFacts)).
@@ -1183,12 +1215,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::pipeline_functions::FunctionsDescriptorSpec<'_>,
-    ) -> Answer<crate::pipeline_functions::FunctionsDescriptorFacts> {
-        let _ = (library, spec);
-        Err(Failure::unavailable(
-            "render_pipeline_functions_descriptor_facts",
-        ))
-    }
+    ) -> Answer<crate::pipeline_functions::FunctionsDescriptorFacts>;
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the descriptor
     /// `spec` describes whole ([`ComputeStateSpec`](crate::pipeline_facts::ComputeStateSpec)).
@@ -1199,10 +1226,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::pipeline_facts::ComputeStateSpec<'_>,
-    ) -> Answer<Handle> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("compute_pipeline_with_descriptor"))
-    }
+    ) -> Answer<Handle>;
 
     /// What a compute pipeline state answers of itself
     /// ([`ComputeStateFacts`](crate::pipeline_facts::ComputeStateFacts)), with
@@ -1214,10 +1238,7 @@ pub trait Side {
         &mut self,
         state: Handle,
         imageblock: [u32; 3],
-    ) -> Answer<crate::pipeline_facts::ComputeStateFacts> {
-        let _ = (state, imageblock);
-        Err(Failure::unavailable("compute_pipeline_facts"))
-    }
+    ) -> Answer<crate::pipeline_facts::ComputeStateFacts>;
 
     /// What a render pipeline state answers of itself
     /// ([`RenderStateFacts`](crate::pipeline_facts::RenderStateFacts)), with
@@ -1231,10 +1252,7 @@ pub trait Side {
         &mut self,
         state: Handle,
         imageblock: [u32; 3],
-    ) -> Answer<crate::pipeline_facts::RenderStateFacts> {
-        let _ = (state, imageblock);
-        Err(Failure::unavailable("render_pipeline_facts"))
-    }
+    ) -> Answer<crate::pipeline_facts::RenderStateFacts>;
 
     /// What a render pipeline **descriptor** answers of itself
     /// ([`RenderDescriptorFacts`](crate::render_descriptors::RenderDescriptorFacts)): the whole of
@@ -1253,10 +1271,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::render_descriptors::DescriptorSpec<'_>,
-    ) -> Answer<crate::render_descriptors::RenderDescriptorFacts> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("render_descriptor_facts"))
-    }
+    ) -> Answer<crate::render_descriptors::RenderDescriptorFacts>;
 
     /// What a compute pipeline **descriptor** answers of itself
     /// ([`ComputeDescriptorFacts`](crate::compute_descriptors::ComputeDescriptorFacts)): the whole
@@ -1272,10 +1287,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::compute_descriptors::DescriptorSpec<'_>,
-    ) -> Answer<crate::compute_descriptors::ComputeDescriptorFacts> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("compute_descriptor_facts"))
-    }
+    ) -> Answer<crate::compute_descriptors::ComputeDescriptorFacts>;
 
     /// What a tile render pipeline **descriptor** answers of itself
     /// ([`TileDescriptorFacts`](crate::tile_descriptors::TileDescriptorFacts)): the whole of
@@ -1289,10 +1301,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::tile_descriptors::DescriptorSpec<'_>,
-    ) -> Answer<crate::tile_descriptors::TileDescriptorFacts> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("tile_descriptor_facts"))
-    }
+    ) -> Answer<crate::tile_descriptors::TileDescriptorFacts>;
 
     /// What a mesh render pipeline **descriptor** answers of itself
     /// ([`MeshDescriptorFacts`](crate::mesh_descriptors::MeshDescriptorFacts)): the whole of
@@ -1302,10 +1311,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::mesh_descriptors::DescriptorSpec<'_>,
-    ) -> Answer<crate::mesh_descriptors::MeshDescriptorFacts> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("mesh_descriptor_facts"))
-    }
+    ) -> Answer<crate::mesh_descriptors::MeshDescriptorFacts>;
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` of the descriptor
     /// `spec` states, and what the made state answers of its limits
@@ -1315,10 +1321,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::pipeline_limits::MeshLimitsSpec<'_>,
-    ) -> Answer<crate::pipeline_limits::Creation<crate::pipeline_limits::MeshStateLimits>> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("mesh_pipeline_limits"))
-    }
+    ) -> Answer<crate::pipeline_limits::Creation<crate::pipeline_limits::MeshStateLimits>>;
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the descriptor `spec`
     /// states, and what the made state answers of its limit, as
@@ -1327,10 +1330,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::pipeline_limits::ComputeLimitsSpec<'_>,
-    ) -> Answer<crate::pipeline_limits::Creation<crate::pipeline_limits::ComputeStateLimits>> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("compute_pipeline_limits"))
-    }
+    ) -> Answer<crate::pipeline_limits::Creation<crate::pipeline_limits::ComputeStateLimits>>;
 
     /// What a **render pass descriptor** answers of itself
     /// ([`PassDescriptorFacts`](crate::pass_descriptors::PassDescriptorFacts)):
@@ -1349,10 +1349,7 @@ pub trait Side {
     fn pass_descriptor_facts(
         &mut self,
         spec: &crate::pass_descriptors::PassSpec,
-    ) -> Answer<crate::pass_descriptors::PassDescriptorFacts> {
-        let _ = spec;
-        Err(Failure::unavailable("pass_descriptor_facts"))
-    }
+    ) -> Answer<crate::pass_descriptors::PassDescriptorFacts>;
 
     /// `newFunctionWithName:` of `entry`, or `newFunctionWithName:constantValues:error:` where
     /// `constants` holds a value, and what the function then answers about **itself**
@@ -1375,10 +1372,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         constants: &[crate::function_facts::ConstantValue],
-    ) -> Answer<crate::function_facts::FunctionFacts> {
-        let _ = (library, entry, constants);
-        Err(Failure::unavailable("function_facts"))
-    }
+    ) -> Answer<crate::function_facts::FunctionFacts>;
 
     /// What the library answers about **itself**
     /// ([`crate::library_facts::LibraryFacts`]): `functionNames`, `type`, `installName`, and
@@ -1387,10 +1381,7 @@ pub trait Side {
     /// One call for the four getters, because a library's own facts are read together and none of
     /// them takes an argument: the call is "ask this library about itself". No function is made
     /// and nothing is compiled, so the answer is the container's reading alone.
-    fn library_facts(&mut self, library: Handle) -> Answer<crate::library_facts::LibraryFacts> {
-        let _ = library;
-        Err(Failure::unavailable("library_facts"))
-    }
+    fn library_facts(&mut self, library: Handle) -> Answer<crate::library_facts::LibraryFacts>;
 
     /// `newFunctionWithDescriptor:error:` of the descriptor `descriptor` states, and what the
     /// function then answers about itself ([`crate::function_facts::FunctionFacts`]).
@@ -1406,10 +1397,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         descriptor: &crate::library_facts::FunctionDescriptorSpec,
-    ) -> Answer<crate::function_facts::FunctionFacts> {
-        let _ = (library, descriptor);
-        Err(Failure::unavailable("function_facts_from_descriptor"))
-    }
+    ) -> Answer<crate::function_facts::FunctionFacts>;
 
     /// Where `constantDataAtIndex:` of `index` points, as a byte offset inside the encoder's
     /// arguments.
@@ -1417,14 +1405,11 @@ pub trait Side {
     /// The call answers a CPU address, which is the host's own number and belongs in no
     /// recording. Its offset from the arguments' start is the layout fact the address stands for,
     /// and it is exactly comparable.
-    fn constant_data_offset(&mut self, encoder: Handle, index: u32) -> Answer<u64> {
-        let _ = (encoder, index);
-        Err(Failure::unavailable("constant_data_offset"))
-    }
+    fn constant_data_offset(&mut self, encoder: Handle, index: u32) -> Answer<u64>;
 
     /// One command buffer with one compute encoder: the pipeline set, `bindings` bound at 0 up per
     /// kind, one `dispatchThreadgroups:threadsPerThreadgroup:`, and `commit`.
-    fn dispatch(
+    required fn dispatch(
         &mut self,
         pipeline: Handle,
         bindings: &Bindings<'_>,
@@ -1433,18 +1418,23 @@ pub trait Side {
     ) -> Answer<Handle>;
 
     /// `waitUntilCompleted` and then `status`, as a variant of the status's name.
-    fn wait(&mut self, command_buffer: Handle) -> Answer<Value>;
+    required fn wait(&mut self, command_buffer: Handle) -> Answer<Value>;
 
     /// `contents` of a shared buffer: `length` bytes from `offset`.
-    fn read_buffer(&mut self, buffer: Handle, offset: u64, length: usize) -> Answer<Vec<u8>>;
+    required fn read_buffer(
+        &mut self,
+        buffer: Handle,
+        offset: u64,
+        length: usize,
+    ) -> Answer<Vec<u8>>;
 
     /// The degrade notices the side has announced so far, by code, and taken away. Metal announces
     /// none, so its side answers an empty list.
-    fn announced(&mut self) -> Vec<String>;
+    unwatched required fn announced(&mut self) -> Vec<String>;
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the library's `entry`,
     /// under the stage-input descriptor `stage_input` ([`StageInput`]).
-    fn compute_pipeline_with_stage_input(
+    required fn compute_pipeline_with_stage_input(
         &mut self,
         library: Handle,
         entry: &str,
@@ -1457,7 +1447,7 @@ pub trait Side {
     ///
     /// `stage_in` is a list rather than one region because setting it twice is a case of its own:
     /// Metal's later call replaces the earlier, and a case states that by listing both.
-    fn dispatch_threads(
+    required fn dispatch_threads(
         &mut self,
         pipeline: Handle,
         bindings: &Bindings<'_>,
@@ -1485,10 +1475,7 @@ pub trait Side {
     fn compute_pass(
         &mut self,
         pass: &crate::compute_pass::ComputePass<'_>,
-    ) -> Answer<crate::compute_pass::ComputePassOutcome> {
-        let _ = pass;
-        Err(Failure::unavailable("compute_pass"))
-    }
+    ) -> Answer<crate::compute_pass::ComputePassOutcome>;
 
     /// The read-back of an indirect render command the CPU encoded, as the side's getters answer
     /// it: `getCommandType` and the draw. Metal exposes these privately only, so the Metal side
@@ -1500,10 +1487,7 @@ pub trait Side {
         &mut self,
         primitive_type: u64,
         indexed: bool,
-    ) -> Answer<IndirectReadBack> {
-        let _ = (primitive_type, indexed);
-        Err(Failure::unavailable("indirect_draw_read_back"))
-    }
+    ) -> Answer<IndirectReadBack>;
 
     /// Run a copy-and-fill program ([`crate::work`]) and answer what it read.
     ///
@@ -1513,10 +1497,7 @@ pub trait Side {
     /// extended-range formats publicly. So a program that fills carries its Metal answer; a
     /// program of copies records on Metal. A side that runs no program at all answers
     /// [`Failure::unavailable`], which is this default.
-    fn work(&mut self, work: &crate::work::Work) -> Answer<crate::work::Done> {
-        let _ = work;
-        Err(Failure::unavailable("work"))
-    }
+    fn work(&mut self, work: &crate::work::Work) -> Answer<crate::work::Done>;
 
     /// Run one full-screen fragment fill ([`FragmentFill`]) and answer the pass's status and the
     /// target's bytes.
@@ -1526,10 +1507,7 @@ pub trait Side {
     /// render target of the case's extent, one render pass that loads nothing and stores, the
     /// fragment buffers set at 0 and up, one `drawPrimitives:`, then a blit of level 0 into a
     /// shared buffer the host reads.
-    fn fragment_fill(&mut self, fill: &FragmentFill<'_>) -> Answer<FragmentFilled> {
-        let _ = fill;
-        Err(Failure::unavailable("fragment_fill"))
-    }
+    fn fragment_fill(&mut self, fill: &FragmentFill<'_>) -> Answer<FragmentFilled>;
 
     /// Run one execution of a kernel-encoded indirect command buffer over a range the GPU writes
     /// ([`EncodedRange`]) and answer the command buffer's status and the target's bytes.
@@ -1542,17 +1520,11 @@ pub trait Side {
     /// that makes the commands' buffers resident and runs
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`; then a blit of level 0
     /// into a shared buffer the host reads.
-    fn encoded_range(&mut self, run: &EncodedRange<'_>) -> Answer<FragmentFilled> {
-        let _ = run;
-        Err(Failure::unavailable("encoded_range"))
-    }
+    fn encoded_range(&mut self, run: &EncodedRange<'_>) -> Answer<FragmentFilled>;
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` of the library's
     /// functions, over `functions.attachments` color attachments of [`TARGET_FORMAT`].
-    fn mesh_pipeline(&mut self, library: Handle, functions: &MeshFunctions<'_>) -> Answer<Handle> {
-        let _ = (library, functions);
-        Err(Failure::unavailable("mesh_pipeline"))
-    }
+    fn mesh_pipeline(&mut self, library: Handle, functions: &MeshFunctions<'_>) -> Answer<Handle>;
 
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:` of the pipeline `spec`
     /// describes ([`MeshReflectionSpec`]), and **all five** stage lists the reflection answers
@@ -1573,10 +1545,7 @@ pub trait Side {
         library: Handle,
         spec: &MeshReflectionSpec<'_>,
         options: u64,
-    ) -> Answer<crate::function_bindings::StageReflection> {
-        let _ = (library, spec, options);
-        Err(Failure::unavailable("mesh_pipeline_bindings"))
-    }
+    ) -> Answer<crate::function_bindings::StageReflection>;
 
     /// `newTextureWithDescriptor:` of a 2D [`TARGET_FORMAT`] render target of `width` by
     /// `height`, whose bytes the host reads.
@@ -1585,10 +1554,7 @@ pub trait Side {
     /// [`read_texture`](Side::read_texture) reads it back and a texture has one pool however it
     /// was made. Only the descriptor differs: a target is a render target of
     /// [`TARGET_FORMAT`], not a shader-read-and-write texture of the case's format.
-    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle> {
-        let _ = (width, height);
-        Err(Failure::unavailable("render_target"))
-    }
+    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle>;
 
     /// One command buffer with one render pass over `targets`, each cleared to zero and stored,
     /// whose commands are `steps` in order, then `endEncoding`, `commit` and a bounded wait.
@@ -1596,10 +1562,7 @@ pub trait Side {
     /// Every step is encoded, whatever an earlier one answered, because that is what the probe
     /// does: a refused draw leaves the pass and its other commands as they were, and the answer
     /// names which step refused ([`PassOutcome::refused`]).
-    fn mesh_pass(&mut self, targets: &[Handle], steps: &[MeshStep]) -> Answer<PassOutcome> {
-        let _ = (targets, steps);
-        Err(Failure::unavailable("mesh_pass"))
-    }
+    fn mesh_pass(&mut self, targets: &[Handle], steps: &[MeshStep]) -> Answer<PassOutcome>;
 
     /// `newRenderPipelineStateWithMeshDescriptor:` as [`mesh_pipeline`] does, with
     /// `supportIndirectCommandBuffers` set, so an indirect command may set the state.
@@ -1609,18 +1572,12 @@ pub trait Side {
         &mut self,
         library: Handle,
         functions: &MeshFunctions<'_>,
-    ) -> Answer<Handle> {
-        let _ = (library, functions);
-        Err(Failure::unavailable("mesh_pipeline_for_commands"))
-    }
+    ) -> Answer<Handle>;
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` of `commands` commands
     /// of both mesh draw kinds, binding its own pipeline state, one object buffer and one mesh
     /// buffer, then every command of `commands` encoded by the host in order.
-    fn mesh_command_buffer(&mut self, commands: &[MeshCommand]) -> Answer<Handle> {
-        let _ = commands;
-        Err(Failure::unavailable("mesh_command_buffer"))
-    }
+    fn mesh_command_buffer(&mut self, commands: &[MeshCommand]) -> Answer<Handle>;
 
     /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the library's `entry`
     /// with `supportIndirectCommandBuffers` set, so an indirect compute command may set the
@@ -1636,10 +1593,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         stage_input: Option<&StageInput>,
-    ) -> Answer<Handle> {
-        let _ = (library, entry, stage_input);
-        Err(Failure::unavailable("compute_pipeline_for_commands"))
-    }
+    ) -> Answer<Handle>;
 
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` of the descriptor the
     /// case states whole ([`IcbDescriptor`]), of shared storage and of as many commands as
@@ -1657,23 +1611,14 @@ pub trait Side {
         &mut self,
         descriptor: &crate::indirect_commands::IcbDescriptor,
         commands: &[crate::indirect_commands::EncodedCommand],
-    ) -> Answer<crate::indirect_commands::CommandsMade> {
-        let _ = (descriptor, commands);
-        Err(Failure::unavailable("indirect_command_buffer"))
-    }
+    ) -> Answer<crate::indirect_commands::CommandsMade>;
 
     /// `size` of an indirect command buffer: the commands it holds.
-    fn indirect_commands_size(&mut self, commands: Handle) -> Answer<u64> {
-        let _ = commands;
-        Err(Failure::unavailable("indirect_commands_size"))
-    }
+    fn indirect_commands_size(&mut self, commands: Handle) -> Answer<u64>;
 
     /// `resetWithRange:` of `count` commands from `first`, which puts them back as a fresh
     /// buffer's are.
-    fn reset_indirect_commands(&mut self, commands: Handle, first: u64, count: u64) -> Answer<()> {
-        let _ = (commands, first, count);
-        Err(Failure::unavailable("reset_indirect_commands"))
-    }
+    fn reset_indirect_commands(&mut self, commands: Handle, first: u64, count: u64) -> Answer<()>;
 
     /// One command buffer with one render pass over `targets`, each cleared to zero and stored,
     /// which makes `used` resident for the object, mesh and fragment stages, executes every
@@ -1683,10 +1628,7 @@ pub trait Side {
         targets: &[Handle],
         commands: Handle,
         used: &[Handle],
-    ) -> Answer<PassOutcome> {
-        let _ = (targets, commands, used);
-        Err(Failure::unavailable("execute_mesh_commands"))
-    }
+    ) -> Answer<PassOutcome>;
 
     /// A texture over `buffer`: over one plane of the surface the buffer stands for, or over the
     /// buffer itself ([`PlaneTexture`]).
@@ -1694,10 +1636,7 @@ pub trait Side {
     /// The buffer stands for the surface with its planes where the surface's lie, which is how the
     /// probe wrote these cases: a host without CoreVideo then runs them unchanged, and the bytes a
     /// fill wrote are the buffer's own.
-    fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
-        let _ = (buffer, over);
-        Err(Failure::unavailable("plane_texture"))
-    }
+    fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle>;
 
     /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
     /// pass attaches, of `usage` ([`TargetUsage`]). The surface holds what a pass stores, which
@@ -1708,10 +1647,7 @@ pub trait Side {
         buffer: Handle,
         over: &PlaneTexture,
         usage: TargetUsage,
-    ) -> Answer<Handle> {
-        let _ = (buffer, over, usage);
-        Err(Failure::unavailable("plane_target"))
-    }
+    ) -> Answer<Handle>;
 
     /// [`Side::plane_texture`] over a surface's planes (`over.ostype` named), with the
     /// descriptor's usage `usage` in place of the read [`Side::plane_texture`] asks for.
@@ -1720,60 +1656,38 @@ pub trait Side {
         buffer: Handle,
         over: &PlaneTexture,
         usage: metal2vulkan::metal::TextureUsage,
-    ) -> Answer<Handle> {
-        let _ = (buffer, over, usage);
-        Err(Failure::unavailable("plane_texture_of_usage"))
-    }
+    ) -> Answer<Handle>;
 
     /// `usage` of the texture `texture` names, by its raw `MTLTextureUsage`.
-    fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
-        let _ = texture;
-        Err(Failure::unavailable("texture_usage"))
-    }
+    fn texture_usage(&mut self, texture: Handle) -> Answer<u64>;
 
     /// `newTextureWithDescriptor:iosurface:plane:` of a surface the side makes as `surface` states
     /// ([`SurfaceTexture`]): a 2D texture of the plane's format and extent, Shared, that shaders
     /// read, over that plane.
-    fn surface_texture(&mut self, surface: &SurfaceTexture) -> Answer<Handle> {
-        let _ = surface;
-        Err(Failure::unavailable(
-            "newTextureWithDescriptor:iosurface:plane:",
-        ))
-    }
+    fn surface_texture(&mut self, surface: &SurfaceTexture) -> Answer<Handle>
+        = "newTextureWithDescriptor:iosurface:plane:";
 
     /// One command buffer with one blit encoder holding one fill of `texture` ([`Fill`]),
     /// committed and waited for.
     ///
     /// Metal's texture fills are private selectors, so Metal's own side answers
     /// [`Failure::unavailable`] here and a case that uses this carries its Metal answer.
-    fn fill_texture(&mut self, texture: Handle, fill: &Fill) -> Answer<Value> {
-        let _ = (texture, fill);
-        Err(Failure::unavailable("fill_texture"))
-    }
+    fn fill_texture(&mut self, texture: Handle, fill: &Fill) -> Answer<Value>;
 
     /// `newRasterizationRateMapWithDescriptor:` of `request`.
     ///
     /// Nothing about a rate map reaches the GPU until a render pass takes one, and no case here
     /// opens such a pass, so the whole family is a CPU-side call: the descriptor is compiled, the
     /// map answers its queries, and its parameter data is copied by the CPU.
-    fn rate_map(&mut self, request: &RateMapRequest<'_>) -> Answer<Handle> {
-        let _ = request;
-        Err(Failure::unavailable("rate_map"))
-    }
+    fn rate_map(&mut self, request: &RateMapRequest<'_>) -> Answer<Handle>;
 
     /// What the map answers: its label, screen size, granularity, layer count, parameter size and
     /// alignment, and `physicalSizeForLayer:` of each index in `layers`.
-    fn rate_map_facts(&mut self, map: Handle, layers: &[u64]) -> Answer<RateMapFacts> {
-        let _ = (map, layers);
-        Err(Failure::unavailable("rate_map_facts"))
-    }
+    fn rate_map_facts(&mut self, map: Handle, layers: &[u64]) -> Answer<RateMapFacts>;
 
     /// `copyParameterDataToBuffer:offset:` into the buffer `into` at `offset`. The bytes are read
     /// back with [`Side::read_buffer`], so the copy itself observes nothing of its own.
-    fn copy_rate_map_parameters(&mut self, map: Handle, into: Handle, offset: u64) -> Answer<()> {
-        let _ = (map, into, offset);
-        Err(Failure::unavailable("copy_rate_map_parameters"))
-    }
+    fn copy_rate_map_parameters(&mut self, map: Handle, into: Handle, offset: u64) -> Answer<()>;
 
     /// `mapScreenToPhysicalCoordinates:forLayer:` and `mapPhysicalToScreenCoordinates:forLayer:`
     /// at each of `probes`, in order.
@@ -1789,20 +1703,14 @@ pub trait Side {
         &mut self,
         map: Handle,
         probes: &[CoordinateProbe],
-    ) -> Answer<Vec<MappedCoordinates>> {
-        let _ = (map, probes);
-        Err(Failure::unavailable("rate_map_coordinates"))
-    }
+    ) -> Answer<Vec<MappedCoordinates>>;
 
     /// Whether the map's `device` is the one this side made it on.
     ///
     /// The identity of a device is not a value a transcript can hold — a pointer is this process's
     /// and a name is the host's — so the comparable fact is whether the map points back at the
     /// device that compiled it, which is the whole of what `device` promises.
-    fn rate_map_device_is_the_sides(&mut self, map: Handle) -> Answer<bool> {
-        let _ = map;
-        Err(Failure::unavailable("rate_map_device_is_the_sides"))
-    }
+    fn rate_map_device_is_the_sides(&mut self, map: Handle) -> Answer<bool>;
 
     /// `newRenderPipelineStateWithTileDescriptor:options:reflection:error:` of the library's tile
     /// function, over the color attachments `spec` names ([`TilePipelineSpec`]).
@@ -1810,10 +1718,7 @@ pub trait Side {
     /// The state joins the same handle space as [`mesh_pipeline`](Side::mesh_pipeline): a tile
     /// state and a mesh state are one Metal object kind (`MTLRenderPipelineState`), made from two
     /// descriptors.
-    fn tile_pipeline(&mut self, library: Handle, spec: &TilePipelineSpec<'_>) -> Answer<Handle> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("tile_pipeline"))
-    }
+    fn tile_pipeline(&mut self, library: Handle, spec: &TilePipelineSpec<'_>) -> Answer<Handle>;
 
     /// `newRenderPipelineStateWithTileDescriptor:options:reflection:error:` of the pipeline `spec`
     /// describes, asking for binding information, and **all five** stage lists the reflection
@@ -1841,16 +1746,10 @@ pub trait Side {
         library: Handle,
         spec: &TilePipelineSpec<'_>,
         options: u64,
-    ) -> Answer<crate::function_bindings::StageReflection> {
-        let _ = (library, spec, options);
-        Err(Failure::unavailable("tile_pipeline_bindings"))
-    }
+    ) -> Answer<crate::function_bindings::StageReflection>;
 
     /// What a tile render pipeline state answers ([`TileFacts`]).
-    fn tile_facts(&mut self, state: Handle) -> Answer<TileFacts> {
-        let _ = state;
-        Err(Failure::unavailable("tile_facts"))
-    }
+    fn tile_facts(&mut self, state: Handle) -> Answer<TileFacts>;
 
     /// `newComputePipelineStateWithFunction:options:reflection:error:` of the library's `entry`
     /// under the raw `MTLPipelineOption` bits `options`, and the whole reflection it answered
@@ -1870,10 +1769,7 @@ pub trait Side {
         library: Handle,
         entry: &str,
         options: u64,
-    ) -> Answer<crate::pipeline_option_reflection::UnderOptions> {
-        let _ = (library, entry, options);
-        Err(Failure::unavailable("compute_pipeline_reflection_under"))
-    }
+    ) -> Answer<crate::pipeline_option_reflection::UnderOptions>;
 
     /// One pipeline descriptor made **twice**: once through Metal's `completionHandler:` form of
     /// the creation `form` names, once through that form's synchronous sibling
@@ -1897,10 +1793,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         form: &crate::pipeline_handlers::Form<'_>,
-    ) -> Answer<crate::pipeline_handlers::BothPaths> {
-        let _ = (library, form);
-        Err(Failure::unavailable("pipeline_both_paths"))
-    }
+    ) -> Answer<crate::pipeline_handlers::BothPaths>;
 
     /// One command buffer with one render pass over `targets` in `tile`-sized tiles, each
     /// attachment **loaded and stored**, whose commands are `steps` in order, then `endEncoding`,
@@ -1917,10 +1810,7 @@ pub trait Side {
         targets: &[Handle],
         tile: [u32; 2],
         steps: &[TileStep],
-    ) -> Answer<PassOutcome> {
-        let _ = (targets, tile, steps);
-        Err(Failure::unavailable("tile_pass"))
-    }
+    ) -> Answer<PassOutcome>;
 
     /// `heapTextureSizeAndAlignWithDescriptor:` of the descriptor `query` names
     /// ([`crate::texture_query`]).
@@ -1931,10 +1821,7 @@ pub trait Side {
     fn heap_texture_size_and_align(
         &mut self,
         query: &crate::texture_query::HeapTextureQuery,
-    ) -> Answer<crate::texture_query::SizeAndAlign> {
-        let _ = query;
-        Err(Failure::unavailable("heap_texture_size_and_align"))
-    }
+    ) -> Answer<crate::texture_query::SizeAndAlign>;
 
     /// `heapBufferSizeAndAlignWithLength:options:` of the length and the raw `MTLResourceOptions`
     /// bits `query` names ([`crate::device_queries::HeapBufferQuery`]).
@@ -1944,10 +1831,7 @@ pub trait Side {
     fn heap_buffer_size_and_align(
         &mut self,
         query: &crate::device_queries::HeapBufferQuery,
-    ) -> Answer<crate::texture_query::SizeAndAlign> {
-        let _ = query;
-        Err(Failure::unavailable("heap_buffer_size_and_align"))
-    }
+    ) -> Answer<crate::texture_query::SizeAndAlign>;
 
     /// `supportsVertexAmplificationCount:` of `count`.
     ///
@@ -1955,10 +1839,7 @@ pub trait Side {
     /// documentation attributes to a Metal probe on this chip and on an M4, so it is the same on
     /// every device that enables multiview and is a contract with Metal rather than a reading of
     /// the device ([`crate::device_queries`] says which queries pass that test and which do not).
-    fn supports_vertex_amplification_count(&mut self, count: u64) -> Answer<bool> {
-        let _ = count;
-        Err(Failure::unavailable("supports_vertex_amplification_count"))
-    }
+    fn supports_vertex_amplification_count(&mut self, count: u64) -> Answer<bool>;
 
     /// `readWriteTextureSupport`: which tier of read-write texture access the device reports.
     ///
@@ -1968,26 +1849,17 @@ pub trait Side {
     /// holds less answers a lower tier, and nothing in a transcript can say that of a number. What
     /// every venue's answer is held to is the **behaviour** the tier it reports promises, which is
     /// the rest of that family.
-    fn read_write_texture_tier(&mut self) -> Answer<metal2vulkan::metal::ReadWriteTextureTier> {
-        Err(Failure::unavailable("read_write_texture_tier"))
-    }
+    fn read_write_texture_tier(&mut self) -> Answer<metal2vulkan::metal::ReadWriteTextureTier>;
 
     /// `argumentBuffersSupport`: which tier of argument buffer the device reports. A reading of the
     /// device, as [`Side::read_write_texture_tier`] is.
-    fn argument_buffers_tier(&mut self) -> Answer<metal2vulkan::metal::ArgumentBuffersTier> {
-        Err(Failure::unavailable("argument_buffers_tier"))
-    }
+    fn argument_buffers_tier(&mut self) -> Answer<metal2vulkan::metal::ArgumentBuffersTier>;
 
     /// `supportsRasterizationRateMapWithLayerCount:` of `layers`.
     ///
     /// A model as [`Side::supports_vertex_amplification_count`] is: the runtime answers yes for the
     /// layer counts Apple's map compile was measured with and reproduces on every device.
-    fn supports_rasterization_rate_map_layers(&mut self, layers: u64) -> Answer<bool> {
-        let _ = layers;
-        Err(Failure::unavailable(
-            "supports_rasterization_rate_map_layers",
-        ))
-    }
+    fn supports_rasterization_rate_map_layers(&mut self, layers: u64) -> Answer<bool>;
 
     /// `minimumLinearTextureAlignmentForPixelFormat:` of `format`.
     ///
@@ -1998,10 +1870,7 @@ pub trait Side {
     fn minimum_linear_texture_alignment(
         &mut self,
         format: metal2vulkan::metal::PixelFormat,
-    ) -> Answer<u64> {
-        let _ = format;
-        Err(Failure::unavailable("minimum_linear_texture_alignment"))
-    }
+    ) -> Answer<u64>;
 
     /// `convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:` of the
     /// regions, tile size and alignment mode `query` names, as the tile boxes it wrote.
@@ -2012,10 +1881,7 @@ pub trait Side {
     fn convert_sparse_pixel_regions(
         &mut self,
         query: &crate::device_queries::RegionQuery,
-    ) -> Answer<Vec<crate::device_queries::Box6>> {
-        let _ = query;
-        Err(Failure::unavailable("convert_sparse_pixel_regions"))
-    }
+    ) -> Answer<Vec<crate::device_queries::Box6>>;
 
     /// `convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:` of the regions and tile
     /// size `query` names, as the texel boxes it wrote. The mode is not read: this direction takes
@@ -2023,10 +1889,7 @@ pub trait Side {
     fn convert_sparse_tile_regions(
         &mut self,
         query: &crate::device_queries::RegionQuery,
-    ) -> Answer<Vec<crate::device_queries::Box6>> {
-        let _ = query;
-        Err(Failure::unavailable("convert_sparse_tile_regions"))
-    }
+    ) -> Answer<Vec<crate::device_queries::Box6>>;
 
     /// Whether `newTextureWithDescriptor:` of the descriptor `query` names answers a texture.
     ///
@@ -2053,15 +1916,9 @@ pub trait Side {
     fn queried_texture_facts(
         &mut self,
         query: &crate::texture_query::HeapTextureQuery,
-    ) -> Answer<Option<crate::buffer_texture::BufferTextureFacts>> {
-        let _ = query;
-        Err(Failure::unavailable("queried_texture_facts"))
-    }
+    ) -> Answer<Option<crate::buffer_texture::BufferTextureFacts>>;
 
-    fn makes_texture(&mut self, query: &crate::texture_query::HeapTextureQuery) -> Answer<bool> {
-        let _ = query;
-        Err(Failure::unavailable("makes_texture"))
-    }
+    fn makes_texture(&mut self, query: &crate::texture_query::HeapTextureQuery) -> Answer<bool>;
 
     /// `newTextureWithDescriptor:offset:bytesPerRow:` on a buffer of the request's own length and
     /// storage mode, and what the made texture answers of itself
@@ -2082,10 +1939,7 @@ pub trait Side {
     fn buffer_texture(
         &mut self,
         request: &crate::buffer_texture::BufferTextureRequest,
-    ) -> Answer<crate::buffer_texture::BufferTextureFacts> {
-        let _ = request;
-        Err(Failure::unavailable("buffer_texture"))
-    }
+    ) -> Answer<crate::buffer_texture::BufferTextureFacts>;
 
     /// `sparseTileSizeWithTextureType:pixelFormat:sampleCount:`, or its `sparsePageSize:` form
     /// where the query names a page ([`crate::sparse_query`]).
@@ -2097,19 +1951,13 @@ pub trait Side {
     fn sparse_tile_size(
         &mut self,
         query: &crate::sparse_query::SparseTileQuery,
-    ) -> Answer<crate::sparse_query::TileSize> {
-        let _ = query;
-        Err(Failure::unavailable("sparse_tile_size"))
-    }
+    ) -> Answer<crate::sparse_query::TileSize>;
 
     /// `sparseTileSizeInBytes`, or `sparseTileSizeInBytesForSparsePageSize:` where `page` names
     /// one: the bytes one sparse tile of that page takes.
     ///
     /// A pure getter, as [`sparse_tile_size`](Side::sparse_tile_size) is.
-    fn sparse_tile_size_in_bytes(&mut self, page: crate::sparse_query::QueryPage) -> Answer<u64> {
-        let _ = page;
-        Err(Failure::unavailable("sparse_tile_size_in_bytes"))
-    }
+    fn sparse_tile_size_in_bytes(&mut self, page: crate::sparse_query::QueryPage) -> Answer<u64>;
 
     /// `newHeapWithDescriptor:` of a `MTLHeapTypeSparse` heap the case describes
     /// ([`crate::sparse_query::SparseHeapSpec`]).
@@ -2117,16 +1965,10 @@ pub trait Side {
     /// The heap holds no memory of its own until a mapping takes a tile, so making one allocates
     /// nothing a GPU can fault on and encodes nothing. A device that cannot make one refuses typed,
     /// which is how a case finds out rather than by reading a device name.
-    fn sparse_heap(&mut self, spec: &crate::sparse_query::SparseHeapSpec) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("sparse_heap"))
-    }
+    fn sparse_heap(&mut self, spec: &crate::sparse_query::SparseHeapSpec) -> Answer<Handle>;
 
     /// What a heap answers of itself ([`crate::sparse_query::HeapFacts`]).
-    fn heap_facts(&mut self, heap: Handle) -> Answer<crate::sparse_query::HeapFacts> {
-        let _ = heap;
-        Err(Failure::unavailable("heap_facts"))
-    }
+    fn heap_facts(&mut self, heap: Handle) -> Answer<crate::sparse_query::HeapFacts>;
 
     /// `newTextureWithDescriptor:` on a heap, of the texture the case describes
     /// ([`crate::sparse_query::SparseTextureSpec`]).
@@ -2139,20 +1981,14 @@ pub trait Side {
         &mut self,
         heap: Handle,
         spec: &crate::sparse_query::SparseTextureSpec,
-    ) -> Answer<Handle> {
-        let _ = (heap, spec);
-        Err(Failure::unavailable("heap_texture"))
-    }
+    ) -> Answer<Handle>;
 
     /// What a sparse texture answers of its tiles
     /// ([`crate::sparse_query::SparseTextureFacts`]).
     fn sparse_texture_facts(
         &mut self,
         texture: Handle,
-    ) -> Answer<crate::sparse_query::SparseTextureFacts> {
-        let _ = texture;
-        Err(Failure::unavailable("sparse_texture_facts"))
-    }
+    ) -> Answer<crate::sparse_query::SparseTextureFacts>;
 
     /// One sparse mapping program: the heap, the textures over it, and every command of
     /// `program` encoded in order through `MTLResourceStateCommandEncoder` and
@@ -2170,10 +2006,7 @@ pub trait Side {
     fn sparse_mapping(
         &mut self,
         program: &crate::sparse_mapping::SparseMappingProgram,
-    ) -> Answer<crate::sparse_mapping::SparseMapped> {
-        let _ = program;
-        Err(Failure::unavailable("sparse_mapping"))
-    }
+    ) -> Answer<crate::sparse_mapping::SparseMapped>;
 
     /// What one command buffer answers about itself
     /// ([`crate::command_buffer_facts::CommandBufferFacts`]): its `device` and its `commandQueue`,
@@ -2183,9 +2016,7 @@ pub trait Side {
     /// The timings are recorded as **orderings and signs**, never as times: a recording holding a
     /// machine's clock would decay on its next run. What is durable is whether each getter answers
     /// zero before the work ran, whether it is positive after, and the order of the four.
-    fn command_buffer_facts(&mut self) -> Answer<crate::command_buffer_facts::CommandBufferFacts> {
-        Err(Failure::unavailable("command_buffer_facts"))
-    }
+    fn command_buffer_facts(&mut self) -> Answer<crate::command_buffer_facts::CommandBufferFacts>;
 
     /// What two command buffers with nothing encoded answer
     /// ([`crate::empty_command_buffers::EmptyCommandBuffers`]): one on an idle queue, its
@@ -2195,9 +2026,7 @@ pub trait Side {
     /// and GPU times against the fill's. Times are recorded as signs and orders, never as times.
     fn empty_command_buffers(
         &mut self,
-    ) -> Answer<crate::empty_command_buffers::EmptyCommandBuffers> {
-        Err(Failure::unavailable("empty_command_buffers"))
-    }
+    ) -> Answer<crate::empty_command_buffers::EmptyCommandBuffers>;
 
     /// The sequence of [`crate::managed_naming`] with `way`'s reader, made of `libraries`: a
     /// Managed buffer's contents synced, named and passed by a commit that does not name the
@@ -2210,10 +2039,7 @@ pub trait Side {
         &mut self,
         way: crate::managed_naming::Way,
         libraries: crate::managed_naming::Libraries,
-    ) -> Answer<Vec<u8>> {
-        let _ = (way, libraries);
-        Err(Failure::unavailable("managed_naming"))
-    }
+    ) -> Answer<Vec<u8>>;
 
     /// The sequence of [`crate::tiled_textures`]'s `row`: a texture of a buffer's tiled form
     /// (`newTiledTextureWithDescriptor:offset:bytesPerRow:`, not in Metal's public headers), and
@@ -2226,10 +2052,7 @@ pub trait Side {
         &mut self,
         row: crate::tiled_textures::Row,
         examples: Option<Handle>,
-    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>> {
-        let _ = (row, examples);
-        Err(Failure::unavailable("tiled_texture"))
-    }
+    ) -> Answer<Vec<(&'static str, crate::tiled_textures::Seen)>>;
 
     /// A command queue's limit on uncompleted command buffers, by the probe both sides run
     /// ([`crate::queue_slots`]): the queue is made with `max` as its
@@ -2246,10 +2069,7 @@ pub trait Side {
         &mut self,
         max: Option<u32>,
         cap: u32,
-    ) -> Answer<crate::queue_slots::QueueSlots> {
-        let _ = (max, cap);
-        Err(Failure::unavailable("queue_slots"))
-    }
+    ) -> Answer<crate::queue_slots::QueueSlots>;
 
     /// `newTextureWithDescriptor:` of a private render target the case describes whole
     /// ([`TargetSpec`]).
@@ -2260,10 +2080,7 @@ pub trait Side {
     ///
     /// [`TargetSpec`]: crate::render::TargetSpec
     /// [`RenderWork::ReadTexture`]: crate::render::RenderWork::ReadTexture
-    fn target(&mut self, spec: &crate::render::TargetSpec) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("target"))
-    }
+    fn target(&mut self, spec: &crate::render::TargetSpec) -> Answer<Handle>;
 
     /// `newRenderPipelineStateWithDescriptor:error:` of a vertex-and-fragment pipeline the case
     /// describes whole ([`RenderPipelineSpec`]).
@@ -2273,10 +2090,7 @@ pub trait Side {
         &mut self,
         library: Handle,
         spec: &crate::render::RenderPipelineSpec<'_>,
-    ) -> Answer<Handle> {
-        let _ = (library, spec);
-        Err(Failure::unavailable("render_pipeline"))
-    }
+    ) -> Answer<Handle>;
 
     /// `newDepthStencilStateWithDescriptor:` of the state `spec` names.
     ///
@@ -2284,10 +2098,7 @@ pub trait Side {
     /// it, so a compare function and a stencil operation have one spelling across the two sides.
     /// Its own handle space: `MTLDepthStencilState` is its own Metal object, not another name for
     /// one of the pools above.
-    fn depth_stencil_state(&mut self, spec: &DepthStencilDescriptor) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("depth_stencil_state"))
-    }
+    fn depth_stencil_state(&mut self, spec: &DepthStencilDescriptor) -> Answer<Handle>;
 
     /// **One** command buffer holding every piece of `work` in order, `commit`, and a bounded
     /// wait ([`RenderWork`]).
@@ -2305,10 +2116,7 @@ pub trait Side {
     /// addressed as **the surface's bytes**, stride and padding included, not as the texture's
     /// texels: a case asserts that the bytes between the rows stayed as they were, which a region
     /// write cannot say.
-    fn write_plane(&mut self, target: Handle, bytes: &[u8]) -> Answer<()> {
-        let _ = (target, bytes);
-        Err(Failure::unavailable("write_plane"))
-    }
+    fn write_plane(&mut self, target: Handle, bytes: &[u8]) -> Answer<()>;
 
     /// Every byte of the plane a target lies over, read back by the host after the GPU is done
     /// with it: the whole stride of every row, so the bytes between the rows are observed too.
@@ -2316,15 +2124,9 @@ pub trait Side {
     /// the case's buffer stood for, as long as that buffer: the IOSurface's own bytes on the
     /// Metal side, which hold what a pass stored, and the buffer's on the runtime's, where the
     /// texture lies.
-    fn read_plane(&mut self, target: Handle) -> Answer<Vec<u8>> {
-        let _ = target;
-        Err(Failure::unavailable("read_plane"))
-    }
+    fn read_plane(&mut self, target: Handle) -> Answer<Vec<u8>>;
 
-    fn render(&mut self, work: &[crate::render::RenderWork]) -> Answer<PassOutcome> {
-        let _ = work;
-        Err(Failure::unavailable("render"))
-    }
+    fn render(&mut self, work: &[crate::render::RenderWork]) -> Answer<PassOutcome>;
 
     /// What a wait made from a command buffer's own handler, for that same command buffer,
     /// answered ([`crate::handler_waits`]).
@@ -2341,10 +2143,7 @@ pub trait Side {
     ///
     /// Our own leg cannot hang: the runtime refuses the wait at once, so the handler returns and
     /// the command buffer completes, and the side waits for it with a bound.
-    fn handler_wait(&mut self, wait: crate::handler_waits::OwnWait) -> Answer<Value> {
-        let _ = wait;
-        Err(Failure::unavailable("handler_wait"))
-    }
+    fn handler_wait(&mut self, wait: crate::handler_waits::OwnWait) -> Answer<Value>;
 
     /// `detachBacking` (Metal's private `MTLBuffer` method) of the no-copy buffer `buffer`, called
     /// from a completed handler of a command buffer whose blit fill named it, `after` into that
@@ -2366,10 +2165,7 @@ pub trait Side {
         &mut self,
         buffer: Handle,
         after: std::time::Duration,
-    ) -> Answer<crate::host_detach::DetachedInHandler> {
-        let _ = (buffer, after);
-        Err(Failure::unavailable("detachBacking"))
-    }
+    ) -> Answer<crate::host_detach::DetachedInHandler> = "detachBacking";
 
     /// What a shared event's value did, by the rising-value probe ([`crate::shared_events`]):
     /// `newSharedEvent`, its label, the host's sets, two GPU signals, three host waits, and a
@@ -2392,15 +2188,9 @@ pub trait Side {
     fn shared_event_handle_round_trip(
         &mut self,
         label: &str,
-    ) -> Answer<crate::shared_events::EventHandleRoundTrip> {
-        let _ = label;
-        Err(Failure::unavailable("shared_event_handle_round_trip"))
-    }
+    ) -> Answer<crate::shared_events::EventHandleRoundTrip>;
 
-    fn shared_event_rises(&mut self, label: &str) -> Answer<crate::shared_events::EventRise> {
-        let _ = label;
-        Err(Failure::unavailable("shared_event_rises"))
-    }
+    fn shared_event_rises(&mut self, label: &str) -> Answer<crate::shared_events::EventRise>;
 
     /// What the cross-queue wait probe observed ([`crate::event_orders::CrossQueueWait`]): one
     /// queue's command buffer waits for an event the other's signals, and the waiting one is
@@ -2409,19 +2199,14 @@ pub trait Side {
     /// One call rather than six, because what it observes is an **order**: a status read between
     /// two commits, and then the bytes both command buffers wrote. A case cannot state "this status
     /// was read while the other command buffer had not been committed yet" as independent calls.
-    fn event_cross_queue_wait(&mut self) -> Answer<crate::event_orders::CrossQueueWait> {
-        Err(Failure::unavailable("event_cross_queue_wait"))
-    }
+    fn event_cross_queue_wait(&mut self) -> Answer<crate::event_orders::CrossQueueWait>;
 
     /// `signaledValue` of one shared event two queues' command buffers signalled with `values`, in
     /// that submission order, once both completed.
     ///
     /// One call, because the fact is about the pair: whichever signal executed last, the value a
     /// lower signal cannot lower is what the event holds.
-    fn event_highest_signal(&mut self, values: [u64; 2]) -> Answer<u64> {
-        let _ = values;
-        Err(Failure::unavailable("event_highest_signal"))
-    }
+    fn event_highest_signal(&mut self, values: [u64; 2]) -> Answer<u64>;
 
     /// What the held-command-buffer probe observed
     /// ([`crate::event_orders::HeldCommandBuffer`]): a command buffer held by a shared event the
@@ -2429,9 +2214,7 @@ pub trait Side {
     ///
     /// One call, because every fact is an order — which command buffer went on while another was
     /// held, and which handler ran before which.
-    fn held_command_buffer(&mut self) -> Answer<crate::event_orders::HeldCommandBuffer> {
-        Err(Failure::unavailable("held_command_buffer"))
-    }
+    fn held_command_buffer(&mut self) -> Answer<crate::event_orders::HeldCommandBuffer>;
 
     /// What the signal-before-a-wait probe observed
     /// ([`crate::event_orders::SignalBeforeWait`]): one command buffer that fills, signals, waits
@@ -2439,9 +2222,7 @@ pub trait Side {
     ///
     /// One call, because the fact is that the first signal landed **while** the wait was still
     /// pending, which is a relation between two moments of one command buffer's life.
-    fn signal_before_a_wait(&mut self) -> Answer<crate::event_orders::SignalBeforeWait> {
-        Err(Failure::unavailable("signal_before_a_wait"))
-    }
+    fn signal_before_a_wait(&mut self) -> Answer<crate::event_orders::SignalBeforeWait>;
 
     /// What three command buffers, each held by a shared event, saw of what the host wrote after
     /// their commit and before it set the event's value ([`crate::host_writes::HostWrites`]): a
@@ -2451,10 +2232,7 @@ pub trait Side {
     fn host_writes_behind_a_wait(
         &mut self,
         states: crate::host_writes::States,
-    ) -> Answer<crate::host_writes::HostWrites> {
-        let _ = states;
-        Err(Failure::unavailable("host_writes_behind_a_wait"))
-    }
+    ) -> Answer<crate::host_writes::HostWrites>;
 
     /// What the wait-behind-a-running-signal probe observed
     /// ([`crate::event_orders::WaitBehindRunningSignal`]) on an `MTLSharedEvent` where `shared`,
@@ -2466,10 +2244,7 @@ pub trait Side {
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,
-    ) -> Answer<crate::event_orders::WaitBehindRunningSignal> {
-        let _ = shared;
-        Err(Failure::unavailable("event_wait_behind_a_running_signal"))
-    }
+    ) -> Answer<crate::event_orders::WaitBehindRunningSignal>;
 
     /// What one fence experiment between two queues observed ([`crate::fence_orders::FenceOrder`])
     /// in `shape`: an updater on one queue fills a buffer and updates a fence, and a waiter on
@@ -2479,10 +2254,7 @@ pub trait Side {
     fn fence_order(
         &mut self,
         shape: crate::fence_orders::FenceShape,
-    ) -> Answer<crate::fence_orders::FenceOrder> {
-        let _ = shape;
-        Err(Failure::unavailable("fence_order"))
-    }
+    ) -> Answer<crate::fence_orders::FenceOrder>;
 
     /// What the scheduled-handler order probe observed
     /// ([`crate::scheduled_handlers::ScheduledHandlerOrder`]): a command buffer whose scheduled
@@ -2493,9 +2265,7 @@ pub trait Side {
     /// thread, and holding the handler is the only way any of it is observable at all.
     fn scheduled_handler_order(
         &mut self,
-    ) -> Answer<crate::scheduled_handlers::ScheduledHandlerOrder> {
-        Err(Failure::unavailable("scheduled_handler_order"))
-    }
+    ) -> Answer<crate::scheduled_handlers::ScheduledHandlerOrder>;
 
     /// What a command buffer answered that was given its handlers and enqueued while `encoder` was
     /// open ([`crate::scheduled_handlers::HandlersWithAnEncoderOpen`]).
@@ -2504,10 +2274,7 @@ pub trait Side {
     fn handlers_with_an_encoder_open(
         &mut self,
         encoder: crate::scheduled_handlers::OpenEncoder,
-    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen> {
-        let _ = encoder;
-        Err(Failure::unavailable("handlers_with_an_encoder_open"))
-    }
+    ) -> Answer<crate::scheduled_handlers::HandlersWithAnEncoderOpen>;
 
     /// The handles a pipeline state gives, the visible-function table it makes, and what a
     /// dispatch through that table wrote ([`crate::visible_tables`]).
@@ -2533,10 +2300,7 @@ pub trait Side {
         caller: Handle,
         functions: Handle,
         spec: &crate::visible_tables::TableSpec<'_>,
-    ) -> Answer<crate::visible_tables::TableOutcome> {
-        let _ = (caller, functions, spec);
-        Err(Failure::unavailable("visible_function_table"))
-    }
+    ) -> Answer<crate::visible_tables::TableOutcome>;
 
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
@@ -2544,39 +2308,27 @@ pub trait Side {
     /// A plain allocation: nothing is encoded, dispatched or committed, and the heap's memory is
     /// the `spec`'s own size. A sparse heap is [`Side::sparse_heap`]'s, whose descriptor has other
     /// rules.
-    fn heap(&mut self, spec: &crate::heap_query::HeapSpec) -> Answer<Handle> {
-        let _ = spec;
-        Err(Failure::unavailable("heap"))
-    }
+    fn heap(&mut self, spec: &crate::heap_query::HeapSpec) -> Answer<Handle>;
 
     /// Every property `MTLHeap` declares about itself, read of the heap `heap` names
     /// ([`crate::heap_query::HeapOwnFacts`]).
     ///
     /// Pure getters: one call because a difference should name the property, not the object, and
     /// because reading them apart would be ten sites that could each name a different heap.
-    fn heap_own_facts(&mut self, heap: Handle) -> Answer<crate::heap_query::HeapOwnFacts> {
-        let _ = heap;
-        Err(Failure::unavailable("heap_own_facts"))
-    }
+    fn heap_own_facts(&mut self, heap: Handle) -> Answer<crate::heap_query::HeapOwnFacts>;
 
     /// `maxAvailableSizeWithAlignment:` of `alignment` on the heap `heap` names.
     ///
     /// A pure getter over Metal's own suballocator. A case asks only powers of two: an alignment
     /// of 0 is a shape nothing in this tree says Metal takes, and any other non-power-of-two is one
     /// the runtime refuses `Invalid` ([`crate::heap_query`]).
-    fn heap_max_available_size(&mut self, heap: Handle, alignment: u64) -> Answer<u64> {
-        let _ = (heap, alignment);
-        Err(Failure::unavailable("heap_max_available_size"))
-    }
+    fn heap_max_available_size(&mut self, heap: Handle, alignment: u64) -> Answer<u64>;
 
     /// `setLabel:` of `label` on the heap `heap` names.
     ///
     /// It answers nothing: what the label became is read back through [`Side::heap_own_facts`], so
     /// a case states the set and the read as two steps and a recording holds both.
-    fn set_heap_label(&mut self, heap: Handle, label: &str) -> Answer<()> {
-        let _ = (heap, label);
-        Err(Failure::unavailable("set_heap_label"))
-    }
+    fn set_heap_label(&mut self, heap: Handle, label: &str) -> Answer<()>;
 
     /// `setPurgeableState:` of `state` on the heap `heap` names, as the raw `MTLPurgeableState`
     /// it answered — the state the heap was in **before** the call.
@@ -2587,10 +2339,7 @@ pub trait Side {
         &mut self,
         heap: Handle,
         state: crate::values::PurgeableState,
-    ) -> Answer<u64> {
-        let _ = (heap, state);
-        Err(Failure::unavailable("heap_purgeable_state"))
-    }
+    ) -> Answer<u64>;
 
     /// `newBufferWithLength:options:` of an automatic heap, or
     /// `newBufferWithLength:options:offset:` of a placement one, as `spec` names
@@ -2603,10 +2352,7 @@ pub trait Side {
         &mut self,
         heap: Handle,
         spec: &crate::heap_query::HeapBufferSpec,
-    ) -> Answer<Handle> {
-        let _ = (heap, spec);
-        Err(Failure::unavailable("heap_buffer"))
-    }
+    ) -> Answer<Handle>;
 
     /// Every property `MTLResource` declares, read of the buffer, texture or view `of` names,
     /// where `heap` is the heap the case placed it in ([`crate::heap_query::ResourceFacts`]).
@@ -2617,10 +2363,7 @@ pub trait Side {
         &mut self,
         of: crate::heap_query::QueriedResource,
         heap: Option<Handle>,
-    ) -> Answer<crate::heap_query::ResourceFacts> {
-        let _ = (of, heap);
-        Err(Failure::unavailable("resource_facts"))
-    }
+    ) -> Answer<crate::heap_query::ResourceFacts>;
 
     /// `storageMode` of the resource `of` names, by its raw `MTLStorageMode`: the one of
     /// [`Side::resource_facts`]' answers a side may hold apart from the rest. By default it is
@@ -2628,7 +2371,7 @@ pub trait Side {
     fn resource_storage_mode(&mut self, of: crate::heap_query::QueriedResource) -> Answer<u64> {
         self.resource_facts(of, None)
             .map(|facts| facts.storage_mode)
-    }
+    };
 
     /// `setLabel:` of `label` on the resource `of` names, as [`Side::set_heap_label`] is for a
     /// heap.
@@ -2636,17 +2379,11 @@ pub trait Side {
         &mut self,
         of: crate::heap_query::QueriedResource,
         label: &str,
-    ) -> Answer<()> {
-        let _ = (of, label);
-        Err(Failure::unavailable("set_resource_label"))
-    }
+    ) -> Answer<()>;
 
     /// `makeAliasable` on the resource `of` names. What it changed is read back through
     /// [`Side::resource_facts`] and the heap's own `usedSize`.
-    fn make_resource_aliasable(&mut self, of: crate::heap_query::QueriedResource) -> Answer<()> {
-        let _ = of;
-        Err(Failure::unavailable("make_resource_aliasable"))
-    }
+    fn make_resource_aliasable(&mut self, of: crate::heap_query::QueriedResource) -> Answer<()>;
 
     /// `setPurgeableState:` of `state` on the resource `of` names, as the raw `MTLPurgeableState`
     /// it answered, with the ordering [`Side::heap_purgeable_state`] states.
@@ -2654,10 +2391,7 @@ pub trait Side {
         &mut self,
         of: crate::heap_query::QueriedResource,
         state: crate::values::PurgeableState,
-    ) -> Answer<u64> {
-        let _ = (of, state);
-        Err(Failure::unavailable("resource_purgeable_state"))
-    }
+    ) -> Answer<u64>;
 
     /// One of `MTLTexture`'s four view creators, as `request` names
     /// ([`crate::texture_views::ViewRequest`]), on the texture `of` names.
@@ -2669,10 +2403,7 @@ pub trait Side {
         &mut self,
         of: Handle,
         request: &crate::texture_views::ViewRequest,
-    ) -> Answer<Handle> {
-        let _ = (of, request);
-        Err(Failure::unavailable("texture_view"))
-    }
+    ) -> Answer<Handle>;
 
     /// What the texture `texture` names answers about its place in a view chain and about sharing
     /// ([`crate::texture_views::ViewFacts`]), where `parent` is the texture the case made it a
@@ -2685,17 +2416,11 @@ pub trait Side {
         &mut self,
         texture: Handle,
         parent: Option<Handle>,
-    ) -> Answer<crate::texture_views::ViewFacts> {
-        let _ = (texture, parent);
-        Err(Failure::unavailable("texture_view_facts"))
-    }
+    ) -> Answer<crate::texture_views::ViewFacts>;
 
     /// `newSharedTextureWithDescriptor:` of the descriptor `query` names, which is the only way
     /// `shareable` is ever true and the only receiver `newSharedTextureHandle` answers for.
-    fn shared_texture(&mut self, query: &crate::texture_query::HeapTextureQuery) -> Answer<Handle> {
-        let _ = query;
-        Err(Failure::unavailable("shared_texture"))
-    }
+    fn shared_texture(&mut self, query: &crate::texture_query::HeapTextureQuery) -> Answer<Handle>;
 
     /// `newSharedTextureHandle` of the texture `texture` names, what the handle answers of itself,
     /// and the texture `newSharedTextureWithHandle:` opens from it
@@ -2711,11 +2436,8 @@ pub trait Side {
     fn shared_texture_handle(
         &mut self,
         texture: Handle,
-    ) -> Answer<crate::texture_views::SharedHandleFacts> {
-        let _ = texture;
-        Err(Failure::unavailable("shared_texture_handle"))
-    }
-}
+    ) -> Answer<crate::texture_views::SharedHandleFacts>;
+} }
 
 /// Metal's largest tile threadgroup: the `maxTotalThreadsPerThreadgroup` an Apple M3 Max answers
 /// for a tile state whose descriptor states no limit, and so the limit a case states where it

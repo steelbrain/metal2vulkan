@@ -3590,92 +3590,6 @@ fn the_rate_map_cases_name_what_justifies_them() {
     }
 }
 
-/// The one forwarding wrapper forwards **every** `Side` call, and this is what keeps it from
-/// rotting.
-///
-/// `Side` gives most of its calls a default that answers `Failure::unavailable`, so a method the
-/// wrapper forgets to forward makes `Announcing<MetalSide>` answer "no such call" where
-/// `MetalSide` answers perfectly well — and the compiler says nothing, because the default is
-/// there to be inherited. The trait grows with every case family, so the guard must be mechanical
-/// rather than a list somebody remembers to extend.
-///
-/// Comparing transcripts through a stub does not do it: a stub that does not implement the method
-/// either inherits the same default, so both sides agree and the check is vacuous. (Verified by
-/// removing a forward and watching such a check pass.) So the guard reads the two sources and
-/// compares the method names directly: a call `Side` declares and `Announcing` does not forward
-/// fails here, naming it.
-#[test]
-fn the_announcing_side_forwards_every_call() {
-    /// The names of the `fn` items `block` declares at one level of indentation.
-    fn methods(source: &str, opening: &str) -> std::collections::BTreeSet<String> {
-        let from = source
-            .find(opening)
-            .unwrap_or_else(|| panic!("no {opening} in the source"))
-            + opening.len();
-        let rest = &source[from..];
-        // The block ends at the first `}` in the first column, which closes it.
-        let to = rest.find("\n}\n").unwrap_or(rest.len());
-        rest[..to]
-            .lines()
-            .filter_map(|line| {
-                line.strip_prefix("    fn ")
-                    .or(line.strip_prefix("    pub fn "))
-            })
-            .filter_map(|rest| rest.split('(').next())
-            .map(|name| name.trim().to_owned())
-            .collect()
-    }
-    let declared = methods(include_str!("case.rs"), "\npub trait Side {");
-    // One forwarding impl serves every call-boundary watcher — the announcing one and the timing
-    // one — so this guard covers both. Two hand-written wrappers would have been two places to
-    // forget a method, and in the cost table a forgotten method reads as a *free* call.
-    let forwarded = methods(
-        include_str!("watch.rs"),
-        "\nimpl<S: Side, W: Watcher> Side for Watching<S, W> {",
-    );
-    assert!(declared.len() > 10, "the trait was not found: {declared:?}");
-    let missing: Vec<&String> = declared.difference(&forwarded).collect();
-    assert!(
-        missing.is_empty(),
-        "watch::Watching does not forward {missing:?}, so it answers Unavailable where the \
-         side it wraps answers, and a cost table would read each as a free call. Forward each of \
-         them."
-    );
-    let extra: Vec<&String> = forwarded.difference(&declared).collect();
-    assert!(
-        extra.is_empty(),
-        "watch::Watching forwards {extra:?}, which Side no longer declares"
-    );
-}
-
-/// Wrapping a side changes nothing a case observes: the announcing wrapper is a marker on standard
-/// error and nothing else. This catches a forward wired to the wrong inner call, which the
-/// name-set check above cannot see.
-#[test]
-fn announcing_a_side_changes_no_transcript() {
-    let transcript_of = |case: &dyn Case, announcing: bool| {
-        let inputs = case.inputs().unwrap_or_default();
-        let mut sites = Sites::new();
-        sites.push(crate::case::inputs_node(&inputs));
-        if announcing {
-            let mut side = crate::validated::Announcing::new(StubSide::new(vec![0; 4096]));
-            let _ = case.run(&mut side, &mut sites);
-        } else {
-            let mut side = StubSide::new(vec![0; 4096]);
-            let _ = case.run(&mut side, &mut sites);
-        }
-        sites.finish()
-    };
-    for case in crate::cases::all() {
-        assert_eq!(
-            transcript_of(case.as_ref(), false),
-            transcript_of(case.as_ref(), true),
-            "{}: the announcing side answered otherwise than the side it wraps",
-            case.name()
-        );
-    }
-}
-
 /// The committed recordings hold the second Metal oracle, and hold all three of its answers.
 ///
 /// This ties the recordings to the cases: a re-record that lost the validated leg, or an Apple
@@ -3924,9 +3838,11 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
         !ledger.is_empty(),
         "the ledger is empty; drop the machinery"
     );
+    let cases = crate::cases::all();
+    let names: std::collections::BTreeSet<&str> = cases.iter().map(|case| case.name()).collect();
     for known in &ledger {
         assert!(
-            crate::cases::named(&known.case).is_some(),
+            names.contains(known.case.as_str()),
             "{}: no such case",
             known.case
         );
@@ -3951,12 +3867,16 @@ fn the_known_gaps_ledger_parses_and_names_real_cases() {
     // row's site is where our side's run stopped, a step of the case's program that Metal's
     // transcript need not hold (`case/write-program/renderCommandEncoder`, a label setter's
     // `set-label-0`), so it is held by the replay alone.
+    let mut recordings = std::collections::BTreeMap::new();
     for known in ledger
         .iter()
         .filter(|known| known.expects == crate::known_gaps::Expects::Divergent)
     {
-        let recording = crate::recording::read(&known.case)
-            .unwrap_or_else(|why| panic!("{}: {why}", known.case));
+        let recording = recordings
+            .entry(known.case.as_str())
+            .or_insert_with_key(|case| {
+                crate::recording::read(case).unwrap_or_else(|why| panic!("{case}: {why}"))
+            });
         let held = recording.answers.iter().any(|answer| {
             answer
                 .outcomes
