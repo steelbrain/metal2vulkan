@@ -1696,7 +1696,6 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
         specialization,
         required_subgroup_size: a.subgroup.size,
         stage_flags,
-        reconvergence: a.reconvergence,
         precision_notes,
         strategies: a.strategies.clone(),
         rounded_colors,

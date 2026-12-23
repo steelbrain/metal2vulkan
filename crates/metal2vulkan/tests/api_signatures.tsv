@@ -740,7 +740,6 @@ enum	metal2vulkan::pipeline::PatchDomain	#[cfg_attr(feature = "serde", derive(se
 enum	metal2vulkan::pipeline::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
 enum	metal2vulkan::pipeline::PushField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum PushField
 enum	metal2vulkan::pipeline::PushLoc	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum PushLoc
-enum	metal2vulkan::pipeline::Reconvergence	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Reconvergence
 enum	metal2vulkan::pipeline::ResourceKind	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ResourceKind
 enum	metal2vulkan::pipeline::RuntimeFact	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum RuntimeFact
 enum	metal2vulkan::pipeline::SampleAspect	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum SampleAspect
@@ -2815,7 +2814,6 @@ field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_texture
 field	metal2vulkan::pipeline::StageModule.own_pixel_textures	pub own_pixel_textures: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.precision_notes	pub precision_notes: Vec<PrecisionNote>
 field	metal2vulkan::pipeline::StageModule.private_bytes	pub private_bytes: u64
-field	metal2vulkan::pipeline::StageModule.reconvergence	pub reconvergence: Reconvergence
 field	metal2vulkan::pipeline::StageModule.required_subgroup_size	pub required_subgroup_size: Option<u32>
 field	metal2vulkan::pipeline::StageModule.rounded_colors	pub rounded_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.specialization	pub specialization: SpecializationLayout
@@ -6601,7 +6599,6 @@ method	metal2vulkan::library::CompiledFunction::numbered_samplers	pub fn numbere
 method	metal2vulkan::library::CompiledFunction::observes_threadgroup_partition	pub fn observes_threadgroup_partition(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::precision_notes	pub fn precision_notes(&self) -> &[PrecisionNote]
 method	metal2vulkan::library::CompiledFunction::reads_position_depth	pub fn reads_position_depth(&self) -> bool
-method	metal2vulkan::library::CompiledFunction::reconvergence	pub fn reconvergence(&self) -> Reconvergence
 method	metal2vulkan::library::CompiledFunction::required_subgroup_size	pub fn required_subgroup_size(&self) -> Option<u32>
 method	metal2vulkan::library::CompiledFunction::requirements	pub fn requirements(&self) -> &Requirements
 method	metal2vulkan::library::CompiledFunction::requires_full_subgroups	pub fn requires_full_subgroups(&self) -> bool
@@ -10376,8 +10373,6 @@ variant	metal2vulkan::pipeline::PushField::ViewportFold	ViewportFold
 variant	metal2vulkan::pipeline::PushField::ZeroAddress	ZeroAddress
 variant	metal2vulkan::pipeline::PushLoc::ArgumentTable	ArgumentTable { offset: u32 }
 variant	metal2vulkan::pipeline::PushLoc::Push	Push { offset: u32 }
-variant	metal2vulkan::pipeline::Reconvergence::Guaranteed	Guaranteed
-variant	metal2vulkan::pipeline::Reconvergence::ImplementationDefined	ImplementationDefined
 variant	metal2vulkan::pipeline::ResourceKind::AccelerationStructure	AccelerationStructure(AccelerationStructureLevel)
 variant	metal2vulkan::pipeline::ResourceKind::Buffer	Buffer
 variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)

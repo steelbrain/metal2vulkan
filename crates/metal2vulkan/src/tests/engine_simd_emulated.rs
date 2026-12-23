@@ -52,7 +52,7 @@ use crate::pipeline::testing::{
 };
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, PrecisionNote,
-    Reconvergence, StageSource,
+    StageSource,
 };
 use crate::spirv::interp::{run, BarrierRule, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -1557,7 +1557,7 @@ fn an_empty_region_declares_the_arena_beside_the_scratch() {
 /// workgroup-uniform control flow, so its result does not depend on how subgroups reconverge.
 /// `region_k`'s shuffle stands in its entry block and its threadgroup barrier outside any loop, so
 /// on `runtime-floor`, which has no maximal reconvergence, it states no mode and records
-/// `Guaranteed` with no `DeviceReconvergence` (`lower::simd::reentry`).
+/// no `DeviceReconvergence` (`lower::simd::reentry`).
 #[test]
 fn emulated_operations_do_not_depend_on_reconvergence() {
     let Some(bc) = assemble("simd_uniform") else {
@@ -1567,30 +1567,25 @@ fn emulated_operations_do_not_depend_on_reconvergence() {
         let p = profile(stem).expect("profile");
         for kernel in ["vote_k", "prefix_k", "quad_vote_k", "barrier_k"] {
             let a = compile(&bc, kernel, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-            assert_eq!(
-                a.reconvergence,
-                Reconvergence::Guaranteed,
-                "{stem} {kernel}"
-            );
+            assert!(!noted(&a.precision), "{stem} {kernel}");
         }
     }
     let floor = profile("runtime-floor").expect("profile");
     assert!(!floor.fields().subgroup.maximal_reconvergence);
     let a = compile(&bc, "region_k", &floor).expect("region_k");
-    assert_eq!(
-        (
-            a.reconvergence,
-            a.precision.contains(&PrecisionNote::DeviceReconvergence)
-        ),
-        (Reconvergence::Guaranteed, false)
-    );
+    assert!(!noted(&a.precision));
+}
+
+/// Whether `notes` say that the device decides how lanes reconverge.
+fn noted(notes: &[PrecisionNote]) -> bool {
+    notes.contains(&PrecisionNote::DeviceReconvergence)
 }
 
 /// On lavapipe without maximal reconvergence (its description with `shaderMaximalReconvergence`
 /// cleared, as the runtime lane withholds the feature, and with it `shaderQuadControl`, which no
 /// device offers without it): the shuffles of `dsm2_shuffle_past_n` run
 /// on the emulated tier (8-lane subgroups cannot hold Metal's simdgroups), every tangled
-/// instruction is an emulated site, and the kernel's reconvergence is `Guaranteed`, compiled alone
+/// instruction is an emulated site, and the kernel records no `DeviceReconvergence`, compiled alone
 /// and as the compute pipeline the runtime makes.
 #[test]
 fn emulated_shuffles_keep_metals_reconvergence_without_maximal_reconvergence() {
@@ -1619,13 +1614,9 @@ fn emulated_shuffles_keep_metals_reconvergence_without_maximal_reconvergence() {
     assert!(!p.fields().subgroup.maximal_reconvergence);
     let a = compile(&bc, "dsm2_shuffle_past_n", p).expect("compile");
     let names: Vec<&String> = a.strategies.entries.keys().collect();
-    assert_eq!(
-        a.reconvergence,
-        Reconvergence::Guaranteed,
-        "compiled alone: {names:?}"
-    );
+    assert!(!noted(&a.precision), "compiled alone: {names:?}");
     let pipe = pipeline(&dev, &bc, "dsm2_shuffle_past_n");
-    assert_eq!(pipe.stage.reconvergence, Reconvergence::Guaranteed);
+    assert!(!noted(&pipe.stage.precision_notes));
 }
 
 /// The committed lavapipe profile (32 KiB of shared memory, 8-lane subgroups).

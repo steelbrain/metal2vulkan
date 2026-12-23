@@ -1954,9 +1954,8 @@ runtime's `Error::basis` answers a translation error so.
 
 **Precision.** Where an output gives a near-equivalent of Metal's answer, its stage lists it in
 
-`precision_notes` (a `PrecisionNote`, each documenting its bound), and `reconvergence` says
-whether subgroup reconvergence after divergence matches Metal's
-(`Reconvergence::ImplementationDefined` where the profile lacks maximal reconvergence and the
+`precision_notes` (a `PrecisionNote`, each documenting its bound). Among them is whether subgroup reconvergence after divergence is the
+device's own (`DeviceReconvergence`, where the profile lacks maximal reconvergence and the
 stage holds a group operation or barrier that depends on it; a fragment function's derivative,
 implicit-LOD sample or LOD query, a threadgroup barrier, and a kernel's group operation in a block
 the translator proves uniform for the threadgroup depend on it only in a loop that a back edge
@@ -2128,9 +2127,8 @@ category, and says what makes an operation carry the note and what may differ. E
 
   An entry whose every group operation stands in a block the pass proves uniform for the
   threadgroup, with no re-entered loop around it, states no mode and records
-  `Reconvergence::Guaranteed`; so does an entry whose other tangled instructions are of the first
-  two kinds, none in such a loop. Such an entry states no reconvergence mode on any device and
-  records no note. Static per stage: recorded for any such instruction in the entry.
+  no note; so does an entry whose other tangled instructions are of the first
+  two kinds, none in such a loop. Static per stage: recorded for any such instruction in the entry.
 - `metal2vulkan-degrade-snorm-minimum-kept` (precision). `SnormMinimumKept`: A draw in a render pass
   that loads a single-sampled color attachment of a signed normalized format (`R8Snorm`, `RG8Snorm`,
   `RGBA8Snorm`, `R16Snorm`, `RG16Snorm`, `RGBA16Snorm`) and does not discard it at the store. Cost:

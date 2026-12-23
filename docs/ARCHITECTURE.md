@@ -116,8 +116,7 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
   ([API.md](API.md), "Accepted differences"). A deterministic cap is `Error::LimitExceeded`. Only a deadline
   (`Error::Budget`) or a cancellation (`Error::Cancelled`) is transient.
 - **Recorded differences.** Where the output gives a near-equivalent of Metal's answer, the stage
-  records a `PrecisionNote`, and `Reconvergence::ImplementationDefined` where the profile lacks
-  maximal reconvergence.
+  records a `PrecisionNote`.
 
 ## Validity by construction
 

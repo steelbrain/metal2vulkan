@@ -33,9 +33,9 @@ use crate::metal;
 use crate::metal::format::{ExtendedRange, WordAttachment, WordField};
 use crate::metal::{CompareFunction, TextureWriteRoundingMode};
 use crate::pipeline::artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, ModuleStats, PrecisionNote, Reconvergence,
-    RenderPipeline, RuntimeDependency, SpecConstant, SpecializationLayout, StageModule,
-    StrategyCensus, StrategyUse,
+    ComputePipeline, ComputePipelineMetalInfo, ModuleStats, PrecisionNote, RenderPipeline,
+    RuntimeDependency, SpecConstant, SpecializationLayout, StageModule, StrategyCensus,
+    StrategyUse,
 };
 use crate::pipeline::descriptor::TessellationDescriptor;
 use crate::pipeline::facts::RuntimeFact;
@@ -1172,7 +1172,7 @@ codec_enum! {
 codec_struct! {
     RelocatableModule { words, relocs, requirements }
     FunctionArtifact {
-        key, module, interface, facts, subgroup, reconvergence, precision, strategies,
+        key, module, interface, facts, subgroup, precision, strategies,
         requirements, profile, kernel, reflection, stats,
         constant_data,
     }
@@ -1202,7 +1202,7 @@ codec_struct! {
     }
     StageModule {
         stage, entry_point, spirv, specialization, required_subgroup_size, stage_flags,
-        reconvergence, precision_notes, strategies, rounded_colors, own_pixel_textures,
+        precision_notes, strategies, rounded_colors, own_pixel_textures,
         private_bytes, stats, in_place_colors, in_place_textures, constant_data,
     }
     SpecializationLayout { constants }
@@ -1250,7 +1250,6 @@ codec_struct! {
 }
 
 codec_enum! {
-    Reconvergence { Guaranteed, ImplementationDefined }
     PrecisionNote {
         F16FmaDoubleRounding, GradFromBias,
         DeviceTranscendentals, ReductionOrder, DeviceDenormals,

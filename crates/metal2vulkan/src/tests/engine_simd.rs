@@ -21,7 +21,7 @@ use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Error, Feature, InputErrorKind};
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::select::Plan;
-use crate::pipeline::artifact::{PrecisionNote, Reconvergence};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
@@ -659,7 +659,6 @@ fn reconvergence_follows_the_profile() {
     let a = compile(&bc, "simd_vote_k", &maximal).expect("compile");
     let (_, words) = link_and_validate(&a, &maximal).expect("valid");
     assert!(spirv_dis(&words).contains("MaximallyReconvergesKHR"));
-    assert_eq!(a.reconvergence, Reconvergence::Guaranteed);
     assert!(!a.precision.contains(&PrecisionNote::DeviceReconvergence));
 
     let pascal = profile("nvidia-pascal-linux").expect("profile");
@@ -672,7 +671,6 @@ fn reconvergence_follows_the_profile() {
         !text.contains("MaximallyReconvergesKHR")
             && !text.contains("SubgroupUniformControlFlowKHR")
     );
-    assert_eq!(a.reconvergence, Reconvergence::ImplementationDefined);
     assert!(a.precision.contains(&PrecisionNote::DeviceReconvergence));
 }
 
@@ -1456,7 +1454,6 @@ fn uniform_control_flow_mode_without_maximal_reconvergence() {
         .requirements
         .extensions
         .contains(&VkExtension::KhrShaderSubgroupUniformControlFlow));
-    assert_eq!(a.reconvergence, Reconvergence::ImplementationDefined);
     assert!(a.precision.contains(&PrecisionNote::DeviceReconvergence));
 }
 

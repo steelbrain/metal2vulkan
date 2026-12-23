@@ -75,7 +75,7 @@
 //! barriers in workgroup-uniform control flow (predicated where the source diverges), so no result
 //! depends on how subgroups reconverge: an entry whose only tangled instructions are emulated ones
 //! declares no reconvergence mode, not even in a re-entered loop (`super::reentry`), and records
-//! `Reconvergence::Guaranteed`.
+//! no `PrecisionNote::DeviceReconvergence`.
 
 use crate::air::intrinsics::{GroupOp, MemFlags};
 use crate::air::ir::{BinOp as AirBin, ValueId};

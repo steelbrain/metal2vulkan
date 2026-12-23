@@ -223,9 +223,9 @@
 //! **Reconvergence**. An entry with a tangled instruction declares `MaximallyReconvergesKHR` where
 //! the profile has `shaderMaximalReconvergence`; otherwise it declares
 //! `SubgroupUniformControlFlowKHR` where available, and the artifact records
-//! `Reconvergence::ImplementationDefined` for every profile without maximal reconvergence. An
+//! `PrecisionNote::DeviceReconvergence` for every profile without maximal reconvergence. An
 //! emulated kernel whose tangled instructions are all emulated sites declares no mode and records
-//! `Guaranteed` (`workgroup::check`). Three kinds stand
+//! no note (`workgroup::check`). Three kinds stand
 //! where their invocations reach them together, which SPIR-V's own reconvergence gives but in a
 //! loop a back edge re-enters from inside a selection: a fragment's derivatives, implicit-LOD
 //! samples and LOD queries (`SelectCx::derivatives`), which are Metal's only where the quad
@@ -235,8 +235,8 @@
 //! together (`uniform::Uniformity` under the kernel's unit axes; a kernel compiled for partial
 //! threadgroups has none). An entry whose every group operation stands in a block the pass proves
 //! uniform for the threadgroup, with no re-entered loop around it, states no mode and records
-//! `Guaranteed`, its threadgroup barriers and a fragment's derivatives counting alike. Where one
-//! of them stands in such a loop the entry takes the mode, and records `ImplementationDefined`
+//! no note, its threadgroup barriers and a fragment's derivatives counting alike. Where one
+//! of them stands in such a loop the entry takes the mode, and records the note
 //! where the profile has no maximal reconvergence (`reentry`). The pass proves no loop uniform
 //! whose exit differs between invocations, even where a threadgroup barrier on every path through
 //! it makes every invocation run it as often: a group operation in such a loop keeps the mode.

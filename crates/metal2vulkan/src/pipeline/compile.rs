@@ -50,7 +50,7 @@ use crate::library::{
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::insert_sorted;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::pipeline::artifact::{PrecisionNote, Reconvergence, StrategyCensus, StrategyUse};
+use crate::pipeline::artifact::{PrecisionNote, StrategyCensus, StrategyUse};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, DynamicLibraries, FunctionDescriptor, LinkedFunction,
@@ -3059,7 +3059,8 @@ fn lower_bounded<K>(
     // An entry whose tangled instructions all stand where their invocations reach them together
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters
     // from inside a selection.
-    let reconvergence = crate::lower::simd::reentry::settle(&plan.families.simd, &mut module)?;
+    let device_reconvergence =
+        crate::lower::simd::reentry::settle(&plan.families.simd, &mut module)?;
     // A `half` `+`, `-`, `*`, `/` or fused multiply-add on the device's 16-bit instructions:
     // Metal's by the Vulkan spec under the controls the entry declares, but a driver's compiler may
     // compute it in `float` between its operands' narrowing and its result's widening and leave it
@@ -3200,7 +3201,7 @@ fn lower_bounded<K>(
     }
     // Implementation-defined where a tangled instruction runs without maximal reconvergence
     // (`lower::simd` chooses the entry's reconvergence mode), which the stage's note records.
-    if reconvergence == Reconvergence::ImplementationDefined {
+    if device_reconvergence {
         insert_sorted(&mut precision, PrecisionNote::DeviceReconvergence);
     }
     let artifact = Arc::new(FunctionArtifact {
@@ -3209,7 +3210,6 @@ fn lower_bounded<K>(
         interface,
         facts: plan.facts.clone(),
         subgroup: plan.subgroup,
-        reconvergence,
         precision,
         strategies: census(&plan),
         stats,

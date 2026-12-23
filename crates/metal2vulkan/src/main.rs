@@ -28,7 +28,7 @@ use metal2vulkan::metal::{DataType, PixelFormat};
 use metal2vulkan::pipeline::{
     ColorAttachmentDescriptor, ComputePipeline, ComputePipelineDescriptor,
     ComputePipelineMetalInfo, FunctionDescriptor, GraphicsState, PipelineInterface, PipelineLayout,
-    PrecisionNote, Reconvergence, RenderPipeline, RenderPipelineDescriptor, RuntimeDependency,
+    PrecisionNote, RenderPipeline, RenderPipelineDescriptor, RuntimeDependency,
     SpecializationLayout, StageEntries, StageInputDescriptor, StageModule, StageSource,
     TessellationDescriptor, TileRenderPipelineDescriptor, VertexDescriptor, VertexInputState,
 };
@@ -626,7 +626,6 @@ struct StageMeta<'a> {
     specialization: &'a SpecializationLayout,
     required_subgroup_size: Option<u32>,
     stage_flags: vk::PipelineShaderStageCreateFlags,
-    reconvergence: Reconvergence,
     precision_notes: &'a [PrecisionNote],
 }
 
@@ -647,7 +646,6 @@ fn write_meta(
             specialization: &stage.specialization,
             required_subgroup_size: stage.required_subgroup_size,
             stage_flags: stage.stage_flags,
-            reconvergence: stage.reconvergence,
             precision_notes: &stage.precision_notes,
         })
         .collect();

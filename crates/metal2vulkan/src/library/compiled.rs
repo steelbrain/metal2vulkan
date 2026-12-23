@@ -13,7 +13,7 @@ use std::sync::Arc;
 use crate::cache::{write_hex, Hash256};
 use crate::device::requirements::Requirements;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::pipeline::artifact::{ModuleStats, PrecisionNote, Reconvergence, StrategyCensus};
+use crate::pipeline::artifact::{ModuleStats, PrecisionNote, StrategyCensus};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{AttributeFetch, SlotInterface, StageInterface};
 use crate::pipeline::lower_inputs::VertexFetch;
@@ -169,11 +169,6 @@ impl CompiledFunction {
         &self.0.strategies
     }
 
-    /// The reconvergence the function's module relies on (`StageModule::reconvergence`).
-    pub fn reconvergence(&self) -> Reconvergence {
-        self.0.reconvergence
-    }
-
     /// What the function's module contains: its functions, blocks, instructions, structured
     /// constructs and loops, as its linked stage states them (`StageModule::stats`). Linking the
     /// function resolves its symbols and adds no instruction, so these are the counts of the
@@ -306,7 +301,6 @@ pub struct FunctionArtifact {
     /// Runtime facts the function depends on.
     pub facts: Vec<RuntimeFact>,
     pub subgroup: SubgroupRequirement,
-    pub reconvergence: Reconvergence,
     pub precision: Vec<PrecisionNote>,
     pub strategies: StrategyCensus,
     /// What the finalize verifier counted of the module: what its linked stage states as

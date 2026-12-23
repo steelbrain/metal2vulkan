@@ -6,9 +6,8 @@
 //! invocation that returned escape reconvergence (`SPV_KHR_maximal_reconvergence`,
 //! "Reconvergence"). So such a module's tangled instructions take the profile's mode even where the
 //! plain module's are reached together (`lower::simd::together`): on a profile with maximal
-//! reconvergence both are `Guaranteed` with no note, and on one without it the early-returning
-//! module records `ImplementationDefined` with `DeviceReconvergence` while the plain module is
-//! `Guaranteed`. A block the workgroup uniformity proves uniform does not keep the live invocations
+//! reconvergence neither has a note, and on one without it the early-returning
+//! module records `DeviceReconvergence` while the plain module does not. A block the workgroup uniformity proves uniform does not keep the live invocations
 //! together either: the lowering adds selections of its own (a bounds-checked load or store) whose
 //! condition differs between invocations, and after the return nothing reconverges them at those
 //! merges.
@@ -19,17 +18,17 @@
 //! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 use crate::lower::select::LowerInputs;
-use crate::pipeline::artifact::{PrecisionNote, Reconvergence};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, AssembleError};
 use crate::spirv::testing::committed_profiles;
 
-/// The simdgroup barrier's plain module is `Guaranteed` with no note on every committed profile;
+/// The simdgroup barrier's plain module has no note on every committed profile;
 /// its partial-threadgroups variant is too where the profile has maximal reconvergence or emulates
 /// its simdgroups (`RuntimeFact::SimdgroupEmulation`: its predicated walk runs no subgroup
-/// operation), and records `ImplementationDefined` with `DeviceReconvergence` where neither holds.
+/// operation), and records `DeviceReconvergence` where neither holds.
 #[test]
-fn a_simdgroup_barrier_s_variant_is_guaranteed_only_under_maximal_reconvergence() {
+fn a_simdgroup_barrier_s_variant_has_no_note_only_under_maximal_reconvergence() {
     let ll = engine_dir().join("a27_a4_simdgroup_barrier.air.ll");
     let bc = match llvm_assemble(&ll) {
         Ok(bc) => bc,
@@ -48,25 +47,17 @@ fn a_simdgroup_barrier_s_variant_is_guaranteed_only_under_maximal_reconvergence(
         let (Ok(plain), Ok(variant)) = (plain, variant) else {
             continue;
         };
-        let state = |a: &crate::library::FunctionArtifact| {
-            (
-                a.reconvergence,
-                a.precision.contains(&PrecisionNote::DeviceReconvergence),
-            )
+        let noted = |a: &crate::library::FunctionArtifact| {
+            a.precision.contains(&PrecisionNote::DeviceReconvergence)
         };
-        let guaranteed = (Reconvergence::Guaranteed, false);
-        assert_eq!(state(&plain), guaranteed, "{stem}: the plain module");
+        assert!(!noted(&plain), "{stem}: the plain module");
         let emulated =
             (variant.facts.iter()).any(|f| matches!(f, RuntimeFact::SimdgroupEmulation { .. }));
         if p.fields().subgroup.maximal_reconvergence || emulated {
-            assert_eq!(state(&variant), guaranteed, "{stem}: the variant");
+            assert!(!noted(&variant), "{stem}: the variant");
             with += 1;
         } else {
-            assert_eq!(
-                state(&variant),
-                (Reconvergence::ImplementationDefined, true),
-                "{stem}: the variant"
-            );
+            assert!(noted(&variant), "{stem}: the variant");
             without += 1;
         }
     }

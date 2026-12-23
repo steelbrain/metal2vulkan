@@ -341,7 +341,6 @@ surface! {
         struct StandaloneModule N;
         struct ModuleStats N;
         enum PrecisionNote E;
-        enum Reconvergence N;
         struct RenderPipeline N;
         struct RuntimeDependency N;
         struct SpecConstant N;

@@ -29,7 +29,6 @@ fn stage_module_bytes_are_little_endian_words() {
         specialization: SpecializationLayout::default(),
         required_subgroup_size: None,
         stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-        reconvergence: Reconvergence::Guaranteed,
         precision_notes: Vec::new(),
         strategies: StrategyCensus::default(),
         rounded_colors: Vec::new(),
@@ -461,7 +460,6 @@ mod serde_round_trips {
         );
         round_trip(&census);
         round_trip(&PrecisionNote::GradFromBias);
-        round_trip(&Reconvergence::ImplementationDefined);
     }
 
     /// An interface that does not state whether its functions reach a resource beyond their bound

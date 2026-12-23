@@ -13,7 +13,7 @@ use crate::device::subgroup::SubgroupRequirement;
 use crate::error::{Capability, Cause, InternalKind, Needs, RefusalBasis, VaryingCause};
 use crate::library::FunctionCompileKey;
 use crate::lower::push::MOST_BYTES as MOST;
-use crate::pipeline::artifact::{Reconvergence, StrategyCensus};
+use crate::pipeline::artifact::StrategyCensus;
 use crate::pipeline::interface::{MeshOutputShape, StageDescriptor, StageSpec};
 use crate::pipeline::stage_io::{
     Interpolation, IoNumeric, IoRole, IoType, IoVariable, Sampling, StageBuiltin, StageIo,
@@ -182,7 +182,6 @@ pub(super) fn artifact(
         interface,
         facts: Vec::new(),
         subgroup: SubgroupRequirement::NONE,
-        reconvergence: Reconvergence::Guaranteed,
         precision: Vec::new(),
         strategies: StrategyCensus::default(),
         stats: crate::pipeline::artifact::ModuleStats::default(),

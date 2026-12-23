@@ -133,7 +133,6 @@ pub struct StageModule {
     /// (`VUID-VkPipelineShaderStageCreateInfo-flags-02759`, or `-pNext-02757` with a required
     /// subgroup size).
     pub stage_flags: vk::PipelineShaderStageCreateFlags,
-    pub reconvergence: Reconvergence,
     /// Where the output deliberately differs from exact Metal semantics.
     pub precision_notes: Vec<PrecisionNote>,
     /// Which lowering strategies produced the module (coverage gate).
@@ -316,20 +315,6 @@ pub struct ComputePipelineMetalInfo {
     pub static_threadgroup_memory_length: u32,
     /// Echoed from the descriptor.
     pub support_indirect_command_buffers: bool,
-}
-
-/// Whether the module's convergence matches Metal's on this profile.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Reconvergence {
-    /// Maximal reconvergence (or no tangled operation depends on it: among a fragment function's
-    /// derivatives, implicit-LOD samples and LOD queries, a threadgroup barrier, and a kernel's
-    /// operation in a block every thread of the threadgroup runs together, only one in a loop a
-    /// back edge re-enters from inside a selection does).
-    Guaranteed,
-    /// Reconvergence after divergence is implementation-defined on this profile.
-    ImplementationDefined,
 }
 
 /// A documented difference from exact Metal semantics that the output accepts. Validation
@@ -1861,8 +1846,8 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it.
     CappedLodBias,
     /// The stage holds a tangled instruction (a simdgroup or quad operation, or a barrier whose
-    /// lanes depend on reconvergence) on a device without maximal reconvergence
-    /// (`Reconvergence::ImplementationDefined`): after divergent control flow the device decides
+    /// lanes depend on reconvergence) on a device without maximal reconvergence:
+    /// after divergent control flow the device decides
     /// which lanes run it together, where Metal's lanes reconverge maximally, so such an operation
     /// may see other lanes active than Metal's. Under subgroup-uniform control flow
     /// (`shaderSubgroupUniformControlFlow`) the lanes reconverge where control flow is uniform.
@@ -1878,8 +1863,7 @@ pub enum PrecisionNote {
     /// invocations past the grid return before the body, and SPIR-V 1.6 section 2.2.5 reconverges
     /// only over all invocations, those that returned included, unless the entry states
     /// `MaximallyReconvergesKHR`).
-    /// Static per stage: recorded for any such instruction in the entry, as the stage's
-    /// `reconvergence` is.
+    /// Static per stage: recorded for any such instruction in the entry.
     ///
     /// Validation derives no tolerance from it: a difference is noted, which the note explains. A
     /// derivative, an implicit-LOD sample or an LOD query in nonuniform control flow is the

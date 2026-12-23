@@ -325,9 +325,8 @@ pub struct LoweringInputs {
     /// the plain module's are reached together, since its invocations past the grid return before
     /// the body and SPIR-V reconverges only over all invocations, those that returned included
     /// (SPIR-V 1.6 section 2.2.5, "Dynamic Instance"); so on a device without maximal
-    /// reconvergence it records `Reconvergence::ImplementationDefined` and
-    /// `PrecisionNote::DeviceReconvergence` where the plain module may record `Guaranteed` and
-    /// none.
+    /// reconvergence it records `PrecisionNote::DeviceReconvergence` where the plain module may
+    /// record none.
     #[cfg_attr(feature = "serde", serde(default))]
     pub partial_threadgroups: bool,
     /// Texture slots bound in one of Apple's extended-range formats

@@ -58,7 +58,7 @@ use crate::error::{DescriptorError, Error, Feature, IdentityCause, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::metal;
 use crate::pipeline::artifact::{
-    PrecisionNote, Reconvergence, SpecConstant, SpecializationLayout, StageModule, StrategyCensus,
+    PrecisionNote, SpecConstant, SpecializationLayout, StageModule, StrategyCensus,
 };
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor,
@@ -1043,7 +1043,6 @@ fn synthesized(
             specialization: SpecializationLayout::default(),
             required_subgroup_size: None,
             stage_flags: vk::PipelineShaderStageCreateFlags::empty(),
-            reconvergence: Reconvergence::Guaranteed,
             precision_notes: Vec::new(),
             strategies: StrategyCensus::default(),
             rounded_colors: Vec::new(),

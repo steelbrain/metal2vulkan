@@ -2,8 +2,8 @@
 //! them, and its reconvergence (`lower::simd::reentry`): a threadgroup barrier, which Metal
 //! requires every thread of the threadgroup to reach, and a group operation in a block the
 //! workgroup uniformity proves every thread runs together. An entry whose tangled instructions
-//! are all such states no mode and records `Guaranteed` with no `DeviceReconvergence` on every
-//! committed profile, but where one of them lies in a loop a back edge re-enters from inside a
+//! are all such states no mode and records no `DeviceReconvergence` on every committed
+//! profile, but where one of them lies in a loop a back edge re-enters from inside a
 //! selection, where it takes the mode the profile gives a tangled entry. A group operation after
 //! a selection inside a per-thread branch, or in a loop whose exit differs between threads,
 //! keeps the mode.
@@ -16,7 +16,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::pipeline::artifact::{PrecisionNote, Reconvergence};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble, AssembleError};
 use crate::spirv::testing::{committed_profiles, spirv_dis};
 
@@ -123,15 +123,11 @@ fn shuffle_per_thread_exit() -> String {
     )
 }
 
-/// What the kernel states on `p`: its mode, its reconvergence, whether it records
+/// What the kernel states on `p`: its mode, whether it records
 /// `DeviceReconvergence`, whether its module holds a tangled instruction in a re-entered loop,
 /// and whether it holds a subgroup shuffle (a subgroup tier, not the emulated one); its words
 /// linked and validated (`spirv-val`). `None` where the profile refuses the kernel.
-fn reading(
-    bc: &[u8],
-    stem: &str,
-    p: &DeviceProfile,
-) -> Option<(&'static str, Reconvergence, bool, bool, bool)> {
+fn reading(bc: &[u8], stem: &str, p: &DeviceProfile) -> Option<(&'static str, bool, bool, bool)> {
     let (a, _, m) = compile_kept(bc, "k", p).ok()?;
     let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
     let text = spirv_dis(&words);
@@ -146,27 +142,26 @@ fn reading(
     };
     Some((
         mode,
-        a.reconvergence,
         a.precision.contains(&PrecisionNote::DeviceReconvergence),
         crate::lower::simd::reentry::reentered(&m),
         text.contains("OpGroupNonUniformShuffle "),
     ))
 }
 
-/// The mode, reconvergence and note a tangled entry takes on `p`.
-fn tangled_on(p: &DeviceProfile) -> (&'static str, Reconvergence, bool) {
+/// The mode and note a tangled entry takes on `p`.
+fn tangled_on(p: &DeviceProfile) -> (&'static str, bool) {
     let sg = p.fields().subgroup;
     if sg.maximal_reconvergence {
-        ("maximal", Reconvergence::Guaranteed, false)
+        ("maximal", false)
     } else if sg.uniform_control_flow {
-        ("ucf", Reconvergence::ImplementationDefined, true)
+        ("ucf", true)
     } else {
-        ("none", Reconvergence::ImplementationDefined, true)
+        ("none", true)
     }
 }
 
 /// A kernel whose only tangled instruction is a threadgroup barrier states no mode and records
-/// `Guaranteed` with no `DeviceReconvergence` on every committed profile.
+/// no `DeviceReconvergence` on every committed profile.
 #[test]
 fn a_threadgroup_barrier_alone_states_no_mode() {
     let Some(bc) = kernel("barrier_alone", &barrier_alone()) else {
@@ -175,11 +170,7 @@ fn a_threadgroup_barrier_alone_states_no_mode() {
     let mut maximal = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let r = reading(&bc, &stem, &p).unwrap_or_else(|| panic!("{stem}: refused"));
-        assert_eq!(
-            (r.0, r.1, r.2, r.3),
-            ("none", Reconvergence::Guaranteed, false, false),
-            "{stem}"
-        );
+        assert_eq!((r.0, r.1, r.2), ("none", false, false), "{stem}");
         maximal += usize::from(p.fields().subgroup.maximal_reconvergence);
     }
     assert!(
@@ -189,9 +180,8 @@ fn a_threadgroup_barrier_alone_states_no_mode() {
 }
 
 /// A threadgroup barrier in a loop two latches inside a selection re-enter takes the profile's
-/// mode: `MaximallyReconvergesKHR` and `Guaranteed` with maximal reconvergence; else
-/// `SubgroupUniformControlFlowKHR` where offered, or no mode, with `ImplementationDefined` and
-/// `DeviceReconvergence`. So does a shuffle there, wherever it compiles to a subgroup shuffle.
+/// mode: `MaximallyReconvergesKHR` with maximal reconvergence; else
+/// `SubgroupUniformControlFlowKHR` where offered, or no mode, with `DeviceReconvergence`. So does a shuffle there, wherever it compiles to a subgroup shuffle.
 #[test]
 fn a_tangled_instruction_in_a_re_entered_loop_keeps_the_mode() {
     let Some(barrier) = kernel("barrier_re_entered", &re_entered(BARRIER_TAKE)) else {
@@ -202,31 +192,23 @@ fn a_tangled_instruction_in_a_re_entered_loop_keeps_the_mode() {
     };
     let mut shuffled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        let (mode, reconvergence, noted) = tangled_on(&p);
+        let (mode, noted) = tangled_on(&p);
         let r = reading(&barrier, &stem, &p).unwrap_or_else(|| panic!("{stem}: refused"));
-        assert_eq!(
-            (r.0, r.1, r.2, r.3),
-            (mode, reconvergence, noted, true),
-            "{stem} barrier"
-        );
+        assert_eq!((r.0, r.1, r.2), (mode, noted, true), "{stem} barrier");
         let Some(r) = reading(&shuffle, &stem, &p) else {
             continue;
         };
-        if !r.4 {
+        if !r.3 {
             continue;
         }
         shuffled += 1;
-        assert_eq!(
-            (r.0, r.1, r.2, r.3),
-            (mode, reconvergence, noted, true),
-            "{stem} shuffle"
-        );
+        assert_eq!((r.0, r.1, r.2), (mode, noted, true), "{stem} shuffle");
     }
     assert!(shuffled > 0, "no profile compiled a subgroup shuffle");
 }
 
 /// A shuffle in a loop of a constant trip count stands where every thread of the threadgroup
-/// runs together: the kernel states no mode and records `Guaranteed` on every profile that
+/// runs together: the kernel states no mode and records no `DeviceReconvergence` on every profile that
 /// compiles it, a subgroup shuffle on some.
 #[test]
 fn a_shuffle_in_a_counted_loop_states_no_mode() {
@@ -238,12 +220,8 @@ fn a_shuffle_in_a_counted_loop_states_no_mode() {
         let Some(r) = reading(&bc, &stem, &p) else {
             continue;
         };
-        assert_eq!(
-            (r.0, r.1, r.2, r.3),
-            ("none", Reconvergence::Guaranteed, false, false),
-            "{stem}"
-        );
-        shuffled += usize::from(r.4 && p.fields().subgroup.maximal_reconvergence);
+        assert_eq!((r.0, r.1, r.2), ("none", false, false), "{stem}");
+        shuffled += usize::from(r.3 && p.fields().subgroup.maximal_reconvergence);
     }
     assert!(
         shuffled > 0,
@@ -268,16 +246,12 @@ fn a_shuffle_outside_uniform_control_flow_keeps_the_mode() {
             let Some(r) = reading(bc, &stem, &p) else {
                 continue;
             };
-            if !r.4 {
+            if !r.3 {
                 continue;
             }
             shuffled += 1;
-            let (mode, reconvergence, noted) = tangled_on(&p);
-            assert_eq!(
-                (r.0, r.1, r.2),
-                (mode, reconvergence, noted),
-                "{stem} {case}"
-            );
+            let (mode, noted) = tangled_on(&p);
+            assert_eq!((r.0, r.1), (mode, noted), "{stem} {case}");
         }
     }
     assert!(shuffled > 0, "no profile compiled a subgroup shuffle");

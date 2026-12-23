@@ -1,6 +1,6 @@
 //! A fragment function whose only tangled instructions take derivatives (`dfdx`, implicit-LOD
 //! samples, LOD queries) and its reconvergence (`lower::simd::reentry`): it states no mode and
-//! records `Guaranteed` with no `DeviceReconvergence` on every committed profile, but where one of
+//! records no `DeviceReconvergence` on every committed profile, but where one of
 //! them lies in a loop a back edge re-enters from inside a selection, where it takes the mode the
 //! profile gives a tangled entry and, without maximal reconvergence, the note. A fragment
 //! function with a quad or simdgroup operation keeps its mode.
@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::pipeline::artifact::{PrecisionNote, Reconvergence};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{
     compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, AssembleError,
 };
@@ -132,15 +132,10 @@ declare <4 x float> @air.dfdx.v4f32(<4 x float>)
     )
 }
 
-/// The mode `entry` of `bc` states on `p`, its reconvergence, whether it records
+/// The mode `entry` of `bc` states on `p`, whether it records
 /// `DeviceReconvergence`, and whether its module holds a quad-scoped instruction in a re-entered
 /// loop; its words linked and validated (`spirv-val`).
-fn reading(
-    bc: &[u8],
-    entry: &str,
-    stem: &str,
-    p: &DeviceProfile,
-) -> (&'static str, Reconvergence, bool, bool) {
+fn reading(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> (&'static str, bool, bool) {
     let (a, _, m) = compile_kept(bc, entry, p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
     let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
     let text = spirv_dis(&words);
@@ -154,16 +149,11 @@ fn reading(
         (true, true) => "both",
     };
     let noted = a.precision.contains(&PrecisionNote::DeviceReconvergence);
-    (
-        mode,
-        a.reconvergence,
-        noted,
-        crate::lower::simd::reentry::reentered(&m),
-    )
+    (mode, noted, crate::lower::simd::reentry::reentered(&m))
 }
 
 /// A fragment function's derivatives in selections, after a selection's merge, after a loop and
-/// inside a loop one latch closes state no mode and record `Guaranteed` with no
+/// inside a loop one latch closes state no mode and record no
 /// `DeviceReconvergence`, on every committed profile, as no loop re-enters them.
 #[test]
 fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
@@ -189,10 +179,10 @@ fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
     ];
     for (stem, p) in committed_profiles().expect("profiles") {
         for (bc, entry) in cases {
-            let (mode, reconvergence, noted, reentered) = reading(bc, entry, &stem, &p);
+            let (mode, noted, reentered) = reading(bc, entry, &stem, &p);
             assert_eq!(
-                (mode, reconvergence, noted, reentered),
-                ("none", Reconvergence::Guaranteed, false, false),
+                (mode, noted, reentered),
+                ("none", false, false),
                 "{stem} {entry}"
             );
         }
@@ -201,9 +191,8 @@ fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
 
 /// A fragment function whose implicit-LOD sample or `dfdx` lies in a loop that two latches,
 /// each inside an arm of a selection on the pixel's column, re-enter takes the profile's mode:
-/// `MaximallyReconvergesKHR` and `Guaranteed` with maximal reconvergence; else
-/// `SubgroupUniformControlFlowKHR` where offered, or no mode, with `ImplementationDefined` and
-/// `DeviceReconvergence`.
+/// `MaximallyReconvergesKHR` with maximal reconvergence; else `SubgroupUniformControlFlowKHR`
+/// where offered, or no mode, with `DeviceReconvergence`.
 #[test]
 fn a_derivative_in_a_re_entered_loop_keeps_the_mode_and_the_note() {
     let Some(sample) = assemble("two_latches", &looped(true, false)) else {
@@ -215,11 +204,11 @@ fn a_derivative_in_a_re_entered_loop_keeps_the_mode_and_the_note() {
     for (stem, p) in committed_profiles().expect("profiles") {
         let sg = p.fields().subgroup;
         let expected = if sg.maximal_reconvergence {
-            ("maximal", Reconvergence::Guaranteed, false, true)
+            ("maximal", false, true)
         } else if sg.uniform_control_flow {
-            ("ucf", Reconvergence::ImplementationDefined, true, true)
+            ("ucf", true, true)
         } else {
-            ("none", Reconvergence::ImplementationDefined, true, true)
+            ("none", true, true)
         };
         for bc in [&sample, &dfdx] {
             assert_eq!(reading(bc, "f", &stem, &p), expected, "{stem}");
@@ -244,12 +233,8 @@ fn a_fragment_quad_operation_keeps_the_mode() {
                 continue;
             }
             compiled += 1;
-            let (mode, reconvergence, noted, _) = reading(&tangle, entry, &stem, &p);
-            assert_eq!(
-                (mode, reconvergence, noted),
-                ("maximal", Reconvergence::Guaranteed, false),
-                "{stem} {entry}"
-            );
+            let (mode, noted, _) = reading(&tangle, entry, &stem, &p);
+            assert_eq!((mode, noted), ("maximal", false), "{stem} {entry}");
         }
     }
     assert!(compiled > 0, "no profile compiled a quad operation");
@@ -282,10 +267,10 @@ fn a_fragment_simdgroup_operation_keeps_the_mode() {
                     continue;
                 }
                 compiled += 1;
-                let (mode, reconvergence, noted, _) = reading(&bc, entry, stem, p);
+                let (mode, noted, _) = reading(&bc, entry, stem, p);
                 assert_eq!(
-                    (mode, reconvergence, noted),
-                    ("maximal", Reconvergence::Guaranteed, false),
+                    (mode, noted),
+                    ("maximal", false),
                     "{stem} {fixture_stem} {entry}"
                 );
             }

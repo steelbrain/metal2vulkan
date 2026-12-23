@@ -116,10 +116,6 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
     ("specialization", Applied),
     ("required_subgroup_size", Applied),
     ("stage_flags", Applied),
-    (
-        "reconvergence",
-        Fact("the stage's precision notes carry it (DeviceReconvergence)"),
-    ),
     ("precision_notes", Applied),
     ("strategies", Fact("a census of the lowering, for coverage")),
     (
