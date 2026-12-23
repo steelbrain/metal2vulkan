@@ -8,6 +8,8 @@
 //! arguments (the descriptor, the operand, the element types, the scope) is decided by
 //! [`Helper::of_call`] and [`Run::of_call`], from the caller's values.
 
+use std::sync::Arc;
+
 use crate::budget::Meter;
 use crate::error::DiagName;
 use crate::error::{Error, Feature, Unsupported};
@@ -481,7 +483,7 @@ pub(super) fn function(
         attrs: FnAttrs::default(),
         ret_attrs: ParamAttrs::default(),
         params: ps.into_boxed_slice(),
-        body: Some(body),
+        body: Some(Arc::new(body)),
         section: None,
         align: None,
     };

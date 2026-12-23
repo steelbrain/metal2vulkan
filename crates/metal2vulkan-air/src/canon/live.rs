@@ -256,7 +256,7 @@ pub(super) fn narrow(
         let taint = sccp::undefined_constants(&parts.consts, fcs, m, scratch)?;
         for f in order.rpo().filter_map(|n| FuncId::from_index(n as usize)) {
             m.tick(1)?;
-            let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_ref()) else {
+            let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_deref()) else {
                 continue;
             };
             if !found.reached.get(f.index()).copied().unwrap_or(false) {
@@ -302,9 +302,7 @@ pub(super) fn narrow(
                     .funcs
                     .get_mut(f)
                     .ok_or_else(|| invariant("function out of range"))?;
-                if let Some(replaced) = function.body.replace(cut) {
-                    replaced.release(m);
-                }
+                function.set_body(cut, m);
             }
         }
         *scratch += returns.bytes;

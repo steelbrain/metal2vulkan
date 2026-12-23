@@ -23,6 +23,8 @@
 //! not, and the image format queries, which read a hidden buffer whatever the shape
 //! (`canon::opencl`); neither is OpenCL C's.
 
+use std::sync::Arc;
+
 use crate::abi::EntryPoint;
 use crate::budget::Meter;
 use crate::error::Error;
@@ -258,7 +260,7 @@ fn function(
         attrs: FnAttrs::default(),
         ret_attrs: ParamAttrs::default(),
         params: ps.into_boxed_slice(),
-        body: Some(body),
+        body: Some(Arc::new(body)),
         section: None,
         align: None,
     };

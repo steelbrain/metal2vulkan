@@ -4796,7 +4796,7 @@ fn a_rebuilt_body_is_charged_its_calls_payloads() {
     f.ret(Some(merged));
     let k = f.finish();
     let module = m.finish().unwrap();
-    let body = module.func(k).and_then(|f| f.body.as_ref()).unwrap();
+    let body = module.func(k).and_then(|f| f.body.as_deref()).unwrap();
 
     let payload: usize = body.insts.values().map(|i| i.kind.heap_bytes()).sum();
     let calls = body
@@ -5205,7 +5205,11 @@ fn the_matmul2d_passes_skip_a_module_without_their_declarations() {
         f.ret(None);
         let k = f.finish();
         let mut parts = m.finish().unwrap().into_parts();
-        let body = parts.funcs.get(k).and_then(|f| f.body.clone()).unwrap();
+        let body = parts
+            .funcs
+            .get(k)
+            .and_then(|f| f.body.as_deref().cloned())
+            .unwrap();
         let ep = kernel(k, Vec::new());
         let mut meter = meter();
         let (body, lanes) = matmul2d::expand(body, &mut parts, &ep, &mut meter).unwrap();

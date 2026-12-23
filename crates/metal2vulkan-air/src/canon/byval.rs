@@ -141,15 +141,11 @@ pub(super) fn explicit(parts: &mut ModuleParts, m: &mut Meter) -> Result<(), Err
             continue;
         }
         let out = copied(parts, body, &shared, m)?;
-        let replaced = parts
+        parts
             .funcs
             .get_mut(f)
             .ok_or_else(|| invariant("a function out of range"))?
-            .body
-            .replace(out);
-        if let Some(old) = replaced {
-            old.release(m);
-        }
+            .set_body(out, m);
     }
     for f in parts.funcs.values_mut() {
         for p in f.params.iter_mut() {

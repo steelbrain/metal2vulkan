@@ -795,15 +795,11 @@ pub fn specialize_dynamic(
     // entry, but one Metal refuses in the entry's stage.
     let (body, global_builtins) = global_builtin::expand(body, &mut parts, func, &ep.stage, m)?;
     // The entry's body it replaces (decoded, or devirtualized before inlining) is freed.
-    if let Some(replaced) = parts
+    parts
         .funcs
         .get_mut(func)
         .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(body)
-    {
-        replaced.release(m);
-    }
+        .set_body(body, m);
 
     // ABI resolution, the absent arguments' values, then pruning.
     let values = interface::Values {
@@ -1009,9 +1005,7 @@ fn erase_functions(
                     .funcs
                     .get_mut(f)
                     .ok_or_else(|| invariant("function out of range"))?;
-                if let Some(replaced) = function.body.replace(body) {
-                    replaced.release(m);
-                }
+                function.set_body(body, m);
             }
         }
     }
@@ -1100,15 +1094,11 @@ fn reinline(
     r: &Round<'_>,
     m: &mut Meter,
 ) -> Result<(Body, Vec<u32>), Error> {
-    if let Some(replaced) = parts
+    parts
         .funcs
         .get_mut(r.func)
         .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(body)
-    {
-        replaced.release(m);
-    }
+        .set_body(body, m);
     let inlined = inline::inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),
@@ -1164,15 +1154,11 @@ fn inline_rounds(
         if rounds > defined {
             return Err(recursion(&body, parts, r.name));
         }
-        if let Some(replaced) = parts
+        parts
             .funcs
             .get_mut(r.func)
             .ok_or_else(|| invariant("entry out of range"))?
-            .body
-            .replace(body)
-        {
-            replaced.release(m);
-        }
+            .set_body(body, m);
         let inlined = inline::inline(
             &parts.funcs,
             (&parts.types, &parts.symbols),

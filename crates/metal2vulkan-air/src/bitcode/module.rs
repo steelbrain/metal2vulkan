@@ -17,6 +17,8 @@
 //! Records that identify symbols to LLVM's own tooling rather than describe the program are
 //! checked and dropped: `HASH`, and LLVM 23's `GUIDLIST`.
 
+use std::sync::Arc;
+
 use super::attrs::{self, AttrList, Groups};
 use super::codes::*;
 use super::constants::{self, ConstCx};
@@ -887,7 +889,7 @@ impl<'a> ModuleDecoder<'a> {
         for (p, name) in f.params.iter_mut().zip(decoded.param_names) {
             p.name = name;
         }
-        f.body = Some(decoded.body);
+        f.body = Some(Arc::new(decoded.body));
         Ok(())
     }
 

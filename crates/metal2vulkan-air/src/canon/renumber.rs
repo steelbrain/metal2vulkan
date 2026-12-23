@@ -16,6 +16,7 @@
 //! names stay diagnostics; no decision branches on them.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -523,7 +524,7 @@ impl<'a> Renumber<'a> {
             p.name = p.name.map(|s| self.sym(s, m)).transpose()?;
             params.push(p);
         }
-        let body = f.body.as_ref().map(|b| self.body(b, m)).transpose()?;
+        let body = f.body.as_ref().map(|b| self.body(b, m).map(Arc::new));
         Ok(Function {
             name: self.sym(f.name, m)?,
             ty,
@@ -534,7 +535,7 @@ impl<'a> Renumber<'a> {
             attrs: self.fn_attrs(&f.attrs, m)?,
             ret_attrs,
             params: params.into_boxed_slice(),
-            body,
+            body: body.transpose()?,
             section: self.section(f.section, m)?,
             align: f.align,
         })
@@ -550,21 +551,21 @@ impl<'a> Renumber<'a> {
             blocks,
             insts: Arena::new(),
         };
+        let mut consts = Vec::new();
         for inst in b.insts.values() {
             m.tick(1)?;
             let mut kind = inst.kind.clone();
             let mut failed = None;
-            let mut consts = Vec::new();
+            consts.clear();
             kind.for_each_value(|v| {
                 if let Value::Const(c) = v {
                     consts.push(c);
                 }
             });
-            let mut mapped = Vec::with_capacity(consts.len());
-            for c in consts {
-                mapped.push(self.constant(c, m)?);
+            for c in &mut consts {
+                *c = self.constant(*c, m)?;
             }
-            let mut next = mapped.into_iter();
+            let mut next = consts.iter().copied();
             kind.for_each_value_mut(|v| {
                 if let Value::Const(_) = v {
                     match next.next() {

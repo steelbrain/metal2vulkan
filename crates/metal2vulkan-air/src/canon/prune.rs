@@ -19,7 +19,7 @@ use crate::budget::Meter;
 use crate::error::DiagName;
 use crate::error::{Error, Feature, Unsupported};
 use crate::ir::TypeTable;
-use crate::ir::{Arena, Const, ConstId, ConstTable, FuncId, GlobalId, Idx, ModuleParts};
+use crate::ir::{Arena, Body, Const, ConstId, ConstTable, FuncId, GlobalId, Idx, ModuleParts};
 
 use super::renumber::{inst_refs, Renumber, Syms};
 use super::rewrite::{filled, invariant, scoped};
@@ -180,7 +180,7 @@ fn prune_in(
     // The old functions' bodies are freed here, the kept ones renumbered.
     for func in funcs.into_vec() {
         if let Some(body) = func.body {
-            body.release(m);
+            Body::release_shared(body, m);
         }
     }
     let func = fmap

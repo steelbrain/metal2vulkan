@@ -28,6 +28,8 @@
 //! module, and translation does not need it, because entry pruning keeps only what the entry
 //! reaches.
 
+use std::sync::Arc;
+
 use super::ModuleTables;
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
@@ -551,7 +553,7 @@ impl Plan {
                 self.param_attrs(&mut p.attrs)?;
             }
             if let Some(body) = &mut f.body {
-                for inst in body.insts.values_mut() {
+                for inst in Arc::make_mut(body).insts.values_mut() {
                     m.tick(1)?;
                     self.inst(inst)?;
                 }

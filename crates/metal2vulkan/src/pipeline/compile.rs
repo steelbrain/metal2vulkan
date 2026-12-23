@@ -1072,39 +1072,38 @@ impl StageEntries {
             .map_or((0, 0), |k| (k.decodes_read, k.decodes_copied))
     }
 
-    /// The decode of the module whose AIR hash is `air_hash`, whose bitcode is `bitcode`: a copy
-    /// of the one an earlier ask read, charged to `m` what reading it charged, else one read now
-    /// under `m` and kept. A refusal is not kept: the next ask reads it again.
+    /// The decode of the module whose AIR hash is `air_hash`, whose bitcode is `bitcode`: the one
+    /// an earlier ask read, charged to `m` what reading it charged, else one read now under `m`
+    /// and kept. A refusal is not kept: the next ask reads it again.
     fn module(
         &self,
         air_hash: &Hash256,
         bitcode: &[u8],
         m: &mut Meter,
-    ) -> Result<air::Decoded, Error> {
+    ) -> Result<Arc<air::Decoded>, Error> {
         let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
         let found = lock().decode(air_hash);
         if let Some((decoded, spent)) = found {
             m.spend(spent)?;
-            return Ok(air::Decoded::clone(&decoded));
+            return Ok(decoded);
         }
         let (decoded, spent) = m.measured(|m| air::decode(bitcode, m))?;
         let decoded = Arc::new(decoded);
-        let mine = air::Decoded::clone(&decoded);
         let mut kept = lock();
         // Another caller may have decoded the same module meanwhile: the bytes decide the decode,
         // so its decode is this one and the two share what is kept.
         if let Some((theirs, _)) = kept.decode(air_hash) {
-            return Ok(air::Decoded::clone(&theirs));
+            return Ok(theirs);
         }
         kept.decodes_read += 1;
         kept.decode_bytes = kept.decode_bytes.saturating_add(spent.held());
         kept.decodes.push(KeptDecode {
             air_hash: *air_hash,
             spent,
-            decoded,
+            decoded: Arc::clone(&decoded),
         });
         kept.evict();
-        Ok(mine)
+        Ok(decoded)
     }
 
     /// Whether the entry of stage `fd` returns a value: the answer an earlier ask read, charged to
@@ -1628,7 +1627,7 @@ pub(crate) fn stage_returns_value(
 }
 
 /// [`FunctionDescriptor::needs_specialization`] under `m`: a module function's constants read
-/// through `entries`' module decodes, which a compile of the stage through the same object copies.
+/// from `entries`' module decode, whose code a compile of the stage through the same object copies.
 pub(crate) fn stage_needs_specialization(
     fd: &FunctionDescriptor,
     entries: &StageEntries,
@@ -2476,7 +2475,7 @@ pub(crate) fn spec_request(
 /// parameter the function's constants leave unread (its reads folded away by specialization and
 /// deleted with what nothing observes) is not among them.
 fn params_used(spec: &air::Entry) -> BTreeSet<u32> {
-    let body = spec.module.func(spec.func).and_then(|f| f.body.as_ref());
+    let body = spec.module.func(spec.func).and_then(|f| f.body.as_deref());
     body.map(crate::lower::users::params_used)
         .unwrap_or_default()
 }
@@ -3023,8 +3022,9 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
     })
 }
 
-/// The decode of the request's module: a copy of the one the creation's object holds (read there
-/// now where it holds none), else one read for this compile alone.
+/// The decode of the request's module to specialize from: a copy of the code of the one the
+/// creation's object holds (read there now where it holds none), else one read for this compile
+/// alone.
 ///
 /// Decoding reads the bitcode and nothing else, so every entry of one module, and every
 /// descriptor and depth of one function, decodes the same bytes to the same module. A request
@@ -3032,7 +3032,7 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
 /// reflection read of a lone function make) decodes as it always did and keeps nothing.
 fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error> {
     match r.shared {
-        Shared::Decode(entries) => entries.module(&r.air_hash, r.bitcode, m),
+        Shared::Decode(entries) => Ok(entries.module(&r.air_hash, r.bitcode, m)?.code()),
         Shared::Entry(..) | Shared::Nothing => Ok(air::decode(r.bitcode, m)?),
     }
 }
@@ -3883,7 +3883,7 @@ mod uniform_varyings_tests {
                     attrs: FnAttrs::default(),
                     ret_attrs: ParamAttrs::default(),
                     params: Box::new([Param::default()]),
-                    body: Some(body),
+                    body: Some(Arc::new(body)),
                     section: None,
                     align: None,
                 },

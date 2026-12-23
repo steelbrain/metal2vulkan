@@ -24,6 +24,8 @@
 //!   among them ties, overflows past the largest `half`, subnormals and zeros, where the M3 Max
 //!   rounds as named. What no Mac guarantees is no part of the store.
 
+use std::sync::Arc;
+
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, VectorData};
@@ -260,7 +262,7 @@ fn function(
         attrs: FnAttrs::default(),
         ret_attrs: ParamAttrs::default(),
         params: ps.into_boxed_slice(),
-        body: Some(body),
+        body: Some(Arc::new(body)),
         section: None,
         align: None,
     };

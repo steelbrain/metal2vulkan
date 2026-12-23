@@ -68,7 +68,7 @@ pub(super) fn scan(module: &Module, entry: FuncId, params: &[Param]) -> Vec<Grid
     if position.is_empty() || buffers.is_empty() {
         return Vec::new();
     }
-    let Some(body) = module.func(entry).and_then(|f| f.body.as_ref()) else {
+    let Some(body) = module.func(entry).and_then(|f| f.body.as_deref()) else {
         return Vec::new();
     };
     let Some((first, _)) = body.blocks.iter().next() else {

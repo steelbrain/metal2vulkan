@@ -64,6 +64,7 @@ use crate::ir::{Arena, ArgIdx, Body, Callee, Const, ConstId, ConstTable, Constan
 use crate::ir::{CastOp, FastMath, Inst, TailKind, TypeLayouts, Value};
 use crate::ir::{Global, GlobalId, Idx, InstId, InstKind, Layout, ModuleParts, Type, TypeId};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::error::{Error, Feature, RequestError, Unsupported};
 
@@ -699,9 +700,7 @@ fn drop_absent_stores(
         .funcs
         .get_mut(func)
         .ok_or_else(|| invariant("entry out of range"))?;
-    if let Some(old) = f.body.replace(rebuilt) {
-        old.release(m);
-    }
+    f.set_body(rebuilt, m);
     Ok(())
 }
 
@@ -746,7 +745,7 @@ fn rewrite_absent_reads(
             .funcs
             .get_mut(func)
             .and_then(|f| f.body.as_mut())
-            .and_then(|b| b.insts.get_mut(id))
+            .and_then(|b| Arc::make_mut(b).insts.get_mut(id))
             .ok_or_else(|| invariant("an absent read out of the entry's body"))?;
         let before = inst.kind.heap_bytes();
         let callee = Callee::Air {
@@ -840,7 +839,7 @@ pub(super) fn absent_arguments(
         .get_mut(func)
         .and_then(|f| f.body.as_mut())
         .ok_or_else(|| invariant("the entry has no body"))?;
-    for inst in body.insts.values_mut() {
+    for inst in Arc::make_mut(body).insts.values_mut() {
         m.tick(1)?;
         inst.kind.for_each_value_mut(|v| {
             if let Value::Arg(a) = *v {
@@ -900,9 +899,7 @@ fn absent_texture_writes(
             .funcs
             .get_mut(func)
             .ok_or_else(|| invariant("entry out of range"))?;
-        if let Some(old) = f.body.replace(rebuilt) {
-            old.release(m);
-        }
+        f.set_body(rebuilt, m);
     }
     Ok(())
 }
@@ -1121,9 +1118,7 @@ pub(super) fn unobserved_code(
             .funcs
             .get_mut(func)
             .ok_or_else(|| invariant("entry out of range"))?;
-        if let Some(old) = f.body.replace(body) {
-            old.release(m);
-        }
+        f.set_body(body, m);
     }
     Ok(())
 }

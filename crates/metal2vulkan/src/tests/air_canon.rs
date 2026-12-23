@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use crate::air::error::Error;
 use crate::air::ir::print::print;
@@ -110,14 +111,16 @@ fn entry_names(d: &Decoded) -> Vec<String> {
 }
 
 fn spec(bytes: &[u8], entry: &str) -> Result<Entry, Error> {
-    let mut m = meter();
-    let d = decode(bytes, &mut m).unwrap();
+    spec_of(decode(bytes, &mut meter()).unwrap(), entry)
+}
+
+fn spec_of(d: Decoded, entry: &str) -> Result<Entry, Error> {
     let r = SpecRequest {
         call_stack_depth: 1,
         entry: entry.into(),
         ..SpecRequest::default()
     };
-    specialize(d, &r, &mut m)
+    specialize(d, &r, &mut meter())
 }
 
 /// Every entry of every public fixture specializes, or is refused with a typed input-level
@@ -188,6 +191,39 @@ fn specialization_is_deterministic() {
             let a = spec(&bytes, &name).map(|e| print(&e.module));
             let b = spec(&bytes, &name).map(|e| print(&e.module));
             assert_eq!(a, b, "{ll:?} {name}");
+        }
+    }
+}
+
+/// The copy a decode kept for later entries gives ([`Decoded::code`]) holds no metadata and shares
+/// the bodies, and every entry specializes from it as from the decode.
+#[test]
+fn a_decodes_code_specializes_as_the_decode() {
+    let Some(tool) = llvm_as() else {
+        eprintln!("SKIP a_decodes_code_specializes_as_the_decode: no llvm-as");
+        return;
+    };
+    let scratch = Scratch::new("m2v-air-canon");
+    for ll in opaque_fixtures(&engine_dir()) {
+        let bytes = llvm_assemble(&tool, &ll, &scratch).unwrap();
+        let kept = decode(&bytes, &mut meter()).unwrap();
+        let parts = kept.code().module.into_parts();
+        assert!(!kept.module.named_md().is_empty(), "{ll:?}");
+        assert!(parts.metadata.is_empty() && parts.named_md.is_empty());
+        for (id, f) in parts.funcs.iter() {
+            let own = kept.module.func(id).and_then(|f| f.body.as_ref());
+            assert!(
+                match (&f.body, own) {
+                    (Some(copy), Some(own)) => Arc::ptr_eq(copy, own),
+                    (copy, own) => copy.is_none() && own.is_none(),
+                },
+                "{ll:?}: a body copied"
+            );
+        }
+        for name in entry_names(&kept) {
+            let whole = spec(&bytes, &name).map(|e| print(&e.module));
+            let code = spec_of(kept.code(), &name).map(|e| print(&e.module));
+            assert_eq!(code, whole, "{ll:?} {name}");
         }
     }
 }

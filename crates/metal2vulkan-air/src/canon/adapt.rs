@@ -25,6 +25,8 @@
 //! address space, or an aggregate of another type, and none adapts a variadic type: Metal makes
 //! those pipelines too, and the reference is refused (`Feature::Linking`, not implemented).
 
+use std::sync::Arc;
+
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{
@@ -228,7 +230,7 @@ pub(super) fn adapter(
         attrs: Default::default(),
         ret_attrs: Default::default(),
         params: params.into_boxed_slice(),
-        body: Some(Body { blocks, insts }),
+        body: Some(Arc::new(Body { blocks, insts })),
         section: None,
         align: None,
     }))

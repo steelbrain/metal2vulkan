@@ -99,7 +99,7 @@ fn entry(
     let mut m = meter();
     let body = module
         .func(func)
-        .and_then(|f| f.body.as_ref())
+        .and_then(|f| f.body.as_deref())
         .expect("body");
     let cfg = Cfg::build(body, &mut m).expect("cfg");
     let dom = DomTree::compute(&cfg, &mut m).expect("dom");
@@ -2252,7 +2252,8 @@ fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
         panic!("the freeze is an instruction");
     };
     let mut body = body_of(&e);
-    body.insts.get_mut(id).expect("the freeze").kind = InstKind::Gep {
+    let insts = &mut std::sync::Arc::make_mut(&mut body).insts;
+    insts.get_mut(id).expect("the freeze").kind = InstKind::Gep {
         src_ty: i8t,
         base: h,
         indices: [zero].into(),

@@ -59,6 +59,7 @@
 //! declaration no flat table names is no import: a call to it is still `Linking`, not implemented.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::Arc;
 
 use crate::abi::{AirAbi, SamplerState, StaticSampler, VisibleSymbol};
 use crate::budget::{vec_bytes, Meter};
@@ -1060,7 +1061,7 @@ fn specialized_copy(
             };
             *charged += solved.body.footprint();
             if let Some(func) = funcs.get_mut(id) {
-                func.body = Some(solved.body);
+                func.body = Some(Arc::new(solved.body));
             }
         }
         match reach(&parts, root, imports, m, held)? {
@@ -2069,13 +2070,26 @@ fn redirect(
         let Some(body) = func.body.as_mut() else {
             continue;
         };
-        for inst in body.insts.values_mut() {
+        let mut calls = Vec::new();
+        for (id, inst) in body.insts.iter() {
             m.tick(1)?;
-            let InstKind::Call(call) = &mut inst.kind else {
+            let InstKind::Call(call) = &inst.kind else {
                 continue;
             };
             if let Callee::Direct(s) = call.callee {
-                call.callee = Callee::Direct(stubs.target(s));
+                let target = stubs.target(s);
+                if target != s {
+                    calls.push((id, target));
+                }
+            }
+        }
+        if calls.is_empty() {
+            continue;
+        }
+        let body = Arc::make_mut(body);
+        for (id, target) in calls {
+            if let Some(InstKind::Call(call)) = body.insts.get_mut(id).map(|i| &mut i.kind) {
+                call.callee = Callee::Direct(target);
             }
         }
     }

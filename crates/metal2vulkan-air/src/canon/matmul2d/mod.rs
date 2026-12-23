@@ -654,15 +654,11 @@ pub(super) fn expand(
     }
     m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, bool)>());
     drop(calls);
-    if let Some(replaced) = parts
+    parts
         .funcs
         .get_mut(func)
         .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(body)
-    {
-        replaced.release(m);
-    }
+        .set_body(body, m);
     let inlined = inline::inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),

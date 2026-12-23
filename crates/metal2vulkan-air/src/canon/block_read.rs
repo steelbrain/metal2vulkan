@@ -33,6 +33,8 @@
 //! Not expanded (lowering refuses each call left, typed): a block whose size is not a literal
 //! `(2, 1)` or `(1, 2)`.
 
+use std::sync::Arc;
+
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, TexOp, TexRole, Texture};
@@ -417,7 +419,7 @@ fn function(
         attrs: FnAttrs::default(),
         ret_attrs: ParamAttrs::default(),
         params: ps.into_boxed_slice(),
-        body: Some(body),
+        body: Some(Arc::new(body)),
         section: None,
         align: None,
     };

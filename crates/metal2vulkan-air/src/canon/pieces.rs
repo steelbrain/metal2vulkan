@@ -280,9 +280,7 @@ pub(super) fn replace(
         .funcs
         .get_mut(func)
         .ok_or_else(|| invariant("entry out of range"))?;
-    if let Some(old) = f.body.replace(rebuilt) {
-        old.release(m);
-    }
+    f.set_body(rebuilt, m);
     Ok(())
 }
 

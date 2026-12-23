@@ -78,7 +78,7 @@ mod tests {
         f.br(b3);
         let k = f.finish();
         let module = m.finish().unwrap();
-        module.func(k).unwrap().body.clone().unwrap()
+        module.func(k).unwrap().body.as_deref().cloned().unwrap()
     }
 
     #[test]

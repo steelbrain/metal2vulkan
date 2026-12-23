@@ -33,7 +33,7 @@ use super::metadata::{Md, NamedMd};
 use super::module::{Body, Function, Global, Linkage, ModuleParts, Section};
 use super::symbols::Symbols;
 use super::types::{AddrSpace, Type, TypeTable};
-use super::{ConstTable, DataLayout};
+use super::{Arena, ConstTable, DataLayout};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{DiagName, InputError, InputErrorKind, Location, VerifyError};
@@ -70,6 +70,37 @@ impl Module {
     ) -> Result<(Module, Option<(Cfg<BlockId>, DomTree<BlockId>)>), Error> {
         let kept = Verifier::new(&parts).module(Some(keep), meter)?;
         Ok((Module { parts }, kept.map(|g| (g.cfg, g.dom))))
+    }
+
+    /// A copy without the metadata, which no rule of the verifier needs and nothing but the ABI's
+    /// decoder and a writer reads.
+    pub(crate) fn code(&self) -> Module {
+        let ModuleParts {
+            symbols,
+            types,
+            consts,
+            globals,
+            funcs,
+            metadata: _,
+            named_md: _,
+            triple,
+            source_filename,
+            data_layout,
+        } = &self.parts;
+        Module {
+            parts: ModuleParts {
+                symbols: symbols.clone(),
+                types: types.clone(),
+                consts: consts.clone(),
+                globals: globals.clone(),
+                funcs: funcs.clone(),
+                metadata: Arena::new(),
+                named_md: Vec::new(),
+                triple: *triple,
+                source_filename: *source_filename,
+                data_layout: data_layout.clone(),
+            },
+        }
     }
 
     /// Take the module apart for a rewriting pass.
@@ -446,7 +477,7 @@ impl<'a> Verifier<'a> {
         {
             return Err(fn_err(VerifyError::MalformedFunction));
         }
-        let Some(body) = &f.body else {
+        let Some(body) = f.body.as_deref() else {
             return Ok(None);
         };
         // Everything charged here is returned once the body is checked, pass or fail.

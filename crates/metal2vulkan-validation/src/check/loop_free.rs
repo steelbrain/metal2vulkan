@@ -705,7 +705,7 @@ impl CallGraph {
                 .1
                 .module
                 .func(func)
-                .and_then(|function| function.body.as_ref())
+                .and_then(|function| function.body.as_deref())
             {
                 let cfg = match Cfg::build(body, &mut meter) {
                     Ok(cfg) => cfg,

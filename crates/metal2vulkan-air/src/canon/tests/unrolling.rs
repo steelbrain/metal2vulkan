@@ -2,6 +2,8 @@
 //! branch of their body, and SCCP then folds what each iteration's copy decides; the unrolled
 //! body is kept only where it is no larger than the loop.
 
+use std::sync::Arc;
+
 use super::*;
 use crate::ir::{LoopHints, Unroll};
 
@@ -152,7 +154,7 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
     f.ret(None);
     let k = f.finish();
     // The latch entries of the header's PHIs.
-    let body = m.func_mut(k).unwrap().body.as_mut().unwrap();
+    let body = Arc::make_mut(m.func_mut(k).unwrap().body.as_mut().unwrap());
     for (phi, back) in [(i, i1v), (acc, next)] {
         let Value::Inst(phi) = phi else {
             unreachable!()
@@ -345,7 +347,7 @@ fn shared_latch() -> Entry {
     store(&mut f, outer, arg(0));
     f.ret(None);
     let k = f.finish();
-    let insts = &mut m.func_mut(k).unwrap().body.as_mut().unwrap().insts;
+    let insts = &mut Arc::make_mut(m.func_mut(k).unwrap().body.as_mut().unwrap()).insts;
     for (phi, back) in [(i, i_next), (outer, next), (j, j_next), (acc, next)] {
         let Value::Inst(phi) = phi else {
             unreachable!()

@@ -1522,7 +1522,7 @@ fn stage_entries(m: &Module) -> Vec<String> {
 /// Whether any function of `m` has a CFG cycle among its reachable blocks.
 fn has_loop(m: &Module) -> bool {
     m.parts().funcs.values().any(|f| {
-        f.body.as_ref().is_some_and(|b| {
+        f.body.as_deref().is_some_and(|b| {
             let cfg = Cfg::build(b, &mut Meter::new(&Budget::default())).unwrap();
             let cyclic = cfg
                 .preorder()

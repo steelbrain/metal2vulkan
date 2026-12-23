@@ -285,7 +285,9 @@ pub(super) fn plan(
     // A loop the entry cannot reach but something else may run is not bounded either, and a
     // function outside the plan cannot pass the state to one inside it.
     for (f, function) in module.parts().funcs.iter() {
-        let Some(body) = &function.body else { continue };
+        let Some(body) = function.body.as_deref() else {
+            continue;
+        };
         if !needs.contains(&f) {
             for (at, inst) in body.insts.iter() {
                 if let InstKind::Call(call) = &inst.kind {
@@ -559,7 +561,7 @@ fn fn_facts(
 ) -> Result<FnFacts, FuelError> {
     let body: &Body = module
         .func(f)
-        .and_then(|func| func.body.as_ref())
+        .and_then(|func| func.body.as_deref())
         .ok_or_else(|| FuelError::Internal(format!("@{} has no body", name(module, f))))?;
     let mut calls = Vec::new();
     let mut preds = BTreeMap::<BlockId, BTreeSet<BlockId>>::new();
@@ -720,7 +722,9 @@ impl BarrierDepth {
 fn called(module: &Module) -> BTreeSet<FuncId> {
     let mut out = BTreeSet::new();
     for function in module.parts().funcs.values() {
-        let Some(body) = &function.body else { continue };
+        let Some(body) = function.body.as_deref() else {
+            continue;
+        };
         for inst in body.insts.values() {
             if let InstKind::Call(call) = &inst.kind {
                 if let Callee::Direct(f) = call.callee {

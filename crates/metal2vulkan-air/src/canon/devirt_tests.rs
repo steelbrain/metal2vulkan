@@ -282,7 +282,7 @@ fn a_devirtualized_body_is_charged_exactly_its_footprint() {
     let body = parts
         .funcs
         .get(k)
-        .and_then(|f| f.body.clone())
+        .and_then(|f| f.body.as_deref().cloned())
         .expect("k is defined");
     let candidates = [(2, "inc", inc), (3, "dbl", dbl)].map(|(word, name, f)| link::Candidate {
         word,
@@ -1323,7 +1323,7 @@ fn a_pointer_function_constants_choose_is_decided_before_its_switch() {
         let body = parts
             .funcs
             .get(k)
-            .and_then(|f| f.body.clone())
+            .and_then(|f| f.body.as_deref().cloned())
             .expect("k is defined");
         let cx = devirt::Cx {
             tables: &[],

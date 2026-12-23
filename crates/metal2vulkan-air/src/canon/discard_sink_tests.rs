@@ -59,11 +59,11 @@ fn body(build: impl FnOnce(&mut FunctionBuilder<'_>, &Types)) -> Body {
     let mut f = m.define("f", fty);
     build(&mut f, &types);
     let id = f.finish();
-    let mut parts = m.finish_parts().expect("body");
+    let parts = m.finish_parts().expect("body");
     parts
         .funcs
-        .get_mut(id)
-        .and_then(|func| func.body.take())
+        .get(id)
+        .and_then(|func| func.body.as_deref().cloned())
         .expect("a defined body")
 }
 

@@ -80,7 +80,7 @@ fn entry(module: Module, func: FuncId, roles: Vec<ParamRole>) -> Entry {
     let mut m = meter();
     let body = module
         .func(func)
-        .and_then(|f| f.body.as_ref())
+        .and_then(|f| f.body.as_deref())
         .expect("body");
     let cfg = Cfg::build(body, &mut m).expect("cfg");
     let dom = DomTree::compute(&cfg, &mut m).expect("dom");

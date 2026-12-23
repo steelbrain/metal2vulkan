@@ -1,6 +1,8 @@
 //! A private array of nested arrays is allocated as far as its accesses reach where the constants
 //! bound every index of it, and keeps its declared type where one index has no bound.
 
+use std::sync::Arc;
+
 use super::*;
 use crate::intrinsics::{LlvmIntOp, LlvmIntrinsic};
 
@@ -182,7 +184,7 @@ fn tiles(case: Case) -> Result<Entry, Error> {
     f.ret(None);
     let k = f.finish();
     // The latch entries of the two counters.
-    let body = m.func_mut(k).unwrap().body.as_mut().unwrap();
+    let body = Arc::make_mut(m.func_mut(k).unwrap().body.as_mut().unwrap());
     for (phi, back, from) in [(i, i1v, latch), (j, j1, inner)] {
         let Value::Inst(phi) = phi else {
             unreachable!()

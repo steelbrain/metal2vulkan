@@ -91,7 +91,7 @@ fn built(build: impl FnOnce(&mut FunctionBuilder<'_>, &Types)) -> Built {
     let body = parts
         .funcs
         .get(id)
-        .and_then(|func| func.body.clone())
+        .and_then(|func| func.body.as_deref().cloned())
         .expect("a defined body");
     let fty = parts.funcs.get(id).map(|f| f.ty).expect("the function");
     let Some(Type::Function { params, .. }) = parts.types.get(fty) else {

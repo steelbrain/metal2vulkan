@@ -2,6 +2,7 @@
 //! each planned function (see the module documentation of `oracle_fuel`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use metal2vulkan_air::bitcode::{EnumAttrTable, EnumAttrs, SiteEnums};
 use metal2vulkan_air::budget::Meter;
@@ -533,7 +534,7 @@ pub(super) fn emit(
             budgets: &budgets,
             grown: &grown,
         }
-        .run(body, t.meter)?;
+        .run(Arc::unwrap_or_clone(body), t.meter)?;
         // The calls that pass the state, under their original ids, then every call's new id.
         for &call in &fp.fueled_calls {
             if let Some(site) = enums.call_mut(f, call) {
@@ -560,7 +561,7 @@ pub(super) fn emit(
             attrs,
             ret_attrs,
             params: param_attrs.into(),
-            body: Some(body),
+            body: Some(Arc::new(body)),
             section,
             align,
         });

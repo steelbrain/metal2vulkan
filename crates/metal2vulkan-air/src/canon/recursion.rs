@@ -87,6 +87,7 @@
 //! hang with no error.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::budget::{Meter, CALL_STACK_BYTES};
 use crate::error::{Error, Feature, Limit, Unsupported};
@@ -598,9 +599,7 @@ fn prepare_in(
                 .funcs
                 .get_mut(f)
                 .ok_or_else(|| invariant("a member out of range"))?;
-            if let Some(replaced) = func.body.replace(body) {
-                replaced.release(m);
-            }
+            func.set_body(body, m);
         }
     }
     redirect(parts, stubs, &folding, &enter, m)?;
@@ -818,10 +817,14 @@ fn redirect(
                 redirect.push((i, marker));
             }
         }
+        if redirect.is_empty() {
+            continue;
+        }
         let body = parts
             .funcs
             .get_mut(f)
             .and_then(|f| f.body.as_mut())
+            .map(Arc::make_mut)
             .ok_or_else(|| invariant("a reached function without a body"))?;
         for (i, marker) in redirect {
             if let Some(InstKind::Call(call)) = body.insts.get_mut(i).map(|i| &mut i.kind) {

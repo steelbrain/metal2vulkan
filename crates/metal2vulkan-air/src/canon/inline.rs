@@ -113,15 +113,11 @@ pub(super) fn inline_calls(
     }
     m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId)>());
     drop(calls);
-    if let Some(replaced) = parts
+    parts
         .funcs
         .get_mut(func)
         .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(body)
-    {
-        replaced.release(m);
-    }
+        .set_body(body, m);
     inline(
         &parts.funcs,
         (&parts.types, &parts.symbols),
@@ -134,7 +130,7 @@ pub(super) fn inline_calls(
 
 /// The body of a defined function, or `None`.
 fn body_of(funcs: &Arena<FuncId, Function>, f: FuncId) -> Option<&Body> {
-    funcs.get(f).and_then(|f| f.body.as_ref())
+    funcs.get(f).and_then(|f| f.body.as_deref())
 }
 
 /// The defined function `kind` calls directly, if any: a call the inliner replaces.

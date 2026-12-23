@@ -809,14 +809,17 @@ impl Function {
         &self,
     ) -> Result<BTreeMap<String, ReflectedConstant>, Error> {
         let mut m = Meter::new(&Budget::standard());
-        self.constants_dictionary_with(|bitcode, m| Ok(crate::air::decode(bitcode, m)?), &mut m)
+        let decode = |bitcode: &[u8], m: &mut Meter| {
+            Ok(std::sync::Arc::new(crate::air::decode(bitcode, m)?))
+        };
+        self.constants_dictionary_with(decode, &mut m)
     }
 
     /// [`Function::function_constants_dictionary`] under `m`, a module function's AIR decoded by
-    /// `decode` (`pipeline::compile`'s stage entries copy a decode they keep).
+    /// `decode` (`pipeline::compile`'s stage entries share the decode they keep).
     pub(crate) fn constants_dictionary_with(
         &self,
-        decode: impl FnOnce(&[u8], &mut Meter) -> Result<crate::air::Decoded, Error>,
+        decode: impl FnOnce(&[u8], &mut Meter) -> Result<std::sync::Arc<crate::air::Decoded>, Error>,
         m: &mut Meter,
     ) -> Result<BTreeMap<String, ReflectedConstant>, Error> {
         let e = self.entry()?;

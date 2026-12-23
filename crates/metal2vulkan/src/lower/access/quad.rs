@@ -480,15 +480,11 @@ pub fn sink(mut e: Entry, m: &mut Meter) -> Result<Entry, Error> {
             .ok_or_else(|| invariant("the entry has no body"))?;
         moved(body, &moves, m)?
     };
-    if let Some(old) = parts
+    parts
         .funcs
         .get_mut(e.func)
         .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(out)
-    {
-        old.release(m);
-    }
+        .set_body(out, m);
     e.module = Module::new(parts, m)?;
     Ok(e)
 }

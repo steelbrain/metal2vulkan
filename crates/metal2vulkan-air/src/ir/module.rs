@@ -10,6 +10,7 @@ use super::symbols::Symbols;
 use super::types::{AddrSpace, TypeTable};
 use crate::budget::Meter;
 use crate::error::Error;
+use std::sync::Arc;
 
 /// Linkage of a global or function.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -196,12 +197,23 @@ pub struct Function {
     pub ret_attrs: ParamAttrs,
     /// One entry per parameter of `ty`.
     pub params: Box<[Param]>,
-    /// The body of a definition; `None` for a declaration.
-    pub body: Option<Body>,
+    /// The body of a definition; `None` for a declaration. Copies of a module share it: a pass
+    /// gives a function another body ([`Function::set_body`]), or takes a copy of its own to
+    /// write in ([`Arc::make_mut`]).
+    pub body: Option<Arc<Body>>,
     /// The section the function is placed in, if any.
     pub section: Option<Section>,
     /// The function's alignment; `None` when the record gives none.
     pub align: Option<Align>,
+}
+
+impl Function {
+    /// Give the function `body`, freeing the one it replaces ([`Body::release_shared`]).
+    pub fn set_body(&mut self, body: Body, m: &mut Meter) {
+        if let Some(replaced) = self.body.replace(Arc::new(body)) {
+            Body::release_shared(replaced, m);
+        }
+    }
 }
 
 /// A function body: blocks in layout order over one instruction arena. Block 0 is the entry.
@@ -295,6 +307,14 @@ impl Body {
     pub fn release(self, m: &mut Meter) {
         let bytes = self.footprint();
         drop(self);
+        m.release(bytes);
+    }
+
+    /// [`Body::release`] for a function's body. A copy of a module charges for the bodies it
+    /// shares as if it held its own, so each copy returns them as it lets them go.
+    pub fn release_shared(body: Arc<Body>, m: &mut Meter) {
+        let bytes = body.footprint();
+        drop(body);
         m.release(bytes);
     }
 

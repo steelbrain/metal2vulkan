@@ -39,6 +39,8 @@
 //! (clamping to the source's edge is not modeled), or whose size, alignment, or clamp is not a
 //! literal constant.
 
+use std::sync::Arc;
+
 use crate::abi::{EntryPoint, Stage};
 use crate::budget::Meter;
 use crate::error::Error;
@@ -294,7 +296,7 @@ fn function(
         attrs: FnAttrs::default(),
         ret_attrs: ParamAttrs::default(),
         params: ps.into_boxed_slice(),
-        body: Some(body),
+        body: Some(Arc::new(body)),
         section: None,
         align: None,
     };

@@ -6,6 +6,8 @@
 //! be appended to blocks in any order; `FunctionBuilder::finish` lays each block's run out
 //! contiguously and renumbers instruction operands to match.
 
+use std::sync::Arc;
+
 use super::constant::{Const, Constant};
 use super::id::{BlockId, ConstId, FuncId, GlobalId, Idx, InstId, MdId, Sym, TypeId};
 use super::inst::{Inst, InstKind, Value};
@@ -436,7 +438,7 @@ impl FunctionBuilder<'_> {
             m.record(r.map(|_| ()), ());
         }
         if let Some(f) = m.parts.funcs.get_mut(func) {
-            f.body = Some(body);
+            f.body = Some(Arc::new(body));
             f.linkage = Linkage::External;
         }
         func

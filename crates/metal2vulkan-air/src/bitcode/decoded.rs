@@ -24,6 +24,19 @@ pub struct Decoded {
     pub enum_attrs: EnumAttrTable,
 }
 
+impl Decoded {
+    /// A copy to specialize an entry from: the module's code and its ABI, without the metadata,
+    /// the pointees and the uninterpreted attributes, which specialization never reads.
+    pub fn code(&self) -> Decoded {
+        Decoded {
+            module: self.module.code(),
+            abi: self.abi.clone(),
+            pointees: PointeeTable::default(),
+            enum_attrs: EnumAttrTable::default(),
+        }
+    }
+}
+
 /// What a decode keeps beyond what translation reads. The default keeps neither, which is what
 /// translation uses: neither changes what the module computes, and neither is free (each costs
 /// memory or a pass over every instruction).
