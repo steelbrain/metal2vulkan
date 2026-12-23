@@ -3625,8 +3625,8 @@ fn stores_nan(bits: u32, half: bool) -> bool {
 /// Kernels `ks` of `bitcode` (each storing a NaN's bits, `half` ones zero-extended where `half`)
 /// on `lavapipe` and `moltenvk-m3`: the module selects no NaN; it records
 /// `PrecisionNote::NativeNanEncoding` exactly where `noted(kernel)` or it reads a `half` from its
-/// bits by the device's widening or encodes one by its narrowing (`narrow::widens_bits`,
-/// `narrow::encodes_bits`: both profiles have `shaderFloat16`), and never `DeviceNanEncoding`; and
+/// bits by the device's widening or encodes one by its narrowing (`HalfUse::widens`,
+/// `HalfUse::encodes`: both profiles have `shaderFloat16`), and never `DeviceNanEncoding`; and
 /// the interpreter's answer is the kernel's `want`, or a NaN, its bits the device's, where it has
 /// none, but for the kernels `unread` names, whose device instruction the interpreter does not
 /// evaluate.
@@ -3646,11 +3646,9 @@ fn nans_are_the_device_s(
                 link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
                 let (_, m) = crate::pipeline::testing::typed_module(bitcode, kk.name, &p)
                     .unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                let widens = crate::lower::arith::narrow::widens_bits(&m, &mut meter())
-                    .and_then(|w| {
-                        Ok(w || crate::lower::arith::narrow::encodes_bits(&m, &mut meter())?)
-                    })
+                let halves = crate::lower::arith::narrow::HalfUse::of(&m, &mut meter())
                     .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                let widens = halves.widens || halves.encodes;
                 assert_eq!(
                     a.precision.contains(&PrecisionNote::NativeNanEncoding),
                     noted(kk.name) || widens,
@@ -4253,8 +4251,9 @@ fn half_moves_are_the_devices_bits() {
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             let (_, m) = crate::pipeline::testing::typed_module(&bitcode, kk.name, &p)
                 .unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            let widens = crate::lower::arith::narrow::widens_bits(&m, &mut meter())
-                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let widens = crate::lower::arith::narrow::HalfUse::of(&m, &mut meter())
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"))
+                .widens;
             // A `half` stored as itself is never widened, out of a struct too; each select reads
             // it by the widening.
             assert_eq!(widens, !matches!(kk.name, "kept" | "member_kept"), "{what}");

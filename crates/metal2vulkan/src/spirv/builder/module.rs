@@ -137,7 +137,7 @@ pub struct ModuleBuilder {
     /// The 16-bit float (scalar or vector) each `OpFConvert` to 32 bits widens, by its result
     /// (`FunctionBuilder::convert`): a conversion of the result back to 16 bits is that float,
     /// exactly. A widening of a conversion from 32 bits is not listed: that pair is a rounding to
-    /// `half` (`lower::arith::narrow::rounds_by_conversion`), kept whole.
+    /// `half` (`lower::arith::narrow::HalfUse::rounds`), kept whole.
     pub(super) widened_halves: HashMap<Value, Value>,
     /// The result of every `OpFConvert` from 32 to 16 bits (`FunctionBuilder::convert`).
     pub(super) narrowed_floats: HashSet<Value>,

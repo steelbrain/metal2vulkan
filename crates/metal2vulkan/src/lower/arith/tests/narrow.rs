@@ -7,6 +7,7 @@
 //! does, whichever signed zero the device's `OpQuantizeToF16` gives below the smallest normal
 //! half).
 
+use super::super::narrow::HalfUse;
 use super::*;
 use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::spirv::ir::UnOp;
@@ -23,6 +24,12 @@ fn half_bits_of_f32(b: u32) -> u32 {
 
 fn half() -> Form {
     float(16)
+}
+
+/// What `m` does with `half` values on the device's instructions.
+fn halves(m: &TypedModule) -> HalfUse {
+    let mut meter = crate::budget::Meter::new(&crate::budget::Budget::default());
+    HalfUse::of(m, &mut meter).expect("a budget")
 }
 
 /// The value of narrow format bits `b`.
@@ -386,10 +393,10 @@ fn an_unrounded_half_is_the_devices_narrowing_at_its_store() {
 /// `QuantizeForm::Device` (no `shaderFloat16`), `GLSL.std.450 PackHalf2x16` of each lane beside a
 /// zero (one a lane, and no 16-bit type). Every half value, on one to four lanes, encodes to its
 /// own bits zero-extended but a NaN, which encodes to a NaN (`PrecisionNote::NativeNanEncoding`),
-/// and `narrow::encodes_bits` finds the narrowing.
+/// and `HalfUse::encodes` finds the narrowing.
 #[test]
 fn a_half_encode_is_the_devices_narrowing_in_every_form() {
-    use super::super::narrow::{encodes_bits, to_bits};
+    use super::super::narrow::to_bits;
     use crate::spirv::builder::QuantizeForm;
     use crate::spirv::ir::Contraction;
     let lanes_of = |n: u32| -> Vec<Case> {
@@ -427,12 +434,7 @@ fn a_half_encode_is_the_devices_narrowing_in_every_form() {
             let (ins, out) = ([vec(float(32), lanes)], vec(int(32), lanes));
             let m = kernel_with(&ins, out, &body, true, false)
                 .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
-            let budget = crate::budget::Budget::default();
-            let mut meter = crate::budget::Meter::new(&budget);
-            assert!(
-                encodes_bits(&m, &mut meter).expect("encodes_bits"),
-                "{what}: encodes_bits"
-            );
+            assert!(halves(&m).encodes, "{what}: encodes");
             let insts = || m.blocks().iter().flat_map(|b| &b.insts);
             let integer_encode = insts().any(|n| {
                 matches!(
@@ -1248,7 +1250,7 @@ fn converted_half_rounding_is_the_exactly_rounded_half() {
                 rest.iter().all(|c| c.2 == held),
                 "{name} {q:?}: the rest {rest:?}"
             );
-            let quantizes = crate::lower::arith::narrow::quantizes(&m);
+            let quantizes = halves(&m).quantizes;
             let rounds_even = m.blocks().iter().flat_map(|b| &b.insts).any(|n| {
                 matches!(
                     n.inst,
@@ -1376,10 +1378,7 @@ fn device_half_rounding_is_the_quantize_alone() {
         let what = format!("device round on {lanes:?}");
         let m = kernel_with(&[input], lanes, &body, true, false)
             .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
-        assert!(
-            crate::lower::arith::narrow::quantizes(&m),
-            "{what}: OpQuantizeToF16"
-        );
+        assert!(halves(&m).quantizes, "{what}: OpQuantizeToF16");
         let arm = m.blocks().iter().flat_map(|b| &b.insts).any(|n| {
             matches!(
                 n.inst,
@@ -1909,7 +1908,7 @@ fn integers_round_to_half_once_by_integer_arithmetic() {
             let m = kernel_with(&[fi], half(), &body, true, false)
                 .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
             assert!(
-                !super::super::narrow::quantizes(&m),
+                !halves(&m).quantizes,
                 "{what}: the module holds OpQuantizeToF16"
             );
             // Every 8-bit integer is a `half`: its conversion to `f32` takes no rounding.
@@ -1949,7 +1948,7 @@ fn integers_round_to_half_once_by_integer_arithmetic() {
         |fb: &mut FunctionBuilder<'_>, x: &[Value]| ops::cast(fb, CastKind::SiToFp, fi, to, x[0]);
     let m = kernel_with(&[fi], to, &body, true, false).expect("build");
     assert!(
-        !super::super::narrow::quantizes(&m),
+        !halves(&m).quantizes,
         "int4 to half4: the module holds OpQuantizeToF16"
     );
     check(
@@ -2290,11 +2289,7 @@ fn half_arithmetic_on_the_device_is_one_16_bit_instruction() {
                 ops::f16_binary(fb, op, lanes, contract, x[0], x[1])
             })
             .expect("kernel");
-            let mut meter = crate::budget::Meter::new(&crate::budget::Budget::default());
-            assert!(
-                !crate::lower::arith::narrow::rounds_by_conversion(&m, &mut meter).expect("scan"),
-                "{what}: a conversion barrier"
-            );
+            assert!(!halves(&m).rounds, "{what}: a conversion barrier");
             let words = serialize(m).expect("serialize").words;
             let insts = || {
                 let mut out = Vec::new();
@@ -2371,10 +2366,10 @@ fn half_arithmetic_on_the_device_is_one_16_bit_instruction() {
 /// `QuantizeForm::Device` (no `shaderFloat16`), `GLSL.std.450 UnpackHalf2x16` of each lane's word
 /// (one a lane, and no 16-bit type). Every half bit pattern, with junk above its 16 bits, reads as
 /// its exact `f32` value but a NaN, which reads as a NaN, on one to four lanes, and
-/// `narrow::widens_bits` finds the widening.
+/// `HalfUse::widens` finds the widening.
 #[test]
 fn a_half_decode_is_the_devices_widening_in_every_form() {
-    use super::super::narrow::{from_bits, widens_bits};
+    use super::super::narrow::from_bits;
     use crate::spirv::builder::QuantizeForm;
     let junk = |h: u32| u64::from(h | NARROW_JUNK);
     let lanes_of = |n: u32| -> Vec<Case> {
@@ -2407,10 +2402,7 @@ fn a_half_decode_is_the_devices_widening_in_every_form() {
             let (ins, out) = ([vec(int(32), lanes)], vec(float(32), lanes));
             let m = kernel_with(&ins, out, &body, true, false)
                 .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
-            let budget = crate::budget::Budget::default();
-            let mut meter = crate::budget::Meter::new(&budget);
-            let widens = widens_bits(&m, &mut meter).expect("widens_bits");
-            assert!(widens, "{what}: widens_bits");
+            assert!(halves(&m).widens, "{what}: widens");
             let insts = || m.blocks().iter().flat_map(|b| &b.insts);
             let decodes = insts().any(|n| {
                 matches!(

@@ -2924,15 +2924,15 @@ fn lower_bounded<K>(
     // Whether the device's 16-bit float controls make its conversions Metal's
     // (`lower::arith::narrow::half_controls`).
     let controls = crate::lower::arith::narrow::half_controls(p);
-    let device_quantize = quantize == crate::spirv::builder::QuantizeForm::Device
-        && crate::lower::arith::narrow::quantizes(&module);
+    let halves = crate::lower::arith::narrow::HalfUse::of(&module, m)?;
+    let device_quantize =
+        quantize == crate::spirv::builder::QuantizeForm::Device && halves.quantizes;
     // A `half` read from its bits by the device's widening, or encoded to them by its narrowing
     // (every profile: `OpFConvert` with `shaderFloat16`, `UnpackHalf2x16` and `PackHalf2x16`
     // without): a NaN's bits are the device's, recorded. Under the float controls its denormals
     // are Metal's, as a single conversion's, also on a driver that folds the round trip; elsewhere
     // the device may flush them, within the native conversion's note.
-    let widens = crate::lower::arith::narrow::widens_bits(&module, m)?
-        || crate::lower::arith::narrow::encodes_bits(&module, m)?;
+    let widens = halves.widens || halves.encodes;
     let native_widening = widens && !controls;
     // A `half` rounded through the device's conversion to 16 bits and its widening, with no
     // quantize: Metal's `half(float)` by the Vulkan spec under the float controls, the device's own
@@ -2940,7 +2940,7 @@ fn lower_bounded<K>(
     // fuse the `float` operation computing the value into the narrowing and round its exact result
     // once. The module records the native note on every device, a static note of the rounding.
     let sixteen = quantize != crate::spirv::builder::QuantizeForm::Device;
-    let converts = sixteen && crate::lower::arith::narrow::rounds_by_conversion(&module, m)?;
+    let converts = sixteen && halves.rounds;
     // A `half` so rounded, computed by the device's 16-bit arithmetic, or read from its bits or
     // encoded to them by the device's conversion: the entry declares the 16-bit float controls the
     // device offers and the Vulkan spec lets it declare (`narrow::controlled_modes`), and so
@@ -2948,8 +2948,7 @@ fn lower_bounded<K>(
     // the round trip whatever the entry declares (NVIDIA's does), or compute the 16-bit arithmetic
     // in `float` unrounded (Intel's Windows driver on a UHD Graphics 630 does): the rounding is
     // then the device's, the static note recorded below.
-    let computes = crate::lower::arith::narrow::computes_in_16_bits(&module);
-    let half_values = sixteen && (widens || computes || converts);
+    let half_values = sixteen && (widens || halves.computes || converts);
     let strict = plan.families.arith.preserve.contains(&32);
     let modes = if half_values {
         crate::lower::arith::narrow::controlled_modes(p, strict)
@@ -2979,8 +2978,7 @@ fn lower_bounded<K>(
     // unrounded (Intel's Windows driver on a UHD Graphics 630 does). The module records the native
     // note on every device, a static note of the rounding; and for a `sqrt` alone where the
     // controls do not make it round to nearest.
-    let half_arithmetic = crate::lower::arith::narrow::computes_half_arithmetic(&module)
-        || (sixteen && computes && !controls);
+    let half_arithmetic = halves.arithmetic || (sixteen && halves.computes && !controls);
     // Native half rounding and widening: a module that rounds through the device's quantize or
     // conversion, computes `half` on the device's 16-bit instructions, or widens a `half` by the
     // device where that is not controlled to be Metal's, records each kind, and requires no fact.
