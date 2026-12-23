@@ -299,8 +299,7 @@ pub enum ArithStrategy {
     },
     /// Metal's precise division on `float` or `half` lanes (an `fdiv` without `arcp` on `float`,
     /// any `fdiv` on `half`): the device's `OpFDiv`, its divisor kept in Vulkan's range, a `half`
-    /// one's 16 bits wide under the 16-bit float controls ([`divide::native`],
-    /// `PrecisionNote::NativeDivision`).
+    /// one's on the widened operands ([`divide::native`], `PrecisionNote::NativeDivision`).
     NativeDivide {
         form: Form,
     },
@@ -1976,10 +1975,8 @@ fn native_min_max(op: FloatFn, f: Form) -> bool {
 /// ([`narrow::controlled_modes`]); a driver that folds the conversion's round trip (NVIDIA's)
 /// leaves a 16-bit instruction's rounding as it is. Under all of them the instruction is
 /// Metal's by the Vulkan spec ([`ops::f16_binary`]). A `half` `fdiv` is Metal's precise division
-/// ([`divide::native`]): with `shaderFloat16` the device's 16-bit `OpFDiv`, its native form, and
-/// elsewhere the device's `float` quotient of the widened operands rounded to `half`, as Metal's
-/// fast and relaxed compiles answer the device's 16-bit quotient of widened operands as a `float`
-/// one and it has no form that keeps it apart. A `half` `frem` is not measured.
+/// ([`divide::native`]): the device's `float` quotient of the widened operands rounded to `half`. A
+/// `half` `frem` is not measured.
 fn f16_arithmetic(p: &DeviceProfile, op: AirBin, f: Form) -> bool {
     matches!(op, AirBin::FAdd | AirBin::FSub | AirBin::FMul)
         && f.float_fmt() == Some(FloatFmt::Half)

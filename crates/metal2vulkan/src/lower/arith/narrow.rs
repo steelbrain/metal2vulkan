@@ -30,14 +30,14 @@
 //! rounding). The entry declares those controls the device offers and Vulkan allows
 //! ([`controlled_modes`]). A driver's compiler
 //! may compute that 16-bit arithmetic in `float` and leave it unrounded all the same (Intel's
-//! Windows driver on a UHD Graphics 630 does), so a module holding a 16-bit `+ - * /` or fused
+//! Windows driver on a UHD Graphics 630 does), so a module holding a 16-bit `+ - *` or fused
 //! multiply-add records `PrecisionNote::NativeHalfConversion` on every device
 //! ([`HalfUse::arithmetic`]), a static note of the rounding. There the emitted
 //! module holds every exact `half` at 16 bits, its moves, minimums, maximums and clamps, its
 //! demotion variables and thread arrays, and its `dot` and `mix`, 16-bit instructions
-//! (`spirv::half_hold`); a `half` `/` and `sqrt` there are the device's 16-bit
-//! `OpFDiv` and `Sqrt` between exact conversions too, within Vulkan's bounds for them
-//! (`super::divide`, `super::math`). For
+//! (`spirv::half_hold`); a `half` `sqrt` there is the device's 16-bit `Sqrt` between exact
+//! conversions too, within Vulkan's bound for it (`super::math`), and a `half` `/` is the device's
+//! `f32` one, rounded, on every device (`super::divide`). For
 //! `+ - * /` and square root the double rounding (the exact result to `f32`, then to the narrow format) is innocuous, because `f32`
 //! carries at least `2p + 2` significand bits for both formats; a `half` fused multiply-add's is
 //! not, so it is the device's 16-bit one with `shaderFloat16`, and else the device's `f32` one
@@ -1308,12 +1308,11 @@ pub struct HalfUse {
     /// result, which is no such pair.
     pub rounds: bool,
     /// It computes in 16-bit floats, the device's own `half` arithmetic (`super::ops::f16_binary`,
-    /// `super::fma`, `super::divide`, `super::math`'s `sqrt`): an `OpFAdd`, `OpFSub`, `OpFMul` or
-    /// `OpFDiv`, or a `GLSL.std.450 Fma` or `Sqrt`, whose result is a 16-bit float or a vector of
-    /// them. Its entry then declares [`controlled_modes`], all three of which make that arithmetic
-    /// Metal's.
+    /// `super::fma`, `super::math`'s `sqrt`): an `OpFAdd`, `OpFSub` or `OpFMul`, or a
+    /// `GLSL.std.450 Fma` or `Sqrt`, whose result is a 16-bit float or a vector of them. Its entry
+    /// then declares [`controlled_modes`], all three of which make that arithmetic Metal's.
     pub computes: bool,
-    /// It computes a `half` `+`, `-`, `*`, `/` or fused multiply-add on those instructions
+    /// It computes a `half` `+`, `-`, `*` or fused multiply-add on those instructions
     /// ([`HalfUse::computes`] with an `OpVectorTimesScalar` and without a `Sqrt`). Metal's by the
     /// Vulkan spec under the controls the entry declares, but a driver's compiler may compute it in
     /// `float` between its operands' narrowing and its result's widening and leave it unrounded
@@ -1410,7 +1409,7 @@ impl HalfUse {
     fn arithmetic(&mut self, m: &TypedModule, n: &InstNode) {
         let (computes, arithmetic) = match &n.inst {
             Inst::Binary {
-                op: BinOp::FAdd | BinOp::FSub | BinOp::FMul | BinOp::FDiv,
+                op: BinOp::FAdd | BinOp::FSub | BinOp::FMul,
                 ..
             }
             | Inst::Glsl {

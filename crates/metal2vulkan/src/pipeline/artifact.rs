@@ -536,8 +536,7 @@ pub enum PrecisionNote {
     NativeTranscendentals,
     /// A `float` or `half` division, or Metal's fast division or reciprocal, by the device's
     /// `OpFDiv`: within 2.5 units in the last place, where Metal's precise division is correctly
-    /// rounded. A `half` one is the `float` quotient rounded to `half`, or the device's 16-bit
-    /// division.
+    /// rounded. A `half` one is the `float` quotient of the widened operands rounded to `half`.
     NativeDivision,
     /// A fused multiply-add by the device's `Fma`, which Vulkan lets round the product and then the
     /// sum, where Metal rounds once. A result lies within half a unit in the last place of the

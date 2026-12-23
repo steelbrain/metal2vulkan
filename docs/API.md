@@ -3344,14 +3344,10 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
 - `metal2vulkan-degrade-native-division` (precision). `PrecisionNote::NativeDivision`: Native device
   maths: a precise `float` or `half` division, or Metal's fast division or reciprocal, is the
   device's `OpFDiv`, on every device: within Vulkan's 2.5 ulp, where
-  Metal's precise division is correctly rounded. A `half` one is the `float` quotient rounded to
-  `half`, or, on a device with `shaderFloat16`, the device's 16-bit `OpFDiv`: within 2.5 `half` ulp, its divisor scaled by a power of two into
-  `[2^-14, 2^14]`. Vulkan states the 2.5 ulp for a divisor in `[2^-126, 2^126]`; beyond that range a
-  precise division's operands are scaled by `2^-2` into it, exactly, and a fast one is the device's
-  as Metal's flushes there. Metal's fast division is `x` times a reciprocal within about 0.64 ulp.
-  The `float` quotient rounded to `half` is within one unit in the last place of the `half` result;
-  at 16 bits the operands of a divisor past `2^14` are scaled by `2^-2` and those of a denormal
-  divisor by `2^10`, exactly but where the quotient rounds to a zero or overflows anyway.
+  Metal's precise division is correctly rounded. A `half` one is the `float` quotient of the
+  widened operands rounded to `half`, within one `half` ulp. A driver that folds that rounding's
+  conversion may hand a comparison or an integer conversion the quotient unrounded
+  (`metal2vulkan-degrade-native-half-conversion`).
 - `metal2vulkan-degrade-native-fma` (precision). `PrecisionNote::NativeFma`: Native device maths: a
   `float` fused multiply-add, or a `half` one on a device without `shaderFloat16`, is the device's
   `GLSL.std.450 Fma` (on the
