@@ -4234,11 +4234,13 @@ same colour with the larger mantissas.
   placed over another's bytes moves out of it at its first use, read or write. What remains: a
   read of such a texture before its next write takes no move, but for its first use; a write rt
   cannot name, through a resource ID or an address outside the encoder's slots and `use_resource`
-  declarations, leaves no texture stale, and a first use rt cannot name (no slot, `use_resource`
-  or `use_heap` reaches the texture) does not move a texture placed over another's bytes; a
-  declared write (`use_resource` with a usage that writes) counts as a write of the whole
-  resource; a move is of the whole image, so where an alias's write met only part of it, the move
-  takes the rest too; and a draw's first use of a
+  declarations, leaves no texture stale, nor does a write through a texture over a heap's buffer in
+  an image of its own, whose copy back writes the bytes (through one in place it counts as a write
+  of the buffer); a first use rt cannot name (no slot, `use_resource` or `use_heap` reaches the
+  texture) does not move a texture placed over another's bytes; a declared write (`use_resource`
+  with a usage that writes) counts as a write of the whole resource; a move is of the whole image,
+  so where an alias's write met only part of it, the move takes the rest too; and a draw's first
+  use of a
   texture placed over another's bytes, or its write of a texture that nothing earlier in its
   command buffer wrote, nor an alias of it, is checked where the pass's part of the command buffer
   starts, so its move may go ahead of a read of an alias there. A move from undefined may write

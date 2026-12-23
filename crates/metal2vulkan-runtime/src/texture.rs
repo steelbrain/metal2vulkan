@@ -8093,9 +8093,14 @@ impl TextureInner {
         }
     }
 
-    /// Its image's placement in its heap, where it was placed in one (`crate::alias`).
+    /// Its image's placement in its heap, where it was placed in one (`crate::alias`), or, over a
+    /// buffer in place, the buffer's, whose bytes a write through it reaches. Over a buffer in an
+    /// image of its own it has none: the copy back that writes the bytes marks no use of them.
     pub(crate) fn placement(&self) -> Option<&Arc<Placement>> {
-        self.place.as_ref()
+        let over = (self.named.as_ref())
+            .filter(|named| named.form == Form::InPlace)
+            .and_then(|named| named.buffer.placement());
+        self.place.as_ref().or(over)
     }
 
     /// Its image, where it is a surface's plane in memory another API shares (a Direct3D 11
