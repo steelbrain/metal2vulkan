@@ -463,15 +463,6 @@ pub struct LoweringInputs {
     /// subpass. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub dropped_colors: BTreeSet<u32>,
-    /// The bytes of each cell of a tile function's explicit imageblock standing alone that its
-    /// render pass keeps, fewer than the cell holds (`VariantKey::kept_imageblock_bytes`): plain
-    /// Metal keeps the block's words below the pass's imageblock sample length rounded up to 8,
-    /// and reads every other word as zero and drops its writes, the dispatch's own included
-    /// (Metal probes). The function reads each word of a cell past these bytes as zero and writes
-    /// it nowhere, whatever the access (a whole number of words). A function without such an
-    /// imageblock is not lowered under it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub kept_imageblock_bytes: Option<u32>,
     /// The fragment function clamps the depth it writes to the draw's depth clamp range itself
     /// (`VariantKey::depth_clamp_range`): it reads the range's `[low, high]` from
     /// `PushField::DepthClampRange` (two `f32`s' bits) and stores its depth output as Metal does in

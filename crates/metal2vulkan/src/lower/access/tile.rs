@@ -319,10 +319,6 @@ pub struct TilePlan {
     /// Where the function's one imageblock is an explicit layout that no implicit one stands
     /// beside: its cells are the pass's imageblock storage (the module docs).
     pub pass_cells: Option<PassCells>,
-    /// The bytes of each of those cells the dispatch's render pass keeps, where they are fewer
-    /// than a cell holds (`LoweringInputs::kept_imageblock_bytes`, a whole number of words):
-    /// every access reads the words past them as zero and drops their writes ([`KeptMem`]).
-    pub kept_bytes: Option<u32>,
 }
 
 /// A tile function's explicit imageblock that stands alone (`TilePlan::pass_cells`): the pass's
@@ -462,26 +458,17 @@ fn build(cx: &SelectCx<'_>) -> Result<TilePlan, Error> {
         .imageblock
         .map(|r| r.cell_bytes)
         .ok_or_else(not_implemented)?;
-    // An explicit layout alone is the pass's imageblock storage, a whole number of words a cell,
-    // of which the pass may keep fewer bytes.
-    let kept_bytes = cx.inputs.kept_imageblock_bytes;
+    // An explicit layout alone is the pass's imageblock storage, a whole number of words a cell.
     if standing_alone(cx).is_some() {
         if cell_bytes % 4 != 0 {
             return Err(not_implemented());
-        }
-        if kept_bytes.is_some_and(|kept| kept % 4 != 0 || kept >= cell_bytes) {
-            return Err(cx.invariant("kept imageblock bytes that are not a cell's first words"));
         }
         return Ok(TilePlan {
             cell_bytes,
             slots: Vec::new(),
             pad_words: Vec::new(),
             pass_cells: Some(PassCells::default()),
-            kept_bytes,
         });
-    }
-    if kept_bytes.is_some() {
-        return Err(kept_without_cells(cx));
     }
     // Each attachment's offset and size, which every layout holding it must agree on, and the
     // attachments an aliased layout holds.
@@ -552,7 +539,6 @@ fn build(cx: &SelectCx<'_>) -> Result<TilePlan, Error> {
         slots,
         pad_words: Vec::new(),
         pass_cells: None,
-        kept_bytes: None,
     })
 }
 
@@ -645,113 +631,6 @@ fn slot(
         norm,
         member,
     })
-}
-
-/// The refusal of kept imageblock bytes for a function whose cells are not the pass's imageblock
-/// storage: only a tile function's explicit imageblock standing alone has them (the binder asks
-/// for them by `RuntimeFact::TileImageblock`).
-fn kept_without_cells(cx: &SelectCx<'_>) -> Error {
-    cx.invariant("kept imageblock bytes for a function without a standalone tile imageblock")
-}
-
-/// The words of the tile's cells the pass keeps (`TilePlan::kept_bytes`), as the open function
-/// reaches its threadgroup arena: word `w` of the arena is kept below the imageblock region
-/// (`region_word`, the tile's threadgroup memory), and in it where `(w - region_word) %
-/// cell_words < kept_words`. Plain Metal keeps the words of a standalone explicit imageblock
-/// below the pass's imageblock sample length rounded up to 8 bytes and reads every other as zero,
-/// dropping its writes, a dispatch's own included (Metal probes, on an M4).
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct KeptCells {
-    region_word: SValue,
-    cell_words: u32,
-    kept_words: u32,
-}
-
-impl KeptCells {
-    /// The kept cells of the open function's plan, `None` where it keeps every word: a function
-    /// whose staged cells are the pass's imageblock storage under `kept_bytes`.
-    pub(crate) fn of(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<Option<Self>> {
-        let Some(p) = cx.plan.families.access.tile.as_ref() else {
-            return Ok(None);
-        };
-        let Some(kept) = p.kept_bytes.filter(|_| p.pass_cells().is_some()) else {
-            return Ok(None);
-        };
-        let (cell_words, kept_words) = (p.cell_bytes / 4, kept / 4);
-        let region = imageblock::region(cx, fb)?;
-        let two = leaf::k32(fb, 2)?;
-        let region_word = fb.binary(BinOp::ShiftRightLogical, region, two)?;
-        Ok(Some(Self {
-            region_word,
-            cell_words,
-            kept_words,
-        }))
-    }
-
-    /// Whether arena word `word` (a `u32`) is kept.
-    pub(crate) fn kept(&self, fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
-        let below = fb.binary(BinOp::ULessThan, word, self.region_word)?;
-        let rel = fb.binary(BinOp::ISub, word, self.region_word)?;
-        let cell_words = leaf::k32(fb, self.cell_words)?;
-        let at = fb.binary(BinOp::UMod, rel, cell_words)?;
-        let kept_words = leaf::k32(fb, self.kept_words)?;
-        let inside = fb.binary(BinOp::ULessThan, at, kept_words)?;
-        fb.binary(BinOp::LogicalOr, below, inside)
-    }
-}
-
-/// A threadgroup arena's word memory that reads the words of the tile's cells the pass does not
-/// keep ([`KeptCells`]) as zero and drops their writes; every word with `kept` `None`.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct KeptMem {
-    pub(crate) mem: ArenaMem,
-    pub(crate) kept: Option<KeptCells>,
-}
-
-impl WordMem for KeptMem {
-    fn read(&mut self, fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
-        let v = self.mem.read(fb, word)?;
-        let Some(cells) = self.kept else {
-            return Ok(v);
-        };
-        let kept = cells.kept(fb, word)?;
-        let zero = leaf::k32(fb, 0)?;
-        fb.select(kept, v, zero)
-    }
-
-    fn write(&mut self, fb: &mut FunctionBuilder<'_>, word: SValue, value: SValue) -> BResult<()> {
-        let Some(cells) = self.kept else {
-            return self.mem.write(fb, word, value);
-        };
-        let kept = cells.kept(fb, word)?;
-        let mut mem = self.mem;
-        let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            mem.write(fb, word, value)?;
-            Ok(ArmEnd::FallThrough(Vec::new()))
-        });
-        fb.if_(&mut (), kept, then, None)?;
-        Ok(())
-    }
-
-    fn write_bits(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        word: SValue,
-        mask: SValue,
-        bits: SValue,
-    ) -> BResult<()> {
-        let Some(cells) = self.kept else {
-            return self.mem.write_bits(fb, word, mask, bits);
-        };
-        let kept = cells.kept(fb, word)?;
-        let mut mem = self.mem;
-        let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
-            mem.write_bits(fb, word, mask, bits)?;
-            Ok(ArmEnd::FallThrough(Vec::new()))
-        });
-        fb.if_(&mut (), kept, then, None)?;
-        Ok(())
-    }
 }
 
 /// Use every one of the tile's cells (an aliased layout's cell pointer, or a slice write), whose
@@ -884,10 +763,6 @@ pub(super) fn select_texel(
 /// dispatch builtins and push field either staging reads ([`crate::lower::dispatch::plan_kernel`]
 /// declares the builtins).
 pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    // Kept imageblock bytes are a standalone tile imageblock's alone.
-    if cx.inputs.kept_imageblock_bytes.is_some() && (!is_tile(cx) || standing_alone(cx).is_none()) {
-        return Err(kept_without_cells(cx));
-    }
     if !is_tile(cx) {
         return Ok(());
     }

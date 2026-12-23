@@ -745,7 +745,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", word_colors: {}", "")
                 .replace(", zeroed_colors: {}", "")
                 .replace(", dropped_colors: {}", "")
-                .replace(", kept_imageblock_bytes: None", "")
                 .replace(", depth_clamp_range: false", "")
                 .replace(", rotated_weights: false", "")
                 .replace(", unattached_colors: {}", "")

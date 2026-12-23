@@ -32,8 +32,7 @@
 //! Only these are pinned (else `Unsupported{Imageblocks, NotImplemented}`,
 //! `ImageblockCause::SliceWrite`): the origin operand the
 //! constant zero, the trailing flag the constant `false`, the flag a constant, a field pointer
-//! whose roots are all imageblock cells at one exact in-cell offset (in a tile function whose pass
-//! keeps fewer bytes of its cells, `LoweringInputs::kept_imageblock_bytes`, a field within them),
+//! whose roots are all imageblock cells at one exact in-cell offset,
 //! and a static texture slot or a heap element (a texture loaded from an argument buffer), not a
 //! switch. An integer element spells no signedness (neither the AIR symbol nor the texture
 //! argument's ABI metadata carries one): its texel class is the slot's from another operation, else
@@ -233,18 +232,12 @@ pub(super) fn select(
         _ => return Err(imageblocks()),
     };
     let bytes = lane_bytes * u32::from(lanes);
-    // A tile function's slice of words its pass does not keep is unmeasured
-    // (`access::tile::KeptCells`).
-    let limit = cx
-        .inputs
-        .kept_imageblock_bytes
-        .map_or(cell_bytes, |kept| kept.min(cell_bytes));
     let field = cx
         .memory
         .offset(ptr)
         .and_then(|o| o.exact())
         .and_then(|o| u32::try_from(o).ok())
-        .filter(|o| roots_ok && o.checked_add(bytes).is_some_and(|end| end <= limit))
+        .filter(|o| roots_ok && o.checked_add(bytes).is_some_and(|end| end <= cell_bytes))
         .ok_or_else(imageblocks)?;
     let slot = match image {
         ImageRef::Slot(index) => Some(SlotRef {

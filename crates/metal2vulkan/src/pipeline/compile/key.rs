@@ -324,11 +324,6 @@ pub fn function_key(
             .bytes(format!("{:?}", inputs.dropped_colors).as_bytes());
     }
     // Appended only when set.
-    if let Some(bytes) = inputs.kept_imageblock_bytes {
-        h.bytes(b"kept-imageblock-bytes")
-            .bytes(&bytes.to_le_bytes());
-    }
-    // Appended only when set.
     if inputs.depth_clamp_range {
         h.bytes(b"depth-clamp-range");
     }

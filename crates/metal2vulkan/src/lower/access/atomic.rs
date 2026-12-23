@@ -1348,18 +1348,8 @@ pub fn emit(
                     }
                     false => None,
                 };
-                // A word of a tile's cell the pass does not keep reads as zero and keeps no write
-                // (`access::tile::KeptCells`).
-                let kept = match super::tile::KeptCells::of(cx, fb)? {
-                    Some(cells) => Some(cells.kept(fb, w)?),
-                    None => None,
-                };
-                let guard = match (inb, kept) {
-                    (Some(inb), Some(kept)) => Some(fb.binary(BinOp::LogicalAnd, inb, kept)?),
-                    (inb, kept) => inb.or(kept),
-                };
-                let result = match guard {
-                    Some(guard) => guarded(fb, guard, at, o)?,
+                let result = match inb {
+                    Some(inb) => guarded(fb, inb, at, o)?,
                     None => apply(fb, at, o)?,
                 };
                 match (result, past) {

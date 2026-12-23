@@ -142,7 +142,6 @@ use crate::spirv::ir::{
 };
 
 use super::emit::index_u32;
-use super::tile::{KeptCells, KeptMem};
 use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm, Indexed};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
@@ -2277,16 +2276,7 @@ pub(super) fn emit_access_at(
         coherence: crate::lower::sync::memory_model::coherence(cx.plan),
         volatile: a.volatile,
     };
-    // A tile function's cells the pass keeps in part read their other words as zero and drop
-    // their writes (`access::tile::KeptCells`).
-    let kept = match a.arena {
-        Arena::Threadgroup => KeptCells::of(cx, fb)?,
-        Arena::Private | Arena::Payload => None,
-    };
-    let mut mem = KeptMem {
-        mem: ArenaMem(decl, ops),
-        kept,
-    };
+    let mut mem = ArenaMem(decl, ops);
     // An unchecked access at a constant offset outside the arena lies outside every object in it,
     // where Metal leaves the access undefined, and no access chain may index the arena's words
     // with a constant past them: it is a zero load or no store, as a contained one is.
@@ -2345,10 +2335,7 @@ pub(super) fn emit_access_at(
         }
         Some(v) => {
             let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
-                let mut mem = KeptMem {
-                    mem: ArenaMem(decl, ops),
-                    kept,
-                };
+                let mut mem = ArenaMem(decl, ops);
                 leaf::store(fb, &mut mem, &leaf, off, v)?;
                 Ok(ArmEnd::FallThrough(Vec::new()))
             });

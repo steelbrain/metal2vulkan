@@ -184,12 +184,6 @@ pub struct VariantKey {
     /// (`LoweringInputs::dropped_colors`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub dropped_colors: BTreeSet<u32>,
-    /// The bytes of each cell of a tile function's explicit imageblock standing alone that the
-    /// render pass keeps, fewer than the cell holds: plain
-    /// Metal reads the block's other words as zero and drops their writes. The variant's
-    /// function does (`LoweringInputs::kept_imageblock_bytes`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub kept_imageblock_bytes: Option<u32>,
     /// The fragment function clamps the depth it writes to the draw's depth clamp range itself
     /// (`LoweringInputs::depth_clamp_range`): the variant a draw
     /// in depth clamp mode through a range above 0 runs, where Metal stores a negative NaN as 0.
@@ -292,7 +286,6 @@ impl VariantKey {
             && self.extended_range.is_empty()
             && self.zeroed_colors.is_empty()
             && self.dropped_colors.is_empty()
-            && self.kept_imageblock_bytes.is_none()
             && !self.depth_clamp_range
             && !self.rotated_weights
             && self.line_band.is_none()
@@ -365,9 +358,6 @@ impl VariantKey {
         out.quad_primitive_ids =
             self.quad_primitive_ids && stage == crate::pipeline::sym::Stage::Fragment;
         out.private_list = self.private_list && stage == crate::pipeline::sym::Stage::Vertex;
-        out.kept_imageblock_bytes = self
-            .kept_imageblock_bytes
-            .filter(|_| stage == crate::pipeline::sym::Stage::Kernel);
         out
     }
 }
