@@ -449,6 +449,70 @@ fn values_for_undeclared_constants_are_ignored() {
     );
 }
 
+/// A constant given both by index and by name takes the value given by index, as Metal answers in
+/// the conformance cases `function-constant-setters-index-then-name` and `-name-then-index`.
+#[test]
+fn a_constant_s_value_by_index_wins_over_its_value_by_name() {
+    let Some(bc) = fixture("stage_io_gated") else {
+        return;
+    };
+    let f = Library::from_air(&bc)
+        .expect("library")
+        .function("stage_io_vertex_gated")
+        .expect("function");
+    let name = f.info().constants[0].name.clone();
+    let dev = device("moltenvk-m3");
+    let module = |constants: FunctionConstantValues| {
+        let mut fd = FunctionDescriptor::new(f.clone());
+        fd.constants = constants;
+        let compiled = dev.compile_function(&fd, &LoweringInputs::new(), &Budget::standard());
+        compiled.expect("a function").artifact().module.clone()
+    };
+    let bool = |v: bool| FunctionConstantValue::new(metal::DataType::Bool, vec![u8::from(v)]);
+    for tint in [true, false] {
+        let by_name = || FunctionConstantValues::defaults().with_name(name.clone(), bool(!tint));
+        assert_eq!(module(by_name()), module(has_tint(!tint)), "by name alone");
+        let both = module(by_name().with_index(0, bool(tint)));
+        assert_eq!(both, module(has_tint(tint)), "has_tint {tint}");
+        assert_ne!(both, module(has_tint(!tint)), "has_tint {tint}");
+    }
+}
+
+/// A constant of three lanes takes its 12 bytes, or the 16 a `float3` takes in Metal's memory, whose
+/// last 4 say nothing; any other length is refused.
+#[test]
+fn a_three_lane_constant_takes_the_room_of_four() {
+    let Some(bc) = fixture("function_constant_setters") else {
+        return;
+    };
+    let f = Library::from_air(&bc)
+        .expect("library")
+        .function("function_constant_setters")
+        .expect("function");
+    let dev = device("moltenvk-m3");
+    let module = |bytes: &[u8]| {
+        let mut fd = FunctionDescriptor::new(f.clone());
+        let value = FunctionConstantValue::new(metal::DataType::Float3, bytes.to_vec());
+        fd.constants = FunctionConstantValues::defaults().with_index(1, value);
+        let compiled = dev.compile_function(&fd, &LoweringInputs::new(), &Budget::standard());
+        compiled.map(|c| c.artifact().module.clone())
+    };
+    let lanes: Vec<u8> = ([1.5f32, -2.0, 0.25, 9.0].iter())
+        .flat_map(|lane| lane.to_le_bytes())
+        .collect();
+    let packed = module(&lanes[..12]).expect("12 bytes");
+    assert_eq!(module(&lanes).expect("16 bytes"), packed);
+    for length in [4, 15] {
+        assert_eq!(
+            module(&lanes[..length]).err(),
+            Some(Error::InvalidDescriptor(
+                DescriptorError::FunctionConstantType { index: 1 }
+            )),
+            "{length} bytes"
+        );
+    }
+}
+
 /// The key a `StageEntries` keeps a stage under is told apart by everything that specializes the
 /// stage, and by nothing else: the same bytes loaded again answer to it.
 #[test]
@@ -2598,7 +2662,7 @@ fn linked_functions_decode_once_per_module_and_defer_their_errors() {
     assert_eq!(names(1), ["linked_offset"]);
     assert!(modules.iter().all(|l| l.code.is_ok()));
     // `undeclared` names no constant of the module: ignored, as Metal ignores it.
-    assert_eq!(modules[0].functions[1].constants, Ok(Default::default()));
+    assert_eq!(modules[0].functions[1].constants, Default::default());
     // A referenced function whose module does not decode is recorded too.
     let broken = [LinkedSource::new("linked_scale", &garbage, &none)];
     let modules = linked_modules(&abi, &broken, Shared::Nothing, m).expect("linked modules");

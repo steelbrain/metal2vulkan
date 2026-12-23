@@ -1279,11 +1279,6 @@ pub enum RequestError {
         /// The constant's index.
         index: u32,
     },
-    /// The same function constant supplied twice (by index, or by index and by name).
-    DuplicateFunctionConstant {
-        /// The constant's index.
-        index: u32,
-    },
     /// A raw Metal enum value outside the known set.
     UnknownEnumValue {
         /// The Metal enum's type name (for example `MTLDataType`).

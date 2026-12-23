@@ -274,9 +274,6 @@ impl From<RequestError> for DescriptorError {
             RequestError::FunctionConstantType { index } => {
                 DescriptorError::FunctionConstantType { index }
             }
-            RequestError::DuplicateFunctionConstant { index } => {
-                DescriptorError::DuplicateFunctionConstant { index }
-            }
             RequestError::UnknownEnumValue { ty, value } => {
                 DescriptorError::UnknownEnumValue { ty, value }
             }
@@ -1343,8 +1340,6 @@ pub enum DescriptorError {
     FunctionConstantIndex { index: u32 },
     /// A function-constant value of the wrong type.
     FunctionConstantType { index: u32 },
-    /// The same function constant supplied twice.
-    DuplicateFunctionConstant { index: u32 },
     /// A vertex descriptor attribute the vertex function does not declare, or of the wrong type.
     VertexAttribute { attribute: u32 },
     /// A vertex descriptor's buffer `layout` whose layout and attributes disagree as Metal stops

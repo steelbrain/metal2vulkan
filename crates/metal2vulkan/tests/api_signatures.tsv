@@ -806,7 +806,7 @@ field	metal2vulkan-air::Entry.unmeasured_speculation	pub unmeasured_speculation:
 field	metal2vulkan-air::Entry.unnumbered_linked_samplers	pub unnumbered_linked_samplers: bool
 field	metal2vulkan-air::LinkedModule.code	pub code: Result<Arc<Decoded>, Error>
 field	metal2vulkan-air::LinkedModule.functions	pub functions: Vec<LinkedName>
-field	metal2vulkan-air::LinkedName.constants	pub constants: Result<BTreeMap<u32, ConstValue>, Error>
+field	metal2vulkan-air::LinkedName.constants	pub constants: BTreeMap<u32, ConstValue>
 field	metal2vulkan-air::LinkedName.function	pub function: Box<[u8]>
 field	metal2vulkan-air::LinkedName.handle	pub handle: Option<u32>
 field	metal2vulkan-air::LinkedName.name	pub name: Box<[u8]>
@@ -7923,7 +7923,6 @@ variant	metal2vulkan-air::error::PrivateRenderField::PointSmooth	PointSmooth
 variant	metal2vulkan-air::error::PrivateRenderField::SampleCoverage	SampleCoverage
 variant	metal2vulkan-air::error::RequestError::AmbiguousEntry	AmbiguousEntry { requested: DiagName }
 variant	metal2vulkan-air::error::RequestError::DuplicateColorOutput	DuplicateColorOutput { color: u32, index: u32 }
-variant	metal2vulkan-air::error::RequestError::DuplicateFunctionConstant	DuplicateFunctionConstant { index: u32 }
 variant	metal2vulkan-air::error::RequestError::EntryNotFound	EntryNotFound { requested: DiagName, available: u32 }
 variant	metal2vulkan-air::error::RequestError::FunctionConstantIndex	FunctionConstantIndex { index: u32 }
 variant	metal2vulkan-air::error::RequestError::FunctionConstantType	FunctionConstantType { index: u32 }
@@ -9820,7 +9819,6 @@ variant	metal2vulkan::error::DescriptorError::ColorAttachment	ColorAttachment { 
 variant	metal2vulkan::error::DescriptorError::ComputePipeline	ComputePipeline { problem: ComputePipelineProblem }
 variant	metal2vulkan::error::DescriptorError::DeviceDescription	DeviceDescription { detail: String }
 variant	metal2vulkan::error::DescriptorError::DuplicateColorOutput	DuplicateColorOutput { color: u32, index: u32 }
-variant	metal2vulkan::error::DescriptorError::DuplicateFunctionConstant	DuplicateFunctionConstant { index: u32 }
 variant	metal2vulkan::error::DescriptorError::DynamicLibrary	DynamicLibrary { problem: DynamicLibraryProblem }
 variant	metal2vulkan::error::DescriptorError::EntryNotFound	EntryNotFound { requested: DiagName, available: u32 }
 variant	metal2vulkan::error::DescriptorError::ForeignCompiledFunction	ForeignCompiledFunction

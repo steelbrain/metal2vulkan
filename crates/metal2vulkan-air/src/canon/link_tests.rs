@@ -213,7 +213,7 @@ fn linked(name: &str, module: Module, abi: AirAbi) -> LinkedModule {
             name: name.as_bytes().into(),
             function: name.as_bytes().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: None,
             resolves_references: true,
         }],
@@ -389,7 +389,7 @@ fn a_linked_function_that_cannot_resolve_the_reference_is_a_typed_descriptor_err
 
     // Constants for a function that declares none.
     let mut valued = callee("f", &[]);
-    let values = valued.functions[0].constants.as_mut().unwrap();
+    let values = &mut valued.functions[0].constants;
     values.insert(
         2,
         ConstValue {
@@ -433,7 +433,7 @@ fn a_linked_module_s_signature_is_read_as_the_entry_s() {
                 name: b"f".as_slice().into(),
                 function: b"free".as_slice().into(),
                 specialized: true,
-                constants: Ok(BTreeMap::new()),
+                constants: BTreeMap::new(),
                 handle: None,
                 resolves_references: true,
             }],
@@ -620,7 +620,7 @@ fn constant_link(function: &str, specialized: bool, c: Option<u32>) -> Result<En
             name: b"f".as_slice().into(),
             function: function.as_bytes().into(),
             specialized,
-            constants: Ok(constants),
+            constants,
             handle: None,
             resolves_references: true,
         }],
@@ -686,7 +686,7 @@ fn an_unspecialized_linked_function_that_reaches_a_constant_is_refused() {
             name: b"f".as_slice().into(),
             function: b"reads".as_slice().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: None,
             resolves_references: true,
         }],
@@ -706,7 +706,7 @@ fn a_linked_function_links_under_its_name_not_its_function_s() {
             name: b"other".as_slice().into(),
             function: b"f".as_slice().into(),
             specialized: true,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: None,
             resolves_references: true,
         }],
@@ -748,7 +748,7 @@ fn a_linked_module_s_static_initializer_runs_before_the_import() {
             name: b"f".as_slice().into(),
             function: b"reads".as_slice().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: None,
             resolves_references: true,
         }],

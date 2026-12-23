@@ -244,8 +244,8 @@ fn front_end_errors_map_one_to_one() {
             }),
         ),
         (
-            Air::InvalidRequest(RequestError::DuplicateFunctionConstant { index: 1 }),
-            Error::InvalidDescriptor(DescriptorError::DuplicateFunctionConstant { index: 1 }),
+            Air::InvalidRequest(RequestError::FunctionConstantIndex { index: 1 }),
+            Error::InvalidDescriptor(DescriptorError::FunctionConstantIndex { index: 1 }),
         ),
         (
             Air::InvalidRequest(RequestError::LinkedFunction {

@@ -107,9 +107,8 @@ pub struct LinkedName {
     /// a constant of its module without a value is then undefined rather than unresolved. A
     /// function with constant values is specialized whatever this says.
     pub specialized: bool,
-    /// The function-constant values it was specialized with, by index, or why they do not apply
-    /// to its module.
-    pub constants: Result<BTreeMap<u32, ConstValue>, Error>,
+    /// The function-constant values it was specialized with, by index.
+    pub constants: BTreeMap<u32, ConstValue>,
     /// The word of a table entry holding this function
     /// (the translator's `FunctionHandle`), when the pipeline can place it in
     /// a visible-function table (it is in `functions` or `binary_functions`).
@@ -808,10 +807,6 @@ fn plan<'c>(
     if !l.abi.global_bindings.is_empty() {
         return Ok(Err(bound(name)));
     }
-    let constants = match &f.constants {
-        Ok(c) => c,
-        Err(e) => return Ok(Err(e.clone())),
-    };
     if l.module.data_layout() != layout {
         return Ok(Err(link_problem(name, LinkProblem::DataLayout)));
     }
@@ -828,7 +823,7 @@ fn plan<'c>(
         return Ok(Err(link_problem(name, LinkProblem::NotVisible)));
     }
     if l.abi.function_constants.is_empty() && !static_initializer(l) {
-        if let Some(&index) = constants.keys().next() {
+        if let Some(&index) = f.constants.keys().next() {
             // The module declares no constant, so no index is declared.
             return Ok(Err(Error::InvalidRequest(
                 RequestError::FunctionConstantIndex { index },
@@ -837,7 +832,7 @@ fn plan<'c>(
         let plan = reach(l.module.parts(), Item::Func(func), imports, m, held)?;
         return Ok(plan.map(|plan| (Source::Module(l), plan)));
     }
-    specialize((l, f, constants, func), imports, m, held)
+    specialize((l, f, func), imports, m, held)
 }
 
 /// Whether `l` defines a static initializer.
@@ -850,7 +845,7 @@ fn static_initializer(l: &Decoded) -> bool {
 }
 
 /// The import of `f`, the visible function `func` of `l`, from a copy of `l` specialized as Metal
-/// specializes an `MTLFunction` before it links it: `constants` bound to the module's function
+/// specializes an `MTLFunction` before it links it: its constants bound to the module's function
 /// constants and its static initializer run over them, which is where the compiler copies each
 /// constant into the global its functions read. Measured on an Apple M3 Max under macOS 27.0.1
 /// (`linked_function_specialized_name.m`), a visible function reading `[[function_constant(0)]]`
@@ -871,12 +866,12 @@ fn static_initializer(l: &Decoded) -> bool {
 /// ([`LinkProblem::UnresolvedConstant`], the lowest index). The copy's ids are the module's, so
 /// the plan's marks name the module's globals and functions too.
 fn specialize<'c>(
-    (l, f, constants, func): (&Decoded, &LinkedName, &BTreeMap<u32, ConstValue>, FuncId),
+    (l, f, func): (&Decoded, &LinkedName, FuncId),
     imports: &[Item],
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<Result<(Source<'c>, Plan), Error>, Error> {
-    let (pending, mut fcs) = match fc::check(&l.module, &l.abi, constants, m) {
+    let (pending, mut fcs) = match fc::check(&l.module, &l.abi, &f.constants, m) {
         Ok(checked) => checked,
         Err(e) => return refusal(e),
     };

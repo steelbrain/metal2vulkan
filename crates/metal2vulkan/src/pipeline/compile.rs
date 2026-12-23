@@ -1885,49 +1885,32 @@ impl<'a> Request<'a> {
 
 /// `consts` by index against `abi`'s declared constants: a value supplied by name takes the
 /// index of the constant of that name (`setConstantValue:type:withName:`, an API contract, not a
-/// heuristic). A value for a constant the module does not declare, by index or by name, is
+/// heuristic). A constant given both ways takes the value given by index, whichever was set last,
+/// as Metal does (the conformance cases `function-constant-setters-index-then-name` and
+/// `-name-then-index`). A value for a constant the module does not declare, by index or by name, is
 /// ignored, as `newFunctionWithName:constantValues:` ignores it ("values that do not correspond
 /// to a function constant in the named function are ignored", Metal Programming Guide, Function
 /// Specialization).
-fn constant_values(
-    abi: &AirAbi,
-    consts: &FunctionConstantValues,
-) -> Result<BTreeMap<u32, ConstValue>, crate::air::error::Error> {
-    use crate::air::error::{Error, RequestError};
-    let mut out = BTreeMap::new();
-    for (index, v) in &consts.by_index {
-        if !abi.function_constants.iter().any(|c| c.index == *index) {
-            continue;
-        }
-        let value = ConstValue {
-            ty: v.ty,
-            bytes: v.bytes.clone(),
-        };
-        if out.insert(*index, value).is_some() {
-            return Err(Error::InvalidRequest(
-                RequestError::DuplicateFunctionConstant { index: *index },
-            ));
-        }
-    }
-    for (name, v) in &consts.by_name {
-        let Some(decl) = abi
-            .function_constants
-            .iter()
-            .find(|c| c.name.to_string() == *name)
-        else {
-            continue;
-        };
-        let value = ConstValue {
-            ty: v.ty,
-            bytes: v.bytes.clone(),
-        };
-        if out.insert(decl.index, value).is_some() {
-            return Err(Error::InvalidRequest(
-                RequestError::DuplicateFunctionConstant { index: decl.index },
-            ));
-        }
-    }
-    Ok(out)
+fn constant_values(abi: &AirAbi, consts: &FunctionConstantValues) -> BTreeMap<u32, ConstValue> {
+    let declared = &abi.function_constants;
+    let named = consts.by_name.iter().filter_map(|(name, v)| {
+        let decl = declared.iter().find(|c| c.name.to_string() == *name)?;
+        Some((decl.index, v))
+    });
+    let indexed = (consts.by_index.iter())
+        .filter(|(index, _)| declared.iter().any(|c| c.index == **index))
+        .map(|(index, v)| (*index, v));
+    // The later of two values for one index stays: the one given by index.
+    named
+        .chain(indexed)
+        .map(|(index, v)| {
+            let value = ConstValue {
+                ty: v.ty,
+                bytes: v.bytes.clone(),
+            };
+            (index, value)
+        })
+        .collect()
 }
 
 /// The linked functions the references of the module with ABI `abi` reach, by module: the function
@@ -1947,9 +1930,9 @@ fn constant_values(
 /// canonicalization sees two different ones as ambiguous; each listed function says whether a
 /// reference resolves to it (`LinkedName::resolves_references`). Each function takes the values of
 /// the constants its module
-/// declares, the others ignored (`constant_values`). A module that does not decode, or values it
-/// refuses (two for one constant), are recorded rather than returned: canonicalization refuses them
-/// only at a surviving call. Budget stops, cancellation, and internal errors return at once.
+/// declares, the others ignored (`constant_values`). A module that does not decode is recorded
+/// rather than returned: canonicalization refuses it only at a surviving call. Budget stops,
+/// cancellation, and internal errors return at once.
 fn linked_modules(
     abi: &AirAbi,
     linked: &[LinkedSource<'_>],
@@ -1992,7 +1975,7 @@ fn linked_modules(
         let constants = match &l.code {
             Ok(code) => constant_values(&code.abi, key.constants),
             // Refused for the module's code first.
-            Err(_) => Ok(BTreeMap::new()),
+            Err(_) => BTreeMap::new(),
         };
         let link_name = key.link_name();
         m.charge(std::mem::size_of::<LinkedName>() + link_name.len() + key.name.len())?;
@@ -2146,7 +2129,7 @@ pub(crate) fn spec_request(
     };
     Ok(SpecRequest {
         entry: name,
-        constants: constant_values(&decoded.abi, consts)?,
+        constants: constant_values(&decoded.abi, consts),
         call_stack_depth: 1,
         open_cl_mode: false,
     })

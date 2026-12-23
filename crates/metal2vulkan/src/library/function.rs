@@ -996,7 +996,8 @@ impl FunctionConstantValues {
 }
 
 /// One function-constant value: its Metal data type and its bytes, exactly as Metal's
-/// `setConstantValue:type:` takes them. Whether the bytes fit the type and the declared constant is
+/// `setConstantValue:type:` takes them: a value of three components may hold the fourth's room
+/// too, as its type does in Metal's memory. Whether the bytes fit the type and the declared constant is
 /// checked at compile (`DescriptorError::FunctionConstantType`).
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

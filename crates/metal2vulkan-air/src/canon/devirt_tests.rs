@@ -12,11 +12,14 @@ use crate::abi::{
 };
 use crate::bitcode::Decoded;
 use crate::budget::{Budget, Meter};
+use crate::canon::ConstValue;
+use crate::error::RequestError;
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
 use crate::ir::{AddrSpace, Align, BinOp, CastOp, Const, FastMath, IntPredicate};
 use crate::ir::{BlockId, InstId, Value};
+use crate::metal::DataType;
 
 fn meter() -> Meter {
     Meter::new(&Budget::default())
@@ -222,7 +225,7 @@ fn candidates() -> LinkedModule {
                 name: name.as_bytes().into(),
                 function: name.as_bytes().into(),
                 specialized: false,
-                constants: Ok(BTreeMap::new()),
+                constants: BTreeMap::new(),
                 handle: Some(word),
                 resolves_references: true,
             })
@@ -384,7 +387,7 @@ fn an_unimportable_candidate_is_refused_at_a_surviving_call() {
             name: b"inc".as_slice().into(),
             function: b"inc".as_slice().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: Some(2),
             resolves_references: true,
         }],
@@ -409,11 +412,16 @@ fn an_unimportable_candidate_is_refused_at_a_surviving_call() {
 /// (i32)` unimportable is refused with its reason at that call.
 #[test]
 fn an_unimportable_candidate_of_another_type_is_no_case() {
+    let seven = || ConstValue {
+        ty: DataType::Int,
+        bytes: 7u32.to_le_bytes().into(),
+    };
     let with_refused = |name: &str| {
         let mut linked = candidates();
         for f in &mut linked.functions {
             if &*f.name == name.as_bytes() {
-                f.constants = Err(Unsupported::not_implemented(Feature::Linking).into());
+                // Its module declares no constant of index 7.
+                f.constants.insert(7, seven());
             }
         }
         let (module, abi) = table_kernel(false);
@@ -425,9 +433,13 @@ fn an_unimportable_candidate_of_another_type_is_no_case() {
         text.contains("add i32") && text.contains("mul i32"),
         "{text}"
     );
-    let u = refusal(with_refused("dbl"));
-    assert_eq!(u.feature, Feature::Linking);
-    assert!(u.location.is_some());
+    let Err(e) = with_refused("dbl") else {
+        panic!("specialized");
+    };
+    assert_eq!(
+        e,
+        Error::InvalidRequest(RequestError::FunctionConstantIndex { index: 7 })
+    );
 }
 
 /// A candidate that calls through the table it is given calls itself: recursion, which the entry
@@ -468,7 +480,7 @@ fn a_candidate_calling_through_its_table_recurses_on_a_call_stack() {
             name: b"rec".as_slice().into(),
             function: b"rec".as_slice().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: Some(2),
             resolves_references: true,
         }],
@@ -726,7 +738,7 @@ fn linked_pair(module: Module, functions: [(FuncId, &'static str); 2]) -> Linked
                 name: name.as_bytes().into(),
                 function: name.as_bytes().into(),
                 specialized: false,
-                constants: Ok(BTreeMap::new()),
+                constants: BTreeMap::new(),
                 handle: Some(word),
                 resolves_references: true,
             })
@@ -1350,7 +1362,7 @@ fn inlining_candidates_at_every_table_call_is_capped() {
             name: b"big".as_slice().into(),
             function: b"big".as_slice().into(),
             specialized: false,
-            constants: Ok(BTreeMap::new()),
+            constants: BTreeMap::new(),
             handle: Some(2),
             resolves_references: true,
         }],
