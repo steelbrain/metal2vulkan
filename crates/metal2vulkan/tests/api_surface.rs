@@ -308,7 +308,6 @@ surface! {
         struct UnwrittenFragmentInputs N;
     }
     "pipeline" => metal2vulkan::pipeline {
-        fn heap_sampler_capacity;
         fn heap_unused_while_pending;
         const SECOND_PLANE_SET;
         const INPUT_ATTACHMENT_SET;

@@ -3277,7 +3277,6 @@ fn	metal2vulkan::metal::vertex::vertex_alignment	pub fn vertex_alignment(format:
 fn	metal2vulkan::metal::vertex::vk_vertex_format	pub fn vk_vertex_format(format: VertexFormat) -> Result<vk::Format, Error>
 fn	metal2vulkan::pipeline::arena_bytes	pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64
 fn	metal2vulkan::pipeline::grid_tile	pub fn grid_tile(threads: [u32; 3]) -> [u32; 3]
-fn	metal2vulkan::pipeline::heap_sampler_capacity	pub fn heap_sampler_capacity(p: &DeviceProfile) -> u32
 fn	metal2vulkan::pipeline::heap_unused_while_pending	pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool
 fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, color: u32) -> u32
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>

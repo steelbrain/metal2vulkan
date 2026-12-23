@@ -1165,129 +1165,12 @@ fn second_plane_set(
     }))
 }
 
-/// The features a set-1 array of descriptor type `ty` needs in its layout that `p` lacks (the
-/// module docs), in the order they are refused: `runtimeDescriptorArray`,
-/// `descriptorBindingPartiallyBound`, then the type's update-after-bind feature. `None` for a type
-/// no heap array has.
-fn heap_layout_lacks(p: &DeviceProfile, ty: vk::DescriptorType) -> Option<Vec<VkFeature>> {
-    let d = &p.fields().descriptors;
-    let typed = match ty {
-        vk::DescriptorType::SAMPLER | vk::DescriptorType::SAMPLED_IMAGE => (
-            d.update_after_bind_sampled_image,
-            VkFeature::DescriptorBindingSampledImageUpdateAfterBind,
-        ),
-        vk::DescriptorType::STORAGE_IMAGE => (
-            d.update_after_bind_storage_image,
-            VkFeature::DescriptorBindingStorageImageUpdateAfterBind,
-        ),
-        vk::DescriptorType::UNIFORM_TEXEL_BUFFER => (
-            d.update_after_bind_uniform_texel_buffer,
-            VkFeature::DescriptorBindingUniformTexelBufferUpdateAfterBind,
-        ),
-        vk::DescriptorType::STORAGE_TEXEL_BUFFER => (
-            d.update_after_bind_storage_texel_buffer,
-            VkFeature::DescriptorBindingStorageTexelBufferUpdateAfterBind,
-        ),
-        _ => return None,
-    };
-    let needs = [
-        (
-            d.runtime_descriptor_array,
-            VkFeature::RuntimeDescriptorArray,
-        ),
-        (
-            d.partially_bound,
-            VkFeature::DescriptorBindingPartiallyBound,
-        ),
-        typed,
-    ];
-    Some(
-        needs
-            .into_iter()
-            .filter(|(has, _)| !has)
-            .map(|(_, f)| f)
-            .collect(),
-    )
-}
-
-/// The most elements a set-1 sampler array has on `p`. Element 0 holds the neutral sampler, so
-/// the array holds at most one sampler state fewer.
-///
-/// It is the heap capacity (the module docs) of a pipeline whose heap is one sampler array and
-/// whose set 0 counts no sampler, which no pipeline's exceeds: the least of
-/// `IDENTITY_TEXTURES` (65536), `maxDescriptorSetUpdateAfterBindSamplers`
-/// and `maxPerStageDescriptorUpdateAfterBindSamplers`, by the same limits and arithmetic link
-/// sizes every heap array with. A pipeline whose heap has more arrays of a kind, or whose set 0
-/// counts descriptors of a kind its heap has, has fewer elements. 0 where `p` lacks a feature a
-/// function reading a set-1 sampler array needs, so no pipeline has one: the layout's
-/// (`runtimeDescriptorArray`, `descriptorBindingPartiallyBound`,
-/// `descriptorBindingSampledImageUpdateAfterBind`) or the module's, which indexes the array by an
-/// element it loads (`shaderSampledImageArrayNonUniformIndexing`).
-pub fn heap_sampler_capacity(p: &DeviceProfile) -> u32 {
-    let readable = heap_layout_lacks(p, vk::DescriptorType::SAMPLER)
-        .is_some_and(|lacks| lacks.is_empty())
-        && p.fields().descriptors.non_uniform_sampled_image;
-    if !readable {
-        return 0;
-    }
-    let capacity = heap_limits(&p.fields().limits, SAMPLERS)
-        .into_iter()
-        .map(|(_, available)| room(available, 0, 1))
-        .fold(u64::from(IDENTITY_TEXTURES), u64::min);
-    // At most `IDENTITY_TEXTURES`, a `u32`.
-    capacity as u32
-}
-
 /// Whether set 1's heap arrays are `UPDATE_UNUSED_WHILE_PENDING` on `p`: where the profile has
 /// `descriptorBindingUpdateUnusedWhilePending`, so a consumer keeping one heap set for every
 /// command buffer can write an element no pending command buffer reads. A function that declares
 /// a heap array requires the feature there.
 pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool {
     p.fields().descriptors.update_unused_while_pending
-}
-
-/// The update-after-bind limits on `l` of heap arrays of kind `k`: the
-/// set's (`maxDescriptorSetUpdateAfterBind*`), then a stage's
-/// (`maxPerStageDescriptorUpdateAfterBind*`), each with its value.
-fn heap_limits(l: &crate::device::profile::Limits, k: usize) -> [(VkLimit, u32); 2] {
-    match k {
-        SAMPLERS => [
-            (
-                VkLimit::MaxDescriptorSetUpdateAfterBindSamplers,
-                l.max_descriptor_set_update_after_bind_samplers,
-            ),
-            (
-                VkLimit::MaxPerStageDescriptorUpdateAfterBindSamplers,
-                l.max_per_stage_descriptor_update_after_bind_samplers,
-            ),
-        ],
-        SAMPLED => [
-            (
-                VkLimit::MaxDescriptorSetUpdateAfterBindSampledImages,
-                l.max_descriptor_set_update_after_bind_sampled_images,
-            ),
-            (
-                VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages,
-                l.max_per_stage_descriptor_update_after_bind_sampled_images,
-            ),
-        ],
-        _ => [
-            (
-                VkLimit::MaxDescriptorSetUpdateAfterBindStorageImages,
-                l.max_descriptor_set_update_after_bind_storage_images,
-            ),
-            (
-                VkLimit::MaxPerStageDescriptorUpdateAfterBindStorageImages,
-                l.max_per_stage_descriptor_update_after_bind_storage_images,
-            ),
-        ],
-    }
-}
-
-/// The most elements each of `arrays` heap arrays can have under a limit of `available` that
-/// already counts `used` descriptors: `limit` holds `used + arrays · room`.
-fn room(available: u32, used: u64, arrays: u64) -> u64 {
-    u64::from(available).saturating_sub(used) / arrays
 }
 
 fn limit_error(limit: VkLimit, required: u64, available: u64) -> Error {
