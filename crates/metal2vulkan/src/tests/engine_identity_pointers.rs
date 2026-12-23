@@ -22,6 +22,9 @@
 //! - Memory reached through a `constant` pointer loaded from memory is loaded through `NonWritable`
 //!   places, whatever else the kernel stores; memory reached through a `device` one is not, and a
 //!   volatile or coherent load of either is not (generated, `CONSTANT_LOADS`).
+//! - Loads of one block at neighbouring offsets of one loaded `constant` pointer, or of one element
+//!   of what it names, are read from one address under one null check, no byte past the last they
+//!   load read (generated, [`POINTER_LOADS`]).
 //! - A null pointer loaded from memory, and its members up to 64 KiB past it, reach no byte near
 //!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range,
 //!   `sp_through_loaded` through a loaded pointer of 0 writes nothing, and `at_through_loaded`'s
@@ -909,6 +912,237 @@ fn memory_behind_a_loaded_constant_pointer_is_loaded_through_non_writable_places
             };
             let got = run(&module, &config(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(got.buffers[1], want, "{what}: out");
+        }
+    }
+}
+
+/// The bytes of an element [`pointer_loads_kernel`] indexes.
+const ELEMENT: u32 = 48;
+
+/// A load of [`POINTER_LOADS`]: its byte offset, whether it loads a `ushort` (else a `uint`), and
+/// whether from element `i` of the pointer in thread `i` (else from the pointer).
+type PointerLoad = (u32, bool, bool);
+
+/// A kernel whose `constant` slot 0 holds a `constant` pointer. Thread `i` folds the words `loads`
+/// load through it, `between` standing after the first, and stores the sum to element `i` of
+/// slot 1.
+fn pointer_loads_kernel(loads: &[PointerLoad], between: &str) -> String {
+    let mut body = String::new();
+    for (k, (offset, half, indexed)) in loads.iter().enumerate() {
+        let at = match indexed {
+            true => format!("[{ELEMENT} x i8], ptr addrspace(2) %c, i64 %z, i64 {offset}"),
+            false => format!("i8, ptr addrspace(2) %c, i64 {offset}"),
+        };
+        let (ty, align) = if *half { ("i16", 2) } else { ("i32", 4) };
+        let wide = if *half { "zext i16" } else { "bitcast i32" };
+        body += &format!(
+            "  %p{k} = getelementptr inbounds {at}\n  %l{k} = load {ty}, ptr addrspace(2) %p{k}, align {align}\n  %v{k} = {wide} %l{k} to i32\n  %m{k} = mul i32 %a{k}, 31\n  %a{} = add i32 %m{k}, %v{k}\n",
+            k + 1
+        );
+        if k == 0 {
+            body += between;
+        }
+    }
+    let last = loads.len();
+    format!(
+        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @pointer_loads(ptr addrspace(2) noundef %held, ptr addrspace(1) noundef %out, i32 noundef %i) {{
+  %z = zext i32 %i to i64
+  %a0 = add i32 0, 7
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %z
+  %c = load ptr addrspace(2), ptr addrspace(2) %held, align 8
+{body}  store i32 %a{last}, ptr addrspace(1) %o, align 4
+  ret void
+}}
+
+!air.kernel = !{{!0}}
+!air.version = !{{!6}}
+!air.language_version = !{{!7}}
+!0 = !{{ptr @pointer_loads, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = !{{i32 0, !"air.buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Held", !"air.arg_name", !"held"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}}
+!6 = !{{i32 2, i32 8, i32 0}}
+!7 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    )
+}
+
+/// The loads of a [`pointer_loads_kernel`], what stands after its first, and the loads its module
+/// makes through the pointer and the null checks it makes for them.
+type PointerLoads<'a> = (&'a str, &'a [PointerLoad], &'a str, (usize, usize));
+
+const POINTER_LOADS: [PointerLoads<'_>; 13] = [
+    (
+        "three words of one unit",
+        &[(4, false, false), (8, false, false), (12, false, false)],
+        "",
+        (1, 1),
+    ),
+    // The word between them is read, and none before the first or after the last.
+    (
+        "two words with a gap",
+        &[(4, false, false), (12, false, false)],
+        "",
+        (1, 1),
+    ),
+    // Its first unit's last three words are a word and a `uvec2`, and its other units whole.
+    (
+        "three units from their second word",
+        &[(4, false, false), (24, false, false), (44, false, false)],
+        "",
+        (4, 1),
+    ),
+    (
+        "three units, the last first",
+        &[(32, false, false), (16, false, false), (0, false, false)],
+        "",
+        (3, 1),
+    ),
+    // One address reads at most 64 bytes, and the fifth unit's one load stays its own.
+    (
+        "five units",
+        &[
+            (0, false, false),
+            (16, false, false),
+            (32, false, false),
+            (48, false, false),
+            (64, false, false),
+        ],
+        "",
+        (5, 2),
+    ),
+    (
+        "two units apart",
+        &[(0, false, false), (32, false, false)],
+        "",
+        (2, 2),
+    ),
+    (
+        "two fields of one element",
+        &[(8, false, true), (12, false, true), (16, false, true)],
+        "",
+        (2, 1),
+    ),
+    (
+        "a field of the first element and one of the thread's",
+        &[(0, false, false), (4, false, true)],
+        "",
+        (2, 2),
+    ),
+    (
+        "a word and a half",
+        &[(8, false, true), (14, true, true)],
+        "",
+        (1, 1),
+    ),
+    // What the pointer names ends inside the half's word.
+    (
+        "a word and the half after it",
+        &[(0, false, false), (4, true, false)],
+        "",
+        (2, 2),
+    ),
+    // A pointer to `ushort` may lie at an odd half of a word, so its halves share no word.
+    (
+        "two halves",
+        &[(0, true, false), (2, true, false)],
+        "",
+        (2, 2),
+    ),
+    (
+        "the loads of two blocks",
+        &[(0, false, false), (4, false, false)],
+        "  %cut = icmp eq i32 %i, 99\n  br i1 %cut, label %skip, label %next\nskip:\n  ret void\nnext:\n",
+        (2, 2),
+    ),
+    // No store of a Metal program lands in `constant` memory.
+    (
+        "a store between them",
+        &[(0, false, false), (4, false, false)],
+        "  store i32 9, ptr addrspace(1) %o, align 4\n",
+        (1, 1),
+    ),
+];
+
+/// Loads of one block at neighbouring offsets of one loaded `constant` pointer, or of the element
+/// of it one index names, are read from one address, a 16-byte unit at a time, under one null check
+/// ([`access::joined`](crate::lower::access::joined)): every kernel of [`POINTER_LOADS`] makes the
+/// loads and checks it states, and computes what its loads read. What the pointer names ends with
+/// the last byte the kernel loads and lies at a multiple of 4 alone (of 2 where it loads halves
+/// alone), and through a null pointer every load reads zero from the 64 bytes of the zero range:
+/// a read past either's end stops the interpreter.
+#[test]
+fn neighbouring_loads_through_a_loaded_constant_pointer_are_read_from_one_address() {
+    for (what, loads, between, (want_loads, want_checks)) in POINTER_LOADS {
+        let bc = match llvm_assemble_text(&pointer_loads_kernel(loads, between)) {
+            Ok(bc) => bc,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(e) => panic!("{what}: {e:?}"),
+        };
+        let shift = if loads.iter().all(|(_, half, _)| *half) {
+            2
+        } else {
+            4
+        };
+        let at = |i: u32, (offset, _, indexed): PointerLoad| {
+            (shift + offset + if indexed { i * ELEMENT } else { 0 }) as usize
+        };
+        let end = |load: &PointerLoad| at(THREADS as u32 - 1, *load) + if load.1 { 2 } else { 4 };
+        let end = loads.iter().map(end).max().expect("loads");
+        let memory: Vec<u8> = (0..end).map(|b| (b * 37 + b / 256 + 11) as u8).collect();
+        let read = |i: u32, load: PointerLoad| {
+            let b = &memory[at(i, load)..];
+            match load.1 {
+                true => u32::from(u16::from_le_bytes([b[0], b[1]])),
+                false => u32::from_le_bytes([b[0], b[1], b[2], b[3]]),
+            }
+        };
+        let folded = |i: u32, null: bool| {
+            loads.iter().fold(7u32, |a, load| {
+                let v = if null { 0 } else { read(i, *load) };
+                a.wrapping_mul(31).wrapping_add(v)
+            })
+        };
+        let zeros = [0u8; 64];
+        let out = vec![0xEE; 4 * THREADS];
+        for (stem, p) in identity_profiles() {
+            let what = format!("{stem}: {what}");
+            let (a, plan, module) =
+                compile_kept(&bc, "pointer_loads", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (read_only, _, _) = device_address_loads(&a.module.words);
+            // The pointer's own load, of a `constant` slot, is read-only too.
+            assert_eq!(
+                (read_only - 1, floor_compares(&a.module.words)),
+                (want_loads, want_checks),
+                "{what}: the loads and null checks"
+            );
+            for (null, pointer) in [(false, FIRST + u64::from(shift)), (true, 0)] {
+                let held = addresses(&[pointer]);
+                let slots = [(SLOT0, 0, held.len()), (SLOT1, 0, out.len())];
+                let res = Resources {
+                    push: with_zero_mapped(&plan, push(&plan, &what, &slots)),
+                    buffers: buffers(&[
+                        (SLOT0, &held),
+                        (SLOT1, &out),
+                        (FIRST, &memory),
+                        (ZERO_MAPPED, &zeros),
+                    ]),
+                    spec: spec(),
+                };
+                let got = run(&module, &config(), res)
+                    .unwrap_or_else(|e| panic!("{what}: null {null}: {e}"));
+                let want = words((0..THREADS as u32).map(|i| folded(i, null)));
+                assert_eq!(got.buffers[1], want, "{what}: null {null}: out");
+            }
         }
     }
 }

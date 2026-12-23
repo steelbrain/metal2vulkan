@@ -82,9 +82,10 @@ pub(super) fn add_slot_offset(
 }
 
 /// The most bytes a load reads at the zero range (`PushField::ZeroAddress`) where its check fails:
-/// one unit, of 1, 2, 4, 8 or 16 bytes, at the range's first byte ([`PsbMem::outside`]). The
-/// device's fence word lies past them (`pipeline::SEQ_CST_FENCE_WORD`).
-pub(crate) const ZERO_RANGE_READ: u64 = 16;
+/// one unit, of 1, 2, 4, 8 or 16 bytes, at the range's first byte ([`PsbMem::outside`]), or the
+/// words of a joined load's group (`access::joined`), at their offsets in it. The device's fence
+/// word lies past them (`pipeline::SEQ_CST_FENCE_WORD`).
+pub(crate) const ZERO_RANGE_READ: u64 = 64;
 const _: () = assert!(ZERO_RANGE_READ <= crate::pipeline::SEQ_CST_FENCE_WORD);
 
 /// `x` (a `u64`) rounded down to a multiple of 4, and its remainder (0 to 3) as a `u32`: the word
@@ -265,7 +266,7 @@ impl PsbMem {
     }
 
     /// The same words, each unit a load reads at `zero` (a `u64`, the identity domains' zero
-    /// range: 16 bytes of zeros at a multiple of 16 that nothing writes) where `inb` fails: one
+    /// range: 64 bytes of zeros at a multiple of 16 that nothing writes) where `inb` fails: one
     /// select of the unit's address, so a load outside reads zero, touches nothing of the slot,
     /// and takes no select of its value. Stores and atomics are not redirected: they run only
     /// where `inb` holds.

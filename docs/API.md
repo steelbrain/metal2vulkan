@@ -1573,7 +1573,7 @@ for dependency in &pipeline.dependencies {
   it as `m + before < limit`, the slot's limit for `n`-byte accesses `len - min(len, n - 1)` (0 for
   a slot shorter than one access), made once per slot and size in the function's first block: one
   add and one compare per access. A load outside reads each of its units at
-  `PushField::ZeroAddress`, a `u64` the consumer pushes: the address of 16 bytes of zeros, a
+  `PushField::ZeroAddress`, a `u64` the consumer pushes: the address of 64 bytes of zeros, a
   multiple of 16, that nothing writes. That is one select of each unit's address, with no select of
   the value and no branch, and the load touches nothing of the slot. A store or an atomic outside
   sits in the check's selection and runs nothing; an atomic's answer there is 0. Nil and a slot
@@ -1581,8 +1581,8 @@ for dependency in &pipeline.dependencies {
   constant offset, and an access through a pointer loaded from memory or made from an integer, is
   not checked against a binding. The latter takes the null floor instead
   (`lower::access::dynamic::NULL_FLOOR`): in a function that dereferences such a pointer, an
-  access at an address under 64 KiB, a null pointer or a member of one, loads each unit at
-  `ZeroAddress` and stores nothing, and an atomic there runs nothing and answers 0, on every
+  access at an address under 64 KiB, a null pointer or a member of one, loads each unit (or the
+  up to 64 bytes several joined loads read together) at `ZeroAddress` and stores nothing, and an atomic there runs nothing and answers 0, on every
   device. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the runtime's
   own memory, one block for the device's life that holds at least `pipeline::SEQ_CST_FENCE_WORD`
   bytes and 4 more: past the zeros, at that offset, lies the device's fence word, which every
@@ -3873,7 +3873,9 @@ named states the rule in full.
   stores a pointer that may be the argument's own address.
   Loads that one block of any function makes at neighbouring constant offsets of such an argument,
   reached by its device address, are read together, up to 64 bytes from one pointer: from the first
-  word they read to the last, with any words between them.
+  word they read to the last, with any words between them. So are those at neighbouring offsets of
+  one `constant` pointer loaded from memory, the fields of one element behind one index included
+  (`materials[i]`), with one null check for all of them.
 - **A dispatch that reaches a buffer bound off its argument's alignment is refused** (the
   alignment the kernel's AIR states for the argument, `air.arg_type_align_size`, at most 16;
   `RuntimeFact::AddressAlignment`): the runtime refuses the dispatch

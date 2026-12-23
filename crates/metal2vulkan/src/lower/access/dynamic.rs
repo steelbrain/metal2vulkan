@@ -55,6 +55,9 @@
 //! `memmove` that may alias compares the endpoints' Metal addresses: a wide pointer's address, and
 //! a static-root pointer's (`pointer::static_address`).
 //!
+//! **Joined loads** (`access::joined`): loads of one block at neighbouring offsets of one `constant`
+//! pointer are read from one address, under the null floor once.
+//!
 //! A volatile access (a leaf, or a pointer's guest address) is the same access whose words carry
 //! `Volatile` (`access::volatile_form`).
 //!
@@ -240,7 +243,7 @@ impl WideAccess {
     /// Whether the access's loads read memory nothing writes while the module runs, so they go
     /// through `NonWritable` places (`psb::PsbMem::read_only`): those through a `constant` pointer
     /// that are neither volatile nor coherent.
-    fn unwritten(&self) -> bool {
+    pub(super) fn unwritten(&self) -> bool {
         self.constant && !self.volatile && self.coherence.is_none()
     }
 
@@ -933,6 +936,32 @@ pub(super) fn wide_base(
     })
 }
 
+/// The words from `at & ~3` for the access of `b` at address `at`, the byte offset of `at` in the
+/// first, and whether `at` is at or past the null floor, where the function takes one: under it a
+/// load (`load`) reads each unit at the zero range, and a store runs nothing.
+pub(super) fn wide_memory(
+    fb: &mut FunctionBuilder<'_>,
+    b: WideBase,
+    at: SValue,
+    load: bool,
+) -> BResult<(PsbMem, SValue, Option<SValue>)> {
+    let (aligned, low) = super::psb::split_word(fb, at)?;
+    let mem = PsbMem::at(aligned)
+        .with(b.ops)
+        .with_units(b.units)
+        .read_only(b.read_only);
+    let Some(zero) = b.zero else {
+        return Ok((mem, low, None));
+    };
+    let floor = fb.u64_value(NULL_FLOOR)?;
+    let live = fb.binary(BinOp::UGreaterThanEqual, at, floor)?;
+    let mem = match load {
+        true => mem.outside(live, zero),
+        false => mem,
+    };
+    Ok((mem, low, Some(live)))
+}
+
 /// Load (or store `stored`) `leaf` at `d` bytes (a `u64`; `None` for 0) past `b`: the words from
 /// `a & ~3` for `a = at + d`, under the null floor where the function takes one.
 pub(super) fn wide_at(
@@ -946,23 +975,7 @@ pub(super) fn wide_at(
         Some(d) => fb.binary(BinOp::IAdd, b.at, d)?,
         None => b.at,
     };
-    let (aligned, low) = super::psb::split_word(fb, at)?;
-    let mut mem = PsbMem::at(aligned)
-        .with(b.ops)
-        .with_units(b.units)
-        .read_only(b.read_only);
-    // Under the null floor a load reads each unit at the zero range, and a store runs nothing.
-    let live = match b.zero {
-        Some(zero) => {
-            let floor = fb.u64_value(NULL_FLOOR)?;
-            let live = fb.binary(BinOp::UGreaterThanEqual, at, floor)?;
-            if stored.is_none() {
-                mem = mem.outside(live, zero);
-            }
-            Some(live)
-        }
-        None => None,
-    };
+    let (mut mem, low, live) = wide_memory(fb, b, at, stored.is_none())?;
     match stored {
         None => leaf::load(fb, &mut mem, leaf, low).map(Some),
         Some(v) => match live {

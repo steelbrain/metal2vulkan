@@ -16,6 +16,7 @@ use crate::spirv::ir::{
     AtomicOp, BinOp, ConstKind, Constant, MemAccess, Scope, Semantics, Type, UnOp, ValueOrigin,
 };
 
+use super::dynamic::DynStrategy;
 use super::psb::{self, PsbMem};
 use super::{
     Access, AccessStrategy, Gep, IndexForm, PtrOp, PtrSide, SlotLowering, Target, BLOB_ROOT,
@@ -208,7 +209,7 @@ pub(super) struct Prepared {
 /// and made once per function (`EmitCx::slot_limit`), the normative check (`contain::in_bounds`)
 /// in `u32`. So an offset before the bind offset is inside where the
 /// buffer holds it, as Metal reads it, and outside before the buffer's start. A load outside reads
-/// each unit at `ZeroAddress`, 16 bytes of zeros, with one select of the unit's address and none
+/// each unit at `ZeroAddress`, a range of zeros, with one select of the unit's address and none
 /// of its value; a store or atomic outside is in the closed `if_(inb)` and runs nothing. Nil and a
 /// slot shorter than one access push a length the check fails for every offset, so neither reads
 /// nor writes there.
@@ -695,7 +696,15 @@ pub fn emit(
         AccessStrategy::Blob(b) => super::blob::emit(cx, fb, vid, b),
         AccessStrategy::Memory(m) => super::copy::emit(cx, fb, vid, m),
         AccessStrategy::Table(t) => super::buffer_table::emit(cx, fb, vid, t),
-        AccessStrategy::Dynamic(d) => super::dynamic::emit(cx, fb, vid, d),
+        AccessStrategy::Dynamic(d) => {
+            let group = cx.plan.families.access.joined.of(at);
+            if let (DynStrategy::Load(a), Some(group)) = (d, group) {
+                let v = super::joined::emit_wide(cx, fb, a, group)?;
+                cx.define(vid, v);
+                return Ok(());
+            }
+            super::dynamic::emit(cx, fb, vid, d)
+        }
         AccessStrategy::Handle(h) => super::handle::emit(cx, fb, vid, h),
         AccessStrategy::Value(p) => super::pointer::emit(cx, fb, vid, p),
         AccessStrategy::Cell(c) => super::cell::emit(cx, fb, vid, c),

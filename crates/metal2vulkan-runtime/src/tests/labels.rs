@@ -901,6 +901,7 @@ labels! {
     LinearSamplesLooped = "linear_samples_looped",
     LinearViewAtomics = "linear_view_atomics",
     LinearViewAtomicsR32uintView = "linear_view_atomics_r32uint_view",
+    LoadedPointerEnds = "loaded_pointer_ends",
     LodClampBinds = "lod_clamp_binds",
     LodClampSamples = "lod_clamp_samples",
     LodClampVariantsFull = "lod_clamp_variants_full",

@@ -55,7 +55,7 @@
 //! (the translator's `PushField::ZeroAddress`), so it reads zero. The same chunk holds the device's
 //! fence word, `metal2vulkan::pipeline::SEQ_CST_FENCE_WORD` bytes in: one per device, since the
 //! device has one ring and the chunk is never given back, which every sequentially consistent fence
-//! adds 1 to, so those fences are totally ordered. No load reads past the chunk's first 16 bytes,
+//! adds 1 to, so those fences are totally ordered. No load reads past the chunk's first 64 bytes,
 //! and nothing reads the word; its value may be any.
 //!
 //! A pipeline content holds the constant data its functions read by address the same way
@@ -376,7 +376,7 @@ impl Ring {
     }
 
     /// The zero range's address (the module docs): a chunk of zeros taken as the nil buffer's
-    /// is, which nothing is bound to; only the fence word past its first 16 bytes is written, by
+    /// is, which nothing is bound to; only the fence word past its first 64 bytes is written, by
     /// shaders' atomic adds. A multiple of 16.
     pub(crate) fn zero(&self, core: &Core) -> Result<u64, Error> {
         self.kept(core, &self.zero, &[])

@@ -22,7 +22,8 @@
 //! nothing between them that touches memory, are emitted together where the last stands
 //! ([`quad`]): one 16-byte store where each invocation finds their address a multiple of 16 and the
 //! 16 bytes inside the slot, else the four. Loads of one block at neighbouring constant offsets of
-//! a slot nothing writes, reached by its device address, are read from one pointer ([`joined`]).
+//! a slot nothing writes, reached by its device address, are read from one pointer, and so are those
+//! at neighbouring offsets of one loaded `constant` pointer ([`joined`]).
 //!
 //! **Slots** ([`finish_slots`]). A kernel's slot that its device binds
 //! (`DeviceProfile::binds_kernel_buffers`) and that only its own typed accesses reach is a storage
@@ -264,7 +265,7 @@ pub struct Gep {
 /// How a GEP index operand (held in the arithmetic family's form) becomes the index value mod
 /// 2^32: its sign extension for an index of the operand's own type, or the extension an index
 /// extension applies ([`index`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IndexForm {
     /// `i1`, sign-extended: `select(x, -1, 0)`.
     Bool,

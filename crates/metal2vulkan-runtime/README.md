@@ -5599,8 +5599,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   dispatch or draw pushes, beside the argument's address, the bind offset and the buffer's length
   (a draw's `set_bytes` copy: 0 and its length; a kernel's: 0 and its bound, Bound kernel buffers;
   nil, and a bind offset past `MAX_BUFFER_LENGTH`: 0 and 0). An offset before the bind offset reads
-  and writes the buffer's bytes there. Outside the buffer, a load reads zero, from 16 bytes of zeros
-  the device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
+  and writes the buffer's bytes there. Outside the buffer, a load reads zero, from zeros the
+  device keeps in a ring chunk of their own, taken at the first dispatch or draw that checks a
   load, which nothing is bound to and nothing writes; a store or an atomic does nothing, and an
   atomic answers 0. The offset checked and reached is the access's low 32 bits, read as signed, so
   one that does not fit them may reach another byte of the buffer, and none outside it. This holds
