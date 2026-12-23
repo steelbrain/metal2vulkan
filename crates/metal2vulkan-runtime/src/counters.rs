@@ -1,5 +1,5 @@
 //! The device's counters: cumulative metrics and live gauges, as relaxed atomics that are always
-//! on, each timed part's longest call under a lock taken only when a call passes it, and the last
+//! on, the longest of a kind of call under a lock taken only when a call passes it, and the last
 //! variant makes of compute kernels under a lock taken once a make. Each part of the runtime adds
 //! to its own; nothing turns them on or off.
 
@@ -338,14 +338,32 @@ struct VariantMakes {
     kept: VecDeque<VariantMake>,
 }
 
-/// A [`Part`]'s longest call: its nanoseconds, its bytes, and whether it made an allocation of
-/// its own ([`Timed::longest_made`]); a [`Site`]'s longest allocation, its nanoseconds and bytes
-/// ([`SiteAllocations::longest_bytes`]).
-#[derive(Clone, Copy, Default)]
-struct Longest {
-    nanos: u64,
-    bytes: u64,
-    made: bool,
+/// The longest of some calls, and what is kept of it.
+#[derive(Default)]
+struct Longest<T> {
+    /// Its nanoseconds, which each call reads before it takes the lock.
+    nanos: AtomicU64,
+    /// Its nanoseconds and what is kept of it, set whole, so that the two are of one call.
+    record: Mutex<(u64, T)>,
+}
+
+impl<T: Copy> Longest<T> {
+    /// A call of `nanos` nanoseconds, of which what `of` answers is kept where it is the longest.
+    /// Only a call past the longest so far takes the lock, which nothing else holds while it takes
+    /// another; of two that pass it at once, the longer is kept.
+    fn call(&self, nanos: u64, of: impl FnOnce() -> T) {
+        if nanos > self.nanos.fetch_max(nanos, Relaxed) {
+            let mut record = (self.record.lock()).unwrap_or_else(PoisonError::into_inner);
+            if nanos > record.0 {
+                *record = (nanos, of());
+            }
+        }
+    }
+
+    /// The longest call's nanoseconds and what is kept of it.
+    fn read(&self) -> (u64, T) {
+        *(self.record.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// A metric the runtime adds to.
@@ -1294,10 +1312,8 @@ struct Atomics {
     pipelines_created: AtomicU64,
     pipelines_linked: AtomicU64,
     libraries_made: AtomicU64,
-    first_use_waits: AtomicU64,
-    first_use_wait_nanos: AtomicU64,
-    first_use_wait_max_nanos: AtomicU64,
     /// Each [`FirstUse`] site's waits, at its index: their count, total and longest nanoseconds.
+    /// Their sums and maximum are [`Metrics::first_use_waits`] and the two beside it.
     first_use_sites: [[AtomicU64; 3]; FIRST_USE_SITES],
     /// The makes ahead of a dispatch: their count and total nanoseconds.
     made_ahead: [AtomicU64; 2],
@@ -1325,11 +1341,11 @@ struct Atomics {
     consumer_allocation_nanos: AtomicU64,
     consumer_allocation_max_nanos: AtomicU64,
     maker_allocation_nanos: AtomicU64,
-    /// Each [`Site`]'s allocations, at its index: their count, their bytes and the longest's
-    /// nanoseconds; then its takes that landed in an allocation made ahead, their count and bytes.
-    sites: [[AtomicU64; 5]; SITES],
-    /// Each [`Site`]'s longest allocation, at its index, set whole by the call that passes it.
-    site_longest: [Mutex<Longest>; SITES],
+    /// Each [`Site`]'s allocations, at its index: their count and their bytes; then its takes that
+    /// landed in an allocation made ahead, their count and bytes.
+    sites: [[AtomicU64; 4]; SITES],
+    /// Each [`Site`]'s longest allocation, at its index, and its bytes.
+    site_longest: [Longest<u64>; SITES],
     maker_waits: AtomicU64,
     maker_wait_max_nanos: AtomicU64,
     maker_memory_calls: AtomicU64,
@@ -1386,17 +1402,15 @@ struct Atomics {
     synchronizations: AtomicU64,
     commit_lock_wait_nanos: AtomicU64,
     commit_lock_wait_max_nanos: AtomicU64,
-    longest_unsubmitted_nanos: AtomicU64,
-    /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]): its
-    /// nanoseconds, the host time of its commit, and its cause.
-    longest_unsubmitted: Mutex<(u64, u64, UnsubmittedCause)>,
-    over_copies: AtomicU64,
-    over_copy_bytes: AtomicU64,
+    /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]), the host
+    /// time of its commit, and its cause.
+    longest_unsubmitted: Longest<(u64, UnsubmittedCause)>,
     over_copies_imported: AtomicU64,
     over_copy_bytes_imported: AtomicU64,
     over_copy_bytes_private: AtomicU64,
     over_copy_bytes_shared: AtomicU64,
-    /// Each [`OverCause`]'s over-copies, at its index: their count and bytes.
+    /// Each [`OverCause`]'s over-copies, at its index: their count and bytes. Their sums are
+    /// [`Metrics::over_copies`] and [`Metrics::over_copy_bytes`].
     over_by_cause: [[AtomicU64; 2]; OVER_CAUSES],
     /// The first [`OVER_COPY_KINDS`] kinds copied, in that order ([`Counters::over_copy_kinds`]).
     over_kinds: Mutex<Vec<OverCopyKind>>,
@@ -1404,7 +1418,6 @@ struct Atomics {
     /// [`Metrics::over_copies_unkept_kind`].
     over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
     attachment_read_copies: AtomicU64,
-    attachment_read_copy_bytes: AtomicU64,
     attachment_read_copy_bytes_own_pixel: AtomicU64,
     attachment_read_copy_bytes_whole_texture: AtomicU64,
     attachment_read_copy_bytes_first_in_pass: AtomicU64,
@@ -1519,11 +1532,12 @@ struct Atomics {
     over_copy_batches: AtomicU64,
     tiled_fills: AtomicU64,
     tiled_fill_bytes: AtomicU64,
-    /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
-    /// and those over each of [`OVER_NANOS`].
-    parts: [[AtomicU64; 7]; PARTS],
-    /// Each [`Part`]'s longest call, at its index, set whole by the call that passes it.
-    longest: [Mutex<Longest>; PARTS],
+    /// Each [`Part`]'s calls, at its index: their count, bytes and total nanoseconds, and those
+    /// over each of [`OVER_NANOS`].
+    parts: [[AtomicU64; 6]; PARTS],
+    /// Each [`Part`]'s longest call, at its index, its bytes, and whether it made an allocation of
+    /// its own ([`Timed::longest_made`]).
+    longest: [Longest<(u64, bool)>; PARTS],
     handles_out: AtomicU64,
     buffers: AtomicU64,
     textures: AtomicU64,
@@ -1847,13 +1861,9 @@ impl Counters {
     }
 
     /// One more first-use wait at `site`: an encoding call that made the `VkPipeline` it needed,
-    /// for `nanos` nanoseconds, in the total and in its site's.
+    /// for `nanos` nanoseconds.
     pub(crate) fn first_use_wait(&self, site: FirstUse, nanos: u64) {
-        let a = &self.atomics;
-        a.first_use_waits.fetch_add(1, Relaxed);
-        a.first_use_wait_nanos.fetch_add(nanos, Relaxed);
-        a.first_use_wait_max_nanos.fetch_max(nanos, Relaxed);
-        let [count, total, longest] = &a.first_use_sites[site as usize];
+        let [count, total, longest] = &self.atomics.first_use_sites[site as usize];
         count.fetch_add(1, Relaxed);
         total.fetch_add(nanos, Relaxed);
         longest.fetch_max(nanos, Relaxed);
@@ -2023,15 +2033,7 @@ impl Counters {
         cause: impl FnOnce() -> UnsubmittedCause,
     ) {
         let nanos = now.saturating_sub(committed);
-        let a = &self.atomics;
-        // As a part's longest call ([`Counters::timed`]): only a wait past the longest so far
-        // takes the lock, and the record keeps the longer of two that pass it at once.
-        if nanos > a.longest_unsubmitted_nanos.fetch_max(nanos, Relaxed) {
-            let mut record = (a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
-            if nanos > record.0 {
-                *record = (nanos, committed, cause());
-            }
-        }
+        (self.atomics.longest_unsubmitted).call(nanos, || (committed, cause()));
     }
 
     /// A look of the reaper's at the pipeline cache skipped
@@ -2399,19 +2401,11 @@ impl Counters {
     /// One call of `part`, of `bytes` bytes, that took `nanos` nanoseconds ([`Metrics::takes`]
     /// and the other parts').
     pub(crate) fn timed(&self, part: Part, bytes: u64, nanos: u64, made: bool) {
-        let [count, all, total, longest, over @ ..] = &self.atomics.parts[part as usize];
+        let [count, all, total, over @ ..] = &self.atomics.parts[part as usize];
         count.fetch_add(1, Relaxed);
         all.fetch_add(bytes, Relaxed);
         total.fetch_add(nanos, Relaxed);
-        // Only a call past the longest so far takes the lock, which nothing else holds while it
-        // takes another; of two that pass it at once, the longer is kept.
-        if nanos > longest.fetch_max(nanos, Relaxed) {
-            let record = &self.atomics.longest[part as usize];
-            let mut record = record.lock().unwrap_or_else(PoisonError::into_inner);
-            if nanos > record.nanos {
-                *record = Longest { nanos, bytes, made };
-            }
-        }
+        self.atomics.longest[part as usize].call(nanos, || (bytes, made));
         for (bound, over) in OVER_NANOS.iter().zip(over) {
             if nanos > *bound {
                 over.fetch_add(1, Relaxed);
@@ -2503,22 +2497,10 @@ impl Counters {
     /// A `vkAllocateMemory` of `bytes` that took `nanos` nanoseconds at `site`, on a thread of the
     /// consumer's ([`Metrics::texture_allocations`] and the other sites').
     pub(crate) fn site_allocation(&self, site: Site, bytes: u64, nanos: u64) {
-        let [count, total, longest, ..] = &self.atomics.sites[site as usize];
+        let [count, total, ..] = &self.atomics.sites[site as usize];
         count.fetch_add(1, Relaxed);
         total.fetch_add(bytes, Relaxed);
-        // As a part's longest call ([`Counters::timed`]): only a call past the longest so far
-        // takes the lock.
-        if nanos > longest.fetch_max(nanos, Relaxed) {
-            let record = &self.atomics.site_longest[site as usize];
-            let mut record = record.lock().unwrap_or_else(PoisonError::into_inner);
-            if nanos > record.nanos {
-                *record = Longest {
-                    nanos,
-                    bytes,
-                    made: true,
-                };
-            }
-        }
+        self.atomics.site_longest[site as usize].call(nanos, || bytes);
     }
 
     /// A take of `bytes` at `site` that landed in an allocation the block-maker thread made ahead
@@ -2552,8 +2534,6 @@ impl Counters {
         kind: OverCopyKind,
     ) {
         let a = &self.atomics;
-        a.over_copies.fetch_add(1, Relaxed);
-        a.over_copy_bytes.fetch_add(bytes, Relaxed);
         a.bytes_copied.fetch_add(bytes, Relaxed);
         if imported {
             a.over_copies_imported.fetch_add(1, Relaxed);
@@ -2607,10 +2587,8 @@ impl Counters {
     /// ([`Metrics::attachment_read_copy_bytes_own_pixel`] and the fields beside it).
     pub(crate) fn attachment_read_copied(&self, copies: u64, copied: &Copied) {
         let a = &self.atomics;
-        let bytes = copied.bytes();
         a.attachment_read_copies.fetch_add(copies, Relaxed);
-        a.attachment_read_copy_bytes.fetch_add(bytes, Relaxed);
-        a.bytes_copied.fetch_add(bytes, Relaxed);
+        a.bytes_copied.fetch_add(copied.bytes(), Relaxed);
         a.attachment_read_copy_bytes_own_pixel
             .fetch_add(copied.own_pixel, Relaxed);
         a.attachment_read_copy_bytes_whole_texture
@@ -3004,21 +2982,20 @@ impl Counters {
     pub fn metrics(&self) -> Metrics {
         let a = &self.atomics;
         let site = |site: Site| {
-            let [count, bytes, longest, ahead, ahead_bytes] = &a.sites[site as usize];
-            let record =
-                *(a.site_longest[site as usize].lock()).unwrap_or_else(PoisonError::into_inner);
+            let [count, bytes, ahead, ahead_bytes] = &a.sites[site as usize];
+            let (longest_nanos, longest_bytes) = a.site_longest[site as usize].read();
             SiteAllocations {
                 count: count.load(Relaxed),
                 bytes: bytes.load(Relaxed),
-                longest_nanos: longest.load(Relaxed),
-                longest_bytes: record.bytes,
+                longest_nanos,
+                longest_bytes,
                 takes_ahead: ahead.load(Relaxed),
                 takes_ahead_bytes: ahead_bytes.load(Relaxed),
             }
         };
         let first_use =
             |site: FirstUse| (a.first_use_sites[site as usize].each_ref()).map(|n| n.load(Relaxed));
-        let [variant, lines, points, raster, unfinished, own] = [
+        let first_uses = [
             FirstUse::Variant,
             FirstUse::Lines,
             FirstUse::Points,
@@ -3027,9 +3004,12 @@ impl Counters {
             FirstUse::Own,
         ]
         .map(first_use);
+        let [variant, lines, points, raster, unfinished, own] = first_uses;
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
         // The longest wait, its commit's time and its cause, one record's, so all are of one wait.
-        let unsubmitted = *(a.longest_unsubmitted.lock()).unwrap_or_else(PoisonError::into_inner);
+        let (unsubmitted_nanos, (unsubmitted_at, unsubmitted_cause)) = a.longest_unsubmitted.read();
+        let own_pixel = a.attachment_read_copy_bytes_own_pixel.load(Relaxed);
+        let whole_texture = a.attachment_read_copy_bytes_whole_texture.load(Relaxed);
         let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
         let library = |part: LibraryPart| {
@@ -3040,16 +3020,15 @@ impl Counters {
         let contents = (a.content_makes.each_ref()).map(|n| n.load(Relaxed));
         let fragment_lowerings = (a.fragment_lowerings.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
-            let [count, bytes, total, _, over_1, over_5, over_20] = &a.parts[part as usize];
-            let longest =
-                *(a.longest[part as usize].lock()).unwrap_or_else(PoisonError::into_inner);
+            let [count, bytes, total, over_1, over_5, over_20] = &a.parts[part as usize];
+            let (longest_nanos, (longest_bytes, longest_made)) = a.longest[part as usize].read();
             Timed {
                 count: count.load(Relaxed),
                 bytes: bytes.load(Relaxed),
                 total_nanos: total.load(Relaxed),
-                longest_nanos: longest.nanos,
-                longest_bytes: longest.bytes,
-                longest_made: longest.made,
+                longest_nanos,
+                longest_bytes,
+                longest_made,
                 over_1_ms: over_1.load(Relaxed),
                 over_5_ms: over_5.load(Relaxed),
                 over_20_ms: over_20.load(Relaxed),
@@ -3059,6 +3038,7 @@ impl Counters {
         const PLANE_LAYOUT: OverCause = OverCause::PlaneLayout(PlaneLayoutCause::PastDmaBuf);
         let over =
             |cause: OverCause| (a.over_by_cause[cause.index()].each_ref()).map(|n| n.load(Relaxed));
+        let over_sum = |at: usize| (a.over_by_cause.iter().map(|n| n[at].load(Relaxed))).sum();
         let unkept = |cause: OverCause| a.over_unkept_by_cause[cause.index()].load(Relaxed);
         let unkept_kinds = (a.over_unkept_by_cause.iter())
             .map(|n| n.load(Relaxed))
@@ -3185,9 +3165,9 @@ impl Counters {
             render_content_makes: contents[0],
             render_content_make_nanos: contents[1],
             render_content_make_max_nanos: contents[2],
-            first_use_waits: a.first_use_waits.load(Relaxed),
-            first_use_wait_nanos: a.first_use_wait_nanos.load(Relaxed),
-            first_use_wait_max_nanos: a.first_use_wait_max_nanos.load(Relaxed),
+            first_use_waits: first_uses.iter().map(|site| site[0]).sum(),
+            first_use_wait_nanos: first_uses.iter().map(|site| site[1]).sum(),
+            first_use_wait_max_nanos: first_uses.iter().fold(0, |most, site| most.max(site[2])),
             first_use_variant_waits: variant[0],
             first_use_variant_wait_nanos: variant[1],
             first_use_variant_wait_max_nanos: variant[2],
@@ -3284,11 +3264,11 @@ impl Counters {
             synchronizations: a.synchronizations.load(Relaxed),
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
-            longest_unsubmitted_nanos: unsubmitted.0,
-            longest_unsubmitted_at: unsubmitted.1,
-            longest_unsubmitted_cause: unsubmitted.2,
-            over_copies: a.over_copies.load(Relaxed),
-            over_copy_bytes: a.over_copy_bytes.load(Relaxed),
+            longest_unsubmitted_nanos: unsubmitted_nanos,
+            longest_unsubmitted_at: unsubmitted_at,
+            longest_unsubmitted_cause: unsubmitted_cause,
+            over_copies: over_sum(0),
+            over_copy_bytes: over_sum(1),
             over_copies_imported: a.over_copies_imported.load(Relaxed),
             over_copy_bytes_imported: a.over_copy_bytes_imported.load(Relaxed),
             over_copy_bytes_private: a.over_copy_bytes_private.load(Relaxed),
@@ -3343,13 +3323,9 @@ impl Counters {
             over_copies_unkept_kind_plane_layout: unkept(PLANE_LAYOUT),
             over_copies_unkept_kind_allocations: unkept(OverCause::Allocations),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
-            attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
-            attachment_read_copy_bytes_own_pixel: a
-                .attachment_read_copy_bytes_own_pixel
-                .load(Relaxed),
-            attachment_read_copy_bytes_whole_texture: a
-                .attachment_read_copy_bytes_whole_texture
-                .load(Relaxed),
+            attachment_read_copy_bytes: own_pixel + whole_texture,
+            attachment_read_copy_bytes_own_pixel: own_pixel,
+            attachment_read_copy_bytes_whole_texture: whole_texture,
             attachment_read_copy_bytes_first_in_pass: a
                 .attachment_read_copy_bytes_first_in_pass
                 .load(Relaxed),
