@@ -36,6 +36,7 @@
 //! `tests::the_runtime_side_forwards_every_field_of_a_pipeline_spec`.
 
 pub mod alpha_coverage_pairs;
+pub mod alpha_to_one_formats;
 pub mod argument_encoder_crossings;
 pub mod argument_encoders;
 pub mod astc_textures;
@@ -484,6 +485,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     for case in extended_range_gamut::masked() {
+        cases.push(Box::new(case));
+    }
+    for case in alpha_to_one_formats::all() {
         cases.push(Box::new(case));
     }
     for case in extended_range_gradients::draws() {

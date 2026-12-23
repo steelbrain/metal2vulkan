@@ -275,8 +275,8 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// where the blend stores more than its source as it is, and `extended-range-blend-window` beside
 /// it where its corrected source term can leave the code range. This restates the translator's
 /// classification from the blend's factors (`PrecisionNote::ExtendedRangeBlendWindow`) for the
-/// blends this family draws: one and zero, added, stores its source; straight alpha-over holds the
-/// window; an addition of one and one and premultiplied source-over do not. A `BGR10_XR` blend
+/// blends this family draws: one and zero, added, stores its source; straight alpha-over, and zero
+/// and one, added, hold the window; an addition of one and one and premultiplied source-over do not. A `BGR10_XR` blend
 /// whose destination factor is one minus the source's alpha (straight and premultiplied
 /// source-over) reads that alpha from the first output and writes the two top bits as zeros,
 /// `extended-range-documented-padding` ([`padding_apart`]).
@@ -306,7 +306,7 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
     };
     let window = match (blend.source_rgb, blend.destination_rgb) {
         (F::One, F::Zero) => return Vec::new(),
-        (F::SourceAlpha, F::OneMinusSourceAlpha) => false,
+        (F::SourceAlpha, F::OneMinusSourceAlpha) | (F::Zero, F::One) => false,
         (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
         // `BGR10_XR`'s blends of a destination factor of the source's color: through a second
         // output, whose factor Vulkan clamps to the unit range, outside the window.
