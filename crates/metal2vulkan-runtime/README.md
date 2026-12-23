@@ -8941,6 +8941,15 @@ cache is answered compile-required on both.
   `VkBuffer`, so such a draw reads the block's later bytes as indices, and a count past the block's
   end is outside Vulkan's valid usage without `robustBufferAccess2`, which the floor does not
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
+- On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), each read through the loop after a
+  draw ends the driver's Metal render encoder and begins another, as every barrier from attachment
+  writes to texture reads does there: 16 full-screen draws at 1920 x 1080 that each read their own
+  pixel of a `BGRA8Unorm` target take 1.03 ms of GPU time, and 0.17 ms through an input attachment,
+  which the driver turns into Metal's framebuffer fetch (a plain Vulkan program; one such draw takes
+  0.12 ms either way). The runtime keeps the loop: on RADV every input attachment read fetches a
+  layer coordinate too, 1% slower in the same program on the RX 7900 XTX, and no Vulkan query
+  tells the two apart. Coherent tile images (Floor, Attachment reads), which this driver does not
+  list, would give a `[[color(n)]]` read the fetch.
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
   patch of an instance past the first from an earlier instance's data: the patch is missing where it
