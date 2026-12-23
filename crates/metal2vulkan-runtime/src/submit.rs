@@ -314,6 +314,10 @@ pub(crate) struct WorkState {
     /// How many of `sealed`, from the oldest, the next submission takes whatever its command
     /// buffers, alone where no group goes ([`flush`](WorkState::flush)); 0 for none.
     flush: usize,
+    /// The number of the last upload begun before the host last raised an event's value
+    /// ([`Work::host_raises`]), 0 before the first: a group takes every upload up to it, whatever
+    /// its command buffers' numbers.
+    raised: u64,
     /// Whether the host waits for the uploads `flush` sends ([`Work::flush`]): where a group goes,
     /// they then end a batch of their own ahead of the group's, which signals a progress value of
     /// its own ([`close`](WorkState::close)).
@@ -1058,6 +1062,7 @@ impl Work {
                 upload: None,
                 sealed: VecDeque::new(),
                 flush: 0,
+                raised: 0,
                 awaited: false,
                 changes: Changes::default(),
                 dirty: false,
@@ -1261,6 +1266,19 @@ impl Work {
     /// Wakes the submit thread after a change [`WorkState`] recorded.
     pub(crate) fn wake(&self) {
         self.changed.notify_one();
+    }
+
+    /// The host is about to raise an event's value: the uploads of the calls it made so far go
+    /// ahead of every command buffer that waits for it, those committed before the calls among
+    /// them, as each such call ended before the value rose. The next group to go takes them,
+    /// whichever queue's: nothing it holds waits for them, and what the value lets go, itself or
+    /// through another queue's signal, goes in it or after it.
+    pub(crate) fn host_raises(&self) {
+        let mut state = self.lock();
+        let last = state.upload.as_ref().or(state.sealed.back());
+        if let Some(number) = last.map(|upload| upload.number) {
+            state.raised = number;
+        }
     }
 
     /// A host value rose: held segments may go.
@@ -2325,7 +2343,8 @@ impl WorkState {
     /// The upload a call made now records into: the one of the next commit, numbered as that
     /// commit will be. Where the upload recording holds calls made before the last commit, the
     /// call ends its recording ([`sealed`](WorkState::sealed)): it goes in the first submission
-    /// whose command buffers' last was committed at or after its number, and the call begins the
+    /// whose command buffers' last was committed at or after its number, or in the next group
+    /// behind the host's raise of an event's value ([`Work::host_raises`]), and the call begins the
     /// next. So what each upload holds follows the program's calls and commits alone, whenever
     /// the submit thread takes it. A commit only takes its number ([`seq`](Self::seq)).
     ///
@@ -2407,7 +2426,8 @@ impl WorkState {
 
     /// Takes the uploads the submission of progress `value` carries, oldest first: each whose
     /// calls came before the commit numbered `through`, the last of its command buffers' (0 for
-    /// none), and those a flush sends ([`flush`](Self::flush)). Their spans of the staging regions
+    /// none), or before the host raised an event's value, and those a flush sends
+    /// ([`flush`](Self::flush)). Their spans of the staging regions
     /// are free once `value` completes. The moves to their home layouts of the textures they keep
     /// that still live go to the last, which holds each texture from then, and [`submit`] records
     /// them there, in one barrier, off the work lock. `released` starts again once no upload is
@@ -3149,6 +3169,7 @@ impl WorkState {
                 .filter(|(_, pending, _)| pending.gpu.unbound.is_some())
                 .map(|(_, pending, _)| (pending.seq, pending.value)),
         );
+        let through = through.max(self.raised);
         let uploads = self.take_uploads(core, released, uploaded, through);
         Some((value, alone.then_some(uploaded), uploads, batch))
     }

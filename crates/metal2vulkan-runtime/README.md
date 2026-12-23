@@ -4877,11 +4877,15 @@ same colour with the larger mantissas.
   moves to their home layouts), and only its last submit info signals the progress semaphore. The
   calls made between two commits record into an upload of their own, which goes in the first
   submission whose last command buffer was committed after them: ahead of every command buffer
-  committed after the call, and never in a submission whose command buffers were all committed
-  before it, whenever the submit thread runs. A commit only takes its number; the first call after
-  it begins the next upload, and the submission ends the last upload it carries with the one barrier
-  that makes their writes visible and records the moves home of every texture they keep in one
-  barrier, off the work lock. Consecutive command buffers that no event signal separates share one submit info, the
+  committed after the call, and not in a submission whose command buffers were all committed before
+  it, whenever the submit thread runs, but for one that goes after the host raised an event's value
+  behind the call (`SharedEvent::set_signaled_value`): a command buffer that waits for that value
+  runs after the call, whichever came first, its commit or the call, and the commands the CPU set of
+  indirect command buffers go ahead of it with the uploads. A commit only takes its number; the
+  first call after it begins the next upload, and the submission ends the last upload it carries
+  with the one barrier that makes their writes visible and records the moves home of every texture
+  they keep in one barrier, off the work lock. Consecutive command buffers that no event signal
+  separates share one submit info, the
   uploads with the first: the GPU runs them in order either way, and a driver may pay for each info
   (the UHD 630's paid about 160 us apiece). `Metrics::submit_infos` counts them. The uploads not yet
   submitted record at most 4,096 calls and keep at most 64 MiB on their own account: the textures
@@ -5384,6 +5388,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the same two shapes, with about 100 ms of spins after the signal, the waiter ended 0.01 to 0.08
   ms after the signalling command buffer started, and 0.13 to 0.15 ms after the host's set
   (`crates/metal2vulkan-conformance/probes/cross_queue_event_stall.m`).
+- A `set_signaled_value` made inside a command buffer's scheduled handler, or one that cannot
+  allocate the memory for them, does not send the commands the CPU set of indirect command buffers
+  since the last commit: a command buffer committed before they were set, which the value lets go,
+  runs the commands as they stood at its commit. They go with the next commit.
 - On NVIDIA each submission pays the driver's latency per submission. The runtime submits each
   command buffer as soon as it can, with those of its queue already committed and ready behind
   it, so short command buffers committed back to back reach the GPU in several submissions where

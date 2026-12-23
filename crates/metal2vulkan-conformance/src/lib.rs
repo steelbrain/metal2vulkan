@@ -70,6 +70,7 @@ pub mod handler_waits;
 pub mod heap_query;
 pub mod host_detach;
 pub mod host_pages;
+pub mod host_writes;
 pub mod indirect_commands;
 pub mod known_gaps;
 pub mod library_facts;

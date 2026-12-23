@@ -1,0 +1,435 @@
+{
+  "format": 1,
+  "case": "event-host-writes-behind-a-wait",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "icb_render_replay_template.ll",
+      "entry": "icb_render_replay_template",
+      "source_sha256": "ca8990a1c89d4a626e001a1f39aa72430a6ff74fde6eb9c7d2eb6d4f35a4e308"
+    },
+    {
+      "fixture": "icb_render_replay_template.air.ll",
+      "entry": "icb_render_replay_template",
+      "source_sha256": "29317c185ddd928f2ccf7ad7d201f8561781a1d30c4489c9279ba9686cbaab21"
+    },
+    {
+      "fixture": "ab_tier2.ll",
+      "entry": "ab_read",
+      "source_sha256": "ad336579a17096cfbe5b957a4e5acf68d5c4b9da354ee08ec6f6bea0d3566407"
+    },
+    {
+      "fixture": "ab_tier2.air.ll",
+      "entry": "ab_read",
+      "source_sha256": "2136c43f3fb04955fc233e38ac1955900a4c2e2a7a0e2cfeb2eb25250aa0c017"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 5,
+      "outcomes": [
+        {
+          "runs": 5,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:icb_render_replay_template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca8990a1c89d4a626e001a1f39aa72430a6ff74fde6eb9c7d2eb6d4f35a4e308"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:icb_render_replay_template",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29317c185ddd928f2ccf7ad7d201f8561781a1d30c4489c9279ba9686cbaab21"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:ab_read",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad336579a17096cfbe5b957a4e5acf68d5c4b9da354ee08ec6f6bea0d3566407"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:ab_read",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2136c43f3fb04955fc233e38ac1955900a4c2e2a7a0e2cfeb2eb25250aa0c017"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texel-bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture-side",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dc765660b06ee03dd16fd7ca5b957e8c805161ac2c4af28c5a100ab2ab432ca1"
+                        }
+                      }
+                    },
+                    {
+                      "name": "draw-parameters",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6c001f4a271a69071c0ad0969dea5a3ea1c475c425aab57a708c2980ad4178d2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "settling-millis",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "26ab39150b6330152576e4c7fa7e0caa804b5e9db0476a3e48e6b53f1cda8279"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "draws/library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "draws/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "reads/library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "reads/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "seen",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "texture",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Completed",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "bytes",
+                          "observed": {
+                            "value": {
+                              "bytes": "/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////w=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 256
+                                  }
+                                },
+                                "element": "u8",
+                                "row_offset": 0,
+                                "row_elements": 256,
+                                "row_pitch": 256,
+                                "rows": 1,
+                                "image_pitch": 256,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "indirect-commands",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Completed",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "bytes",
+                          "observed": {
+                            "value": {
+                              "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE8EAABSBAAAVQQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 128
+                                  }
+                                },
+                                "element": "u32",
+                                "row_offset": 0,
+                                "row_elements": 32,
+                                "row_pitch": 128,
+                                "rows": 1,
+                                "image_pitch": 128,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "heap-texture",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Completed",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "bytes",
+                          "observed": {
+                            "value": {
+                              "bytes": "AACAPwAAgD8AAIA/AACAPw=="
+                            },
+                            "shape": {
+                              "bytes": {
+                                "region": {
+                                  "buffer": {
+                                    "offset": 0,
+                                    "length": 16
+                                  }
+                                },
+                                "element": "f32",
+                                "row_offset": 0,
+                                "row_elements": 4,
+                                "row_pitch": 16,
+                                "rows": 1,
+                                "image_pitch": 16,
+                                "images": 1,
+                                "gaps": "ignored"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "host_writes_behind_a_wait",
+          "message": "End Encoding Validation\nunused vertex binding in render encoder at Buffer index 0.\nunused vertex binding in render encoder at Buffer index 1."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 40.99",
+      "instrument": 279,
+      "times": {
+        "case": "event-host-writes-behind-a-wait",
+        "calls": 5,
+        "in_calls": 452561167,
+        "on_cpu": 7034333,
+        "blocked": 442256375,
+        "elsewhere": 13600208,
+        "spend": 468033375,
+        "spend_least": 448596918,
+        "spend_most": 599044332,
+        "per_call": [
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 137875,
+            "on_cpu": 138125,
+            "blocked": 0,
+            "wall_least": 112000,
+            "wall_most": 288083,
+            "wall_total": 137875,
+            "on_cpu_total": 138125,
+            "blocked_total": 0
+          },
+          {
+            "call": "host_writes_behind_a_wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 338241125,
+            "on_cpu": 4084959,
+            "blocked": 334506875,
+            "wall_least": 329618500,
+            "wall_most": 348619625,
+            "wall_total": 338241125,
+            "on_cpu_total": 4084959,
+            "blocked_total": 334506875
+          },
+          {
+            "call": "library",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 52156625,
+            "on_cpu": 1131167,
+            "blocked": 50599958,
+            "wall_least": 47576125,
+            "wall_most": 114856166,
+            "wall_total": 113422459,
+            "on_cpu_total": 2532750,
+            "blocked_total": 110155000
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 161375,
+            "on_cpu": 154750,
+            "blocked": 0,
+            "wall_least": 143333,
+            "wall_most": 1312458,
+            "wall_total": 161375,
+            "on_cpu_total": 154750,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}

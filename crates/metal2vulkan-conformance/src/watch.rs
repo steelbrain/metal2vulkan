@@ -989,6 +989,14 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.signal_before_a_wait()
     }
 
+    fn host_writes_behind_a_wait(
+        &mut self,
+        states: crate::host_writes::States,
+    ) -> Answer<crate::host_writes::HostWrites> {
+        let _span = self.watch("host_writes_behind_a_wait");
+        self.inner.host_writes_behind_a_wait(states)
+    }
+
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,

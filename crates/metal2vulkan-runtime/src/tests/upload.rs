@@ -22,8 +22,10 @@
 //!   read ends: once, with no spin, waking at a read's end, and a quiesce ends the sleep;
 //! - a quiesce past its deadline, a `get_bytes`'s copy in flight behind busy work, leaves the
 //!   completion thread to end alone once the copy completes, and the device then frees itself;
-//! - a `replace_region` and a new texture made after a commit held at an event wait go in the
-//!   submission of the next commit, so the held one copies out the bytes from before the call;
+//! - a `replace_region` and a new texture made after a commit the submit thread has not taken go in
+//!   the submission of the next commit, so that one copies out the bytes from before the call;
+//! - made after a commit held at a shared event the host then sets, they go in the held command
+//!   buffer's submission, which copies out the call's bytes;
 //! - the first `replace_region` of a texture made before a commit, called after that commit, leaves
 //!   what the committed command buffer writes elsewhere in the texture: its slice, its level, and
 //!   its region of the same slice;
@@ -53,7 +55,7 @@ mod on_device {
         TextureDescriptor, TexturePlace, TextureType,
     };
     use std::sync::atomic::Ordering;
-    use std::sync::Arc;
+    use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -654,11 +656,11 @@ mod on_device {
         }
     }
 
-    /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit
-    /// go in the submission that carries the next commit, not in that of the one before, though
-    /// the submit thread holds that one at an event wait until after the calls. The first command
-    /// buffer copies out the texture's bytes from before the later call, the next its bytes after
-    /// it, and the new texture's move home completes with the next one's submission.
+    /// The uploads are cut at commits: a `replace_region` and a new texture made after a commit go
+    /// in the submission that carries the next commit, not in that of the one before, though the
+    /// submit thread, parked in a scheduled handler, has not taken that one by the calls. The first
+    /// command buffer copies out the texture's bytes from before the later call, the next its bytes
+    /// after it, and the new texture's move home completes with the next one's submission.
     #[test]
     fn every_device_puts_a_call_after_a_commit_in_the_next_commit_s_submission() {
         each_device(Label::UploadCut, |name, _, device| {
@@ -678,30 +680,41 @@ mod on_device {
             let texture = (device.new_texture(&square(side), Some(4096)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
-            let event = device.new_shared_event().expect("an event");
+            // A command buffer of another queue, with nothing for the GPU, whose scheduled handler
+            // parks the submit thread until the calls are made.
+            let park = Arc::new(Barrier::new(2));
+            let parked = device.new_command_queue(1).expect("a queue");
+            let parked = parked.command_buffer().expect("a command buffer");
+            let gate = Arc::clone(&park);
+            (parked.add_scheduled_handler(move |_: &CommandBuffer| {
+                gate.wait();
+                gate.wait();
+            }))
+            .expect("a handler");
 
             replace(name, &texture, side, 0xA1);
             let before = core.work.ready_point();
             let first = queue.command_buffer().expect("a command buffer");
-            (first.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
             copy_out(name, &first, &texture, side, &first_out);
+            parked.commit().expect("a commit");
+            park.wait();
             first.commit().expect("a commit");
-            // After the commit, the first command buffer held at its wait.
+            // After the commit, the first command buffer not yet taken.
             replace(name, &texture, side, 0xB2);
             let made = (device.new_texture(&square(side), Some(4097)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let after = core.work.ready_point();
-            let next = queue.command_buffer().expect("a command buffer");
-            copy_out(name, &next, &texture, side, &next_out);
-            next.commit().expect("a commit");
             assert_eq!(
                 first.status(),
                 CommandBufferStatus::Committed,
-                "{name}: the first command buffer is held at its wait"
+                "{name}: the submit thread has not taken the first command buffer"
             );
-            event.set_signaled_value(1);
-            finished(name, &next);
+            park.wait();
             finished(name, &first);
+            let next = queue.command_buffer().expect("a command buffer");
+            copy_out(name, &next, &texture, side, &next_out);
+            next.commit().expect("a commit");
+            finished(name, &next);
             assert_eq!(first.error(), None, "{name}");
             assert_eq!(next.error(), None, "{name}");
 
@@ -733,8 +746,88 @@ mod on_device {
                 "{name}: the next command buffer reads the bytes of the later call"
             );
             drop((
-                first, next, event, queue, made, texture, first_out, next_out,
+                first, next, parked, queue, made, texture, first_out, next_out,
             ));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A `replace_region` and a new texture made after a commit, before the host sets the value of
+    /// the shared event the committed command buffer waits for, go ahead of that command buffer,
+    /// in its submission, with no commit after them: MTLCommandBuffer.h says the wait "pauses
+    /// execution of this command buffer until the specified event reaches a given value", and the
+    /// calls ended before it did. The command buffer copies out the call's bytes, and a write of
+    /// its own behind the wait lands over the call's. Metal's record of it is the conformance case
+    /// `event-host-writes-behind-a-wait`.
+    #[test]
+    fn every_device_puts_a_call_before_the_host_s_signal_ahead_of_what_waits_for_it() {
+        each_device(Label::UploadRaised, |name, _, device| {
+            let core = device.core();
+            device
+                .grant_indices(IndexClass::Texture, 4096, 3)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let side = 16;
+            let len = u64::from(side * side * 4);
+            let block = (device.take_block(MemoryClass::Shared, 4 * len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = |offset| {
+                (device.new_buffer(block.id, offset, len, Some(0)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let seen = out(0);
+            let texture = (device.new_texture(&square(side), Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_shared_event().expect("an event");
+
+            replace(name, &texture, side, 0xA1);
+            let written = (device.new_texture(&square(side), Some(4098)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            replace(name, &written, side, 0x3C);
+            let held = queue.command_buffer().expect("a command buffer");
+            (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
+            copy_out(name, &held, &texture, side, &seen);
+            let mut encoder = held.blit_command_encoder().expect("an encoder");
+            let at = TexturePlace::default();
+            (encoder.copy_from_texture(&written, at, [side, side, 1], &texture, at))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            held.commit().expect("a commit");
+            // After the commit, the command buffer held at its wait.
+            replace(name, &texture, side, 0xB2);
+            let made = (device.new_texture(&square(side), Some(4097)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ready = core.work.ready_point();
+            assert_eq!(
+                held.status(),
+                CommandBufferStatus::Committed,
+                "{name}: held at its wait"
+            );
+            event.set_signaled_value(1);
+            finished(name, &held);
+            assert_eq!(held.error(), None, "{name}");
+            let (carried, last) = (ready.load(Ordering::Relaxed), core.work.progress());
+            println!(
+                "upload raised: {name}: the calls' upload went in submission {carried} of {last}, \
+                 the held command buffer's"
+            );
+            assert_eq!(
+                carried, last,
+                "{name}: the calls go with the held command buffer"
+            );
+            assert!(
+                read(&seen) == vec![0xB2; len as usize],
+                "{name}: the held command buffer reads the call's bytes"
+            );
+            let copied = queue.command_buffer().expect("a command buffer");
+            copy_out(name, &copied, &texture, side, &seen);
+            copied.commit().expect("a commit");
+            finished(name, &copied);
+            assert!(
+                read(&seen) == vec![0x3C; len as usize],
+                "{name}: its own write lands over the call's"
+            );
+            drop((held, copied, event, queue, made, written, texture, seen));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

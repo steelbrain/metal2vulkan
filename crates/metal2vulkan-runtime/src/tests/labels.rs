@@ -1425,6 +1425,7 @@ labels! {
     UnrasterizedAnyPass = "unrasterized_any_pass",
     UploadCopyAfterCopy = "upload_copy_after_copy",
     UploadCut = "upload_cut",
+    UploadRaised = "upload_raised",
     UploadHeldImage = "upload_held_image",
     UploadHeldLooks = "upload_held_looks",
     UploadLateReplace = "upload_late_replace",

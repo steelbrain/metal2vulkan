@@ -15,6 +15,10 @@ use crate::event_orders::{
     COMPLETED, COMPLETION, HALF, HELD_FOR, LONG_FILLS, LONG_FILL_BYTES, RUNNING_WINDOW, SCHEDULED,
     SCRATCH, SIGNALLING_BYTE, SIGNAL_WAIT, WAITING_BYTE,
 };
+use crate::host_writes::{
+    HostWrites, Seen, States, AFTER, BEFORE, DRAWN_BYTES, PARAMS, READ_BYTES, SETTLING, SIDE,
+    TEXTURE_BYTES,
+};
 use crate::scheduled_handlers::{
     HandlersWithAnEncoderOpen, OpenEncoder, Returned, ScheduledHandlerOrder, ARRIVAL, ENDED,
     HOLD_LIMIT, WINDOW,
@@ -273,6 +277,167 @@ impl RtSide<'_> {
             handlers_at_the_end,
             held_at_the_end,
             behind_at_the_end: settled(&behind, COMPLETION),
+        })
+    }
+
+    /// One command buffer that waits for a shared event at 1 and then runs what `encode` encodes;
+    /// [`SETTLING`] after its commit `host` runs, then the host sets the event. Its status once
+    /// it completed.
+    fn held_while(
+        &self,
+        encode: impl FnOnce(&rt::CommandBuffer) -> Answer<()>,
+        host: impl FnOnce() -> Answer<()>,
+    ) -> Answer<Status> {
+        let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let queue = self.own_queue()?;
+        let held = queue.command_buffer().map_err(of_rt)?;
+        (held.encode_wait_for_event(event.as_event(), 1)).map_err(of_rt)?;
+        encode(&held)?;
+        held.commit().map_err(of_rt)?;
+        let raise = Raise(&event);
+        std::thread::sleep(SETTLING);
+        host()?;
+        drop(raise);
+        Ok(settled(&held, COMPLETION))
+    }
+
+    /// [`crate::case::Side::host_writes_behind_a_wait`].
+    pub(super) fn host_writes_behind_wait(&mut self, states: States) -> Answer<HostWrites> {
+        let device = &self.on.device;
+        let mut descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::Type2D,
+            rt::PixelFormat::RGBA8Unorm,
+            SIDE,
+            SIDE,
+        );
+        descriptor.usage = rt::TextureUsage::SHADER_READ;
+        descriptor.storage_mode = rt::StorageMode::Shared;
+        let row = 4 * u64::from(SIDE);
+        let whole = rt::Region {
+            origin: [0; 3],
+            size: [SIDE, SIDE, 1],
+        };
+        let write = |texture: &rt::Texture, byte: u8| {
+            let bytes = vec![byte; TEXTURE_BYTES as usize];
+            (texture.replace_region(whole, 0, 0, bytes[..].into(), row, 0)).map_err(of_rt)
+        };
+
+        let copied = self.scratch(rt::MemoryClass::Shared, TEXTURE_BYTES)?;
+        let index = self.on.next_index(rt::IndexClass::Texture);
+        let texture = (device.new_texture(&descriptor, Some(index))).map_err(of_rt)?;
+        write(&texture, BEFORE)?;
+        let status = self.held_while(
+            |held| {
+                let mut blit = held.blit_command_encoder().map_err(of_rt)?;
+                let layout = rt::BufferLayout {
+                    offset: 0,
+                    bytes_per_row: row,
+                    bytes_per_image: 0,
+                };
+                let from = rt::TexturePlace::default();
+                (blit.copy_from_texture_to_buffer(&texture, from, whole.size, &copied, layout))
+                    .map_err(of_rt)?;
+                blit.end_encoding();
+                Ok(())
+            },
+            || write(&texture, AFTER),
+        )?;
+        let texture = Seen {
+            status,
+            bytes: read(&copied, TEXTURE_BYTES)?,
+        };
+
+        let state = (self.render_pipelines.get(states.draws.0 as usize))
+            .ok_or_else(|| Failure::named("NoSuchHandle", "the draws' render pipeline"))?;
+        let drawn = self.scratch(rt::MemoryClass::Shared, DRAWN_BYTES)?;
+        let mut commands = rt::IndirectCommandBufferDescriptor::new();
+        commands.command_types = rt::IndirectCommandType::DRAW;
+        commands.inherit_pipeline_state = true;
+        commands.inherit_buffers = true;
+        let commands = (device.new_indirect_command_buffer(&commands, 2)).map_err(of_rt)?;
+        let draw = |instance: u32| {
+            (commands.indirect_render_command(instance))
+                .and_then(|command| {
+                    command.draw_primitives(rt::PrimitiveType::Point, 0, 3, 1, instance)
+                })
+                .map_err(of_rt)
+        };
+        commands.reset(0..2).map_err(of_rt)?;
+        draw(0)?;
+        let status = self.held_while(
+            |held| {
+                let pass = rt::RenderPassDescriptor {
+                    render_target_width: 16,
+                    render_target_height: 16,
+                    default_raster_sample_count: 1,
+                    ..rt::RenderPassDescriptor::default()
+                };
+                let mut render = held.render_command_encoder(&pass).map_err(of_rt)?;
+                render.set_render_pipeline_state(state).map_err(of_rt)?;
+                let params = PARAMS.map(u32::to_le_bytes).concat();
+                render.set_vertex_bytes(&params, 0).map_err(of_rt)?;
+                (render.set_vertex_buffer(Some(&drawn), 0, 1)).map_err(of_rt)?;
+                (render.execute_commands_in_buffer(&commands, 0..2)).map_err(of_rt)?;
+                render.end_encoding();
+                Ok(())
+            },
+            || {
+                commands.reset(0..1).map_err(of_rt)?;
+                draw(1)
+            },
+        )?;
+        let commands = Seen {
+            status,
+            bytes: read(&drawn, DRAWN_BYTES)?,
+        };
+
+        let state = self.held_pipeline(states.reads)?;
+        let names = self.scratch(rt::MemoryClass::Shared, 8)?;
+        let texel = self.scratch(rt::MemoryClass::Shared, READ_BYTES)?;
+        let len = (device.heap_texture_size_and_align(&descriptor)).map_err(of_rt)?;
+        let block = (device.take_block(rt::MemoryClass::Shared, len.size)).map_err(of_rt)?;
+        let heap = rt::HeapRange {
+            block: block.id,
+            offset: 0,
+            len: len.size,
+        };
+        let index = self.on.next_index(rt::IndexClass::Texture);
+        let mut made = None;
+        let status = self.held_while(
+            |held| {
+                let mut compute =
+                    (held.compute_command_encoder(rt::DispatchType::Serial)).map_err(of_rt)?;
+                compute.set_compute_pipeline_state(state).map_err(of_rt)?;
+                compute.set_buffer(Some(&names), 0, 0).map_err(of_rt)?;
+                compute.set_buffer(Some(&texel), 0, 1).map_err(of_rt)?;
+                compute.use_heap(block.id).map_err(of_rt)?;
+                (compute.dispatch_threadgroups([1; 3], [1; 3])).map_err(of_rt)?;
+                compute.end_encoding();
+                Ok(())
+            },
+            || {
+                let texture =
+                    (device.new_heap_texture(&descriptor, Some(index), heap, 0)).map_err(of_rt)?;
+                write(&texture, AFTER)?;
+                let id = texture.gpu_resource_id().to_bits().to_le_bytes();
+                let contents = (names.contents())
+                    .ok_or_else(|| Failure::named("NoContents", "the argument buffer"))?;
+                // SAFETY: the buffer holds 8 bytes, and the one command that reads them waits
+                // for the event the host has not yet set.
+                unsafe { contents.as_ptr().copy_from_nonoverlapping(id.as_ptr(), 8) };
+                made = Some(texture);
+                Ok(())
+            },
+        )?;
+        drop(made);
+        let heap_texture = Seen {
+            status,
+            bytes: read(&texel, READ_BYTES)?,
+        };
+        Ok(HostWrites {
+            texture,
+            commands,
+            heap_texture,
         })
     }
 

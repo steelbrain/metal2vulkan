@@ -121,6 +121,7 @@ pub mod heap_metal_sizes;
 pub mod heap_plane_targets;
 pub mod host_detach;
 pub mod host_page_writes;
+pub mod host_writes;
 pub mod imageblock_sizes;
 pub mod imageblock_slice_past_grid;
 pub mod indirect_command_depth;
@@ -616,6 +617,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .into_iter()
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
+    cases.push(Box::new(host_writes::HostWritesBehindAWait));
     cases.extend(
         fence_orders::all()
             .into_iter()

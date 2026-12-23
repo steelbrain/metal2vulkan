@@ -1771,6 +1771,13 @@ impl Side for RtSide<'_> {
         self.signal_before_wait()
     }
 
+    fn host_writes_behind_a_wait(
+        &mut self,
+        states: crate::host_writes::States,
+    ) -> Answer<crate::host_writes::HostWrites> {
+        self.host_writes_behind_wait(states)
+    }
+
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,
@@ -2240,7 +2247,7 @@ mod answered {
     };
 
     /// Each call the side answers, with a case that reaches it.
-    const CALLS: [(&str, &str); 26] = [
+    const CALLS: [(&str, &str); 27] = [
         (
             "heap_buffer_size_and_align",
             crate::cases::device_queries::HEAP_BUFFERS,
@@ -2264,6 +2271,10 @@ mod answered {
         (
             "signal_before_a_wait",
             crate::cases::event_orders::SIGNAL_BEFORE_WAIT,
+        ),
+        (
+            "host_writes_behind_a_wait",
+            crate::cases::host_writes::HOST_WRITES,
         ),
         (
             "event_wait_behind_a_running_signal",

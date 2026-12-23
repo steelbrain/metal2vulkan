@@ -6430,6 +6430,228 @@ impl Side for MetalSide {
         })
     }
 
+    fn host_writes_behind_a_wait(
+        &mut self,
+        states: crate::host_writes::States,
+    ) -> Answer<crate::host_writes::HostWrites> {
+        use crate::host_writes::{
+            HostWrites, Seen, AFTER, BEFORE, DRAWN_BYTES, PARAMS, READ_BYTES, SIDE, TEXTURE_BYTES,
+        };
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: the descriptor constructor reads only the format and the size it is given.
+            let descriptor = unsafe {
+                MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+                    MTLPixelFormat::RGBA8Unorm,
+                    SIDE as usize,
+                    SIDE as usize,
+                    false,
+                )
+            };
+            descriptor.setUsage(MTLTextureUsage::ShaderRead);
+            descriptor.setStorageMode(MTLStorageMode::Shared);
+            let row = 4 * SIDE as usize;
+            let size = MTLSize {
+                width: SIDE as usize,
+                height: SIDE as usize,
+                depth: 1,
+            };
+            let origin = MTLOrigin { x: 0, y: 0, z: 0 };
+            let write = |texture: &ProtocolObject<dyn MTLTexture>, byte: u8| {
+                let bytes = vec![byte; TEXTURE_BYTES as usize];
+                // SAFETY: `bytes` holds the region's `SIDE` rows of `row` bytes.
+                unsafe {
+                    texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
+                        MTLRegion { origin, size },
+                        0,
+                        std::ptr::NonNull::from(&bytes[..]).cast(),
+                        row,
+                    );
+                }
+            };
+            let shared = |length: u64| {
+                (self.device)
+                    .newBufferWithLength_options(
+                        length as usize,
+                        MTLResourceOptions::StorageModeShared,
+                    )
+                    .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))
+            };
+            let read = |buffer: &ProtocolObject<dyn MTLBuffer>, length: u64| {
+                // SAFETY: the buffer is Shared and `length` bytes long, and the command buffer that
+                // writes it completed or is recorded as one that never did.
+                unsafe {
+                    std::slice::from_raw_parts(
+                        buffer.contents().cast::<u8>().as_ptr(),
+                        length as usize,
+                    )
+                }
+                .to_vec()
+            };
+
+            let copied = shared(TEXTURE_BYTES)?;
+            let texture = (self.device.newTextureWithDescriptor(&descriptor))
+                .ok_or_else(|| Failure::named("NewTextureWithDescriptor", "returned nil"))?;
+            write(&texture, BEFORE);
+            let status = self.held_while(
+                |held| {
+                    let blit = (held.blitCommandEncoder())
+                        .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                    // SAFETY: the copy is the texture's whole level, whose rows fill the buffer.
+                    unsafe {
+                        blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
+                            &texture,
+                            0,
+                            0,
+                            origin,
+                            size,
+                            &copied,
+                            0,
+                            row,
+                            TEXTURE_BYTES as usize,
+                        );
+                    }
+                    blit.endEncoding();
+                    Ok(())
+                },
+                || {
+                    write(&texture, AFTER);
+                    Ok(())
+                },
+            )?;
+            let texture = Seen {
+                status,
+                bytes: read(&copied, TEXTURE_BYTES),
+            };
+
+            let state = self.held_render_state(states.draws)?;
+            let drawn = shared(DRAWN_BYTES)?;
+            let made = MTLIndirectCommandBufferDescriptor::new();
+            made.setCommandTypes(MTLIndirectCommandType::Draw);
+            made.setInheritPipelineState(true);
+            made.setInheritBuffers(true);
+            // SAFETY: a count of two commands, which every index below is under.
+            let commands = unsafe {
+                (self.device).newIndirectCommandBufferWithDescriptor_maxCommandCount_options(
+                    &made,
+                    2,
+                    MTLResourceOptions::StorageModeShared,
+                )
+            }
+            .ok_or_else(|| Failure::named("NewIndirectCommandBuffer", "returned nil"))?;
+            let draw = |instance: usize| {
+                // SAFETY: `instance` is 0 or 1, and the draw reads no buffer of its own.
+                unsafe {
+                    (commands.indirectRenderCommandAtIndex(instance))
+                        .drawPrimitives_vertexStart_vertexCount_instanceCount_baseInstance(
+                            MTLPrimitiveType::Point,
+                            0,
+                            3,
+                            1,
+                            instance,
+                        );
+                }
+            };
+            // SAFETY: the range is the buffer's two commands.
+            unsafe { commands.resetWithRange(NSRange::new(0, 2)) };
+            draw(0);
+            let status = self.held_while(
+                |held| {
+                    let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+                    pass.setRenderTargetWidth(16);
+                    pass.setRenderTargetHeight(16);
+                    pass.setDefaultRasterSampleCount(1);
+                    let render = (held.renderCommandEncoderWithDescriptor(&pass))
+                        .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil"))?;
+                    render.setRenderPipelineState(&state);
+                    let params = PARAMS;
+                    // SAFETY: the bytes are the two words the vertex function reads at index 0,
+                    // the buffer holds the 32 words it writes at index 1, and the range is the
+                    // command buffer's two commands.
+                    unsafe {
+                        render.setVertexBytes_length_atIndex(
+                            std::ptr::NonNull::from(&params).cast(),
+                            8,
+                            0,
+                        );
+                        render.setVertexBuffer_offset_atIndex(Some(&drawn), 0, 1);
+                        render.executeCommandsInBuffer_withRange(&commands, NSRange::new(0, 2));
+                    }
+                    render.endEncoding();
+                    Ok(())
+                },
+                || {
+                    // SAFETY: the range is the first of the two commands.
+                    unsafe { commands.resetWithRange(NSRange::new(0, 1)) };
+                    draw(1);
+                    Ok(())
+                },
+            )?;
+            let commands = Seen {
+                status,
+                bytes: read(&drawn, DRAWN_BYTES),
+            };
+
+            let state = (self.pipelines.get(states.reads.0 as usize))
+                .ok_or_else(|| Failure::named("NoSuchHandle", "the reads' compute pipeline"))?;
+            let names = shared(8)?;
+            let texel = shared(READ_BYTES)?;
+            let fits = self
+                .device
+                .heapTextureSizeAndAlignWithDescriptor(&descriptor);
+            let of_heap = MTLHeapDescriptor::new();
+            of_heap.setStorageMode(MTLStorageMode::Shared);
+            of_heap.setSize(fits.size.max(1 << 16));
+            let heap = (self.device.newHeapWithDescriptor(&of_heap))
+                .ok_or_else(|| Failure::named("NewHeapWithDescriptor", "returned nil"))?;
+            let mut made = None;
+            let status = self.held_while(
+                |held| {
+                    let compute = (held.computeCommandEncoder())
+                        .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))?;
+                    compute.setComputePipelineState(state);
+                    // SAFETY: the kernel reads one resource ID of buffer 0 and writes one texel's
+                    // four floats to buffer 1, which hold them.
+                    unsafe {
+                        compute.setBuffer_offset_atIndex(Some(&names), 0, 0);
+                        compute.setBuffer_offset_atIndex(Some(&texel), 0, 1);
+                    }
+                    compute.useHeap(&heap);
+                    let one = MTLSize {
+                        width: 1,
+                        height: 1,
+                        depth: 1,
+                    };
+                    compute.dispatchThreadgroups_threadsPerThreadgroup(one, one);
+                    compute.endEncoding();
+                    Ok(())
+                },
+                || {
+                    let texture =
+                        (heap.newTextureWithDescriptor(&descriptor)).ok_or_else(|| {
+                            Failure::named("NewTextureWithDescriptor", "on the heap returned nil")
+                        })?;
+                    write(&texture, AFTER);
+                    let id = texture.gpuResourceID().to_raw();
+                    // SAFETY: the buffer is Shared and holds 8 bytes, and the one command that
+                    // reads them waits for the event the host has not yet set.
+                    unsafe { names.contents().cast::<u64>().as_ptr().write(id) };
+                    made = Some(texture);
+                    Ok(())
+                },
+            )?;
+            drop(made);
+            let heap_texture = Seen {
+                status,
+                bytes: read(&texel, READ_BYTES),
+            };
+            Ok(HostWrites {
+                texture,
+                commands,
+                heap_texture,
+            })
+        })
+    }
+
     fn event_wait_behind_a_running_signal(
         &mut self,
         shared: bool,
@@ -10847,6 +11069,34 @@ impl MetalSide {
             RenderCommandStep::Reset => encoder.reset(),
         }
         Ok(())
+    }
+}
+
+impl MetalSide {
+    /// One command buffer of a queue of its own that waits for a shared event at 1 and then runs
+    /// what `encode` encodes; [`crate::host_writes::SETTLING`] after its commit `host` runs, then
+    /// the host sets the event, whatever `host` answered. Its status once it completed.
+    fn held_while(
+        &self,
+        encode: impl FnOnce(&ProtocolObject<dyn MTLCommandBuffer>) -> Answer<()>,
+        host: impl FnOnce() -> Answer<()>,
+    ) -> Answer<crate::event_orders::Status> {
+        let event = (self.device.newSharedEvent())
+            .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+        let as_event: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event);
+        let queue = (self.device.newCommandQueue())
+            .ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))?;
+        let held = (queue.commandBuffer())
+            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+        held.encodeWaitForEvent_value(as_event, 1);
+        encode(&held)?;
+        let done = completion_channel(&held);
+        held.commit();
+        std::thread::sleep(crate::host_writes::SETTLING);
+        let wrote = host();
+        event.setSignaledValue(1);
+        let status = settled(&done, &held);
+        wrote.map(|()| status)
     }
 }
 

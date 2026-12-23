@@ -2443,6 +2443,19 @@ pub trait Side {
         Err(Failure::unavailable("signal_before_a_wait"))
     }
 
+    /// What three command buffers, each held by a shared event, saw of what the host wrote after
+    /// their commit and before it set the event's value ([`crate::host_writes::HostWrites`]): a
+    /// texture, an indirect command buffer's commands and a new heap texture's name.
+    ///
+    /// One call, because the fact is an order between a commit, a host write and a signal.
+    fn host_writes_behind_a_wait(
+        &mut self,
+        states: crate::host_writes::States,
+    ) -> Answer<crate::host_writes::HostWrites> {
+        let _ = states;
+        Err(Failure::unavailable("host_writes_behind_a_wait"))
+    }
+
     /// What the wait-behind-a-running-signal probe observed
     /// ([`crate::event_orders::WaitBehindRunningSignal`]) on an `MTLSharedEvent` where `shared`,
     /// else an `MTLEvent`: a command buffer that waits for a signal another queue's command buffer

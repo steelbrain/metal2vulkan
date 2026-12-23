@@ -195,8 +195,25 @@ impl Event {
     /// signal above `value` is the semaphore's next count, and one at or below it is left out,
     /// as after a host's set. A command buffer that waits for `value` or below goes at once, and
     /// a host wait it meets ends.
+    ///
+    /// What the host wrote before the call goes ahead of the command buffers that wait for
+    /// `value`, committed before those writes or after them, as
+    /// [`SharedEvent::set_signaled_value`] says.
     pub fn restore_signaled_value(&self, value: u64) {
         let inner = &self.inner;
+        if value <= lock(&inner.state).floor {
+            return;
+        }
+        let work = &inner.core.work;
+        // What the CPU set of indirect command buffers' commands goes in an upload ahead of them
+        // too. A scheduled handler runs on the submit thread, where a full upload cannot wait.
+        if let Some(indirect) = &inner.core.indirect {
+            if crate::command::not_in_scheduled_handler().is_ok() {
+                // Where it fails, what was set waits for the next commit, whose call answers it.
+                let _ = indirect.encoded.upload(&inner.core);
+            }
+        }
+        work.host_raises();
         let reached = {
             let mut state = lock(&inner.state);
             if value <= state.floor {
@@ -228,6 +245,11 @@ impl SharedEvent {
     /// `setSignaledValue:`: raises the host's floor to `value`; a value not above it changes
     /// nothing. The semaphore is never signalled from the host. Segments the submit thread holds
     /// and host waits that the new value meets go on, and listeners it reaches run.
+    ///
+    /// Those segments see what the host wrote before the call, their command buffer's commit
+    /// before the write or after it: a `replaceRegion:`, a new texture, and the commands of an
+    /// indirect command buffer, encoded or reset. Where the call is made in a scheduled handler,
+    /// or the memory for them fails, those commands wait for the next commit instead.
     pub fn set_signaled_value(&self, value: u64) {
         self.event.restore_signaled_value(value);
     }
