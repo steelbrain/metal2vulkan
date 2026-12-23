@@ -10,6 +10,8 @@
 //!   reads through;
 //! - pointer indexing, and an argument buffer that points at others: `ab_indexed`'s thread `g`
 //!   reads the texture of element `g` of an array of argument buffers a pointer member reaches;
+//! - a texture view an argument buffer holds, made again as a view of another texture
+//!   (`Texture::retarget_views`), which `ab_read` reads through the ID the buffer held before;
 //! - buffers behind device addresses (`ab_pointers`): `ab_sum` adds two buffers an argument
 //!   buffer's two pointer members reach, `ab_address` reads a buffer through a `gpuAddress` the
 //!   CPU wrote into a constant buffer, and `ab_slot_address` stores a slot pointer converted to an
@@ -274,6 +276,58 @@ pub(crate) mod on_device {
             assert_eq!(float4s(&out, 1), [TEXELS[0]], "{name}");
             drop((texture, command_buffer));
             println!("{name}: a texture read through an argument buffer a kernel wrote");
+        });
+    }
+
+    /// An argument buffer holds the resource ID of a texture view, and a kernel reads the view's
+    /// texture through it. Once that has retired the view is made again as one of another texture:
+    /// it has the ID the buffer holds, and the same dispatch reads the other texture's texel.
+    #[test]
+    fn every_device_reads_another_texture_through_the_held_id_of_a_retargeted_view() {
+        let Some(library) = library("ab_tier2") else {
+            return;
+        };
+        each_device(Label::ArgumentTierRetargeted, |name, _, device| {
+            let read = state(name, &device, &library, "ab_read");
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let from = texture(name, &device, 1, 1, &TEXELS[..1]);
+            let onto = texture(name, &device, 1, 2, &TEXELS[1..2]);
+            let (format, kind) = (PixelFormat::RGBA32Float, TextureType::Type2D);
+            let view = (from.new_texture_view(format, kind, 0..1, 0..1, Some(3)))
+                .unwrap_or_else(|error| panic!("{name}: a view: {error}"));
+            let mut shared = Shared::new(&device);
+            let held = shared.of(&device, &view.gpu_resource_id().to_bits().to_le_bytes());
+            let out = shared.of(&device, &[0; 16]);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let texel = |view: &Texture| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                encoder.set_compute_pipeline_state(&read).expect("a state");
+                encoder.set_buffer(Some(&held), 0, 0).expect("held");
+                encoder.set_buffer(Some(&out), 0, 1).expect("out");
+                (encoder.use_resource(Resource::Texture(view), ResourceUsage::READ))
+                    .expect("a texture");
+                (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+                float4s(&out, 1)
+            };
+            assert_eq!(texel(&view), [TEXELS[0]], "{name}: the view as made");
+            let again = (Texture::retarget_views(&[&view], &onto))
+                .unwrap_or_else(|error| panic!("{name}: the view made again: {error}"));
+            assert_eq!(
+                again[0].gpu_resource_id().to_bits(),
+                view.gpu_resource_id().to_bits(),
+                "{name}: the ID"
+            );
+            drop((view, from));
+            assert_eq!(texel(&again[0]), [TEXELS[1]], "{name}: the other's texel");
+            println!("{name}: a held ID read another texture once its view was retargeted");
         });
     }
 

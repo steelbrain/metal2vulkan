@@ -900,6 +900,12 @@ pub enum Refusal {
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, `probes/memoryless_uses.m`: every view
     /// of a memoryless texture is nil).
     MemorylessView,
+    /// A texture that is no view of another, among those
+    /// [`Texture::retarget_views`](crate::Texture::retarget_views) makes again as views of another
+    /// image: it has no levels and slices of an image under it to take of the other.
+    ///
+    /// Basis: ours (the call has no Metal counterpart).
+    NotATextureView,
     /// [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy
     /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
@@ -4139,6 +4145,9 @@ impl fmt::Display for Refusal {
                 f.write_str("the CPU reaches no Private or Memoryless texture")
             }
             Refusal::MemorylessView => f.write_str("a Memoryless texture has no views"),
+            Refusal::NotATextureView => {
+                f.write_str("the texture to retarget is no view of another texture")
+            }
             Refusal::TextureRegion { level, slice } => write!(
                 f,
                 "the region of level {level}, slice {slice} is not inside the texture"

@@ -3500,7 +3500,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   or a cube array's faces as
   a 2D texture (one face) or a 2D array (any faces), six of a cube array's faces as a cube, and a
   cube as a cube array of one cube, each over any level subrange. A view of a view is a view of
-  the first parent. Metal's validation stops an empty range of levels or slices or one past the
+  the first parent. `Texture::retarget_views` makes views again as views of another texture, each
+  at its index and so with its resource ID, for a surface whose image changes; no work that reads
+  one through its index may be in flight then. Metal's validation stops an empty range of levels or slices or one past the
   parent's (`Refusal::TextureViewRange`), a slice count the view's type does not take
   (`Refusal::TextureViewSlices`), and another pixel format of a texture made without
   `PixelFormatView` usage (`Refusal::TextureViewFormat`). Every view of a texture of `Memoryless`

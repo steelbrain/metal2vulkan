@@ -38,7 +38,7 @@
 //! ([`CommandBuffer::present_drawable`](crate::CommandBuffer::present_drawable)).
 
 use crate::alias::{Homed, Moved, Placement};
-use crate::arrays::{Owner, ResourceId};
+use crate::arrays::{Owner, ResourceId, Sampled};
 use crate::buffer::{check_length, check_place, Buffer, BufferInner, BufferObject};
 use crate::coherence::Point;
 use crate::copy_out;
@@ -1139,6 +1139,9 @@ struct View {
     /// The swizzle its texels are sampled and read through: the one it was made with over its
     /// parent's, as Metal combines them, or its parent's where it was made with none.
     reads: TextureSwizzleChannels,
+    /// The swizzles of its chain of views alone, combined, without that of the texture under them
+    /// ([`Texture::retarget_views`]).
+    over: TextureSwizzleChannels,
     views: Views,
     /// The view is of a format the device stores, which its texture, made for shader writes,
     /// lists, but the device's optimal image format query made the image without the storage usage
@@ -1150,6 +1153,59 @@ struct View {
     /// The view has a storage element through the storage usage its image took for the view's
     /// format alone ([`Plan`]'s `extended`): the image holds no storage view of its own format.
     extended: bool,
+}
+
+/// What a texture view places at its index once its image views are made
+/// ([`Texture::view_made`]).
+struct ViewElements {
+    index: Option<u32>,
+    /// Its sampled and storage elements and its second plane's, and its sampled view where its
+    /// image is read through the feedback loop, as [`Arrays::place_texture`](crate::arrays::Arrays::place_texture) takes them.
+    elements: (Option<Sampled>, Option<vk::ImageView>, Option<Sampled>),
+    looped: Option<vk::ImageView>,
+}
+
+/// An index a view is placed at and its owner word, where it has one.
+type PlacedIndex = Option<(u32, Owner)>;
+
+/// A texture view whose image views are made ([`Texture::view_made`]): what it places at its
+/// index, and what makes the texture of it from there.
+struct MadeView<F> {
+    at: ViewElements,
+    finish: F,
+}
+
+impl<F: FnOnce(PlacedIndex) -> Texture> MadeView<F> {
+    /// The view placed at its index.
+    ///
+    /// Err: as [`ViewElements::place`].
+    fn place(self, core: &Core) -> Result<Texture, Error> {
+        Ok((self.finish)(self.at.place(core)?))
+    }
+}
+
+impl ViewElements {
+    /// Places the view at its index, where it has one: the index and its owner word.
+    ///
+    /// Err: as [`Arrays::place_texture`](crate::arrays::Arrays::place_texture).
+    fn place(self, core: &Core) -> Result<PlacedIndex, Error> {
+        let Some(index) = self.index else {
+            return Ok(None);
+        };
+        // SAFETY: the view's image views are live, held by what makes its texture next; the image,
+        // and its second plane, are in their home layouts whenever work uses them; a second plane
+        // is made only where the set holds the second-plane array.
+        let owner = unsafe {
+            (core.arrays).place_texture(
+                &core.device,
+                &core.counters,
+                index,
+                self.elements,
+                (self.looped, None),
+            )
+        }?;
+        Ok(Some((index, owner)))
+    }
 }
 
 /// A texture view's image views, which the reaper frees once the view is gone.
@@ -8488,6 +8544,62 @@ impl Texture {
         self.view(pixel_format, texture_type, levels, slices, swizzle, index)
     }
 
+    /// No Metal counterpart: each of `views`, texture views ([`Texture::new_texture_view`]) of one
+    /// or more images, made again as a view of `onto`, for a consumer that gives a surface another
+    /// image: a new texture for each, in their order. Each is of its old view's pixel format, type
+    /// and swizzle, over the levels and slices of `onto` that the old one has of its own image,
+    /// with the extent `onto` has there, and takes the old one's index, and so its
+    /// `gpuResourceID`, where the two images were made with one swizzle. A view of a view is one
+    /// of the image under it, so the views come in any order, and one whose parent view was
+    /// released already is taken too.
+    ///
+    /// All or none: where one is refused, no index is written, and every old view reads as it did.
+    /// A view costs the image views and the one write of its index's elements that making it
+    /// costs, and no copy.
+    ///
+    /// The old textures stay valid. A command buffer that uses one as an attachment, or in a blit
+    /// or a resolve, holds it with its image and names both itself, so it reads and writes the old
+    /// image to its end, whenever it was committed. One whose functions reach it, through a slot, an
+    /// argument buffer or an indirect command, reads the index's element: it must have retired
+    /// before the call, as before any other texture takes an index in use
+    /// ([`Device::new_texture`]), and one still being recorded with an old view bound must have been
+    /// committed and have retired. The runtime does not see what an argument buffer's handles
+    /// reach, and does not check it. After the call an argument buffer that holds the ID reads
+    /// `onto`; binding calls and `use_resource` take the new textures, as the old ones name the old
+    /// image to the encoders' hazards.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for a texture of another device than `onto`'s;
+    /// [`Refusal::NotATextureView`] for one that is no view of another texture, as a texture
+    /// buffer's is not; as [`Texture::new_texture_view`] of `onto`, [`Refusal::TextureViewRange`]
+    /// for levels or slices past its among them.
+    pub fn retarget_views(views: &[&Texture], onto: &Texture) -> Result<Vec<Texture>, Error> {
+        let core = &onto.inner.core;
+        let again = |view: &&Texture| {
+            let inner = &view.inner;
+            if !view.is_of(core) {
+                return Err(Error::Refused(Refusal::OtherDevice));
+            }
+            let Some(of) = &inner.view else {
+                return Err(Error::Refused(Refusal::NotATextureView));
+            };
+            let d = &inner.descriptor;
+            let [level, layer] = of.base;
+            let levels = level..level + d.mipmap_level_count;
+            let slices = layer..layer + self::slices(d);
+            onto.view_range(&levels, &slices)?;
+            let index = inner.index.map(|(index, _)| index);
+            let kind = (d.pixel_format, d.texture_type);
+            onto.view_made(kind, levels, slices, (of.over, d.swizzle), index)
+        };
+        let made = (views.iter().map(again)).collect::<Result<Vec<_>, _>>()?;
+        // What a placement needs that can fail, before the first: a view's index is granted.
+        if made.iter().any(|view| view.at.elements.2.is_some()) {
+            // SAFETY: the device is the set's.
+            unsafe { core.arrays.plane_set_made(&core.device, &core.counters) }?;
+        }
+        (made.into_iter()).map(|view| view.place(core)).collect()
+    }
+
     /// What a pass renders a two-plane RGB or converted texture through, where one may
     /// ([`Planes`]'s `floats`): its image of floats' element of set 1, the texture's second
     /// element, its chroma plane, and a converted texture's layout, range and matrix; `None` for
@@ -8610,17 +8722,30 @@ impl Texture {
         swizzle: Option<TextureSwizzleChannels>,
         index: Option<u32>,
     ) -> Result<Texture, Error> {
-        use TextureType as T;
+        self.view_range(&levels, &slices)?;
         let inner = &self.inner;
-        let p = &inner.descriptor;
-        let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
+        if let Body::Texels(_) = inner.body {
+            return self.texel_view(pixel_format, texture_type, swizzle, index);
+        }
+        let own = (inner.view.as_ref()).map_or(TextureSwizzleChannels::DEFAULT, |view| view.over);
+        // The view reads through its swizzle over this texture's, and its descriptor answers the
+        // swizzle it was made with.
+        let over = swizzle.map_or(own, |swizzle| combined(own, swizzle));
+        let swizzles = (over, swizzle.unwrap_or(inner.descriptor.swizzle));
+        let kind = (pixel_format, texture_type);
+        (self.view_made(kind, levels, slices, swizzles, index)?).place(&inner.core)
+    }
+
+    /// The refusals of a view over `levels` and `slices` that its format and type do not decide.
+    fn view_range(&self, levels: &Range<u32>, slices: &Range<u32>) -> Result<(), Error> {
+        let p = &self.inner.descriptor;
         // Metal answers nil for every view of a memoryless texture.
         if p.storage_mode == StorageMode::Memoryless {
             return Err(Error::Refused(Refusal::MemorylessView));
         }
         // A YCbCr texture held as its planes has no view. An alpha plane over a surface
         // takes the same view checks as one held by the image below.
-        if inner.held_as_planes() {
+        if self.inner.held_as_planes() {
             return Err(Error::Unsupported(Gap::YCbCrPlanes {
                 pixel_format: p.pixel_format,
                 cause: YCbCrPlanesGap::View,
@@ -8640,8 +8765,28 @@ impl Texture {
                 slice_count,
             }));
         }
+        Ok(())
+    }
+
+    /// What a view of this texture's image of the pixel format and type `kind` places at `index`,
+    /// and what makes the texture of it once it is placed: its image views are made, over `levels`
+    /// and `slices` in range ([`view_range`](Self::view_range)). Of `swizzles`, the first is its
+    /// chain of views' alone ([`View`]'s `over`), and the second what its descriptor answers.
+    fn view_made(
+        &self,
+        (pixel_format, texture_type): (PixelFormat, TextureType),
+        levels: Range<u32>,
+        slices: Range<u32>,
+        (over, swizzle): (TextureSwizzleChannels, TextureSwizzleChannels),
+        index: Option<u32>,
+    ) -> Result<MadeView<impl FnOnce(PlacedIndex) -> Texture + use<>>, Error> {
+        use TextureType as T;
+        let inner = &self.inner;
+        let p = &inner.descriptor;
+        let gap = |kind| Err(Error::Unsupported(Gap::TextureView { kind }));
+        let (level_count, slice_count) = (levels.end - levels.start, slices.end - slices.start);
         if let Body::Texels(_) = inner.body {
-            return self.texel_view(pixel_format, texture_type, swizzle, index);
+            return gap(TextureViewKind::TextureBuffer);
         }
         // Metal casts no 4:2:2 texture to a view.
         if matches!(p.pixel_format, PixelFormat::GBGR422 | PixelFormat::BGRG422) {
@@ -8703,9 +8848,7 @@ impl Texture {
             _ => slice_count,
         };
         d.pixel_format = pixel_format;
-        // The view reads through its swizzle over this texture's, and its descriptor answers the
-        // swizzle it was made with.
-        let reads = swizzle.map_or(inner.reads(), |swizzle| combined(inner.reads(), swizzle));
+        let reads = combined(inner.root().descriptor.swizzle, over);
         d.swizzle = reads;
         // A view takes its descriptor's checks but the swizzle's with its usage, which Metal
         // makes of a texture's own descriptor alone.
@@ -8883,35 +9026,15 @@ impl Texture {
         // Its image is an encoder's to move where its parent's is.
         let unasked = (sampled.and(root.unasked))
             .and_then(|_| self::unasked(&plan, &d, image.home, (true, plane_element.is_some())));
-        let index = match index {
-            Some(index) => {
-                let element = match plan.read {
-                    true => sampled.map(|view| (view, image.home)),
-                    false => sampled.zip(unasked),
-                };
-                let looped = sampled.filter(|_| image.looped());
-                // SAFETY: the view's image views are live; the image, and its second plane, are in
-                // their home layouts whenever work uses them; a second plane is made only where
-                // the set holds the second-plane array.
-                let owner = unsafe {
-                    (core.arrays).place_texture(
-                        &core.device,
-                        &core.counters,
-                        index,
-                        (element, storage, plane_element),
-                        (looped, None),
-                    )
-                }?;
-                Some((index, owner))
-            }
-            None => None,
+        let element = match plan.read {
+            true => sampled.map(|view| (view, image.home)),
+            false => sampled.zip(unasked),
         };
-        // It counts live while it lives where its second plane is its element of set 2
-        // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
-        let two_plane = index.is_some() && plane_element.is_some();
-        if two_plane && unasked.is_none() {
-            core.counters.rise(Gauge::TwoPlaneTextures);
-        }
+        let at = ViewElements {
+            index,
+            elements: (element, storage, plane_element),
+            looped: sampled.filter(|_| image.looped()),
+        };
         let parent = match &inner.view {
             Some(view) => Arc::clone(&view.parent),
             None => Arc::clone(&self.inner),
@@ -8924,53 +9047,63 @@ impl Texture {
             owed: named.owed.clone(),
         });
         let clear_converted = formats::clear_converted(d.pixel_format);
-        let mut view = TextureInner {
-            core: Arc::clone(&inner.core),
-            descriptor: TextureDescriptor {
-                swizzle: swizzle.unwrap_or(p.swizzle),
-                ..d
-            },
-            body: Body::Image(Arc::clone(image)),
-            format: plan.format,
-            storage_reads: plan.storage_reads,
-            alias,
-            views_usage,
-            attachment_word,
-            unit: plan.unit,
-            index,
-            word: plan.word,
-            id: inner.id,
-            heap: inner.heap.clone(),
-            place: inner.place.clone(),
-            named,
-            view: Some(View {
-                parent,
-                base,
-                reads,
-                views,
-                unextended,
-                extended,
-            }),
-            emulation: plan.emulation,
-            unasked,
-            declared: AtomicBool::new(false),
-            attachments: Mutex::default(),
-            shadow,
-            levels: Mutex::new(None),
-            two_plane,
-            clear_converted,
-            plain: false,
-            planes: None,
-            rows: None,
-            transient_fetch: None,
-            stencil: Mutex::new(None),
+        let (core, image) = (Arc::clone(core), Arc::clone(image));
+        let (id, heap, place) = (inner.id, inner.heap.clone(), inner.place.clone());
+        let device = self.device.clone();
+        let finish = move |index: PlacedIndex| {
+            // It counts live while it lives where its second plane is its element of set 2
+            // ([`Gauge::TwoPlaneTextures`]), as a texture's own does.
+            let two_plane = index.is_some() && plane_element.is_some();
+            if two_plane && unasked.is_none() {
+                core.counters.rise(Gauge::TwoPlaneTextures);
+            }
+            let mut view = TextureInner {
+                core,
+                descriptor: TextureDescriptor { swizzle, ..d },
+                body: Body::Image(image),
+                format: plan.format,
+                storage_reads: plan.storage_reads,
+                alias,
+                views_usage,
+                attachment_word,
+                unit: plan.unit,
+                index,
+                word: plan.word,
+                id,
+                heap,
+                place,
+                named,
+                view: Some(View {
+                    parent,
+                    base,
+                    reads,
+                    over,
+                    views,
+                    unextended,
+                    extended,
+                }),
+                emulation: plan.emulation,
+                unasked,
+                declared: AtomicBool::new(false),
+                attachments: Mutex::default(),
+                shadow,
+                levels: Mutex::new(None),
+                two_plane,
+                clear_converted,
+                plain: false,
+                planes: None,
+                rows: None,
+                transient_fetch: None,
+                stencil: Mutex::new(None),
+            };
+            view.plain = view.reads_plain();
+            view.note_extended();
+            Texture {
+                inner: Arc::new(view),
+                device,
+            }
         };
-        view.plain = view.reads_plain();
-        view.note_extended();
-        Ok(Texture {
-            inner: Arc::new(view),
-            device: self.device.clone(),
-        })
+        Ok(MadeView { at, finish })
     }
 
     /// The view [`Texture::view`] makes of a texture buffer, its one level and slice in range: of
