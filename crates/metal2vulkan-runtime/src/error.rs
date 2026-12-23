@@ -2885,7 +2885,9 @@ pub enum RenderPassKind {
     /// resolve mode is; or the two aspects of one depth-stencil attachment resolving where the
     /// device pairs no such resolves (`independentResolveNone` for one aspect alone,
     /// `independentResolve` for two modes; VUID-VkRenderingInfo-pDepthAttachment-06104 and
-    /// -06105).
+    /// -06105). Without the attachment feedback loop, whose passes are render pass objects, one
+    /// aspect alone is such a pair too where the pass attaches no other
+    /// (VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03185).
     ResolveFilter,
     /// A store action an encoder sets that does not resolve (`setColorStoreAction:atIndex:` and
     /// its depth and stencil siblings), for an attachment whose pass left its store action

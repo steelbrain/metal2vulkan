@@ -62,12 +62,13 @@
 //! list its image was made with (`VUID-VkRenderPassBeginInfo-framebuffer-03214`), and a drawable's
 //! swapchain may make its images with none. A depth or stencil format's aspect the pass does not
 //! attach is loaded and not stored (`VK_ATTACHMENT_STORE_OP_NONE`), so its texels stay as they
-//! were, as a dynamic rendering without that attachment leaves them.
+//! were, as a dynamic rendering without that attachment leaves them. So is an aspect of a resolve's
+//! format that the pass does not resolve.
 
 use crate::counters::Gauge;
 use crate::device::{lock, Core};
 use crate::error::Error;
-use crate::pass::{Pass, RenderPassDescriptor, StoreAction, Target};
+use crate::pass::{Pass, RenderPassDescriptor, Resolve, StoreAction, Target};
 use crate::reaper::{Free, Job};
 use crate::texture::AttachmentView;
 use ash::vk;
@@ -247,7 +248,7 @@ impl Shape {
 
     /// The same object with every attachment but a resolve's loaded: a pass's begin again after
     /// its encoder ended its rendering early, which loads what it stored. A resolve's attachment,
-    /// which each resolve writes whole, keeps its load.
+    /// of which each resolve writes an aspect whole or not at all, keeps its loads.
     pub(crate) fn resumed(&self) -> Shape {
         let mut shape = self.clone();
         for a in &mut shape.attachments {
@@ -1063,8 +1064,8 @@ fn color(t: &Target) -> Laid<'_> {
 }
 
 /// A resolve `r` of a pass, in place or through its stand-in: written whole by each resolve as the
-/// rendering ends.
-fn resolved(r: &crate::pass::Resolve) -> Laid<'_> {
+/// rendering ends, a depth and stencil one in both aspects.
+fn resolved(r: &Resolve) -> Laid<'_> {
     let ops = (
         vk::AttachmentLoadOp::DONT_CARE,
         vk::AttachmentStoreOp::STORE,
@@ -1160,12 +1161,19 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
         };
     let depth_resolve = pass.depth.as_ref().and_then(|t| t.resolve.as_deref());
     let stencil_resolve = pass.stencil.as_ref().and_then(|t| t.resolve.as_deref());
+    // An aspect of the resolve's format that the pass does not resolve keeps its texels too.
     let depth_stencil_resolve = depth_resolve.or(stencil_resolve).map(|r| {
-        (
-            resolve(r),
-            depth_resolve.map_or(vk::ResolveModeFlags::NONE, |r| r.mode),
-            stencil_resolve.map_or(vk::ResolveModeFlags::NONE, |r| r.mode),
-        )
+        let mut into = resolved(r);
+        let ops = &mut into.described;
+        let keeps = |mine: Option<_>, flag| mine.is_none() && r.attachment.aspects.contains(flag);
+        if keeps(depth_resolve, vk::ImageAspectFlags::DEPTH) {
+            (ops.load, ops.store) = kept_ops;
+        }
+        if keeps(stencil_resolve, vk::ImageAspectFlags::STENCIL) {
+            (ops.stencil_load, ops.stencil_store) = kept_ops;
+        }
+        let mode = |r: Option<&Resolve>| r.map_or(vk::ResolveModeFlags::NONE, |r| r.mode);
+        (push(into), mode(depth_resolve), mode(stencil_resolve))
     });
     // Of the own inputs form, each colour attachment (and second plane) below the bound is its own input.
     let inputs = own_inputs(pass);

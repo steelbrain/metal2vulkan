@@ -8067,7 +8067,8 @@ cache is answered compile-required on both.
   `VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`, which Vulkan requires, and `Min` and `Max` by their modes
   where `supportedDepthResolveModes` has them; a stencil attachment by `Sample0` alone. A depth
   and a stencil attachment that both resolve resolve into one view, paired as the device's
-  `independentResolve` and `independentResolveNone` allow. The resolve texture takes the
+  `independentResolve` and `independentResolveNone` allow. One that resolves alone into a texture
+  of both aspects leaves the other as it was. The resolve texture takes the
   attachment's pixel format and one sample, and its level the attachment level's width and
   height. Metal resolves into a texture of any usage, and so does the runtime into a one-sample
   colour texture, 2D, a 2D array, a cube or a cube array, whose image is optimal: such a texture
@@ -9136,7 +9137,8 @@ cache is answered compile-required on both.
   a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilter`: `Min` or
   `Max` where `supportedDepthResolveModes` lacks it, the stencil filter `DepthResolvedSample`,
   which no Vulkan resolve mode is, and two aspects paired where `independentResolve` or
-  `independentResolveNone` does not allow it), a store action an encoder sets that does not
+  `independentResolveNone` does not allow it, which without the attachment feedback loop refuses
+  one aspect alone of a texture of both as well), a store action an encoder sets that does not
   resolve an attachment whose pass left it `Unknown` with a resolve texture (`LateStore`: the
   rendering began resolving, as Vulkan fixes the resolve as it begins), a 1D texture's
   attachment, a 3D texture's depth or stencil attachment, a 3D resolve texture whatever its

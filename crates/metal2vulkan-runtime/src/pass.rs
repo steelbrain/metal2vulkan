@@ -1855,7 +1855,7 @@ impl Pass {
                 return Err(gap(RenderPassKind::DepthStencilViews));
             }
             // One view's two aspects resolve as the device pairs them
-            // (VUID-VkRenderingInfo-pDepthAttachment-06086, -06104 and -06105).
+            // (VUID-VkRenderingInfo-pDepthAttachment-06086 and -06105).
             let modes = &core.resolve_modes;
             match (&depth.resolve, &stencil.resolve) {
                 _ if !any_resolve => {}
@@ -1865,10 +1865,23 @@ impl Pass {
                 (Some(d), Some(s)) if d.mode != s.mode && !modes.independent => {
                     return Err(gap(RenderPassKind::ResolveFilter))
                 }
-                (Some(_), None) | (None, Some(_)) if !modes.independent_none => {
-                    return Err(gap(RenderPassKind::ResolveFilter))
-                }
                 _ => {}
+            }
+        }
+        // One aspect resolves alone beside the other attached (-06104). A render pass object names
+        // one resolve attachment for the two: there a texture of both aspects is such a pair
+        // whatever the pass attaches
+        // (VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03185).
+        if !core.resolve_modes.independent_none {
+            let resolves =
+                [&self.depth, &self.stencil].map(|t| t.as_ref().and_then(|t| t.resolve.as_deref()));
+            let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+            let pair = |r: &Resolve| {
+                self.depth.is_some() && self.stencil.is_some()
+                    || !core.feedback_loop && r.attachment.aspects.contains(both)
+            };
+            if resolves[0].xor(resolves[1]).is_some_and(pair) {
+                return Err(gap(RenderPassKind::ResolveFilter));
             }
         }
         if two_planes {
