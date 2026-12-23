@@ -98,7 +98,7 @@ impl Values<'_> {
     /// The integer value global `g` holds: an undefined one's (an unsupplied constant's, or one
     /// computed from it) is 0, as SCCP's is.
     pub(super) fn int(&self, g: GlobalId) -> Result<u64, Error> {
-        if self.fcs.get(&g).is_some_and(|f| !f.supplied) {
+        if self.fcs.get(&g).is_some_and(FcState::undefined) {
             return Ok(0);
         }
         let init = self
@@ -143,7 +143,7 @@ impl Values<'_> {
         ) {
             return Err(not_evaluable());
         }
-        if self.fcs.get(&g).is_some_and(|f| !f.supplied) {
+        if self.fcs.get(&g).is_some_and(FcState::undefined) {
             return Ok(false);
         }
         let init = global.init.and_then(|c| self.consts.get(c));

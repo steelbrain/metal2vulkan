@@ -90,6 +90,16 @@ pub(super) struct FcState {
     /// static initializer derived from an unsupplied one, whose reads are tainted the same way but
     /// which `air.is_function_constant_defined` may not name.
     pub decl: bool,
+    /// A global a static initializer left undefined in part: its other parts hold values and its
+    /// undefined ones zero, so it is read as any constant global, and a read of it names `index`.
+    pub partial: bool,
+}
+
+impl FcState {
+    /// Whether the global has no value at all, so that every read of it is undefined.
+    pub(super) fn undefined(&self) -> bool {
+        !self.supplied && !self.partial
+    }
 }
 
 /// The SCCP lattice: `Top`, then each constant and the undefined value (`Fc`, one more value, of
@@ -422,18 +432,32 @@ fn is_defined_arg(
     Some(g)
 }
 
-/// What leaves a constant with `value` undefined: its global's state when it is the address of
-/// an unsupplied constant or of a global derived from one, otherwise the lowest among its
-/// operands' (`operand` gives an operand's). [`Solver`]'s rule.
-fn const_taint(
-    value: &Const,
+/// Per constant, the [`Undefined`] of the global of `fcs` it is the address of where `named` takes
+/// that global's state, otherwise the lowest among its operands'.
+fn const_taints(
+    consts: &ConstTable,
     fcs: &HashMap<GlobalId, FcState>,
-    operand: impl Fn(ConstId) -> Option<Undefined>,
-) -> Option<Undefined> {
-    match value {
-        Const::GlobalAddr(g) => fcs.get(g).and_then(|f| (!f.supplied).then_some(f.index)),
-        v => v.children().iter().filter_map(|&ch| operand(ch)).min(),
+    named: impl Fn(&FcState) -> bool,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Vec<Option<Undefined>>, Error> {
+    let mut taint = filled(m, held, consts.len(), None)?;
+    for (c, k) in consts.iter() {
+        m.tick(1)?;
+        let t = match &k.value {
+            Const::GlobalAddr(g) => fcs.get(g).filter(|f| named(f)).map(|f| f.index),
+            v => {
+                let operands = v.children().iter();
+                operands
+                    .filter_map(|ch| taint.get(ch.index()).copied().flatten())
+                    .min()
+            }
+        };
+        if let Some(slot) = taint.get_mut(c.index()) {
+            *slot = t;
+        }
     }
+    Ok(taint)
 }
 
 /// Whether `kind` is `air.normalize_function_constant_predicate`, which SCCP folds, an undefined
@@ -759,6 +783,9 @@ struct Solver<'b> {
     users: Vec<InstId>,
     /// Per constant present when SCCP started: the unsupplied function constant it depends on.
     taint: Vec<Option<Undefined>>,
+    /// Per constant present when SCCP started: what leaves the global it addresses undefined in
+    /// part ([`FcState::partial`]). Empty where no global is.
+    part: Vec<Option<Undefined>>,
     val: Vec<Lat>,
     /// The sets of constants `val` and the PHIs' slots name.
     sets: Sets,
@@ -847,23 +874,19 @@ impl<'b> Solver<'b> {
                 }
             });
         }
-        let consts = &cx.folder.consts;
-        let mut taint = filled(m, held, consts.len(), None)?;
-        for (c, k) in consts.iter() {
-            m.tick(1)?;
-            let t = const_taint(&k.value, cx.fcs, |ch| {
-                taint.get(ch.index()).copied().flatten()
-            });
-            if let Some(slot) = taint.get_mut(c.index()) {
-                *slot = t;
-            }
-        }
+        let consts = &*cx.folder.consts;
+        let taint = const_taints(consts, cx.fcs, FcState::undefined, m, held)?;
+        let part = match cx.fcs.values().any(|f| f.partial) {
+            true => const_taints(consts, cx.fcs, |f| f.partial, m, held)?,
+            false => Vec::new(),
+        };
         Ok(Solver {
             body,
             block_of,
             user_start,
             users,
             taint,
+            part,
             val: filled(m, held, n, Lat::Top)?,
             sets: Sets::default(),
             exec: filled(m, held, body.blocks.len(), false)?,
@@ -1669,6 +1692,19 @@ impl<'b> Solver<'b> {
                         }
                     }
                     _ => {}
+                }
+                if !self.part.is_empty() {
+                    // A global undefined in part folds as any constant one: the use of its address
+                    // names what leaves it so.
+                    let mut found = Vec::new();
+                    inst.kind.for_each_value(|v| {
+                        if let Value::Const(c) = v {
+                            found.extend(self.part.get(c.index()).copied().flatten());
+                        }
+                    });
+                    for k in found {
+                        read(&mut reads, k, m)?;
+                    }
                 }
                 let replaced = edit.replace.get(i.index()).is_some_and(Option::is_some);
                 match (&inst.kind, replaced) {

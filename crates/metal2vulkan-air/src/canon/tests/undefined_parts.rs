@@ -338,3 +338,106 @@ fn a_program_scope_value_of_unsupplied_constants_alone_is_undefined() {
     );
     assert_eq!(e.undefined_reads, [0], "{text}");
 }
+
+/// What a kernel stores of the program-scope `i64` that `body` computes in a static initializer,
+/// given the `i32` function constants 0 (`a`, which is 5) and 1 (`b`, without a value) and the
+/// address of a `struct { int x, y; }` that holds both.
+fn computed(body: impl FnOnce(&mut FunctionBuilder<'_>, [Value; 2], Value) -> Value) -> Entry {
+    let mut m = ModuleBuilder::new();
+    let void = m.void();
+    let (i32t, i64t) = (m.int(32), m.int(64));
+    let pair = m.struct_ty(&[i32t, i32t]);
+    let dev = m.ptr(AddrSpace::Device);
+    let cptr = m.ptr(AddrSpace::Constant);
+    let fcs = ["a", "b"].map(|n| fc_global(&mut m, n, i32t));
+    let addrs = fcs.map(|g| m.global_addr(g));
+    let [s, g] = [("s", pair), ("g", i64t)].map(|(n, ty)| {
+        let zero = m.constant(ty, Const::Null);
+        let g = m.simple_global(n, ty, AddrSpace::Constant, Some(zero));
+        m.global_addr(g)
+    });
+    static_init(&mut m, "init", |f| {
+        let values = addrs.map(|a| load(f, i32t, a));
+        for (i, x) in (0..).zip(values) {
+            let (zero, i) = (f.module().const_int(i64t, 0), f.module().const_int(i32t, i));
+            let p = f.push(
+                cptr,
+                InstKind::Gep {
+                    src_ty: pair,
+                    base: s,
+                    indices: Box::new([zero, i]),
+                    inbounds: true,
+                },
+            );
+            store(f, x, p);
+        }
+        let v = body(f, values, s);
+        store(f, v, g);
+    });
+    let fty = m.fn_ty(void, &[dev]);
+    let mut f = m.define("k", fty);
+    let v = load(&mut f, i64t, g);
+    store(&mut f, v, arg(0));
+    f.ret(None);
+    let k = f.finish();
+    let module = m.finish().unwrap();
+    let decls = (0u32..).zip(fcs).map(|(i, g)| fc_decl(i, g, i32t));
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], decls.collect());
+    specialize(module, &abi, &request(&[(0, int(5))]), &mut meter()).unwrap()
+}
+
+/// A copy of both fields through one `i64` keeps the bytes of the field with a value.
+#[test]
+fn a_wide_copy_over_an_undefined_field_keeps_the_other_field_s_bytes() {
+    let e = computed(|f, _, s| {
+        let i64t = f.module().int(64);
+        load(f, i64t, s)
+    });
+    assert_eq!(stored_parts(&e), [[5]]);
+    assert_eq!(e.undefined_reads, [1]);
+}
+
+/// An operation that has no answer over the zero an undefined part reads as is undefined, not
+/// refused: `64 / v.y` and a vector float product of `v`, with `v = int2(a, b)`.
+#[test]
+fn an_operation_without_an_answer_over_an_undefined_part_is_undefined() {
+    let lanes = |f: &mut FunctionBuilder<'_>, values: [Value; 2]| {
+        let i32t = f.module().int(32);
+        let v2 = f.module().vector(i32t, 2);
+        let mut v = poison(f, v2);
+        for (i, x) in (0..).zip(values) {
+            v = insert(f, v, x, i);
+        }
+        v
+    };
+    let divided = computed(|f, values, _| {
+        let i64t = f.module().int(64);
+        let v = lanes(f, values);
+        let y = extract(f, v, 1);
+        let y = f.push(
+            i64t,
+            InstKind::Cast {
+                op: CastOp::ZExt,
+                v: y,
+            },
+        );
+        let k = f.module().const_int(i64t, 64);
+        f.bin(BinOp::UDiv, k, y)
+    });
+    let scaled = computed(|f, values, _| {
+        let (f32t, i64t) = (f.module().float(), f.module().int(64));
+        let v2 = f.module().vector(f32t, 2);
+        let v = lanes(f, values);
+        let bitcast = |f: &mut FunctionBuilder<'_>, ty, v| {
+            let op = CastOp::Bitcast;
+            f.push(ty, InstKind::Cast { op, v })
+        };
+        let v = bitcast(f, v2, v);
+        let v = f.bin(BinOp::FMul, v, v);
+        bitcast(f, i64t, v)
+    });
+    for e in [divided, scaled] {
+        assert_eq!(stored_parts(&e), [[0]]);
+        assert_eq!(e.undefined_reads, [1]);
+    }
+}

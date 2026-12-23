@@ -1302,6 +1302,7 @@ fn a_pointer_function_constants_choose_is_decided_before_its_switch() {
                 index: sccp::Undefined::Constant(3),
                 supplied,
                 decl: true,
+                partial: false,
             },
         )]);
         let funcs = |name: &[u8]| {

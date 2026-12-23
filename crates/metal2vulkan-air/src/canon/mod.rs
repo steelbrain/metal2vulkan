@@ -517,18 +517,9 @@ pub fn specialize_dynamic(
 
     // Static initializers: their stores become constant initializers; a global computed from an
     // unsupplied constant is tainted like the constant itself.
-    let evaluated = static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Refuse, m)?;
-    for (g, index) in evaluated.derived {
-        m.charge(std::mem::size_of::<(GlobalId, sccp::FcState)>() * 2)?;
-        fcs.insert(
-            g,
-            sccp::FcState {
-                index,
-                supplied: false,
-                decl: false,
-            },
-        );
-    }
+    let mut evaluated =
+        static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Refuse, m)?;
+    evaluated.derive(&mut fcs, m)?;
 
     // Recursion through visible functions: each recursive part of the call graph becomes an
     // explicit call stack, so inlining and devirtualization take none of its calls. Each function
@@ -1285,18 +1276,9 @@ pub fn static_values(
         &pending,
         m,
     )?;
-    let evaluated = static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Opaque, m)?;
-    for (g, index) in evaluated.derived {
-        m.charge(std::mem::size_of::<(GlobalId, sccp::FcState)>() * 2)?;
-        fcs.insert(
-            g,
-            sccp::FcState {
-                index,
-                supplied: false,
-                decl: false,
-            },
-        );
-    }
+    let mut evaluated =
+        static_init::evaluate(&mut parts, &fcs, static_init::Unevaluable::Opaque, m)?;
+    evaluated.derive(&mut fcs, m)?;
     let values = interface::Values {
         types: &parts.types,
         globals: &parts.globals,

@@ -230,6 +230,7 @@ impl Fixture {
                     index: Undefined::Constant(index),
                     supplied: false,
                     decl: true,
+                    partial: false,
                 },
             );
             addrs.push(m.global_addr(g));

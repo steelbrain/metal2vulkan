@@ -1016,21 +1016,11 @@ fn specialized_copy(
     ) {
         return refusal(e);
     }
-    let evaluated = match static_init::evaluate(&mut parts, fcs, Unevaluable::Refuse, m) {
+    let mut evaluated = match static_init::evaluate(&mut parts, fcs, Unevaluable::Refuse, m) {
         Ok(evaluated) => evaluated,
         Err(e) => return refusal(e),
     };
-    for (g, index) in evaluated.derived {
-        m.charge(std::mem::size_of::<(GlobalId, FcState)>() * 2)?;
-        fcs.insert(
-            g,
-            FcState {
-                index,
-                supplied: false,
-                decl: false,
-            },
-        );
-    }
+    evaluated.derive(fcs, m)?;
     let root = Item::Func(func);
     let plan = match reach(&parts, root, imports, m, held)? {
         Ok(plan) => plan,

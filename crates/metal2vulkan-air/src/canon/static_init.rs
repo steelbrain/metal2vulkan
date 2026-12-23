@@ -51,9 +51,15 @@
 //! store of an integer, a float, or a vector of either whose lanes fill whole bytes, every byte
 //! of which lies in such a leaf holding a constant (a wide load over a table's fields, a narrow
 //! one inside a field, or a copy of a `float`, `half` or `short2` through an integer of its size),
-//! in the module's little-endian byte order. A global with a leaf left undefined by an unsupplied
-//! constant gets an `undef` initializer and is reported as **derived** from that constant (the
-//! lowest index), so that SCCP taints every read of it.
+//! in the module's little-endian byte order. A global every leaf of which an unsupplied constant
+//! leaves undefined gets an `undef` initializer and is reported as **derived** from that constant
+//! (the lowest index), so that SCCP taints every read of it. One that also holds a leaf with a value
+//! keeps it: its undefined leaves are zero, and it is reported derived **in part**, so that SCCP
+//! reads it as any constant global and names the constant. So is a value: an `insertelement`,
+//! `insertvalue` or `shufflevector` of an undefined operand and of constants, or a load of several
+//! leaves, is undefined only in the lanes or members the undefined one fills, and reads zero there
+//! ([`SVal::Part`]). An operation that has no evaluation over that zero (a division by it) is
+//! undefined whole.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -69,7 +75,7 @@ use crate::ir::{AddrSpace, Arena, BinOp, BlockId, Body, Callee, CastOp, Const, C
 use crate::ir::{Constant, FuncId, Function, Global, GlobalId, Idx, InstId, InstKind};
 use crate::ir::{Linkage, ModuleParts, Section, Type, TypeId, TypeLayouts, TypeTable, Value};
 
-use super::fold::Folder;
+use super::fold::{Folder, Parts};
 use super::rewrite::invariant;
 use super::sccp::{FcState, Undefined};
 
@@ -78,9 +84,9 @@ use super::sccp::{FcState, Undefined};
 /// total.
 const LEAF_LIMIT: u64 = 1 << 16;
 
-/// Globals whose value is now undefined, with what leaves it so: an unsupplied function constant
-/// (the lowest index), or an operation the IR leaves undefined.
-pub(super) type Derived = Vec<(GlobalId, Undefined)>;
+/// Globals whose value is now undefined, whole or in part, each as SCCP sees it: with what leaves it
+/// so, an unsupplied function constant (the lowest index) or an operation the IR leaves undefined.
+type Derived = Vec<(GlobalId, FcState)>;
 
 /// The new initializer of each written global.
 type Inits = Vec<(GlobalId, ConstId)>;
@@ -92,11 +98,49 @@ enum SVal {
     /// Undefined: computed from the unsupplied constant with this index, or by an operation the
     /// IR leaves undefined.
     Fc(Undefined),
+    /// A constant computed where a lane, member or byte undefined by this was read as zero.
+    Part(ConstId, Undefined),
     /// The address `global + offset` (bytes).
     Ptr(GlobalId, u64),
     /// Not evaluated: computed by a pure operation the interpreter does not evaluate (float
     /// arithmetic outside the agreement). Only [`Unevaluable::Opaque`] evaluation produces it.
     Opaque,
+}
+
+impl SVal {
+    /// The value as an operation reads it: a constant's undefined parts zero.
+    fn read(self) -> SVal {
+        match self {
+            SVal::Part(c, _) => SVal::C(c),
+            v => v,
+        }
+    }
+
+    /// This value, computed from one undefined by `by` where there is such.
+    fn from_part(self, by: Option<Undefined>) -> SVal {
+        match (self, by) {
+            (SVal::C(c), Some(by)) => SVal::Part(c, by),
+            (SVal::Part(c, i), Some(by)) => SVal::Part(c, i.min(by)),
+            (SVal::Fc(i), Some(by)) => SVal::Fc(i.min(by)),
+            (v, _) => v,
+        }
+    }
+
+    /// What leaves this constant undefined in part.
+    fn part(self) -> Option<Undefined> {
+        match self {
+            SVal::Part(_, by) => Some(by),
+            _ => None,
+        }
+    }
+}
+
+/// The leaves of one value or global, read together ([`Eval::together`]).
+enum Together {
+    /// Undefined whole, or opaque.
+    One(SVal),
+    /// Each leaf, an undefined one its type's zero, with what left such a leaf undefined.
+    Each(Vec<SVal>, Option<Undefined>),
 }
 
 /// What evaluation does with a pure operation it does not evaluate.
@@ -113,12 +157,28 @@ pub(super) enum Unevaluable {
 
 /// The outcome of evaluating the static initializers.
 pub(super) struct Evaluated {
-    /// Globals whose value is now undefined, with what leaves it so.
-    pub derived: Derived,
+    /// Globals whose value is now undefined, whole or in part.
+    derived: Derived,
     /// Globals holding an opaque value: stored from an operation the interpreter does not
     /// evaluate. Their initializers are left as they were. Always empty under
     /// [`Unevaluable::Refuse`].
     pub opaque: Vec<GlobalId>,
+}
+
+impl Evaluated {
+    /// Add each global whose value is now undefined to `fcs`, whose ledger bytes it charges: SCCP
+    /// taints it as the constant that leaves it so, or names that constant where it reads it.
+    pub(super) fn derive(
+        &mut self,
+        fcs: &mut HashMap<GlobalId, FcState>,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        for (g, state) in self.derived.drain(..) {
+            m.charge(std::mem::size_of::<(GlobalId, FcState)>() * 2)?;
+            fcs.insert(g, state);
+        }
+        Ok(())
+    }
 }
 
 /// Whether conversion `c` of an integer names a suffix that a compute pipeline of OpenCL mode
@@ -174,6 +234,7 @@ pub(super) fn evaluate(
         little: parts.data_layout.endian == Endian::Little,
         mem: BTreeMap::new(),
         current: 0,
+        part: None,
         held: charged,
     };
     let result = order
@@ -299,6 +360,8 @@ struct Eval<'a> {
     mem: BTreeMap<GlobalId, Touched>,
     /// The run-order index of the initializer running.
     current: usize,
+    /// What leaves an operand of the running instruction undefined in part.
+    part: Option<Undefined>,
     /// Ledger bytes to return when evaluation ends.
     held: usize,
 }
@@ -341,11 +404,13 @@ impl<'a> Eval<'a> {
         Ok(())
     }
 
-    /// The value of a pure operation the interpreter does not evaluate at `at`.
+    /// The value of a pure operation the interpreter does not evaluate at `at`: undefined where an
+    /// operand is in part, whose zero another reading of it need not be.
     fn unevaluated(&self, at: &Location) -> Result<SVal, Error> {
-        match self.unevaluable {
-            Unevaluable::Refuse => Err(not_evaluable(at.clone())),
-            Unevaluable::Opaque => Ok(SVal::Opaque),
+        match (self.part, self.unevaluable) {
+            (Some(by), _) => Ok(SVal::Fc(by)),
+            (None, Unevaluable::Refuse) => Err(not_evaluable(at.clone())),
+            (None, Unevaluable::Opaque) => Ok(SVal::Opaque),
         }
     }
 
@@ -460,7 +525,7 @@ impl<'a> Eval<'a> {
         let ty = inst.ty;
         let args = &fr.args;
         let vals = &fr.vals;
-        let val = |v: Value| -> Result<SVal, Error> {
+        let raw = |v: Value| -> Result<SVal, Error> {
             match v {
                 Value::Const(c) => Ok(SVal::C(c)),
                 Value::Arg(a) => args
@@ -474,6 +539,15 @@ impl<'a> Eval<'a> {
                     .ok_or_else(|| invariant("a use before its definition")),
             }
         };
+        let val = |v: Value| raw(v).map(SVal::read);
+        // A PHI and a `select` are one operand as it is; every other result is computed from all.
+        self.part = None;
+        if !matches!(inst.kind, InstKind::Phi { .. } | InstKind::Select { .. }) {
+            inst.kind.for_each_value(|v| {
+                let by = raw(v).ok().and_then(SVal::part);
+                self.part = by.into_iter().chain(self.part).min();
+            });
+        }
         let v = match &inst.kind {
             InstKind::Br { dest, .. } => return self.jump(fr, *dest, &at),
             InstKind::CondBr { c, t, f, .. } => {
@@ -493,7 +567,7 @@ impl<'a> Eval<'a> {
                     .map_or(*default, |&(_, d)| d);
                 return self.jump(fr, dest, &at);
             }
-            InstKind::Ret(v) => return Ok(Step::Return(v.map(val).transpose()?)),
+            InstKind::Ret(v) => return Ok(Step::Return(v.map(raw).transpose()?)),
             InstKind::Phi { incoming, .. } => {
                 let prev = fr
                     .prev
@@ -503,14 +577,14 @@ impl<'a> Eval<'a> {
                     .find(|&&(_, p)| p == prev)
                     .map(|&(v, _)| v)
                     .ok_or_else(|| invariant("a PHI without its edge"))?;
-                val(v)?
+                raw(v)?
             }
             InstKind::Call(call) => match call.callee {
                 Callee::Direct(g) => {
                     let args = call
                         .args
                         .iter()
-                        .map(|&a| val(a))
+                        .map(|&a| raw(a))
                         .collect::<Result<Vec<_>, _>>()?;
                     return Ok(Step::Call(g, args, at));
                 }
@@ -648,7 +722,7 @@ impl<'a> Eval<'a> {
                             None => self.unevaluated(&at)?,
                         },
                     },
-                    SVal::Ptr(..) => return Err(not_evaluable(at)),
+                    SVal::Part(..) | SVal::Ptr(..) => return Err(not_evaluable(at)),
                 }
             }
             InstKind::Freeze(v) => match val(*v)? {
@@ -659,10 +733,14 @@ impl<'a> Eval<'a> {
                 other => other,
             },
             InstKind::Select { c, t, f, .. } => {
-                let (c, t, f) = (val(*c)?, val(*t)?, val(*f)?);
+                let (c, t, f) = (raw(*c)?, raw(*t)?, raw(*f)?);
                 match c {
                     SVal::Fc(_) => f,
                     SVal::Opaque => SVal::Opaque,
+                    SVal::Part(k, _) => match self.folder.int(k) {
+                        Some(0) | None => f,
+                        Some(_) => t,
+                    },
                     SVal::C(k) => match self.folder.int(k) {
                         Some(0) => f,
                         Some(_) => t,
@@ -676,17 +754,11 @@ impl<'a> Eval<'a> {
                 self.pure2(v, x, &at, m, |f, v, x, m| f.extract_element(v, x, m))?
             }
             InstKind::InsertElement { vec, elt, idx } => {
-                let (v, e, x) = (val(*vec)?, val(*elt)?, val(*idx)?);
-                match (taint(&[v, e, x]), v, e, x) {
-                    (Some(t), ..) => t,
-                    (None, SVal::C(v), SVal::C(e), SVal::C(x)) => {
-                        match self.folder.insert_element(ty, v, e, x, m)? {
-                            Some(c) => SVal::C(c),
-                            None => self.unevaluated(&at)?,
-                        }
-                    }
-                    _ => return Err(not_evaluable(at)),
-                }
+                let ops = [*vec, *elt, *idx].map(|v| (val(v), self.value_ty(fr, v)));
+                self.placed(ops, &at, m, |f, c, m| match c {
+                    [v, e, x] => f.insert_element(ty, *v, *e, *x, m),
+                    _ => Ok(None),
+                })?
             }
             InstKind::ExtractValue { agg, indices } => match val(*agg)? {
                 SVal::C(c) => match self.folder.extract_value(c, indices, m)? {
@@ -695,19 +767,25 @@ impl<'a> Eval<'a> {
                 },
                 SVal::Fc(i) => SVal::Fc(i),
                 SVal::Opaque => SVal::Opaque,
-                SVal::Ptr(..) => return Err(not_evaluable(at)),
+                SVal::Part(..) | SVal::Ptr(..) => return Err(not_evaluable(at)),
             },
             InstKind::ShuffleVector { a, b, mask } => {
-                let (a, b) = (val(*a)?, val(*b)?);
-                self.pure2(a, b, &at, m, |f, a, b, m| f.shuffle(ty, a, b, mask, m))?
+                let ops = [*a, *b].map(|v| (val(v), self.value_ty(fr, v)));
+                self.placed(ops, &at, m, |f, c, m| match c {
+                    [a, b] => f.shuffle(ty, *a, *b, mask, m),
+                    _ => Ok(None),
+                })?
             }
             InstKind::InsertValue {
                 agg,
                 val: v,
                 indices,
             } => {
-                let (a, v) = (val(*agg)?, val(*v)?);
-                self.pure2(a, v, &at, m, |f, a, v, m| f.insert_value(a, v, indices, m))?
+                let ops = [*agg, *v].map(|v| (val(v), self.value_ty(fr, v)));
+                self.placed(ops, &at, m, |f, c, m| match c {
+                    [a, v] => f.insert_value(*a, *v, indices, m),
+                    _ => Ok(None),
+                })?
             }
             InstKind::Gep {
                 src_ty,
@@ -739,13 +817,13 @@ impl<'a> Eval<'a> {
                 ..
             } => {
                 let vty = self.value_ty(fr, *v);
-                let (v, p) = (val(*v)?, val(*ptr)?);
+                let (v, p) = (raw(*v)?, val(*ptr)?);
                 self.store(vty, v, p, &at, m)?;
                 return Ok(Step::Next(None));
             }
             _ => return Err(not_evaluable(at)),
         };
-        Ok(Step::Next(Some(v)))
+        Ok(Step::Next(Some(v.from_part(self.part))))
     }
 
     /// The IR type of an operand of `fr`'s function.
@@ -797,7 +875,7 @@ impl<'a> Eval<'a> {
                     _ => Err(not_evaluable(at.clone())),
                 },
             },
-            SVal::Ptr(..) | SVal::Opaque => Err(not_evaluable(at.clone())),
+            SVal::Part(..) | SVal::Ptr(..) | SVal::Opaque => Err(not_evaluable(at.clone())),
         }
     }
 
@@ -835,6 +913,83 @@ impl<'a> Eval<'a> {
             },
             _ => Err(not_evaluable(at.clone())),
         }
+    }
+
+    /// An operation that only places parts (`insertelement`, `insertvalue`, `shufflevector`) over
+    /// `ops`, each with its type: an undefined operand beside constants leaves only the parts it
+    /// fills undefined ([`Folder::parts`]).
+    fn placed<const N: usize>(
+        &mut self,
+        ops: [(Result<SVal, Error>, Option<TypeId>); N],
+        at: &Location,
+        m: &mut Meter,
+        fold: impl Fn(&mut Folder<'a>, &[ConstId], &mut Meter) -> Result<Option<ConstId>, Error>,
+    ) -> Result<SVal, Error> {
+        let mut by = self.part;
+        let (mut address, mut opaque, mut undefined) = (false, false, false);
+        let mut parts = Vec::with_capacity(N);
+        for (v, ty) in ops {
+            match v? {
+                SVal::C(c) => parts.push(Ok(c)),
+                SVal::Fc(i) => {
+                    undefined = true;
+                    by = by.into_iter().chain([i]).min();
+                    parts.push(Err(ty.ok_or_else(|| not_evaluable(at.clone()))?));
+                }
+                SVal::Opaque => opaque = true,
+                SVal::Part(..) | SVal::Ptr(..) => address = true,
+            }
+        }
+        match by {
+            _ if opaque => Ok(SVal::Opaque),
+            Some(by) if address => Ok(SVal::Fc(by)),
+            None if address => Err(not_evaluable(at.clone())),
+            Some(by) if undefined => Ok(match self.folder.parts(&parts, m, fold)? {
+                Parts::Known(c) => SVal::Part(c, by),
+                Parts::Undefined | Parts::Unfolded => SVal::Fc(by),
+            }),
+            _ => {
+                let consts: Vec<ConstId> = parts.into_iter().flatten().collect();
+                match fold(&mut self.folder, &consts, m)? {
+                    Some(c) => Ok(SVal::C(c)),
+                    None => self.unevaluated(at),
+                }
+            }
+        }
+    }
+
+    /// The leaves `vals`, each with its type, as one value holds them: undefined whole where every
+    /// leaf is, or where an undefined one is an address (whose zero would be read through), opaque
+    /// where one is, and otherwise each leaf, an undefined one its type's zero.
+    fn together(&mut self, vals: Vec<(TypeId, SVal)>, m: &mut Meter) -> Result<Together, Error> {
+        let by = vals
+            .iter()
+            .filter_map(|&(_, v)| match v {
+                SVal::Fc(by) | SVal::Part(_, by) => Some(by),
+                _ => None,
+            })
+            .min();
+        let undefined = |&(_, v): &(TypeId, SVal)| matches!(v, SVal::Fc(_));
+        let address = |&(t, _): &(TypeId, SVal)| self.types.ptr_space(t).is_some();
+        if let Some(by) = by {
+            if vals.iter().all(undefined) || vals.iter().any(|v| undefined(v) && address(v)) {
+                return Ok(Together::One(SVal::Fc(by)));
+            }
+        }
+        if vals.iter().any(|&(_, v)| v == SVal::Opaque) {
+            return Ok(Together::One(SVal::Opaque));
+        }
+        let mut each = Vec::with_capacity(vals.len());
+        for (ty, v) in vals {
+            each.push(match v {
+                SVal::Fc(_) => {
+                    let value = Const::Null;
+                    SVal::C(self.folder.consts.intern(Constant { ty, value }, m)?)
+                }
+                v => v.read(),
+            });
+        }
+        Ok(Together::Each(each, by))
     }
 
     /// The global and byte offset a pointer constant addresses; `None` for a constant that is
@@ -929,7 +1084,7 @@ impl<'a> Eval<'a> {
             SVal::C(c) => self
                 .ptr_of(c, at)?
                 .ok_or_else(|| not_evaluable(at.clone()))?,
-            SVal::Fc(_) | SVal::Opaque => return Ok(base),
+            SVal::Fc(_) | SVal::Part(..) | SVal::Opaque => return Ok(base),
         };
         let off = self.offset(src_ty, idx, at)?;
         Ok(SVal::Ptr(
@@ -943,7 +1098,7 @@ impl<'a> Eval<'a> {
         match p {
             SVal::Ptr(g, o) => Ok((g, o)),
             SVal::C(c) => self.ptr_of(c, at)?.ok_or_else(|| not_evaluable(at.clone())),
-            SVal::Fc(_) | SVal::Opaque => Err(not_evaluable(at.clone())),
+            SVal::Fc(_) | SVal::Part(..) | SVal::Opaque => Err(not_evaluable(at.clone())),
         }
     }
 
@@ -1121,28 +1276,38 @@ impl<'a> Eval<'a> {
         if !matched {
             // An access that does not match the leaves: a union read through another member, an
             // integer load over several integer fields of a table (or inside one), or a copy of
-            // a float or vector through an integer of its size. It reads undefined bytes as
-            // undefined, and bytes of known value as the value they spell (`read_bytes`);
-            // anything else is not evaluable.
-            if let Some(t) = self.overlap_taint(cells, ty, off) {
+            // a float or vector through an integer of its size. It reads bytes of known value as
+            // the value they spell and undefined ones beside them as zero (`read_bytes`), and is
+            // undefined where every byte is, or where an undefined one is beside bytes it cannot
+            // read; anything else is not evaluable.
+            let (whole, by) = self.overlap_taint(cells, ty, off);
+            if let Some(t) = whole {
                 return Ok(t);
             }
-            let bytes = self
-                .read_bytes(cells, ty, off, m)?
-                .ok_or_else(|| not_evaluable(at.clone()))?;
-            let value = self.bytes_const(ty, &bytes, m);
-            m.release(bytes.len());
-            return Ok(SVal::C(value?.ok_or_else(|| not_evaluable(at.clone()))?));
+            let value = match self.read_bytes(cells, ty, off, m)? {
+                Some(bytes) => {
+                    let value = self.bytes_const(ty, &bytes, m);
+                    m.release(bytes.len());
+                    value?
+                }
+                None => None,
+            };
+            return match (value, by) {
+                (Some(c), by) => Ok(SVal::C(c).from_part(by)),
+                (None, Some(by)) => Ok(SVal::Fc(by)),
+                (None, None) => Err(not_evaluable(at.clone())),
+            };
         }
         let mut vals = Vec::with_capacity(want.len());
         for (o, _) in &want {
-            if let Some(&(_, v)) = cells.get(o) {
-                vals.push(v);
+            if let Some(&cell) = cells.get(o) {
+                vals.push(cell);
             }
         }
-        if let Some(t) = taint(&vals) {
-            return Ok(t);
-        }
+        let (vals, by) = match self.together(vals, m)? {
+            Together::One(v) => return Ok(v),
+            Together::Each(vals, by) => (vals, by),
+        };
         let consts: Vec<ConstId> = vals
             .iter()
             .map(|v| match v {
@@ -1151,7 +1316,7 @@ impl<'a> Eval<'a> {
             })
             .collect::<Result<_, _>>()?;
         let mut next = consts.into_iter();
-        Ok(SVal::C(self.build(ty, &mut next, at, m)?))
+        Ok(SVal::C(self.build(ty, &mut next, at, m)?).from_part(by))
     }
 
     /// The lanes of a type each of whose bytes in memory is a byte of one lane's value: an
@@ -1261,8 +1426,8 @@ impl<'a> Eval<'a> {
     /// function constants as `i32` and `i16`). Each byte holds the same value whatever type wrote
     /// it (`const_byte`), so the load is exact. `None` (not evaluable) unless the module is
     /// little-endian and every byte the load reads belongs to a leaf with byte lanes holding a
-    /// constant: a byte of padding, of a pointer, of an `undef` leaf, past the global, or an `i1`'s
-    /// unused bits stay unread. The bytes are charged to the meter, and the caller releases them.
+    /// constant or left undefined by an unsupplied constant, whose bytes are zero: a byte of padding,
+    /// of a pointer, of an `undef` leaf, past the global, or an `i1`'s unused bits stay unread. The bytes are charged to the meter, and the caller releases them.
     fn read_bytes(
         &self,
         cells: &Cells,
@@ -1288,13 +1453,15 @@ impl<'a> Eval<'a> {
                 Some(_) if o <= next => {}
                 _ => break,
             }
-            let SVal::C(c) = v else {
-                break;
+            let c = match v.read() {
+                SVal::C(c) => Some(c),
+                SVal::Fc(_) if self.byte_lanes(t).is_some() => None,
+                _ => break,
             };
             let stop = cell_end.map_or(next, |e| e.min(end));
             for b in next..stop {
                 m.tick(1)?;
-                match self.const_byte(t, c, b - o) {
+                match c.map_or(Some(0), |c| self.const_byte(t, c, b - o)) {
                     Some(x) => bytes.push(x),
                     None => break,
                 }
@@ -1317,12 +1484,13 @@ impl<'a> Eval<'a> {
     /// its others, and is rebuilt from its bytes (`bytes_const`), which is how memory holds them.
     /// Exact when every stored byte lands in a leaf with byte lanes and a leaf the store covers
     /// only in part holds a constant; otherwise not evaluable: a byte stored into padding, a
-    /// pointer, or beside an `undef` leaf's other bytes would not be held exactly.
+    /// pointer, or beside an `undef` leaf's other bytes would not be held exactly. `by` is what left
+    /// `c` undefined in part.
     fn write_bytes(
         &mut self,
         g: GlobalId,
         ty: TypeId,
-        c: ConstId,
+        (c, by): (ConstId, Option<Undefined>),
         off: u64,
         at: &Location,
         m: &mut Meter,
@@ -1337,7 +1505,7 @@ impl<'a> Eval<'a> {
             return Err(err());
         }
         // Each overlapped leaf's new bytes, computed before any leaf changes.
-        let mut images: Vec<(u64, TypeId, Vec<u8>)> = Vec::new();
+        let mut images: Vec<(u64, TypeId, Vec<u8>, Option<Undefined>)> = Vec::new();
         let mut charged = 0usize;
         let r = (|| {
             let cells = &self
@@ -1369,7 +1537,7 @@ impl<'a> Eval<'a> {
                     let byte = if (off..end).contains(&b) {
                         self.const_byte(ty, c, b - off)
                     } else {
-                        match v {
+                        match v.read() {
                             SVal::C(k) => self.const_byte(t, k, b - o),
                             _ => None,
                         }
@@ -1377,7 +1545,9 @@ impl<'a> Eval<'a> {
                     image.push(byte.ok_or_else(err)?);
                 }
                 next = cell_end;
-                images.push((o, t, image));
+                // A leaf written over whole keeps nothing of what it held.
+                let kept = v.part().filter(|_| o < off || cell_end > end);
+                images.push((o, t, image, by.into_iter().chain(kept).min()));
             }
             if next < end {
                 return Err(err());
@@ -1386,9 +1556,9 @@ impl<'a> Eval<'a> {
         })();
         let rebuilt = r.and_then(|()| {
             let mut out = Vec::with_capacity(images.len());
-            for (o, t, image) in &images {
+            for (o, t, image, by) in &images {
                 let k = self.bytes_const(*t, image, m)?.ok_or_else(err)?;
-                out.push((*o, SVal::C(k)));
+                out.push((*o, SVal::C(k).from_part(*by)));
             }
             Ok(out)
         });
@@ -1494,12 +1664,12 @@ impl<'a> Eval<'a> {
         let parts: Vec<SVal> = match v {
             _ if want.len() == 1 => vec![v],
             SVal::Fc(_) | SVal::Opaque => vec![v; want.len()],
-            SVal::C(c) => {
+            SVal::C(c) | SVal::Part(c, _) => {
                 let mut out = Vec::with_capacity(want.len());
                 let mut work = vec![(ty, c)];
                 while let Some((t, k)) = work.pop() {
                     if leaf(self.types, t) {
-                        out.push(SVal::C(k));
+                        out.push(SVal::C(k).from_part(v.part()));
                         continue;
                     }
                     let members = self.members(t, k, at, m)?;
@@ -1533,12 +1703,21 @@ impl<'a> Eval<'a> {
         // A store through another member of a union, or a copy of a float or vector through an
         // integer of its size: a constant's bytes replace those of the leaves they overlap
         // (`write_bytes`), and undefined (or opaque) bytes make every leaf they overlap
-        // undefined (or opaque).
-        match v {
-            SVal::Fc(_) | SVal::Opaque => {}
-            SVal::C(c) => return self.write_bytes(g, ty, c, off, at, m),
+        // undefined (or opaque), as do those of a constant undefined in part that no leaf can take
+        // byte by byte.
+        let v = match v {
+            SVal::Fc(_) | SVal::Opaque => v,
+            SVal::C(c) => return self.write_bytes(g, ty, (c, None), off, at, m),
+            SVal::Part(c, by) => match self.write_bytes(g, ty, (c, Some(by)), off, at, m) {
+                Err(Error::Unsupported(_)) => SVal::Fc(by),
+                written => return written,
+            },
             SVal::Ptr(..) => return Err(not_evaluable(at.clone())),
-        }
+        };
+        let entry = self
+            .mem
+            .get_mut(&g)
+            .ok_or_else(|| invariant("cells not materialized"))?;
         let end = off
             .checked_add(size)
             .ok_or_else(|| not_evaluable(at.clone()))?;
@@ -1557,17 +1736,35 @@ impl<'a> Eval<'a> {
         }
     }
 
-    /// The undefined value among the leaves a mismatched access of type `ty` at `off` overlaps.
-    fn overlap_taint(&self, cells: &Cells, ty: TypeId, off: u64) -> Option<SVal> {
-        let end = off.checked_add(self.layouts.store_size(ty)?)?;
-        let overlapping: Vec<SVal> = cells
-            .range(..end)
-            .filter(|&(&o, &(t, _))| {
-                o.saturating_add(self.layouts.store_size(t).unwrap_or(0)) > off
-            })
-            .map(|(_, &(_, v))| v)
-            .collect();
-        taint(&overlapping)
+    /// Of the leaves a mismatched access of type `ty` at `off` overlaps: what it reads where every
+    /// one is undefined or one is opaque, and what leaves any of them undefined.
+    fn overlap_taint(
+        &self,
+        cells: &Cells,
+        ty: TypeId,
+        off: u64,
+    ) -> (Option<SVal>, Option<Undefined>) {
+        let size = self.layouts.store_size(ty);
+        let Some(end) = size.and_then(|s| off.checked_add(s)) else {
+            return (None, None);
+        };
+        let (mut by, mut opaque, mut all) = (None, false, true);
+        for (&o, &(t, v)) in cells.range(..end) {
+            if o.saturating_add(self.layouts.store_size(t).unwrap_or(0)) <= off {
+                continue;
+            }
+            opaque |= v == SVal::Opaque;
+            all &= matches!(v, SVal::Fc(_));
+            if let SVal::Fc(i) | SVal::Part(_, i) = v {
+                by = by.into_iter().chain([i]).min();
+            }
+        }
+        let whole = match by {
+            _ if opaque => Some(SVal::Opaque),
+            Some(by) if all => Some(SVal::Fc(by)),
+            _ => None,
+        };
+        (whole, by)
     }
 
     /// Whether the initializers that ran compute the same in every order: no global one of them
@@ -1580,11 +1777,11 @@ impl<'a> Eval<'a> {
     /// The new initializer of every written global, and the globals derived from an unsupplied
     /// constant or left opaque.
     fn fold(&mut self, m: &mut Meter) -> Result<(Inits, Evaluated), Error> {
-        let written: Vec<(GlobalId, Vec<SVal>)> = self
+        let written: Vec<(GlobalId, Vec<(TypeId, SVal)>)> = self
             .mem
             .iter()
             .filter(|(_, t)| t.written)
-            .map(|(&g, t)| (g, t.cells.values().map(|&(_, v)| v).collect()))
+            .map(|(&g, t)| (g, t.cells.values().copied().collect()))
             .collect();
         let mut inits = Vec::with_capacity(written.len());
         let mut derived = Vec::new();
@@ -1596,8 +1793,17 @@ impl<'a> Eval<'a> {
                 .get(g)
                 .ok_or_else(|| invariant("global out of range"))?
                 .value_ty;
-            match taint(&vals) {
-                Some(SVal::Fc(i)) => {
+            let mut derive = |index, partial| {
+                let state = FcState {
+                    index,
+                    supplied: false,
+                    decl: false,
+                    partial,
+                };
+                derived.push((g, state));
+            };
+            let vals = match self.together(vals, m)? {
+                Together::One(SVal::Fc(i)) => {
                     let undef = self.folder.consts.intern(
                         Constant {
                             ty,
@@ -1606,15 +1812,20 @@ impl<'a> Eval<'a> {
                         m,
                     )?;
                     inits.push((g, undef));
-                    derived.push((g, i));
+                    derive(i, false);
                     continue;
                 }
-                Some(_) => {
+                Together::One(_) => {
                     opaque.push(g);
                     continue;
                 }
-                None => {}
-            }
+                Together::Each(vals, by) => {
+                    if let Some(i) = by {
+                        derive(i, true);
+                    }
+                    vals
+                }
+            };
             let mut consts = Vec::with_capacity(vals.len());
             for v in vals {
                 consts.push(match v {

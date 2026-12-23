@@ -3675,10 +3675,11 @@ named states the rule in full.
   constant), and a branch or `select` on one takes its false way; a value it meets with one the
   run computes is computed with that zero. A vector or struct it fills in part keeps every other
   lane and member: `float4(c, 0, 0, 1)` is `(0, 0, 0, 1)`, as Metal writes the lanes that have a
-  value (an M3 Max under macOS 27.0.1, the probe `undefined_constant_parts.m`). As Metal's,
-  `is_function_constant_defined` is false for it and an argument gated on it, negated or not, is
-  absent. Metal makes the same pipeline of a specialized function (made with constant values, none
-  among them too, or by `newFunctionWithDescriptor:`), and its reads of the constant vary from read to read: on an M3
+  value (an M3 Max under macOS 27.0.1, the probe `undefined_constant_parts.m`). So does a
+  program-scope struct, array or vector: `constant S s = { a, b };` with no value for `b` keeps
+  `s.x`. As Metal's, `is_function_constant_defined` is false for it and an argument gated on it,
+  negated or not, is absent. Metal makes the same pipeline of a specialized function (made with
+  constant values, none among them too, or by `newFunctionWithDescriptor:`), and its reads of the constant vary from read to read: on an M3
   Max under macOS 27.0.1 it read `u + 3` as 0, `u * 7 + 1` as 1, `u == 0 ? 111 : 222` as 222 and
   `b ? 5 : 6` as 5. The compile is the same for a function made by `newFunctionWithName:`, which
   Metal makes no pipeline state of where its function declares a constant: its creation ends the

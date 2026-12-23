@@ -49,6 +49,7 @@ pub(super) fn check<'r>(
                 index: Undefined::Constant(d.index),
                 supplied: values.contains_key(&d.index),
                 decl: true,
+                partial: false,
             },
         );
     }

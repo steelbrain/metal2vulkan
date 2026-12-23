@@ -512,9 +512,9 @@ fn a_linked_module_with_program_scope_bindings_is_refused() {
 
 /// The visible functions of a linked module that declares the `i32` function constant `c`
 /// (index 0), each `i32 (i32 x)`, as Apple's compiler writes such a module: its static
-/// initializer copies `c` into the internal global `c.copy`, which the functions read.
-/// `reads`: `x * c`; `guarded`: `is_function_constant_defined(c) ? x * c : x + 1`; `free`:
-/// `x + 5`.
+/// initializer copies `c` into the internal global `c.copy`, and `<c, 5>` into `pair`, which the
+/// functions read. `reads`: `x * c`; `guarded`: `is_function_constant_defined(c) ? x * c : x + 1`;
+/// `beside`: `x * pair[1]`; `free`: `x + 5`.
 fn constant_callee() -> LinkedCode {
     let mut m = ModuleBuilder::new();
     let i1 = m.int(1);
