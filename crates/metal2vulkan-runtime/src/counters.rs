@@ -12,6 +12,7 @@ use metal2vulkan::pipeline::{
     ColorAttachmentDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use std::collections::VecDeque;
+use std::ops::Index;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -79,7 +80,8 @@ pub(crate) enum Stage {
     GpuEndToHandler,
 }
 
-/// A part of the consumer's takes, buffer makes and texture makes the runtime times, counted on its own in [`Metrics`].
+/// A part of the consumer's takes, buffer makes and texture makes the runtime times, counted on its
+/// own in [`Metrics`].
 #[derive(Clone, Copy)]
 pub(crate) enum Part {
     /// [`Metrics::takes`].
@@ -366,407 +368,304 @@ impl<T: Copy> Longest<T> {
     }
 }
 
-/// A metric the runtime adds to.
-#[derive(Clone, Copy)]
-pub(crate) enum Metric {
-    /// [`Metrics::submissions`].
-    Submissions,
-    /// [`Metrics::passes`].
-    Passes,
-    /// [`Metrics::pass_start_barriers`].
-    PassStartBarriers,
-    /// [`Metrics::pass_home_barriers`].
-    PassHomeBarriers,
-    /// [`Metrics::blit_barriers`].
-    BlitBarriers,
-    /// [`Metrics::dispatch_after_write_barriers`].
-    DispatchAfterWriteBarriers,
-    /// [`Metrics::dispatch_write_after_read_barriers`].
-    DispatchWriteAfterReadBarriers,
-    /// [`Metrics::dispatch_encoder_end_barriers`].
-    DispatchEncoderEndBarriers,
-    /// [`Metrics::dispatch_pass_end_barriers`].
-    DispatchPassEndBarriers,
-    /// [`Metrics::dispatch_indirect_barriers`].
-    DispatchIndirectBarriers,
-    /// [`Metrics::dispatch_unbound_barriers`].
-    DispatchUnboundBarriers,
-    /// [`Metrics::dispatch_arena_piece_barriers`].
-    DispatchArenaPieceBarriers,
-    /// [`Metrics::dispatch_heap_barriers`].
-    DispatchHeapBarriers,
-    /// [`Metrics::dispatch_other_barriers`].
-    DispatchOtherBarriers,
-    /// [`Metrics::segment_end_barriers`].
-    SegmentEndBarriers,
-    /// [`Metrics::upload_barriers`].
-    UploadBarriers,
-    /// [`Metrics::submit_barriers`].
-    SubmitBarriers,
-    /// [`Metrics::other_barriers`].
-    OtherBarriers,
-    /// [`Metrics::pipelines_created`].
-    PipelinesCreated,
-    /// [`Metrics::pipelines_linked`].
-    PipelinesLinked,
-    /// [`Metrics::libraries_made`].
-    LibrariesMade,
-    /// [`Metrics::blocks_made`].
-    BlocksMade,
-    /// [`Metrics::dispatches_without_effects`].
-    DispatchesWithoutEffects,
-    /// [`Metrics::private_arena_dispatches`].
-    PrivateArenaDispatches,
-    /// [`Metrics::emulated_simdgroup_dispatches`].
-    EmulatedSimdgroupDispatches,
-    /// [`Metrics::partial_variant_whole_grids`].
-    PartialVariantWholeGrids,
-    /// [`Metrics::partial_variant_ragged_grids`].
-    PartialVariantRaggedGrids,
-    /// [`Metrics::extended_view_dispatches`].
-    ExtendedViewDispatches,
-    /// [`Metrics::level_field_commands`].
-    LevelFieldCommands,
-    /// [`Metrics::private_arena_pieces`].
-    PrivateArenaPieces,
-    /// [`Metrics::private_arena_blocks`].
-    PrivateArenaBlocks,
-    /// [`Metrics::translations`].
-    Translations,
-    /// [`Metrics::translations_loaded`].
-    TranslationsLoaded,
-    /// [`Metrics::render_records_read`].
-    RenderRecordsRead,
-    /// [`Metrics::render_records_stale`].
-    RenderRecordsStale,
-    /// [`Metrics::word_contents`].
-    WordContents,
-    /// [`Metrics::heap_word_runs`].
-    HeapWordRuns,
-    /// [`Metrics::tested_word_runs`].
-    TestedWordRuns,
-    /// [`Metrics::depth_range_twins`].
-    DepthRangeTwins,
-    /// [`Metrics::viewport_twins`].
-    ViewportTwins,
-    /// [`Metrics::pulled_twins`].
-    PulledTwins,
-    /// [`Metrics::creations_before_seed`].
-    CreationsBeforeSeed,
-    /// [`Metrics::cache_writes_dropped`].
-    CacheWritesDropped,
-    /// [`Metrics::pipeline_caches_replaced`].
-    PipelineCachesReplaced,
-    /// [`Metrics::kernel_makes_dropped`].
-    KernelMakesDropped,
-    /// [`Metrics::pipeline_cache_writes_skipped`].
-    PipelineCacheWritesSkipped,
-    /// [`Metrics::ring_writes`].
-    RingWrites,
-    /// [`Metrics::pushes`].
-    Pushes,
-    /// [`Metrics::pushes_held`].
-    PushesHeld,
-    /// [`Metrics::bound_dispatches`].
-    BoundDispatches,
-    /// [`Metrics::address_dispatches`].
-    AddressDispatches,
-    /// [`Metrics::buffer_sets_written`].
-    BufferSetsWritten,
-    /// [`Metrics::buffer_sets_held`].
-    BufferSetsHeld,
-    /// [`Metrics::upload_waits`].
-    UploadWaits,
-    /// [`Metrics::staging_sleeps`].
-    StagingSleeps,
-    /// [`Metrics::synchronizations`].
-    Synchronizations,
-    /// [`Metrics::allocations_freed`].
-    AllocationsFreed,
-    /// [`Metrics::submissions_during_frees`].
-    SubmissionsDuringFrees,
-    /// [`Metrics::untimed_command_buffers`].
-    UntimedCommandBuffers,
-    /// [`Metrics::sampler_element_writes`].
-    SamplerElementWrites,
-    /// [`Metrics::stamps_not_available`].
-    StampsNotAvailable,
-    /// [`Metrics::completion_pairings`].
-    CompletionPairings,
-    /// [`Metrics::waits_behind_counter`].
-    WaitsBehindCounter,
-    /// [`Metrics::external_acquires`].
-    ExternalAcquires,
-    /// [`Metrics::external_releases`].
-    ExternalReleases,
-    /// [`Metrics::d3d11_plane_submissions`].
-    D3d11PlaneSubmissions,
-    /// [`Metrics::d3d11_plane_parts`].
-    D3d11PlaneParts,
-    /// [`Metrics::surfaces_in_place`].
-    SurfacesInPlace,
-    /// [`Metrics::surfaces_copied`].
-    SurfacesCopied,
-    /// [`Metrics::textures_in_place_over_imports`].
-    TexturesInPlaceOverImports,
-    /// [`Metrics::chroma_contents`].
-    ChromaContents,
-    /// [`Metrics::chroma_launches`].
-    ChromaLaunches,
-    /// [`Metrics::two_plane_contents`].
-    TwoPlaneContents,
-    /// [`Metrics::two_plane_launches`].
-    TwoPlaneLaunches,
-    /// [`Metrics::rows_contents`].
-    RowsContents,
-    /// [`Metrics::rows_contents_unrun`].
-    RowsContentsUnrun,
-    /// [`Metrics::rows_dispatches`].
-    RowsDispatches,
-    /// [`Metrics::exported_blocks_addressed`].
-    ExportedBlocksAddressed,
-    /// [`Metrics::texture_clear_barriers`].
-    TextureClearBarriers,
-    /// [`Metrics::managed_over_releases`].
-    ManagedOverReleases,
-    /// [`Metrics::managed_over_release_copies`].
-    ManagedOverReleaseCopies,
-    /// [`Metrics::attachment_loop_reads`].
-    AttachmentLoopReads,
-    /// [`Metrics::attachment_in_place_reads`].
-    AttachmentInPlaceReads,
-    /// [`Metrics::colorless_attachment_reads`].
-    ColorlessAttachmentReads,
-    /// [`Metrics::in_pass_barriers`].
-    InPassBarriers,
-    /// [`Metrics::unslotted_attachment_reads`].
-    UnslottedAttachmentReads,
-    /// [`Metrics::unread_texture_declarations`].
-    UnreadTextureDeclarations,
-    /// [`Metrics::sparse_binds`].
-    SparseBinds,
-    /// [`Metrics::sparse_bind_reads`].
-    SparseBindReads,
-    /// [`Metrics::import_settles`].
-    ImportSettles,
-    /// [`Metrics::imports_held`].
-    ImportsHeld,
-    /// [`Metrics::resolves`].
-    Resolves,
-    /// [`Metrics::preprocess_regions_remade`].
-    PreprocessRegionsRemade,
-    /// [`Metrics::stage_fills`].
-    StageFills,
-    /// [`Metrics::stage_fills_unwritten`].
-    StageFillsUnwritten,
-    /// [`Metrics::pipelines_from_stage_fills`].
-    PipelinesFromStageFills,
-    /// [`Metrics::visibility_queries_split`].
-    VisibilityQueriesSplit,
-    /// [`Metrics::visibility_results_summed`].
-    VisibilityResultsSummed,
-    /// [`Metrics::heap_moves`].
-    HeapMoves,
-    /// [`Metrics::stencil_bit_draws`].
-    StencilBitDraws,
-    /// [`Metrics::sample_copies`].
-    SampleCopies,
-    /// [`Metrics::sample_interpolating_states`].
-    SampleInterpolatingStates,
-    /// [`Metrics::rendering_interrupts`].
-    RenderingInterrupts,
-    /// [`Metrics::mesh_draws_launched`].
-    MeshDrawsLaunched,
-    /// [`Metrics::mesh_object_grids_whole`].
-    MeshObjectGridsWhole,
-    /// [`Metrics::mesh_object_grids_in_pieces`].
-    MeshObjectGridsInPieces,
-    /// [`Metrics::indirect_executions`].
-    IndirectExecutions,
-    /// [`Metrics::indirect_execution_commands`].
-    IndirectExecutionCommands,
-    /// [`Metrics::indirect_state_runs`].
-    IndirectStateRuns,
-    /// [`Metrics::indirect_record_draws`].
-    IndirectRecordDraws,
-    /// [`Metrics::submit_retries`].
-    SubmitRetries,
-    /// [`Metrics::command_buffers_out_of_memory`].
-    CommandBuffersOutOfMemory,
-    /// [`Metrics::allocation_retries`].
-    AllocationRetries,
-    /// [`Metrics::allocation_retries_made`].
-    AllocationRetriesMade,
-    /// [`Metrics::record_retries`].
-    RecordRetries,
-    /// [`Metrics::renderings_before_first_draw`].
-    RenderingsBeforeFirstDraw,
-    /// [`Metrics::repeated_state_sets`].
-    RepeatedStateSets,
-    /// [`Metrics::over_copies_before_clears`].
-    OverCopiesBeforeClears,
-    /// [`Metrics::over_copy_bytes_before_clears`].
-    OverCopyBytesBeforeClears,
-    /// [`Metrics::renderings_not_begun`].
-    RenderingsNotBegun,
-    /// [`Metrics::ycbcr_load_draws`].
-    YCbCrLoadDraws,
-    /// [`Metrics::ycbcr_store_draws`].
-    YCbCrStoreDraws,
-    /// [`Metrics::ycbcr_store_dispatches`].
-    YCbCrStoreDispatches,
-    /// [`Metrics::ycbcr_unstored_textures`].
-    YCbCrUnstoredTextures,
-    /// [`Metrics::home_moves`].
-    HomeMoves,
-    /// [`Metrics::content_lookups_at_encode`].
-    ContentLookupsAtEncode,
-    /// [`Metrics::over_copy_batches`].
-    OverCopyBatches,
+/// An enum whose variants index an array ([`Kinds`]), and the number of them.
+macro_rules! kinds {
+    (
+        $(#[$enum:meta])*
+        pub(crate) enum $name:ident { $($(#[$doc:meta])* $kind:ident,)+ }
+        $(#[$number:meta])*
+        const $count:ident;
+    ) => {
+        $(#[$enum])*
+        pub(crate) enum $name {
+            $($(#[$doc])* $kind,)+
+        }
+
+        $(#[$number])*
+        const $count: usize = [$($name::$kind),+].len();
+
+        impl Index<$name> for Kinds<$count> {
+            type Output = AtomicU64;
+
+            fn index(&self, kind: $name) -> &AtomicU64 {
+                &self.0[kind as usize]
+            }
+        }
+    };
 }
 
-/// The number of [`Metric`]s.
-const METRICS: usize = Metric::OverCopyBatches as usize + 1;
+/// A count for each kind of an enum, at its index.
+struct Kinds<const N: usize>([AtomicU64; N]);
 
-/// Every [`Metric`], in its order: each at its own index.
-const METRIC_ORDER: [Metric; METRICS] = [
-    Metric::Submissions,
-    Metric::Passes,
-    Metric::PassStartBarriers,
-    Metric::PassHomeBarriers,
-    Metric::BlitBarriers,
-    Metric::DispatchAfterWriteBarriers,
-    Metric::DispatchWriteAfterReadBarriers,
-    Metric::DispatchEncoderEndBarriers,
-    Metric::DispatchPassEndBarriers,
-    Metric::DispatchIndirectBarriers,
-    Metric::DispatchUnboundBarriers,
-    Metric::DispatchArenaPieceBarriers,
-    Metric::DispatchHeapBarriers,
-    Metric::DispatchOtherBarriers,
-    Metric::SegmentEndBarriers,
-    Metric::UploadBarriers,
-    Metric::SubmitBarriers,
-    Metric::OtherBarriers,
-    Metric::PipelinesCreated,
-    Metric::PipelinesLinked,
-    Metric::LibrariesMade,
-    Metric::BlocksMade,
-    Metric::DispatchesWithoutEffects,
-    Metric::PrivateArenaDispatches,
-    Metric::EmulatedSimdgroupDispatches,
-    Metric::PartialVariantWholeGrids,
-    Metric::PartialVariantRaggedGrids,
-    Metric::ExtendedViewDispatches,
-    Metric::LevelFieldCommands,
-    Metric::PrivateArenaPieces,
-    Metric::PrivateArenaBlocks,
-    Metric::Translations,
-    Metric::TranslationsLoaded,
-    Metric::RenderRecordsRead,
-    Metric::RenderRecordsStale,
-    Metric::WordContents,
-    Metric::HeapWordRuns,
-    Metric::TestedWordRuns,
-    Metric::DepthRangeTwins,
-    Metric::ViewportTwins,
-    Metric::PulledTwins,
-    Metric::CreationsBeforeSeed,
-    Metric::CacheWritesDropped,
-    Metric::PipelineCachesReplaced,
-    Metric::KernelMakesDropped,
-    Metric::PipelineCacheWritesSkipped,
-    Metric::RingWrites,
-    Metric::Pushes,
-    Metric::PushesHeld,
-    Metric::BoundDispatches,
-    Metric::AddressDispatches,
-    Metric::BufferSetsWritten,
-    Metric::BufferSetsHeld,
-    Metric::UploadWaits,
-    Metric::StagingSleeps,
-    Metric::Synchronizations,
-    Metric::AllocationsFreed,
-    Metric::SubmissionsDuringFrees,
-    Metric::UntimedCommandBuffers,
-    Metric::SamplerElementWrites,
-    Metric::StampsNotAvailable,
-    Metric::CompletionPairings,
-    Metric::WaitsBehindCounter,
-    Metric::ExternalAcquires,
-    Metric::ExternalReleases,
-    Metric::D3d11PlaneSubmissions,
-    Metric::D3d11PlaneParts,
-    Metric::SurfacesInPlace,
-    Metric::SurfacesCopied,
-    Metric::TexturesInPlaceOverImports,
-    Metric::ChromaContents,
-    Metric::ChromaLaunches,
-    Metric::TwoPlaneContents,
-    Metric::TwoPlaneLaunches,
-    Metric::RowsContents,
-    Metric::RowsContentsUnrun,
-    Metric::RowsDispatches,
-    Metric::ExportedBlocksAddressed,
-    Metric::TextureClearBarriers,
-    Metric::ManagedOverReleases,
-    Metric::ManagedOverReleaseCopies,
-    Metric::AttachmentLoopReads,
-    Metric::AttachmentInPlaceReads,
-    Metric::ColorlessAttachmentReads,
-    Metric::InPassBarriers,
-    Metric::UnslottedAttachmentReads,
-    Metric::UnreadTextureDeclarations,
-    Metric::SparseBinds,
-    Metric::SparseBindReads,
-    Metric::ImportSettles,
-    Metric::ImportsHeld,
-    Metric::Resolves,
-    Metric::PreprocessRegionsRemade,
-    Metric::StageFills,
-    Metric::StageFillsUnwritten,
-    Metric::PipelinesFromStageFills,
-    Metric::VisibilityQueriesSplit,
-    Metric::VisibilityResultsSummed,
-    Metric::HeapMoves,
-    Metric::StencilBitDraws,
-    Metric::SampleCopies,
-    Metric::SampleInterpolatingStates,
-    Metric::RenderingInterrupts,
-    Metric::MeshDrawsLaunched,
-    Metric::MeshObjectGridsWhole,
-    Metric::MeshObjectGridsInPieces,
-    Metric::IndirectExecutions,
-    Metric::IndirectExecutionCommands,
-    Metric::IndirectStateRuns,
-    Metric::IndirectRecordDraws,
-    Metric::SubmitRetries,
-    Metric::CommandBuffersOutOfMemory,
-    Metric::AllocationRetries,
-    Metric::AllocationRetriesMade,
-    Metric::RecordRetries,
-    Metric::RenderingsBeforeFirstDraw,
-    Metric::RepeatedStateSets,
-    Metric::OverCopiesBeforeClears,
-    Metric::OverCopyBytesBeforeClears,
-    Metric::RenderingsNotBegun,
-    Metric::YCbCrLoadDraws,
-    Metric::YCbCrStoreDraws,
-    Metric::YCbCrStoreDispatches,
-    Metric::YCbCrUnstoredTextures,
-    Metric::HomeMoves,
-    Metric::ContentLookupsAtEncode,
-    Metric::OverCopyBatches,
-];
-
-// Each metric of the order is at its own index.
-const _: () = {
-    let mut at = 0;
-    while at < METRICS {
-        assert!(METRIC_ORDER[at] as usize == at);
-        at += 1;
+impl<const N: usize> Default for Kinds<N> {
+    fn default() -> Self {
+        Kinds([const { AtomicU64::new(0) }; N])
     }
-};
+}
+
+kinds! {
+    /// A metric the runtime adds to.
+    #[derive(Clone, Copy)]
+    pub(crate) enum Metric {
+        /// [`Metrics::submissions`].
+        Submissions,
+        /// [`Metrics::passes`].
+        Passes,
+        /// [`Metrics::pass_start_barriers`].
+        PassStartBarriers,
+        /// [`Metrics::pass_home_barriers`].
+        PassHomeBarriers,
+        /// [`Metrics::blit_barriers`].
+        BlitBarriers,
+        /// [`Metrics::dispatch_after_write_barriers`].
+        DispatchAfterWriteBarriers,
+        /// [`Metrics::dispatch_write_after_read_barriers`].
+        DispatchWriteAfterReadBarriers,
+        /// [`Metrics::dispatch_encoder_end_barriers`].
+        DispatchEncoderEndBarriers,
+        /// [`Metrics::dispatch_pass_end_barriers`].
+        DispatchPassEndBarriers,
+        /// [`Metrics::dispatch_indirect_barriers`].
+        DispatchIndirectBarriers,
+        /// [`Metrics::dispatch_unbound_barriers`].
+        DispatchUnboundBarriers,
+        /// [`Metrics::dispatch_arena_piece_barriers`].
+        DispatchArenaPieceBarriers,
+        /// [`Metrics::dispatch_heap_barriers`].
+        DispatchHeapBarriers,
+        /// [`Metrics::dispatch_other_barriers`].
+        DispatchOtherBarriers,
+        /// [`Metrics::segment_end_barriers`].
+        SegmentEndBarriers,
+        /// [`Metrics::upload_barriers`].
+        UploadBarriers,
+        /// [`Metrics::submit_barriers`].
+        SubmitBarriers,
+        /// [`Metrics::other_barriers`].
+        OtherBarriers,
+        /// [`Metrics::pipelines_created`].
+        PipelinesCreated,
+        /// [`Metrics::pipelines_linked`].
+        PipelinesLinked,
+        /// [`Metrics::libraries_made`].
+        LibrariesMade,
+        /// [`Metrics::blocks_made`].
+        BlocksMade,
+        /// [`Metrics::dispatches_without_effects`].
+        DispatchesWithoutEffects,
+        /// [`Metrics::private_arena_dispatches`].
+        PrivateArenaDispatches,
+        /// [`Metrics::emulated_simdgroup_dispatches`].
+        EmulatedSimdgroupDispatches,
+        /// [`Metrics::partial_variant_whole_grids`].
+        PartialVariantWholeGrids,
+        /// [`Metrics::partial_variant_ragged_grids`].
+        PartialVariantRaggedGrids,
+        /// [`Metrics::extended_view_dispatches`].
+        ExtendedViewDispatches,
+        /// [`Metrics::level_field_commands`].
+        LevelFieldCommands,
+        /// [`Metrics::private_arena_pieces`].
+        PrivateArenaPieces,
+        /// [`Metrics::private_arena_blocks`].
+        PrivateArenaBlocks,
+        /// [`Metrics::translations`].
+        Translations,
+        /// [`Metrics::translations_loaded`].
+        TranslationsLoaded,
+        /// [`Metrics::render_records_read`].
+        RenderRecordsRead,
+        /// [`Metrics::render_records_stale`].
+        RenderRecordsStale,
+        /// [`Metrics::word_contents`].
+        WordContents,
+        /// [`Metrics::heap_word_runs`].
+        HeapWordRuns,
+        /// [`Metrics::tested_word_runs`].
+        TestedWordRuns,
+        /// [`Metrics::depth_range_twins`].
+        DepthRangeTwins,
+        /// [`Metrics::viewport_twins`].
+        ViewportTwins,
+        /// [`Metrics::pulled_twins`].
+        PulledTwins,
+        /// [`Metrics::creations_before_seed`].
+        CreationsBeforeSeed,
+        /// [`Metrics::cache_writes_dropped`].
+        CacheWritesDropped,
+        /// [`Metrics::pipeline_caches_replaced`].
+        PipelineCachesReplaced,
+        /// [`Metrics::kernel_makes_dropped`].
+        KernelMakesDropped,
+        /// [`Metrics::pipeline_cache_writes_skipped`].
+        PipelineCacheWritesSkipped,
+        /// [`Metrics::ring_writes`].
+        RingWrites,
+        /// [`Metrics::pushes`].
+        Pushes,
+        /// [`Metrics::pushes_held`].
+        PushesHeld,
+        /// [`Metrics::bound_dispatches`].
+        BoundDispatches,
+        /// [`Metrics::address_dispatches`].
+        AddressDispatches,
+        /// [`Metrics::buffer_sets_written`].
+        BufferSetsWritten,
+        /// [`Metrics::buffer_sets_held`].
+        BufferSetsHeld,
+        /// [`Metrics::upload_waits`].
+        UploadWaits,
+        /// [`Metrics::staging_sleeps`].
+        StagingSleeps,
+        /// [`Metrics::synchronizations`].
+        Synchronizations,
+        /// [`Metrics::allocations_freed`].
+        AllocationsFreed,
+        /// [`Metrics::submissions_during_frees`].
+        SubmissionsDuringFrees,
+        /// [`Metrics::untimed_command_buffers`].
+        UntimedCommandBuffers,
+        /// [`Metrics::sampler_element_writes`].
+        SamplerElementWrites,
+        /// [`Metrics::stamps_not_available`].
+        StampsNotAvailable,
+        /// [`Metrics::completion_pairings`].
+        CompletionPairings,
+        /// [`Metrics::waits_behind_counter`].
+        WaitsBehindCounter,
+        /// [`Metrics::external_acquires`].
+        ExternalAcquires,
+        /// [`Metrics::external_releases`].
+        ExternalReleases,
+        /// [`Metrics::d3d11_plane_submissions`].
+        D3d11PlaneSubmissions,
+        /// [`Metrics::d3d11_plane_parts`].
+        D3d11PlaneParts,
+        /// [`Metrics::surfaces_in_place`].
+        SurfacesInPlace,
+        /// [`Metrics::surfaces_copied`].
+        SurfacesCopied,
+        /// [`Metrics::textures_in_place_over_imports`].
+        TexturesInPlaceOverImports,
+        /// [`Metrics::chroma_contents`].
+        ChromaContents,
+        /// [`Metrics::chroma_launches`].
+        ChromaLaunches,
+        /// [`Metrics::two_plane_contents`].
+        TwoPlaneContents,
+        /// [`Metrics::two_plane_launches`].
+        TwoPlaneLaunches,
+        /// [`Metrics::rows_contents`].
+        RowsContents,
+        /// [`Metrics::rows_contents_unrun`].
+        RowsContentsUnrun,
+        /// [`Metrics::rows_dispatches`].
+        RowsDispatches,
+        /// [`Metrics::exported_blocks_addressed`].
+        ExportedBlocksAddressed,
+        /// [`Metrics::texture_clear_barriers`].
+        TextureClearBarriers,
+        /// [`Metrics::managed_over_releases`].
+        ManagedOverReleases,
+        /// [`Metrics::managed_over_release_copies`].
+        ManagedOverReleaseCopies,
+        /// [`Metrics::attachment_loop_reads`].
+        AttachmentLoopReads,
+        /// [`Metrics::attachment_in_place_reads`].
+        AttachmentInPlaceReads,
+        /// [`Metrics::colorless_attachment_reads`].
+        ColorlessAttachmentReads,
+        /// [`Metrics::in_pass_barriers`].
+        InPassBarriers,
+        /// [`Metrics::unslotted_attachment_reads`].
+        UnslottedAttachmentReads,
+        /// [`Metrics::unread_texture_declarations`].
+        UnreadTextureDeclarations,
+        /// [`Metrics::sparse_binds`].
+        SparseBinds,
+        /// [`Metrics::sparse_bind_reads`].
+        SparseBindReads,
+        /// [`Metrics::import_settles`].
+        ImportSettles,
+        /// [`Metrics::imports_held`].
+        ImportsHeld,
+        /// [`Metrics::resolves`].
+        Resolves,
+        /// [`Metrics::preprocess_regions_remade`].
+        PreprocessRegionsRemade,
+        /// [`Metrics::stage_fills`].
+        StageFills,
+        /// [`Metrics::stage_fills_unwritten`].
+        StageFillsUnwritten,
+        /// [`Metrics::pipelines_from_stage_fills`].
+        PipelinesFromStageFills,
+        /// [`Metrics::visibility_queries_split`].
+        VisibilityQueriesSplit,
+        /// [`Metrics::visibility_results_summed`].
+        VisibilityResultsSummed,
+        /// [`Metrics::heap_moves`].
+        HeapMoves,
+        /// [`Metrics::stencil_bit_draws`].
+        StencilBitDraws,
+        /// [`Metrics::sample_copies`].
+        SampleCopies,
+        /// [`Metrics::sample_interpolating_states`].
+        SampleInterpolatingStates,
+        /// [`Metrics::rendering_interrupts`].
+        RenderingInterrupts,
+        /// [`Metrics::mesh_draws_launched`].
+        MeshDrawsLaunched,
+        /// [`Metrics::mesh_object_grids_whole`].
+        MeshObjectGridsWhole,
+        /// [`Metrics::mesh_object_grids_in_pieces`].
+        MeshObjectGridsInPieces,
+        /// [`Metrics::indirect_executions`].
+        IndirectExecutions,
+        /// [`Metrics::indirect_execution_commands`].
+        IndirectExecutionCommands,
+        /// [`Metrics::indirect_state_runs`].
+        IndirectStateRuns,
+        /// [`Metrics::indirect_record_draws`].
+        IndirectRecordDraws,
+        /// [`Metrics::submit_retries`].
+        SubmitRetries,
+        /// [`Metrics::command_buffers_out_of_memory`].
+        CommandBuffersOutOfMemory,
+        /// [`Metrics::allocation_retries`].
+        AllocationRetries,
+        /// [`Metrics::allocation_retries_made`].
+        AllocationRetriesMade,
+        /// [`Metrics::record_retries`].
+        RecordRetries,
+        /// [`Metrics::renderings_before_first_draw`].
+        RenderingsBeforeFirstDraw,
+        /// [`Metrics::repeated_state_sets`].
+        RepeatedStateSets,
+        /// [`Metrics::over_copies_before_clears`].
+        OverCopiesBeforeClears,
+        /// [`Metrics::over_copy_bytes_before_clears`].
+        OverCopyBytesBeforeClears,
+        /// [`Metrics::renderings_not_begun`].
+        RenderingsNotBegun,
+        /// [`Metrics::ycbcr_load_draws`].
+        YCbCrLoadDraws,
+        /// [`Metrics::ycbcr_store_draws`].
+        YCbCrStoreDraws,
+        /// [`Metrics::ycbcr_store_dispatches`].
+        YCbCrStoreDispatches,
+        /// [`Metrics::ycbcr_unstored_textures`].
+        YCbCrUnstoredTextures,
+        /// [`Metrics::home_moves`].
+        HomeMoves,
+        /// [`Metrics::content_lookups_at_encode`].
+        ContentLookupsAtEncode,
+        /// [`Metrics::over_copy_batches`].
+        OverCopyBatches,
+    }
+
+    /// The number of [`Metric`]s.
+    const METRICS;
+}
 
 /// What a command buffer's recording counts as its encoders record, added to the device's
 /// counters once an encoder ends ([`Counters::add`]): no command an encoder records writes a
@@ -821,209 +720,216 @@ pub(crate) fn home_moves(barriers: &[ash::vk::ImageMemoryBarrier2<'_>]) -> u64 {
         .count() as u64
 }
 
-/// A gauge the runtime moves.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Gauge {
-    /// [`Gauges::handles_out`].
-    HandlesOut,
-    /// [`Gauges::buffers`].
-    Buffers,
-    /// [`Gauges::textures`].
-    Textures,
-    /// [`Gauges::samplers`].
-    Samplers,
-    /// [`Gauges::lod_clamp_variants`].
-    LodClampVariants,
-    /// [`Gauges::level_elements`].
-    LevelElements,
-    /// [`Gauges::descriptor_slots`].
-    DescriptorSlots,
-    /// [`Gauges::pipelines`].
-    Pipelines,
-    /// [`Gauges::kernels`].
-    Kernels,
-    /// [`Gauges::kernel_variants`].
-    KernelVariants,
-    /// [`Gauges::word_pipelines`].
-    WordPipelines,
-    /// [`Gauges::libraries`].
-    Libraries,
-    /// [`Gauges::word_texture_buffers`].
-    WordTextureBuffers,
-    /// [`Gauges::rows_views`].
-    RowsViews,
-    /// [`Gauges::chroma_textures`].
-    ChromaTextures,
-    /// [`Gauges::two_plane_textures`].
-    TwoPlaneTextures,
-    /// The textures and views of `BGR10_XR_sRGB` that shaders may read through an index of their
-    /// own, read inside the crate alone: while any lives, a draw or dispatch of a stage that reaches
-    /// a `float` colour texture through a handle (`PipelineInterface::handle_float_images`) runs the
-    /// content lowered under `LoweringInputs::xr_srgb_handles`.
-    XrSrgbTextures,
-    /// The textures and views whose codes a function maps to Metal's values only in a content with
-    /// the map of extended-range textures (`TextureInner::holds_codes`), read inside the crate
-    /// alone: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
-    /// through a handle runs such a content (`Kinds::maps`).
-    CodedTextures,
-    /// The textures over Managed buffers' device copies in images of their own, live or released
-    /// with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the crate alone:
-    /// while there are none, a draw that reaches a Managed buffer looks at no buffer for one.
-    ManagedOvers,
-    /// The render pipeline states alive a draw or an execution of which waits for the passes
-    /// before it with every stage (`crate::render::RenderCompiled::early`), read inside the crate
-    /// alone: while one lives, each pass's barriers are of every stage.
-    EarlyStates,
-    /// The `R10UnormX6` textures and views that shaders may reach through an index of their own,
-    /// read inside the crate alone (`crate::texture::live_padded_plane`): while any lives, a draw
-    /// or dispatch of a stage that reads or writes a plain 2D `float` texture through a handle
-    /// (`PipelineInterface::handle_float_images`, `handle_float_writes`) runs the content lowered
-    /// under `LoweringInputs::padded_handles`.
-    R10X6Textures,
-    /// As [`R10X6Textures`](Self::R10X6Textures), of `RG10UnormX12`.
-    Rg10X12Textures,
-    /// [`Gauges::kernel_entries`].
-    KernelEntries,
-    /// [`Gauges::texture_facts`].
-    TextureFacts,
-    /// [`Gauges::render_contents`].
-    RenderContents,
-    /// [`Gauges::attachment_views`].
-    AttachmentViews,
-    /// [`Gauges::blocks`].
-    Blocks,
-    /// [`Gauges::allocations_in_use`].
-    AllocationsInUse,
-    /// [`Gauges::ring_blocks`].
-    RingBlocks,
-    /// [`Gauges::command_buffers`].
-    CommandBuffers,
-    /// [`Gauges::events`].
-    Events,
-    /// [`Gauges::device_samplers`].
-    DeviceSamplers,
-    /// [`Gauges::spilled_bytes`].
-    SpilledBytes,
-    /// [`Gauges::managed_spilled_bytes`].
-    ManagedSpilledBytes,
-    /// [`Gauges::host_bytes`].
-    HostBytes,
-    /// [`Gauges::shared_allocation_bytes`].
-    SharedAllocationBytes,
-    /// [`Gauges::private_allocation_bytes`].
-    PrivateAllocationBytes,
-    /// [`Gauges::shared_idle_bytes`].
-    SharedIdleBytes,
-    /// [`Gauges::private_idle_bytes`].
-    PrivateIdleBytes,
-    /// [`Gauges::staging_bytes`].
-    StagingBytes,
-    /// [`Gauges::stage_entries`].
-    StageEntries,
-    /// [`Gauges::stage_entry_bytes`].
-    StageEntryBytes,
-    /// [`Gauges::pipeline_cache_bytes`].
-    PipelineCacheBytes,
-    /// [`Gauges::shadows`].
-    Shadows,
-    /// [`Gauges::shadow_bytes`].
-    ShadowBytes,
-    /// [`Gauges::resolve_images`].
-    ResolveImages,
-    /// [`Gauges::resolve_image_bytes`].
-    ResolveImageBytes,
-    /// [`Gauges::render_passes`].
-    RenderPasses,
-    /// [`Gauges::framebuffers`].
-    Framebuffers,
-    /// [`Gauges::plane_stand_ins`].
-    PlaneStandIns,
-    /// [`Gauges::plane_stand_in_bytes`].
-    PlaneStandInBytes,
-    /// [`Gauges::ycbcr_float_images`].
-    YCbCrFloatImages,
-    /// [`Gauges::ycbcr_float_image_bytes`].
-    YCbCrFloatImageBytes,
-    /// [`Gauges::textures_copied_over`].
-    TexturesCopiedOver,
-    /// [`Gauges::recorder_command_buffers`].
-    RecorderCommandBuffers,
-    /// [`Gauges::idle_recorder_command_buffers`].
-    IdleRecorderCommandBuffers,
-    /// [`Gauges::timestamp_pools`].
-    TimestampPools,
-    /// [`Gauges::occlusion_pools`].
-    OcclusionPools,
-    /// [`Gauges::buffer_set_pools`].
-    BufferSetPools,
-    /// [`Gauges::input_set_pools`].
-    InputSetPools,
-    /// [`Gauges::second_plane_sets`].
-    SecondPlaneSets,
-    /// [`Gauges::imports`].
-    Imports,
-    /// [`Gauges::exports`].
-    Exports,
-    /// [`Gauges::surface_imports`].
-    SurfaceImports,
-    /// [`Gauges::surface_buffers`].
-    SurfaceBuffers,
-    /// [`Gauges::over_imports`].
-    OverImports,
-    /// [`Gauges::texture_block_bytes`].
-    TextureBlockBytes,
-    /// [`Gauges::texture_block_held_bytes`].
-    TextureBlockHeldBytes,
-    /// [`Gauges::texture_block_sparse_bytes`].
-    TextureBlockSparseBytes,
-    /// [`Gauges::texture_block_sparse_blocks`].
-    TextureBlockSparseBlocks,
-    /// [`Gauges::private_take_held_bytes`].
-    PrivateTakeHeldBytes,
-    /// [`Gauges::private_take_bytes`].
-    PrivateTakeBytes,
-    /// [`Gauges::private_take_sparse_bytes`].
-    PrivateTakeSparseBytes,
-    /// [`Gauges::private_take_sparse_allocations`].
-    PrivateTakeSparseAllocations,
-    /// [`Gauges::private_units`].
-    PrivateUnits,
-    /// [`Gauges::private_unit_used_bytes`].
-    PrivateUnitUsedBytes,
-    /// [`Gauges::texture_own_bytes`].
-    TextureOwnBytes,
-    /// [`Gauges::shared_buffer_bytes`].
-    SharedBufferBytes,
-    /// [`Gauges::private_buffer_bytes`].
-    PrivateBufferBytes,
-    /// [`Gauges::shared_placed_bytes`].
-    SharedPlacedBytes,
-    /// [`Gauges::private_placed_bytes`].
-    PrivatePlacedBytes,
-    /// [`Gauges::import_bytes`].
-    ImportBytes,
-    /// [`Gauges::export_bytes`].
-    ExportBytes,
-    /// [`Gauges::surface_import_bytes`].
-    SurfaceImportBytes,
-    /// [`Gauges::releases_waiting`].
-    ReleasesWaiting,
-    /// [`Gauges::managed_overs_released`].
-    ManagedOversReleased,
-    /// [`Gauges::unfreed_bytes`].
-    UnfreedBytes,
-    /// [`Gauges::frees_in_flight`].
-    FreesInFlight,
-    /// [`Gauges::unsubmitted_command_buffers`].
-    UnsubmittedCommandBuffers,
-    /// [`Gauges::releases_behind_unsubmitted`].
-    ReleasesBehindUnsubmitted,
-    /// [`Gauges::indirect_command_buffers`].
-    IndirectCommandBuffers,
-    /// [`Gauges::preprocess_used_bytes`].
-    PreprocessUsedBytes,
-    /// [`Gauges::preprocess_idle_bytes`].
-    PreprocessIdleBytes,
+kinds! {
+    /// A gauge the runtime moves.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Gauge {
+        /// [`Gauges::handles_out`].
+        HandlesOut,
+        /// [`Gauges::buffers`].
+        Buffers,
+        /// [`Gauges::textures`].
+        Textures,
+        /// [`Gauges::samplers`].
+        Samplers,
+        /// [`Gauges::lod_clamp_variants`].
+        LodClampVariants,
+        /// [`Gauges::level_elements`].
+        LevelElements,
+        /// [`Gauges::descriptor_slots`].
+        DescriptorSlots,
+        /// [`Gauges::pipelines`].
+        Pipelines,
+        /// [`Gauges::kernels`].
+        Kernels,
+        /// [`Gauges::kernel_variants`].
+        KernelVariants,
+        /// [`Gauges::word_pipelines`].
+        WordPipelines,
+        /// [`Gauges::libraries`].
+        Libraries,
+        /// [`Gauges::word_texture_buffers`].
+        WordTextureBuffers,
+        /// [`Gauges::rows_views`].
+        RowsViews,
+        /// [`Gauges::chroma_textures`].
+        ChromaTextures,
+        /// [`Gauges::two_plane_textures`].
+        TwoPlaneTextures,
+        /// The textures and views of `BGR10_XR_sRGB` that shaders may read through an index of
+        /// their own, read inside the crate alone: while any lives, a draw or dispatch of a stage
+        /// that reaches a `float` colour texture through a handle
+        /// (`PipelineInterface::handle_float_images`) runs the content lowered under
+        /// `LoweringInputs::xr_srgb_handles`.
+        XrSrgbTextures,
+        /// The textures and views whose codes a function maps to Metal's values only in a content
+        /// with the map of extended-range textures (`TextureInner::holds_codes`), read inside the
+        /// crate alone: while any lives, a draw or dispatch of a stage that reaches a `float`
+        /// colour texture through a handle runs such a content (`Kinds::maps`).
+        CodedTextures,
+        /// The textures over Managed buffers' device copies in images of their own, live or
+        /// released with a copy back owed (`crate::over::ManagedOvers`'s entries), read inside the
+        /// crate alone: while there are none, a draw that reaches a Managed buffer looks at no
+        /// buffer for one.
+        ManagedOvers,
+        /// The render pipeline states alive a draw or an execution of which waits for the passes
+        /// before it with every stage (`crate::render::RenderCompiled::early`), read inside the
+        /// crate alone: while one lives, each pass's barriers are of every stage.
+        EarlyStates,
+        /// The `R10UnormX6` textures and views that shaders may reach through an index of their
+        /// own, read inside the crate alone (`crate::texture::live_padded_plane`): while any lives,
+        /// a draw or dispatch of a stage that reads or writes a plain 2D `float` texture through a
+        /// handle (`PipelineInterface::handle_float_images`, `handle_float_writes`) runs the
+        /// content lowered under `LoweringInputs::padded_handles`.
+        R10X6Textures,
+        /// As [`R10X6Textures`](Self::R10X6Textures), of `RG10UnormX12`.
+        Rg10X12Textures,
+        /// [`Gauges::kernel_entries`].
+        KernelEntries,
+        /// [`Gauges::texture_facts`].
+        TextureFacts,
+        /// [`Gauges::render_contents`].
+        RenderContents,
+        /// [`Gauges::attachment_views`].
+        AttachmentViews,
+        /// [`Gauges::blocks`].
+        Blocks,
+        /// [`Gauges::allocations_in_use`].
+        AllocationsInUse,
+        /// [`Gauges::ring_blocks`].
+        RingBlocks,
+        /// [`Gauges::command_buffers`].
+        CommandBuffers,
+        /// [`Gauges::events`].
+        Events,
+        /// [`Gauges::device_samplers`].
+        DeviceSamplers,
+        /// [`Gauges::spilled_bytes`].
+        SpilledBytes,
+        /// [`Gauges::managed_spilled_bytes`].
+        ManagedSpilledBytes,
+        /// [`Gauges::host_bytes`].
+        HostBytes,
+        /// [`Gauges::shared_allocation_bytes`].
+        SharedAllocationBytes,
+        /// [`Gauges::private_allocation_bytes`].
+        PrivateAllocationBytes,
+        /// [`Gauges::shared_idle_bytes`].
+        SharedIdleBytes,
+        /// [`Gauges::private_idle_bytes`].
+        PrivateIdleBytes,
+        /// [`Gauges::staging_bytes`].
+        StagingBytes,
+        /// [`Gauges::stage_entries`].
+        StageEntries,
+        /// [`Gauges::stage_entry_bytes`].
+        StageEntryBytes,
+        /// [`Gauges::pipeline_cache_bytes`].
+        PipelineCacheBytes,
+        /// [`Gauges::shadows`].
+        Shadows,
+        /// [`Gauges::shadow_bytes`].
+        ShadowBytes,
+        /// [`Gauges::resolve_images`].
+        ResolveImages,
+        /// [`Gauges::resolve_image_bytes`].
+        ResolveImageBytes,
+        /// [`Gauges::render_passes`].
+        RenderPasses,
+        /// [`Gauges::framebuffers`].
+        Framebuffers,
+        /// [`Gauges::plane_stand_ins`].
+        PlaneStandIns,
+        /// [`Gauges::plane_stand_in_bytes`].
+        PlaneStandInBytes,
+        /// [`Gauges::ycbcr_float_images`].
+        YCbCrFloatImages,
+        /// [`Gauges::ycbcr_float_image_bytes`].
+        YCbCrFloatImageBytes,
+        /// [`Gauges::textures_copied_over`].
+        TexturesCopiedOver,
+        /// [`Gauges::recorder_command_buffers`].
+        RecorderCommandBuffers,
+        /// [`Gauges::idle_recorder_command_buffers`].
+        IdleRecorderCommandBuffers,
+        /// [`Gauges::timestamp_pools`].
+        TimestampPools,
+        /// [`Gauges::occlusion_pools`].
+        OcclusionPools,
+        /// [`Gauges::buffer_set_pools`].
+        BufferSetPools,
+        /// [`Gauges::input_set_pools`].
+        InputSetPools,
+        /// [`Gauges::second_plane_sets`].
+        SecondPlaneSets,
+        /// [`Gauges::imports`].
+        Imports,
+        /// [`Gauges::exports`].
+        Exports,
+        /// [`Gauges::surface_imports`].
+        SurfaceImports,
+        /// [`Gauges::surface_buffers`].
+        SurfaceBuffers,
+        /// [`Gauges::over_imports`].
+        OverImports,
+        /// [`Gauges::texture_block_bytes`].
+        TextureBlockBytes,
+        /// [`Gauges::texture_block_held_bytes`].
+        TextureBlockHeldBytes,
+        /// [`Gauges::texture_block_sparse_bytes`].
+        TextureBlockSparseBytes,
+        /// [`Gauges::texture_block_sparse_blocks`].
+        TextureBlockSparseBlocks,
+        /// [`Gauges::private_take_held_bytes`].
+        PrivateTakeHeldBytes,
+        /// [`Gauges::private_take_bytes`].
+        PrivateTakeBytes,
+        /// [`Gauges::private_take_sparse_bytes`].
+        PrivateTakeSparseBytes,
+        /// [`Gauges::private_take_sparse_allocations`].
+        PrivateTakeSparseAllocations,
+        /// [`Gauges::private_units`].
+        PrivateUnits,
+        /// [`Gauges::private_unit_used_bytes`].
+        PrivateUnitUsedBytes,
+        /// [`Gauges::texture_own_bytes`].
+        TextureOwnBytes,
+        /// [`Gauges::shared_buffer_bytes`].
+        SharedBufferBytes,
+        /// [`Gauges::private_buffer_bytes`].
+        PrivateBufferBytes,
+        /// [`Gauges::shared_placed_bytes`].
+        SharedPlacedBytes,
+        /// [`Gauges::private_placed_bytes`].
+        PrivatePlacedBytes,
+        /// [`Gauges::import_bytes`].
+        ImportBytes,
+        /// [`Gauges::export_bytes`].
+        ExportBytes,
+        /// [`Gauges::surface_import_bytes`].
+        SurfaceImportBytes,
+        /// [`Gauges::releases_waiting`].
+        ReleasesWaiting,
+        /// [`Gauges::managed_overs_released`].
+        ManagedOversReleased,
+        /// [`Gauges::unfreed_bytes`].
+        UnfreedBytes,
+        /// [`Gauges::frees_in_flight`].
+        FreesInFlight,
+        /// [`Gauges::unsubmitted_command_buffers`].
+        UnsubmittedCommandBuffers,
+        /// [`Gauges::releases_behind_unsubmitted`].
+        ReleasesBehindUnsubmitted,
+        /// [`Gauges::indirect_command_buffers`].
+        IndirectCommandBuffers,
+        /// [`Gauges::preprocess_used_bytes`].
+        PreprocessUsedBytes,
+        /// [`Gauges::preprocess_idle_bytes`].
+        PreprocessIdleBytes,
+    }
+
+    /// The number of [`Gauge`]s.
+    const GAUGES;
 }
 
 /// A site that allocates on the consumer's threads, inside its calls, counted on its own in
@@ -1049,7 +955,8 @@ pub(crate) enum Site {
 }
 
 impl Site {
-    /// The site of the consumer's takes of `class` ([`Device::take_block`](crate::Device::take_block)).
+    /// The site of the consumer's takes of `class`
+    /// ([`Device::take_block`](crate::Device::take_block)).
     pub(crate) fn take(class: crate::MemoryClass) -> Site {
         match class {
             crate::MemoryClass::Shared => Site::SharedTake,
@@ -1311,9 +1218,12 @@ pub(crate) mod event_step {
 
 #[derive(Default)]
 struct Atomics {
+    /// The metrics the runtime counts one by one, and the gauges it moves: apart, so that no gauge
+    /// a draw reads is among counts other threads write.
+    counts: Kinds<METRICS>,
+    gauges: Kinds<GAUGES>,
     /// [`Gauges::threads`]: each slot a running thread's id, 0 where none holds it.
     threads: [AtomicU64; THREADS],
-    submissions: AtomicU64,
     submit_infos: AtomicU64,
     submit_call_nanos: AtomicU64,
     submit_call_max_nanos: AtomicU64,
@@ -1338,28 +1248,10 @@ struct Atomics {
     handler_tail_steps_nanos: [AtomicU64; HANDLER_STEPS],
     calibrations: AtomicU64,
     calibration_nanos: AtomicU64,
-    completion_pairings: AtomicU64,
     event_holds: [AtomicU64; STAGE_BUCKETS],
     held_starts: AtomicU64,
     held_start_gap_nanos: AtomicU64,
     held_for_room: AtomicU64,
-    passes: AtomicU64,
-    pass_start_barriers: AtomicU64,
-    pass_home_barriers: AtomicU64,
-    blit_barriers: AtomicU64,
-    dispatch_after_write_barriers: AtomicU64,
-    dispatch_write_after_read_barriers: AtomicU64,
-    dispatch_encoder_end_barriers: AtomicU64,
-    dispatch_pass_end_barriers: AtomicU64,
-    dispatch_indirect_barriers: AtomicU64,
-    dispatch_unbound_barriers: AtomicU64,
-    dispatch_arena_piece_barriers: AtomicU64,
-    dispatch_heap_barriers: AtomicU64,
-    dispatch_other_barriers: AtomicU64,
-    segment_end_barriers: AtomicU64,
-    upload_barriers: AtomicU64,
-    submit_barriers: AtomicU64,
-    other_barriers: AtomicU64,
     bytes_copied: AtomicU64,
     bytes_zeroed: AtomicU64,
     takes_from_free_ranges: AtomicU64,
@@ -1367,13 +1259,7 @@ struct Atomics {
     block_zero_fill_bytes: AtomicU64,
     texture_clears: AtomicU64,
     texture_clear_bytes: AtomicU64,
-    texture_clear_barriers: AtomicU64,
-    managed_over_releases: AtomicU64,
-    managed_over_release_copies: AtomicU64,
     cache_bytes_written: AtomicU64,
-    pipelines_created: AtomicU64,
-    pipelines_linked: AtomicU64,
-    libraries_made: AtomicU64,
     /// Each [`FirstUse`] site's waits, at its index: their count, total and longest nanoseconds.
     /// Their sums and maximum are [`Metrics::first_use_waits`] and the two beside it.
     first_use_sites: [[AtomicU64; 3]; FIRST_USE_SITES],
@@ -1397,7 +1283,6 @@ struct Atomics {
     variant_makes: Mutex<VariantMakes>,
     /// [`Counters::slow_pipelines`].
     slow_pipelines: SlowPipelines,
-    blocks_made: AtomicU64,
     block_bytes_made: AtomicU64,
     consumer_allocations: AtomicU64,
     consumer_allocation_nanos: AtomicU64,
@@ -1414,54 +1299,20 @@ struct Atomics {
     maker_yields: AtomicU64,
     maker_yield_nanos: AtomicU64,
     unfreed_bytes_max: AtomicU64,
-    dispatches_without_effects: AtomicU64,
-    private_arena_dispatches: AtomicU64,
-    emulated_simdgroup_dispatches: AtomicU64,
-    partial_variant_whole_grids: AtomicU64,
-    partial_variant_ragged_grids: AtomicU64,
     translations_at_encode: AtomicU64,
     translation_at_encode_nanos: AtomicU64,
     translation_at_encode_max_nanos: AtomicU64,
-    extended_view_dispatches: AtomicU64,
-    level_field_commands: AtomicU64,
-    private_arena_pieces: AtomicU64,
-    private_arena_blocks: AtomicU64,
     shared_long_reuses: AtomicU64,
     private_long_reuses: AtomicU64,
     allocations_mapped: AtomicU64,
     allocations_mapped_on_takes: AtomicU64,
     allocation_map_refusals: AtomicU64,
-    translations: AtomicU64,
-    translations_loaded: AtomicU64,
-    render_records_read: AtomicU64,
-    render_records_stale: AtomicU64,
-    word_contents: AtomicU64,
-    heap_word_runs: AtomicU64,
-    tested_word_runs: AtomicU64,
-    depth_range_twins: AtomicU64,
-    viewport_twins: AtomicU64,
-    pulled_twins: AtomicU64,
-    creations_before_seed: AtomicU64,
     pipeline_cache_looks_skipped: AtomicU64,
     pipeline_cache_lock_waits: AtomicU64,
     pipeline_cache_lock_wait_nanos: AtomicU64,
     pipeline_cache_lock_wait_max_nanos: AtomicU64,
     cache_lookup_nanos: AtomicU64,
     cache_lookup_max_nanos: AtomicU64,
-    cache_writes_dropped: AtomicU64,
-    pipeline_caches_replaced: AtomicU64,
-    kernel_makes_dropped: AtomicU64,
-    pipeline_cache_writes_skipped: AtomicU64,
-    ring_writes: AtomicU64,
-    pushes: AtomicU64,
-    pushes_held: AtomicU64,
-    bound_dispatches: AtomicU64,
-    address_dispatches: AtomicU64,
-    buffer_sets_written: AtomicU64,
-    buffer_sets_held: AtomicU64,
-    upload_waits: AtomicU64,
-    staging_sleeps: AtomicU64,
-    synchronizations: AtomicU64,
     commit_lock_wait_nanos: AtomicU64,
     commit_lock_wait_max_nanos: AtomicU64,
     /// The longest wait from a commit to its scheduling ([`Counters::unsubmitted_for`]), the host
@@ -1489,14 +1340,6 @@ struct Atomics {
     plane_copy_in_bytes: AtomicU64,
     plane_copies_out: AtomicU64,
     plane_copy_out_bytes: AtomicU64,
-    attachment_loop_reads: AtomicU64,
-    attachment_in_place_reads: AtomicU64,
-    colorless_attachment_reads: AtomicU64,
-    in_pass_barriers: AtomicU64,
-    unslotted_attachment_reads: AtomicU64,
-    unread_texture_declarations: AtomicU64,
-    allocations_freed: AtomicU64,
-    submissions_during_frees: AtomicU64,
     submit_call_nanos_during_frees: AtomicU64,
     shared_remade_after_frees: AtomicU64,
     private_remade_after_frees: AtomicU64,
@@ -1509,30 +1352,11 @@ struct Atomics {
     held_releases: AtomicU64,
     held_release_bytes: AtomicU64,
     held_release_starts: AtomicU64,
-    untimed_command_buffers: AtomicU64,
-    sampler_element_writes: AtomicU64,
-    stamps_not_available: AtomicU64,
     runtime_command_buffers: AtomicU64,
-    waits_behind_counter: AtomicU64,
-    external_acquires: AtomicU64,
-    external_releases: AtomicU64,
-    d3d11_plane_submissions: AtomicU64,
-    d3d11_plane_parts: AtomicU64,
-    surfaces_in_place: AtomicU64,
-    surfaces_copied: AtomicU64,
-    textures_in_place_over_imports: AtomicU64,
-    chroma_contents: AtomicU64,
-    chroma_launches: AtomicU64,
-    two_plane_contents: AtomicU64,
-    two_plane_launches: AtomicU64,
     extended_contents: AtomicU64,
     extended_content_nanos: AtomicU64,
-    rows_contents: AtomicU64,
-    rows_contents_unrun: AtomicU64,
-    rows_dispatches: AtomicU64,
     rows_content_nanos: AtomicU64,
     rows_content_max_nanos: AtomicU64,
-    exported_blocks_addressed: AtomicU64,
     surface_waits: AtomicU64,
     surface_wait_nanos: AtomicU64,
     surface_wait_max_nanos: AtomicU64,
@@ -1543,51 +1367,11 @@ struct Atomics {
     restoring_make_wait_submissions: AtomicU64,
     restoring_makes_shared: AtomicU64,
     restoring_make_shared_wait_nanos: AtomicU64,
-    sparse_binds: AtomicU64,
-    sparse_bind_reads: AtomicU64,
-    import_settles: AtomicU64,
-    imports_held: AtomicU64,
     imports_held_max: AtomicU64,
     imports_held_bytes_max: AtomicU64,
     sparse_bind_pending_max_nanos: AtomicU64,
-    resolves: AtomicU64,
-    preprocess_regions_remade: AtomicU64,
-    stage_fills: AtomicU64,
-    stage_fills_unwritten: AtomicU64,
-    pipelines_from_stage_fills: AtomicU64,
     render_makes_past_kernel_bound: AtomicU64,
     render_weight_past_kernel_bound_max: AtomicU64,
-    visibility_queries_split: AtomicU64,
-    visibility_results_summed: AtomicU64,
-    heap_moves: AtomicU64,
-    stencil_bit_draws: AtomicU64,
-    sample_copies: AtomicU64,
-    sample_interpolating_states: AtomicU64,
-    rendering_interrupts: AtomicU64,
-    mesh_draws_launched: AtomicU64,
-    mesh_object_grids_whole: AtomicU64,
-    mesh_object_grids_in_pieces: AtomicU64,
-    indirect_executions: AtomicU64,
-    indirect_execution_commands: AtomicU64,
-    indirect_state_runs: AtomicU64,
-    indirect_record_draws: AtomicU64,
-    submit_retries: AtomicU64,
-    command_buffers_out_of_memory: AtomicU64,
-    allocation_retries: AtomicU64,
-    allocation_retries_made: AtomicU64,
-    record_retries: AtomicU64,
-    renderings_before_first_draw: AtomicU64,
-    repeated_state_sets: AtomicU64,
-    over_copies_before_clears: AtomicU64,
-    over_copy_bytes_before_clears: AtomicU64,
-    renderings_not_begun: AtomicU64,
-    ycbcr_load_draws: AtomicU64,
-    ycbcr_store_draws: AtomicU64,
-    ycbcr_store_dispatches: AtomicU64,
-    ycbcr_unstored_textures: AtomicU64,
-    home_moves: AtomicU64,
-    content_lookups_at_encode: AtomicU64,
-    over_copy_batches: AtomicU64,
     tiled_fills: AtomicU64,
     tiled_fill_bytes: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes and total nanoseconds, and those
@@ -1596,45 +1380,6 @@ struct Atomics {
     /// Each [`Part`]'s longest call, at its index, its bytes, and whether it made an allocation of
     /// its own ([`Timed::longest_made`]).
     longest: [Longest<(u64, bool)>; PARTS],
-    handles_out: AtomicU64,
-    buffers: AtomicU64,
-    textures: AtomicU64,
-    samplers: AtomicU64,
-    lod_clamp_variants: AtomicU64,
-    level_elements: AtomicU64,
-    pipelines: AtomicU64,
-    kernels: AtomicU64,
-    kernel_variants: AtomicU64,
-    word_pipelines: AtomicU64,
-    libraries: AtomicU64,
-    word_texture_buffers: AtomicU64,
-    rows_views: AtomicU64,
-    chroma_textures: AtomicU64,
-    two_plane_textures: AtomicU64,
-    xr_srgb_textures: AtomicU64,
-    coded_textures: AtomicU64,
-    managed_overs: AtomicU64,
-    early_states: AtomicU64,
-    r10_x6_textures: AtomicU64,
-    rg10_x12_textures: AtomicU64,
-    kernel_entries: AtomicU64,
-    texture_facts: AtomicU64,
-    render_contents: AtomicU64,
-    attachment_views: AtomicU64,
-    command_buffers: AtomicU64,
-    descriptor_slots: AtomicU64,
-    blocks: AtomicU64,
-    allocations_in_use: AtomicU64,
-    ring_blocks: AtomicU64,
-    events: AtomicU64,
-    device_samplers: AtomicU64,
-    spilled_bytes: AtomicU64,
-    managed_spilled_bytes: AtomicU64,
-    host_bytes: AtomicU64,
-    shared_allocation_bytes: AtomicU64,
-    private_allocation_bytes: AtomicU64,
-    shared_idle_bytes: AtomicU64,
-    private_idle_bytes: AtomicU64,
     /// When the oldest idle Shared allocation the idle rule weighs became idle, in nanoseconds of
     /// [`host_time`](crate::host_time); 0 where none is.
     shared_idle_since: AtomicU64,
@@ -1649,60 +1394,6 @@ struct Atomics {
     shared_long_reused_bytes: AtomicU64,
     /// As [`shared_long_reused_bytes`](Self::shared_long_reused_bytes), of Private allocations.
     private_long_reused_bytes: AtomicU64,
-    staging_bytes: AtomicU64,
-    stage_entries: AtomicU64,
-    stage_entry_bytes: AtomicU64,
-    pipeline_cache_bytes: AtomicU64,
-    shadows: AtomicU64,
-    shadow_bytes: AtomicU64,
-    resolve_images: AtomicU64,
-    resolve_image_bytes: AtomicU64,
-    render_passes: AtomicU64,
-    framebuffers: AtomicU64,
-    plane_stand_ins: AtomicU64,
-    plane_stand_in_bytes: AtomicU64,
-    ycbcr_float_images: AtomicU64,
-    ycbcr_float_image_bytes: AtomicU64,
-    textures_copied_over: AtomicU64,
-    recorder_command_buffers: AtomicU64,
-    idle_recorder_command_buffers: AtomicU64,
-    timestamp_pools: AtomicU64,
-    occlusion_pools: AtomicU64,
-    buffer_set_pools: AtomicU64,
-    input_set_pools: AtomicU64,
-    second_plane_sets: AtomicU64,
-    imports: AtomicU64,
-    exports: AtomicU64,
-    surface_imports: AtomicU64,
-    surface_buffers: AtomicU64,
-    over_imports: AtomicU64,
-    texture_block_bytes: AtomicU64,
-    texture_block_held_bytes: AtomicU64,
-    texture_block_sparse_bytes: AtomicU64,
-    texture_block_sparse_blocks: AtomicU64,
-    private_take_held_bytes: AtomicU64,
-    private_take_bytes: AtomicU64,
-    private_take_sparse_bytes: AtomicU64,
-    private_take_sparse_allocations: AtomicU64,
-    private_units: AtomicU64,
-    private_unit_used_bytes: AtomicU64,
-    texture_own_bytes: AtomicU64,
-    shared_buffer_bytes: AtomicU64,
-    private_buffer_bytes: AtomicU64,
-    shared_placed_bytes: AtomicU64,
-    private_placed_bytes: AtomicU64,
-    import_bytes: AtomicU64,
-    export_bytes: AtomicU64,
-    surface_import_bytes: AtomicU64,
-    releases_waiting: AtomicU64,
-    managed_overs_released: AtomicU64,
-    unfreed_bytes: AtomicU64,
-    frees_in_flight: AtomicU64,
-    unsubmitted_command_buffers: AtomicU64,
-    releases_behind_unsubmitted: AtomicU64,
-    indirect_command_buffers: AtomicU64,
-    preprocess_used_bytes: AtomicU64,
-    preprocess_idle_bytes: AtomicU64,
     /// Shared memory's flushes and invalidates (`crate::coherence`), after every other counter,
     /// so a device that makes none keeps each of those at its place.
     shared_flushes: AtomicU64,
@@ -1751,12 +1442,12 @@ impl Counters {
 
     /// Counts one more of `metric`.
     pub(crate) fn count(&self, metric: Metric) {
-        self.metric(metric).fetch_add(1, Relaxed);
+        self.atomics.counts[metric].fetch_add(1, Relaxed);
     }
 
     /// Counts `n` more of `metric`.
     pub(crate) fn count_by(&self, metric: Metric, n: u64) {
-        self.metric(metric).fetch_add(n, Relaxed);
+        self.atomics.counts[metric].fetch_add(n, Relaxed);
     }
 
     /// Adds what `tally` counted, and leaves it at zero: one atomic add for each metric it
@@ -1768,142 +1459,8 @@ impl Counters {
                 *counted &= *counted - 1;
                 let count = tally.counts[at];
                 tally.counts[at] = 0;
-                self.metric(METRIC_ORDER[at]).fetch_add(count, Relaxed);
+                self.atomics.counts.0[at].fetch_add(count, Relaxed);
             }
-        }
-    }
-
-    /// The atomic of `metric`.
-    fn metric(&self, metric: Metric) -> &AtomicU64 {
-        let a = &self.atomics;
-        match metric {
-            Metric::Submissions => &a.submissions,
-            Metric::Passes => &a.passes,
-            Metric::PassStartBarriers => &a.pass_start_barriers,
-            Metric::PassHomeBarriers => &a.pass_home_barriers,
-            Metric::BlitBarriers => &a.blit_barriers,
-            Metric::DispatchAfterWriteBarriers => &a.dispatch_after_write_barriers,
-            Metric::DispatchWriteAfterReadBarriers => &a.dispatch_write_after_read_barriers,
-            Metric::DispatchEncoderEndBarriers => &a.dispatch_encoder_end_barriers,
-            Metric::DispatchPassEndBarriers => &a.dispatch_pass_end_barriers,
-            Metric::DispatchIndirectBarriers => &a.dispatch_indirect_barriers,
-            Metric::DispatchUnboundBarriers => &a.dispatch_unbound_barriers,
-            Metric::DispatchArenaPieceBarriers => &a.dispatch_arena_piece_barriers,
-            Metric::DispatchHeapBarriers => &a.dispatch_heap_barriers,
-            Metric::DispatchOtherBarriers => &a.dispatch_other_barriers,
-            Metric::SegmentEndBarriers => &a.segment_end_barriers,
-            Metric::UploadBarriers => &a.upload_barriers,
-            Metric::SubmitBarriers => &a.submit_barriers,
-            Metric::OtherBarriers => &a.other_barriers,
-            Metric::PipelinesCreated => &a.pipelines_created,
-            Metric::PipelinesLinked => &a.pipelines_linked,
-            Metric::LibrariesMade => &a.libraries_made,
-            Metric::BlocksMade => &a.blocks_made,
-            Metric::DispatchesWithoutEffects => &a.dispatches_without_effects,
-            Metric::PrivateArenaDispatches => &a.private_arena_dispatches,
-            Metric::EmulatedSimdgroupDispatches => &a.emulated_simdgroup_dispatches,
-            Metric::PartialVariantWholeGrids => &a.partial_variant_whole_grids,
-            Metric::PartialVariantRaggedGrids => &a.partial_variant_ragged_grids,
-            Metric::ExtendedViewDispatches => &a.extended_view_dispatches,
-            Metric::LevelFieldCommands => &a.level_field_commands,
-            Metric::PrivateArenaPieces => &a.private_arena_pieces,
-            Metric::PrivateArenaBlocks => &a.private_arena_blocks,
-            Metric::Translations => &a.translations,
-            Metric::TranslationsLoaded => &a.translations_loaded,
-            Metric::RenderRecordsRead => &a.render_records_read,
-            Metric::RenderRecordsStale => &a.render_records_stale,
-            Metric::WordContents => &a.word_contents,
-            Metric::HeapWordRuns => &a.heap_word_runs,
-            Metric::TestedWordRuns => &a.tested_word_runs,
-            Metric::DepthRangeTwins => &a.depth_range_twins,
-            Metric::ViewportTwins => &a.viewport_twins,
-            Metric::PulledTwins => &a.pulled_twins,
-            Metric::CreationsBeforeSeed => &a.creations_before_seed,
-            Metric::CacheWritesDropped => &a.cache_writes_dropped,
-            Metric::PipelineCachesReplaced => &a.pipeline_caches_replaced,
-            Metric::KernelMakesDropped => &a.kernel_makes_dropped,
-            Metric::PipelineCacheWritesSkipped => &a.pipeline_cache_writes_skipped,
-            Metric::RingWrites => &a.ring_writes,
-            Metric::Pushes => &a.pushes,
-            Metric::PushesHeld => &a.pushes_held,
-            Metric::BoundDispatches => &a.bound_dispatches,
-            Metric::AddressDispatches => &a.address_dispatches,
-            Metric::BufferSetsWritten => &a.buffer_sets_written,
-            Metric::BufferSetsHeld => &a.buffer_sets_held,
-            Metric::UploadWaits => &a.upload_waits,
-            Metric::StagingSleeps => &a.staging_sleeps,
-            Metric::Synchronizations => &a.synchronizations,
-            Metric::AllocationsFreed => &a.allocations_freed,
-            Metric::SubmissionsDuringFrees => &a.submissions_during_frees,
-            Metric::UntimedCommandBuffers => &a.untimed_command_buffers,
-            Metric::SamplerElementWrites => &a.sampler_element_writes,
-            Metric::StampsNotAvailable => &a.stamps_not_available,
-            Metric::CompletionPairings => &a.completion_pairings,
-            Metric::WaitsBehindCounter => &a.waits_behind_counter,
-            Metric::ExternalAcquires => &a.external_acquires,
-            Metric::ExternalReleases => &a.external_releases,
-            Metric::D3d11PlaneSubmissions => &a.d3d11_plane_submissions,
-            Metric::D3d11PlaneParts => &a.d3d11_plane_parts,
-            Metric::SurfacesInPlace => &a.surfaces_in_place,
-            Metric::SurfacesCopied => &a.surfaces_copied,
-            Metric::TexturesInPlaceOverImports => &a.textures_in_place_over_imports,
-            Metric::ChromaContents => &a.chroma_contents,
-            Metric::ChromaLaunches => &a.chroma_launches,
-            Metric::TwoPlaneContents => &a.two_plane_contents,
-            Metric::TwoPlaneLaunches => &a.two_plane_launches,
-            Metric::RowsContents => &a.rows_contents,
-            Metric::RowsContentsUnrun => &a.rows_contents_unrun,
-            Metric::RowsDispatches => &a.rows_dispatches,
-            Metric::ExportedBlocksAddressed => &a.exported_blocks_addressed,
-            Metric::TextureClearBarriers => &a.texture_clear_barriers,
-            Metric::ManagedOverReleases => &a.managed_over_releases,
-            Metric::ManagedOverReleaseCopies => &a.managed_over_release_copies,
-            Metric::AttachmentLoopReads => &a.attachment_loop_reads,
-            Metric::AttachmentInPlaceReads => &a.attachment_in_place_reads,
-            Metric::ColorlessAttachmentReads => &a.colorless_attachment_reads,
-            Metric::InPassBarriers => &a.in_pass_barriers,
-            Metric::UnslottedAttachmentReads => &a.unslotted_attachment_reads,
-            Metric::UnreadTextureDeclarations => &a.unread_texture_declarations,
-            Metric::SparseBinds => &a.sparse_binds,
-            Metric::SparseBindReads => &a.sparse_bind_reads,
-            Metric::ImportSettles => &a.import_settles,
-            Metric::ImportsHeld => &a.imports_held,
-            Metric::Resolves => &a.resolves,
-            Metric::PreprocessRegionsRemade => &a.preprocess_regions_remade,
-            Metric::StageFills => &a.stage_fills,
-            Metric::StageFillsUnwritten => &a.stage_fills_unwritten,
-            Metric::PipelinesFromStageFills => &a.pipelines_from_stage_fills,
-            Metric::VisibilityQueriesSplit => &a.visibility_queries_split,
-            Metric::VisibilityResultsSummed => &a.visibility_results_summed,
-            Metric::HeapMoves => &a.heap_moves,
-            Metric::StencilBitDraws => &a.stencil_bit_draws,
-            Metric::SampleCopies => &a.sample_copies,
-            Metric::SampleInterpolatingStates => &a.sample_interpolating_states,
-            Metric::RenderingInterrupts => &a.rendering_interrupts,
-            Metric::MeshDrawsLaunched => &a.mesh_draws_launched,
-            Metric::MeshObjectGridsWhole => &a.mesh_object_grids_whole,
-            Metric::MeshObjectGridsInPieces => &a.mesh_object_grids_in_pieces,
-            Metric::IndirectExecutions => &a.indirect_executions,
-            Metric::IndirectExecutionCommands => &a.indirect_execution_commands,
-            Metric::IndirectStateRuns => &a.indirect_state_runs,
-            Metric::IndirectRecordDraws => &a.indirect_record_draws,
-            Metric::SubmitRetries => &a.submit_retries,
-            Metric::CommandBuffersOutOfMemory => &a.command_buffers_out_of_memory,
-            Metric::AllocationRetries => &a.allocation_retries,
-            Metric::AllocationRetriesMade => &a.allocation_retries_made,
-            Metric::RecordRetries => &a.record_retries,
-            Metric::RenderingsBeforeFirstDraw => &a.renderings_before_first_draw,
-            Metric::RepeatedStateSets => &a.repeated_state_sets,
-            Metric::OverCopiesBeforeClears => &a.over_copies_before_clears,
-            Metric::OverCopyBytesBeforeClears => &a.over_copy_bytes_before_clears,
-            Metric::RenderingsNotBegun => &a.renderings_not_begun,
-            Metric::YCbCrLoadDraws => &a.ycbcr_load_draws,
-            Metric::YCbCrStoreDraws => &a.ycbcr_store_draws,
-            Metric::YCbCrStoreDispatches => &a.ycbcr_store_dispatches,
-            Metric::YCbCrUnstoredTextures => &a.ycbcr_unstored_textures,
-            Metric::HomeMoves => &a.home_moves,
-            Metric::ContentLookupsAtEncode => &a.content_lookups_at_encode,
-            Metric::OverCopyBatches => &a.over_copy_batches,
         }
     }
 
@@ -2531,8 +2088,8 @@ impl Counters {
         }
     }
 
-    /// One more import held as it was given back ([`Metrics::imports_held`]), with which `held` are,
-    /// of `bytes`.
+    /// One more import held as it was given back ([`Metrics::imports_held`]), with which `held`
+    /// are, of `bytes`.
     pub(crate) fn import_held(&self, held: u64, bytes: u64) {
         self.count(Metric::ImportsHeld);
         self.atomics.imports_held_max.fetch_max(held, Relaxed);
@@ -2546,7 +2103,7 @@ impl Counters {
     /// own previous value and `bytes`, not a second read, which a free on that thread between the
     /// two could have lowered.
     pub(crate) fn given_back(&self, bytes: u64) {
-        let after = self.gauge(Gauge::UnfreedBytes).fetch_add(bytes, Relaxed) + bytes;
+        let after = self.atomics.gauges[Gauge::UnfreedBytes].fetch_add(bytes, Relaxed) + bytes;
         self.atomics.unfreed_bytes_max.fetch_max(after, Relaxed);
     }
 
@@ -2876,13 +2433,13 @@ impl Counters {
 
     /// One more live resource of `gauge`'s kind.
     pub(crate) fn rise(&self, gauge: Gauge) {
-        self.gauge(gauge).fetch_add(1, Relaxed);
+        self.atomics.gauges[gauge].fetch_add(1, Relaxed);
     }
 
     /// One more live resource of `gauge`'s kind where fewer than `max` live; false, and no
     /// change, where `max` do.
     pub(crate) fn rise_below(&self, gauge: Gauge, max: u64) -> bool {
-        (self.gauge(gauge))
+        self.atomics.gauges[gauge]
             .try_update(Relaxed, Relaxed, |live| (live < max).then_some(live + 1))
             .is_ok()
     }
@@ -2891,7 +2448,7 @@ impl Counters {
     /// so two callers never both pass `max`; `Err` with the gauge as it stood, and no change,
     /// where it would not.
     pub(crate) fn rise_by_within(&self, gauge: Gauge, amount: u64, max: u64) -> Result<(), u64> {
-        (self.gauge(gauge))
+        self.atomics.gauges[gauge]
             .try_update(Relaxed, Relaxed, |live| {
                 (live.checked_add(amount)).filter(|&after| after <= max)
             })
@@ -2900,131 +2457,33 @@ impl Counters {
 
     /// The live resources of `gauge`'s kind.
     pub(crate) fn live(&self, gauge: Gauge) -> u64 {
-        self.gauge(gauge).load(Relaxed)
+        self.atomics.gauges[gauge].load(Relaxed)
     }
 
     /// One fewer live resource of `gauge`'s kind.
     pub(crate) fn fall(&self, gauge: Gauge) {
-        self.gauge(gauge).fetch_sub(1, Relaxed);
+        self.atomics.gauges[gauge].fetch_sub(1, Relaxed);
     }
 
     /// `amount` more of `gauge`'s kind: bytes, for [`Gauge::SpilledBytes`] and the idle bytes.
     pub(crate) fn rise_by(&self, gauge: Gauge, amount: u64) {
-        self.gauge(gauge).fetch_add(amount, Relaxed);
+        self.atomics.gauges[gauge].fetch_add(amount, Relaxed);
     }
 
     /// `amount` fewer of `gauge`'s kind.
     pub(crate) fn fall_by(&self, gauge: Gauge, amount: u64) {
-        self.gauge(gauge).fetch_sub(amount, Relaxed);
+        self.atomics.gauges[gauge].fetch_sub(amount, Relaxed);
     }
 
     /// `gauge` at `value`: what an object the device holds counts itself, read after it moved.
     pub(crate) fn set(&self, gauge: Gauge, value: u64) {
-        self.gauge(gauge).store(value, Relaxed);
-    }
-
-    fn gauge(&self, gauge: Gauge) -> &AtomicU64 {
-        let a = &self.atomics;
-        match gauge {
-            Gauge::HandlesOut => &a.handles_out,
-            Gauge::Buffers => &a.buffers,
-            Gauge::Textures => &a.textures,
-            Gauge::Samplers => &a.samplers,
-            Gauge::LodClampVariants => &a.lod_clamp_variants,
-            Gauge::LevelElements => &a.level_elements,
-            Gauge::DescriptorSlots => &a.descriptor_slots,
-            Gauge::Pipelines => &a.pipelines,
-            Gauge::Kernels => &a.kernels,
-            Gauge::KernelVariants => &a.kernel_variants,
-            Gauge::WordPipelines => &a.word_pipelines,
-            Gauge::Libraries => &a.libraries,
-            Gauge::WordTextureBuffers => &a.word_texture_buffers,
-            Gauge::RowsViews => &a.rows_views,
-            Gauge::ChromaTextures => &a.chroma_textures,
-            Gauge::TwoPlaneTextures => &a.two_plane_textures,
-            Gauge::XrSrgbTextures => &a.xr_srgb_textures,
-            Gauge::CodedTextures => &a.coded_textures,
-            Gauge::ManagedOvers => &a.managed_overs,
-            Gauge::EarlyStates => &a.early_states,
-            Gauge::R10X6Textures => &a.r10_x6_textures,
-            Gauge::Rg10X12Textures => &a.rg10_x12_textures,
-            Gauge::KernelEntries => &a.kernel_entries,
-            Gauge::TextureFacts => &a.texture_facts,
-            Gauge::RenderContents => &a.render_contents,
-            Gauge::AttachmentViews => &a.attachment_views,
-            Gauge::Blocks => &a.blocks,
-            Gauge::AllocationsInUse => &a.allocations_in_use,
-            Gauge::RingBlocks => &a.ring_blocks,
-            Gauge::CommandBuffers => &a.command_buffers,
-            Gauge::Events => &a.events,
-            Gauge::DeviceSamplers => &a.device_samplers,
-            Gauge::SpilledBytes => &a.spilled_bytes,
-            Gauge::ManagedSpilledBytes => &a.managed_spilled_bytes,
-            Gauge::HostBytes => &a.host_bytes,
-            Gauge::SharedAllocationBytes => &a.shared_allocation_bytes,
-            Gauge::PrivateAllocationBytes => &a.private_allocation_bytes,
-            Gauge::SharedIdleBytes => &a.shared_idle_bytes,
-            Gauge::PrivateIdleBytes => &a.private_idle_bytes,
-            Gauge::StagingBytes => &a.staging_bytes,
-            Gauge::StageEntries => &a.stage_entries,
-            Gauge::StageEntryBytes => &a.stage_entry_bytes,
-            Gauge::PipelineCacheBytes => &a.pipeline_cache_bytes,
-            Gauge::Shadows => &a.shadows,
-            Gauge::ShadowBytes => &a.shadow_bytes,
-            Gauge::ResolveImages => &a.resolve_images,
-            Gauge::ResolveImageBytes => &a.resolve_image_bytes,
-            Gauge::RenderPasses => &a.render_passes,
-            Gauge::Framebuffers => &a.framebuffers,
-            Gauge::PlaneStandIns => &a.plane_stand_ins,
-            Gauge::PlaneStandInBytes => &a.plane_stand_in_bytes,
-            Gauge::YCbCrFloatImages => &a.ycbcr_float_images,
-            Gauge::YCbCrFloatImageBytes => &a.ycbcr_float_image_bytes,
-            Gauge::TexturesCopiedOver => &a.textures_copied_over,
-            Gauge::RecorderCommandBuffers => &a.recorder_command_buffers,
-            Gauge::IdleRecorderCommandBuffers => &a.idle_recorder_command_buffers,
-            Gauge::TimestampPools => &a.timestamp_pools,
-            Gauge::OcclusionPools => &a.occlusion_pools,
-            Gauge::BufferSetPools => &a.buffer_set_pools,
-            Gauge::InputSetPools => &a.input_set_pools,
-            Gauge::SecondPlaneSets => &a.second_plane_sets,
-            Gauge::Imports => &a.imports,
-            Gauge::Exports => &a.exports,
-            Gauge::SurfaceImports => &a.surface_imports,
-            Gauge::SurfaceBuffers => &a.surface_buffers,
-            Gauge::OverImports => &a.over_imports,
-            Gauge::TextureBlockBytes => &a.texture_block_bytes,
-            Gauge::TextureBlockHeldBytes => &a.texture_block_held_bytes,
-            Gauge::TextureBlockSparseBytes => &a.texture_block_sparse_bytes,
-            Gauge::TextureBlockSparseBlocks => &a.texture_block_sparse_blocks,
-            Gauge::PrivateTakeHeldBytes => &a.private_take_held_bytes,
-            Gauge::PrivateTakeBytes => &a.private_take_bytes,
-            Gauge::PrivateTakeSparseBytes => &a.private_take_sparse_bytes,
-            Gauge::PrivateTakeSparseAllocations => &a.private_take_sparse_allocations,
-            Gauge::PrivateUnits => &a.private_units,
-            Gauge::PrivateUnitUsedBytes => &a.private_unit_used_bytes,
-            Gauge::TextureOwnBytes => &a.texture_own_bytes,
-            Gauge::SharedBufferBytes => &a.shared_buffer_bytes,
-            Gauge::PrivateBufferBytes => &a.private_buffer_bytes,
-            Gauge::SharedPlacedBytes => &a.shared_placed_bytes,
-            Gauge::PrivatePlacedBytes => &a.private_placed_bytes,
-            Gauge::ImportBytes => &a.import_bytes,
-            Gauge::ExportBytes => &a.export_bytes,
-            Gauge::SurfaceImportBytes => &a.surface_import_bytes,
-            Gauge::ReleasesWaiting => &a.releases_waiting,
-            Gauge::ManagedOversReleased => &a.managed_overs_released,
-            Gauge::UnfreedBytes => &a.unfreed_bytes,
-            Gauge::FreesInFlight => &a.frees_in_flight,
-            Gauge::UnsubmittedCommandBuffers => &a.unsubmitted_command_buffers,
-            Gauge::ReleasesBehindUnsubmitted => &a.releases_behind_unsubmitted,
-            Gauge::IndirectCommandBuffers => &a.indirect_command_buffers,
-            Gauge::PreprocessUsedBytes => &a.preprocess_used_bytes,
-            Gauge::PreprocessIdleBytes => &a.preprocess_idle_bytes,
-        }
+        self.atomics.gauges[gauge].store(value, Relaxed);
     }
 
     /// No Metal counterpart: the cumulative counts since the device was made.
     pub fn metrics(&self) -> Metrics {
         let a = &self.atomics;
+        let count = |kind: Metric| a.counts[kind].load(Relaxed);
         let site = |site: Site| {
             let [count, bytes, ahead, ahead_bytes] = &a.sites[site as usize];
             let (longest_nanos, longest_bytes) = a.site_longest[site as usize].read();
@@ -3092,32 +2551,31 @@ impl Counters {
         // A dispatch's barrier counts in one source, and each barrier in one cause; their sums
         // are every dispatch's barriers and every barrier.
         let sources = [
-            &a.dispatch_after_write_barriers,
-            &a.dispatch_write_after_read_barriers,
-            &a.dispatch_encoder_end_barriers,
-            &a.dispatch_pass_end_barriers,
-            &a.dispatch_indirect_barriers,
-            &a.dispatch_unbound_barriers,
-            &a.dispatch_arena_piece_barriers,
-            &a.dispatch_heap_barriers,
-            &a.dispatch_other_barriers,
-        ]
-        .map(|n| n.load(Relaxed));
+            count(Metric::DispatchAfterWriteBarriers),
+            count(Metric::DispatchWriteAfterReadBarriers),
+            count(Metric::DispatchEncoderEndBarriers),
+            count(Metric::DispatchPassEndBarriers),
+            count(Metric::DispatchIndirectBarriers),
+            count(Metric::DispatchUnboundBarriers),
+            count(Metric::DispatchArenaPieceBarriers),
+            count(Metric::DispatchHeapBarriers),
+            count(Metric::DispatchOtherBarriers),
+        ];
         let dispatch_hazard = sources.iter().sum();
         let causes = [
-            a.pass_start_barriers.load(Relaxed),
-            a.pass_home_barriers.load(Relaxed),
-            a.blit_barriers.load(Relaxed),
+            count(Metric::PassStartBarriers),
+            count(Metric::PassHomeBarriers),
+            count(Metric::BlitBarriers),
             dispatch_hazard,
-            a.segment_end_barriers.load(Relaxed),
-            a.upload_barriers.load(Relaxed),
-            a.other_barriers.load(Relaxed),
+            count(Metric::SegmentEndBarriers),
+            count(Metric::UploadBarriers),
+            count(Metric::OtherBarriers),
         ];
         let [pass_start, pass_home, blit, _, segment_end, upload, other] = causes;
         let [on_write, on_read, encoder_end, pass_end, indirect, unbound, arena, heap, rest] =
             sources;
         Metrics {
-            submissions: a.submissions.load(Relaxed),
+            submissions: count(Metric::Submissions),
             submit_infos: a.submit_infos.load(Relaxed),
             shared_flushes: a.shared_flushes.load(Relaxed),
             shared_flushed_bytes: a.shared_flushed_bytes.load(Relaxed),
@@ -3159,12 +2617,12 @@ impl Counters {
                 .map(|n| n.load(Relaxed)),
             calibrations: a.calibrations.load(Relaxed),
             calibration_nanos: a.calibration_nanos.load(Relaxed),
-            completion_pairings: a.completion_pairings.load(Relaxed),
+            completion_pairings: count(Metric::CompletionPairings),
             event_holds: (a.event_holds.each_ref()).map(|n| n.load(Relaxed)),
             held_starts: a.held_starts.load(Relaxed),
             held_start_gap_nanos: a.held_start_gap_nanos.load(Relaxed),
             held_for_room: a.held_for_room.load(Relaxed),
-            passes: a.passes.load(Relaxed),
+            passes: count(Metric::Passes),
             barriers: causes.iter().sum(),
             pass_start_barriers: pass_start,
             pass_home_barriers: pass_home,
@@ -3181,7 +2639,7 @@ impl Counters {
             dispatch_other_barriers: rest,
             segment_end_barriers: segment_end,
             upload_barriers: upload,
-            submit_barriers: a.submit_barriers.load(Relaxed),
+            submit_barriers: count(Metric::SubmitBarriers),
             other_barriers: other,
             bytes_copied: a.bytes_copied.load(Relaxed),
             bytes_zeroed: a.bytes_zeroed.load(Relaxed),
@@ -3190,12 +2648,12 @@ impl Counters {
             block_zero_fill_bytes: a.block_zero_fill_bytes.load(Relaxed),
             texture_clears: a.texture_clears.load(Relaxed),
             texture_clear_bytes: a.texture_clear_bytes.load(Relaxed),
-            texture_clear_barriers: a.texture_clear_barriers.load(Relaxed),
-            managed_over_releases: a.managed_over_releases.load(Relaxed),
-            managed_over_release_copies: a.managed_over_release_copies.load(Relaxed),
-            pipelines_created: a.pipelines_created.load(Relaxed),
-            pipelines_linked: a.pipelines_linked.load(Relaxed),
-            libraries_made: a.libraries_made.load(Relaxed),
+            texture_clear_barriers: count(Metric::TextureClearBarriers),
+            managed_over_releases: count(Metric::ManagedOverReleases),
+            managed_over_release_copies: count(Metric::ManagedOverReleaseCopies),
+            pipelines_created: count(Metric::PipelinesCreated),
+            pipelines_linked: count(Metric::PipelinesLinked),
+            libraries_made: count(Metric::LibrariesMade),
             front_libraries_made: front[0],
             front_library_nanos: front[1],
             front_library_max_nanos: front[2],
@@ -3237,7 +2695,7 @@ impl Counters {
             finished_pipelines: finished[0],
             finished_pipeline_nanos: finished[1],
             failed_finishes: a.failed_finishes.load(Relaxed),
-            blocks_made: a.blocks_made.load(Relaxed),
+            blocks_made: count(Metric::BlocksMade),
             block_bytes_made: a.block_bytes_made.load(Relaxed),
             consumer_allocations: a.consumer_allocations.load(Relaxed),
             consumer_allocation_nanos: a.consumer_allocation_nanos.load(Relaxed),
@@ -3262,50 +2720,50 @@ impl Counters {
             allocations_mapped: a.allocations_mapped.load(Relaxed),
             allocations_mapped_on_takes: a.allocations_mapped_on_takes.load(Relaxed),
             allocation_map_refusals: a.allocation_map_refusals.load(Relaxed),
-            dispatches_without_effects: a.dispatches_without_effects.load(Relaxed),
-            private_arena_dispatches: a.private_arena_dispatches.load(Relaxed),
-            emulated_simdgroup_dispatches: a.emulated_simdgroup_dispatches.load(Relaxed),
-            partial_variant_whole_grids: a.partial_variant_whole_grids.load(Relaxed),
-            partial_variant_ragged_grids: a.partial_variant_ragged_grids.load(Relaxed),
+            dispatches_without_effects: count(Metric::DispatchesWithoutEffects),
+            private_arena_dispatches: count(Metric::PrivateArenaDispatches),
+            emulated_simdgroup_dispatches: count(Metric::EmulatedSimdgroupDispatches),
+            partial_variant_whole_grids: count(Metric::PartialVariantWholeGrids),
+            partial_variant_ragged_grids: count(Metric::PartialVariantRaggedGrids),
             translations_at_encode: a.translations_at_encode.load(Relaxed),
             translation_at_encode_nanos: a.translation_at_encode_nanos.load(Relaxed),
             translation_at_encode_max_nanos: a.translation_at_encode_max_nanos.load(Relaxed),
-            extended_view_dispatches: a.extended_view_dispatches.load(Relaxed),
-            level_field_commands: a.level_field_commands.load(Relaxed),
-            private_arena_pieces: a.private_arena_pieces.load(Relaxed),
-            private_arena_blocks: a.private_arena_blocks.load(Relaxed),
-            translations: a.translations.load(Relaxed),
-            translations_loaded: a.translations_loaded.load(Relaxed),
-            render_records_read: a.render_records_read.load(Relaxed),
-            render_records_stale: a.render_records_stale.load(Relaxed),
-            word_contents: a.word_contents.load(Relaxed),
-            heap_word_runs: a.heap_word_runs.load(Relaxed),
-            tested_word_runs: a.tested_word_runs.load(Relaxed),
-            depth_range_twins: a.depth_range_twins.load(Relaxed),
-            viewport_twins: a.viewport_twins.load(Relaxed),
-            pulled_twins: a.pulled_twins.load(Relaxed),
-            creations_before_seed: a.creations_before_seed.load(Relaxed),
+            extended_view_dispatches: count(Metric::ExtendedViewDispatches),
+            level_field_commands: count(Metric::LevelFieldCommands),
+            private_arena_pieces: count(Metric::PrivateArenaPieces),
+            private_arena_blocks: count(Metric::PrivateArenaBlocks),
+            translations: count(Metric::Translations),
+            translations_loaded: count(Metric::TranslationsLoaded),
+            render_records_read: count(Metric::RenderRecordsRead),
+            render_records_stale: count(Metric::RenderRecordsStale),
+            word_contents: count(Metric::WordContents),
+            heap_word_runs: count(Metric::HeapWordRuns),
+            tested_word_runs: count(Metric::TestedWordRuns),
+            depth_range_twins: count(Metric::DepthRangeTwins),
+            viewport_twins: count(Metric::ViewportTwins),
+            pulled_twins: count(Metric::PulledTwins),
+            creations_before_seed: count(Metric::CreationsBeforeSeed),
             pipeline_cache_looks_skipped: a.pipeline_cache_looks_skipped.load(Relaxed),
             pipeline_cache_lock_waits: a.pipeline_cache_lock_waits.load(Relaxed),
             pipeline_cache_lock_wait_nanos: a.pipeline_cache_lock_wait_nanos.load(Relaxed),
             pipeline_cache_lock_wait_max_nanos: a.pipeline_cache_lock_wait_max_nanos.load(Relaxed),
             cache_lookup_nanos: a.cache_lookup_nanos.load(Relaxed),
             cache_lookup_max_nanos: a.cache_lookup_max_nanos.load(Relaxed),
-            cache_writes_dropped: a.cache_writes_dropped.load(Relaxed),
-            pipeline_caches_replaced: a.pipeline_caches_replaced.load(Relaxed),
-            kernel_makes_dropped: a.kernel_makes_dropped.load(Relaxed),
-            pipeline_cache_writes_skipped: a.pipeline_cache_writes_skipped.load(Relaxed),
+            cache_writes_dropped: count(Metric::CacheWritesDropped),
+            pipeline_caches_replaced: count(Metric::PipelineCachesReplaced),
+            kernel_makes_dropped: count(Metric::KernelMakesDropped),
+            pipeline_cache_writes_skipped: count(Metric::PipelineCacheWritesSkipped),
             cache_bytes_written: a.cache_bytes_written.load(Relaxed),
-            ring_writes: a.ring_writes.load(Relaxed),
-            pushes: a.pushes.load(Relaxed),
-            pushes_held: a.pushes_held.load(Relaxed),
-            bound_dispatches: a.bound_dispatches.load(Relaxed),
-            address_dispatches: a.address_dispatches.load(Relaxed),
-            buffer_sets_written: a.buffer_sets_written.load(Relaxed),
-            buffer_sets_held: a.buffer_sets_held.load(Relaxed),
-            upload_waits: a.upload_waits.load(Relaxed),
-            staging_sleeps: a.staging_sleeps.load(Relaxed),
-            synchronizations: a.synchronizations.load(Relaxed),
+            ring_writes: count(Metric::RingWrites),
+            pushes: count(Metric::Pushes),
+            pushes_held: count(Metric::PushesHeld),
+            bound_dispatches: count(Metric::BoundDispatches),
+            address_dispatches: count(Metric::AddressDispatches),
+            buffer_sets_written: count(Metric::BufferSetsWritten),
+            buffer_sets_held: count(Metric::BufferSetsHeld),
+            upload_waits: count(Metric::UploadWaits),
+            staging_sleeps: count(Metric::StagingSleeps),
+            synchronizations: count(Metric::Synchronizations),
             commit_lock_wait_nanos: a.commit_lock_wait_nanos.load(Relaxed),
             commit_lock_wait_max_nanos: a.commit_lock_wait_max_nanos.load(Relaxed),
             longest_unsubmitted_nanos: unsubmitted_nanos,
@@ -3338,14 +2796,14 @@ impl Counters {
             plane_copy_in_bytes: a.plane_copy_in_bytes.load(Relaxed),
             plane_copies_out: a.plane_copies_out.load(Relaxed),
             plane_copy_out_bytes: a.plane_copy_out_bytes.load(Relaxed),
-            attachment_loop_reads: a.attachment_loop_reads.load(Relaxed),
-            attachment_in_place_reads: a.attachment_in_place_reads.load(Relaxed),
-            colorless_attachment_reads: a.colorless_attachment_reads.load(Relaxed),
-            in_pass_barriers: a.in_pass_barriers.load(Relaxed),
-            unslotted_attachment_reads: a.unslotted_attachment_reads.load(Relaxed),
-            unread_texture_declarations: a.unread_texture_declarations.load(Relaxed),
-            allocations_freed: a.allocations_freed.load(Relaxed),
-            submissions_during_frees: a.submissions_during_frees.load(Relaxed),
+            attachment_loop_reads: count(Metric::AttachmentLoopReads),
+            attachment_in_place_reads: count(Metric::AttachmentInPlaceReads),
+            colorless_attachment_reads: count(Metric::ColorlessAttachmentReads),
+            in_pass_barriers: count(Metric::InPassBarriers),
+            unslotted_attachment_reads: count(Metric::UnslottedAttachmentReads),
+            unread_texture_declarations: count(Metric::UnreadTextureDeclarations),
+            allocations_freed: count(Metric::AllocationsFreed),
+            submissions_during_frees: count(Metric::SubmissionsDuringFrees),
             submit_call_nanos_during_frees: a.submit_call_nanos_during_frees.load(Relaxed),
             shared_remade_after_frees: a.shared_remade_after_frees.load(Relaxed),
             private_remade_after_frees: a.private_remade_after_frees.load(Relaxed),
@@ -3374,30 +2832,30 @@ impl Counters {
             held_releases: a.held_releases.load(Relaxed),
             held_release_bytes: a.held_release_bytes.load(Relaxed),
             held_release_starts: a.held_release_starts.load(Relaxed),
-            untimed_command_buffers: a.untimed_command_buffers.load(Relaxed),
-            sampler_element_writes: a.sampler_element_writes.load(Relaxed),
-            stamps_not_available: a.stamps_not_available.load(Relaxed),
+            untimed_command_buffers: count(Metric::UntimedCommandBuffers),
+            sampler_element_writes: count(Metric::SamplerElementWrites),
+            stamps_not_available: count(Metric::StampsNotAvailable),
             runtime_command_buffers: a.runtime_command_buffers.load(Relaxed),
-            waits_behind_counter: a.waits_behind_counter.load(Relaxed),
-            external_acquires: a.external_acquires.load(Relaxed),
-            external_releases: a.external_releases.load(Relaxed),
-            d3d11_plane_submissions: a.d3d11_plane_submissions.load(Relaxed),
-            d3d11_plane_parts: a.d3d11_plane_parts.load(Relaxed),
-            surfaces_in_place: a.surfaces_in_place.load(Relaxed),
-            surfaces_copied: a.surfaces_copied.load(Relaxed),
-            textures_in_place_over_imports: a.textures_in_place_over_imports.load(Relaxed),
-            chroma_contents: a.chroma_contents.load(Relaxed),
-            chroma_launches: a.chroma_launches.load(Relaxed),
-            two_plane_contents: a.two_plane_contents.load(Relaxed),
-            two_plane_launches: a.two_plane_launches.load(Relaxed),
+            waits_behind_counter: count(Metric::WaitsBehindCounter),
+            external_acquires: count(Metric::ExternalAcquires),
+            external_releases: count(Metric::ExternalReleases),
+            d3d11_plane_submissions: count(Metric::D3d11PlaneSubmissions),
+            d3d11_plane_parts: count(Metric::D3d11PlaneParts),
+            surfaces_in_place: count(Metric::SurfacesInPlace),
+            surfaces_copied: count(Metric::SurfacesCopied),
+            textures_in_place_over_imports: count(Metric::TexturesInPlaceOverImports),
+            chroma_contents: count(Metric::ChromaContents),
+            chroma_launches: count(Metric::ChromaLaunches),
+            two_plane_contents: count(Metric::TwoPlaneContents),
+            two_plane_launches: count(Metric::TwoPlaneLaunches),
             extended_contents: a.extended_contents.load(Relaxed),
             extended_content_nanos: a.extended_content_nanos.load(Relaxed),
-            rows_contents: a.rows_contents.load(Relaxed),
-            rows_contents_unrun: a.rows_contents_unrun.load(Relaxed),
-            rows_dispatches: a.rows_dispatches.load(Relaxed),
+            rows_contents: count(Metric::RowsContents),
+            rows_contents_unrun: count(Metric::RowsContentsUnrun),
+            rows_dispatches: count(Metric::RowsDispatches),
             rows_content_nanos: a.rows_content_nanos.load(Relaxed),
             rows_content_max_nanos: a.rows_content_max_nanos.load(Relaxed),
-            exported_blocks_addressed: a.exported_blocks_addressed.load(Relaxed),
+            exported_blocks_addressed: count(Metric::ExportedBlocksAddressed),
             surface_waits: a.surface_waits.load(Relaxed),
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
             surface_wait_max_nanos: a.surface_wait_max_nanos.load(Relaxed),
@@ -3408,53 +2866,53 @@ impl Counters {
             restoring_make_wait_submissions: a.restoring_make_wait_submissions.load(Relaxed),
             restoring_makes_shared: a.restoring_makes_shared.load(Relaxed),
             restoring_make_shared_wait_nanos: a.restoring_make_shared_wait_nanos.load(Relaxed),
-            sparse_binds: a.sparse_binds.load(Relaxed),
-            sparse_bind_reads: a.sparse_bind_reads.load(Relaxed),
-            import_settles: a.import_settles.load(Relaxed),
-            imports_held: a.imports_held.load(Relaxed),
+            sparse_binds: count(Metric::SparseBinds),
+            sparse_bind_reads: count(Metric::SparseBindReads),
+            import_settles: count(Metric::ImportSettles),
+            imports_held: count(Metric::ImportsHeld),
             imports_held_max: a.imports_held_max.load(Relaxed),
             imports_held_bytes_max: a.imports_held_bytes_max.load(Relaxed),
             sparse_bind_pending_max_nanos: a.sparse_bind_pending_max_nanos.load(Relaxed),
-            resolves: a.resolves.load(Relaxed),
-            preprocess_regions_remade: a.preprocess_regions_remade.load(Relaxed),
-            stage_fills: a.stage_fills.load(Relaxed),
-            stage_fills_unwritten: a.stage_fills_unwritten.load(Relaxed),
-            pipelines_from_stage_fills: a.pipelines_from_stage_fills.load(Relaxed),
+            resolves: count(Metric::Resolves),
+            preprocess_regions_remade: count(Metric::PreprocessRegionsRemade),
+            stage_fills: count(Metric::StageFills),
+            stage_fills_unwritten: count(Metric::StageFillsUnwritten),
+            pipelines_from_stage_fills: count(Metric::PipelinesFromStageFills),
             render_makes_past_kernel_bound: a.render_makes_past_kernel_bound.load(Relaxed),
             render_weight_past_kernel_bound_max: a
                 .render_weight_past_kernel_bound_max
                 .load(Relaxed),
-            visibility_queries_split: a.visibility_queries_split.load(Relaxed),
-            visibility_results_summed: a.visibility_results_summed.load(Relaxed),
-            heap_moves: a.heap_moves.load(Relaxed),
-            stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
-            sample_copies: a.sample_copies.load(Relaxed),
-            sample_interpolating_states: a.sample_interpolating_states.load(Relaxed),
-            rendering_interrupts: a.rendering_interrupts.load(Relaxed),
-            mesh_draws_launched: a.mesh_draws_launched.load(Relaxed),
-            mesh_object_grids_whole: a.mesh_object_grids_whole.load(Relaxed),
-            mesh_object_grids_in_pieces: a.mesh_object_grids_in_pieces.load(Relaxed),
-            indirect_executions: a.indirect_executions.load(Relaxed),
-            indirect_execution_commands: a.indirect_execution_commands.load(Relaxed),
-            indirect_state_runs: a.indirect_state_runs.load(Relaxed),
-            indirect_record_draws: a.indirect_record_draws.load(Relaxed),
-            submit_retries: a.submit_retries.load(Relaxed),
-            command_buffers_out_of_memory: a.command_buffers_out_of_memory.load(Relaxed),
-            allocation_retries: a.allocation_retries.load(Relaxed),
-            allocation_retries_made: a.allocation_retries_made.load(Relaxed),
-            record_retries: a.record_retries.load(Relaxed),
-            renderings_before_first_draw: a.renderings_before_first_draw.load(Relaxed),
-            repeated_state_sets: a.repeated_state_sets.load(Relaxed),
-            over_copies_before_clears: a.over_copies_before_clears.load(Relaxed),
-            over_copy_bytes_before_clears: a.over_copy_bytes_before_clears.load(Relaxed),
-            renderings_not_begun: a.renderings_not_begun.load(Relaxed),
-            ycbcr_load_draws: a.ycbcr_load_draws.load(Relaxed),
-            ycbcr_store_draws: a.ycbcr_store_draws.load(Relaxed),
-            ycbcr_store_dispatches: a.ycbcr_store_dispatches.load(Relaxed),
-            ycbcr_unstored_textures: a.ycbcr_unstored_textures.load(Relaxed),
-            home_moves: a.home_moves.load(Relaxed),
-            content_lookups_at_encode: a.content_lookups_at_encode.load(Relaxed),
-            over_copy_batches: a.over_copy_batches.load(Relaxed),
+            visibility_queries_split: count(Metric::VisibilityQueriesSplit),
+            visibility_results_summed: count(Metric::VisibilityResultsSummed),
+            heap_moves: count(Metric::HeapMoves),
+            stencil_bit_draws: count(Metric::StencilBitDraws),
+            sample_copies: count(Metric::SampleCopies),
+            sample_interpolating_states: count(Metric::SampleInterpolatingStates),
+            rendering_interrupts: count(Metric::RenderingInterrupts),
+            mesh_draws_launched: count(Metric::MeshDrawsLaunched),
+            mesh_object_grids_whole: count(Metric::MeshObjectGridsWhole),
+            mesh_object_grids_in_pieces: count(Metric::MeshObjectGridsInPieces),
+            indirect_executions: count(Metric::IndirectExecutions),
+            indirect_execution_commands: count(Metric::IndirectExecutionCommands),
+            indirect_state_runs: count(Metric::IndirectStateRuns),
+            indirect_record_draws: count(Metric::IndirectRecordDraws),
+            submit_retries: count(Metric::SubmitRetries),
+            command_buffers_out_of_memory: count(Metric::CommandBuffersOutOfMemory),
+            allocation_retries: count(Metric::AllocationRetries),
+            allocation_retries_made: count(Metric::AllocationRetriesMade),
+            record_retries: count(Metric::RecordRetries),
+            renderings_before_first_draw: count(Metric::RenderingsBeforeFirstDraw),
+            repeated_state_sets: count(Metric::RepeatedStateSets),
+            over_copies_before_clears: count(Metric::OverCopiesBeforeClears),
+            over_copy_bytes_before_clears: count(Metric::OverCopyBytesBeforeClears),
+            renderings_not_begun: count(Metric::RenderingsNotBegun),
+            ycbcr_load_draws: count(Metric::YCbCrLoadDraws),
+            ycbcr_store_draws: count(Metric::YCbCrStoreDraws),
+            ycbcr_store_dispatches: count(Metric::YCbCrStoreDispatches),
+            ycbcr_unstored_textures: count(Metric::YCbCrUnstoredTextures),
+            home_moves: count(Metric::HomeMoves),
+            content_lookups_at_encode: count(Metric::ContentLookupsAtEncode),
+            over_copy_batches: count(Metric::OverCopyBatches),
             tiled_fills: a.tiled_fills.load(Relaxed),
             tiled_fill_bytes: a.tiled_fill_bytes.load(Relaxed),
             takes: part(Part::Take),
@@ -3487,6 +2945,7 @@ impl Counters {
     /// No Metal counterpart: the live count of each kind of resource.
     pub fn gauges(&self) -> Gauges {
         let a = &self.atomics;
+        let live = |kind: Gauge| a.gauges[kind].load(Relaxed);
         let now = crate::host_time();
         let age = |since: &AtomicU64| match since.load(Relaxed) {
             0 => 0,
@@ -3494,99 +2953,99 @@ impl Counters {
         };
         Gauges {
             threads: std::array::from_fn(|slot| a.threads[slot].load(Relaxed)),
-            handles_out: a.handles_out.load(Relaxed),
-            buffers: a.buffers.load(Relaxed),
-            textures: a.textures.load(Relaxed),
-            samplers: a.samplers.load(Relaxed),
-            lod_clamp_variants: a.lod_clamp_variants.load(Relaxed),
-            level_elements: a.level_elements.load(Relaxed),
-            pipelines: a.pipelines.load(Relaxed),
-            kernels: a.kernels.load(Relaxed),
-            kernel_variants: a.kernel_variants.load(Relaxed),
-            word_pipelines: a.word_pipelines.load(Relaxed),
-            libraries: a.libraries.load(Relaxed),
-            word_texture_buffers: a.word_texture_buffers.load(Relaxed),
-            rows_views: a.rows_views.load(Relaxed),
-            chroma_textures: a.chroma_textures.load(Relaxed),
-            two_plane_textures: a.two_plane_textures.load(Relaxed),
-            kernel_entries: a.kernel_entries.load(Relaxed),
-            texture_facts: a.texture_facts.load(Relaxed),
-            render_contents: a.render_contents.load(Relaxed),
-            attachment_views: a.attachment_views.load(Relaxed),
-            command_buffers: a.command_buffers.load(Relaxed),
-            descriptor_slots: a.descriptor_slots.load(Relaxed),
-            blocks: a.blocks.load(Relaxed),
-            allocations_in_use: a.allocations_in_use.load(Relaxed),
-            ring_blocks: a.ring_blocks.load(Relaxed),
-            events: a.events.load(Relaxed),
-            device_samplers: a.device_samplers.load(Relaxed),
-            spilled_bytes: a.spilled_bytes.load(Relaxed),
-            managed_spilled_bytes: a.managed_spilled_bytes.load(Relaxed),
-            host_bytes: a.host_bytes.load(Relaxed),
-            shared_allocation_bytes: a.shared_allocation_bytes.load(Relaxed),
-            private_allocation_bytes: a.private_allocation_bytes.load(Relaxed),
-            shared_idle_bytes: a.shared_idle_bytes.load(Relaxed),
-            private_idle_bytes: a.private_idle_bytes.load(Relaxed),
+            handles_out: live(Gauge::HandlesOut),
+            buffers: live(Gauge::Buffers),
+            textures: live(Gauge::Textures),
+            samplers: live(Gauge::Samplers),
+            lod_clamp_variants: live(Gauge::LodClampVariants),
+            level_elements: live(Gauge::LevelElements),
+            pipelines: live(Gauge::Pipelines),
+            kernels: live(Gauge::Kernels),
+            kernel_variants: live(Gauge::KernelVariants),
+            word_pipelines: live(Gauge::WordPipelines),
+            libraries: live(Gauge::Libraries),
+            word_texture_buffers: live(Gauge::WordTextureBuffers),
+            rows_views: live(Gauge::RowsViews),
+            chroma_textures: live(Gauge::ChromaTextures),
+            two_plane_textures: live(Gauge::TwoPlaneTextures),
+            kernel_entries: live(Gauge::KernelEntries),
+            texture_facts: live(Gauge::TextureFacts),
+            render_contents: live(Gauge::RenderContents),
+            attachment_views: live(Gauge::AttachmentViews),
+            command_buffers: live(Gauge::CommandBuffers),
+            descriptor_slots: live(Gauge::DescriptorSlots),
+            blocks: live(Gauge::Blocks),
+            allocations_in_use: live(Gauge::AllocationsInUse),
+            ring_blocks: live(Gauge::RingBlocks),
+            events: live(Gauge::Events),
+            device_samplers: live(Gauge::DeviceSamplers),
+            spilled_bytes: live(Gauge::SpilledBytes),
+            managed_spilled_bytes: live(Gauge::ManagedSpilledBytes),
+            host_bytes: live(Gauge::HostBytes),
+            shared_allocation_bytes: live(Gauge::SharedAllocationBytes),
+            private_allocation_bytes: live(Gauge::PrivateAllocationBytes),
+            shared_idle_bytes: live(Gauge::SharedIdleBytes),
+            private_idle_bytes: live(Gauge::PrivateIdleBytes),
             shared_idle_age_nanos: age(&a.shared_idle_since),
             private_idle_age_nanos: age(&a.private_idle_since),
             shared_reserve_bytes: a.shared_reserve_bytes.load(Relaxed),
             private_reserve_bytes: a.private_reserve_bytes.load(Relaxed),
             shared_long_reused_bytes: a.shared_long_reused_bytes.load(Relaxed),
             private_long_reused_bytes: a.private_long_reused_bytes.load(Relaxed),
-            staging_bytes: a.staging_bytes.load(Relaxed),
-            stage_entries: a.stage_entries.load(Relaxed),
-            stage_entry_bytes: a.stage_entry_bytes.load(Relaxed),
-            pipeline_cache_bytes: a.pipeline_cache_bytes.load(Relaxed),
-            shadows: a.shadows.load(Relaxed),
-            shadow_bytes: a.shadow_bytes.load(Relaxed),
-            resolve_images: a.resolve_images.load(Relaxed),
-            resolve_image_bytes: a.resolve_image_bytes.load(Relaxed),
-            render_passes: a.render_passes.load(Relaxed),
-            framebuffers: a.framebuffers.load(Relaxed),
-            plane_stand_ins: a.plane_stand_ins.load(Relaxed),
-            plane_stand_in_bytes: a.plane_stand_in_bytes.load(Relaxed),
-            ycbcr_float_images: a.ycbcr_float_images.load(Relaxed),
-            ycbcr_float_image_bytes: a.ycbcr_float_image_bytes.load(Relaxed),
-            textures_copied_over: a.textures_copied_over.load(Relaxed),
-            recorder_command_buffers: a.recorder_command_buffers.load(Relaxed),
-            idle_recorder_command_buffers: a.idle_recorder_command_buffers.load(Relaxed),
-            timestamp_pools: a.timestamp_pools.load(Relaxed),
-            occlusion_pools: a.occlusion_pools.load(Relaxed),
-            buffer_set_pools: a.buffer_set_pools.load(Relaxed),
-            input_set_pools: a.input_set_pools.load(Relaxed),
-            second_plane_sets: a.second_plane_sets.load(Relaxed),
-            imports: a.imports.load(Relaxed),
-            exports: a.exports.load(Relaxed),
-            surface_imports: a.surface_imports.load(Relaxed),
-            surface_buffers: a.surface_buffers.load(Relaxed),
-            over_imports: a.over_imports.load(Relaxed),
-            texture_block_bytes: a.texture_block_bytes.load(Relaxed),
-            texture_block_held_bytes: a.texture_block_held_bytes.load(Relaxed),
-            texture_block_sparse_bytes: a.texture_block_sparse_bytes.load(Relaxed),
-            texture_block_sparse_blocks: a.texture_block_sparse_blocks.load(Relaxed),
-            private_take_held_bytes: a.private_take_held_bytes.load(Relaxed),
-            private_take_bytes: a.private_take_bytes.load(Relaxed),
-            private_take_sparse_bytes: a.private_take_sparse_bytes.load(Relaxed),
-            private_take_sparse_allocations: a.private_take_sparse_allocations.load(Relaxed),
-            private_units: a.private_units.load(Relaxed),
-            private_unit_used_bytes: a.private_unit_used_bytes.load(Relaxed),
-            texture_own_bytes: a.texture_own_bytes.load(Relaxed),
-            shared_buffer_bytes: a.shared_buffer_bytes.load(Relaxed),
-            private_buffer_bytes: a.private_buffer_bytes.load(Relaxed),
-            shared_placed_bytes: a.shared_placed_bytes.load(Relaxed),
-            private_placed_bytes: a.private_placed_bytes.load(Relaxed),
-            import_bytes: a.import_bytes.load(Relaxed),
-            export_bytes: a.export_bytes.load(Relaxed),
-            surface_import_bytes: a.surface_import_bytes.load(Relaxed),
-            releases_waiting: a.releases_waiting.load(Relaxed),
-            managed_overs_released: a.managed_overs_released.load(Relaxed),
-            unfreed_bytes: a.unfreed_bytes.load(Relaxed),
-            frees_in_flight: a.frees_in_flight.load(Relaxed),
-            unsubmitted_command_buffers: a.unsubmitted_command_buffers.load(Relaxed),
-            releases_behind_unsubmitted: a.releases_behind_unsubmitted.load(Relaxed),
-            indirect_command_buffers: a.indirect_command_buffers.load(Relaxed),
-            preprocess_used_bytes: a.preprocess_used_bytes.load(Relaxed),
-            preprocess_idle_bytes: a.preprocess_idle_bytes.load(Relaxed),
+            staging_bytes: live(Gauge::StagingBytes),
+            stage_entries: live(Gauge::StageEntries),
+            stage_entry_bytes: live(Gauge::StageEntryBytes),
+            pipeline_cache_bytes: live(Gauge::PipelineCacheBytes),
+            shadows: live(Gauge::Shadows),
+            shadow_bytes: live(Gauge::ShadowBytes),
+            resolve_images: live(Gauge::ResolveImages),
+            resolve_image_bytes: live(Gauge::ResolveImageBytes),
+            render_passes: live(Gauge::RenderPasses),
+            framebuffers: live(Gauge::Framebuffers),
+            plane_stand_ins: live(Gauge::PlaneStandIns),
+            plane_stand_in_bytes: live(Gauge::PlaneStandInBytes),
+            ycbcr_float_images: live(Gauge::YCbCrFloatImages),
+            ycbcr_float_image_bytes: live(Gauge::YCbCrFloatImageBytes),
+            textures_copied_over: live(Gauge::TexturesCopiedOver),
+            recorder_command_buffers: live(Gauge::RecorderCommandBuffers),
+            idle_recorder_command_buffers: live(Gauge::IdleRecorderCommandBuffers),
+            timestamp_pools: live(Gauge::TimestampPools),
+            occlusion_pools: live(Gauge::OcclusionPools),
+            buffer_set_pools: live(Gauge::BufferSetPools),
+            input_set_pools: live(Gauge::InputSetPools),
+            second_plane_sets: live(Gauge::SecondPlaneSets),
+            imports: live(Gauge::Imports),
+            exports: live(Gauge::Exports),
+            surface_imports: live(Gauge::SurfaceImports),
+            surface_buffers: live(Gauge::SurfaceBuffers),
+            over_imports: live(Gauge::OverImports),
+            texture_block_bytes: live(Gauge::TextureBlockBytes),
+            texture_block_held_bytes: live(Gauge::TextureBlockHeldBytes),
+            texture_block_sparse_bytes: live(Gauge::TextureBlockSparseBytes),
+            texture_block_sparse_blocks: live(Gauge::TextureBlockSparseBlocks),
+            private_take_held_bytes: live(Gauge::PrivateTakeHeldBytes),
+            private_take_bytes: live(Gauge::PrivateTakeBytes),
+            private_take_sparse_bytes: live(Gauge::PrivateTakeSparseBytes),
+            private_take_sparse_allocations: live(Gauge::PrivateTakeSparseAllocations),
+            private_units: live(Gauge::PrivateUnits),
+            private_unit_used_bytes: live(Gauge::PrivateUnitUsedBytes),
+            texture_own_bytes: live(Gauge::TextureOwnBytes),
+            shared_buffer_bytes: live(Gauge::SharedBufferBytes),
+            private_buffer_bytes: live(Gauge::PrivateBufferBytes),
+            shared_placed_bytes: live(Gauge::SharedPlacedBytes),
+            private_placed_bytes: live(Gauge::PrivatePlacedBytes),
+            import_bytes: live(Gauge::ImportBytes),
+            export_bytes: live(Gauge::ExportBytes),
+            surface_import_bytes: live(Gauge::SurfaceImportBytes),
+            releases_waiting: live(Gauge::ReleasesWaiting),
+            managed_overs_released: live(Gauge::ManagedOversReleased),
+            unfreed_bytes: live(Gauge::UnfreedBytes),
+            frees_in_flight: live(Gauge::FreesInFlight),
+            unsubmitted_command_buffers: live(Gauge::UnsubmittedCommandBuffers),
+            releases_behind_unsubmitted: live(Gauge::ReleasesBehindUnsubmitted),
+            indirect_command_buffers: live(Gauge::IndirectCommandBuffers),
+            preprocess_used_bytes: live(Gauge::PreprocessUsedBytes),
+            preprocess_idle_bytes: live(Gauge::PreprocessIdleBytes),
         }
     }
 }
@@ -4038,16 +3497,16 @@ pub struct Metrics {
     pub pipeline_link_max_nanos: u64,
     /// No Metal counterpart: the makes of render contents the device's map of contents did not
     /// hold, made or refused: a render pipeline state's creation's
-    /// ([`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state)), a
-    /// content made at encode ([`translations_at_encode`](Self::translations_at_encode)), a
-    /// depth range, viewport or pulled twin ([`depth_range_twins`](Self::depth_range_twins),
-    /// [`viewport_twins`](Self::viewport_twins), [`pulled_twins`](Self::pulled_twins)), and a mesh render
-    /// pipeline state's at each creation
+    /// ([`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state)), a content
+    /// made at encode ([`translations_at_encode`](Self::translations_at_encode)), a depth range,
+    /// viewport or pulled twin ([`depth_range_twins`](Self::depth_range_twins),
+    /// [`viewport_twins`](Self::viewport_twins), [`pulled_twins`](Self::pulled_twins)), and a mesh
+    /// render pipeline state's at each creation
     /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)).
     /// A content's make is everything before its first `VkPipeline`: the translator's calls (also
-    /// in [`translation_nanos`](Self::translation_nanos)), the cache directory's lookups
-    /// (in [`cache_lookup_nanos`](Self::cache_lookup_nanos)), the
-    /// specialization of its stages and their shader modules.
+    /// in [`translation_nanos`](Self::translation_nanos)), the cache directory's lookups (in
+    /// [`cache_lookup_nanos`](Self::cache_lookup_nanos)), the specialization of its stages and
+    /// their shader modules.
     pub render_content_makes: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the
     /// [`render_content_makes`](Self::render_content_makes) took, in total, each on the thread that
@@ -4275,22 +3734,22 @@ pub struct Metrics {
     /// Translations made at encode, on the encoding thread, which the draw or dispatch that needs
     /// one waits for: each the make of a module or content the state's creation did not make,
     /// whether the translator lowers it or the cache directory holds its lowering, and whether it
-    /// is made or refused. Six makes count: an observing kernel's partial-threadgroups variant
-    /// on emulated SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`) that a dispatch
-    /// lowers because no
-    /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
-    /// of its shape lowered it first; a compute state's content for a dispatch's buffers bound
-    /// at a multiple of 4 below their alignment or its textures written through their storage
-    /// alias; a render state's content for a draw's buffers bound at a multiple of 4 below their
-    /// alignment or its textures written through their storage alias; a render state's content
-    /// for a pass it
+    /// is made or refused. Six makes count: an observing kernel's partial-threadgroups variant on
+    /// emulated SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`) that a dispatch lowers
+    /// because no
+    /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch) of
+    /// its shape lowered it first; a compute state's content for a dispatch's buffers bound at a
+    /// multiple of 4 below their alignment or its textures written through their storage alias; a
+    /// render state's content for a draw's buffers bound at a multiple of 4 below their alignment
+    /// or its textures written through their storage alias; a render state's content for a pass it
     /// does not render into as made (a colour attachment the pass lacks, a pass of other formats or
     /// samples for a state whose rasterization is disabled, or a fetched colour in a 2D array); a
-    /// compute or render state's content for the 4:2:2 textures a dispatch or draw reaches ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
+    /// compute or render state's content for the 4:2:2 textures a dispatch or draw reaches
+    /// ([`chroma_contents`](Self::chroma_contents)), for those held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)), or for those of `BGR10_XR_sRGB`; and a
     /// render content's twin, for a draw under a viewport depth range past `[0, 1]` that reads the
-    /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes
-    /// no form of ([`viewport_twins`](Self::viewport_twins)), or at a stride Vulkan's vertex input
+    /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes no
+    /// form of ([`viewport_twins`](Self::viewport_twins)), or at a stride Vulkan's vertex input
     /// does not fetch at ([`pulled_twins`](Self::pulled_twins)). Each is made once and kept in the
     /// device's map of contents, so a reuse counts nothing; a content the map
     /// forgot counts again when it is made again. A consumer whose pre-pass prepares every
@@ -4466,11 +3925,11 @@ pub struct Metrics {
     /// that ran the twin. An execution of an indirect command buffer counts as one. Added once the
     /// encoder ends.
     pub heap_word_runs: u64,
-    /// The [`heap_word_runs`](Self::heap_word_runs) that ran their words twin, which tests at
-    /// each access whether the texture buffer is held as words: those recorded with both pipelines
-    /// and submitted while a texture buffer held so lived, added as they are submitted, and those
-    /// whose counts lie in a buffer, the mesh draws, the draws by stencil bits, the draws of patches
-    /// in more than one instance and the executions of an indirect command buffer, recorded with the
+    /// The [`heap_word_runs`](Self::heap_word_runs) that ran their words twin, which tests at each
+    /// access whether the texture buffer is held as words: those recorded with both pipelines and
+    /// submitted while a texture buffer held so lived, added as they are submitted, and those whose
+    /// counts lie in a buffer, the mesh draws, the draws by stencil bits, the draws of patches in
+    /// more than one instance and the executions of an indirect command buffer, recorded with the
     /// twin alone and added once the encoder ends.
     pub tested_word_runs: u64,
     /// Depth range twins made: render contents lowered again with the vertex function folding
@@ -4546,8 +4005,8 @@ pub struct Metrics {
     /// past the bound of 256 MiB, as at the device's teardown where the cache grew past it after
     /// the reaper's last look, or because a quiesce's deadline passed before the reaper's last
     /// write began: a creation still ran, which that write waits for until the deadline, or the
-    /// quiesce's earlier waits took the time ([`Device::quiesce`](crate::Device::quiesce)). Past the
-    /// deadline before it takes the pipeline cache's lock, the write is counted without the
+    /// quiesce's earlier waits took the time ([`Device::quiesce`](crate::Device::quiesce)). Past
+    /// the deadline before it takes the pipeline cache's lock, the write is counted without the
     /// cache's size read, so whether or not the cache changed. The blob keeps what it held, and a
     /// later device seeds from that. Metal has no counterpart.
     pub pipeline_cache_writes_skipped: u64,
@@ -4638,12 +4097,12 @@ pub struct Metrics {
     pub attachment_read_copies: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub attachment_read_copy_bytes: u64,
-    /// No Metal counterpart, as Metal makes no such copy (a cost of the copy form a device
-    /// without the attachment feedback loop takes): the part of
+    /// No Metal counterpart, as Metal makes no such copy (a cost of the copy form a device without
+    /// the attachment feedback loop takes): the part of
     /// [`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes) copied for reads at the
     /// fragment's own pixel, through a slot the fragment function reads only there or a colour
-    /// attachment it fetches (`[[color(n)]]`), each the draw's scissor a pixel wider each way.
-    /// With [`attachment_read_copy_bytes_whole_texture`](Self::attachment_read_copy_bytes_whole_texture)
+    /// attachment it fetches (`[[color(n)]]`), each the draw's scissor a pixel wider each way. With
+    /// [`attachment_read_copy_bytes_whole_texture`](Self::attachment_read_copy_bytes_whole_texture)
     /// it sums to `attachment_read_copy_bytes`.
     pub attachment_read_copy_bytes_own_pixel: u64,
     /// No Metal counterpart, likewise: the part of
@@ -4923,19 +4382,19 @@ pub struct Metrics {
     /// value, the order Vulkan defines for what the guest then reads; this counts a driver whose
     /// counter runs ahead of its wait.
     pub waits_behind_counter: u64,
-    /// Acquires of memory another API shares, one for each part of a `vkQueueSubmit2` whose
-    /// command buffers or uploads use any (an exported block, an exported surface's planes in
-    /// place or its buffer, a Direct3D 11 plane, `Device::import_d3d11_surface` on Windows): one
-    /// barrier of everything the part uses of it, from the other API's queue family, in a command
-    /// buffer of the runtime's own ahead of everything in the part, after a global barrier from
-    /// and to every stage; both counted in [`barriers`](Self::barriers). A call is one part,
-    /// except where uploads the host waits for go ahead of a group's command buffers and use any:
-    /// they are a part of their own, at the call's head, and the group's first part follows them
-    /// in the call, acquiring only what they did not acquire. A group sent member by member acquires in each of its calls that uses any.
-    /// Also one for each texture in place over a buffer in a dma-buf's import
-    /// (`Device::import_dma_buf`, on Unix), whose move home acquires its image and the buffer's
-    /// range under it from the foreign queue family, in the barrier of the upload's moves home.
-    /// No Metal counterpart: an IOSurface needs no hand-over between APIs.
+    /// Acquires of memory another API shares, one for each part of a `vkQueueSubmit2` whose command
+    /// buffers or uploads use any (an exported block, an exported surface's planes in place or its
+    /// buffer, a Direct3D 11 plane, `Device::import_d3d11_surface` on Windows): one barrier of
+    /// everything the part uses of it, from the other API's queue family, in a command buffer of
+    /// the runtime's own ahead of everything in the part, after a global barrier from and to every
+    /// stage; both counted in [`barriers`](Self::barriers). A call is one part, except where
+    /// uploads the host waits for go ahead of a group's command buffers and use any: they are a
+    /// part of their own, at the call's head, and the group's first part follows them in the call,
+    /// acquiring only what they did not acquire. A group sent member by member acquires in each of
+    /// its calls that uses any. Also one for each texture in place over a buffer in a dma-buf's
+    /// import (`Device::import_dma_buf`, on Unix), whose move home acquires its image and the
+    /// buffer's range under it from the foreign queue family, in the barrier of the upload's moves
+    /// home. No Metal counterpart: an IOSurface needs no hand-over between APIs.
     pub external_acquires: u64,
     /// Releases of memory another API shares: one for each part of a `vkQueueSubmit2` that
     /// uses it ([`external_acquires`](Self::external_acquires)), one barrier of what it uses, in
@@ -5143,8 +4602,8 @@ pub struct Metrics {
     /// back by then. An import a command buffer used takes none. Not among
     /// [`submissions`](Self::submissions). No Metal counterpart.
     pub import_settles: u64,
-    /// Imports of host memory held as they were given back, because no submission begun after
-    /// their making had completed ([`Device::import_host_memory`](crate::Device::import_host_memory)):
+    /// Imports of host memory held as they were given back, because no submission begun after their
+    /// making had completed ([`Device::import_host_memory`](crate::Device::import_host_memory)):
     /// each is freed, and its release runs, only once one has. An import whose work completed
     /// before its last handle dropped is never among them. No Metal counterpart.
     pub imports_held: u64,
@@ -5191,18 +4650,17 @@ pub struct Metrics {
     /// none; a maximum since the device was made, so the difference of two reads does not apply
     /// to it.
     pub render_weight_past_kernel_bound_max: u64,
-    /// No Metal counterpart: occlusion queries of a `Boolean` or `Counting` visibility result
-    /// that a command ending the pass's rendering ended while they counted the draws (a memory
-    /// barrier after draws that wrote memory, a move to the feedback layout, a copy recorded
-    /// between two draws), the mode's next draw beginning the next query; those ended inside the
-    /// rendering before a by-region barrier there, which orders a read at the fragments' own
-    /// pixels ([`in_pass_barriers`](Self::in_pass_barriers)), the read's draw beginning the next,
-    /// so no query spans such a barrier; and, on a device
-    /// without `VK_EXT_shader_stencil_export`, those a draw whose fragment function writes
-    /// `[[stencil]]` ended inside the rendering so that they count one of its draws by bits
-    /// alone ([`stencil_bit_draws`](Self::stencil_bit_draws)): after its first, or, where it
-    /// counts the draw that writes the depth, before its first while a query counts, that draw
-    /// beginning the next. The result is their counts' sum
+    /// No Metal counterpart: occlusion queries of a `Boolean` or `Counting` visibility result that
+    /// a command ending the pass's rendering ended while they counted the draws (a memory barrier
+    /// after draws that wrote memory, a move to the feedback layout, a copy recorded between two
+    /// draws), the mode's next draw beginning the next query; those ended inside the rendering
+    /// before a by-region barrier there, which orders a read at the fragments' own pixels
+    /// ([`in_pass_barriers`](Self::in_pass_barriers)), the read's draw beginning the next, so no
+    /// query spans such a barrier; and, on a device without `VK_EXT_shader_stencil_export`, those a
+    /// draw whose fragment function writes `[[stencil]]` ended inside the rendering so that they
+    /// count one of its draws by bits alone ([`stencil_bit_draws`](Self::stencil_bit_draws)): after
+    /// its first, or, where it counts the draw that writes the depth, before its first while a
+    /// query counts, that draw beginning the next. The result is their counts' sum
     /// ([`RenderCommandEncoder::set_visibility_result_mode`](crate::RenderCommandEncoder::set_visibility_result_mode)).
     pub visibility_queries_split: u64,
     /// No Metal counterpart: visibility results the runtime's sum kernel wrote, a record each:
@@ -5233,10 +4691,11 @@ pub struct Metrics {
     /// its first, which clears the region's samples, one for each bit.
     pub stencil_bit_draws: u64,
     /// Blit copies between a buffer and the samples of a multisample texture's depth or stencil
-    /// aspect ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)
-    /// and its counterparts), which Vulkan's copy commands do not take: each one a rendering of
-    /// the runtime's own draw into the texture, or one dispatch of its own kernel into the buffer.
-    /// No Metal counterpart: Metal's blit copies them.
+    /// aspect
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
+    /// its counterparts), which Vulkan's copy commands do not take: each one a rendering of the
+    /// runtime's own draw into the texture, or one dispatch of its own kernel into the buffer. No
+    /// Metal counterpart: Metal's blit copies them.
     pub sample_copies: u64,
     /// Render pipeline states made whose fragment module interpolates an input at a sample
     /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`: Metal's
@@ -5272,8 +4731,8 @@ pub struct Metrics {
     /// and
     /// [`execute_commands_in_buffer_with_range`](crate::RenderCommandEncoder::execute_commands_in_buffer_with_range)
     /// calls that answered `Ok`, `executeCommandsInBuffer:withRange:` and
-    /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` (an empty range's
-    /// included), each one execution. Metal counts none.
+    /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` (an empty range's included),
+    /// each one execution. Metal counts none.
     pub indirect_executions: u64,
     /// The commands those executions' ranges named: a range the CPU gives, its length; a range a
     /// buffer holds, which only the GPU reads, the indirect command buffer's size, the most it
@@ -5300,13 +4759,13 @@ pub struct Metrics {
     /// of the pool's idle allocations: one each, whether the second call went or failed too.
     /// Metal counts none.
     pub submit_retries: u64,
-    /// Command buffers that ended [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory):
-    /// a part of their submission failed for want of memory twice, so they never ran. Metal
-    /// counts none.
+    /// Command buffers that ended
+    /// [`CommandBufferError::OutOfMemory`](crate::CommandBufferError::OutOfMemory): a part of their
+    /// submission failed for want of memory twice, so they never ran. Metal counts none.
     pub command_buffers_out_of_memory: u64,
     /// Allocations of the pool, textures' allocations of their own and executions' preprocess
-    /// regions whose first memory type answered out of device memory (a Shared one's out of host memory too) or reached the
-    /// device's `maxMemoryAllocationCount`
+    /// regions whose first memory type answered out of device memory (a Shared one's out of host
+    /// memory too) or reached the device's `maxMemoryAllocationCount`
     /// ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)), and that were made in that
     /// type once more after a free of the pool's idle allocations whose work had completed gave
     /// memory back: one each, whether the second call went or failed too. Metal counts none.
@@ -5674,8 +5133,8 @@ pub struct Gauges {
     /// Textures of a format Metal holds in two planes, whose second plane is their element of set
     /// 2: while any lives, a draw or dispatch of a stage that reaches a `float` colour texture
     /// through a handle (`PipelineInterface::handle_float_images`) runs the content lowered under
-    /// `LoweringInputs::two_plane_handles`. One made with `ShaderRead` usage counts from its making,
-    /// and a render target made without it from the first read an encoder declares of it
+    /// `LoweringInputs::two_plane_handles`. One made with `ShaderRead` usage counts from its
+    /// making, and a render target made without it from the first read an encoder declares of it
     /// ([`use_resource`](crate::ComputeCommandEncoder::use_resource)).
     pub two_plane_textures: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
@@ -5703,8 +5162,9 @@ pub struct Gauges {
     /// constexpr sampler owns. A placement that takes an index from another object adds none.
     pub descriptor_slots: u64,
     /// Live `VkDeviceMemory` allocations: those blocks are ranges of, the idle ones among them,
-    /// each import's (one for each dma-buf of a block over several), and the runtime's own. Each counts against the device's
-    /// `maxMemoryAllocationCount` ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)).
+    /// each import's (one for each dma-buf of a block over several), and the runtime's own. Each
+    /// counts against the device's `maxMemoryAllocationCount`
+    /// ([`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations)).
     pub blocks: u64,
     /// The pool's allocations, of both classes, that hold a block in use: a block the consumer
     /// took, a texture block, or one of the runtime's own. Counted where the pool keeps them, so an
@@ -5714,9 +5174,9 @@ pub struct Gauges {
     pub allocations_in_use: u64,
     /// The parameter ring's 2 MiB blocks, each its own allocation, counted in
     /// [`blocks`](Self::blocks): the first, kept for the device's life, a block that holds one of
-    /// the chunks the ring keeps for the device's life (the nil buffer, the zero range and the whole
-    /// execution range), and each block made ahead of the ring's takes or by a take, until the idle
-    /// rule frees it. Metal has no counterpart.
+    /// the chunks the ring keeps for the device's life (the nil buffer, the zero range and the
+    /// whole execution range), and each block made ahead of the ring's takes or by a take, until
+    /// the idle rule frees it. Metal has no counterpart.
     pub ring_blocks: u64,
     /// Events and shared events (timeline semaphores).
     pub events: u64,
@@ -5918,8 +5378,9 @@ pub struct Gauges {
     /// whole.
     pub texture_block_bytes: u64,
     /// Bytes of the texture blocks the device holds, each whole: the 16 MiB ones, and each
-    /// texture's of its own length where it is longer. A block that empties goes back to the pool. Against [`texture_block_bytes`](Self::texture_block_bytes), the rest is the free
-    /// bytes between places, which no place ever moves out of.
+    /// texture's of its own length where it is longer. A block that empties goes back to the pool.
+    /// Against [`texture_block_bytes`](Self::texture_block_bytes), the rest is the free bytes
+    /// between places, which no place ever moves out of.
     pub texture_block_held_bytes: u64,
     /// Bytes of the sparse texture blocks: those holding a place whose places' bytes are less
     /// than a sixteenth of their length, each whole. Counted in
@@ -6033,9 +5494,9 @@ pub struct Gauges {
     /// Command buffers committed and not yet scheduled, as the submit thread last looked: each
     /// waits in its queue's list, its last segment not yet joined to a submission, held at an
     /// event's wait no one has met yet, behind such a one or an enqueued command buffer not yet
-    /// committed, or for room. A command buffer that may reach past what it keeps
-    /// (an argument buffer, a resource ID, a stored address) holds every release made after its
-    /// commit while it waits so ([`releases_behind_unsubmitted`](Self::releases_behind_unsubmitted)).
+    /// committed, or for room. A command buffer that may reach past what it keeps (an argument
+    /// buffer, a resource ID, a stored address) holds every release made after its commit while it
+    /// waits so ([`releases_behind_unsubmitted`](Self::releases_behind_unsubmitted)).
     /// [`Metrics::longest_unsubmitted_nanos`](crate::Metrics::longest_unsubmitted_nanos) has the
     /// longest such wait. Metal has no counterpart.
     pub unsubmitted_command_buffers: u64,
