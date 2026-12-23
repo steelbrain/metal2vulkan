@@ -336,12 +336,21 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
         };
         glsl(fb, op, &[x, y])
     };
+    // A signed answer is sign-extended in the container: held, its bits above the width are clear.
+    // An unsigned one below has none set, its operands having none.
+    let held = |fb: &mut FunctionBuilder<'_>, s: Sign, r: Value| -> BResult<Value> {
+        if signed(s) {
+            mask(fb, f, r)
+        } else {
+            Ok(r)
+        }
+    };
     let n = u64::from(f.bits());
     match op {
         IntFn::Abs => {
             let x = sext(fb, f, a)?;
-            let r = glsl(fb, GlslOp::SAbs, &[x])?;
-            mask(fb, f, r)
+            // At most `2^(N - 1)`, which the width holds.
+            glsl(fb, GlslOp::SAbs, &[x])
         }
         IntFn::AbsDiff(s) => {
             let (x, y) = (ext(fb, s, a)?, ext(fb, s, arg(args, 1)?)?);
@@ -354,7 +363,7 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             let d1 = bin(fb, BinOp::ISub, x, y)?;
             let d2 = bin(fb, BinOp::ISub, y, x)?;
             let r = fb.select(c, d1, d2)?;
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::Min(s) | IntFn::Max(s) | IntFn::Min3(s) | IntFn::Max3(s) => {
             let max = matches!(op, IntFn::Max(_) | IntFn::Max3(_));
@@ -364,7 +373,7 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
                 let z = ext(fb, s, arg(args, 2)?)?;
                 r = minmax(fb, s, max, r, z)?;
             }
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::Median3(s) => {
             let (x, y) = (ext(fb, s, a)?, ext(fb, s, arg(args, 1)?)?);
@@ -373,14 +382,14 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             let hi = minmax(fb, s, true, x, y)?;
             let mid = minmax(fb, s, false, hi, z)?;
             let r = minmax(fb, s, true, lo, mid)?;
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::Clamp(s) => {
             let x = ext(fb, s, a)?;
             let (lo, hi) = (ext(fb, s, arg(args, 1)?)?, ext(fb, s, arg(args, 2)?)?);
             let r = minmax(fb, s, true, x, lo)?;
             let r = minmax(fb, s, false, r, hi)?;
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::MulHi(s) | IntFn::MadHi(s) => {
             let (x, y) = (ext(fb, s, a)?, ext(fb, s, arg(args, 1)?)?);
@@ -404,8 +413,9 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             };
             if matches!(op, IntFn::MadHi(_)) {
                 r = bin(fb, BinOp::IAdd, r, arg(args, 2)?)?;
+                return mask(fb, f, r);
             }
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::AddSat(Sign::Unsigned) => {
             let b = arg(args, 1)?;
@@ -491,14 +501,14 @@ pub fn int_fn(fb: &mut FunctionBuilder<'_>, op: IntFn, f: Form, args: &[Value]) 
             let carry = bin(fb, BinOp::BitwiseAnd, both, one)?;
             let r = bin(fb, BinOp::IAdd, hx, hy)?;
             let r = bin(fb, BinOp::IAdd, r, carry)?;
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::ExtractBits(s) if f.container() == 64 => {
             extract_bits64(fb, f, signed(s), a, arg(args, 1)?, arg(args, 2)?)
         }
         IntFn::ExtractBits(s) => {
             let r = fb.bit_field_extract(signed(s), a, arg(args, 1)?, arg(args, 2)?)?;
-            mask(fb, f, r)
+            held(fb, s, r)
         }
         IntFn::InsertBits if f.container() == 64 => {
             insert_bits64(fb, f, a, arg(args, 1)?, arg(args, 2)?, arg(args, 3)?)
@@ -2651,7 +2661,12 @@ pub fn convert(
                 let z = splat(fb, to, 0)?;
                 r = fb.select(nan, z, r)?;
             }
-            mask(fb, to, r)
+            // An unsigned result is at most `2^N - 1` by the clamp.
+            if signed {
+                mask(fb, to, r)
+            } else {
+                Ok(r)
+            }
         }
     }
 }

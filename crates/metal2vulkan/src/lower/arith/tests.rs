@@ -1792,6 +1792,48 @@ fn funnel_shifts_by_a_constant_answer_their_definition() {
     }
 }
 
+/// The binary operations `op` module `m` holds.
+fn count(m: &TypedModule, op: BinOp) -> usize {
+    let insts = m.blocks().iter().flat_map(|b| &b.insts);
+    insts
+        .filter(|n| matches!(n.inst, Inst::Binary { op: o, .. } if o == op))
+        .count()
+}
+
+/// An unsigned answer no wider than its operands is not masked in its container, a signed one,
+/// sign-extended there, is: so for `f32` to `uchar` and `char` too. [`integer_functions`] checks
+/// their values.
+#[test]
+fn an_unsigned_answer_inside_its_width_takes_no_mask() {
+    let f = int(8);
+    for s in [Sign::Unsigned, Sign::Signed] {
+        let kept = usize::from(s == Sign::Signed);
+        for op in [
+            IntFn::AbsDiff(s),
+            IntFn::Min(s),
+            IntFn::Max3(s),
+            IntFn::Median3(s),
+            IntFn::Clamp(s),
+            IntFn::MulHi(s),
+            IntFn::ExtractBits(s),
+        ] {
+            let ins = vec![f; op.arity()];
+            let answer = |fb: &mut FunctionBuilder<'_>, x: &[Value]| math::int_fn(fb, op, f, x);
+            let m = kernel(&ins, f, &answer).unwrap_or_else(|e| panic!("{op:?}: {e:?}"));
+            assert_eq!(count(&m, BinOp::BitwiseAnd), kept, "{op:?}");
+        }
+        let kind = ConvertKind::ToInt {
+            signed: s == Sign::Signed,
+            round: None,
+        };
+        let convert = |fb: &mut FunctionBuilder<'_>, x: &[Value]| {
+            math::convert(fb, kind, float(32), f, x[0], NanTest::IsNan)
+        };
+        let m = kernel(&[float(32)], f, &convert).expect("convert");
+        assert_eq!(count(&m, BinOp::BitwiseAnd), kept, "f32 to {s:?} i8");
+    }
+}
+
 /// Every integer function answers its definition at every width: part `part` of `of` of the
 /// functions at each width.
 fn integer_functions(part: usize, of: usize) {
