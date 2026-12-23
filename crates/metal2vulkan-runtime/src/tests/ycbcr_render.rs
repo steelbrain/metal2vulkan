@@ -21,7 +21,8 @@
 //! of two units, stores what 16-bit floats in the pass give, as Metal's are: Metal's codes but at
 //! 0.5, a tie the device may store as 127. A pass's image of floats holds the nearest-even `half`
 //! of each value a draw, a clear or a load writes there, read back by a blit and held bit for bit
-//! to a reference worked in `f64` over a table of the `half`'s edges. The tests run under the
+//! to a reference worked in `f64` over a table of the `half`'s edges. A target a pass loads beside
+//! such a texture keeps its texels, by the layouts its barriers name. The tests run under the
 //! layer, its synchronization validation where the job turns it on.
 //!
 //! `llvm-as` assembles the pipeline's functions; without it the draws skip visibly.
@@ -33,13 +34,16 @@ pub(crate) mod on_device {
         descriptor, examples, floats, library, state, vertices, Buffers,
     };
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{followed, named, Recording};
+    use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
         FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        Refusal, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        Refusal, Region, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
         RenderPipelineState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage, YCbCrMatrix, YCbCrPlanesGap, YCbCrRange,
     };
+    use ash::vk;
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan::pipeline::PrecisionNote;
     use metal2vulkan_devtools::engine_dir;
@@ -644,6 +648,101 @@ pub(crate) mod on_device {
             assert_eq!(own, [1, 1], "{name}: a load and store's own draws");
             check(name, "every code", &codes(&surface), &want(texel));
             println!("{name}: RGB8_444_2P loaded and stored every code of each plane as it was");
+        });
+    }
+
+    /// A target a pass loads beside an `RGB8_444_2P` attachment keeps its texels: the pass's first
+    /// barrier, which such a pass records at its begin, before the runtime's own draw or clear of
+    /// the image of floats (`render_encoder::begin`), moves the target from its home layout, never
+    /// from the undefined one, which would drop them, and the rendering names it in the layout that
+    /// barrier left it in. The two-plane attachment is loaded, beside a target of its size, then
+    /// cleared and stored past a smaller target, which cuts the rendering. A device without unified
+    /// image layouts moves the target each time; the others never do.
+    #[test]
+    fn every_device_keeps_the_texels_a_pass_loads_beside_a_two_plane_attachment() {
+        let _recording = Recording::start();
+        each_device(Label::YcbcrPlanesSiblingKept, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("{name}: no second-plane array, no texture held as its planes");
+                return;
+            }
+            let handle = device.core().device.handle();
+            let home = (device.core()).home(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+            let first = IndexClass::Texture.range().start;
+            let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
+            let surface = surface(name, &device);
+            let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let texture = planes(&surface, PixelFormat::RGB84442P, usage, first)
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let queue = (device.new_command_queue(4)).expect("a queue");
+            run(name, &device, &queue, &cleared(&texture), |_| {});
+            for (what, side, load, own) in [
+                ("beside a load", SIDE, LoadAction::Load, [1, 1]),
+                ("beside a wider clear", SIDE - 24, LoadAction::Clear, [0, 1]),
+            ] {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA8Unorm,
+                    side,
+                    side,
+                );
+                d.usage = usage;
+                d.storage_mode = StorageMode::Shared;
+                let target = (device.new_texture_for_views(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the target: {error}"));
+                let texel = [51, 102, 204];
+                let mut pass = cleared(&target);
+                pass.color_attachments[0].clear_color = color(texel);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: the target's clear: {error}"))
+                    .end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                let kept = named(handle, target.image()).len();
+                pass.color_attachments[0].load_action = LoadAction::Load;
+                let c = &mut pass.color_attachments[1];
+                c.texture = Some(texture.clone());
+                c.load_action = load;
+                c.store_action = StoreAction::Store;
+                if load == LoadAction::Load {
+                    // A third attachment's clear begins the rendering, which loads alone do not.
+                    let cleared = cleared(&beside(name, &device));
+                    pass.color_attachments[2] = cleared.color_attachments[0].clone();
+                }
+                let others_before = others(&device);
+                let drawn = run(name, &device, &queue, &pass, |_| {});
+                assert_eq!(drawn, own, "{name}: {what}: own draws, loads and stores");
+                assert!(
+                    others(&device) > others_before,
+                    "{name}: {what}: no barrier after a draw or a clear of the image of floats"
+                );
+                let (moves, broken) = followed(&named(handle, target.image()), kept);
+                println!("{name}: {what}: {moves} moves of the target, {broken:?}");
+                assert_eq!(
+                    moves > 0,
+                    home != vk::ImageLayout::GENERAL,
+                    "{name}: {what}: {moves} moves of a target at home in layout {}",
+                    home.as_raw()
+                );
+                assert!(broken.is_empty(), "{name}: {what}: {broken:?}");
+                let row = 4 * u64::from(side);
+                let mut bytes = vec![0; (row * u64::from(side)) as usize];
+                let len = bytes.len() as u64;
+                let region = Region {
+                    origin: [0; 3],
+                    size: [side, side, 1],
+                };
+                (target.get_bytes(&mut bytes, row, len, region, 0, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                let [r, g, b] = texel;
+                assert!(
+                    bytes.chunks(4).all(|got| got == [r, g, b, 255]),
+                    "{name}: {what}: the target's texels, from {:?}",
+                    &bytes[..4]
+                );
+            }
         });
     }
 

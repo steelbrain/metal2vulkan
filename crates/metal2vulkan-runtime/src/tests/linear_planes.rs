@@ -32,6 +32,8 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{followed, named, Recording};
+    use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
         DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, IndexClass,
@@ -886,6 +888,7 @@ entry:
             }
             Err(error) => panic!("the luma and chroma shaders: {error:?}"),
         };
+        let _recording = Recording::start();
         each_device(Label::LinearPlaneBeside, |name, _, device| {
             if !device.core().exports.offers(OPAQUE) {
                 println!("linear plane beside: {name}: {OPAQUE:?} not exported");
@@ -993,6 +996,8 @@ entry:
                 c.store_action = StoreAction::Store;
             }
             let before = plane_copies(&device);
+            let handle = device.core().device.handle();
+            let kept = named(handle, chroma.image()).len();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =
                 (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
@@ -1003,6 +1008,11 @@ entry:
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            // The chroma texture, which the pass loads, leaves its home with its texels, through a
+            // barrier the pass's begin records where the luma plane is marked.
+            let (moves, broken) = followed(&named(handle, chroma.image()), kept);
+            println!("linear plane beside: {name}: {moves} moves of the chroma texture");
+            assert!(broken.is_empty(), "{name}: the chroma texture: {broken:?}");
             // The pass loads and stores the luma plane: a marked one's stand-in is copied in and
             // out, 1920 x 1080 bytes each way.
             let bytes = u64::from(width * height);

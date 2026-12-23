@@ -372,6 +372,34 @@ pub(crate) fn named(device: vk::Device, image: vk::Image) -> Vec<Named> {
         .collect()
 }
 
+/// Follows an image of one level and one layer whose bytes the commands past the first `kept` of
+/// `named` need, by the layouts they named it in ([`named`]): how many barriers past those moved it
+/// to another layout, and each command past those that named it in another layout than the last
+/// barrier left it in, or moved it from the undefined layout, which drops its bytes. A barrier
+/// between equal layouts moves nothing, and a descriptor's layout is of no command.
+pub(crate) fn followed(named: &[Named], kept: usize) -> (usize, Vec<String>) {
+    let (mut moves, mut broken, mut held) = (0, Vec::new(), None);
+    let mut commands = named.iter().enumerate();
+    while let Some((at, named)) = commands.next() {
+        let to = match named.what {
+            "descriptor" => continue,
+            "a barrier's old layout" => (commands.next()).map(|(_, new)| new.layout),
+            _ => None,
+        };
+        if to == Some(named.layout) {
+            continue;
+        }
+        if at >= kept {
+            moves += usize::from(to.is_some());
+            if held.is_some_and(|held| held != named.layout) {
+                broken.push(named.shown());
+            }
+        }
+        held = to.or(held);
+    }
+    (moves, broken)
+}
+
 /// Checks every image of `device` made while recording with external memory info
 /// (`VkExternalMemoryImageCreateInfo`: a dma-buf's import, memory rt exports, a Direct3D 11
 /// texture's): made in the undefined layout (`VUID-VkImageCreateInfo-pNext-01443`), and named by
