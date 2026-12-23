@@ -21,6 +21,7 @@
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::tests::argument_tier::on_device::{library, state};
+    use crate::tests::capture_replay::on_device::child;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::run;
     use crate::tests::import::on_device::{memfd, udmabuf};
@@ -625,35 +626,23 @@ mod on_device {
     /// device is torn down, and the state crosses as bytes.
     #[test]
     fn every_device_restores_textures_at_their_ids_over_imports_in_a_new_process() {
-        let executable = std::env::current_exe().expect("the test executable");
         each_saved("in a new process", |place, name, _, _, places, saved| {
             // The state in memory, which the child opens through this process's fds.
             let bytes = saved.to_bytes(places);
             let file = File::from(memfd(bytes.len() as u64));
             file.write_all_at(&bytes, 0).expect("the state");
             let path = format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd());
-            let output = std::process::Command::new(&executable)
-                .args([
-                    "--exact",
-                    "tests::restore_over_imports::on_device::restore_child",
-                    "--nocapture",
-                    "--test-threads=1",
-                ])
-                .env(CHILD, format!("{place},{path}"))
-                .output()
-                .expect("a child");
-            let text = format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
+            let (text, status) = child(
+                "tests::restore_over_imports::on_device::restore_child",
+                CHILD,
+                &format!("{place},{path}"),
             );
-            println!("{text}");
             let line = text
                 .lines()
                 .find_map(|line| Some(line.split_once(RESTORED)?.1));
             match line {
-                Some(line) if output.status.success() => line.trim_start_matches(": ").to_string(),
-                _ => panic!("{name}: the new process: {:?}", output.status),
+                Some(line) if status.success() => line.trim_start_matches(": ").to_string(),
+                _ => panic!("{name}: the new process: {status:?}"),
             }
         });
     }

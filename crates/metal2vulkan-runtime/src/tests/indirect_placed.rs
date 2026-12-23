@@ -21,6 +21,7 @@
 
 use crate::pipeline::address_word;
 use crate::ring::SPARE;
+use crate::tests::capture_replay::on_device::{capture_of, child, numbers_of};
 use crate::tests::command::on_device::stocked;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::{library, pass, read, run, target, Buffers};
@@ -744,19 +745,7 @@ fn replay_child() {
     let mut next = || words.next().expect("a word");
     let place = next() as usize;
     let identity = (0..next()).map(|_| next() as u8).collect();
-    let captures = std::array::from_fn(|_| BlockCaptureInfo {
-        class: match next() {
-            1 => MemoryClass::Shared,
-            _ => MemoryClass::Private,
-        },
-        alloc_len: next(),
-        offset: next(),
-        len: next(),
-        gpu_address: next(),
-        opaque_buffer_address: next(),
-        opaque_memory_address: next(),
-        imported: false,
-    });
+    let captures = std::array::from_fn(|_| capture_of(&mut next));
     let records = (0..next()).map(|_| next() as u8).collect();
     let kept = Kept {
         identity,
@@ -778,7 +767,6 @@ fn every_device_with_capture_replay_draws_kept_commands_in_a_new_process() {
     let instance = crate::tests::validation::instance(&[]);
     let devices = devices_of_the_cfgs_kind(&instance);
     assert!(!devices.is_empty(), "no device of this cfg's kind");
-    let executable = std::env::current_exe().expect("the test executable");
     for (place, (name, physical)) in devices.iter().enumerate() {
         let Some(kept) = encoded(name, physical, &indexed) else {
             continue;
@@ -786,41 +774,19 @@ fn every_device_with_capture_replay_draws_kept_commands_in_a_new_process() {
         let words: Vec<String> = [place as u64, kept.identity.len() as u64]
             .into_iter()
             .chain(kept.identity.iter().map(|&byte| byte.into()))
-            .chain(kept.captures.iter().flat_map(|capture| {
-                [
-                    (capture.class == MemoryClass::Shared).into(),
-                    capture.alloc_len,
-                    capture.offset,
-                    capture.len,
-                    capture.gpu_address,
-                    capture.opaque_buffer_address,
-                    capture.opaque_memory_address,
-                ]
-            }))
+            .chain(kept.captures.iter().flat_map(numbers_of))
             .chain([kept.records.len() as u64])
             .chain(kept.records.iter().map(|&byte| byte.into()))
             .map(|word| word.to_string())
             .collect();
-        let output = std::process::Command::new(&executable)
-            .args([
-                "--exact",
-                "tests::indirect_placed::replay_child",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(REPLAY_CHILD, words.join(","))
-            .output()
-            .expect("a child");
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
+        let (text, status) = child(
+            "tests::indirect_placed::replay_child",
+            REPLAY_CHILD,
+            &words.join(","),
         );
-        println!("{text}");
         assert!(
-            output.status.success() && text.contains("draw again in a new process"),
-            "{name}: the new process: {:?}",
-            output.status
+            status.success() && text.contains("draw again in a new process"),
+            "{name}: the new process: {status:?}"
         );
     }
 }

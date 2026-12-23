@@ -14,6 +14,7 @@
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
+    use crate::tests::capture_replay::on_device::{capture_of, child, numbers_of};
     use crate::tests::command::on_device::each_device;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{examples, run};
@@ -401,19 +402,7 @@ mod on_device {
         let identity: Vec<u8> = (0..next()).map(|_| next() as u8).collect();
         let mut captures = || {
             (0..next())
-                .map(|_| BlockCaptureInfo {
-                    class: match next() {
-                        1 => MemoryClass::Shared,
-                        _ => MemoryClass::Private,
-                    },
-                    alloc_len: next(),
-                    offset: next(),
-                    len: next(),
-                    gpu_address: next(),
-                    opaque_buffer_address: next(),
-                    opaque_memory_address: next(),
-                    imported: next() == 1,
-                })
+                .map(|_| capture_of(&mut next))
                 .collect::<Vec<_>>()
         };
         let kept = Kept {
@@ -432,26 +421,13 @@ mod on_device {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let executable = std::env::current_exe().expect("the test executable");
         for (place, (name, physical)) in devices.iter().enumerate() {
             let Some(kept) = captured(name, physical) else {
                 continue;
             };
-            let numbers = |capture: &BlockCaptureInfo| {
-                [
-                    (capture.class == MemoryClass::Shared).into(),
-                    capture.alloc_len,
-                    capture.offset,
-                    capture.len,
-                    capture.gpu_address,
-                    capture.opaque_buffer_address,
-                    capture.opaque_memory_address,
-                    capture.imported.into(),
-                ]
-            };
             let list = |captures: &[BlockCaptureInfo]| {
                 std::iter::once(captures.len() as u64)
-                    .chain(captures.iter().flat_map(numbers))
+                    .chain(captures.iter().flat_map(numbers_of))
                     .collect::<Vec<_>>()
             };
             let words: Vec<String> = [place as u64, kept.identity.len() as u64]
@@ -461,26 +437,14 @@ mod on_device {
                 .chain(list(&kept.blocks))
                 .map(|word| word.to_string())
                 .collect();
-            let output = std::process::Command::new(&executable)
-                .args([
-                    "--exact",
-                    "tests::import_replay::on_device::import_replay_child",
-                    "--nocapture",
-                    "--test-threads=1",
-                ])
-                .env(CHILD, words.join(","))
-                .output()
-                .expect("a child");
-            let text = format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
+            let (text, status) = child(
+                "tests::import_replay::on_device::import_replay_child",
+                CHILD,
+                &words.join(","),
             );
-            println!("{text}");
             assert!(
-                output.status.success() && text.contains("taken again at their device addresses"),
-                "{name}: the new process: {:?}",
-                output.status
+                status.success() && text.contains("taken again at their device addresses"),
+                "{name}: the new process: {status:?}"
             );
         }
     }

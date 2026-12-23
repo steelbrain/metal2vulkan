@@ -189,7 +189,7 @@ fn a_capture_s_version_moves_with_what_it_means() {
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::counters::Site;
     use crate::fault::RangeKind;
     use crate::floor::DriverBug;
@@ -202,6 +202,7 @@ mod on_device {
         Limit, MemoryClass, PhysicalDevice, PixelFormat, Refusal, ReplayDiffers, ReplayGap,
         TextureDescriptor, TexturePlace, TextureType, Unreplayable,
     };
+    use std::process::{Command, ExitStatus};
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Barrier};
     use std::thread;
@@ -972,8 +973,8 @@ mod on_device {
     /// again, its identity and them.
     const REPLAY_CHILD: &str = "M2V_CAPTURE_REPLAY_CHILD";
 
-    /// A capture as its numbers, and back: what a consumer keeps of one across a process's end.
-    fn kept(capture: &BlockCaptureInfo) -> [u64; 8] {
+    /// A capture as its numbers: what a consumer keeps of one across a process's end.
+    pub(crate) fn numbers_of(capture: &BlockCaptureInfo) -> [u64; 8] {
         [
             (capture.class == MemoryClass::Shared).into(),
             capture.alloc_len,
@@ -984,6 +985,40 @@ mod on_device {
             capture.opaque_memory_address,
             capture.imported.into(),
         ]
+    }
+
+    /// The capture whose numbers ([`numbers_of`]) `next` gives in their order.
+    pub(crate) fn capture_of(next: &mut impl FnMut() -> u64) -> BlockCaptureInfo {
+        BlockCaptureInfo {
+            class: match next() {
+                1 => MemoryClass::Shared,
+                _ => MemoryClass::Private,
+            },
+            alloc_len: next(),
+            offset: next(),
+            len: next(),
+            gpu_address: next(),
+            opaque_buffer_address: next(),
+            opaque_memory_address: next(),
+            imported: next() == 1,
+        }
+    }
+
+    /// Runs the test at the path `test` alone in a process of its own, with `text` in the variable
+    /// `variable`, and prints what it printed: that, and how the process ended.
+    pub(crate) fn child(test: &str, variable: &str, text: &str) -> (String, ExitStatus) {
+        let output = Command::new(std::env::current_exe().expect("the test executable"))
+            .args(["--exact", test, "--nocapture", "--test-threads=1"])
+            .env(variable, text)
+            .output()
+            .expect("a child");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        println!("{text}");
+        (text, output.status)
     }
 
     /// In a process of its own ([`REPLAY_CHILD`]): the captures of a device of the process that
@@ -997,21 +1032,7 @@ mod on_device {
         let mut next = || words.next().expect("a word");
         let place = next() as usize;
         let identity: Vec<u8> = (0..next()).map(|_| next() as u8).collect();
-        let captures: Vec<BlockCaptureInfo> = (0..next())
-            .map(|_| BlockCaptureInfo {
-                class: match next() {
-                    1 => MemoryClass::Shared,
-                    _ => MemoryClass::Private,
-                },
-                alloc_len: next(),
-                offset: next(),
-                len: next(),
-                gpu_address: next(),
-                opaque_buffer_address: next(),
-                opaque_memory_address: next(),
-                imported: next() == 1,
-            })
-            .collect();
+        let captures: Vec<_> = (0..next()).map(|_| capture_of(&mut next)).collect();
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         let (name, physical) = &devices[place];
@@ -1026,7 +1047,6 @@ mod on_device {
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
-        let executable = std::env::current_exe().expect("the test executable");
         for (place, (name, physical)) in devices.iter().enumerate() {
             let Some((captures, identity)) = captured(name, physical) else {
                 continue;
@@ -1035,29 +1055,17 @@ mod on_device {
                 .into_iter()
                 .chain(identity.iter().map(|&byte| byte.into()))
                 .chain([captures.len() as u64])
-                .chain(captures.iter().flat_map(kept))
+                .chain(captures.iter().flat_map(numbers_of))
                 .map(|word| word.to_string())
                 .collect();
-            let output = std::process::Command::new(&executable)
-                .args([
-                    "--exact",
-                    "tests::capture_replay::on_device::replay_child",
-                    "--nocapture",
-                    "--test-threads=1",
-                ])
-                .env(REPLAY_CHILD, words.join(","))
-                .output()
-                .expect("a child");
-            let text = format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
+            let (text, status) = child(
+                "tests::capture_replay::on_device::replay_child",
+                REPLAY_CHILD,
+                &words.join(","),
             );
-            println!("{text}");
             assert!(
-                output.status.success() && text.contains("taken again at their device addresses"),
-                "{name}: the new process: {:?}",
-                output.status
+                status.success() && text.contains("taken again at their device addresses"),
+                "{name}: the new process: {status:?}"
             );
         }
     }
