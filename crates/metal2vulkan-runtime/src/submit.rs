@@ -312,9 +312,8 @@ pub(crate) struct WorkState {
     changes: Changes,
     /// Something changed that may let a held segment or group go.
     dirty: bool,
-    /// The submit thread is to end: what is held in groups goes, then what is held at waits ends.
-    stop: bool,
-    /// Quiesced or torn down: commits and uploads are refused.
+    /// Quiesced or torn down: commits and uploads are refused, and the submit thread is to end:
+    /// what is held in groups goes, then what is held at waits ends.
     closed: bool,
     /// The device's first loss, from which it is lost ([`Work::lose`]).
     loss: Option<DeviceLoss>,
@@ -977,6 +976,29 @@ pub(crate) struct Staged {
     pub(crate) binary_waits: Option<(Arc<CbInner>, Vec<vk::Semaphore>)>,
 }
 
+impl Staged {
+    /// One command buffer of the runtime's and nothing else.
+    fn of(command: vk::CommandBuffer) -> Staged {
+        Staged {
+            command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(command)),
+            ..Staged::default()
+        }
+    }
+
+    /// Whether it leaves a submission nothing: no commands, waits or signals.
+    fn is_empty(&self) -> bool {
+        self.command.is_none() && self.signals.is_empty() && self.waits.is_empty()
+    }
+}
+
+/// A semaphore's wait or signal at every command, at `value` of a timeline one, 0 for a binary one.
+fn at_all(semaphore: vk::Semaphore, value: u64) -> vk::SemaphoreSubmitInfo<'static> {
+    vk::SemaphoreSubmitInfo::default()
+        .semaphore(semaphore)
+        .value(value)
+        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+}
+
 /// One `VkSubmitInfo2` of a submission: the waits of its first segment, the commands of each of
 /// its segments, and the signals of its last.
 pub(crate) struct Info<'a> {
@@ -1023,6 +1045,15 @@ enum Joined {
     Empty(Arc<CbInner>, Vec<Handler>),
 }
 
+impl Joined {
+    /// `cb` scheduled at `now`: its scheduled handlers, taken of `pending`, where it has any.
+    fn scheduled(cb: &Arc<CbInner>, pending: &mut Pending, now: u64) -> Option<Joined> {
+        let handlers = std::mem::take(&mut pending.handlers.scheduled);
+        cb.scheduled(now, !handlers.is_empty());
+        (!handlers.is_empty()).then(|| Joined::Scheduled(Arc::clone(cb), handlers))
+    }
+}
+
 /// What staging the next ready segment did.
 enum Step {
     /// Nothing is ready.
@@ -1052,7 +1083,6 @@ impl Work {
                 awaited: false,
                 changes: Changes::default(),
                 dirty: false,
-                stop: false,
                 closed: false,
                 loss: None,
                 ended: false,
@@ -2182,7 +2212,6 @@ impl Work {
     pub(crate) fn stop(&self) {
         let mut state = self.lock();
         state.closed = true;
-        state.stop = true;
         state.dirty = true;
         self.wake();
         let mut staging = self.staging();
@@ -2651,11 +2680,11 @@ impl WorkState {
             Some(group) => {
                 !group.leans.conflicts(&segment.overs)
                     && (signals || !group.takes(run, fifo.queue.retired()))
-                    && !fifo.goes(self.stop)
+                    && !fifo.goes(self.closed)
             }
             None => {
                 let room = room(&fifo.in_flight, run.unwrap_or(u64::MAX));
-                signals && !(self.stop || fifo.send_through >= head.place || room)
+                signals && !(self.closed || fifo.send_through >= head.place || room)
             }
         }
     }
@@ -2679,11 +2708,7 @@ impl WorkState {
             fifo.send_through = fifo.send_through.max(entry.place);
             return;
         }
-        let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-        entry.cb.scheduled(now, !scheduled.is_empty());
-        if !scheduled.is_empty() {
-            joined.push(Joined::Scheduled(Arc::clone(&entry.cb), scheduled));
-        }
+        joined.extend(Joined::scheduled(&entry.cb, pending, now));
         self.holds += 1;
         entry.held = Some(self.holds);
         counters.held_for_room();
@@ -2751,7 +2776,7 @@ impl WorkState {
             self.hold(index, now, counters, joined);
             return Step::Staged;
         }
-        let stop = self.stop;
+        let stop = self.closed;
         let fifo = &mut self.fifos[index];
         let Some(entry) = fifo.entries.front_mut() else {
             return Step::Idle;
@@ -2788,11 +2813,7 @@ impl WorkState {
                 ..
             }) = fifo.entries.pop_front()
             {
-                let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-                cb.scheduled(now, !scheduled.is_empty());
-                if !scheduled.is_empty() {
-                    joined.push(Joined::Scheduled(Arc::clone(&cb), scheduled));
-                }
+                joined.extend(Joined::scheduled(&cb, &mut pending, now));
                 if !pending.handlers.submitted.is_empty() {
                     let submitted = std::mem::take(&mut pending.handlers.submitted);
                     joined.push(Joined::Empty(Arc::clone(&cb), submitted));
@@ -2892,31 +2913,17 @@ impl WorkState {
         }
         // The moves its checks find owed lead it, in its submit info (`crate::alias`).
         if let Some(part) = &segment.aliased {
-            match alias::stage(core, &mut pending.gpu.recorder, part) {
-                Ok(Some(lead)) => group.segments.push(Staged {
-                    command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(lead)),
-                    ..Staged::default()
-                }),
-                Ok(None) => {}
-                Err(loss) => {
-                    group.lost.get_or_insert(loss);
-                }
-            }
+            group.lead(alias::stage(core, &mut pending.gpu.recorder, part));
         }
         // So do the fills its tiled textures owe, of those no submission took first: taken now,
         // after every wait its commands follow, as a segment is staged only once each is met
         // ([`ready`]), and ahead of its commands (`crate::tiled`).
         if !segment.fills.is_empty() {
-            match tiled::stage(core, &mut pending.gpu.recorder, &segment.fills) {
-                Ok(Some(lead)) => group.segments.push(Staged {
-                    command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(lead)),
-                    ..Staged::default()
-                }),
-                Ok(None) => {}
-                Err(loss) => {
-                    group.lost.get_or_insert(loss);
-                }
-            }
+            group.lead(tiled::stage(
+                core,
+                &mut pending.gpu.recorder,
+                &segment.fills,
+            ));
         }
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
@@ -2957,11 +2964,7 @@ impl WorkState {
             return Step::Staged;
         };
         if held.is_none() && !pending.gpu.presents() {
-            let scheduled = std::mem::take(&mut pending.handlers.scheduled);
-            cb.scheduled(now, !scheduled.is_empty());
-            if !scheduled.is_empty() {
-                joined.push(Joined::Scheduled(Arc::clone(&cb), scheduled));
-            }
+            joined.extend(Joined::scheduled(&cb, &mut pending, now));
         }
         group.finished.push((cb, pending, None));
         group.parts_of.push(group.starts.len());
@@ -3184,7 +3187,7 @@ impl WorkState {
 
     /// The first FIFO whose group goes at the end of a pass ([`Fifo::goes`]).
     fn unheld(&self) -> Option<usize> {
-        (self.fifos.iter()).position(|fifo| fifo.goes(self.stop))
+        (self.fifos.iter()).position(|fifo| fifo.goes(self.closed))
     }
 
     /// The FIFO, other than the one at `index`, whose group goes now ([`Fifo::goes`]) and whose
@@ -3200,7 +3203,7 @@ impl WorkState {
     fn goes_before(&self, index: usize) -> Option<usize> {
         let before = self.fifos[index].first_committed();
         (0..self.fifos.len())
-            .filter(|&other| other != index && self.fifos[other].goes(self.stop))
+            .filter(|&other| other != index && self.fifos[other].goes(self.closed))
             .map(|other| (other, self.fifos[other].first_committed()))
             .filter(|&(_, first)| first < before)
             .min_by_key(|&(_, first)| first)
@@ -3366,19 +3369,10 @@ pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>
             state.watched = true;
             watch.push(Arc::clone(event));
         }
-        staged.signals.push(
-            vk::SemaphoreSubmitInfo::default()
-                .semaphore(event.semaphore)
-                .value(count)
-                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
-        );
+        staged.signals.push(at_all(event.semaphore, count));
     }
     for &ready in &segment.binary {
-        staged.signals.push(
-            vk::SemaphoreSubmitInfo::default()
-                .semaphore(ready)
-                .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
-        );
+        staged.signals.push(at_all(ready, 0));
     }
     staged
 }
@@ -3415,7 +3409,7 @@ pub(crate) fn run(core: Arc<Core>) {
         // holds. One that comes while a pass has given the lock up (for scheduled handlers, or
         // around a submission) is the next round's, and so are the uploads a flush asks for then,
         // for a call that waits for them: each sets `dirty`, so that round follows at once.
-        let stop = state.stop;
+        let stop = state.closed;
         if state.lost() {
             let submitted = state.progress;
             let error = |pending: Option<&Pending>| CommandBufferError::DeviceLost {
@@ -3489,7 +3483,7 @@ pub(crate) fn run(core: Arc<Core>) {
         // For the device tests: a pause holds the thread here, between passes (`Work::pause`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
-            while state.paused && !state.stop {
+            while state.paused && !state.closed {
                 state.parked = true;
                 state = (work.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
             }
@@ -3595,14 +3589,22 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
 }
 
 impl Batch {
+    /// Puts `lead`, a command buffer of the runtime's that a segment's commands need first, behind
+    /// what the batch holds: nothing where none was needed. A loss met making it is the batch's.
+    fn lead(&mut self, lead: Result<Option<vk::CommandBuffer>, DeviceLoss>) {
+        match lead {
+            Ok(lead) => self.segments.extend(lead.map(Staged::of)),
+            Err(loss) => {
+                self.lost.get_or_insert(loss);
+            }
+        }
+    }
+
     /// Puts each copy-in of `taken` ahead of the command buffer that takes it (its index in
     /// `leads`), as a part of its own with no waits ([`put_ahead`]). The batch keeps them until it
     /// retires.
     fn take(&mut self, taken: Vec<(usize, CopyIn)>) {
-        let part = |copy_in: &CopyIn| Staged {
-            command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(copy_in.command)),
-            ..Staged::default()
-        };
+        let part = |copy_in: &CopyIn| Staged::of(copy_in.command);
         let kept = put_ahead(&mut self.segments, &mut self.starts, taken, part);
         self.copy_ins.extend(kept);
     }
@@ -3657,10 +3659,6 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
     (acquired, released): (&[L], &[L]),
     mut hand: impl FnMut(&[P], bool) -> Option<vk::CommandBuffer>,
 ) -> Vec<(u64, Vec<Staged>)> {
-    let staged = |command: vk::CommandBuffer| Staged {
-        command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(command)),
-        ..Staged::default()
-    };
     // Each part's progress value: the part ahead of the first lead's `value` less the leads,
     // each lead's one above the one before.
     let count = leads.len();
@@ -3673,9 +3671,7 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
     parts.reverse();
     let none: &[P] = &[];
     for (at, (_, part)) in parts.iter_mut().enumerate() {
-        part.retain(|staged| {
-            staged.command.is_some() || !staged.signals.is_empty() || !staged.waits.is_empty()
-        });
+        part.retain(|staged| !staged.is_empty());
         let (acquire, release) = (
             acquired.get(at).map_or(none, |list| &**list),
             released.get(at).map_or(none, |list| &**list),
@@ -3689,14 +3685,14 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
             false => hand(release, false),
         };
         if let Some(head) = head {
-            part.insert(0, staged(head));
+            part.insert(0, Staged::of(head));
         }
         // The release goes after every segment of the part and takes its last signals.
         if let Some(tail) = tail {
             let last = part.pop().unwrap_or_default();
             let release = Staged {
                 signals: last.signals,
-                ..staged(tail)
+                ..Staged::of(tail)
             };
             let last = Staged {
                 signals: Vec::new(),
@@ -3711,10 +3707,7 @@ pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
         None => parts.push((value, vec![Staged::default()])),
     }
     for (at, part) in &mut parts {
-        let signal = vk::SemaphoreSubmitInfo::default()
-            .semaphore(progress)
-            .value(*at)
-            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS);
+        let signal = at_all(progress, *at);
         // A batch signals a timeline semaphore once (Vulkan 1.4, section 7.2): where the
         // uploads' own value ends the part, nothing follows them, and the part's value takes its
         // place, above it.
@@ -3862,12 +3855,7 @@ fn submit(
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if let Some(first) = segments.iter_mut().find(|staged| staged.command.is_some()) {
         if let Some((semaphore, value)) = lock(&core.work.held_back).take() {
-            first.waits.push(
-                vk::SemaphoreSubmitInfo::default()
-                    .semaphore(semaphore)
-                    .value(value)
-                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
-            );
+            first.waits.push(at_all(semaphore, value));
         }
     }
     // What the uploads wrote is visible to every command after them, and to the host once the
@@ -3989,10 +3977,7 @@ fn submit(
     };
     segments.splice(
         0..0,
-        uploads.iter().map(|upload| Staged {
-            command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(upload.command)),
-            ..Staged::default()
-        }),
+        uploads.iter().map(|upload| Staged::of(upload.command)),
     );
     // Uploads the host waits for signal their own value at their end, which ends their batch
     // (`infos`): a part of no command where none recorded anything. Uploads that go as a part of
@@ -4007,10 +3992,7 @@ fn submit(
     }
     let mut ahead = uploads.len();
     if let Some(at) = alone.filter(|_| !own) {
-        let signal = vk::SemaphoreSubmitInfo::default()
-            .semaphore(core.done.progress)
-            .value(at)
-            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS);
+        let signal = at_all(core.done.progress, at);
         match ahead.checked_sub(1).and_then(|last| segments.get_mut(last)) {
             Some(last) => last.signals.push(signal),
             None => {
@@ -4077,11 +4059,7 @@ fn submit(
                     match crate::release::waits(core, handed, &mut waited) {
                         Ok(semaphores) if !semaphores.is_empty() => {
                             let waits = (semaphores.iter())
-                                .map(|&semaphore| {
-                                    vk::SemaphoreSubmitInfo::default()
-                                        .semaphore(semaphore)
-                                        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                                })
+                                .map(|&semaphore| at_all(semaphore, 0))
                                 .collect();
                             points.push((command, waits));
                             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -4132,14 +4110,7 @@ fn submit(
     }
     // The making's releases lead the submission, ahead of its first part's acquire.
     if let (Some(upload), Some((_, first))) = (&made, parts.first_mut()) {
-        let command = vk::CommandBufferSubmitInfo::default().command_buffer(upload.command);
-        first.insert(
-            0,
-            Staged {
-                command: Some(command),
-                ..Staged::default()
-            },
-        );
+        first.insert(0, Staged::of(upload.command));
     }
     uploads.extend(hands);
     uploads.extend(made);
@@ -4194,12 +4165,7 @@ fn submit(
         let owed: Option<(vk::Semaphore, u64)> = None;
         if let Some((timeline, value)) = owed {
             if let Some(first) = parts.first_mut().and_then(|(_, part)| part.first_mut()) {
-                first.waits.push(
-                    vk::SemaphoreSubmitInfo::default()
-                        .semaphore(timeline)
-                        .value(value)
-                        .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
-                );
+                first.waits.push(at_all(timeline, value));
             }
         }
         // The runtime's own command buffers of the submission, the uploads ahead of its command
@@ -4557,9 +4523,7 @@ fn withdraw(
         settles.push(upload);
     }
     for (_, part) in parts.iter_mut() {
-        part.retain(|staged| {
-            staged.command.is_some() || !staged.signals.is_empty() || !staged.waits.is_empty()
-        });
+        part.retain(|staged| !staged.is_empty());
     }
     for (event, before) in counted.into_iter().rev() {
         let mut state = lock(&event.state);

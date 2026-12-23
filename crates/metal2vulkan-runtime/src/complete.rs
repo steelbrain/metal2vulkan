@@ -166,6 +166,43 @@ struct Retiree {
     item: Item,
 }
 
+impl Retiree {
+    /// A command buffer that ended, at its own progress value, 0 where nothing of it is in flight:
+    /// `held` and `last` as the fields say, `last` its own value where it is `None`. Its segments
+    /// never submitted owe nothing for their writes from here on.
+    fn command((cb, pending, error): Ended, held: Option<u64>, last: Option<u64>) -> Retiree {
+        let written = pending.stamps_written();
+        command::unpend(&pending.gpu.segments[pending.next..]);
+        let Pending {
+            value,
+            gpu,
+            handlers,
+            ..
+        } = pending;
+        Retiree {
+            value,
+            held,
+            last: last.unwrap_or(value),
+            item: Item::Command {
+                cb,
+                gpu,
+                handlers,
+                error,
+                written,
+            },
+        }
+    }
+}
+
+impl DoneState {
+    /// Puts a command buffer in flight, behind what retires no later than it.
+    fn fly(&mut self, command: Retiree) {
+        self.cbs_in_flight += 1;
+        let at = (self.flight).partition_point(|other| other.value <= command.value);
+        self.flight.insert(at, command);
+    }
+}
+
 /// A submission passed to `vkQueueSubmit2`: its progress value, and whether it is a group its
 /// queue held without room that goes because a completion left room (`Metrics::held_starts`).
 pub(crate) struct Sent {
@@ -558,57 +595,20 @@ impl Done {
         let ends = |(_, pending, _): &Finished| pending.value == value;
         let part = uploads.is_empty() && copy_ins.is_empty() && !finished.iter().any(ends);
         let mut state = self.lock();
-        state.cbs_in_flight += finished.len() as u64;
+        let retiree = |item| Retiree {
+            value,
+            held,
+            last,
+            item,
+        };
         if part {
-            state.flight.push_back(Retiree {
-                value,
-                held,
-                last,
-                item: Item::Part,
-            });
+            state.flight.push_back(retiree(Item::Part));
         }
-        for upload in uploads {
-            state.flight.push_back(Retiree {
-                value,
-                held,
-                last,
-                item: Item::Upload(Box::new(upload)),
-            });
-        }
-        for copy_in in copy_ins {
-            state.flight.push_back(Retiree {
-                value,
-                held,
-                last,
-                item: Item::CopyIn(copy_in),
-            });
-        }
-        for (cb, pending, error) in finished {
-            let written = pending.stamps_written();
-            // Its segments never submitted owe nothing for their writes.
-            command::unpend(&pending.gpu.segments[pending.next..]);
-            let Pending {
-                value,
-                gpu,
-                handlers,
-                ..
-            } = pending;
-            let at = state.flight.partition_point(|other| other.value <= value);
-            state.flight.insert(
-                at,
-                Retiree {
-                    value,
-                    held,
-                    last,
-                    item: Item::Command {
-                        cb,
-                        gpu,
-                        handlers,
-                        error,
-                        written,
-                    },
-                },
-            );
+        let uploads = uploads.into_iter().map(Box::new).map(Item::Upload);
+        let copy_ins = copy_ins.into_iter().map(Item::CopyIn);
+        (state.flight).extend(uploads.chain(copy_ins).map(retiree));
+        for command in finished {
+            state.fly(Retiree::command(command, held, Some(last)));
         }
         let back = state.flight.back().map(|retiree| retiree.value);
         debug_assert_eq!(
@@ -631,35 +631,14 @@ impl Done {
         let mut state = self.lock();
         let front = state.flight.front().map(|retiree| retiree.value);
         let mut flight_only = true;
-        for (cb, pending, error) in ended {
-            let written = pending.stamps_written();
-            // Its segments never submitted owe nothing for their writes.
-            command::unpend(&pending.gpu.segments[pending.next..]);
-            let Pending {
-                value,
-                gpu,
-                handlers,
-                ..
-            } = pending;
-            let retiree = Retiree {
-                value,
-                held: None,
-                last: value,
-                item: Item::Command {
-                    cb,
-                    gpu,
-                    handlers,
-                    error,
-                    written,
-                },
-            };
+        for command in ended {
+            let retiree = Retiree::command(command, None, None);
+            let value = retiree.value;
             flight_only &= value > 0 && front.is_some_and(|front| front <= value);
             if value == 0 {
                 state.ended.push(retiree);
             } else {
-                state.cbs_in_flight += 1;
-                let at = state.flight.partition_point(|other| other.value <= value);
-                state.flight.insert(at, retiree);
+                state.fly(retiree);
             }
         }
         self.wake(&mut state, core, flight_only);
