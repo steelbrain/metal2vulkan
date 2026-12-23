@@ -3797,7 +3797,8 @@ impl RenderCommandEncoder {
     /// Before the encoder's first `Boolean` or `Counting` mode, while no query counts its draws:
     /// the copies that the visibility result buffer's write at the pass's end needs first, of
     /// textures over it in images of their own and over its device copy (`crate::over`), each
-    /// recorded between the rendering's end and its new beginning; nothing where none is owed.
+    /// recorded between the rendering's end and its new beginning; nothing where none is owed. The
+    /// write is noted here for the textures over its device copy.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
@@ -3819,7 +3820,7 @@ impl RenderCommandEncoder {
         let reached = [(Reached::Buffer(buffer.span()), access)];
         let copies = building.overs_owed(reached, Outside::Nothing);
         let mut backs = Vec::new();
-        building.managed_reach(buffer, &mut backs);
+        building.managed_reach(buffer, access, &mut backs);
         self.overs_between(copies, backs)
     }
 
@@ -3861,7 +3862,7 @@ impl RenderCommandEncoder {
 
     /// After the pass's rendering ends: each visibility result written into the buffer
     /// (`crate::visibility`), as a blit's copy writes it, for textures over it in images of their
-    /// own and over its device copy, and for the host where it is Shared; before the pass's
+    /// own, and for the host where it is Shared; before the pass's
     /// second barrier, which orders the writes before every later command.
     fn copy_results(&self, building: &mut Building) {
         let Some(buffer) = &self.visibility else {
@@ -3890,7 +3891,6 @@ impl RenderCommandEncoder {
             [(Reached::Buffer(buffer.span()), self.results_access())],
             false,
         );
-        building.wrote_managed(&**buffer);
         if buffer.is_shared() {
             building.wrote_host();
         }
@@ -7422,15 +7422,12 @@ impl RenderCommandEncoder {
         for &(table, slot, access) in &draws.buffers {
             if let Some(buffer) = tables[table].buffer(slot) {
                 if buffer.managed_overs().is_some() {
-                    building.managed_reach(buffer, &mut backs);
-                    if access.writes() {
-                        building.wrote_managed(buffer);
-                    }
+                    building.managed_reach(buffer, access, &mut backs);
                 }
             }
         }
         for buffer in vertex_reads {
-            building.managed_reach(buffer, &mut backs);
+            building.managed_reach(buffer, Access::Read, &mut backs);
         }
         for &(table, slot, access) in &draws.textures {
             if let (true, Some(texture)) = (access.writes(), tables[table].texture(slot)) {

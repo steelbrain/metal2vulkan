@@ -911,11 +911,10 @@ impl BlitCommandEncoder {
         // copies in (`crate::over::ManagedOvers`).
         let mut backs = Vec::new();
         if let Some(source) = source {
-            building.managed_reach(source, &mut backs);
+            building.managed_reach(source, Access::Read, &mut backs);
         }
-        building.managed_reach(destination, &mut backs);
+        building.managed_reach(destination, Access::Write, &mut backs);
         building.managed_backs(backs)?;
-        building.wrote_managed(destination);
         // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if building.aliased() {
             building.places(|| {
@@ -1205,9 +1204,8 @@ impl BlitCommandEncoder {
         building.open_segment()?;
         building.keep(buffer);
         let mut backs = Vec::new();
-        building.managed_reach(buffer, &mut backs);
+        building.managed_reach(buffer, Access::Write, &mut backs);
         building.managed_backs(backs)?;
-        building.wrote_managed(buffer);
         // A write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if building.aliased() {
             building.places(|| [(buffer.object().placement(), Access::Write)].into_iter())?;
@@ -1685,7 +1683,7 @@ impl BlitCommandEncoder {
             building.keep(buffer);
             // The textures over the device copy go back to it first (`crate::over`).
             let mut backs = Vec::new();
-            building.managed_reach(buffer, &mut backs);
+            building.managed_reach(buffer, Access::Read, &mut backs);
             building.managed_backs(backs)?;
             let command = building.paying_command()?;
             // Marked after `paying_command`, as a copy into a Shared buffer is. The copy writes
@@ -1786,19 +1784,18 @@ impl Building {
         self.keep(buffer);
         // The device copy's textures' copies back go first; a copy into the buffer owes them
         // their copies in, and one into the texture its copy back (`crate::over::ManagedOvers`).
-        let mut backs = Vec::new();
-        self.managed_reach(buffer, &mut backs);
-        self.managed_backs(backs)?;
-        match into_image {
-            true => self.wrote_texture_managed(texture),
-            false => self.wrote_managed(buffer),
-        }
-        // A heap texture it writes that an alias's write left stale moves from undefined first,
-        // and a write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         let (into, out) = match into_image {
             true => (Access::Write, Access::Read),
             false => (Access::Read, Access::Write),
         };
+        let mut backs = Vec::new();
+        self.managed_reach(buffer, out, &mut backs);
+        self.managed_backs(backs)?;
+        if into_image {
+            self.wrote_texture_managed(texture);
+        }
+        // A heap texture it writes that an alias's write left stale moves from undefined first,
+        // and a write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
         if self.aliased() {
             self.places(|| {
                 [

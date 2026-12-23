@@ -799,18 +799,16 @@ pub(crate) struct Segment {
     /// What its commands did to textures over a buffer in an image of their own; once it ends,
     /// what the submit thread needs of that (`crate::over`).
     pub(crate) overs: Overs,
-    /// The Managed buffers with textures over their device copies that its commands wrote: each
-    /// such texture owes its copy in from the next submission (`crate::over::ManagedOvers`).
-    pub(crate) managed_written: Vec<Arc<BufferInner>>,
     /// The textures over a Managed buffer's device copy in an image of their own that its
     /// commands wrote, each with whether its copy back is owed, no later command of the command
     /// buffer, before it next signals an event, having taken it: its submission settles them
     /// (`crate::over::ManagedOvers`).
     pub(crate) managed_wrote: Vec<(Arc<TextureInner>, bool)>,
-    /// The Managed buffers with textures over their device copies that its commands reach: the
-    /// upload that leads its submission takes the copies back owed to them by writes submitted
-    /// before it (`crate::over::ManagedOvers`).
-    pub(crate) managed_reached: Vec<Arc<BufferInner>>,
+    /// The Managed buffers with textures over their device copies that its commands reach, each
+    /// with whether one writes it: the upload that leads its submission takes the copies back owed
+    /// to them by writes submitted before it, and each texture over one written owes its copy in
+    /// from the next submission (`crate::over::ManagedOvers`).
+    pub(crate) managed_reached: Vec<(Arc<BufferInner>, bool)>,
     /// What its commands use of memory another API shares (`crate::handed`), listed at the
     /// commit from what its encoder calls noted (`Building::list_handed`): the
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
@@ -994,7 +992,7 @@ impl CommandBuffer {
                 building.keep(buffer);
                 // The command buffer wrote none of their textures, so none of the copies are its
                 // own to make.
-                building.managed_reach(buffer, &mut Vec::new());
+                building.managed_reach(buffer, Access::Read, &mut Vec::new());
             }
             Ok(())
         })
@@ -2291,14 +2289,13 @@ impl Building {
 
     /// Makes the current segment the next command's, a new one where the last signals, and
     /// begins its command buffer where it has none, what is owed left owed: called before a
-    /// command marks what it does in its segment ([`managed_reach`], [`wrote_managed`],
+    /// command marks what it does in its segment ([`managed_reach`],
     /// [`wrote_texture_managed`]), so the marks are those of the segment that runs it, and a
     /// command buffer that cannot begin fails the command before it marks or takes anything.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     ///
     /// [`managed_reach`]: Self::managed_reach
-    /// [`wrote_managed`]: Self::wrote_managed
     /// [`wrote_texture_managed`]: Self::wrote_texture_managed
     pub(crate) fn open_segment(&mut self) -> Result<(), Error> {
         if self.opens_command_buffer() {
@@ -3652,8 +3649,9 @@ impl Building {
         Ok(())
     }
 
-    /// A command reaches `buffer`'s device copy: where it is a Managed buffer with textures over
-    /// it in images of their own, the copies back owed by this command buffer's writes of them
+    /// A command reaches `buffer`'s device copy as `access` does: where it is a Managed buffer with
+    /// textures over it in images of their own, each owes its copy in from the next submission
+    /// after a write, and the copies back owed by this command buffer's writes of them
     /// since it last signalled an event, taken, into `backs`, for the command's own commands to
     /// make first; the upload that leads the segment's submission takes those owed by other
     /// writes submitted before it (`crate::over::ManagedOvers`). A write from before a signal is
@@ -3662,6 +3660,7 @@ impl Building {
     pub(crate) fn managed_reach(
         &mut self,
         buffer: &impl BufferObject,
+        access: Access,
         backs: &mut Vec<over::Back>,
     ) {
         let Some(overs) = buffer.managed_overs() else {
@@ -3683,8 +3682,9 @@ impl Building {
         }
         overs.own_backs(&own, backs);
         let reached = &mut self.last().managed_reached;
-        if !reached.iter().any(|kept| kept.id() == buffer.id()) {
-            reached.push(Arc::clone(buffer.object()));
+        match (reached.iter_mut()).find(|(kept, _)| kept.id() == buffer.id()) {
+            Some((_, written)) => *written |= access.writes(),
+            None => reached.push((Arc::clone(buffer.object()), access.writes())),
         }
     }
 
@@ -3703,18 +3703,6 @@ impl Building {
                 wrote.push((Arc::clone(texture.object()), true));
                 buffer.over_entries().pend(texture.id());
             }
-        }
-    }
-
-    /// A command writes `buffer`: where it is a Managed buffer with textures over its device copy,
-    /// each owes its copy in from the next submission (`crate::over::ManagedOvers`).
-    pub(crate) fn wrote_managed(&mut self, buffer: &impl BufferObject) {
-        if buffer.managed_overs().is_none() {
-            return;
-        }
-        let written = &mut self.last().managed_written;
-        if !written.iter().any(|kept| kept.id() == buffer.id()) {
-            written.push(Arc::clone(buffer.object()));
         }
     }
 

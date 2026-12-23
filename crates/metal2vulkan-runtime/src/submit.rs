@@ -2993,14 +2993,18 @@ impl WorkState {
             }
         }
         let seq = pending.seq;
-        for buffer in &segment.managed_written {
+        for (buffer, _) in segment
+            .managed_reached
+            .iter()
+            .filter(|(_, written)| *written)
+        {
             if !(group.written.iter()).any(|(kept, by)| kept.id() == buffer.id() && *by == seq) {
                 group.written.push((buffer.clone(), seq));
             }
         }
         (group.wrote)
             .extend((segment.managed_wrote.iter()).map(|(t, owes)| (t.clone(), *owes, seq)));
-        for buffer in &segment.managed_reached {
+        for (buffer, _) in &segment.managed_reached {
             if !group.reached.iter().any(|kept| kept.id() == buffer.id()) {
                 group.reached.push(buffer.clone());
             }
@@ -3353,11 +3357,11 @@ impl Batch {
     /// one of its segments: a segment that reaches one of them after these leads its own group,
     /// so the write is submitted, and owes its copy back, before the upload that leads that
     /// segment's submission takes it (`crate::over::ManagedOvers`).
-    fn owes_over(&self, reached: &[Arc<BufferInner>]) -> bool {
+    fn owes_over(&self, reached: &[(Arc<BufferInner>, bool)]) -> bool {
         (self.wrote.iter()).any(|(texture, owes, _)| {
             *owes
                 && (texture.managed_over())
-                    .is_some_and(|over| reached.iter().any(|buffer| buffer.id() == over.id()))
+                    .is_some_and(|over| reached.iter().any(|(buffer, _)| buffer.id() == over.id()))
         })
     }
 }

@@ -1880,7 +1880,7 @@ impl ComputeCommandEncoder {
             if let Grid::Indirect(buffer, _) = &grid {
                 if buffer.managed_overs().is_some() {
                     let mut backs = Vec::new();
-                    building.managed_reach(*buffer, &mut backs);
+                    building.managed_reach(*buffer, Access::Read, &mut backs);
                     building.managed_backs(backs)?;
                 }
             }
@@ -1893,10 +1893,7 @@ impl ComputeCommandEncoder {
                 for &(slot, access) in &interface.buffers {
                     if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
                         if buffer.managed_overs().is_some() {
-                            building.managed_reach(&**buffer, &mut backs);
-                            if access.writes() {
-                                building.wrote_managed(&**buffer);
-                            }
+                            building.managed_reach(&**buffer, access, &mut backs);
                         }
                     }
                 }
@@ -1910,10 +1907,7 @@ impl ComputeCommandEncoder {
                         continue;
                     };
                     if let Some(buffer) = texture.managed_over() {
-                        building.managed_reach(buffer, &mut backs);
-                        if access.writes() {
-                            building.wrote_managed(buffer);
-                        }
+                        building.managed_reach(buffer, access, &mut backs);
                     }
                 }
                 building.managed_backs(backs)?;
