@@ -1498,6 +1498,7 @@ impl CommandBuffer {
             started,
             stamps,
             presents,
+            acquires,
             ..
         } = *building;
         if started && stamps.is_none() {
@@ -1536,6 +1537,9 @@ impl CommandBuffer {
             state.recent = (self.inner.queue.recent).committed(tag, at, &self.inner.binds);
         }
         drop(state);
+        // The drawables' handles of the device go while the command buffer's own lives, so none of
+        // them is the last; the command buffer keeps the drawables' textures without one.
+        drop((presents, acquires));
         // Where it is the last handle, the device ends below, once no lock is held.
         let last = device.release();
         // One ended while enqueued retires behind its queue's work held or in flight. On a lost

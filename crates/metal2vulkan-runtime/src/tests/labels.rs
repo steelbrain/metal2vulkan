@@ -1165,6 +1165,7 @@ labels! {
     PresentHoldsSubmissions = "present_holds_submissions",
     PresentInputViews = "present_input_views",
     PresentKernelEnd = "present_kernel_end",
+    PresentLastHandles = "present_last_handles",
     PresentOutOfMemory = "present_out_of_memory",
     PresentRecordedFirst = "present_recorded_first",
     PresentRefusals = "present_refusals",

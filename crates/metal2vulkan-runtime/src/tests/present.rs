@@ -61,6 +61,9 @@
 //!   wait on an `OutOfMemory` withdrawal retry so the semaphore is unsignalled, and reports
 //!   per-semaphore `binary_wait_submitted` across pre-acquire abandonment, two-acquire
 //!   split-segment abandonment, injected pre-submit OOM device loss and post-loss commits.
+//! - A commit that presents a drawable holds no handle of the device once another thread can
+//!   complete the command buffer: a completed handler that drops the last handles while the commit
+//!   is still in its call leaves the teardown to the reaper.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -1934,6 +1937,83 @@ mod on_device {
             within("the textures' views to go", || {
                 counters.gauges().textures == 0
             });
+        });
+    }
+
+    /// `commit` gives up the handles of the drawables the command buffer acquired and presents
+    /// with its own, before another thread can complete it. The commit is held just after it let
+    /// the work lock go (`Work::commit_let_go`) until the completed handler, which owns the
+    /// program's last handles, has dropped them: it counts one handle, its own, and the device is
+    /// torn down on the reaper, the commit's thread running no part of it.
+    #[test]
+    fn every_device_commits_a_present_with_no_handle_left_in_the_call() {
+        use crate::device::lock;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::mpsc;
+        let instance = crate::tests::validation::instance(&[]);
+        on_each_device(Label::PresentLastHandles, &instance, |name, _, device| {
+            device.grant_indices(IndexClass::Texture, 4096, 1).unwrap();
+            let (acquired, ready) = (semaphore(&device), semaphore(&device));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let harness = AsyncHarness {
+                name,
+                device: &device,
+            };
+            let (stand_in, drawable) = harness.drawable(4096);
+            harness.sem(acquired, false);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            // SAFETY: `acquired` is signalled just above, `ready` is unsignalled, and both live
+            // until the completed handler destroys them.
+            unsafe {
+                (command_buffer.acquire_drawable(&drawable, acquired)).expect("an acquire");
+                pass(
+                    &command_buffer,
+                    &drawable,
+                    Some(ClearColor::new(0.0, 0.0, 0.0, 1.0)),
+                );
+                (command_buffer.present_drawable(&drawable, ready)).expect("a present");
+            }
+            drop(queue);
+            let core = Arc::downgrade(device.core());
+            let (gone, last) = mpsc::channel::<()>();
+            let last = Mutex::new(last);
+            *lock(&device.core().work.commit_let_go) = Some(Arc::new(move || {
+                // What the commit does next: the submit thread takes the command buffer.
+                if let Some(core) = core.upgrade() {
+                    core.work.wake();
+                }
+                let _ = lock(&last).recv_timeout(PATIENCE);
+            }));
+            let handles = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&handles);
+            command_buffer
+                .add_completed_handler(move |_| {
+                    drop(drawable);
+                    seen.store(device.handles(), Ordering::SeqCst);
+                    // SAFETY: the one submission that used the image and the semaphores has
+                    // completed, and nothing uses them again.
+                    unsafe {
+                        stand_in.destroy(&device);
+                        for semaphore in [acquired, ready] {
+                            device.raw().device.destroy_semaphore(semaphore, None);
+                        }
+                    }
+                    drop(device);
+                    let _ = gone.send(());
+                })
+                .expect("a completed handler");
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            assert_eq!(
+                handles.load(Ordering::SeqCst),
+                1,
+                "{name}: the handler held the last handle"
+            );
+            assert!(
+                instance.wait_until_devices_torn_down(PATIENCE),
+                "{name}: torn down on the reaper"
+            );
         });
     }
 
