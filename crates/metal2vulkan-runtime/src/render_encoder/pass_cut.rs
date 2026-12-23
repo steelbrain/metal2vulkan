@@ -206,7 +206,7 @@ fn carried(from: &Declarations, building: &mut Building) -> Declarations {
         each.push((*id, *access, texture, buffer, place.clone()));
     }
     Declarations {
-        all: DeclaredResources { each, ..from.all },
+        all: DeclaredResources::again(each, &from.all),
         copied: from.copied,
         samples_away: from.samples_away,
         heaps: from.heaps.clone(),

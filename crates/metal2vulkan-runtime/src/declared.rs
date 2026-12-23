@@ -10,9 +10,11 @@ use crate::counters::Metric;
 use crate::encoder::{Resource, ResourceUsage};
 use crate::error::{Error, Refusal};
 use crate::hazard::Access;
-use crate::kept::Lent;
+use crate::kept::{AddressHasher, Lent};
 use crate::over::{self, Through};
 use crate::texture::{StorageGap, Texture, TextureObject};
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
 /// A `use_resource` declaration, by resource id: its own and its id in the hazard sets; its
@@ -31,6 +33,8 @@ pub(crate) type Declared = (
 pub(crate) struct DeclaredResources {
     /// Each resource declared, once, with the union of its declared accesses.
     pub(crate) each: Vec<Declared>,
+    /// Past [`SEARCHED`] of them, each one's place in `each` by its ids ([`key`]); else empty.
+    at: HashMap<u64, usize, BuildHasherDefault<AddressHasher>>,
     /// A declaration writes.
     writes: bool,
     /// A declaration is of a Managed buffer with a device copy, or of a texture over one, one in an
@@ -44,6 +48,14 @@ pub(crate) struct DeclaredResources {
     pub(crate) unstored_write: Option<StorageGap>,
     /// Whether a command looks at the declarations' heap placements.
     pub(crate) apart: Apart,
+}
+
+/// The most declarations a call looks through for its own; past them it asks a map.
+const SEARCHED: usize = 16;
+
+/// A declaration's two ids as one key.
+fn key([own, tracked]: [u32; 2]) -> u64 {
+    u64::from(own) << 32 | u64::from(tracked)
 }
 
 /// What an encoder keeps of its commands' looks at its declarations' heap placements
@@ -126,6 +138,16 @@ pub(crate) struct Added {
 }
 
 impl DeclaredResources {
+    /// `each`, made again of the declarations `from` for an encoder of another command buffer, in
+    /// their order.
+    pub(crate) fn again(each: Vec<Declared>, from: &DeclaredResources) -> DeclaredResources {
+        DeclaredResources {
+            each,
+            at: from.at.clone(),
+            ..*from
+        }
+    }
+
     /// Those a command may write through: every one where one of them writes, else none, so a
     /// caller that keeps the writes alone looks through none that only reads.
     pub(crate) fn written(&self) -> &[Declared] {
@@ -133,6 +155,39 @@ impl DeclaredResources {
             true => &self.each,
             false => &[],
         }
+    }
+
+    /// The place in `each` of the resource of ids `id`, if it was declared.
+    #[inline(always)]
+    fn find(&self, id: [u32; 2]) -> Option<usize> {
+        let search = || (self.each.iter()).position(|(each, ..)| *each == id);
+        if self.each.len() <= SEARCHED {
+            return search();
+        }
+        let at = self.at.get(&key(id)).copied();
+        debug_assert_eq!(at, search(), "the place of a declared resource");
+        at
+    }
+
+    /// Declares `one`, of ids no other has.
+    #[inline(always)]
+    fn push(&mut self, one: Declared) {
+        self.each.push(one);
+        if self.each.len() > SEARCHED {
+            self.keyed();
+        }
+    }
+
+    /// Keys the last of `each`, past the first [`SEARCHED`], or every one as it is the first
+    /// past them.
+    #[inline(never)]
+    fn keyed(&mut self) {
+        let from = match self.each.len() - 1 {
+            SEARCHED => 0,
+            last => last,
+        };
+        let new = (self.each.iter().enumerate().skip(from)).map(|(at, (id, ..))| (key(*id), at));
+        self.at.extend(new);
     }
 
     /// `useResource:usage:` in the encoder of `building`: the command buffer keeps `resource`, and
@@ -228,7 +283,7 @@ impl DeclaredResources {
             }
         }
         let mut counts = [0; 2];
-        let at = match (self.each.iter()).position(|(each, ..)| *each == id) {
+        let at = match self.find(id) {
             Some(at) => {
                 let each = &mut self.each[at].1;
                 let merged = merge(*each, access);
@@ -243,7 +298,7 @@ impl DeclaredResources {
                     over::copied(texture.as_deref()),
                     away::moves(texture.as_deref()),
                 ];
-                self.each.push((id, access, texture, buffer, place));
+                self.push((id, access, texture, buffer, place));
                 self.each.len() - 1
             }
         };
