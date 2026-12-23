@@ -7047,9 +7047,11 @@ cache is answered compile-required on both.
 - A fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
   fragment function) is `Error::Translation` of `Unsupported{TileShading}`, not implemented, as the
   translator's tile pipelines are for a tile function that reaches its tile's memory: the golden
-  table holds both refusals (`engine/cfit_fragment_tile_memory`, `engine/k10ts_*`). No guest of
-  the consumer's can ask for one: Metal's feature set tables give tile shaders and imageblocks
-  from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple family.
+  table holds both refusals (`engine/cfit_fragment_tile_memory`, `engine/k10ts_*`), and the device
+  test `tests::reflection_answers` compares the text of `engine/k10ts_tile_grid`'s across every
+  make. No guest of the consumer's can ask for one: Metal's feature set tables give tile shaders
+  and imageblocks from the Apple4 family, and both its guests, x86-64 and arm64, answer no Apple
+  family.
 - Some forms are not lowered by the translator's identity domains, which every state is translated
   under, among them forms argument buffers take under `MTLArgumentBuffersTier1` or
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers: a state over a
@@ -7086,10 +7088,7 @@ cache is answered compile-required on both.
   - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read
     through memory"): `tests::engine_identity`'s
     `a_constant_blob_past_the_modules_bound_is_refused_naming_its_size` asserts the text;
-  - a resource bound through a descriptor ("a resource bound through a descriptor"): the device
-    test `tests::reflection_answers` reaches it with the translator's tile pipeline of
-    `engine/k10ts_tile_grid`, which the identity domains refuse with that text, and compares the
-    refusal's text across every make;
+  - a resource bound through a descriptor ("a resource bound through a descriptor"): no test yet;
   - with no symbol, a storage texture's access without a format, not a texture buffer's, that the
     device's `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does
     not take and the formats' own bits do not grant: no test yet;

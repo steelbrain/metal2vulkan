@@ -972,8 +972,7 @@ mod tests {
     }
 
     /// A tile function is supplied each implicit imageblock member's format, and its attempt is
-    /// refused, typed: the one form binds no resource through a descriptor beside a bound kernel's
-    /// storage views (`IdentityCause::Descriptor`).
+    /// refused, typed, at the tile memory the function reaches (`Unsupported::TileShading`).
     #[test]
     fn a_tile_function_is_supplied_its_members_formats() {
         let Some(bitcode) = bitcode(engine_dir().join("k10ts_tile_order.ll")) else {
@@ -999,8 +998,8 @@ mod tests {
         assert_eq!(
             result.attempt.detail.as_deref(),
             Some(
-                "unsupported: IdentityDomains (a resource bound through a descriptor): \
-                 Descriptor; needs NotImplemented"
+                "unsupported: TileShading; needs NotImplemented at function k10ts_tile_order, \
+                 block 0, instruction 0"
             ),
             "{result:?}"
         );

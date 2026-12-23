@@ -1240,8 +1240,7 @@ pub enum IdentityCause {
     ConstantBlob,
     /// A resource reached through a descriptor of its own: a buffer argument not reached through
     /// its device address, or a descriptor beyond a bound kernel's storage views (an
-    /// intersection function table, an acceleration structure, an argument table, a tile's
-    /// memory).
+    /// intersection function table, an acceleration structure, an argument table).
     Descriptor,
     /// A value of the encoder's that the function reads and the identity push window does not
     /// carry (an acceleration structure's instance count, a replay region's address, and the other
