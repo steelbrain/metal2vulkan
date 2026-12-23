@@ -207,6 +207,101 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
+/// A function of `stage` (`kernel` or `fragment`) named `heap_views` over the
+/// `texture_buffer<uint, read_write>` and the `texture_buffer<float, read_write>` argument buffer 0
+/// holds, both used at texel `%i`: it reads the `uint` one, adds 1 to that texel where `atomic`,
+/// fences, reads it again and stores or returns both reads, and writes the `float` one where
+/// `write`.
+fn views_text(stage: &str, atomic: bool, write: bool) -> String {
+    let kernel = stage == "kernel";
+    let (result, args, begin, end) = match kernel {
+        true => (
+            "void",
+            "ptr addrspace(2) %r, ptr addrspace(1) %dst, i32 %i",
+            "",
+            "  store <2 x i32> %both, ptr addrspace(1) %dst, align 8\n  ret void\n",
+        ),
+        false => (
+            "<4 x float>",
+            "<4 x float> %position, ptr addrspace(2) %r",
+            "  %x = extractelement <4 x float> %position, i64 0\n\
+             \x20 %i = call i32 @air.convert.u.i32.f.f32(float %x)\n",
+            "  %f = call <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32> %both)\n\
+             \x20 %c = shufflevector <2 x float> %f, <2 x float> zeroinitializer, \
+             <4 x i32> <i32 0, i32 1, i32 2, i32 3>\n\
+             \x20 ret <4 x float> %c\n",
+        ),
+    };
+    let add = match atomic {
+        true => {
+            "  %o = call <4 x i32> @air.atomic_fetch_add_explicit_texture_buffer_1d.u.v4i32(\
+             ptr addrspace(1) %t, i32 %i, <4 x i32> <i32 1, i32 1, i32 1, i32 1>, i32 0, i32 3)\n\
+             \x20 call void @air.fence_texture_buffer_1d(ptr addrspace(1) %t)\n"
+        }
+        false => "",
+    };
+    let store = match write {
+        true => {
+            "  call void @air.write_texture_buffer_1d.v4f32(ptr addrspace(1) %w, i32 %i, \
+             <4 x float> zeroinitializer, i32 3)\n"
+        }
+        false => "",
+    };
+    let (outputs, inputs) = match kernel {
+        true => (
+            "!1 = !{}\n",
+            "!2 = !{!3, !7, !8}\n\
+             !7 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 1, i32 1, \
+             !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 8, \
+             !\"air.arg_type_align_size\", i32 8, !\"air.arg_type_name\", !\"uint2\", \
+             !\"air.arg_name\", !\"dst\"}\n\
+             !8 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", \
+             !\"air.arg_name\", !\"i\"}\n",
+        ),
+        false => (
+            "!1 = !{!11}\n!11 = !{!\"air.render_target\", i32 0, i32 0, !\"air.arg_type_name\", \
+             !\"float4\"}\n",
+            "!2 = !{!7, !3}\n\
+             !7 = !{i32 0, !\"air.position\", !\"air.center\", !\"air.no_perspective\", \
+             !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n",
+        ),
+    };
+    let at = u32::from(!kernel);
+    format!(
+        r#"%struct.V = type {{ ptr addrspace(1), ptr addrspace(1) }}
+define {result} @heap_views({args}) {{
+{begin}  %pt = getelementptr inbounds %struct.V, ptr addrspace(2) %r, i64 0, i32 0
+  %t = load ptr addrspace(1), ptr addrspace(2) %pt, align 8
+  %pw = getelementptr inbounds %struct.V, ptr addrspace(2) %r, i64 0, i32 1
+  %w = load ptr addrspace(1), ptr addrspace(2) %pw, align 8
+  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %ra = call {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.u.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %smp, i32 %i, i32 3)
+  %va = extractvalue {{ <4 x i32>, i8 }} %ra, 0
+{add}  %rb = call {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.u.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %smp, i32 %i, i32 3)
+  %vb = extractvalue {{ <4 x i32>, i8 }} %rb, 0
+{store}  %both = shufflevector <4 x i32> %va, <4 x i32> %vb, <2 x i32> <i32 0, i32 4>
+{end}}}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare i32 @air.convert.u.i32.f.f32(float)
+declare <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32>)
+declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
+declare {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.u.v4i32(ptr addrspace(1), ptr addrspace(2), i32, i32)
+declare void @air.write_texture_buffer_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32)
+declare <4 x i32> @air.atomic_fetch_add_explicit_texture_buffer_1d.u.v4i32(ptr addrspace(1), i32, <4 x i32>, i32, i32)
+!air.{stage} = !{{!20}}
+!air.version = !{{!9}}
+!air.language_version = !{{!10}}
+!20 = !{{ptr @heap_views, !1, !2}}
+{outputs}{inputs}!3 = !{{i32 {at}, !"air.indirect_buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !4, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"V", !"air.arg_name", !"r"}}
+!4 = !{{i32 0, i32 8, i32 0, !"texture_buffer<uint, read_write>", !"t", !"air.indirect_argument", !5, i32 8, i32 8, i32 0, !"texture_buffer<float, read_write>", !"w", !"air.indirect_argument", !6}}
+!5 = !{{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<uint, read_write>", !"air.arg_name", !"t"}}
+!6 = !{{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.arg_type_name", !"texture_buffer<float, read_write>", !"air.arg_name", !"w"}}
+!9 = !{{i32 2, i32 8, i32 0}}
+!10 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    )
+}
+
 /// The kernels of `sign` over `shape`, assembled; `None` where `llvm-as` is missing.
 fn kernels(sign: char, shape: &Shape) -> Option<Vec<u8>> {
     assemble(&kernels_text(sign, shape))
@@ -522,4 +617,97 @@ fn a_heap_texture_atomic_is_refused_where_the_device_lacks_the_r32_atomic_usage(
     }
     // Every committed profile, each of the 3 shapes and 2 signednesses.
     assert_eq!(refused, stems.len() * 6, "every kernel on every profile");
+}
+
+/// The variables of `words` at `(set, binding)`, and those of them decorated `decoration`.
+fn at_binding(
+    words: &[u32],
+    (set, binding): (u32, u32),
+    decoration: crate::spv::Decoration,
+) -> (Vec<u32>, Vec<u32>) {
+    use crate::spv::Decoration;
+    let mut decorations = std::collections::BTreeSet::new();
+    let mut at = 5;
+    while at < words.len() {
+        let n = (words[at] >> 16) as usize;
+        assert!(n > 0, "a zero-length instruction");
+        if words[at] & 0xffff == Op::Decorate as u32 {
+            let value = if n > 3 { words[at + 3] } else { 0 };
+            decorations.insert((words[at + 1], words[at + 2], value));
+        }
+        at += n;
+    }
+    let has = |id: u32, d: Decoration, value: u32| decorations.contains(&(id, d as u32, value));
+    let variables: Vec<u32> = (decorations.iter())
+        .filter(|&&(id, d, value)| {
+            d == Decoration::Binding as u32
+                && value == binding
+                && has(id, Decoration::DescriptorSet, set)
+        })
+        .map(|(id, _, _)| *id)
+        .collect();
+    let decorated = (variables.iter().copied())
+        .filter(|id| has(*id, decoration, 0))
+        .collect();
+    (variables, decorated)
+}
+
+/// Two storage arrays of set 1's one storage texel-buffer binding that may hold the same texture
+/// (the `R32ui` class of a texture atomic, and the formatless class its group is read through) are
+/// both `Aliased` where the module writes one: without it a consumer may take the read after the
+/// atomic for the read before it (SPIR-V 2.18.2). An array of another numeric type never meets them
+/// at an element and stays undecorated. No array of a binding the module writes is `NonWritable`,
+/// which a graphics stage's unwritten resources otherwise are. For a kernel and a fragment
+/// function, on every profile the identity domains derive that takes them.
+#[test]
+fn the_arrays_of_one_written_storage_binding_say_they_alias() {
+    use crate::spv::Decoration;
+    /// Set 1's storage texel-buffer binding (`pipeline::link`).
+    const TEXEL_BUFFERS: (u32, u32) = (1, 6);
+    for stage in ["kernel", "fragment"] {
+        for (atomic, write) in [(true, false), (false, true), (true, true)] {
+            let Some(bc) = assemble(&views_text(stage, atomic, write)) else {
+                return;
+            };
+            let (mut taken, mut alone) = (0, 0);
+            for (stem, p) in identity_profiles() {
+                let label = format!("{stem}: {stage}, atomic {atomic}, write {write}");
+                let a = match compile_kept(&bc, "heap_views", &p) {
+                    Ok((a, _, _)) => a,
+                    // Without the formatless storage features or the stage's stores.
+                    Err(Error::Unsupported(_)) => continue,
+                    Err(e) => panic!("{label}: {e}"),
+                };
+                let (table, words) =
+                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{label}: L3: {e}"));
+                let mut arrays = 0;
+                let mut uint = 0;
+                for (slot, at) in &table.bindings {
+                    if let ResourceKind::Heap(HandleClass::Image(c)) = slot.kind {
+                        if *at == TEXEL_BUFFERS {
+                            arrays += 1;
+                            uint += usize::from(c.sampled_type == SampledType::Uint);
+                        }
+                    }
+                }
+                let (variables, aliased) = at_binding(&words, TEXEL_BUFFERS, Decoration::Aliased);
+                assert_eq!(variables.len(), arrays, "{label}");
+                assert!(uint >= 1 + usize::from(atomic), "{label}: {uint} arrays");
+                // One `uint` array has no other to meet; a device that holds texture buffers as
+                // words declares its `R32ui` one for them too.
+                let want = if uint > 1 { uint } else { 0 };
+                assert_eq!(
+                    aliased.len(),
+                    want,
+                    "{label}: `Aliased` of {uint} `uint` arrays"
+                );
+                let (_, unwritten) = at_binding(&words, TEXEL_BUFFERS, Decoration::NonWritable);
+                assert!(unwritten.is_empty(), "{label}: `NonWritable` {unwritten:?}");
+                taken += 1;
+                alone += usize::from(uint == 1);
+            }
+            assert!(taken > 0, "{stage}: no profile takes it");
+            assert!(atomic || alone > 0, "{stage}: no `uint` array stands alone");
+        }
+    }
 }

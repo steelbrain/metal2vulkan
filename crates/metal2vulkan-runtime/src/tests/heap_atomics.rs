@@ -28,6 +28,13 @@
 //! `(start, 0, 0, 1)` and layer 1 holds the minima. The group's reads go through its formatless
 //! class, which holds the `RGBA8Uint` member, and its atomic through the `R32ui` class.
 //!
+//! `heap_reread` works on one texel through both classes: its thread `g` of 32 reads texel `g` of an
+//! argument buffer's texture buffer of `uint` or of `int`, adds 1 to it by
+//! `atomic_fetch_add_explicit`, fences the texture, reads the texel again and stores both reads.
+//! The first is the start value and the second one more: a driver that takes the two classes'
+//! arrays for separate memory may hand back the first read for both. `slot_reread` does the same
+//! with the texture buffer bound at texture slot 0, whose reads and atomic share the `R32` class.
+//!
 //! A device that does not offer the `R32` format for atomic use on a texture buffer
 //! (`StorageTexelBufferAtomic`) refuses that shape's pipeline, naming the format; the test prints
 //! the refusal and runs the other shapes. A device whose format of the texture buffer lacks the
@@ -313,6 +320,76 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
 !9 = !{i32 2, i32 8, i32 0}
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
+
+    /// `heap_reread` over the `texture_buffer<uint, read_write>` (`sign` `u`) or
+    /// `texture_buffer<int, read_write>` (`s`) argument buffer 0 holds, or `slot_reread` over the one
+    /// at texture slot 0 (`slot`), and buffer 1 (the reads).
+    fn reread(slot: bool, sign: char) -> String {
+        let ty = match sign {
+            'u' => "uint",
+            _ => "int",
+        };
+        let (name, param, load) = match slot {
+            true => ("slot_reread", "ptr addrspace(1) %t", ""),
+            false => (
+                "heap_reread",
+                "ptr addrspace(2) %r",
+                "  %pt = getelementptr inbounds %struct.T, ptr addrspace(2) %r, i64 0, i32 0\n\
+                 \x20 %t = load ptr addrspace(1), ptr addrspace(2) %pt, align 8\n",
+            ),
+        };
+        let texture = format!(
+            "!\"air.texture\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", \
+             !\"air.arg_type_name\", !\"texture_buffer<{ty}, read_write>\", !\"air.arg_name\", !\"t\"}}"
+        );
+        let argument = match slot {
+            true => format!("!3 = !{{i32 0, {texture}\n"),
+            false => format!(
+                "!3 = !{{i32 0, !\"air.indirect_buffer\", !\"air.buffer_size\", i32 8, \
+                 !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.address_space\", \
+                 i32 2, !\"air.struct_type_info\", !4, !\"air.arg_type_size\", i32 8, \
+                 !\"air.arg_type_align_size\", i32 8, !\"air.arg_type_name\", !\"T\", \
+                 !\"air.arg_name\", !\"r\"}}\n\
+                 !4 = !{{i32 0, i32 8, i32 0, !\"texture_buffer<{ty}, read_write>\", !\"t\", \
+                 !\"air.indirect_argument\", !5}}\n\
+                 !5 = !{{i32 0, {texture}\n"
+            ),
+        };
+        format!(
+            r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+%struct.T = type {{ ptr addrspace(1) }}
+define void @{name}({param}, ptr addrspace(1) %dst, i32 %g) {{
+{load}  %smp = call ptr addrspace(2) @air.get_read_sampler()
+  %ra = call {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.{sign}.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %smp, i32 %g, i32 3)
+  %va = extractvalue {{ <4 x i32>, i8 }} %ra, 0
+  %o = call <4 x i32> @air.atomic_fetch_add_explicit_texture_buffer_1d.{sign}.v4i32(ptr addrspace(1) %t, i32 %g, <4 x i32> <i32 1, i32 1, i32 1, i32 1>, i32 0, i32 3)
+  call void @air.fence_texture_buffer_1d(ptr addrspace(1) %t)
+  %rb = call {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.{sign}.v4i32(ptr addrspace(1) %t, ptr addrspace(2) %smp, i32 %g, i32 3)
+  %vb = extractvalue {{ <4 x i32>, i8 }} %rb, 0
+  %both = shufflevector <4 x i32> %va, <4 x i32> %vb, <2 x i32> <i32 0, i32 4>
+  %p = getelementptr inbounds <2 x i32>, ptr addrspace(1) %dst, i32 %g
+  store <2 x i32> %both, ptr addrspace(1) %p, align 8
+  ret void
+}}
+declare ptr addrspace(2) @air.get_read_sampler()
+declare {{ <4 x i32>, i8 }} @air.read_texture_buffer_1d.{sign}.v4i32(ptr addrspace(1), ptr addrspace(2), i32, i32)
+declare <4 x i32> @air.atomic_fetch_add_explicit_texture_buffer_1d.{sign}.v4i32(ptr addrspace(1), i32, <4 x i32>, i32, i32)
+declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
+!air.kernel = !{{!20}}
+!air.version = !{{!9}}
+!air.language_version = !{{!10}}
+!20 = !{{ptr @{name}, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !7, !8}}
+{argument}!7 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"{ty}2", !"air.arg_name", !"dst"}}
+!8 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"g"}}
+!9 = !{{i32 2, i32 8, i32 0}}
+!10 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+        )
+    }
 
     /// The kernel `name`'s state, or the device's refusal of it.
     fn state(
@@ -792,5 +869,112 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d_array.u.v4i32(ptr ad
             }
         });
         assert!(wrong.is_empty(), "wrong: {wrong:#?}");
+    }
+    #[test]
+    fn every_device_reads_a_heap_texel_again_after_its_atomic() {
+        rereads(false, Label::HeapAtomicRereads);
+    }
+
+    #[test]
+    fn every_device_reads_a_slot_s_texel_again_after_its_atomic() {
+        rereads(true, Label::SlotAtomicRereads);
+    }
+
+    /// Runs `heap_reread`, or `slot_reread` (`slot`), over a texture buffer of each format on every
+    /// device: each thread's two reads and the texels left are those Metal gives.
+    fn rereads(slot: bool, label: Label) {
+        let kernel = if slot { "slot_reread" } else { "heap_reread" };
+        let mut libraries = Vec::new();
+        for (sign, format) in [('u', PixelFormat::R32Uint), ('s', PixelFormat::R32Sint)] {
+            match llvm_assemble_text(&reread(slot, sign)) {
+                Ok(bitcode) => {
+                    libraries.push((format, Library::from_air(&bitcode).expect("the library")));
+                }
+                Err(AssembleError::Missing(why)) => {
+                    eprintln!("SKIPPED: {why}");
+                    return;
+                }
+                Err(error) => panic!("{kernel}: {error:?}"),
+            }
+        }
+        let shape = &SHAPES[2];
+        let mut wrong = Vec::new();
+        each_device(label, |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut arena = Arena::new(&device);
+            for (index, (format, library)) in (1..).zip(&libraries) {
+                let format = *format;
+                let pipeline = match state(&device, library, kernel) {
+                    Ok(pipeline) => pipeline,
+                    Err(error) => {
+                        println!("{name}: {kernel} {format:?}: refused: {error}");
+                        let atomic = FormatUsage::StorageTexelBufferAtomic;
+                        let read = FormatUsage::StorageTexelBufferReadWithoutFormat;
+                        let allowed = needs_format(&error, Feature::Format, (format, atomic))
+                            || !slot
+                                && needs_format(
+                                    &error,
+                                    Feature::ArgumentBufferTextures,
+                                    (format, read),
+                                );
+                        assert!(allowed, "{name}: {kernel} {format:?}: refused: {error}");
+                        continue;
+                    }
+                };
+                // An argument buffer's reads go through the formatless array, a slot's through the
+                // atomic's own.
+                assert_eq!(
+                    image_formats(&pipeline),
+                    (!slot, true),
+                    "{name}: {kernel} {format:?}"
+                );
+                let (argument, out, backing) = (arena.buffer(), arena.buffer(), arena.buffer());
+                let texture =
+                    texture_of((name, kernel), (&device, shape, format), (&backing, index));
+                let queue = device.new_command_queue(1).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                if slot {
+                    encoder.set_texture(Some(&texture), 0).expect("a texture");
+                } else {
+                    place_id(&argument, &texture);
+                    let usage = ResourceUsage::READ | ResourceUsage::WRITE;
+                    (encoder.use_resource(Resource::Texture(&texture), usage)).expect("a use");
+                    encoder.set_buffer(Some(&argument), 0, 0).expect("a buffer");
+                }
+                encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
+                (encoder.set_compute_pipeline_state(&pipeline)).expect("the state");
+                (encoder.dispatch_threadgroups([1, 1, 1], [2 * TEXELS, 1, 1]))
+                    .unwrap_or_else(|error| panic!("{name}: {kernel} {format:?}: {error}"));
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished("texel buffer rereads", &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}: {kernel} {format:?}");
+                let begun: Vec<u32> = (0..2)
+                    .flat_map(|layer| (0..TEXELS).map(move |i| start(layer, i)))
+                    .collect();
+                let added: Vec<u32> = begun.iter().map(|w| w.wrapping_add(1)).collect();
+                let after = layers(name, shape, &texture);
+                assert_eq!(after, added, "{name}: {kernel} {format:?}");
+                let stored = words(&out, 4 * TEXELS as usize);
+                let count = |lane: usize, want: &[u32]| {
+                    (stored.chunks(2).zip(want))
+                        .filter(|(read, want)| read[lane] != **want)
+                        .count()
+                };
+                let (first, second) = (count(0, &begun), count(1, &added));
+                println!(
+                    "{name}: {kernel} {format:?}: {first} wrong first reads, {second} wrong second"
+                );
+                if first + second > 0 {
+                    wrong.push(format!(
+                        "{name}: {format:?}: {first} first, {second} second"
+                    ));
+                }
+            }
+        });
+        assert!(wrong.is_empty(), "{kernel}: wrong: {wrong:#?}");
     }
 }
