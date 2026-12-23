@@ -7,7 +7,7 @@
 //! own before that thread's first pass, while it is inside a free, and where the consumer mapped no
 //! allocation of that thread's.
 
-use crate::memory::MakerTest;
+use crate::memory::{GateAt, MakerTest};
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
     each_device, each_device_with, stocked, within, Release, Stocked, PATIENCE,
@@ -112,7 +112,7 @@ fn the_unit_a_take_waits_for_waits_for_no_submit_call() {
 }
 
 /// A take that needs the next unit while the block-maker thread's pass has the pool's lock let go
-/// of, past its look for such a take (held there by the test's gate, `Pool::gate_window`), waits:
+/// of, past its look for such a take (held there by the test's gate, `GateAt::Window`), waits:
 /// the thread makes another pass, which makes the unit, and the take allocates nothing itself.
 #[test]
 fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
@@ -125,7 +125,7 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
         idle(name, &device, MemoryClass::Shared, 2 * UNIT);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
-        core.pool.gate_window((arrived, gate));
+        core.pool.gate(GateAt::Window, (arrived, gate));
         thread::scope(|scope| {
             let ask = scope.spawn(|| core.pool.free_idle_now(Instant::now() + PATIENCE));
             (at_gate.recv_timeout(PATIENCE))
@@ -156,7 +156,7 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
 }
 
 /// A take finds no free range, and before it asks for the unit (held there by the test's gate,
-/// `Pool::gate_miss`) the block-maker thread makes one and sleeps again: the take lands in that
+/// `GateAt::Miss`) the block-maker thread makes one and sleeps again: the take lands in that
 /// unit, waits for nothing and allocates nothing.
 #[test]
 fn a_take_lands_in_the_unit_made_since_it_found_no_range() {
@@ -169,7 +169,7 @@ fn a_take_lands_in_the_unit_made_since_it_found_no_range() {
             let before = device.counters().metrics();
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel::<()>();
-            core.pool.gate_miss((arrived, gate));
+            core.pool.gate(GateAt::Miss, (arrived, gate));
             let second = thread::scope(|scope| {
                 let second = scope.spawn(|| whole(name, &device, class));
                 (at_gate.recv_timeout(PATIENCE))

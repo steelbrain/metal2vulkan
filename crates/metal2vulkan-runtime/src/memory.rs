@@ -1234,58 +1234,38 @@ pub(crate) struct Pool {
     /// takes over.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held_from_making: AtomicBool,
-    /// For the device tests: the gate a step of the idle rule meets once with the pool's lock
-    /// dropped ([`gate_window`](Self::gate_window)).
+    /// For the device tests: the gates set and not yet met, in the order set ([`gate`](Self::gate)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    window: Mutex<Option<WindowGate>>,
-    /// Gate between a take’s first miss and its allocation reservation.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    miss: Mutex<Option<WindowGate>>,
-    /// For the device tests: the gate an allocation whose first call failed for want of memory
-    /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    failed: Mutex<Option<WindowGate>>,
-    /// For the device tests: the gate the give-back of one block meets once, before it takes the
-    /// pool's lock ([`gate_give_back`](Self::gate_give_back)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    give_back_gate: Mutex<Option<(BlockId, WindowGate)>>,
-    /// For the device tests: the gate a release's mark meets once between its two reads
-    /// ([`gate_mark`](Self::gate_mark)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    mark_gate: Mutex<Option<WindowGate>>,
-    /// For the device tests: the gate the block-maker thread meets once with the oldest release
-    /// waiting taken out and the pool's lock dropped ([`gate_held`](Self::gate_held)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    held_gate: Mutex<Option<WindowGate>>,
-    /// For the device tests: the gates a release of each kind meets once as it begins
-    /// ([`gate_release`](Self::gate_release)).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    release_gates: Mutex<Vec<ReleaseGate>>,
+    gates: Mutex<Vec<(GateAt, Gate)>>,
 }
 
-/// For the device tests: a gate in a window of the pool's, where a step of the idle rule
-/// ([`idle_step`]) has dropped the pool's lock to learn whether an allocation's wait is over,
-/// where an allocation's first call failed ([`allocate_spilling`]), where a block's give-back
-/// has not yet taken the pool's lock ([`Pool::give_back`]), between a mark's two reads
-/// ([`Pool::mark`]), where the block-maker thread has the oldest release waiting out of its queue
-/// ([`ripe`]), or where a release begins ([`Pool::release_marked`]): the thread there sends on the
-/// first as it arrives, then waits on the second until the test sends or drops its end.
+/// For the device tests: a gate a thread meets at a [`GateAt`]: it sends on the first as it arrives,
+/// then waits on the second until the test sends or drops its end, so a test that ends in a panic
+/// never holds it.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-pub(crate) type WindowGate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
+pub(crate) type Gate = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>);
 
-/// For the device tests: a gate a release meets as it begins, for the objects the function holds
-/// true for ([`Pool::gate_release`]).
+/// For the device tests: where a thread of the pool's meets a gate.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-type ReleaseGate = (fn(&Free) -> bool, WindowGate);
-
-/// For the device tests: meets the gate in `slot`, where one is set, and takes it away.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-fn meet(slot: &Mutex<Option<WindowGate>>) {
-    let gate = lock(slot).take();
-    if let Some((arrived, go)) = gate {
-        let _ = arrived.send(());
-        let _ = go.recv();
-    }
+pub(crate) enum GateAt {
+    /// A step of the idle rule ([`idle_step`]) with the pool's lock dropped, before it learns
+    /// whether an allocation's wait is over.
+    Window,
+    /// A foreground take with no fit, before it reserves a make.
+    Miss,
+    /// An allocation whose first call failed for want of memory ([`allocate_spilling`]), before its
+    /// own pass.
+    Failed,
+    /// This block's give-back ([`Pool::give_back`]), before it takes the pool's lock.
+    GiveBack(BlockId),
+    /// A release's mark ([`Pool::mark`]), between its two reads.
+    Mark,
+    /// The block-maker thread with the oldest release waiting out of its queue and the pool's lock
+    /// dropped ([`ripe`]), before it learns whether its wait is over.
+    Held,
+    /// The release of an object the function holds true for ([`Pool::release_marked`]), as it
+    /// begins.
+    Release(fn(&Free) -> bool),
 }
 
 /// For the device tests: the idle clock held ([`Pool::hold_idle_clock`]) until this drops, which
@@ -1795,19 +1775,7 @@ impl Pool {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             frees: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            window: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            miss: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            failed: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            give_back_gate: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            mark_gate: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            held_gate: Mutex::new(None),
-            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            release_gates: Mutex::new(Vec::new()),
+            gates: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_clock: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2020,7 +1988,7 @@ impl Pool {
         let commits = self.unbound_commits.load(Ordering::SeqCst);
         // The device tests' gate between the two reads, where they set one.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        meet(&self.mark_gate);
+        self.meet(|at| matches!(at, GateAt::Mark));
         let wait = match self.unbound_in_flight.load(Ordering::SeqCst) {
             0 => Wait::Progress(0),
             _ => Wait::Commits(commits),
@@ -2047,7 +2015,7 @@ impl Pool {
     pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Mark>) {
         // The device tests' gate for a release of this kind, where they set one.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        self.meet_release(&object);
+        self.meet(|at| matches!(at, GateAt::Release(of) if of(&object)));
         let wait = marked.map_or_else(|| self.noted(), |mark| mark.wait);
         let now = matches!(wait, Wait::Progress(0));
         if now
@@ -2349,85 +2317,20 @@ impl Pool {
         self.lock().free_asked
     }
 
-    /// For the device tests: the next step of the idle rule that drops the pool's lock to learn
-    /// whether an allocation's wait is over ([`idle_step`]) meets `gate` there, once: it sends on
-    /// the gate's sender as it arrives, then waits until the test sends on the gate's receiver's
-    /// other end or drops it, so a test that ends in a panic never holds the step.
+    /// For the device tests: the next thread at `at` meets `gate`, once, after those that meet the
+    /// gates set there before.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_window(&self, gate: WindowGate) {
-        *lock(&self.window) = Some(gate);
+    pub(crate) fn gate(&self, at: GateAt, gate: Gate) {
+        lock(&self.gates).push((at, gate));
     }
 
-    /// A foreground take with no fit meets this gate once before reserving a make.
+    /// For the device tests: meets the first gate set where `here` holds, where one is, and takes it
+    /// away.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_miss(&self, gate: WindowGate) {
-        *lock(&self.miss) = Some(gate);
-    }
-
-    /// For the device tests: meets the gate of [`gate_window`](Self::gate_window), where one is
-    /// set, and takes it away.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn meet_window(&self) {
-        meet(&self.window);
-    }
-
-    /// For the device tests: the next allocation whose first call fails for want of memory
-    /// ([`allocate_spilling`]) meets `gate` once, after that failure and before its own pass, as
-    /// [`gate_window`](Self::gate_window)'s step meets its gate.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_failed(&self, gate: WindowGate) {
-        *lock(&self.failed) = Some(gate);
-    }
-
-    /// For the device tests: the give-back of `block` ([`give_back`](Self::give_back)) meets
-    /// `gate` once, before it takes the pool's lock, as [`gate_window`](Self::gate_window)'s step
-    /// meets its gate; the give-back of any other block passes.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_give_back(&self, block: BlockId, gate: WindowGate) {
-        *lock(&self.give_back_gate) = Some((block, gate));
-    }
-
-    /// For the device tests: meets the gate of [`gate_give_back`](Self::gate_give_back), where
-    /// one is set for `block`, and takes it away.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn meet_give_back(&self, block: BlockId) {
-        let gate = lock(&self.give_back_gate).take_if(|(at, _)| *at == block);
-        if let Some((_, (arrived, go))) = gate {
-            let _ = arrived.send(());
-            let _ = go.recv();
-        }
-    }
-
-    /// For the device tests: the next release's mark ([`mark`](Self::mark)) meets `gate` once,
-    /// between its two reads, as [`gate_window`](Self::gate_window)'s step meets its gate.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_mark(&self, gate: WindowGate) {
-        *lock(&self.mark_gate) = Some(gate);
-    }
-
-    /// For the device tests: the block-maker thread meets `gate` once, the next time it takes the
-    /// oldest release waiting out of its queue to learn whether its wait is over, with the pool's
-    /// lock dropped ([`ripe`]), as [`gate_window`](Self::gate_window)'s step meets its gate.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_held(&self, gate: WindowGate) {
-        *lock(&self.held_gate) = Some(gate);
-    }
-
-    /// For the device tests: the next release of an object that `of` holds true for
-    /// ([`release_marked`](Self::release_marked)) meets `gate` once, as it begins, as
-    /// [`gate_window`](Self::gate_window)'s step meets its gate.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn gate_release(&self, of: fn(&Free) -> bool, gate: WindowGate) {
-        lock(&self.release_gates).push((of, gate));
-    }
-
-    /// For the device tests: meets the first gate of [`gate_release`](Self::gate_release) set
-    /// for `object`, where one is, and takes it away.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    fn meet_release(&self, object: &Free) {
+    fn meet(&self, here: impl Fn(&GateAt) -> bool) {
         let gate = {
-            let mut gates = lock(&self.release_gates);
-            (gates.iter().position(|(of, _)| of(object))).map(|at| gates.remove(at))
+            let mut gates = lock(&self.gates);
+            (gates.iter().position(|(at, _)| here(at))).map(|at| gates.remove(at))
         };
         if let Some((_, (arrived, go))) = gate {
             let _ = arrived.send(());
@@ -2536,7 +2439,7 @@ impl Pool {
             let wakes = state.wakes;
             drop(state);
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-            meet(&self.miss);
+            self.meet(|at| matches!(at, GateAt::Miss));
             make_started = crate::host_time();
             // Reserve the allocation number under this second lock. A give-back that
             // emptied an allocation woke the maker. A new unit can also have joined the
@@ -3176,7 +3079,7 @@ impl Pool {
         let class = memory.class;
         // The device tests' gate before the pool's lock, where they set one for this block.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        self.meet_give_back(memory.id);
+        self.meet(|at| matches!(at, GateAt::GiveBack(id) if *id == memory.id));
         self.counters.fall_by(class.placed_gauge(), memory.len);
         let mut state = self.lock();
         let index = class.index();
@@ -4099,7 +4002,7 @@ fn ripe<'a, T>(
     // The device tests' gate for the releases' queue, where they set one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if slot == HELD {
-        meet(&core.pool.held_gate);
+        core.pool.meet(|at| matches!(at, GateAt::Held));
     }
     let over = wait.over(core) && ready(&item);
     let mut state = core.pool.lock();
@@ -4221,7 +4124,7 @@ fn idle_step<'a>(
                 drop(state);
                 // The device tests' gate in this window, where they set one.
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                pool.meet_window();
+                pool.meet(|at| matches!(at, GateAt::Window));
                 let over = wait.over(core);
                 state = pool.lock();
                 // Its idle time is the one the wait was read in while its stamp is the same: a
@@ -4445,7 +4348,7 @@ pub(crate) fn allocate_retried(
     }
     // The device tests' gate between the failure and the pass, where they set one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    meet(&core.pool.failed);
+    core.pool.meet(|at| matches!(at, GateAt::Failed));
     free_idle_inline(core);
     if !core.pool.await_frees(done) {
         return result;

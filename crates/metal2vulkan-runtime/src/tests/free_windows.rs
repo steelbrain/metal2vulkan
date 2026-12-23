@@ -10,17 +10,17 @@
 //!
 //! - (a) A take lands in an idle allocation, and its block comes back after the reaching command
 //!   buffer's commit, while the block-maker thread's pass has the pool's lock dropped to learn
-//!   whether the allocation's wait is over (held there by the test's gate, `Pool::gate_window`):
+//!   whether the allocation's wait is over (held there by the test's gate, `GateAt::Window`):
 //!   the allocation waits for that command buffer, not for the wait the pass read before the take.
 //! - (b) The two blocks of a unit allocation come back on two threads at once: the first's
-//!   give-back is held before the pool's lock (`Pool::gate_give_back`) while the reaching command
+//!   give-back is held before the pool's lock (`GateAt::GiveBack`) while the reaching command
 //!   buffer commits and the second comes back; the first's, the allocation's last, then makes it
 //!   idle, and the allocation waits for that command buffer.
 //! - (c) A texture's image goes by the later of its handles' marks (`Pool::mark`): a view's drop
-//!   is held between its mark's two reads (`Pool::gate_mark`) while a command buffer that reads
+//!   is held between its mark's two reads (`GateAt::Mark`) while a command buffer that reads
 //!   the texture through its resource ID commits, then before its own views' release
-//!   (`Pool::gate_release`); the texture's drop, the image's last holder, gives its index's
-//!   release to the queue, which the block-maker thread takes out to weigh (`Pool::gate_held`),
+//!   (`GateAt::Release`); the texture's drop, the image's last holder, gives its index's
+//!   release to the queue, which the block-maker thread takes out to weigh (`GateAt::Held`),
 //!   and then releases the image: the image's release waits in the queue for that command buffer.
 //! - (d) A last image holder gives back an older mark while the maker checks a later
 //!   release. The image's long block is reusable before the later work can run.
@@ -29,6 +29,7 @@
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
+use crate::memory::GateAt;
 use crate::reaper::Free;
 use crate::tests::allocation_retries::{holds, idle, Nudge};
 use crate::tests::argument_tier::on_device::{library, read_texture_through, read_through, state};
@@ -128,7 +129,7 @@ fn kept_until_retired(
 
 /// (a) An idle allocation of its own, weighed by the block-maker thread's pass for an ask to free
 /// every idle allocation now, while the pass has the pool's lock dropped to learn whether the
-/// allocation's wait is over (`Pool::gate_window`): a take lands in it, a command buffer that
+/// allocation's wait is over (`GateAt::Window`): a take lands in it, a command buffer that
 /// reads the take's block by address alone commits and is held at its event wait, and the block
 /// comes back. The pass let go, the allocation is still in the pool at the next ask's answer, and
 /// is freed once that command buffer retired.
@@ -161,7 +162,7 @@ fn every_device_keeps_an_allocation_a_take_came_and_went_in_while_its_free_was_w
         let command_buffer = thread::scope(|scope| {
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel::<()>();
-            pool.gate_window((arrived, gate));
+            pool.gate(GateAt::Window, (arrived, gate));
             let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
             (at_gate.recv_timeout(PATIENCE))
                 .unwrap_or_else(|_| panic!("{name}: the ask's pass at the gate"));
@@ -197,7 +198,7 @@ fn every_device_keeps_an_allocation_a_take_came_and_went_in_while_its_free_was_w
 
 /// (b) Two blocks alone in a unit allocation, a later unit idle as the class's reserve, so the
 /// idle rule weighs the first unit once it is idle. The first block's give-back, on a thread of
-/// its own, is held before the pool's lock (`Pool::gate_give_back`); meanwhile a command buffer
+/// its own, is held before the pool's lock (`GateAt::GiveBack`); meanwhile a command buffer
 /// that reads the second block by address alone commits and is held at its event wait, and the
 /// second block comes back. The first's give-back then goes on and makes the unit idle. The unit
 /// is still in the pool at the next ask's answer, and is freed once that command buffer retired.
@@ -238,7 +239,7 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
         let command_buffer = thread::scope(|scope| {
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel::<()>();
-            pool.gate_give_back(first_id, (arrived, gate));
+            pool.gate(GateAt::GiveBack(first_id), (arrived, gate));
             let one = scope.spawn(|| device.release_block(first));
             (at_gate.recv_timeout(PATIENCE))
                 .unwrap_or_else(|_| panic!("{name}: the first block's give-back at the gate"));
@@ -268,12 +269,12 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
 
 /// (c) A texture at index 1 and a view of it at index 2, nothing in flight and no release waiting.
 /// The view drops on a thread of its own, held between its mark's two reads, of the count in
-/// flight and of the place in the commit order (`Pool::gate_mark`); meanwhile a command buffer
+/// flight and of the place in the commit order (`GateAt::Mark`); meanwhile a command buffer
 /// that reads the texture through its resource ID in an argument buffer commits and is held at its
 /// event wait. The view's drop goes on, lets go of its image and of its texture, and is held as
-/// its own image views' release begins (`Pool::gate_release`). The texture then drops on another
+/// its own image views' release begins (`GateAt::Release`). The texture then drops on another
 /// thread, the image's last holder: its index's release waits in the queue, the block-maker thread
-/// takes it out to weigh it (`Pool::gate_held`), and the image's release, held as it begins until
+/// takes it out to weigh it (`GateAt::Held`), and the image's release, held as it begins until
 /// then, goes on. The image's release is then in the queue, waiting for that command buffer, not
 /// handed on, and the command buffer completes once the event is set.
 #[test]
@@ -294,9 +295,12 @@ fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_
         };
         let (command_buffer, queued) = thread::scope(|scope| {
             let (gate, at_mark, mark) = channel();
-            pool.gate_mark(gate);
+            pool.gate(GateAt::Mark, gate);
             let (gate, at_views, views) = channel();
-            pool.gate_release(|object| matches!(object, Free::Views(_)), gate);
+            pool.gate(
+                GateAt::Release(|object| matches!(object, Free::Views(_))),
+                gate,
+            );
             let one = scope.spawn(move || drop(view));
             wait(&at_mark, "the view's mark");
             let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -311,9 +315,12 @@ fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_
             drop(mark);
             wait(&at_views, "the view's image views' release");
             let (gate, at_held, held) = channel();
-            pool.gate_held(gate);
+            pool.gate(GateAt::Held, gate);
             let (gate, at_image, image) = channel();
-            pool.gate_release(|object| matches!(object, Free::Texture { .. }), gate);
+            pool.gate(
+                GateAt::Release(|object| matches!(object, Free::Texture { .. })),
+                gate,
+            );
             let two = scope.spawn(move || drop(texture));
             wait(
                 &at_held,
@@ -400,7 +407,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
         later.commit().expect("a commit");
         assert_eq!(pool.unbound_in_flight(), 1, "{name}: the reaching commit");
         let (gate, at, go) = channel();
-        pool.gate_held(gate);
+        pool.gate(GateAt::Held, gate);
         drop(first);
         at.recv_timeout(PATIENCE).expect("the sampler at the gate");
         drop(second);
@@ -449,10 +456,13 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
         assert_eq!(pool.unbound_in_flight(), 1);
 
         let (gate, at_held, held) = channel();
-        pool.gate_held(gate);
+        pool.gate(GateAt::Held, gate);
         thread::scope(|scope| {
             let (gate, at_views, views) = channel();
-            pool.gate_release(|object| matches!(object, Free::Views(_)), gate);
+            pool.gate(
+                GateAt::Release(|object| matches!(object, Free::Views(_))),
+                gate,
+            );
             let releasing = scope.spawn(move || drop(view));
             at_held
                 .recv_timeout(PATIENCE)
@@ -508,11 +518,7 @@ fn texture_and_view(name: &str, device: &Device) -> (Texture, Texture, CommandQu
     (texture, view, queue)
 }
 
-fn channel() -> (
-    crate::memory::WindowGate,
-    mpsc::Receiver<()>,
-    mpsc::Sender<()>,
-) {
+fn channel() -> (crate::memory::Gate, mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (arrived, at) = mpsc::channel();
     let (go, gate) = mpsc::channel();
     ((arrived, gate), at, go)

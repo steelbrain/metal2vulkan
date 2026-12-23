@@ -34,7 +34,7 @@
 //!   (`Metrics::maker_memory_calls`), and the retry goes.
 //! - (h) An ask of the block-maker thread to free every idle allocation now
 //!   (`Pool::free_idle_now`), made while its pass for an earlier ask has the pool's lock dropped
-//!   (`Pool::gate_window`), is answered at once by its next pass, not at its next wake.
+//!   (`GateAt::Window`), is answered at once by its next pass, not at its next wake.
 //! - (i) As (c), while the block-maker thread's free of the idle allocation is in flight, out of
 //!   the pool and held inside its `vkFreeMemory` (`SubmitCalls::hold_frees`): the take's own pass
 //!   finds nothing to free, waits for that free to end, and its retry goes.
@@ -42,7 +42,7 @@
 //!   (`Pool::give_back_loose`) is in flight, held so: the take waits for that free, and its retry
 //!   goes.
 //! - (k) As (i), with the block-maker thread's free let go and ended after the take's first call
-//!   failed and before its own pass (`Pool::gate_failed`): nothing is in flight or idle when the
+//!   failed and before its own pass (`GateAt::Failed`): nothing is in flight or idle when the
 //!   pass runs, and the retry goes, as that free came after the first call.
 //!
 //! The block-maker thread's wakes given while its pass has the pool's lock dropped, as in (h),
@@ -53,7 +53,7 @@
 //! - (m) An ask for an internal, as the parameter ring's take makes it: the next pass makes it.
 //! - (n) A quiet device's thread sleeps: the count turns no pass into a busy loop.
 
-use crate::memory::{Internal, Pool, IDLE_AGE_NANOS};
+use crate::memory::{GateAt, Internal, Pool, IDLE_AGE_NANOS};
 use crate::submit_calls::SubmitCalls;
 use crate::tests::command::on_device::{each_device, finished, stocked, within, PATIENCE};
 use crate::tests::labels::Label;
@@ -551,7 +551,7 @@ fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_
 
 /// (h) An ask to free every idle allocation now (`Pool::free_idle_now`) made while the block-maker
 /// thread's pass for an earlier ask has the pool's lock dropped, to learn whether an idle
-/// allocation's wait is over (held there by the test's gate, `Pool::gate_window`): a take lands
+/// allocation's wait is over (held there by the test's gate, `GateAt::Window`): a take lands
 /// in that allocation meanwhile, so the pass frees nothing and answers the earlier ask, and the
 /// later one is answered at once by the thread's next pass, not left for a wake that nothing
 /// here brings. Both asks wait up to the tests' patience; the later one's wait is printed.
@@ -567,7 +567,7 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
         let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
-        pool.gate_window((arrived, gate));
+        pool.gate(GateAt::Window, (arrived, gate));
         thread::scope(|scope| {
             let first = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
             (at_gate.recv_timeout(PATIENCE))
@@ -776,7 +776,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
 /// (k) A Shared take whose first call fails once out of host memory, while the block-maker
 /// thread's free of the one idle allocation, asked of it and held inside its `vkFreeMemory`
 /// (`SubmitCalls::hold_frees`), is let go and ends between that failure and the take's own pass:
-/// the take is held there by the test's gate (`Pool::gate_failed`) until the free has ended. Its
+/// the take is held there by the test's gate (`GateAt::Failed`) until the free has ended. Its
 /// pass then finds nothing idle and nothing in flight; the free ended after its first call began,
 /// so its second call is made, and goes in the Shared type.
 #[test]
@@ -793,7 +793,7 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
         let frees = HeldFrees::new(&core.submit_calls);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
-        pool.gate_failed((arrived, gate));
+        pool.gate(GateAt::Failed, (arrived, gate));
         thread::scope(|scope| {
             let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
             within("the block-maker thread's free in flight", || {
@@ -866,7 +866,7 @@ fn held(name: &str, device: &Device, event: &SharedEvent) -> CommandBuffer {
 
 /// (l) A stop of the block-maker thread, as a quiesce or the device's teardown makes it
 /// (`device::halt`), made while the thread's pass has the pool's lock dropped to learn whether an
-/// idle allocation's wait is over (held there by the test's gate, `Pool::gate_window`). A take
+/// idle allocation's wait is over (held there by the test's gate, `GateAt::Window`). A take
 /// lands in that allocation meanwhile, so the pass frees nothing, and a command buffer was in
 /// flight as the pass began ([`held`]), so the thread would sleep with no timeout; the quiesce
 /// ends that command buffer before the gate lets go, so its end's wake comes in the window too.
@@ -884,7 +884,7 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
         let command_buffer = held(name, &device, &event);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
-        pool.gate_window((arrived, gate));
+        pool.gate(GateAt::Window, (arrived, gate));
         let _nudge = Nudge(pool);
         let block = thread::scope(|scope| {
             let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
@@ -944,7 +944,7 @@ fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made()
         let command_buffer = held(name, &device, &event);
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel::<()>();
-        pool.gate_window((arrived, gate));
+        pool.gate(GateAt::Window, (arrived, gate));
         let _nudge = Nudge(pool);
         let block = thread::scope(|scope| {
             let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
@@ -1015,7 +1015,7 @@ fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u6
         let before = device.counters().metrics();
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel();
-        pool.gate_miss((arrived, gate));
+        pool.gate(GateAt::Miss, (arrived, gate));
         let result = thread::scope(|scope| {
             let second = scope.spawn(take);
             at_gate.recv_timeout(PATIENCE).expect("a first miss");

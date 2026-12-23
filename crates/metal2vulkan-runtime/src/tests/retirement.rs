@@ -41,7 +41,7 @@ fn in_window<T: Send, U>(
     thread::scope(|scope| {
         let (arrived, at_gate) = mpsc::channel();
         let (go, gate) = mpsc::channel();
-        pool.gate_window((arrived, gate));
+        pool.gate(GateAt::Window, (arrived, gate));
         let step = scope.spawn(pass);
         at_gate.recv_timeout(PATIENCE).expect("the retirement wait");
         let changed = change();

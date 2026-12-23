@@ -93,7 +93,7 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::Site;
-    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::memory::{GateAt, IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::tests::command::on_device::{idle_clock_held, pass_events, stocked, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::texture::TextureObject;
@@ -559,7 +559,7 @@ mod on_device {
             assert_eq!(first.block(), second.block(), "{name}: one block");
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel();
-            core.pool.gate_miss((arrived, gate));
+            core.pool.gate(GateAt::Miss, (arrived, gate));
             let third = thread::scope(|scope| {
                 let third = scope.spawn(half);
                 (at_gate.recv_timeout(PATIENCE)).expect("the third place's take, with no unit");
@@ -607,7 +607,7 @@ mod on_device {
                 let held = [(); 2].map(|()| {
                     let (arrived, at_gate) = mpsc::channel();
                     let (go, gate) = mpsc::channel();
-                    core.pool.gate_miss((arrived, gate));
+                    core.pool.gate(GateAt::Miss, (arrived, gate));
                     let thread = scope.spawn(place);
                     (at_gate.recv_timeout(PATIENCE)).expect("a thread's take, with no unit");
                     (go, thread)

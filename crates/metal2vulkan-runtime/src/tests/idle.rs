@@ -15,7 +15,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
+    use crate::memory::{GateAt, IDLE_AGE_NANOS, IDLE_EVENTS, QUIET_NANOS};
     use crate::tests::command::on_device::{
         each_device, each_device_with, finished, idle_clock_held, pass_events, shared_event,
         stocked, within, Stocked, PATIENCE,
@@ -521,7 +521,7 @@ mod on_device {
 
     /// The quiet time runs from the device's last event, however late the block-maker thread
     /// first looks at it: a pass of the thread is held at the test gate in the idle rule's window
-    /// (`crate::memory::Pool::gate_window`), as a free ask has it weigh a long Private allocation
+    /// (`crate::memory::GateAt::Window`), as a free ask has it weigh a long Private allocation
     /// given back. Meanwhile a command buffer is committed and retired, the device's last event,
     /// at the held idle clock, and the clock moves a millisecond short of the quiet time before
     /// the gate lets go, so the first pass that sees that event begins after the move. The device
@@ -541,7 +541,7 @@ mod on_device {
             take_and_give_back(name, &device, LONG);
             let (arrived, at_gate) = mpsc::channel();
             let (go, gate) = mpsc::channel::<()>();
-            pool.gate_window((arrived, gate));
+            pool.gate(GateAt::Window, (arrived, gate));
             thread::scope(|scope| {
                 let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
                 (at_gate.recv_timeout(PATIENCE))
