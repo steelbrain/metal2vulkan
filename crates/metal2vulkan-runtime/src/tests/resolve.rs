@@ -15,7 +15,8 @@
 //!   covered keeps sample 0's depth, the least or the greatest. A stencil resolve by
 //!   `DepthResolvedSample` is `ResolveFilter`. A pass that resolves nothing walks no resolve as
 //!   its encoder begins and ends, nor at a draw past a read declaration of a texture made for no
-//!   shader reads, which moves from home first; one that resolves walks its resolves.
+//!   shader reads, which moves from home first (not under unified image layouts, where it is at
+//!   home already and the draw asks nothing); one that resolves walks its resolves.
 //! - Under a device cfg, on every device of the cfg's kind and through render pass objects where it
 //!   renders otherwise: a pass that attaches the depth alone, or the stencil alone, of a 4-sample
 //!   `Depth32Float_Stencil8` and resolves it into a texture of the format writes that aspect, and
