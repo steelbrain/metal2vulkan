@@ -636,6 +636,8 @@ labels! {
     FramebuffersFreedHandles = "framebuffers_freed_handles",
     FramebuffersKept = "framebuffers_kept",
     FramebuffersPastBound = "framebuffers_past_bound",
+    FreeWindowAbandon = "free_window_abandon",
+    FreeWindowReportedLoss = "free_window_reported_loss",
     FreeWindowGiveBacks = "free_window_give_backs",
     FreeWindowLateImage = "free_window_late_image",
     FreeWindowMark = "free_window_mark",

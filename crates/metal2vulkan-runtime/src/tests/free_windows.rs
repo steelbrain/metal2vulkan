@@ -26,6 +26,9 @@
 //!   release. The image's long block is reusable before the later work can run.
 //! - (e) A texture view's last reader retires while the block-maker thread has taken the
 //!   index out of the queue. The views still have to follow the index.
+//! - (f) A command buffer's first part is submitted and still on the GPU, its second held at an
+//!   event, as its queue is abandoned or the consumer reports a loss, which ends it: the
+//!   allocation the first part reads waits for that part.
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
@@ -34,12 +37,13 @@ use crate::reaper::Free;
 use crate::tests::allocation_retries::{holds, idle, Nudge};
 use crate::tests::argument_tier::on_device::{library, read_texture_through, read_through, state};
 use crate::tests::command::on_device::{
-    each_device, finished, shared_event, stocked, within, PATIENCE,
+    each_device, finished, shared_event, stocked, within, Busy, PATIENCE,
 };
 use crate::tests::labels::Label;
 use crate::{
-    AllocationId, CommandBuffer, CommandQueue, ComputePipelineState, Device, IndexClass,
-    MemoryClass, PixelFormat, SharedEvent, Texture, TextureDescriptor, TextureType, TextureUsage,
+    AllocationId, CommandBuffer, CommandBufferError, CommandQueue, ComputePipelineState, Device,
+    DeviceLoss, IndexClass, MemoryClass, PixelFormat, SharedEvent, Texture, TextureDescriptor,
+    TextureType, TextureUsage,
 };
 use std::sync::mpsc;
 use std::thread;
@@ -522,4 +526,103 @@ fn channel() -> (crate::memory::Gate, mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (arrived, at) = mpsc::channel();
     let (go, gate) = mpsc::channel();
     ((arrived, gate), at, go)
+}
+
+/// (f) with `CommandQueue::abandon` ([`kept_past_an_early_end`]).
+#[test]
+fn every_device_keeps_what_the_submitted_part_of_an_abandoned_command_buffer_reaches() {
+    let abandon = |_: &Device, queue: &CommandQueue| queue.abandon();
+    kept_past_an_early_end(Label::FreeWindowAbandon, abandon, |error| {
+        matches!(error, CommandBufferError::NotRun)
+    });
+}
+
+/// (f) with a loss the consumer reports, whose driver still runs what it was given
+/// ([`kept_past_an_early_end`]): `Device::report_loss` promises that nothing that work uses goes
+/// back before it ended.
+#[test]
+fn every_device_keeps_what_the_submitted_part_of_a_command_buffer_a_reported_loss_ends_reaches() {
+    let report = |device: &Device, _: &CommandQueue| {
+        device.report_loss(DeviceLoss {
+            call: "vkQueuePresentKHR",
+            result: ash::vk::Result::ERROR_DEVICE_LOST,
+            fault: None,
+        });
+    };
+    kept_past_an_early_end(Label::FreeWindowReportedLoss, report, |error| {
+        matches!(error, CommandBufferError::DeviceLost { .. })
+    });
+}
+
+/// (f) A command buffer reads a block by address alone, waits for an event nothing signals, and
+/// reads it again: its first part is submitted, behind the test's gate, and its second is not.
+/// `ends` then ends it, with nothing of it left to submit, with an error `ended` takes. What waits
+/// for the command buffers committed so far waits for that part's submission (`Work::settled`), so
+/// the block's allocation, given back then, stays in the pool until the gate opened and the part
+/// completed.
+fn kept_past_an_early_end(
+    label: Label,
+    ends: impl Fn(&Device, &CommandQueue),
+    ended: impl Fn(&CommandBufferError) -> bool,
+) {
+    let Some(library) = library("ab_pointers") else {
+        return;
+    };
+    each_device(label, |name, _, device| {
+        let read = state(name, &device, &library, "ab_address");
+        let core = device.core();
+        let _stocked = stocked(core);
+        let class = MemoryClass::Private;
+        let block = (device.take_block(class, 2 * class.block_len()))
+            .unwrap_or_else(|error| panic!("{name}: a block: {error}"));
+        let allocation = block.allocation;
+        let buffer = (device.new_buffer(block.id, 0, READ, None))
+            .unwrap_or_else(|error| panic!("{name}: a buffer in the block: {error}"));
+        let address = buffer.gpu_address();
+        let (queue, never) = (
+            device.new_command_queue(1).expect("a queue"),
+            shared_event(&device),
+        );
+        let busy = Busy::new(&device);
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let _first = read_through(name, &device, &read, &command_buffer, address);
+        (command_buffer.encode_wait_for_event(never.as_event(), 1)).expect("a wait");
+        let _second = read_through(name, &device, &read, &command_buffer, address);
+        let submissions = || device.counters().metrics().submissions;
+        let before = submissions();
+        command_buffer.commit().expect("a commit");
+        within("the first part submitted", || submissions() > before);
+        assert_eq!(core.work.settled(u64::MAX), None, "{name}: a part to come");
+        ends(&device, &queue);
+        within("the command buffer's end", || {
+            core.work.settled(u64::MAX).is_some()
+        });
+        // Read before the block goes back: where it is 0, nothing below runs, and the memory the
+        // GPU reads stays.
+        assert_ne!(
+            core.work.settled(u64::MAX),
+            Some(0),
+            "{name}: what is given back waits for the part on the GPU"
+        );
+        drop(buffer);
+        (device.release_block(block))
+            .unwrap_or_else(|error| panic!("{name}: the block's release: {error}"));
+        let held = kept(name, &device, class, allocation);
+        busy.open();
+        assert!(
+            held,
+            "{name}: the allocation freed under the part on the GPU"
+        );
+        finished(name, &command_buffer);
+        let error = command_buffer.error();
+        assert!(
+            error.as_ref().is_some_and(&ended),
+            "{name}: the command buffer ended early: {error:?}"
+        );
+        assert!(
+            !kept(name, &device, class, allocation),
+            "{name}: the allocation kept once the part completed"
+        );
+        println!("free windows: {name}: {label}: the allocation kept until the part completed");
+    });
 }

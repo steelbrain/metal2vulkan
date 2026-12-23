@@ -282,10 +282,11 @@ pub(crate) struct WorkState {
     next_place: u64,
     /// The progress value of the last submission.
     progress: u64,
-    /// The command buffers that may reach past what they keep (`crate::command::Unbound`) whose
-    /// last segment a submission not seen complete when the submit thread last looked carried, in
-    /// the order submitted: each one's place in the commit order and that submission's progress
-    /// value ([`Work::settled`]). At most the command buffers the queues hold at once.
+    /// The command buffers that may reach past what they keep (`crate::command::Unbound`) a
+    /// segment of which a submission not seen complete when the submit thread last looked carried,
+    /// in the order submitted: each one's place in the commit order and that submission's progress
+    /// value ([`Work::settled`]). At most one a submission in flight for each command buffer it
+    /// carried a segment of.
     carried: VecDeque<(u64, u64)>,
     /// The progress value at which the uploads the last submission to take any took complete:
     /// that submission's, or the one their own batch signals where the host waits for them
@@ -2246,8 +2247,9 @@ impl Work {
 
     /// Once every command buffer that may reach past what it keeps (`crate::command::Unbound`)
     /// committed up to place `commits` in the commit order is submitted, or ended before it was:
-    /// the progress value of the last submission that carried the last segment of one of them,
-    /// which no later commit moves, or 0 where each was seen complete. None while one waits in its
+    /// the progress value of the last submission that carried a segment of one of them, the last
+    /// one or, where it ended before that, an earlier one, which no later commit moves, or 0 where
+    /// each was seen complete. None while one waits in its
     /// queue's FIFO or in a group not yet submitted (`crate::memory::Wait`). A command buffer that
     /// reaches only what it keeps is not waited for, held at an event wait or not.
     pub(crate) fn settled(&self, commits: u64) -> Option<u64> {
@@ -3156,10 +3158,16 @@ impl WorkState {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.assigned)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
+        // The head whose later segments are still to go is the group's last. It may end before they
+        // do (`Work::abandon`), and is known here alone from then on.
+        let head =
+            (fifo.entries.front().filter(|_| partial)).and_then(|entry| entry.pending.as_ref());
         (self.carried).extend(
             (batch.finished.iter())
-                .filter(|(_, pending, _)| pending.gpu.unbound.is_some())
-                .map(|(_, pending, _)| (pending.seq, pending.value)),
+                .map(|(_, pending, _)| pending)
+                .chain(head)
+                .filter(|pending| pending.gpu.unbound.is_some())
+                .map(|pending| (pending.seq, pending.value)),
         );
         let through = through.max(self.raised);
         let uploads = self.take_uploads(core, released, uploaded, through);
