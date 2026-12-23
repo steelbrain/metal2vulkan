@@ -21,7 +21,8 @@
 //!   copied.
 //! - Under a device cfg, on every device of the cfg's kind: between two textures of one heap whose
 //!   bytes meet, every level's copy is `Gap::OverlappingCopy`, counted once and recording nothing;
-//!   between two apart, while those two share memory, each slice and level copies.
+//!   between two apart, while those two share memory, each slice and level copies, and so between
+//!   one of a heap and one of none; between two that lie in no heap one copy takes them all.
 
 use crate::blit::paired_levels;
 use crate::{PixelFormat, TextureDescriptor, TextureType};
@@ -695,7 +696,8 @@ mod on_device {
     }
 
     /// Between textures of one heap whose bytes meet no copy command keeps an order; between two
-    /// apart beside them, each slice and level is a copy of its own.
+    /// apart beside them, or one of them and a texture of no heap, each slice and level is a copy
+    /// of its own; between two textures of no heap, whatever a heap's do, one copy is all.
     #[test]
     fn every_device_copies_whole_surfaces_of_a_heap_whose_memory_does_not_meet() {
         each_device(Label::WholeSurfacesHeap, |name, _, device| {
@@ -739,18 +741,27 @@ mod on_device {
                 0,
                 "{name}: barriers of a refused copy onto an alias"
             );
-            let copy = Copy {
-                case: "two textures of a heap apart",
-                from: &first,
-                to: &apart,
-                call: &|encoder| encoder.copy_from_texture_to_texture(&first, &apart),
-                lands: &Some,
-            };
-            assert_eq!(
-                copy.check(name, &device, &queue),
-                8,
-                "{name}: a copy of each slice and level"
-            );
+            let [plain, other] = [(); 2].map(|()| made(name, &device, &d).expect("a texture"));
+            for (case, from, to, barriers) in [
+                ("two textures of a heap apart", &first, &apart, 8),
+                ("a heap's texture and one of none", &first, &plain, 8),
+                ("a texture of no heap and a heap's", &plain, &apart, 8),
+                ("two textures of no heap", &plain, &other, 2),
+            ] {
+                let copy = Copy {
+                    case,
+                    from,
+                    to,
+                    call: &|encoder| encoder.copy_from_texture_to_texture(from, to),
+                    lands: &Some,
+                };
+                assert!(device.core().heap_ids.any_linked(), "{name}: {case}");
+                assert_eq!(
+                    copy.check(name, &device, &queue),
+                    barriers,
+                    "{name}: {case}: its barriers"
+                );
+            }
         });
     }
 }
