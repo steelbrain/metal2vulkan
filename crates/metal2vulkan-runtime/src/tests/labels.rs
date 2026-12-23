@@ -300,6 +300,7 @@ labels! {
     CommandRoomAnswered = "command_room_answered",
     CommandRoomAnsweredByQueue = "command_room_answered_by_queue",
     CommandRoomAnsweredThree = "command_room_answered_three",
+    CommandRoomLimit = "command_room_limit",
     CommandTwoQueues = "command_two_queues",
     CommandTwoQueuesEvent = "command_two_queues_event",
     CommandTwoQueuesOnePass = "command_two_queues_one_pass",

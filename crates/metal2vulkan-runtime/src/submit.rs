@@ -263,6 +263,10 @@ pub(crate) struct Work {
     /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     held_back: Mutex<Option<(vk::Semaphore, u64)>>,
+    /// For the device tests: the milliseconds nothing completes before what waits for room goes
+    /// without it; 0 for the runtime's own.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) room_limit: AtomicU64,
 }
 
 pub(crate) struct WorkState {
@@ -1170,6 +1174,8 @@ impl Work {
             waiting_infos: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_back: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            room_limit: AtomicU64::new(0),
         }
     }
 

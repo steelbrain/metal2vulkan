@@ -3630,6 +3630,63 @@ pub(crate) mod on_device {
         answered(Label::CommandRoomAnsweredThree, (Some(BODY_RUN), 3), false);
     }
 
+    /// What a queue holds for room goes without it once nothing on the device completed for the
+    /// limit (200 ms here), with no fault: the queue's two submissions
+    /// wait on the GPU behind the gate all the while. So go the group it holds, and a command
+    /// buffer that waits for room outside a group, whose later part waits for an event's value not
+    /// yet set. Two queues that each hold a group send one of them at each limit, the one
+    /// committed first before the other.
+    #[test]
+    fn every_device_sends_what_waits_for_room_once_nothing_completed_for_the_limit() {
+        each_device(Label::CommandRoomLimit, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let work = &device.core().work;
+            work.room_limit.store(200, Ordering::Relaxed);
+            for signals in [false, true] {
+                let answer = shared_event(&device);
+                let queues = [queue(&device), queue(&device)];
+                let mut busy = Busy::new(&device);
+                for queue in [&queues[0], &queues[0], &queues[1], &queues[1]] {
+                    busy.commit(name, queue);
+                }
+                let given = work.assigned().len();
+                // The second queue's is committed first.
+                let held = [1, 0].map(|at: usize| {
+                    let held = queues[at].command_buffer().expect("a command buffer");
+                    fill(&held, &buffer, 1);
+                    if signals {
+                        let asks = shared_event(&device);
+                        (held.encode_signal_event(asks.as_event(), 1)).expect("a signal");
+                        (held.encode_wait_for_event(answer.as_event(), 1)).expect("a wait");
+                        fill(&held, &buffer, 2);
+                    }
+                    held.commit().expect("a commit");
+                    held
+                });
+                within("what waits for room to go", || {
+                    held.iter()
+                        .all(|held| work.in_flight(held.queue()) == (3, false))
+                });
+                let went: Vec<(u64, u64)> = work.assigned().split_off(given);
+                if !signals {
+                    let mut ordered = went.clone();
+                    ordered.sort_unstable();
+                    assert!(
+                        went == ordered && went.len() == 2 && went[0].1 < went[1].1,
+                        "{name}: each in a submission of its own, in commit order: {went:?}"
+                    );
+                }
+                answer.set_signaled_value(1);
+                busy.open();
+                for held in &held {
+                    finished(name, held);
+                    assert_eq!(held.error(), None, "{name}: signals {signals}");
+                }
+            }
+        });
+    }
+
     /// A commit's wait for the submission lock is counted: one made while another thread holds
     /// the lock counts at least the time from the start of its count to the lock's release, here
     /// 20 ms or more. No clock of the test's bounds it from above.
