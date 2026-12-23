@@ -77,7 +77,7 @@ use metal2vulkan::metal::{
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod contents;
@@ -399,9 +399,64 @@ struct Planes {
 struct PlaneFetch {
     /// The mapping of the plane's byte (`metal::format::second_plane`).
     components: vk::ComponentMapping,
-    /// The element, 0 until one is taken.
-    element: std::sync::atomic::AtomicU32,
-    placed: Mutex<Option<(u32, vk::ImageView)>>,
+    placed: LazyElement,
+}
+
+/// A view at an element of a descriptor set, made and placed by the first draw that reads it and
+/// kept for its texture's life.
+#[derive(Default)]
+struct LazyElement {
+    /// The element, 0 until one is taken: no array gives its element 0 out this way.
+    element: AtomicU32,
+    /// The view there. Its lock is held while one is made, so that one draw makes it.
+    view: Mutex<Option<vk::ImageView>>,
+}
+
+impl LazyElement {
+    /// The element, `None` until one is taken.
+    fn get(&self) -> Option<u32> {
+        let element = self.element.load(Ordering::Acquire);
+        (element != 0).then_some(element)
+    }
+
+    /// The element: where none is taken yet, `place`'s of the view `make` makes. `None` where
+    /// `place` finds none free, the view then destroyed.
+    ///
+    /// Err: `make`'s and `place`'s.
+    ///
+    /// # Safety
+    ///
+    /// The view `make` gives is `core`'s and nothing else's, and where `place` gives no element,
+    /// no work reads it.
+    unsafe fn ensure(
+        &self,
+        core: &Core,
+        make: impl FnOnce() -> Result<vk::ImageView, Error>,
+        place: impl FnOnce(vk::ImageView) -> Result<Option<u32>, Error>,
+    ) -> Result<Option<u32>, Error> {
+        let mut held = lock(&self.view);
+        if let Some(element) = self.get() {
+            return Ok(Some(element));
+        }
+        let view = make()?;
+        let placed = place(view);
+        let Ok(Some(element)) = placed else {
+            // SAFETY: the caller's contract.
+            unsafe { core.device.destroy_image_view(view, None) };
+            return placed;
+        };
+        *held = Some(view);
+        self.element.store(element, Ordering::Release);
+        Ok(Some(element))
+    }
+
+    /// The element and its view, for the reaper, as the texture goes.
+    fn take(&mut self) -> Option<(u32, vk::ImageView)> {
+        let view = (self.view.get_mut())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()?;
+        Some((*self.element.get_mut(), view))
+    }
 }
 
 impl PlaneFetch {
@@ -410,48 +465,38 @@ impl PlaneFetch {
     ///
     /// Err: [`Error::Vulkan`] where the view or set 2 cannot be made.
     fn ensure(&self, plane: &TextureInner) -> Result<Option<u32>, Error> {
-        use std::sync::atomic::Ordering::{Acquire, Release};
-        let taken = self.element.load(Acquire);
-        if taken != 0 {
-            return Ok(Some(taken));
+        if let Some(element) = self.placed.get() {
+            return Ok(Some(element));
         }
         let (core, image) = (&plane.core, plane.imaged());
         if !image.looped() || !image.usage.contains(vk::ImageUsageFlags::SAMPLED) {
             return Ok(None);
         }
-        let mut placed = lock(&self.placed);
-        if let Some((element, _)) = *placed {
-            return Ok(Some(element));
-        }
-        let usage = sampled_view_usage(image.usage, None, self.components);
-        // SAFETY: the plane's image is bound, of its format, of one level and layer, with the
-        // sampled usage.
-        let view = unsafe {
-            let (ty, color) = (vk::ImageViewType::TYPE_2D, vk::ImageAspectFlags::COLOR);
-            image_view(
-                core,
-                image.image,
-                ty,
-                image.format,
-                self.components,
-                whole(color),
-                usage,
-            )
-        }?;
+        let make = || {
+            let usage = sampled_view_usage(image.usage, None, self.components);
+            // SAFETY: the plane's image is bound, of its format, of one level and layer, with the
+            // sampled usage.
+            unsafe {
+                let (ty, color) = (vk::ImageViewType::TYPE_2D, vk::ImageAspectFlags::COLOR);
+                image_view(
+                    core,
+                    image.image,
+                    ty,
+                    image.format,
+                    self.components,
+                    whole(color),
+                    usage,
+                )
+            }
+        };
         let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
-        // SAFETY: the view was made just above on the device, and each draw that reads the element
-        // moves the plane to the feedback layout first (`crate::render_encoder`).
-        let made = unsafe {
+        // SAFETY: `make`'s view is the device's, and each draw that reads the element moves the
+        // plane to the feedback layout first (`crate::render_encoder`).
+        let place = |view| unsafe {
             (core.arrays).place_plane_fetch(&core.device, &core.counters, (view, looped))
         };
-        let Ok(Some(element)) = made else {
-            // SAFETY: no element holds the view, so no work reads it.
-            unsafe { core.device.destroy_image_view(view, None) };
-            return made;
-        };
-        *placed = Some((element, view));
-        self.element.store(element, Release);
-        Ok(Some(element))
+        // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
+        unsafe { self.placed.ensure(core, make, place) }
     }
 }
 
@@ -499,11 +544,7 @@ impl Drop for Planes {
         if let Some(element) = self.element {
             (core.pool).release(core, Free::PlaneView(element));
         }
-        let fetched = (self.fetch.as_mut()).and_then(|fetch| {
-            (fetch.placed.get_mut())
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-        });
+        let fetched = (self.fetch.as_mut()).and_then(|fetch| fetch.placed.take());
         if let Some((element, view)) = fetched {
             (core.pool).release(core, Free::PlaneFetched(element, view));
         }
@@ -760,8 +801,7 @@ impl ShadowView {
         let fetch =
             (plan.swizzled_sampled() && (can_read || ms_sample_copy)).then(|| UnswizzledFetch {
                 natural: plan.natural.into(),
-                element: std::sync::atomic::AtomicU32::new(0),
-                placed: Mutex::new(None),
+                placed: LazyElement::default(),
             });
         (image.shadowing.is_some() || fetch.is_some()).then(|| ShadowView {
             view_type,
@@ -776,8 +816,7 @@ impl ShadowView {
 /// Lazy unswizzled view and [`FETCH_ELEMENTS`](crate::floor::FETCH_ELEMENTS) slot for swizzled `[[color(n)]]` fetches.
 struct UnswizzledFetch {
     natural: vk::ComponentMapping,
-    element: std::sync::atomic::AtomicU32,
-    placed: Mutex<Option<(u32, vk::ImageView)>>,
+    placed: LazyElement,
 }
 
 impl UnswizzledFetch {
@@ -788,10 +827,8 @@ impl UnswizzledFetch {
     ///
     /// Err: [`Error::Vulkan`] where the shadow or the view cannot be made; [`Error::Quiesced`].
     fn ensure(&self, at: &ShadowView, inner: &TextureInner) -> Result<Option<u32>, Error> {
-        use std::sync::atomic::Ordering::{Acquire, Release};
-        let el = self.element.load(Acquire);
-        if el != 0 {
-            return Ok(Some(el));
+        if let Some(element) = self.placed.get() {
+            return Ok(Some(element));
         }
         let (core, img) = (&inner.core, inner.imaged());
         if core.arrays.fetch_elements == 0 {
@@ -812,27 +849,21 @@ impl UnswizzledFetch {
         else {
             return Ok(None);
         };
-        let mut placed = lock(&self.placed);
-        if let Some((el, _)) = *placed {
-            return Ok(Some(el));
-        }
-        let role = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
-        let vu = sampled_view_usage(usage, inner.views_usage.map(|u| u & role), self.natural);
-        // SAFETY: `vk_img` is live and bound with `usage` holding `SAMPLED` and `at.range`.
-        let view = unsafe {
-            let (ty, fmt, nat, rng) = (at.view_type, inner.format, self.natural, at.range);
-            image_view(core, vk_img, ty, fmt, nat, rng, vu)
-        }?;
-        // SAFETY: `view` was made just above on `core.device` and is live; `layout` is the layout
-        // the image (or its shadow) is in whenever a draw reads the element.
-        let Some(el) = (unsafe { core.arrays.place_fetched(&core.device, (view, layout)) }) else {
-            // SAFETY: the tail is full, so no slot holds `view` and no work can read it.
-            unsafe { core.device.destroy_image_view(view, None) };
-            return Ok(None);
+        let make = || {
+            let role =
+                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
+            let vu = sampled_view_usage(usage, inner.views_usage.map(|u| u & role), self.natural);
+            // SAFETY: `vk_img` is live and bound with `usage` holding `SAMPLED` and `at.range`.
+            unsafe {
+                let (ty, fmt, nat, rng) = (at.view_type, inner.format, self.natural, at.range);
+                image_view(core, vk_img, ty, fmt, nat, rng, vu)
+            }
         };
-        *placed = Some((el, view));
-        self.element.store(el, Release);
-        Ok(Some(el))
+        // SAFETY: `make`'s view is live and of `core.device`; `layout` is the layout the image (or
+        // its shadow) is in whenever a draw reads the element.
+        let place = |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, layout)) });
+        // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
+        unsafe { self.placed.ensure(core, make, place) }
     }
 }
 
@@ -2161,7 +2192,7 @@ impl Drop for TextureInner {
         }
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())
-            .and_then(|f| f.placed.get_mut().unwrap_or_else(|e| e.into_inner()).take());
+            .and_then(|f| f.placed.take());
         if let Some((el, v)) = fetched {
             core.pool.release(core, Free::Fetched(el, v));
         }
@@ -7587,9 +7618,9 @@ impl TextureInner {
     /// attachment through ([`PlaneFetch`]), of a texture with an
     /// [`alpha_plane`](Self::alpha_plane): the one it has taken, 0 for none.
     pub(crate) fn plane_fetch(&self) -> u32 {
-        (self.plane_fetches()).map_or(0, |fetch| {
-            fetch.element.load(std::sync::atomic::Ordering::Acquire)
-        })
+        (self.plane_fetches())
+            .and_then(|fetch| fetch.placed.get())
+            .unwrap_or(0)
     }
 
     /// [`plane_fetch`](Self::plane_fetch), taken where it has none yet; `None` where it can take
@@ -9809,7 +9840,7 @@ pub(crate) trait TextureObject {
     /// the fetch tail where it is swizzled (0 while none is placed), else its second element.
     fn fetched_element(&self) -> u32 {
         match self.object().shadow.as_ref().and_then(|s| s.fetch.as_ref()) {
-            Some(f) => f.element.load(std::sync::atomic::Ordering::Acquire),
+            Some(f) => f.placed.get().unwrap_or(0),
             None => self.second_resource_id().index,
         }
     }
@@ -11816,8 +11847,7 @@ impl Buffer {
             .map(|(components, aspect)| (vk::ComponentMapping::from(components), aspect));
         let fetch = mapped.map(|(components, _)| PlaneFetch {
             components,
-            element: std::sync::atomic::AtomicU32::new(0),
-            placed: Mutex::new(None),
+            placed: LazyElement::default(),
         });
         let mapped = mapped.filter(|_| read);
         let element = match (mapped, image.sampled) {

@@ -1146,7 +1146,7 @@ impl Arrays {
         let mut grants = lock(&self.grants);
         let element = grants.fetches.pop()?;
         // SAFETY: the caller's contract; the lock is held and no work uses the free slot.
-        unsafe { self.write_fetched(device, element, sampled) };
+        unsafe { self.write_sampled(device, (self.set, SAMPLED_BINDING), element, sampled) };
         Some(element)
     }
 
@@ -1158,7 +1158,7 @@ impl Arrays {
     pub(crate) unsafe fn vacate_fetched(&self, device: &ash::Device, element: u32) {
         let mut grants = lock(&self.grants);
         // SAFETY: the caller's contract; the lock is held.
-        unsafe { self.write_fetched(device, element, NULL_SAMPLED) };
+        unsafe { self.write_sampled(device, (self.set, SAMPLED_BINDING), element, NULL_SAMPLED) };
         grants.fetches.push(element);
     }
 
@@ -1186,7 +1186,7 @@ impl Arrays {
             return Ok(None);
         };
         // SAFETY: the caller's contract; the lock is held and no work uses the free element.
-        unsafe { self.write_plane(device, set, element, sampled) };
+        unsafe { self.write_sampled(device, (set, 0), element, sampled) };
         Ok(Some(element))
     }
 
@@ -1200,51 +1200,31 @@ impl Arrays {
         let mut grants = lock(&self.grants);
         if let Some(set) = set {
             // SAFETY: the caller's contract; the lock is held.
-            unsafe { self.write_plane(device, set, element, NULL_SAMPLED) };
+            unsafe { self.write_sampled(device, (set, 0), element, NULL_SAMPLED) };
         }
         grants.plane_fetches.push(element);
     }
 
-    /// Writes a view and its layout at `element` of `set`, set 2.
+    /// Writes a view and its layout at `element` of the sampled-texture array `binding` of `set`.
     ///
     /// # Safety
     ///
-    /// The grants' lock is held, `element` is below [`PLANE_ELEMENTS`] and no work in flight
-    /// reads it, and the view is null or live in the layout given whenever work reads it.
-    unsafe fn write_plane(
+    /// The grants' lock is held, `element` is within the array and no work in flight reads it, and
+    /// the view is null (under `nullDescriptor`) or live in the layout given whenever work reads
+    /// it.
+    unsafe fn write_sampled(
         &self,
         device: &ash::Device,
-        set: vk::DescriptorSet,
+        (set, binding): (vk::DescriptorSet, u32),
         element: u32,
         (view, layout): Sampled,
     ) {
         let info = [vk::DescriptorImageInfo::default()
             .image_view(view)
             .image_layout(layout)];
-        let update = write(set, 0, vk::DescriptorType::SAMPLED_IMAGE, &info);
+        let update = write(set, binding, vk::DescriptorType::SAMPLED_IMAGE, &info);
         // SAFETY: the caller's contract.
         unsafe { self.update(device, &[update.dst_array_element(element)]) };
-    }
-
-    /// Writes `sampled` at `element` of set 1's sampled-texture array.
-    ///
-    /// # Safety
-    ///
-    /// The grants' lock is held, `element` is within `SAMPLED_ELEMENTS + fetch_elements`, and
-    /// `sampled.0` is either null (under `nullDescriptor`) or live in `sampled.1`.
-    unsafe fn write_fetched(&self, device: &ash::Device, element: u32, (view, layout): Sampled) {
-        let info = [vk::DescriptorImageInfo::default()
-            .image_view(view)
-            .image_layout(layout)];
-        let update = write(
-            self.set,
-            SAMPLED_BINDING,
-            vk::DescriptorType::SAMPLED_IMAGE,
-            &info,
-        )
-        .dst_array_element(element);
-        // SAFETY: the caller's contract.
-        unsafe { self.update(device, &[update]) };
     }
 
     /// Writes `views` at the storage-texture array's elements from `first`, in the general layout,
