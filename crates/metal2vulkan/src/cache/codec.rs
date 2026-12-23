@@ -1039,7 +1039,6 @@ codec_enum! {
         DepthResolveMode(f0), StencilResolveMode(f0), IndependentResolveNone, IndependentResolve,
         ColorAttachmentSampleCount(f0, f1),
         DeviceSampling,
-        InterpolateAtOffsetFromSevenSixteenths,
     }
     VkLimit {
         MaxComputeWorkGroupSize(f0), MaxComputeWorkGroupCount(f0), MaxComputeWorkGroupInvocations,

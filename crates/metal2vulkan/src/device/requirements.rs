@@ -602,8 +602,7 @@ pub enum VkProperty {
     FramebufferNoAttachmentsSampleCount(u32),
     /// `GLSL.std.450 InterpolateAtOffset` reads at the pixel center plus its offset, as
     /// GLSL.std.450 states. No Vulkan query reports it: every device has it. A module that uses the
-    /// instruction requires it, but one that requires
-    /// [`VkProperty::InterpolateAtOffsetFromSevenSixteenths`] instead.
+    /// instruction requires it.
     InterpolateAtOffsetCentered,
     /// `storageImageSampleCounts` has this sample count: a multisampled shadow of the stencil.
     StorageImageSampleCount(u32),
@@ -630,14 +629,6 @@ pub enum VkProperty {
     /// leaves a sample to the device's sampler requires it and records
     /// [`PrecisionNote::DeviceSampling`](crate::pipeline::PrecisionNote::DeviceSampling).
     DeviceSampling,
-    /// `GLSL.std.450 InterpolateAtOffset` at offset `v` reads Metal's `interpolate_at_offset` at
-    /// `v + 7/16`, measured from the pixel's upper-left corner: a device whose description reports
-    /// a MoltenVK driver, whose SPIRV-Cross hands the instruction to Metal so at any release
-    /// (`CompilerMSL`'s `GLSLstd450InterpolateAtOffset`, read in its source), where Metal reads at
-    /// the offset as given (the Apple M3 Max, macOS 27.0.1). No Vulkan query reports it. A module
-    /// that hands Metal's `interpolate_at_offset` to the instruction moved by 7/16 requires it in
-    /// place of [`VkProperty::InterpolateAtOffsetCentered`].
-    InterpolateAtOffsetFromSevenSixteenths,
 }
 
 /// One depth or stencil resolve mode (`VkResolveModeFlagBits`), named by

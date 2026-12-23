@@ -471,12 +471,6 @@ pub struct StageIoPlan {
     /// The alpha planes a fragment function writes for its `RGB10A8_2P_XR10` attachments
     /// (`ExtendedUnormColor::plane`), each beside its first output there.
     pub alpha_planes: Vec<AlphaPlane>,
-    /// A fragment function reads an interpolant at an offset moved by 7/16, because its device's
-    /// `InterpolateAtOffset` reads Metal's offset plus 7/16
-    /// (`VkProperty::InterpolateAtOffsetFromSevenSixteenths`): the module is marked so
-    /// (`ModuleBuilder::offsets_from_seven_sixteenths`) and requires that property in place of
-    /// `VkProperty::InterpolateAtOffsetCentered`.
-    pub offsets_from_seven_sixteenths: bool,
     /// By object, the interpolants a fragment function reads at a run-time sample index where
     /// some of the quad may have left, and the most samples a pipeline of the device may have:
     /// the entry reads each at every sample into its `Private` array
@@ -2866,9 +2860,6 @@ pub fn declare(
 ) -> BResult<Declared> {
     let sp = &plan.families.stage_io;
     let mut d = Declared::default();
-    if sp.offsets_from_seven_sixteenths {
-        mb.offsets_from_seven_sixteenths();
-    }
     // The sample-qualified varyings a looping entry reads at every sample before the loop, and
     // how many samples.
     let before_loop = plan

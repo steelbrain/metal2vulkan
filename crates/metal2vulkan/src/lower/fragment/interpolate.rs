@@ -64,9 +64,6 @@ use super::FragmentStrategy;
 /// Metal's offset origin in the coordinates of `InterpolateAtOffset` on a device that reads from
 /// the pixel center: `(0.5, 0.5)` from the corner.
 const CENTER_ORIGIN: f32 = 0.5;
-/// The same on a device that hands the offset to Metal plus 7/16
-/// (`VkProperty::InterpolateAtOffsetFromSevenSixteenths`).
-const SEVEN_SIXTEENTHS_ORIGIN: f32 = 0.4375;
 
 /// Select interpolation function `i`, a call with operands `args`: its interpolant must be an
 /// interpolant parameter itself, which `lower::stage_io` planned, and its result is of the
@@ -134,25 +131,13 @@ pub(super) fn select(
         InterpolateAt::Offset => {
             let offset = operand(cx)?;
             let properties = &cx.profile.fields().enabled.properties;
-            let origin = if properties.contains(&VkProperty::InterpolateAtOffsetCentered) {
-                CENTER_ORIGIN
-            } else if properties.contains(&VkProperty::InterpolateAtOffsetFromSevenSixteenths) {
-                cx.families.stage_io.offsets_from_seven_sixteenths = true;
-                SEVEN_SIXTEENTHS_ORIGIN
-            } else {
-                return Err(Unsupported::needs_any_of(
+            if !properties.contains(&VkProperty::InterpolateAtOffsetCentered) {
+                return Err(Unsupported::needs(
                     Feature::PullModelInterpolation,
-                    vec![
-                        vec![Capability::Property(
-                            VkProperty::InterpolateAtOffsetCentered,
-                        )],
-                        vec![Capability::Property(
-                            VkProperty::InterpolateAtOffsetFromSevenSixteenths,
-                        )],
-                    ],
+                    Capability::Property(VkProperty::InterpolateAtOffsetCentered),
                 )
                 .into());
-            };
+            }
             let limits = &cx.profile.fields().limits;
             let (min, max) = (
                 limits.min_interpolation_offset_bits,
@@ -162,7 +147,7 @@ pub(super) fn select(
                 .insert(PrecisionNote::DeviceInterpolationOffset);
             InterpolantAt::Offset {
                 offset,
-                origin: origin.to_bits(),
+                origin: CENTER_ORIGIN.to_bits(),
                 min,
                 max,
             }

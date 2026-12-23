@@ -9987,7 +9987,6 @@ variant	metal2vulkan::device::VkProperty::FramebufferStencilSampleCount	Framebuf
 variant	metal2vulkan::device::VkProperty::IndependentResolve	IndependentResolve
 variant	metal2vulkan::device::VkProperty::IndependentResolveNone	IndependentResolveNone
 variant	metal2vulkan::device::VkProperty::InterpolateAtOffsetCentered	InterpolateAtOffsetCentered
-variant	metal2vulkan::device::VkProperty::InterpolateAtOffsetFromSevenSixteenths	InterpolateAtOffsetFromSevenSixteenths
 variant	metal2vulkan::device::VkProperty::RequiredSubgroupSizeStage	RequiredSubgroupSizeStage(Stage)
 variant	metal2vulkan::device::VkProperty::Rgba4OpaqueBlackSwizzled	Rgba4OpaqueBlackSwizzled
 variant	metal2vulkan::device::VkProperty::RoundingIndependence32BitOnly	RoundingIndependence32BitOnly
