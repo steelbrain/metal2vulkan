@@ -320,6 +320,15 @@ pub(crate) mod on_device {
         d
     }
 
+    /// Records a render pass that only clears `color`: the first work of a command buffer whose
+    /// `gpu_start_time` a test reads as the time its blit or compute work begins. On Mesa's
+    /// Apple-GPU driver that time is the end of the blit and compute work before the first render
+    /// pass (the runtime's README, Known gaps), so with no pass it is the command buffer's end.
+    pub(crate) fn starts_with_a_pass(command_buffer: &CommandBuffer, color: &Texture) {
+        let encoder = command_buffer.render_command_encoder(&pass(color, None));
+        encoder.expect("a render encoder").end_encoding();
+    }
+
     /// The `VkPipeline`s a make of one pipeline makes: one on a device with the feedback loop;
     /// without it, one of each render pass object form, the own inputs and the no inputs
     /// (`crate::render_pass`).

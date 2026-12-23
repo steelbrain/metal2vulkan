@@ -18,7 +18,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{examples, pass, run};
+    use crate::tests::draw::on_device::{examples, pass, run, starts_with_a_pass, target};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -503,6 +503,11 @@ mod on_device {
             let source_block = (device.take_block(MemoryClass::Shared, 4096))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let source = (device.new_buffer(source_block.id, 0, 4096, Some(0))).expect("a buffer");
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
             let queue = device.new_command_queue(4).expect("a queue");
             let layout = BufferLayout {
                 offset: 0,
@@ -519,6 +524,7 @@ mod on_device {
                 let times: Vec<(u64, u64)> = (0..16 * ROUNDS)
                     .map(|_| {
                         let command_buffer = queue.command_buffer().expect("a command buffer");
+                        starts_with_a_pass(&command_buffer, &color);
                         let mut encoder =
                             command_buffer.blit_command_encoder().expect("an encoder");
                         for (_, texture) in placed.iter().step_by(2) {

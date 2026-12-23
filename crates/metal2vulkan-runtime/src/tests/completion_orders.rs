@@ -538,7 +538,8 @@ const LATER_ROUNDS: u32 = 100;
 /// idle would hold the handler for the later work's length (lavapipe's does, a known gap of the
 /// runtime's README, so this runs on GPUs alone).
 ///
-/// Each round commits a short command buffer on one queue and one of 16 times its fills on another.
+/// Each round commits a short command buffer on one queue and one of 16 times its fills on another,
+/// each with a render pass ahead of its fills, so its GPU start time is theirs on every driver.
 /// The short one's handler waits a quarter of the time the round before measured the long one's
 /// fills to take, as the GPU may begin them a little after it reports the short one, and reads the
 /// host's time and how the long one stands. A round shows the order where the long one had begun by
@@ -549,8 +550,15 @@ const LATER_ROUNDS: u32 = 100;
 #[cfg(m2v_gpu)]
 #[test]
 fn a_handler_runs_while_later_work_does() {
+    use crate::tests::draw::on_device::{starts_with_a_pass, target};
+    use crate::{PixelFormat, TextureUsage};
     each_device(Label::HandlerBeforeLaterWork, |name, _, device| {
         let (block, buffer) = private(&device, FILL);
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
         let (first, second) = (queue(&device), queue(&device));
         // What the short one's handler waits, and the rounds by what they show: the long one
         // running, not begun, completed.
@@ -560,6 +568,7 @@ fn a_handler_runs_while_later_work_does() {
             let short = first.command_buffer().expect("a command buffer");
             let long = second.command_buffer().expect("a command buffer");
             for (command_buffer, fills) in [(&short, SHORT_FILLS), (&long, LONG_FILLS)] {
+                starts_with_a_pass(command_buffer, &color);
                 for fill in 0..fills {
                     blit_fill(command_buffer, &buffer, (round + fill) as u8);
                 }
@@ -620,7 +629,7 @@ fn a_handler_runs_while_later_work_does() {
             "{name}: rounds whose long command buffer ran as the short one's handler did, beside \
              {unbegun} where it had not begun and {completed} where it had completed"
         );
-        drop((buffer, block, first, second, device));
+        drop((buffer, block, color, first, second, device));
     });
 }
 
