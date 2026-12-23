@@ -4128,7 +4128,7 @@ pub(crate) fn barrier_layers(volume: bool, layer: u32, count: u32) -> [u32; 2] {
 
 /// The slices of each level of a texture of descriptor `d`: a cube's six faces each a slice, and
 /// one for a 3D texture.
-fn slices(d: &TextureDescriptor) -> u32 {
+pub(crate) fn slices(d: &TextureDescriptor) -> u32 {
     match d.texture_type {
         TextureType::Cube | TextureType::CubeArray => d.array_length * 6,
         TextureType::Type3D => 1,

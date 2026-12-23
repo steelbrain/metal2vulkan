@@ -57,7 +57,8 @@ use crate::over::Reached;
 use crate::pixel_format_info::pixel_format_info;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{
-    copy_unit, place, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor, TextureObject,
+    copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
+    TextureObject,
 };
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
@@ -388,6 +389,168 @@ impl BlitCommandEncoder {
         building.count(Metric::BlitBarriers);
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
+    }
+
+    /// `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:`
+    /// `sliceCount:levelCount:`: every texel of each of `from_slices` at each of `from_levels` in
+    /// `source` to as many slices from `to_slice` and as many levels from `to_level` in
+    /// `destination`. A slice is an array's element or a cube's face, six a cube, and a 3D
+    /// texture's one slice is its level's whole depth. The ranges' lengths are Metal's two counts.
+    /// Each of the levels has one size in both textures, and both have one pixel format and one
+    /// sample count, as `MTLBlitCommandEncoder.h` asks. Every slice and level is checked before
+    /// any is recorded.
+    ///
+    /// It is [`copy_from_texture`](Self::copy_from_texture) of each level and slice. Slices of one
+    /// texture onto its own, some of them both read and written, each hold what their source held
+    /// before the call, as an Apple M3 Max leaves them.
+    ///
+    /// No slices or no levels copy nothing, wherever they start and whatever the textures, as
+    /// plain Metal does where its validation layer stops the call ("sliceCount must not be 0").
+    /// Else, where either is a texture of `Memoryless` storage, the call records nothing and
+    /// answers `Ok`, and the command buffer fails with
+    /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource).
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture;
+    /// [`Refusal::TextureRegion`] for a slice or level past either texture's, which Metal's
+    /// validation stops ("sourceSlice(0) + sliceCount(7) must not exceed
+    /// sourceTexture.arrayLength(1) x sourceTexture.numFaces(6)");
+    /// [`Refusal::TextureCopySize`] for a level of two sizes; [`Refusal::TextureCopyMismatch`] for
+    /// two pixel formats or two sample counts; what
+    /// [`copy_from_texture`](Self::copy_from_texture) refuses of a whole level into a whole level:
+    /// [`Gap::TextureCopy`], a multisample texture among them, and [`Gap::OverlappingCopy`];
+    /// [`Error::Vulkan`] where the command buffer cannot record.
+    pub fn copy_from_texture_slices_and_levels(
+        &mut self,
+        source: &Texture,
+        from_slices: Range<u32>,
+        from_levels: Range<u32>,
+        destination: &Texture,
+        to_slice: u32,
+        to_level: u32,
+    ) -> Result<(), Error> {
+        if !source.is_of(&self.core) || !destination.is_of(&self.core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if from_slices.is_empty() || from_levels.is_empty() {
+            return Ok(());
+        }
+        if source.memoryless() || destination.memoryless() {
+            self.building().invalid_resource();
+            return Ok(());
+        }
+        let slice_count = from_slices.end - from_slices.start;
+        let level_count = from_levels.end - from_levels.start;
+        let (s, d) = (source.descriptor(), destination.descriptor());
+        for (d, slice, level) in [
+            (s, from_slices.start, from_levels.start),
+            (d, to_slice, to_level),
+        ] {
+            let last = (
+                slice.saturating_add(slice_count - 1),
+                level.saturating_add(level_count - 1),
+            );
+            if last.0 >= slices(d) || last.1 >= d.mipmap_level_count {
+                return Err(Error::Refused(Refusal::TextureRegion {
+                    level: last.1,
+                    slice: last.0,
+                }));
+            }
+        }
+        // The places of the call's level `level` and slice `slice`, each counted from its first,
+        // and the level's size.
+        let places = |level: u32, slice: u32| {
+            let at = |slice, level| TexturePlace {
+                slice,
+                level,
+                origin: [0; 3],
+            };
+            (
+                at(from_slices.start + slice, from_levels.start + level),
+                level_size(s, from_levels.start + level),
+                at(to_slice + slice, to_level + level),
+            )
+        };
+        for level in 0..level_count {
+            let (_, size, to) = places(level, 0);
+            let into = level_size(d, to.level);
+            if size != into {
+                return Err(Error::Refused(Refusal::TextureCopySize {
+                    source: size,
+                    destination: into,
+                }));
+            }
+        }
+        if (slice_count, level_count) == (1, 1) {
+            let (from, size, to) = places(0, 0);
+            return self.copy_from_texture(source, from, size, destination, to);
+        }
+        let same = source.id() == destination.id();
+        let sides = (Side::of(source), Side::of(destination));
+        // Each level's copy, of its first slice: the others lie past it in both textures. A level
+        // and slice onto itself is none.
+        let mut copies = Vec::with_capacity(level_count as usize);
+        for level in 0..level_count {
+            let (from, size, to) = places(level, 0);
+            copies.extend(texture_copy(&sides.0, from, size, &sides.1, to, same)?);
+        }
+        let Some(first) = copies.first() else {
+            return Ok(());
+        };
+        // Two textures of one heap's bytes meet at every level.
+        if first.slabs.is_none() {
+            self.building().count(Metric::OverlappingCopiesRefused);
+            let pixel_format = sides.0.descriptor.pixel_format;
+            return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
+        }
+        // One image's slices onto its own: the last first where they move up, so that none is
+        // written before it is read.
+        let up = same && first.to.layer > first.from.layer;
+        for level in 0..level_count {
+            for slice in 0..slice_count {
+                let slice = if up { slice_count - 1 - slice } else { slice };
+                let (from, size, to) = places(level, slice);
+                self.copy_from_texture(source, from, size, destination, to)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `copyFromTexture:toTexture:`: "as many whole surfaces as possible between textures", as
+    /// `MTLBlitCommandEncoder.h` computes them. The two textures' levels pair from the first level
+    /// of one and the level of the other that has its size, down to the last level both have; their
+    /// slices pair from the first, down to the fewer slices of the two, a cube's six faces among
+    /// them (an Apple M3 Max copies all six, though the header counts `arrayLength`: probe
+    /// `whole_surface_copies.m` in the conformance crate). Then it is
+    /// [`copy_from_texture_slices_and_levels`](Self::copy_from_texture_slices_and_levels) of those.
+    ///
+    /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureCopySize`]
+    /// where neither texture has a level of the other's first level's size; what that call
+    /// refuses.
+    pub fn copy_from_texture_to_texture(
+        &mut self,
+        source: &Texture,
+        destination: &Texture,
+    ) -> Result<(), Error> {
+        if !source.is_of(&self.core) || !destination.is_of(&self.core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let (s, d) = (source.descriptor(), destination.descriptor());
+        let Some((from, to)) = paired_levels(s, d) else {
+            return Err(Error::Refused(Refusal::TextureCopySize {
+                source: level_size(s, 0),
+                destination: level_size(d, 0),
+            }));
+        };
+        let levels = (s.mipmap_level_count - from).min(d.mipmap_level_count - to);
+        let shared = slices(s).min(slices(d));
+        self.copy_from_texture_slices_and_levels(
+            source,
+            0..shared,
+            from..from + levels,
+            destination,
+            0,
+            to,
+        )
     }
 
     /// [`copy_from_texture`](Self::copy_from_texture) with a texture buffer on either side, whose
@@ -2635,9 +2798,26 @@ fn row_by_row(from: Rows, to: Rows, size: [u32; 3], texel: u64) -> Option<Option
 /// Whether `placed` is the whole of its level of a texture of `d` that starts at level `base` of
 /// its image (a view's first level): what Metal's copies of entire texture surfaces copy.
 fn whole_level(d: &TextureDescriptor, base: u32, placed: &Placed) -> bool {
-    let level = placed.level - base;
-    let extent = [d.width, d.height, d.depth].map(|e| (e >> level).max(1));
-    placed.origin == [0; 3] && placed.size == extent
+    placed.origin == [0; 3] && placed.size == level_size(d, placed.level - base)
+}
+
+/// The width, height and depth in texels of level `level` of a texture of `d`, one it has.
+fn level_size(d: &TextureDescriptor, level: u32) -> [u32; 3] {
+    [d.width, d.height, d.depth].map(|e| (e >> level).max(1))
+}
+
+/// The levels `copyFromTexture:toTexture:` pairs first, of a source of `s` and a destination of
+/// `d`, as `MTLBlitCommandEncoder.h` says: "sourceTexture must have a mip M with identical
+/// dimensions as the first mip of destinationTexture: sourceLevel = M, destinationLevel = 0", or
+/// the other way round. `None` where neither has one.
+pub(crate) fn paired_levels(s: &TextureDescriptor, d: &TextureDescriptor) -> Option<(u32, u32)> {
+    let holds = |of: &TextureDescriptor, size| {
+        (0..of.mipmap_level_count).find(|&level| level_size(of, level) == size)
+    };
+    match holds(s, level_size(d, 0)) {
+        Some(level) => Some((level, 0)),
+        None => holds(d, level_size(s, 0)).map(|level| (0, level)),
+    }
 }
 
 /// Of a texture whose texels of `texel` bytes lie in `rows`, where the first texel of `placed`

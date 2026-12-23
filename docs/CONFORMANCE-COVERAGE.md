@@ -31,13 +31,13 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 674 |
+| implemented Metal items | 676 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 672 |
-| of the reachable, exercised by the suite's Metal leg | 588 |
+| so reachable by some case | 674 |
+| of the reachable, exercised by the suite's Metal leg | 590 |
 | of the reachable, not exercised | 84 |
 | share of the reachable exercised | 88% |
-| of those exercised, no case reaching it loosens anything | 363 |
+| of those exercised, no case reaching it loosens anything | 365 |
 | of those exercised, a case reaching it loosens some site | 225 |
 | case modules | 230 |
 | committed recordings | 1674 |
@@ -400,7 +400,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLAttribute` | 7 | 0 | 7 | 0 | `function_facts`, `library_facts` |
 | `MTLAttributeDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
 | `MTLBinding` | 7 | 0 | 7 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
-| `MTLBlitCommandEncoder` | 15 | 0 | 15 | 0 | `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… |
+| `MTLBlitCommandEncoder` | 17 | 0 | 17 | 0 | `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… |
 | `MTLBufferBinding` | 6 | 0 | 6 | 0 | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `pipeline_option_reflection`… |
 | `MTLBufferLayoutDescriptor` | 4 | 0 | 4 | 0 | `attribute_formats`, `attribute_strides`, `blit_indirect_commands`, `indirect_command_depth`… |
 | `MTLCommandBuffer` | 19 | 0 | 19 | 0 | `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… |
@@ -477,7 +477,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLTexture.h` | 39 | 38 | 1 |
 | `MTLTypes.h` | 1 | 0 | 1 |
 | `MTLAllocation.h` | 1 | 1 | 0 |
-| `MTLBlitCommandEncoder.h` | 15 | 15 | 0 |
+| `MTLBlitCommandEncoder.h` | 17 | 17 | 0 |
 | `MTLCommandBuffer.h` | 19 | 19 | 0 |
 | `MTLFunctionDescriptor.h` | 4 | 4 | 0 |
 | `MTLFunctionHandle.h` | 1 | 1 | 0 |
@@ -552,7 +552,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `binary_archives` | 6 | 6 | every field | 27 |
 | `blend_interactions` | 4 | 4 | every field | 122 |
 | `blend_sweeps` | 12 | 12 | every field | 122 |
-| `blit_encoder_commands` | 11 | 11 | every field | 49 |
+| `blit_encoder_commands` | 11 | 11 | every field | 51 |
 | `blit_indirect_commands` | 3 | 3 | every field | 100 |
 | `block_writes_only` | 1 | 1 | every field | 39 |
 | `border_swizzles` | 8 | 8 | every field | 56 |
@@ -894,6 +894,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:` | yes | `attached_depth_reads`, `blit_encoder_commands`, `buffer_depth_samples`, `buffer_tails`, `chroma_pairs`, `compressed_blits`, `compressed_small_levels`, `copy_out_strides`, `depth_stencil_copies`, `format_copies`, `fresh_contents`, `pvrtc_cpu_order`, `pvrtc_rows`, `stencil_beside_depth_samples`, `stencil_resolved_sample`, `texture_buffer_tails`, `texture_fills`, `two_plane_copies` | 164 |
 | `generateMipmapsForTexture:` | yes | `blit_encoder_commands` | 11 |
 | `fillBuffer:range:value:` | yes | `blit_encoder_commands`, `buffer_blits`, `command_buffer_errors`, `command_buffer_facts`, `empty_command_buffers`, `event_orders`, `fence_orders`, `fresh_contents`, `host_detach`, `scheduled_handlers` | 120 |
+| `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:` | yes | `blit_encoder_commands` | 11 |
+| `copyFromTexture:toTexture:` | yes | `blit_encoder_commands` | 11 |
 | `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:` | yes | `blit_encoder_commands`, `blit_indirect_commands`, `buffer_blits`, `fence_orders`, `fresh_contents`, `host_page_writes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `texture_fills`, `two_plane_heap_blits` | 161 |
 | `updateFence:` | yes | `blit_encoder_commands`, `fence_orders` | 17 |
 | `waitForFence:` | yes | `blit_encoder_commands`, `fence_orders` | 17 |
@@ -1912,8 +1914,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLBinaryArchive` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
 | `MTLBinaryArchive` `serializeToURL:error:` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
 | `MTLBinaryArchiveDescriptor` `url` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives` |
-| `MTLBlitCommandEncoder` `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:` | missing | whole slices and levels, as copies `BlitCommandEncoder::copy_from_texture` makes | `blit_encoder_commands` |
-| `MTLBlitCommandEncoder` `copyFromTexture:toTexture:` | missing | every slice and level, as copies `BlitCommandEncoder::copy_from_texture` makes | `blit_encoder_commands` |
 | `MTLBlitCommandEncoder` `optimizeContentsForCPUAccess:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
 | `MTLBlitCommandEncoder` `optimizeContentsForCPUAccess:slice:level:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |
 | `MTLBlitCommandEncoder` `optimizeContentsForGPUAccess:` | missing | an encoder call metal2vulkan-runtime does not build | `blit_encoder_commands` |

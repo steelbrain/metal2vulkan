@@ -6288,8 +6288,10 @@ method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer	pub fn copy_fr
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_to_buffer	pub fn copy_from_buffer_to_buffer(&mut self, source: &Buffer, source_offset: u64, destination: &Buffer, destination_offset: u64, size: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_buffer_with_options	pub fn copy_from_buffer_with_options(&mut self, source: &Buffer, layout: BufferLayout, size: [u32; 3], destination: &Texture, to: TexturePlace, option: BlitOption) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture	pub fn copy_from_texture(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Texture, to: TexturePlace) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_slices_and_levels	pub fn copy_from_texture_slices_and_levels(&mut self, source: &Texture, from_slices: Range<u32>, from_levels: Range<u32>, destination: &Texture, to_slice: u32, to_level: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer	pub fn copy_from_texture_to_buffer(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_buffer_with_options	pub fn copy_from_texture_to_buffer_with_options(&mut self, source: &Texture, from: TexturePlace, size: [u32; 3], destination: &Buffer, layout: BufferLayout, option: BlitOption) -> Result<(), Error>
+method	metal2vulkan-runtime::BlitCommandEncoder::copy_from_texture_to_texture	pub fn copy_from_texture_to_texture(&mut self, source: &Texture, destination: &Texture) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_command_buffer	pub fn copy_indirect_command_buffer(&mut self, source: &IndirectCommandBuffer, source_range: Range<u32>, destination: &IndirectCommandBuffer, destination_index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::copy_indirect_commands_to_buffer	pub fn copy_indirect_commands_to_buffer(&mut self, commands: &IndirectCommandBuffer, range: Range<u32>, destination: &Buffer, offset: u64) -> Result<CommandRecords, Error>
 method	metal2vulkan-runtime::BlitCommandEncoder::end_encoding	pub fn end_encoding(mut self)
@@ -9308,6 +9310,7 @@ variant	metal2vulkan-runtime::Refusal::TextureBytesPrivate	TextureBytesPrivate
 variant	metal2vulkan-runtime::Refusal::TextureContentsDiffer	TextureContentsDiffer { differs: TextureContentsDiffers }
 variant	metal2vulkan-runtime::Refusal::TextureContentsPiece	TextureContentsPiece { piece: u32, len: u64, needs: Option<u64> }
 variant	metal2vulkan-runtime::Refusal::TextureCopyMismatch	TextureCopyMismatch { source: PixelFormat, destination: PixelFormat }
+variant	metal2vulkan-runtime::Refusal::TextureCopySize	TextureCopySize { source: [u32; 3], destination: [u32; 3] }
 variant	metal2vulkan-runtime::Refusal::TextureCubeNotSquare	TextureCubeNotSquare
 variant	metal2vulkan-runtime::Refusal::TextureExtentForType	TextureExtentForType
 variant	metal2vulkan-runtime::Refusal::TextureIndex	TextureIndex { index: Option<u32> }

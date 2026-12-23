@@ -10,12 +10,12 @@ Every public item of the macOS 27.3 SDK (Xcode 27.3, 27C47)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 675 | 29 |
-| missing | 1036 | 34 |
+| implemented | 677 | 29 |
+| missing | 1034 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 318; by the translator's values: 357. Missing by size: S 182, M 189, L 289, XL 376.
+Implemented by the runtime: 320; by the translator's values: 357. Missing by size: S 180, M 189, L 289, XL 376.
 
 ## Missing, in build order
 
@@ -33,7 +33,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
 | render pass descriptor fields | S/M/L | 5 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
-| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 12 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
+| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 10 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:`, `MTLBlitCommandEncoder.optimizeContentsForGPUAccess:slice:level:`, ... |
 | `textureBarrier` | S | 1 | `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
 | function handles by name, and a handle's type and ID | S | 6 | `MTLComputePipelineState.functionHandleWithName:`, `MTLFunctionHandle.functionType`, `MTLFunctionHandle.name`, ... |
@@ -1046,8 +1046,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:` | method | implemented | `BlitCommandEncoder::copy_from_texture_to_buffer_with_options` (runtime): but for `MTLBlitOptionRowLinearPVRTC` |
 | `MTLBlitCommandEncoder.generateMipmapsForTexture:` | method | implemented | `BlitCommandEncoder::generate_mipmaps` (runtime) |
 | `MTLBlitCommandEncoder.fillBuffer:range:value:` | method | implemented | `BlitCommandEncoder::fill_buffer` (runtime) |
-| `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:` | method | missing | S: whole slices and levels, as copies `BlitCommandEncoder::copy_from_texture` makes |
-| `MTLBlitCommandEncoder.copyFromTexture:toTexture:` | method | missing | S: every slice and level, as copies `BlitCommandEncoder::copy_from_texture` makes |
+| `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:` | method | implemented | `BlitCommandEncoder::copy_from_texture_slices_and_levels` (runtime) |
+| `MTLBlitCommandEncoder.copyFromTexture:toTexture:` | method | implemented | `BlitCommandEncoder::copy_from_texture_to_texture` (runtime) |
 | `MTLBlitCommandEncoder.copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:` | method | implemented | `BlitCommandEncoder::copy_from_buffer_to_buffer` (runtime) |
 | `MTLBlitCommandEncoder.updateFence:` | method | implemented | `BlitCommandEncoder::update_fence` (runtime) |
 | `MTLBlitCommandEncoder.waitForFence:` | method | implemented | `BlitCommandEncoder::wait_for_fence` (runtime) |

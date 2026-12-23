@@ -775,8 +775,8 @@ MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:sourceSlice
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:		I	runtime	BlitCommandEncoder::copy_from_texture_to_buffer_with_options	but for `MTLBlitOptionRowLinearPVRTC`		
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	generateMipmapsForTexture:		I	runtime	BlitCommandEncoder::generate_mipmaps			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	fillBuffer:range:value:		I	runtime	BlitCommandEncoder::fill_buffer			
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:		M			whole slices and levels, as copies `BlitCommandEncoder::copy_from_texture` makes	S	encoder-calls
-MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:toTexture:		M			every slice and level, as copies `BlitCommandEncoder::copy_from_texture` makes	S	encoder-calls
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:		I	runtime	BlitCommandEncoder::copy_from_texture_slices_and_levels			
+MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromTexture:toTexture:		I	runtime	BlitCommandEncoder::copy_from_texture_to_texture			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:		I	runtime	BlitCommandEncoder::copy_from_buffer_to_buffer			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	updateFence:		I	runtime	BlitCommandEncoder::update_fence			
 MTLBlitCommandEncoder.h	MTLBlitCommandEncoder	method	waitForFence:		I	runtime	BlitCommandEncoder::wait_for_fence			

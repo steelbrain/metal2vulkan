@@ -91,6 +91,7 @@ impl Refusal {
             Refusal::ChromaPairs { .. } => RefusalBasis::MetalMeasured,
             Refusal::YCbCrTargetExtent { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalDocumented,
+            Refusal::TextureCopySize { .. } => RefusalBasis::MetalDocumented,
             Refusal::AliasingCopy { .. } => RefusalBasis::MetalMeasured,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,
             Refusal::BufferTextureFormat { .. } => RefusalBasis::MetalDocumented,

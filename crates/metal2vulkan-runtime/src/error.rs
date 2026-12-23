@@ -904,7 +904,8 @@ pub enum Refusal {
     MemorylessView,
     /// [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy
-    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture))
+    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture),
+    /// [`BlitCommandEncoder::copy_from_texture_slices_and_levels`](crate::BlitCommandEncoder::copy_from_texture_slices_and_levels))
     /// of a level or slice past the texture's, or of a region that leaves the level (but whole
     /// blocks ending inside the level's last block, which plain Metal copies whole) or is off the
     /// format's block grid.
@@ -1115,7 +1116,9 @@ pub enum Refusal {
         /// The texture's height.
         height: u32,
     },
-    /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
+    /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture), or
+    /// a copy of whole slices and levels
+    /// ([`BlitCommandEncoder::copy_from_texture_slices_and_levels`](crate::BlitCommandEncoder::copy_from_texture_slices_and_levels)),
     /// between textures of two pixel formats, or of two sample counts.
     ///
     /// Apple documents one pixel format and one sample count for the copy (the basis), and outside
@@ -1146,6 +1149,27 @@ pub enum Refusal {
         source: PixelFormat,
         /// The destination texture's pixel format.
         destination: PixelFormat,
+    },
+    /// [`BlitCommandEncoder::copy_from_texture_slices_and_levels`](crate::BlitCommandEncoder::copy_from_texture_slices_and_levels)
+    /// of a level whose size is not that of the level it goes to, or
+    /// [`BlitCommandEncoder::copy_from_texture_to_texture`](crate::BlitCommandEncoder::copy_from_texture_to_texture)
+    /// between two textures neither of which has a level of the other's first level's size.
+    ///
+    /// On an Apple M3 Max, macOS 27.0.1 (probe `whole_surface_copies.m` in the conformance crate),
+    /// Metal's API validation layer stops both: "sourceTexture.width(8) at mip 0 must match
+    /// destinationTexture.width(4) at mip level 0", and for a source of 16 x 16 and one level into
+    /// a destination of 8 x 8, "sourceLevel(1) must be < [sourceTexture mipmapLevelCount](1)".
+    /// Plain Metal copies the texels both levels hold in the first call; in the second it copies
+    /// nothing from the 16 x 16 texture, and ends the process between 8 x 8 and 3 x 3.
+    ///
+    /// Basis: metal-documented (`MTLBlitCommandEncoder.h`: "The sourceLevel mip in sourceTexture
+    /// must have the same dimension as the destinationLevel mip in destinationTexture", and either
+    /// texture "must have a mip M with identical dimensions as the first mip of" the other).
+    TextureCopySize {
+        /// The source level's size, the first level's where no level pairs.
+        source: [u32; 3],
+        /// The destination level's size, the first level's where no level pairs.
+        destination: [u32; 3],
     },
     /// A blit copy between a texture placed in a heap
     /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)) and a resource whose
@@ -1910,8 +1934,9 @@ pub enum Gap {
     /// whole level into a whole level between two textures placed in a heap
     /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)), whose texels the device
     /// lays out as it chooses, whose memory meets. Metal's validation takes that copy as one of
-    /// entire texture surfaces (`copyFromTexture:toTexture:`, which the consumer copies as whole
-    /// levels), and an Apple M3 Max gives the source's bytes from before the copy with the two
+    /// entire texture surfaces (`copyFromTexture:toTexture:`,
+    /// [`BlitCommandEncoder::copy_from_texture_to_texture`](crate::BlitCommandEncoder::copy_from_texture_to_texture)),
+    /// and an Apple M3 Max gives the source's bytes from before the copy with the two
     /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate);
     /// any other copy between a heap texture and memory it aliases is [`Refusal::AliasingCopy`].
     /// Counted in
@@ -4216,6 +4241,13 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a copy from {source:?} to {destination:?} is between two formats or two sample counts, which Metal refuses"
+            ),
+            Refusal::TextureCopySize {
+                source: [sw, sh, sd],
+                destination: [dw, dh, dd],
+            } => write!(
+                f,
+                "a copy of whole levels from one of {sw} x {sh} x {sd} texels to one of {dw} x {dh} x {dd} is between two sizes, which Metal refuses"
             ),
             Refusal::AliasingCopy { pixel_format } => write!(
                 f,
