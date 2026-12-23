@@ -1870,6 +1870,15 @@ impl CommandBuffer {
         building.gpu.dynamic.held()
     }
 
+    /// For the device tests: whether its current `VkCommandBuffer` holds depth bias enabled, none
+    /// where it holds neither, with no encoder open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn depth_biased_for_test(&self) -> Option<bool> {
+        let mut state = self.state();
+        let building = state.open().expect("no encoder open");
+        building.gpu.dynamic.biased
+    }
+
     /// For the device tests: what it recorded of the attachment feedback loop's enable, its draws
     /// and its renderings' ends so far, in order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

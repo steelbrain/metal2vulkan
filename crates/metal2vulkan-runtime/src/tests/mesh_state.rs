@@ -36,10 +36,11 @@ mod on_device {
     use crate::tests::layouts::{global_barriers, Recording};
     use crate::tests::skips::skipped;
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, Gap, IndexClass, Limit,
-        LoadAction, MemoryClass, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        ClearColor, ColorAttachmentDescriptor, CompareFunction, DepthStencilDescriptor, Device,
+        DrawKind, Error, Gap, IndexClass, Limit, LoadAction, MemoryClass, MeshPipelineDescriptor,
+        PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -877,6 +878,98 @@ mod on_device {
             );
             encoder.end_encoding();
             ran(name, &command_buffer);
+        });
+    }
+
+    /// The encoder's depth bias moves a mesh function's triangles and not its lines, as Metal
+    /// biases triangles alone. Vulkan leaves a biased line to the device ("Depth bias may also be
+    /// applied to line and point topology primitives received by the rasterizer"), so a draw of
+    /// lines records no bias. The four lines of `mesh_lines` and the triangle of
+    /// `mesh_barrier_cover`, over the target's last pixel, which no line meets, all lie at the
+    /// depth the pass clears to: under `Less` a draw writes there only where the bias, of -2^20,
+    /// brings it nearer. A line draw after a triangle draw of the same encoder, and the other way
+    /// round, records its own.
+    #[test]
+    fn a_mesh_function_s_lines_take_no_depth_bias() {
+        let lines = library(&engine_dir().join("mesh_lines.ll"));
+        let cover = library(&engine_dir().join("mesh_barrier.ll"));
+        let ends = floats(&[
+            -0.75, 0.5, 0.25, 0.5, -0.75, -0.25, 0.25, -0.25, -0.5, 0.75, -0.5, -0.75, -0.75,
+            -0.75, 0.75, -0.5,
+        ]);
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let of = |library: &crate::Library, mesh: &str, fragment: &str| {
+                let mut d = MeshPipelineDescriptor::new(stage(library, mesh));
+                d.fragment = Some(stage(library, fragment));
+                d.depth_format = Some(PixelFormat::Depth32Float);
+                made(name, &device, &d, listed)
+            };
+            let (Some(line_state), Some(triangle_state)) = (
+                of(&lines, "mesh_lines_mesh", "mesh_lines_fragment"),
+                of(&cover, "mesh_barrier_cover", "mesh_barrier_fragment"),
+            ) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let mut tests = DepthStencilDescriptor::default();
+            tests.depth_compare_function = CompareFunction::Less;
+            tests.depth_write_enabled = true;
+            let tests = device.new_depth_stencil_state(&tests);
+            let mut buffers = Buffers::new(&device);
+            let ends = buffers.of(&device, &ends);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Whether the command buffer holds the bias enabled after `draws`, each whether it is
+            // the triangle's, whether they wrote the triangle's pixel, and how many others.
+            let drawn = |draws: &[bool]| {
+                let depth = target(
+                    &device,
+                    PixelFormat::Depth32Float,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let mut d = RenderPassDescriptor::default();
+                d.depth_attachment.texture = Some(depth.clone());
+                d.depth_attachment.load_action = LoadAction::Clear;
+                d.depth_attachment.store_action = StoreAction::Store;
+                d.depth_attachment.clear_depth = 0.5;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_depth_stencil_state(Some(&tests)));
+                encoder.set_depth_bias(-1_048_576.0, 0.0, 0.0);
+                ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
+                for &triangle in draws {
+                    let (state, threads) = match triangle {
+                        true => (&triangle_state, 3),
+                        false => (&line_state, 8),
+                    };
+                    ok(encoder.set_render_pipeline_state(state));
+                    ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [threads, 1, 1]));
+                }
+                encoder.end_encoding();
+                let biased = command_buffer.depth_biased_for_test();
+                ran(name, &command_buffer);
+                let mut wrote = [0, 0];
+                for (at, texel) in read(&depth, 4).chunks(4).enumerate() {
+                    let outside = at as u32 != SIDE * SIDE - 1;
+                    wrote[usize::from(outside)] += u32::from(texel != 0.5_f32.to_le_bytes());
+                }
+                (biased, wrote[0] > 0, wrote[1])
+            };
+            let got = [&[false][..], &[true, false], &[false, true]].map(drawn);
+            println!("mesh_lines_bias: {name}: {got:?}");
+            let want = [
+                (Some(false), false, 0),
+                (Some(false), true, 0),
+                (Some(true), true, 0),
+            ];
+            assert_eq!(
+                got, want,
+                "{name}: lines, a triangle then lines, lines then a triangle: the bias enabled, \
+                 whether the triangle's pixel was written, how many others were"
+            );
         });
     }
 
