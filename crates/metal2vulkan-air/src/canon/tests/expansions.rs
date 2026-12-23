@@ -38,9 +38,8 @@ fn looped(i32t: TypeId, void: TypeId, m: &mut Meter) -> Body {
     body
 }
 
-/// The loop with its product, `%2`, replaced by three sums said to be `said`, and its sum, `%3`, by
-/// `sum`; `None` keeps it.
-fn expanded(said: u64, sum: Option<Becomes>) -> Result<Body, Error> {
+/// The loop with its product, `%2`, replaced by three sums, and its sum, `%3`, by `sum`.
+fn expanded(sum: Becomes) -> Result<Body, Error> {
     let mut m = meter();
     let mut types = ModuleBuilder::new();
     let (i32t, void) = (types.int(32), types.void());
@@ -50,27 +49,21 @@ fn expanded(said: u64, sum: Option<Becomes>) -> Result<Body, Error> {
         let InstKind::BinOp { a, .. } = inst.kind else {
             panic!("the product");
         };
-        let mut x = renamed.value(a)?;
+        let mut x = renamed.value(a);
         for _ in 0..3 {
             let kind = InstKind::bin(BinOp::Add, x, x);
             x = Value::Inst(out.push_inst(Inst { ty: inst.ty, kind }, m)?);
         }
-        Ok(true)
+        Ok(Becomes::Value(x))
     };
     let ledger = m.ledger();
     let out = expand(
         &body,
         &mut (),
-        |_, i, _, _| {
-            Ok(match i {
-                _ if i == product => Becomes::Insts(said),
-                _ if i == total => sum.unwrap_or(Becomes::Itself),
-                _ => Becomes::Itself,
-            })
-        },
         |_, out, (i, inst), renamed, m| match i {
             _ if i == product => sums(out, inst, renamed, m),
-            _ => Ok(i == total && sum.is_some()),
+            _ if i == total => Ok(sum),
+            _ => Ok(Becomes::Itself),
         },
         &mut m,
     )?;
@@ -88,7 +81,7 @@ fn incoming(body: &Body) -> Vec<Value> {
 
 #[test]
 fn an_instruction_becomes_several_and_its_uses_read_the_last() {
-    let out = expanded(3, None).unwrap();
+    let out = expanded(Becomes::Itself).unwrap();
     let v = |i| Value::Inst(InstId::new(i));
     assert_eq!(out.insts.len(), 7);
     // The PHI reads the sum, which stands after it.
@@ -102,16 +95,13 @@ fn an_instruction_becomes_several_and_its_uses_read_the_last() {
 }
 
 #[test]
-fn an_instruction_becomes_a_constant() {
+fn an_instruction_becomes_a_constant_or_nothing() {
     let nine = Value::Const(ConstId::new(9));
-    let out = expanded(3, Some(Becomes::Constant(nine))).unwrap();
+    let out = expanded(Becomes::Value(nine)).unwrap();
     assert_eq!(out.insts.len(), 6);
     assert_eq!(incoming(&out), [arg(0), nine]);
-}
-
-#[test]
-fn a_replacement_of_another_length_than_was_said_is_refused() {
-    for said in [0, 2, 4] {
-        assert!(expanded(said, None).is_err(), "{said}");
-    }
+    // The PHI still reads what became nothing, or what is itself named by an old id.
+    assert!(expanded(Becomes::Nothing).is_err());
+    let unbuilt = Value::Inst(InstId::new(1 << 31));
+    assert!(expanded(Becomes::Value(unbuilt)).is_err());
 }

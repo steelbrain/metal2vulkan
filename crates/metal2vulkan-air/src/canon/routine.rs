@@ -78,7 +78,7 @@ use crate::ir::{
     Value,
 };
 
-use super::rewrite::{self, invariant, Becomes, Lengths};
+use super::rewrite::{self, invariant, Becomes};
 
 /// What a call [`expand`] replaces computes: a function over values of a type, or a mask's vote, of
 /// one lane whatever the mask's width.
@@ -251,8 +251,13 @@ impl Sink<'_> {
         })
     }
 
-    /// `frexp(x)`, storing the exponent through `p`; the last instruction is the mantissa.
-    fn frexp(&mut self, [x, p]: [Value; 2], denormals: bool, m: &mut Meter) -> Result<(), Error> {
+    /// `frexp(x)`, storing the exponent through `p`: the mantissa.
+    fn frexp(
+        &mut self,
+        [x, p]: [Value; 2],
+        denormals: bool,
+        m: &mut Meter,
+    ) -> Result<Value, Error> {
         let (i32t, f32t, i1t) = (
             self.shaped(Type::Int(32), m)?,
             self.shaped(Type::Float, m)?,
@@ -278,13 +283,11 @@ impl Sink<'_> {
             (f32t, mantissa, self.splat(Type::Float, Const::Float(0), m)?)
         };
         let finite = self.select(ty, low, plus_zero, mantissa, m)?;
-        self.select(ty, high, x, finite, m)?;
-        Ok(())
+        self.select(ty, high, x, finite, m)
     }
 
-    /// `ilogb(x)`, a `float` denormal's its own where `denormals`; the last instruction is the
-    /// result.
-    fn ilogb(&mut self, x: Value, denormals: bool, m: &mut Meter) -> Result<(), Error> {
+    /// `ilogb(x)`, a `float` denormal's its own where `denormals`.
+    fn ilogb(&mut self, x: Value, denormals: bool, m: &mut Meter) -> Result<Value, Error> {
         let i32t = self.shaped(Type::Int(32), m)?;
         let Split { a, e, low, .. } = self.split(x, denormals, m)?;
         let high = self.eq_k(e, 255, m)?;
@@ -294,12 +297,11 @@ impl Sink<'_> {
         let special = self.select(i32t, infinite, int_max, int_min, m)?;
         let unbiased = self.bin_k(BinOp::Add, e, 127u32.wrapping_neg(), m)?;
         let finite = self.select(i32t, low, int_min, unbiased, m)?;
-        self.select(i32t, high, special, finite, m)?;
-        Ok(())
+        self.select(i32t, high, special, finite, m)
     }
 
-    /// `nextafter(x, y)`; the last instruction is the result.
-    fn next_after(&mut self, x: Value, y: Value, m: &mut Meter) -> Result<(), Error> {
+    /// `nextafter(x, y)`.
+    fn next_after(&mut self, x: Value, y: Value, m: &mut Meter) -> Result<Value, Error> {
         use IntPredicate::{Eq, Ugt};
         let i32t = self.shaped(Type::Int(32), m)?;
         // A `half`'s bits are the low 16 of the 32 computed with.
@@ -346,12 +348,11 @@ impl Sink<'_> {
             None => step,
         };
         let ty = self.shaped(if self.half { Type::Half } else { Type::Float }, m)?;
-        self.cast(CastOp::Bitcast, step, ty, m)?;
-        Ok(())
+        self.cast(CastOp::Bitcast, step, ty, m)
     }
 
-    /// `vote` of `mask`; the last instruction is the result.
-    fn vote(&mut self, vote: MaskVote, mask: Value, m: &mut Meter) -> Result<(), Error> {
+    /// `vote` of `mask`.
+    fn vote(&mut self, vote: MaskVote, mask: Value, m: &mut Meter) -> Result<Value, Error> {
         let i32t = self.shaped(Type::Int(32), m)?;
         let (bits, every) = match vote.scope {
             GroupScope::Simdgroup => (self.cast(CastOp::Trunc, mask, i32t, m)?, u32::MAX),
@@ -365,17 +366,14 @@ impl Sink<'_> {
             false => (IntPredicate::Ne, 0),
         };
         let k = self.int(k, m)?;
-        self.compare(pred, bits, k, m)?;
-        Ok(())
+        self.compare(pred, bits, k, m)
     }
 
-    /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags; the last
-    /// instruction is the sum.
-    fn mad(&mut self, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
+    /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags.
+    fn mad(&mut self, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<Value, Error> {
         let ty = self.shaped(if self.half { Type::Half } else { Type::Float }, m)?;
         let product = self.push(ty, InstKind::bin(BinOp::FMul, a, b), m)?;
-        self.push(ty, InstKind::bin(BinOp::FAdd, product, c), m)?;
-        Ok(())
+        self.push(ty, InstKind::bin(BinOp::FAdd, product, c), m)
     }
 
     /// `x`'s low 24 bits as an `i32`: zero-extended, or sign-extended where `signed`.
@@ -388,34 +386,33 @@ impl Sink<'_> {
     }
 
     /// `mul24(a, b)`, and `mad24(a, b, c)` where `c` is given: the 32-bit product of the
-    /// operands' low 24 bits, then its 32-bit sum with `c`, each wrapping; the last instruction is
-    /// the result (the module docs).
+    /// operands' low 24 bits, then its 32-bit sum with `c`, each wrapping (the module docs).
     fn int24(
         &mut self,
         signed: bool,
         [a, b]: [Value; 2],
         c: Option<Value>,
         m: &mut Meter,
-    ) -> Result<(), Error> {
+    ) -> Result<Value, Error> {
         let a = self.low24(a, signed, m)?;
         let b = self.low24(b, signed, m)?;
         let product = self.bin(BinOp::Mul, a, b, m)?;
-        if let Some(c) = c {
-            self.bin(BinOp::Add, product, c, m)?;
+        match c {
+            Some(c) => self.bin(BinOp::Add, product, c, m),
+            None => Ok(product),
         }
-        Ok(())
     }
 }
 
 impl Routine {
-    /// The instructions of a call of the routine with operands `args`; the last is its result.
+    /// The instructions of a call of the routine with operands `args`, and its result.
     fn emit(
         self,
         out: &mut Body,
         parts: &mut ModuleParts,
         args: &[Value],
         m: &mut Meter,
-    ) -> Result<(), Error> {
+    ) -> Result<Value, Error> {
         let (lanes, half) = match self {
             Routine::Math(_, ty) => (ty.lanes, ty.elem == Elem::F16),
             Routine::Vote(_) => (1, false),
@@ -451,30 +448,24 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);
     }
-    let mut cx = (parts, Lengths::new());
     let out = rewrite::expand(
         &body,
-        &mut cx,
-        |(parts, lengths), _, inst, m| match routine(&inst.kind) {
-            Some((r, call)) => lengths.of(r, m, |out, m| r.emit(out, parts, &call.args, m)),
-            None => Ok(Becomes::Itself),
-        },
-        |(parts, _), out, (_, inst), renamed, m| {
+        parts,
+        |parts, out, (_, inst), renamed, m| {
             let Some((r, call)) = routine(&inst.kind) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
             let mut args = Vec::new();
             m.reserve(&mut args, call.args.len())?;
             for a in call.args.iter() {
-                args.push(renamed.value(*a)?);
+                args.push(renamed.value(*a));
             }
-            r.emit(out, parts, &args, m)?;
+            let v = r.emit(out, parts, &args, m)?;
             m.release(args.len() * std::mem::size_of::<Value>());
-            Ok(true)
+            Ok(Becomes::Value(v))
         },
         m,
     )?;
-    cx.1.release(m);
     // The body the expansions replaced is freed.
     body.release(m);
     Ok(out)

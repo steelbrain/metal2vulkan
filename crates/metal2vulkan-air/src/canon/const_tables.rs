@@ -44,13 +44,6 @@ struct Chain {
     elems: Vec<ConstId>,
 }
 
-impl Chain {
-    /// The instructions the chain emits: a compare and a `select` per element below the last.
-    fn emitted(&self) -> u64 {
-        2 * self.elems.len().saturating_sub(1) as u64
-    }
-}
-
 /// Read every load of a pointer from a constant table at an index only the run knows (module
 /// docs) as its `select` chain, and say whether there was one. Returns `body` itself when there
 /// is none.
@@ -266,23 +259,11 @@ fn rebuild(
     expand(
         body,
         parts,
-        |_, i, _, _| {
-            Ok(match chain(i) {
-                Some(c) => match c.elems.as_slice() {
-                    [only] => Becomes::Constant(Value::Const(*only)),
-                    _ => Becomes::Insts(c.emitted()),
-                },
-                None => Becomes::Itself,
-            })
-        },
         |parts, out, (i, inst), renamed, m| {
             let Some(c) = chain(i) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
-            if c.elems.len() == 1 {
-                return Ok(true);
-            }
-            let index = renamed.value(c.index)?;
+            let index = renamed.value(c.index);
             let params = parts.params(func).unwrap_or_default();
             let ty = body
                 .value_ty(&parts.consts, params, c.index)
@@ -330,7 +311,7 @@ fn rebuild(
                 chosen = Value::Inst(s);
             }
             m.release(compares.capacity() * std::mem::size_of::<InstId>());
-            Ok(true)
+            Ok(Becomes::Value(chosen))
         },
         m,
     )

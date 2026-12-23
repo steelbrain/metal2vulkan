@@ -55,16 +55,6 @@ struct Plan {
     descriptors: [Desc; 3],
 }
 
-impl Plan {
-    /// The descriptors built before the call.
-    fn emitted(&self) -> u64 {
-        self.descriptors
-            .iter()
-            .filter(|d| matches!(d, Desc::Emit(_)))
-            .count() as u64
-    }
-}
-
 /// The constants the plans build from.
 struct Vocab {
     v2: TypeId,
@@ -231,19 +221,14 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
             },
         );
     }
-    let becomes = |i: InstId| match plans.get(&i) {
-        Some(plan) => Becomes::Insts(plan.emitted() + 1),
-        None => Becomes::Itself,
-    };
     let out = rewrite::expand(
         &body,
         &mut (),
-        |_, i, _, _| Ok(becomes(i)),
         |_, out, (i, inst), renamed, m| {
             let Some(plan) = plans.get(&i) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
-            let mut kind = renamed.kind(&inst.kind)?;
+            let mut kind = renamed.kind(&inst.kind);
             let InstKind::Call(call) = &mut kind else {
                 return Err(invariant("a rewritten instruction that is no call"));
             };
@@ -251,9 +236,9 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
             let mut args: Vec<Value> = call.args.iter().take(first + 1).copied().collect();
             for d in &plan.descriptors {
                 args.push(match d {
-                    Desc::Ready(v) => renamed.value(*v)?,
+                    Desc::Ready(v) => renamed.value(*v),
                     Desc::Emit(k) => {
-                        let kind = renamed.kind(k)?;
+                        let kind = renamed.kind(k);
                         Value::Inst(out.push_inst(Inst { ty: v2, kind }, m)?)
                     }
                 });
@@ -262,8 +247,8 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
             if let Callee::Air { op, .. } = &mut call.callee {
                 *op = AirIntrinsic::SimdMatrix(plan.op);
             }
-            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            Ok(true)
+            let call = out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+            Ok(Becomes::Value(Value::Inst(call)))
         },
         m,
     )?;

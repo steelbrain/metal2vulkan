@@ -21,14 +21,6 @@ pub(super) struct Piece {
     pub ty: TypeId,
 }
 
-impl Piece {
-    /// The instructions the piece emits: its load and store, and an address for each at a
-    /// distance other than 0.
-    fn emitted(&self) -> u64 {
-        2 + 2 * u64::from(self.at != 0)
-    }
-}
-
 /// A copy's replacement: its source and destination operands, and its pieces in order.
 #[derive(Clone, Debug)]
 pub(super) struct Replacement {
@@ -38,13 +30,6 @@ pub(super) struct Replacement {
 }
 
 impl Replacement {
-    fn emitted(&self) -> u64 {
-        self.pieces
-            .iter()
-            .map(Piece::emitted)
-            .fold(0, u64::saturating_add)
-    }
-
     /// The bytes the ledger holds for the replacement's pieces.
     pub(super) fn bytes(&self) -> usize {
         self.pieces.capacity() * std::mem::size_of::<Piece>()
@@ -116,20 +101,18 @@ pub(super) fn replace(
         let k = replaced.binary_search_by_key(&i, |(c, _)| *c).ok()?;
         replaced.get(k).map(|(_, r)| r)
     };
-    let becomes = |i| replacement(i).map_or(Becomes::Itself, |r| Becomes::Insts(r.emitted()));
     let byte = Align::from_bytes(1);
     let rebuilt = expand(
         body,
         &mut parts.consts,
-        |_, i, _, _| Ok(becomes(i)),
         |consts, out, (i, inst), renamed, m| {
             let Some(r) = replacement(i) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
             if !matches!(inst.kind, InstKind::Call(_)) {
                 return Err(invariant("a replaced instruction that is no call"));
             }
-            let (src, dst) = (renamed.value(r.src)?, renamed.value(r.dst)?);
+            let (src, dst) = (renamed.value(r.src), renamed.value(r.dst));
             for p in &r.pieces {
                 m.tick(1)?;
                 let from = bytes.past(out, consts, (thread, src), p.at, m)?;
@@ -139,7 +122,7 @@ pub(super) fn replace(
                 let kind = InstKind::store(value, to, byte);
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
-            Ok(true)
+            Ok(Becomes::Nothing)
         },
         m,
     )?;

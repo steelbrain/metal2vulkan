@@ -65,7 +65,12 @@ attributes #2 = { nounwind readnone willreturn }\n\
 
 /// [`KERNEL`] specialized, in OpenCL mode where `open_cl_mode`.
 fn specialized(open_cl_mode: bool) -> Entry {
-    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{KERNEL}"));
+    specialized_text(KERNEL, open_cl_mode)
+}
+
+/// [`specialized`] of the kernel `text`.
+fn specialized_text(text: &str, open_cl_mode: bool) -> Entry {
+    let bitcode = metal2vulkan_devtools::llvm_assemble_text(&format!("{HEAD}{text}"));
     let d = crate::bitcode::decode(&bitcode, &mut meter()).expect("decoded");
     let req = SpecRequest {
         entry: "k".into(),
@@ -245,6 +250,17 @@ fn opencl_work_item_reads_become_built_ins_and_the_first_hidden_buffer() {
         })
         .collect();
     assert_eq!(left, [WorkItem::GlobalOffset, WorkItem::WorkDim]);
+}
+
+/// A read whose dimension is another read's answer, `get_num_groups(get_local_size(4))`, reads
+/// dimension 1 alone: OpenCL answers 1 for the local size past the third dimension.
+#[test]
+fn an_opencl_read_takes_the_constant_another_read_answers_as_its_dimension() {
+    let call = |dim: &str| format!("@air.get_num_groups.i32(i32 {dim})\n");
+    let nested = |dim: &str| KERNEL.replace(&call("%d"), &call(dim));
+    assert_ne!(nested("%s"), KERNEL);
+    let read = |dim: &str| body_text(&specialized_text(&nested(dim), true));
+    assert_eq!(read("%s"), read("1"));
 }
 
 /// `@img(texture2d a [[texture(0)]], texture1d b [[texture(1)]], texture1d_array c

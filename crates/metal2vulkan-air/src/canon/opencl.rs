@@ -383,8 +383,7 @@ impl Sink<'_> {
     }
 
     /// Read `r` (of result type `ty`) of dimension `d`, `call` the original read. A dimension no
-    /// constant names selects among the three lanes' reads, OpenCL's answer past them; the last
-    /// instruction pushed is the result, or the result is a constant and none is pushed.
+    /// constant names selects among the three lanes' reads, OpenCL's answer past them.
     fn emit(
         &mut self,
         r: Read,
@@ -413,29 +412,6 @@ impl Sink<'_> {
         }
         Ok(v)
     }
-}
-
-/// What read `r` of dimension `d` (`call`, of result type `ty`) becomes, measured by emitting it
-/// into a scratch body.
-fn measure(
-    parts: &mut ModuleParts,
-    (offsets, table): (Value, Value),
-    (r, call, ty, d): (Read, &Call, TypeId, Dim),
-    m: &mut Meter,
-) -> Result<Becomes, Error> {
-    let (v, len) = rewrite::measured(m, |out, m| {
-        let mut s = Sink {
-            out,
-            parts,
-            offsets,
-            table,
-        };
-        s.emit(r, call, ty, d, m)
-    })?;
-    Ok(match len {
-        0 => Becomes::Constant(v),
-        n => Becomes::Insts(n),
-    })
 }
 
 /// Append the three hidden buffers to the entry `func` and make each OpenCL work-item read of its
@@ -474,7 +450,6 @@ fn rewrite(
             .checked_add(TABLE)
             .ok_or_else(|| invariant("parameter indices"))?,
     ));
-    let buffers = (offsets, table);
     if !body
         .insts
         .iter()
@@ -485,18 +460,11 @@ fn rewrite(
     let out = rewrite::expand(
         &body,
         parts,
-        |parts, _, inst, m| match read(&inst.kind, images) {
-            Some((r, call)) => {
-                let d = dim(parts, r, call)?;
-                measure(parts, buffers, (r, call, inst.ty, d), m)
-            }
-            None => Ok(Becomes::Itself),
-        },
-        |parts, out, (i, inst), renamed, m| {
+        |parts, out, (_, inst), renamed, m| {
             if read(&inst.kind, images).is_none() {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             }
-            let kind = renamed.kind(&inst.kind)?;
+            let kind = renamed.kind(&inst.kind);
             let (r, call) = read(&kind, images)
                 .ok_or_else(|| invariant("a work-item read changed with its operands"))?;
             let d = dim(parts, r, call)?;
@@ -506,12 +474,7 @@ fn rewrite(
                 offsets,
                 table,
             };
-            if s.emit(r, call, inst.ty, d, m)? != renamed.value(Value::Inst(i))? {
-                return Err(invariant(
-                    "a work-item read's expansion differs from its measure",
-                ));
-            }
-            Ok(true)
+            s.emit(r, call, inst.ty, d, m).map(Becomes::Value)
         },
         m,
     )?;

@@ -32,7 +32,7 @@ use crate::ir::{
 };
 
 use super::rate_map_data as format;
-use super::rewrite::{self, invariant, Becomes, Lengths};
+use super::rewrite::{self, invariant, Becomes};
 
 /// What a rate-map call decodes: whether it maps to physical coordinates (else to the screen's), and
 /// whether it is a `uint2` overload.
@@ -358,8 +358,7 @@ impl Sink<'_> {
         }
     }
 
-    /// The decoder of one call of `shape`: coordinate `c`, map pointer `map`, layer `layer`. Its
-    /// last instruction is the result.
+    /// The decoder of one call of `shape`: coordinate `c`, map pointer `map`, layer `layer`.
     fn decode(
         &mut self,
         (to_physical, integer): Shape,
@@ -367,7 +366,7 @@ impl Sink<'_> {
         map: Value,
         layer: Value,
         m: &mut Meter,
-    ) -> Result<(), Error> {
+    ) -> Result<Value, Error> {
         // The layer's horizontal table, unclamped (`rate_map_data::table`); the vertical one is
         // every layer's.
         let offset = self.int_k(BinOp::Mul, layer, format::TABLE_WORDS, m)?;
@@ -394,7 +393,7 @@ impl Sink<'_> {
                 m,
             )?;
         }
-        Ok(())
+        Ok(v)
     }
 }
 
@@ -404,34 +403,23 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
         return Ok(body);
     }
     let v = Vocab::new(parts, m)?;
-    let mut lengths = Lengths::new();
     let operands = |call: &Call| match *call.args {
         [c, map, layer] => Ok([c, map, layer]),
         _ => Err(invariant("a rate-map call without three operands")),
     };
     let out = rewrite::expand(
         &body,
-        &mut lengths,
-        |lengths, _, inst, m| match decoded(&inst.kind) {
-            Some((shape, call)) => {
-                let [c, map, layer] = operands(call)?;
-                lengths.of(shape, m, |out, m| {
-                    Sink { out, v: &v }.decode(shape, c, map, layer, m)
-                })
-            }
-            None => Ok(Becomes::Itself),
-        },
+        &mut (),
         |_, out, (_, inst), renamed, m| {
             let Some((shape, call)) = decoded(&inst.kind) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
             let [c, map, layer] = operands(call)?.map(|v| renamed.value(v));
-            Sink { out, v: &v }.decode(shape, c?, map?, layer?, m)?;
-            Ok(true)
+            let mut sink = Sink { out, v: &v };
+            sink.decode(shape, c, map, layer, m).map(Becomes::Value)
         },
         m,
     )?;
-    lengths.release(m);
     // The body the decoders replaced is freed.
     body.release(m);
     Ok(out)

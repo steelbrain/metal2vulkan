@@ -234,15 +234,11 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
     expand(
         body,
         &mut (),
-        |_, _, inst, _| match byvals(parts, &inst.kind).count() as u64 {
-            0 => Ok(Becomes::Itself),
-            copies => Ok(Becomes::Insts(2 * copies + 1)),
-        },
         |_, out, (_, inst), renamed, m| {
             if byvals(parts, &inst.kind).next().is_none() {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             }
-            let mut kind = renamed.kind(&inst.kind)?;
+            let mut kind = renamed.kind(&inst.kind);
             if let InstKind::Call(call) = &mut kind {
                 for (k, t) in byvals(parts, &inst.kind) {
                     let copy = shared
@@ -293,8 +289,8 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                     }
                 }
             }
-            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-            Ok(true)
+            let call = out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+            Ok(Becomes::Value(Value::Inst(call)))
         },
         m,
     )

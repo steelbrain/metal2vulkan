@@ -67,19 +67,6 @@ struct Split {
     speculative: bool,
 }
 
-impl Split {
-    /// The instructions the split access becomes: per member a load and an `insertvalue` (a
-    /// store: an `extractvalue` and a store), and an address at a distance other than 0.
-    fn emitted(&self, members: &[Member]) -> u64 {
-        members
-            .get(self.members.0..self.members.1)
-            .unwrap_or_default()
-            .iter()
-            .map(|p| 2 + u64::from(p.at != 0))
-            .sum()
-    }
-}
-
 /// Append `ty`'s members at distance `at` and indices `path` to `out`; `false` when `ty` is not
 /// split (it holds a pointer or a type with no layout, or is too large or too deep).
 fn walk(
@@ -237,7 +224,8 @@ fn split_of(
     }))
 }
 
-/// Emit split access `s` into `out`, its operands `(ptr, val)` mapped to the output.
+/// Emit split access `s` into `out`, its operands `(ptr, val)` mapped to the output, and say what
+/// it became: a load, the aggregate its last `insertvalue` makes.
 fn emit(
     out: &mut Body,
     s: &Split,
@@ -246,7 +234,7 @@ fn emit(
     consts: &mut ConstTable,
     (bytes, void): (Bytes, TypeId),
     m: &mut Meter,
-) -> Result<(), Error> {
+) -> Result<Becomes, Error> {
     let members = members
         .get(s.members.0..s.members.1)
         .ok_or_else(|| invariant("a split's members"))?;
@@ -323,7 +311,7 @@ fn emit(
             (None, None) => return Err(invariant("a split load without its aggregate")),
         }
     }
-    Ok(())
+    Ok(agg.map_or(Becomes::Nothing, Becomes::Value))
 }
 
 /// Split every aggregate access of `body`, the body of entry `func` (the module docs).
@@ -389,19 +377,15 @@ fn rebuild(
         let k = splits.binary_search_by_key(&i, |(c, _)| *c).ok()?;
         splits.get(k).map(|(_, s)| s)
     };
-    let becomes = |i| split(i).map_or(Becomes::Itself, |s| Becomes::Insts(s.emitted(members)));
     let built = rewrite::expand(
         &body,
         &mut parts.consts,
-        |_, i, _, _| Ok(becomes(i)),
         |consts, out, (i, _), renamed, m| {
             let Some(s) = split(i) else {
-                return Ok(false);
+                return Ok(Becomes::Itself);
             };
-            let stored = s.val.map(|v| renamed.value(v)).transpose()?;
-            let operands = (renamed.value(s.ptr)?, stored);
-            emit(out, s, members, operands, consts, types, m)?;
-            Ok(true)
+            let operands = (renamed.value(s.ptr), s.val.map(|v| renamed.value(v)));
+            emit(out, s, members, operands, consts, types, m)
         },
         m,
     )?;
