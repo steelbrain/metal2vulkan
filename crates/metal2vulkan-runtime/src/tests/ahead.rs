@@ -204,7 +204,8 @@ mod on_device {
             );
             assert!(
                 flags.contains(F::DEVICE_LOCAL | F::HOST_COHERENT),
-                "{name}: the zero source's memory type {flags:?}"
+                "{name}: the zero source's memory type {}",
+                crate::floor::flag_names(flags)
             );
             assert_eq!(filler.memory_type, types.ring, "{name}: the ring's type");
         });
