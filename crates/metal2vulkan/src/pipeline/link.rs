@@ -1234,6 +1234,9 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
             out.texture_writing_stages.push(i.stage);
         }
         out.reads_unbound_resources |= i.reads_unbound_resources;
+        if i.reads_unbound_resources {
+            out.unbound_reading_stages.push(i.stage);
+        }
         out.writes_unbound_resources |= i.writes_unbound_resources;
         out.unbound_storage_textures |= i.unbound_storage_textures;
         out.reaches_unbound_handles |= i.reaches_unbound_handles;

@@ -1206,7 +1206,8 @@ codec_struct! {
     PipelineInterface {
         slots, threadgroup, push,
         reaches_command_buffers, command_writes, texture_writing_stages,
-        reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
+        reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
+        unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,
         handle_float_writes, handle_image_writes,
     }

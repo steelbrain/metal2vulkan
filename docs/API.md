@@ -1694,8 +1694,9 @@ for dependency in &pipeline.dependencies {
   observe, so a runtime may run nothing for its dispatches.
 - `interface.reads_unbound_resources` and `interface.writes_unbound_resources` say, provably,
   whether a pipeline's functions may read or write a resource through anything but their bound
-  slots: through a pointer or texture they load from memory or make from an integer (an argument
-  buffer's resources, an address stored in a buffer, a resource ID), an indirect command buffer,
+  slots, and `interface.unbound_reading_stages` which stages' functions may read one so: through a
+  pointer or texture they load from memory or make from an integer (an argument buffer's
+  resources, an address stored in a buffer, a resource ID), an indirect command buffer,
   ray tracing, or a call the function cannot see into. Metal requires such resources to be
   declared with `useResource` or `useHeap`. With each slot's `access`, they are what a compute
   encoder needs to place a barrier only on a hazard. A post-tessellation vertex function's fetch

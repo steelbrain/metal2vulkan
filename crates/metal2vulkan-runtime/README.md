@@ -8254,9 +8254,9 @@ cache is answered compile-required on both.
   where nothing its earlier stages do could tell: its vertex work then runs beside the fragments
   of the passes before it. A copy, a dispatch or a pass that needs more waits for those images with
   every stage, in the first barrier before it. The pass waits with every stage where its first draw
-  is of a render pipeline state that uses a texture, or writes memory, in a stage before the
-  fragments, or that reads through something other than its slots, where it starts with an execution
-  of indirect commands, and where it writes visibility results. A later draw or execution that
+  is of a render pipeline state that, in a stage before the fragments, uses a texture, writes memory
+  or reads through something other than its slots, where it starts with an execution of indirect
+  commands, and where it writes visibility results. A later draw or execution that
   needs it ends the rendering once, for a barrier of every stage; the next pass that starts with the
   same state waits with every stage from its start, for as long as that state lives.
   Without unified image layouts it gains nothing: there the end of each pass moves its images home

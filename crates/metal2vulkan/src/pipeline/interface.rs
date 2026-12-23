@@ -43,6 +43,10 @@ pub struct PipelineInterface {
     /// pipeline.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reads_unbound_resources: bool,
+    /// The stages whose function may read so, in the pipeline's stage order: a stage not listed
+    /// reads through its bound slots alone, which is proven.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub unbound_reading_stages: Vec<Stage>,
     /// Some stage's function may write a resource through something other than its bound slots
     /// (`StageInterface::writes_unbound_resources`); `false` is proven of every function of the
     /// pipeline.

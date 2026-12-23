@@ -618,8 +618,8 @@ pub(crate) struct Draws {
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
     /// Whether a stage before the fragments may touch what an earlier pass rendered, or write what
-    /// an earlier command reads: it uses a texture slot or writes memory, or a function reads
-    /// through something other than its slots. A pass that draws it waits for the passes before
+    /// an earlier command reads: it uses a texture slot, writes memory, or reads through something
+    /// other than its slots. A pass that draws it waits for the passes before
     /// it with every stage (`crate::unordered`). Counter samples between a pass's stages, which the
     /// runtime does not take, would ask it of their pass too: the vertex stage's time would else
     /// hold no wait for the passes before.
@@ -2399,7 +2399,7 @@ fn draws(
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
     let early = textures.iter().any(|(at, ..)| *at != FRAGMENT)
-        || translated.reads_unbound_resources
+        || (translated.unbound_reading_stages.iter()).any(|stage| *stage != Stage::Fragment)
         || pipeline.graphics.vertex_writes_memory
         || mesh && translated.writes_memory;
     let draws = Draws {

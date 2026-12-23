@@ -419,6 +419,7 @@ mod serde_round_trips {
             },
             texture_writing_stages: vec![Stage::Vertex, Stage::Fragment],
             reads_unbound_resources: true,
+            unbound_reading_stages: vec![Stage::Fragment],
             writes_unbound_resources: false,
             unbound_storage_textures: false,
             reaches_unbound_handles: false,

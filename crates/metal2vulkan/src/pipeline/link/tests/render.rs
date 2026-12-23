@@ -1347,6 +1347,31 @@ fn the_interface_lists_the_stages_that_write_textures() {
     assert_eq!(stages(true, true), vec![Stage::Vertex, Stage::Fragment]);
 }
 
+/// The pipeline's interface lists each stage whose function may read a resource beyond its bound
+/// slots, in stage order, and only those.
+#[test]
+fn the_interface_lists_the_stages_that_read_beyond_their_slots() {
+    let p = profile("lavapipe");
+    let r = RenderLinkInputs::new();
+    for (vertex, fragment, stages) in [
+        (false, false, &[][..]),
+        (false, true, &[Stage::Fragment][..]),
+        (true, false, &[Stage::Vertex][..]),
+        (true, true, &[Stage::Vertex, Stage::Fragment][..]),
+    ] {
+        let mut vs = iface(Stage::Vertex, vec![], vec![]);
+        vs.reads_unbound_resources = vertex;
+        let mut fs = iface(Stage::Fragment, vec![], vec![]);
+        fs.reads_unbound_resources = fragment;
+        let (va, fa) = (artifact(vs, None), artifact(fs, None));
+        let linked = link(&[&va, &fa], &LinkInputs::Render(Box::new(r.clone())), &p)
+            .expect("link")
+            .interface;
+        assert_eq!(linked.unbound_reading_stages, stages);
+        assert_eq!(linked.reads_unbound_resources, vertex || fragment);
+    }
+}
+
 /// The graphics state states whether the vertex function selects its viewport and whether a stage
 /// declares `Layer`.
 #[test]
