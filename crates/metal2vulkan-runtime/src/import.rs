@@ -1280,8 +1280,13 @@ impl Device {
     ///
     /// The block lives, and `release` runs, as for `Device::import_dma_buf` (Unix): `release`,
     /// Metal's deallocator, runs once the memory is freed, and from then the pages are the
-    /// consumer's alone. Each import is one `VkDeviceMemory` allocation and counts against the
-    /// device's `maxMemoryAllocationCount`.
+    /// consumer's alone. The memory is freed only once a submission begun after the import was
+    /// made has completed. The work that used the block is one; an import given back with none
+    /// takes a submission of the runtime's own, which imports given back together share
+    /// ([`Metrics::import_settles`](crate::Metrics::import_settles)) and which completes behind
+    /// the work already on the queue. Where the device is lost or refuses that submission, the
+    /// memory is freed at once. Each import is one `VkDeviceMemory` allocation and counts against
+    /// the device's `maxMemoryAllocationCount`.
     ///
     /// Err: [`Limit::NoImport`] where the device does not import host
     /// memory; [`Limit::ImportType`] where the rule takes no type;

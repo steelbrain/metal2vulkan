@@ -74,6 +74,7 @@ mod render_pass;
 mod replay;
 mod ring;
 mod sampler;
+mod settle;
 mod shadow;
 mod stage;
 mod staging;

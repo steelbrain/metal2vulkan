@@ -432,6 +432,10 @@ pub(crate) enum Metric {
     SparseBinds,
     /// [`Metrics::sparse_bind_reads`].
     SparseBindReads,
+    /// [`Metrics::import_settles`].
+    ImportSettles,
+    /// [`Metrics::imports_held`].
+    ImportsHeld,
     /// [`Metrics::resolves`].
     Resolves,
     /// [`Metrics::preprocess_regions_remade`].
@@ -612,6 +616,8 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::UnreadTextureDeclarations,
     Metric::SparseBinds,
     Metric::SparseBindReads,
+    Metric::ImportSettles,
+    Metric::ImportsHeld,
     Metric::Resolves,
     Metric::PreprocessRegionsRemade,
     Metric::StageFills,
@@ -1375,6 +1381,10 @@ struct Atomics {
     restoring_make_shared_wait_nanos: AtomicU64,
     sparse_binds: AtomicU64,
     sparse_bind_reads: AtomicU64,
+    import_settles: AtomicU64,
+    imports_held: AtomicU64,
+    imports_held_max: AtomicU64,
+    imports_held_bytes_max: AtomicU64,
     sparse_bind_pending_max_nanos: AtomicU64,
     resolves: AtomicU64,
     preprocess_regions_remade: AtomicU64,
@@ -1699,6 +1709,8 @@ impl Counters {
             Metric::UnreadTextureDeclarations => &a.unread_texture_declarations,
             Metric::SparseBinds => &a.sparse_binds,
             Metric::SparseBindReads => &a.sparse_bind_reads,
+            Metric::ImportSettles => &a.import_settles,
+            Metric::ImportsHeld => &a.imports_held,
             Metric::Resolves => &a.resolves,
             Metric::PreprocessRegionsRemade => &a.preprocess_regions_remade,
             Metric::StageFills => &a.stage_fills,
@@ -2325,6 +2337,16 @@ impl Counters {
             a.maker_yields.fetch_add(1, Relaxed);
             a.maker_yield_nanos.fetch_add(nanos, Relaxed);
         }
+    }
+
+    /// One more import held as it was given back ([`Metrics::imports_held`]), with which `held` are,
+    /// of `bytes`.
+    pub(crate) fn import_held(&self, held: u64, bytes: u64) {
+        self.count(Metric::ImportsHeld);
+        self.atomics.imports_held_max.fetch_max(held, Relaxed);
+        self.atomics
+            .imports_held_bytes_max
+            .fetch_max(bytes, Relaxed);
     }
 
     /// `bytes` of memory handed to the block-maker thread to free ([`Gauges::unfreed_bytes`]), and
@@ -3296,6 +3318,10 @@ impl Counters {
             restoring_make_shared_wait_nanos: a.restoring_make_shared_wait_nanos.load(Relaxed),
             sparse_binds: a.sparse_binds.load(Relaxed),
             sparse_bind_reads: a.sparse_bind_reads.load(Relaxed),
+            import_settles: a.import_settles.load(Relaxed),
+            imports_held: a.imports_held.load(Relaxed),
+            imports_held_max: a.imports_held_max.load(Relaxed),
+            imports_held_bytes_max: a.imports_held_bytes_max.load(Relaxed),
             sparse_bind_pending_max_nanos: a.sparse_bind_pending_max_nanos.load(Relaxed),
             resolves: a.resolves.load(Relaxed),
             preprocess_regions_remade: a.preprocess_regions_remade.load(Relaxed),
@@ -5221,6 +5247,24 @@ pub struct Metrics {
     /// since the device was made, so the difference of two reads does not apply to it. A record
     /// the block-maker thread keeps as it frees the block, read by no part of the runtime.
     pub sparse_bind_pending_max_nanos: u64,
+    /// The runtime's own submissions that settled imports of host memory
+    /// ([`Device::import_host_memory`](crate::Device::import_host_memory)) given back before any
+    /// submission begun after their making: each one command buffer of one barrier, whose
+    /// completion the imports' frees and releases wait for, and one for every such import given
+    /// back by then. An import a command buffer used takes none. Not among
+    /// [`submissions`](Self::submissions). No Metal counterpart.
+    pub import_settles: u64,
+    /// Imports of host memory held as they were given back, because no submission begun after
+    /// their making had completed ([`Device::import_host_memory`](crate::Device::import_host_memory)):
+    /// each is freed, and its release runs, only once one has. An import whose work completed
+    /// before its last handle dropped is never among them. No Metal counterpart.
+    pub imports_held: u64,
+    /// The most of them held at once, each from its give-back to its `vkFreeMemory`. A maximum
+    /// since the device was made, so the difference of two reads does not apply to it.
+    pub imports_held_max: u64,
+    /// The most bytes they held at once, by their blocks' lengths; the maximum's own, which need
+    /// not be of the moment [`imports_held_max`](Self::imports_held_max) was.
+    pub imports_held_bytes_max: u64,
     /// Resolves of render passes' multisample attachments, each by Vulkan's resolve in the pass's
     /// rendering as it ends (`MTLStoreActionMultisampleResolve` and
     /// `MTLStoreActionStoreAndMultisampleResolve`): one per attachment a pass resolves, once per

@@ -607,6 +607,8 @@ pub(crate) struct Core {
     pub(crate) submit_calls: Arc<SubmitCalls>,
     /// What the device imports (`Device::import_dma_buf` on Unix, [`Device::import_host_memory`]).
     pub(crate) imports: Imports,
+    /// What the imports of host memory wait for before their pages go back to the consumer.
+    pub(crate) settle: crate::settle::Settle,
     /// What the device exports ([`Device::new_exported_block`]).
     pub(crate) exports: Exports,
     /// The blocks the consumer holds handles of, by number ([`Block`]): each claim goes once its
@@ -1475,6 +1477,7 @@ impl Device {
             pool,
             submit_calls,
             imports,
+            settle: crate::settle::Settle::default(),
             exports,
             claims: Mutex::new(HashMap::new()),
             places: Places::new(),
@@ -1998,7 +2001,9 @@ impl Device {
     /// cache's blob ([`DeviceOptions::pipeline_cache_dir`]) where the cache changed since its last
     /// write, waiting for a pipeline creation still running until the same deadline, and ends; it
     /// begins no write past the deadline, which it skips (`Metrics::pipeline_cache_writes_skipped`)
-    /// whether a creation or the waits before it took the time; then [`BlockMappings::unmap`] runs
+    /// whether a creation or the waits before it took the time; then each imported or exported
+    /// block given back before the call and not yet freed is freed, and an import's `release` runs,
+    /// on this thread; then [`BlockMappings::unmap`] runs
     /// on this thread for every allocation still mapped. A write begun before the deadline runs to
     /// its end, and where it ends past it the call answers false; cut short by the process's end,
     /// it leaves the blob as it was. After it, no runtime thread touches a block,
@@ -2008,7 +2013,8 @@ impl Device {
     /// device's last handle joins it, with no deadline, before it destroys anything the thread can
     /// reach.
     ///
-    /// It frees nothing: every allocation's memory and mapping stays valid until the process ends,
+    /// It frees nothing else: every other allocation's memory and mapping stays valid until the
+    /// process ends,
     /// or until the device's last handle drops, which then frees it without the hook. Later calls
     /// that need a runtime thread return [`Error::Quiesced`]: taking a block, a command buffer,
     /// an enqueue or commit, a zeroed Private buffer, and a listener. So does a call already
@@ -2244,6 +2250,11 @@ fn halt(
     }
     core.reaper.stop(deadline);
     idle &= finish(reaper, core, deadline, &mut left.reaper);
+    // What the block-maker thread had not freed as it stopped goes here, an import's release with
+    // it: a consumer may wait for its pages while it still holds the device.
+    if quiesce && idle {
+        memory::free_given_back(core, deadline);
+    }
     // The consumer's mappings go here, on the thread that stops the device, whichever thread
     // later drops the core's last reference and frees the memory.
     core.pool.unmap_all();
@@ -2870,6 +2881,7 @@ impl Drop for Core {
         memory::free_all(self);
         #[cfg(unix)]
         self.imports.destroy(&self.device);
+        self.settle.destroy(&self.device);
         self.stamps.destroy(&self.device, &self.counters);
         self.occlusion.destroy(&self.device, &self.counters);
         self.buffer_sets.destroy(&self.device, &self.counters);

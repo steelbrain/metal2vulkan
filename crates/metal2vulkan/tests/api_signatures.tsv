@@ -1751,6 +1751,10 @@ field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [
 field	metal2vulkan-runtime::Metrics.image_binds	pub image_binds: Timed
 field	metal2vulkan-runtime::Metrics.image_creates	pub image_creates: Timed
 field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: Timed
+field	metal2vulkan-runtime::Metrics.import_settles	pub import_settles: u64
+field	metal2vulkan-runtime::Metrics.imports_held	pub imports_held: u64
+field	metal2vulkan-runtime::Metrics.imports_held_bytes_max	pub imports_held_bytes_max: u64
+field	metal2vulkan-runtime::Metrics.imports_held_max	pub imports_held_max: u64
 field	metal2vulkan-runtime::Metrics.in_pass_barriers	pub in_pass_barriers: u64
 field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_execution_commands: u64
 field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64

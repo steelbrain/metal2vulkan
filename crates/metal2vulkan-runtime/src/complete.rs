@@ -1265,7 +1265,18 @@ impl Core {
     /// call that fails otherwise, which says nothing of what is pending, is made again
     /// ([`wait_through`]) until then.
     pub(crate) fn wait_progress(&self, value: u64, deadline: Option<Instant>) -> bool {
-        let semaphores = [self.done.progress];
+        self.wait_timeline(self.done.progress, value, deadline)
+    }
+
+    /// [`wait_progress`](Self::wait_progress), of any timeline of the device's that a submission
+    /// signals.
+    pub(crate) fn wait_timeline(
+        &self,
+        timeline: vk::Semaphore,
+        value: u64,
+        deadline: Option<Instant>,
+    ) -> bool {
+        let semaphores = [timeline];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
@@ -1275,7 +1286,7 @@ impl Core {
             let left = deadline.map_or(u64::MAX, |deadline| {
                 nanos(deadline.saturating_duration_since(Instant::now()))
             });
-            // SAFETY: the progress semaphore is the device's.
+            // SAFETY: the timeline is the device's.
             match unsafe { self.device.wait_semaphores(&wait, left) } {
                 Err(vk::Result::TIMEOUT) => Ok(()),
                 Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => {

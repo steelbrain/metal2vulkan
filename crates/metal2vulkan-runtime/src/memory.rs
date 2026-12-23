@@ -112,9 +112,10 @@ pub(crate) const QUIET_NANOS: u64 = 1_000_000_000;
 pub(crate) const IDLE_LONG_BYTES: u64 = 256 << 20;
 
 /// How soon the block-maker thread reads again a sparse bind that an imported block given back
-/// waits for ([`bound`]): a bind completes with no retirement round to wake the thread where no
-/// submission waited for it, so the thread looks again this often, and only while such a block is
-/// the oldest owned one given back.
+/// waits for ([`bound`]), or the submission that settles an import of host memory given back
+/// ([`crate::settle`]): either completes with no retirement round to wake the thread where no
+/// submission of the device's work waited for it, so the thread looks again this often, and only
+/// while such a block is the oldest owned one given back.
 const BIND_POLL_NANOS: u64 = 1_000_000;
 
 /// How soon after a free of its class and length, in nanoseconds of
@@ -845,6 +846,9 @@ pub(crate) struct Block {
     /// An import's release, which runs once its memory is freed: behind a lock, as the block is
     /// shared between threads and the release is only `Send`.
     release: Mutex<Option<Release>>,
+    /// Of host memory's import, the number of its making, by which its pages wait to go back
+    /// ([`crate::settle::Settle`]); 0 for any other block, which waits for nothing.
+    made: u64,
     /// The block whose allocation this block's buffer is bound in ([`surface_view`]): given back
     /// after this one, so the block-maker thread destroys the buffer before it frees the memory.
     _under: Option<Arc<Block>>,
@@ -887,6 +891,7 @@ impl Block {
             memory,
             core,
             release: Mutex::new(None),
+            made: 0,
             _under: None,
             _chunks: Vec::new(),
             aliases: None,
@@ -909,10 +914,18 @@ impl Block {
     /// An import's block ([`import`]), whose `release` runs once its memory is freed.
     pub(crate) fn imported(memory: Memory, core: Arc<Core>, release: Option<Release>) -> Block {
         note(&core, &memory);
+        let made = match memory.own {
+            Some(Own::Import {
+                handle: crate::ImportHandle::HostMemory,
+                ..
+            }) => core.settle.made(),
+            _ => 0,
+        };
         Block {
             memory,
             core,
             release: Mutex::new(release),
+            made,
             _under: None,
             _chunks: Vec::new(),
             addressed: None,
@@ -938,6 +951,7 @@ impl Block {
             memory,
             core,
             release: Mutex::new(None),
+            made: 0,
             _under: Some(under),
             _chunks: Vec::new(),
             addressed: None,
@@ -967,13 +981,29 @@ fn note(core: &Core, memory: &Memory) {
     (core.spans).made(memory.buffer, memory.address, memory.len, kind);
 }
 
+/// An imported or exported block given back, for the block-maker thread to free.
+struct Given {
+    memory: Memory,
+    /// An import's, which runs once the memory is freed.
+    release: Option<Release>,
+    /// The number of the making it waits to see settled ([`crate::settle::Settle`]), else 0.
+    made: u64,
+}
+
 impl Drop for Block {
     fn drop(&mut self) {
         if self.memory.own.is_some() {
             let release = (self.release.get_mut())
                 .unwrap_or_else(PoisonError::into_inner)
                 .take();
-            self.core.pool.give_back_own(self.memory, release);
+            let (settle, len) = (&self.core.settle, self.memory.len);
+            // Settled already, it waits for nothing.
+            let held = self.made != 0 && settle.hold(&self.core, self.made, len);
+            self.core.pool.give_back_own(Given {
+                memory: self.memory,
+                release,
+                made: if held { self.made } else { 0 },
+            });
         } else {
             self.core.pool.give_back(self.memory);
         }
@@ -1422,7 +1452,7 @@ struct State {
     allocations: [Vec<Allocation>; 2],
     /// Imported and exported blocks given back, with the imports' releases, for the block-maker
     /// thread to free, each with its [`Wait`].
-    owned: VecDeque<((Memory, Option<Release>), Wait)>,
+    owned: VecDeque<(Given, Wait)>,
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
     /// free.
     loose: VecDeque<Loose>,
@@ -3033,14 +3063,14 @@ impl Pool {
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
     /// run an import's release. It counts as a release waiting until it is freed.
-    pub(crate) fn give_back_own(&self, memory: Memory, release: Option<Release>) {
+    fn give_back_own(&self, given: Given) {
         // Noted under the lock, as a release's ([`release`](Self::release)).
         let mut state = self.lock();
         let wait = self.noted();
         // Counted under the lock, before the block-maker thread can take it.
         self.counters.rise(Gauge::ReleasesWaiting);
-        self.counters.given_back(memory.len);
-        state.owned.push_back(((memory, release), wait));
+        self.counters.given_back(given.memory.len);
+        state.owned.push_back((given, wait));
         self.wake(&mut state);
     }
 
@@ -3605,9 +3635,11 @@ pub(crate) fn run(core: Arc<Core>) {
             pool.changed.notify_all();
             continue;
         }
-        // Whether the oldest imported block given back waits for its sparse bind ([`bound`]),
-        // which no retirement round may follow: the thread looks again within [`BIND_POLL_NANOS`].
+        // Whether the oldest imported block given back waits for its sparse bind ([`bound`]), or
+        // for the submission that settles it ([`crate::settle`]), which no retirement round may
+        // follow: the thread looks again within [`BIND_POLL_NANOS`].
         let mut binding = false;
+        let mut settling = false;
         // One thing given back a pass, at most: the objects held for work first, which go to the
         // reaper with no free here, so no free of memory holds them; then the owned blocks, then
         // the loose memory. The idle rule takes its turn in the same pass, so idle memory goes
@@ -3647,27 +3679,28 @@ pub(crate) fn run(core: Arc<Core>) {
                 OWNED,
                 &mut held,
                 |_, _| false,
-                |(memory, _)| {
-                    let done = bound(&core, memory);
-                    binding = !done;
-                    done
+                |given| {
+                    binding = !bound(&core, &given.memory);
+                    settling = !binding && !core.settle.over(&core, given.made);
+                    !binding && !settling
                 },
             );
             if binding {
                 core.counters.count(Metric::SparseBindReads);
                 bind_since.get_or_insert_with(crate::host_time);
             }
-            if let Some(((memory, release), free)) = own {
+            if let Some((given, free)) = own {
                 drop(state);
                 if let Some(since) = bind_since.take() {
                     (core.counters).bind_pending(crate::host_time().saturating_sub(since));
                 }
-                free_own(&core, &memory, release);
+                let len = given.memory.len;
+                free_own(&core, given);
                 if let Some(free) = free {
                     free.ended();
                 }
                 core.counters.fall(Gauge::ReleasesWaiting);
-                core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
+                core.counters.fall_by(Gauge::UnfreedBytes, len);
                 state = pool.lock();
                 break 'given true;
             }
@@ -3732,7 +3765,7 @@ pub(crate) fn run(core: Arc<Core>) {
             Idle::Freed | Idle::Recheck => continue,
             Idle::Wake(wake) => wake,
         };
-        if binding {
+        if binding || settling {
             wake = wake.min(Wake {
                 at: Some(clock.saturating_add(BIND_POLL_NANOS)),
                 events: None,
@@ -4842,6 +4875,7 @@ pub(crate) fn sparse_block(
         memory,
         core: Arc::clone(core),
         release: Mutex::new(None),
+        made: 0,
         _under: None,
         _chunks: chunks,
         addressed: None,
@@ -5134,7 +5168,12 @@ pub(crate) unsafe fn surface_view(
 /// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
 /// of each of its chunks, the memory alone, the
 /// last one's release after it. The submissions made during the `vkFreeMemory` are counted.
-fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
+fn free_own(core: &Core, given: Given) {
+    let Given {
+        memory,
+        release,
+        made,
+    } = given;
     (core.spans).freed(memory.buffer, core.pool.in_flight(), None);
     // SAFETY: no GPU work that uses the block is pending (a command buffer or upload that uses it
     // holds it until it retires), and no buffer of it is left. A sparse buffer's bind, the one use
@@ -5160,6 +5199,9 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
     core.counters.fall(Gauge::Blocks);
+    if made != 0 {
+        core.settle.let_go(memory.len);
+    }
     match memory.own {
         Some(Own::Export { bytes, .. }) => core.counters.export_freed(bytes),
         Some(Own::Surface { .. }) => {
@@ -5304,6 +5346,37 @@ fn free_allocation(core: &Core, allocation: Allocation) {
     }
 }
 
+/// As the device is quiesced, its threads ended and every command buffer retired: frees the
+/// imported and exported blocks given back that the block-maker thread had not freed as it
+/// stopped, on this thread, and runs the imports' releases. One given back later goes at teardown
+/// ([`free_all`]), as does one whose sparse bind is pending or whose settling submission has not
+/// completed by `deadline` ([`crate::settle`]), and those after it.
+pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
+    loop {
+        let (given, wait) = {
+            let mut state = core.pool.lock();
+            let Some(own) = state.owned.pop_front() else {
+                state.set_behind(&core.counters, OWNED, 0);
+                return;
+            };
+            own
+        };
+        let mut still = wait;
+        if !(still.over(core)
+            && bound(core, &given.memory)
+            && core.settle.now(core, given.made, deadline))
+        {
+            let mut state = core.pool.lock();
+            state.owned.push_front((given, still));
+            return;
+        }
+        let len = given.memory.len;
+        free_own(core, given);
+        core.counters.fall(Gauge::ReleasesWaiting);
+        core.counters.fall_by(Gauge::UnfreedBytes, len);
+    }
+}
+
 /// At teardown, after the block-maker thread is joined and every resource is freed: frees the
 /// imported and exported blocks given back and runs the imports' releases, then every
 /// allocation, each after the
@@ -5329,17 +5402,19 @@ pub(crate) fn free_all(core: &mut Core) {
         core.counters.fall(Gauge::ReleasesWaiting);
         crate::reaper::free(core, object);
     }
-    let (owned, loose): (Vec<(Memory, Option<Release>)>, Vec<Loose>) = {
+    let (owned, loose): (Vec<Given>, Vec<Loose>) = {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
         (
             state.owned.drain(..).map(|(own, _)| own).collect(),
             state.loose.drain(..).collect(),
         )
     };
-    for (memory, release) in owned {
-        free_own(core, &memory, release);
+    for given in owned {
+        core.settle.now(core, given.made, None);
+        let len = given.memory.len;
+        free_own(core, given);
         core.counters.fall(Gauge::ReleasesWaiting);
-        core.counters.fall_by(Gauge::UnfreedBytes, memory.len);
+        core.counters.fall_by(Gauge::UnfreedBytes, len);
     }
     for loose in loose {
         let bytes = loose.bytes();

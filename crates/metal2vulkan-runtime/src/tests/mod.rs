@@ -237,6 +237,7 @@ mod sampler_writes;
 mod sampling;
 mod set_pools;
 mod set_reuse;
+mod settle;
 mod shadow;
 mod shadow_clear_twin;
 mod signed_zeros;

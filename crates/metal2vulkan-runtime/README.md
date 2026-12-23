@@ -1050,7 +1050,8 @@ consumer's.
   instead. On NVIDIA's Linux driver (620.70.06, an RTX 3090), a pointer into a mapping of a
   udmabuf is refused with `VK_ERROR_OUT_OF_DEVICE_MEMORY` in each type its query offers, and the
   process's later allocations fail too: a device-local one after either refusal, and a host-cached
-  one after the refusal in the host-cached type.
+  one after the refusal in the host-cached type. Its memory is freed, and `release` runs, only once
+  a submission begun after the import was made has completed (Settled imports, below).
 - `Device::import_dma_buf((fd, bytes), length, release)` (unix) imports `bytes` of a dma-buf as a
   block of `length` bytes (Padding, below)
   (`VK_EXT_external_memory_dma_buf`) only on a device whose Shared memory type is host-coherent,
@@ -1214,6 +1215,26 @@ buffer committed before then that may reach past what it keeps has retired (one 
 address alone; Memory blocks and buffers); then the block-maker thread frees its memory, which
 ends the import, and runs `release`, Metal's deallocator, after it (at teardown, on the thread
 that tears down). Neither `BlockMappings` hook runs for an imported block.
+
+Settled imports: an import of host memory is freed, and its `release` runs, only once a submission
+with a command buffer, begun after the import was made, has completed. The submission of the work
+that used the block is one, and so is any other of the device's, so an import the GPU used waits
+for nothing more. For one given back that no submission followed, the block-maker thread makes a
+submission of its own as it meets it, one command buffer with one barrier, counted in
+`Metrics::import_settles` and not in `Metrics::submissions`. Imports given back together share it,
+no handler runs for it, and the thread looks for its completion each millisecond without waiting
+in the driver. `Metrics::imports_held` counts the imports given back before any such submission had
+completed, and `Metrics::imports_held_max` and `Metrics::imports_held_bytes_max` the most of them,
+and of their bytes, held at once. The submission completes behind the work already on the queue, so
+a `release` can wait for work committed after its block was given back; a consumer signals no event
+that such work waits for only from the `release`. Where the device is lost, or refuses that
+submission, the memory is freed and `release` runs at once. `Device::quiesce` frees what was given
+back before it, and the device's teardown the rest, so no `release` is left once the last handle's
+drop returned. The rule is the same on every device, as no Vulkan query names the drivers that need
+it: Intel's driver for Windows (101.2140, on a UHD Graphics 630) loses the device where the pages
+of an import that no completed submission followed are unmapped within some tens of microseconds
+of its making, with other work in flight or before the queue's first submission, though
+`vkFreeMemory` has returned.
 
 Each live import costs every submission host time in the driver, whether that submission uses it
 or not. On Mesa's AMD driver (RADV), every imported or exportable allocation is on a device-wide
@@ -1907,6 +1928,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   command buffer completes. Every command buffer completes on one progress timeline, so a free
   that waits for such a command buffer submitted behind a long one that reaches only what it
   keeps waits for that one too.
+- An import of host memory that no submission followed is freed only behind a small submission of
+  the runtime's own, which completes behind the work already on the queue (Settled imports): its
+  `release` runs later than Metal runs the deallocator of a no-copy buffer nothing used.
 - Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
 - Vulkan defines host access only through its own mapping and through host-pointer imports. For an aliased write to an imported dma-buf, the order rests on the pages being the same and the type being host-coherent, measured on the Radeon 780M (RADV), not on a sentence of the spec.
 - The first acquire of a texture in place over a dma-buf's import names the general layout as its old one, though the runtime has released nothing yet and the image was made undefined. Table 17 implies a layout for Direct3D 11 handles alone, so the first acquire's old layout is by the same convention as later ones, not by a sentence.
@@ -5177,14 +5201,17 @@ cache changed since its last write and end, and then runs `BlockMappings::unmap`
 thread for every allocation still mapped. The reaper's write waits for a pipeline creation still
 running until the same deadline, and no write begins past it, whether a creation or quiesce's
 earlier waits took the time: it is skipped (`Metrics::pipeline_cache_writes_skipped`). A write
-begun before the deadline runs to its end, and where it ends past it quiesce answers false. It frees nothing: every block's memory and mapping stays valid until
-the process ends. After it, no runtime thread touches a block; later calls that need a thread
-return `Error::Quiesced`, and so does a thread waiting in `CommandQueue::command_buffer` for a
-place in its queue. It answers true once the GPU went idle and every thread ended in time,
-and false at once in a handler or a listener, whose thread cannot wait for itself. A second call
-returns at once, with the first call's answer, or false while the first still runs. After a true
-answer, the last handle dropped on the consumer's thread tears the device down in that drop:
-every gauge reads zero as it returns. After a false answer a runtime thread can still be in the driver (the completion
+begun before the deadline runs to its end, and where it ends past it quiesce answers false. The
+imported and exported blocks given back before it are freed in it, and the imports' `release`s run
+on the calling thread, before that `unmap`. It frees nothing else: every other block's memory and
+mapping stays valid until the process ends. After it, no runtime thread touches a block; later
+calls that need a thread return `Error::Quiesced`, and so does a thread waiting in
+`CommandQueue::command_buffer` for a place in its queue. It answers true once the GPU went idle and
+every thread ended in time, and false at once in a handler or a listener, whose thread cannot wait
+for itself. A second call returns at once, with the first call's answer, or false while the first
+still runs. After a true answer, the last handle dropped on the consumer's thread tears the device
+down in that drop: every gauge reads zero as it returns. After a false answer a runtime thread can
+still be in the driver (the completion
 thread in `vkWaitSemaphores` with no timeout where the GPU did not go idle, which on NVIDIA's
 driver lasts until a later submission that after quiesce the runtime never makes, or in its
 retirement calls once a handler that held it returns, and the reaper or the block-maker in a

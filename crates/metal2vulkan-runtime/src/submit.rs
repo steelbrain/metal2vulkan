@@ -4370,31 +4370,19 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
         let first = info.commands.first().map(|command| command.command_buffer);
         lock(&core.work.waiting_infos).push((first, waits));
     }
+    // Read before the call begins: the makings of imports it follows (`crate::settle`).
+    let makings = core.settle.makings();
     let call = core.submit_calls.enter();
     if call.entered_in_free() {
         core.counters.count(Metric::SubmissionsDuringFrees);
     }
     let began = times::host_time();
-    // For the device tests: the call fails as out of device memory, before the driver is called,
-    // once the calls to pass have gone (`Core::fail_submits`, `Core::pass_submits`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let failed = {
-        let (ordering, less) = (Ordering::Relaxed, |left: u32| left.checked_sub(1));
-        (core.pass_submits.try_update(ordering, ordering, less)).is_err()
-            && (core.fail_submits.try_update(ordering, ordering, less)).is_ok()
-    };
-    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-    let failed = false;
-    let result = match failed {
-        true => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
-        // SAFETY: every command buffer is executable and in no other pending submission; each
-        // wait is a sparse bind's, on a signal submitted earlier, an exported surface's release
-        // point (a sync file imported into its own binary semaphore for this one wait,
-        // `crate::release`), or a consumer drawable acquire binary semaphore
-        // (`CommandBuffer::acquire_drawable`), and every signal raises its semaphore; the queue is
-        // held.
-        false => unsafe { core.device.queue_submit2(*queue, &infos, vk::Fence::null()) },
-    };
+    // SAFETY: every command buffer is executable and in no other pending submission; each wait is
+    // a sparse bind's, on a signal submitted earlier, an exported surface's release point (a sync
+    // file imported into its own binary semaphore for this one wait, `crate::release`), or a
+    // consumer drawable acquire binary semaphore (`CommandBuffer::acquire_drawable`), and every
+    // signal raises its semaphore; the queue is held.
+    let result = unsafe { queue_submit2(core, *queue, &infos) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     std::thread::sleep(std::time::Duration::from_millis(
         core.late_submits.load(Ordering::Relaxed),
@@ -4411,6 +4399,7 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
     let met_free = Some(met_free);
     result
         .map(|()| {
+            (core.settle).submitted(core, makings, || last_work(core, &merged));
             for (cb, waits) in part
                 .iter()
                 .filter_map(|staged| staged.binary_waits.as_ref())
@@ -4419,6 +4408,44 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<(), (vk::Resu
             }
         })
         .map_err(|result| (result, Timed { nanos, met_free }))
+}
+
+/// `vkQueueSubmit2` with no fence. For the device tests, the call fails as out of device memory,
+/// before the driver is called, once the calls to pass have gone (`Core::fail_submits`,
+/// `Core::pass_submits`).
+///
+/// # Safety
+///
+/// As `vkQueueSubmit2`'s; `queue` is the device's, held for the call.
+pub(crate) unsafe fn queue_submit2(
+    core: &Core,
+    queue: vk::Queue,
+    infos: &[vk::SubmitInfo2<'_>],
+) -> Result<(), vk::Result> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    {
+        let (ordering, less) = (Ordering::Relaxed, |left: u32| left.checked_sub(1));
+        if (core.pass_submits.try_update(ordering, ordering, less)).is_err()
+            && (core.fail_submits.try_update(ordering, ordering, less)).is_ok()
+        {
+            return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+        }
+    }
+    // SAFETY: the caller's.
+    unsafe { core.device.queue_submit2(queue, infos, vk::Fence::null()) }
+}
+
+/// The progress value that completes after a command buffer of `infos`: the last one signalled,
+/// where a command buffer lies at or before its signal.
+fn last_work(core: &Core, infos: &[Info<'_>]) -> Option<u64> {
+    let (last, value) = (infos.iter().enumerate().rev()).find_map(|(index, info)| {
+        (info.signals.iter())
+            .find(|signal| signal.semaphore == core.done.progress)
+            .map(|signal| (index, signal.value))
+    })?;
+    (infos[..=last].iter())
+        .any(|info| !info.commands.is_empty())
+        .then_some(value)
 }
 
 /// Withdraws the command buffers of the guest's from `parts`, the parts of a submission whose
