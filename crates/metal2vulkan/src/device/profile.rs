@@ -173,37 +173,25 @@ impl DeviceProfile {
             IDENTITY_SAMPLER_DESCRIPTORS as SAMPLERS, IDENTITY_STORAGE_IMAGES as STORAGE,
             SECOND_PLANE_SAMPLED_IMAGES as SAMPLED,
         };
-        let l = &self.fields.limits;
-        let resources = (SAMPLED + STORAGE).saturating_add(l.max_color_attachments);
+        let colors = self.fields.limits.max_color_attachments;
+        let resources = (SAMPLED + STORAGE).saturating_add(colors);
         [
             (
                 VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages,
                 SAMPLED,
-                l.max_per_stage_descriptor_update_after_bind_sampled_images,
             ),
             (
                 VkLimit::MaxDescriptorSetUpdateAfterBindSampledImages,
                 SAMPLED,
-                l.max_descriptor_set_update_after_bind_sampled_images,
             ),
-            (
-                VkLimit::MaxPerStageUpdateAfterBindResources,
-                resources,
-                l.max_per_stage_update_after_bind_resources,
-            ),
+            (VkLimit::MaxPerStageUpdateAfterBindResources, resources),
             (
                 VkLimit::MaxUpdateAfterBindDescriptorsInAllPools,
                 SAMPLED + STORAGE + SAMPLERS,
-                l.max_update_after_bind_descriptors_in_all_pools,
             ),
         ]
         .into_iter()
-        .find(|&(_, required, available)| available < required)
-        .map(|(limit, required, available)| Capability::Limit {
-            limit,
-            required: u64::from(required),
-            available: u64::from(available),
-        })
+        .find_map(|(limit, required)| self.over(limit, u64::from(required)))
     }
 
     /// Whether a kernel compiled for the profile reaches each constant-space buffer argument that

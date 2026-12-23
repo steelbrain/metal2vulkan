@@ -47,7 +47,6 @@ use crate::air::ir::{
 use crate::air::Entry;
 use crate::budget::{tree_bytes, Growth, Meter};
 use crate::device::function_storage;
-use crate::device::profile::Limits;
 use crate::device::requirements::VkLimit;
 use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
@@ -159,49 +158,37 @@ impl DescriptorCounts {
         .sum()
     }
 
-    /// The first per-stage limit these counts exceed on `limits`: `(limit, required, available)`.
-    pub fn exceeded(&self, limits: &Limits) -> Option<(VkLimit, u64, u64)> {
-        let l = limits;
+    /// The first per-stage limit of `p` these counts are past.
+    pub fn over(&self, p: &DeviceProfile) -> Option<Capability> {
         [
-            (
-                VkLimit::MaxPerStageDescriptorSamplers,
-                u64::from(self.samplers),
-                l.max_per_stage_descriptor_samplers,
-            ),
+            (VkLimit::MaxPerStageDescriptorSamplers, self.samplers),
             (
                 VkLimit::MaxPerStageDescriptorUniformBuffers,
-                u64::from(self.uniform_buffers),
-                l.max_per_stage_descriptor_uniform_buffers,
+                self.uniform_buffers,
             ),
             (
                 VkLimit::MaxPerStageDescriptorStorageBuffers,
-                u64::from(self.storage_buffers),
-                l.max_per_stage_descriptor_storage_buffers,
+                self.storage_buffers,
             ),
             (
                 VkLimit::MaxPerStageDescriptorSampledImages,
-                u64::from(self.sampled_images),
-                l.max_per_stage_descriptor_sampled_images,
+                self.sampled_images,
             ),
             (
                 VkLimit::MaxPerStageDescriptorStorageImages,
-                u64::from(self.storage_images),
-                l.max_per_stage_descriptor_storage_images,
+                self.storage_images,
             ),
-            (
-                VkLimit::MaxPerStageResources,
-                self.resources(),
-                l.max_per_stage_resources,
-            ),
+        ]
+        .map(|(limit, n)| (limit, u64::from(n)))
+        .into_iter()
+        .chain([
+            (VkLimit::MaxPerStageResources, self.resources()),
             (
                 VkLimit::MaxPerStageDescriptorAccelerationStructures,
                 u64::from(self.acceleration_structures),
-                l.max_per_stage_descriptor_acceleration_structures,
             ),
-        ]
-        .into_iter()
-        .map(|(limit, n, max)| (limit, n, u64::from(max)))
-        .find(|(_, n, max)| n > max)
+        ])
+        .find_map(|(limit, n)| p.over(limit, n))
     }
 }
 
@@ -1536,16 +1523,8 @@ fn finish(
     sync::memory_model::finish_coherent_slots(&mut cx, &slots)?;
     charge_facts(&cx, fact_bytes, m)?;
     let descriptors = cx.descriptors;
-    if let Some((limit, required, available)) = descriptors.exceeded(&p.fields().limits) {
-        return Err(Unsupported::needs(
-            Feature::DescriptorCount,
-            Capability::Limit {
-                limit,
-                required,
-                available,
-            },
-        )
-        .into());
+    if let Some(over) = descriptors.over(p) {
+        return Err(Unsupported::needs(Feature::DescriptorCount, over).into());
     }
 
     let placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
@@ -1913,18 +1892,18 @@ mod tests {
     /// `maxPerStageResources`, and color attachments count only there.
     #[test]
     fn descriptor_counts_check_every_per_stage_limit() {
-        let limits = Limits {
-            max_per_stage_descriptor_samplers: 2,
-            max_per_stage_descriptor_uniform_buffers: 2,
-            max_per_stage_descriptor_storage_buffers: 2,
-            max_per_stage_descriptor_sampled_images: 2,
-            max_per_stage_descriptor_storage_images: 2,
-            max_per_stage_resources: 4,
-            max_per_stage_descriptor_acceleration_structures: 2,
-            ..Limits::default()
-        };
+        let mut p = crate::pipeline::testing::profile("lavapipe").expect("profile");
+        p.edit(|x| {
+            x.limits.max_per_stage_descriptor_samplers = 2;
+            x.limits.max_per_stage_descriptor_uniform_buffers = 2;
+            x.limits.max_per_stage_descriptor_storage_buffers = 2;
+            x.limits.max_per_stage_descriptor_sampled_images = 2;
+            x.limits.max_per_stage_descriptor_storage_images = 2;
+            x.limits.max_per_stage_resources = 4;
+            x.limits.max_per_stage_descriptor_acceleration_structures = 2;
+        });
         let none = DescriptorCounts::default();
-        assert_eq!(none.exceeded(&limits), None);
+        assert_eq!(none.over(&p), None);
         let cases: [(DescriptorCounts, VkLimit); 7] = [
             (
                 DescriptorCounts {
@@ -1979,7 +1958,11 @@ mod tests {
             ),
         ];
         for (c, limit) in cases {
-            assert_eq!(c.exceeded(&limits).map(|e| e.0), Some(limit), "{c:?}");
+            let over = c.over(&p);
+            assert!(
+                matches!(over, Some(Capability::Limit { limit: l, .. }) if l == limit),
+                "{c:?}: {over:?}"
+            );
         }
         let samplers_are_no_resource = DescriptorCounts {
             samplers: 2,
@@ -1987,7 +1970,7 @@ mod tests {
             sampled_images: 2,
             ..none
         };
-        assert_eq!(samplers_are_no_resource.exceeded(&limits), None);
+        assert_eq!(samplers_are_no_resource.over(&p), None);
         assert_eq!(samplers_are_no_resource.descriptors(), 6);
         let sum = samplers_are_no_resource.plus(&DescriptorCounts {
             storage_buffers: 1,

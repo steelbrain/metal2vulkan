@@ -54,7 +54,7 @@ use crate::budget::Meter;
 use crate::cache::VariantKey;
 use crate::device::requirements::{Requirements, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, DescriptorError, Error, Feature, IdentityCause, Unsupported};
+use crate::error::{DescriptorError, Error, Feature, IdentityCause, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::metal;
 use crate::pipeline::artifact::{
@@ -747,13 +747,11 @@ fn layout(
         true => INPUT_ATTACHMENT_SET + 1,
         false => 1 + u32::from(heap_set.is_some()) + u32::from(planes_set.is_some()),
     };
-    if sets > limits.max_bound_descriptor_sets {
-        return Err(limit_error(
-            VkLimit::MaxBoundDescriptorSets,
-            u64::from(sets),
-            u64::from(limits.max_bound_descriptor_sets),
-        ));
-    }
+    p.within(
+        Feature::DescriptorCount,
+        VkLimit::MaxBoundDescriptorSets,
+        u64::from(sets),
+    )?;
     let mut push_constants = Vec::new();
     for i in ifaces {
         if let Some((offset, size)) = i.push.push_range {
@@ -1068,46 +1066,28 @@ pub fn heap_unused_while_pending(p: &DeviceProfile) -> bool {
     p.fields().descriptors.update_unused_while_pending
 }
 
-fn limit_error(limit: VkLimit, required: u64, available: u64) -> Error {
-    Unsupported::needs(
-        Feature::DescriptorCount,
-        Capability::Limit {
-            limit,
-            required,
-            available,
-        },
-    )
-    .into()
-}
-
 /// The `maxDescriptorSet*` sums of set 0, whose bindings are the buffers and acceleration
 /// structures bound at buffer slots: every texture and sampler is in set 1's arrays.
 fn check_set_limits(bindings: &[DescriptorBinding], p: &DeviceProfile) -> Result<(), Error> {
-    let l = &p.fields().limits;
-    for (limit, ty, max) in [
+    for (limit, ty) in [
         (
             VkLimit::MaxDescriptorSetAccelerationStructures,
             vk::DescriptorType::ACCELERATION_STRUCTURE_KHR,
-            l.max_descriptor_set_acceleration_structures,
         ),
         (
             VkLimit::MaxDescriptorSetUniformBuffers,
             vk::DescriptorType::UNIFORM_BUFFER,
-            l.max_descriptor_set_uniform_buffers,
         ),
         (
             VkLimit::MaxDescriptorSetStorageBuffers,
             vk::DescriptorType::STORAGE_BUFFER,
-            l.max_descriptor_set_storage_buffers,
         ),
     ] {
         let need: u64 = (bindings.iter())
             .filter(|b| b.ty == ty)
             .map(|b| u64::from(b.count))
             .sum();
-        if need > u64::from(max) {
-            return Err(limit_error(limit, need, u64::from(max)));
-        }
+        p.within(Feature::DescriptorCount, limit, need)?;
     }
     Ok(())
 }

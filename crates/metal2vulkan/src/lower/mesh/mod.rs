@@ -455,18 +455,7 @@ pub fn stage_workgroup_limit(
 /// (the function's own workgroup memory joins that check where it is planned).
 pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
     let bytes = arena::payload_bytes(size);
-    let available = cx.profile.fields().limits.mesh.max_task_payload_size;
-    if bytes > u64::from(available) {
-        return Err(Unsupported::needs(
-            Feature::MeshShading,
-            Capability::Limit {
-                limit: VkLimit::MaxTaskPayloadSize,
-                required: bytes,
-                available: u64::from(available),
-            },
-        )
-        .into());
-    }
+    (cx.profile).within(Feature::MeshShading, VkLimit::MaxTaskPayloadSize, bytes)?;
     workgroup_limit(cx).check(0)
 }
 
@@ -543,30 +532,11 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     }
     // `OutputVertices` and `OutputPrimitivesEXT` are the type's `NV` and `NP`, each within the
     // device's limit.
-    let limits = &cx.profile.fields().limits.mesh;
-    for (limit, required, available) in [
-        (
-            VkLimit::MaxMeshOutputVertices,
-            shape.vertices,
-            limits.max_mesh_output_vertices,
-        ),
-        (
-            VkLimit::MaxMeshOutputPrimitives,
-            shape.primitives,
-            limits.max_mesh_output_primitives,
-        ),
+    for (limit, required) in [
+        (VkLimit::MaxMeshOutputVertices, shape.vertices),
+        (VkLimit::MaxMeshOutputPrimitives, shape.primitives),
     ] {
-        if required > available {
-            return Err(Unsupported::needs(
-                Feature::MeshShading,
-                Capability::Limit {
-                    limit,
-                    required: u64::from(required),
-                    available: u64::from(available),
-                },
-            )
-            .into());
-        }
+        (cx.profile).within(Feature::MeshShading, limit, u64::from(required))?;
     }
     let point_size = out
         .vertex
@@ -914,18 +884,11 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
                 )
                 .into());
             }
-            let max = cx.profile.fields().limits.max_clip_distances;
-            if count > max {
-                return Err(Unsupported::needs(
-                    Feature::ClipDistance,
-                    Capability::Limit {
-                        limit: VkLimit::MaxClipDistances,
-                        required: u64::from(count),
-                        available: u64::from(max),
-                    },
-                )
-                .into());
-            }
+            cx.profile.within(
+                Feature::ClipDistance,
+                VkLimit::MaxClipDistances,
+                u64::from(count),
+            )?;
             contract(cx, StageBuiltin::ClipDistance { count });
             MeshStrategy::ClipDistance {
                 output: builtin(cx, B::ClipDistance, Element::Floats(count), false),

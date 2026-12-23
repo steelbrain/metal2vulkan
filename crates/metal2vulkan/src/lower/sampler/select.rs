@@ -988,43 +988,13 @@ fn const_lane(cx: &SelectCx<'_>, v: Value, n: u8, lane: u32) -> Option<i32> {
 /// Every offset component in `k` lies in the device's texel offset range (`gather`: the gather
 /// range), else `Unsupported{TexelOffset}` naming the first limit it breaks.
 fn in_device_range(cx: &SelectCx<'_>, k: &[i32], gather: bool) -> Result<(), Error> {
-    let limits = &cx.profile.fields().limits;
-    let (min, max, lo, hi) = if gather {
-        (
-            limits.min_texel_gather_offset,
-            limits.max_texel_gather_offset,
-            VkLimit::MinTexelGatherOffset,
-            VkLimit::MaxTexelGatherOffset,
-        )
-    } else {
-        (
-            limits.min_texel_offset,
-            limits.max_texel_offset,
-            VkLimit::MinTexelOffset,
-            VkLimit::MaxTexelOffset,
-        )
+    let [low, high] = match gather {
+        true => [VkLimit::MinTexelGatherOffset, VkLimit::MaxTexelGatherOffset],
+        false => [VkLimit::MinTexelOffset, VkLimit::MaxTexelOffset],
     };
     for x in k {
-        let (limit, required, available) = if *x < min {
-            (
-                lo,
-                u64::from(x.unsigned_abs()),
-                u64::from(min.unsigned_abs()),
-            )
-        } else if i64::from(*x) > i64::from(max) {
-            (hi, u64::from(x.unsigned_abs()), u64::from(max))
-        } else {
-            continue;
-        };
-        return Err(Unsupported::needs(
-            Feature::TexelOffset,
-            Capability::Limit {
-                limit,
-                required,
-                available,
-            },
-        )
-        .into());
+        let limit = if *x < 0 { low } else { high };
+        (cx.profile).within(Feature::TexelOffset, limit, u64::from(x.unsigned_abs()))?;
     }
     Ok(())
 }

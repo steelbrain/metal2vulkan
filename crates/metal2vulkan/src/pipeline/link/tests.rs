@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::device::derive::vk_stage;
 use crate::device::subgroup::SubgroupRequirement;
-use crate::error::{Cause, InternalKind, Needs, RefusalBasis, VaryingCause};
+use crate::error::{Capability, Cause, InternalKind, Needs, RefusalBasis, VaryingCause};
 use crate::library::FunctionCompileKey;
 use crate::lower::push::MOST_BYTES as MOST;
 use crate::pipeline::artifact::{Reconvergence, StrategyCensus};
@@ -1126,7 +1126,7 @@ fn acceleration_structures_bind_at_their_buffer_slot() {
             u.needs,
             crate::error::Needs::AnyOf(ref alts) if alts.iter().flatten().any(|c| matches!(
                 c,
-                crate::error::Capability::Limit {
+                Capability::Limit {
                     limit: VkLimit::MaxDescriptorSetAccelerationStructures,
                     required: 3,
                     available: 2,

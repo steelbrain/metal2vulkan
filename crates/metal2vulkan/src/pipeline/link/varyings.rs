@@ -175,16 +175,13 @@ fn reads_first_lanes(v: &StageIo, written: IoType, read: IoType, p: &DeviceProfi
         && (p.fields().enabled.features).contains(&VkFeature::Maintenance4)
 }
 
-fn limit_error(limit: VkLimit, locations: u64, max_components: u32) -> Error {
-    Unsupported::needs(
+/// `locations` locations of four components within the profile's component `limit`.
+fn locations_fit(p: &DeviceProfile, limit: VkLimit, locations: u64) -> Result<(), Error> {
+    p.within(
         Feature::InterfaceComponents,
-        Capability::Limit {
-            limit,
-            required: locations.saturating_mul(4),
-            available: u64::from(max_components),
-        },
+        limit,
+        locations.saturating_mul(4),
     )
-    .into()
 }
 
 /// The roles each stage may list: vertex attributes in and varyings out, fragment varyings in
@@ -419,7 +416,6 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
         check_primitive_inputs(mesh, f)?;
         check_primitive_id(mesh, vertex, f)?;
     }
-    let l = &p.fields().limits;
     let mut table = Locations::new();
     if let Some(v) = vertex {
         let mut attrs: Vec<(u32, &VaryingKey)> = v
@@ -431,17 +427,11 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
             })
             .collect();
         attrs.sort();
-        if attrs.len() as u64 > u64::from(l.max_vertex_input_attributes) {
-            return Err(Unsupported::needs(
-                Feature::InterfaceComponents,
-                Capability::Limit {
-                    limit: VkLimit::MaxVertexInputAttributes,
-                    required: attrs.len() as u64,
-                    available: u64::from(l.max_vertex_input_attributes),
-                },
-            )
-            .into());
-        }
+        p.within(
+            Feature::InterfaceComponents,
+            VkLimit::MaxVertexInputAttributes,
+            attrs.len() as u64,
+        )?;
         for (n, (_, key)) in attrs.into_iter().enumerate() {
             table.insert(key.clone(), (n as u32, 0));
         }
@@ -459,7 +449,7 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
     } else {
         (0..varyings.len()).map(|i| (i as u32, 0)).collect()
     };
-    check_limits(&varyings, &placed, output_limit(stages, p), p)?;
+    check_limits(&varyings, &placed, output_limit(stages), p)?;
     if let Some(m) = stages.iter().find(|a| a.interface.stage == Stage::Mesh) {
         check_mesh_memory(&m.interface, &varyings, &placed, p)?;
     }
@@ -562,44 +552,32 @@ fn packable(stages: &[&FunctionArtifact]) -> bool {
     })
 }
 
-/// The output location limit of `stages`' vertex or mesh stage and its components: a mesh
-/// function's outputs fit `maxMeshOutputComponents / 4` locations, a vertex function's
+/// The output location limit of `stages`' vertex or mesh stage: a mesh function's outputs fit `maxMeshOutputComponents / 4` locations, a vertex function's
 /// `maxVertexOutputComponents / 4`, and a post-tessellation vertex function's, whose module is a
 /// tessellation evaluation entry
 /// ([`StageInterface::tessellation`](crate::pipeline::interface::StageInterface::tessellation)),
 /// `maxTessellationEvaluationOutputComponents / 4` (the Vulkan specification's table of shader
 /// input and output locations). `None` without either.
-fn output_limit(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Option<(VkLimit, u32)> {
-    let l = &p.fields().limits;
+fn output_limit(stages: &[&FunctionArtifact]) -> Option<VkLimit> {
     let producer = (stages.iter())
         .map(|a| &a.interface)
         .find(|i| matches!(i.stage, Stage::Vertex | Stage::Mesh))?;
     Some(match (producer.stage, producer.tessellation) {
-        (Stage::Mesh, _) => (
-            VkLimit::MaxMeshOutputComponents,
-            l.mesh.max_mesh_output_components,
-        ),
-        (_, Some(_)) => (
-            VkLimit::MaxTessellationEvaluationOutputComponents,
-            l.max_tessellation_evaluation_output_components,
-        ),
-        (_, None) => (
-            VkLimit::MaxVertexOutputComponents,
-            l.max_vertex_output_components,
-        ),
+        (Stage::Mesh, _) => VkLimit::MaxMeshOutputComponents,
+        (_, Some(_)) => VkLimit::MaxTessellationEvaluationOutputComponents,
+        (_, None) => VkLimit::MaxVertexOutputComponents,
     })
 }
 
 /// The output location limit of the stage before the fragment stage, `output` (a vertex or mesh
-/// function's limit and its components, or an evaluation stage's: [`output_limit`]), and the
+/// function's or an evaluation stage's: [`output_limit`]), and the
 /// fragment input location limit, for `placed` (one `(location, component)` per varying).
 fn check_limits(
     varyings: &[Varying<'_>],
     placed: &[(u32, u32)],
-    output: Option<(VkLimit, u32)>,
+    output: Option<VkLimit>,
     p: &DeviceProfile,
 ) -> Result<(), Error> {
-    let l = &p.fields().limits;
     let end = |read_only: bool| -> u64 {
         varyings
             .iter()
@@ -609,21 +587,10 @@ fn check_limits(
             .max()
             .unwrap_or(0)
     };
-    if let Some((limit, components)) = output {
-        let need = end(false);
-        if need.saturating_mul(4) > u64::from(components) {
-            return Err(limit_error(limit, need, components));
-        }
+    if let Some(limit) = output {
+        locations_fit(p, limit, end(false))?;
     }
-    let need = end(true);
-    if need.saturating_mul(4) > u64::from(l.max_fragment_input_components) {
-        return Err(limit_error(
-            VkLimit::MaxFragmentInputComponents,
-            need,
-            l.max_fragment_input_components,
-        ));
-    }
-    Ok(())
+    locations_fit(p, VkLimit::MaxFragmentInputComponents, end(true))
 }
 
 /// The mesh function `m`'s outputs, its user ones `placed` (one `(location, component)` per
@@ -663,31 +630,16 @@ fn check_mesh_memory(
         l.mesh_output_per_primitive_granularity,
     ));
     let payload = u64::from(m.payload.unwrap_or(0));
-    for (limit, required, available) in [
-        (
-            VkLimit::MaxMeshOutputMemorySize,
-            output,
-            l.max_mesh_output_memory_size,
-        ),
-        (
-            VkLimit::MaxMeshPayloadAndOutputMemorySize,
-            output.saturating_add(payload),
-            l.max_mesh_payload_and_output_memory_size,
-        ),
-    ] {
-        if required > u64::from(available) {
-            return Err(Unsupported::needs(
-                Feature::MeshShading,
-                Capability::Limit {
-                    limit,
-                    required,
-                    available: u64::from(available),
-                },
-            )
-            .into());
-        }
-    }
-    Ok(())
+    p.within(
+        Feature::MeshShading,
+        VkLimit::MaxMeshOutputMemorySize,
+        output,
+    )?;
+    p.within(
+        Feature::MeshShading,
+        VkLimit::MaxMeshPayloadAndOutputMemorySize,
+        output.saturating_add(payload),
+    )
 }
 
 /// The packed placement of `varyings` (see the module docs), one `(location, component)` each.

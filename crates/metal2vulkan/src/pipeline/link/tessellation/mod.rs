@@ -141,18 +141,11 @@ pub fn control_plan(
     }
     let max = desc.max_tessellation_factor;
     let f = p.fields();
-    let level = f.limits.max_tessellation_generation_level;
-    if max > level {
-        return Err(Unsupported::needs(
-            Feature::Tessellation,
-            Capability::Limit {
-                limit: VkLimit::MaxTessellationGenerationLevel,
-                required: u64::from(max),
-                available: u64::from(level),
-            },
-        )
-        .into());
-    }
+    p.within(
+        Feature::Tessellation,
+        VkLimit::MaxTessellationGenerationLevel,
+        u64::from(max),
+    )?;
     if amplification > 1
         && !f
             .enabled

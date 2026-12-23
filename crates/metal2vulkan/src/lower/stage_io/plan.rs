@@ -120,22 +120,11 @@ fn needs(f: Feature, v: VkFeature) -> Error {
 /// range `fold` adds two of its own, at most `maxCombinedClipAndCullDistances` too (no Metal
 /// function writes a cull distance).
 fn clip_distances_fit(cx: &SelectCx<'_>, declared: u32, fold: bool) -> Result<(), Error> {
-    let limits = cx.profile.fields().limits;
-    let mut bounds = vec![(VkLimit::MaxClipDistances, limits.max_clip_distances)];
-    if fold {
-        bounds.push((
-            VkLimit::MaxCombinedClipAndCullDistances,
-            limits.max_combined_clip_and_cull_distances,
-        ));
-    }
-    match bounds.into_iter().find(|&(_, bound)| declared > bound) {
-        Some((past, bound)) => Err(limit(
-            Feature::ClipDistance,
-            past,
-            u64::from(declared),
-            bound,
-        )),
-        None => Ok(()),
+    let within = |limit| (cx.profile).within(Feature::ClipDistance, limit, u64::from(declared));
+    within(VkLimit::MaxClipDistances)?;
+    match fold {
+        true => within(VkLimit::MaxCombinedClipAndCullDistances),
+        false => Ok(()),
     }
 }
 
@@ -190,18 +179,6 @@ fn viewport_fold(cx: &mut SelectCx<'_>) {
     // compiled under it, whatever the map.
     cx.precision.insert(PrecisionNote::DeviceArithmetic);
     cx.families.stage_io.viewport_fold = Some(position);
-}
-
-fn limit(f: Feature, limit: VkLimit, required: u64, available: u32) -> Error {
-    Unsupported::needs(
-        f,
-        Capability::Limit {
-            limit,
-            required,
-            available: u64::from(available),
-        },
-    )
-    .into()
 }
 
 /// The form of an interface value of AIR type `ty`: a scalar or 2–4 lane vector of 32-bit held
@@ -369,16 +346,11 @@ fn second_output(cx: &SelectCx<'_>, attachment: u32) -> Result<(), Error> {
     if !fields.fragment.dual_src_blend {
         return Err(needs(Feature::DualSourceBlending, VkFeature::DualSrcBlend));
     }
-    let most = fields.limits.max_fragment_dual_src_attachments;
-    if attachment >= most {
-        return Err(limit(
-            Feature::DualSourceBlending,
-            VkLimit::MaxFragmentDualSrcAttachments,
-            u64::from(attachment) + 1,
-            most,
-        ));
-    }
-    Ok(())
+    cx.profile.within(
+        Feature::DualSourceBlending,
+        VkLimit::MaxFragmentDualSrcAttachments,
+        u64::from(attachment) + 1,
+    )
 }
 
 /// A `float`-lane builtin read into or written from a float of `lanes` lanes.
@@ -1095,15 +1067,11 @@ fn alpha_plane(
     let Some(place) = e.plane else {
         return Err(cx.invariant("an alpha plane without its place"));
     };
-    let limits = cx.profile.fields().limits;
-    if place >= limits.max_fragment_output_attachments {
-        return Err(limit(
-            Feature::InterfaceComponents,
-            VkLimit::MaxFragmentOutputAttachments,
-            u64::from(place) + 1,
-            limits.max_fragment_output_attachments,
-        ));
-    }
+    cx.profile.within(
+        Feature::InterfaceComponents,
+        VkLimit::MaxFragmentOutputAttachments,
+        u64::from(place) + 1,
+    )?;
     let io = IoType {
         numeric: IoNumeric::Float,
         components: 4,
@@ -2188,7 +2156,6 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
     // computes it again, so it is stored like any other.
     let vertex = cx.stage == Stage::Vertex;
     let frag = cx.profile.fields().fragment;
-    let limits = cx.profile.fields().limits;
     let out = |cx: &mut SelectCx<'_>, b, shape, place, form, contract| -> Link {
         let object = builtin(&mut cx.families.stage_io, b, IoDir::Output, shape, contract);
         Link {
@@ -2346,14 +2313,11 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             if index == 1 {
                 second_output(cx, attachment)?;
             }
-            if attachment >= limits.max_fragment_output_attachments {
-                return Err(limit(
-                    Feature::InterfaceComponents,
-                    VkLimit::MaxFragmentOutputAttachments,
-                    u64::from(attachment) + 1,
-                    limits.max_fragment_output_attachments,
-                ));
-            }
+            cx.profile.within(
+                Feature::InterfaceComponents,
+                VkLimit::MaxFragmentOutputAttachments,
+                u64::from(attachment) + 1,
+            )?;
             let f = io_form(cx, ty)?;
             let io = color_type(cx, attachment, f);
             // An extended-range attachment's raw texel, through a variable of its raw components,
@@ -2478,7 +2442,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if let Some((false, feature)) = store.filter(|_| writes) {
         return Err(needs(Feature::StageStoresAndAtomics, feature));
     }
-    let l = cx.profile.fields().limits;
     let io = &cx.families.stage_io.interface;
     // Link numbers attributes densely and packs varyings into four-component locations: a stage
     // whose varyings exceed the component limits can never link.
@@ -2494,42 +2457,23 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // A post-tessellation vertex function's outputs are an evaluation shader's; it has no
         // input variable of this family's.
         Stage::Vertex if evaluation => [
-            (
-                ins,
-                VkLimit::MaxVertexInputAttributes,
-                l.max_vertex_input_attributes,
-            ),
+            (ins, VkLimit::MaxVertexInputAttributes),
             (
                 components(&io.outputs),
                 VkLimit::MaxTessellationEvaluationOutputComponents,
-                l.max_tessellation_evaluation_output_components,
             ),
         ],
         Stage::Vertex => [
-            (
-                ins,
-                VkLimit::MaxVertexInputAttributes,
-                l.max_vertex_input_attributes,
-            ),
-            (
-                components(&io.outputs),
-                VkLimit::MaxVertexOutputComponents,
-                l.max_vertex_output_components,
-            ),
+            (ins, VkLimit::MaxVertexInputAttributes),
+            (components(&io.outputs), VkLimit::MaxVertexOutputComponents),
         ],
         _ => [
-            (
-                components(&io.inputs),
-                VkLimit::MaxFragmentInputComponents,
-                l.max_fragment_input_components,
-            ),
-            (0, VkLimit::MaxFragmentOutputAttachments, 0),
+            (components(&io.inputs), VkLimit::MaxFragmentInputComponents),
+            (0, VkLimit::MaxFragmentOutputAttachments),
         ],
     };
-    for (n, lim, max) in checks {
-        if n > u64::from(max) {
-            return Err(limit(Feature::InterfaceComponents, lim, n, max));
-        }
+    for (n, limit) in checks {
+        (cx.profile).within(Feature::InterfaceComponents, limit, n)?;
     }
     // The render pipeline's private alpha test, which each return runs on color 0: Metal's
     // compiler fails a function that writes no color 0 under the test. One that loops over its

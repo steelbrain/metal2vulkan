@@ -333,23 +333,16 @@ pub fn graphics_state(
             || s.io.zero_indices.contains(&StageBuiltin::Layer)
             || s.io.fetches_layer
     });
-    let limits = &p.fields().limits;
     let used = r
         .color_attachments
         .iter()
         .rposition(Option::is_some)
         .map_or(0, |i| i + 1) as u64;
-    if used > u64::from(limits.max_color_attachments) {
-        return Err(Unsupported::needs(
-            Feature::InterfaceComponents,
-            Capability::Limit {
-                limit: VkLimit::MaxColorAttachments,
-                required: used,
-                available: u64::from(limits.max_color_attachments),
-            },
-        )
-        .into());
-    }
+    p.within(
+        Feature::InterfaceComponents,
+        VkLimit::MaxColorAttachments,
+        used,
+    )?;
     // The attachments the fragment function writes, through a first (index 0) output; the
     // others keep their contents (see the module docs). `declared` adds those a dual-source second
     // output alone names, which Vulkan's fragment output interface counts as declared.
@@ -1226,23 +1219,17 @@ fn second_planes(
         .take(used as usize)
         .map(|a| a.map(|a| a.pixel_format))
         .collect();
-    let max = p.fields().limits.max_color_attachments;
     for (index, place) in metal::format::second_plane_attachments(&formats) {
         let at = |e: Error| e.at_attachment(Attachment::Color(index));
         let Some(a) = r.color_attachments.get(index as usize).copied().flatten() else {
             continue;
         };
-        if u64::from(place) >= u64::from(max) {
-            return Err(at(Unsupported::needs(
-                Feature::InterfaceComponents,
-                Capability::Limit {
-                    limit: VkLimit::MaxColorAttachments,
-                    required: u64::from(place) + 1,
-                    available: u64::from(max),
-                },
-            )
-            .into()));
-        }
+        p.within(
+            Feature::InterfaceComponents,
+            VkLimit::MaxColorAttachments,
+            u64::from(place) + 1,
+        )
+        .map_err(at)?;
         if r.raster_sample_count > 1 {
             return Err(at(
                 Unsupported::format_use(FormatCause::TwoPlaneSamples).into()
@@ -1323,17 +1310,12 @@ fn check_outputs(
     if dual.is_empty() {
         return Ok(());
     }
-    let max = p.fields().limits.max_fragment_dual_src_attachments;
-    let over = |required: u64| -> Error {
-        Unsupported::needs(
+    let within = |required: u64| {
+        p.within(
             Feature::DualSourceBlending,
-            Capability::Limit {
-                limit: VkLimit::MaxFragmentDualSrcAttachments,
-                required,
-                available: u64::from(max),
-            },
+            VkLimit::MaxFragmentDualSrcAttachments,
+            required,
         )
-        .into()
     };
     for &a in &dual {
         // Metal blends a second output only with the first ("does not write to render target
@@ -1341,16 +1323,11 @@ fn check_outputs(
         if !second.contains(&a) || !written.contains(&a) {
             return Err(invalid(a));
         }
-        if a >= max {
-            return Err(over(u64::from(a) + 1).at_attachment(Attachment::Color(a)));
-        }
+        within(u64::from(a) + 1).map_err(|e| e.at_attachment(Attachment::Color(a)))?;
     }
     // VUID-vkCmdDraw-maxFragmentDualSrcAttachments-09239 (and its twin of every draw command): with
     // dual-source blending, the attachments written stay within the dual-source limit.
-    if written.len() as u64 > u64::from(max) {
-        return Err(over(written.len() as u64));
-    }
-    Ok(())
+    within(written.len() as u64)
 }
 
 /// The write mask `mask` of Metal's channels, of an image holding them rotated

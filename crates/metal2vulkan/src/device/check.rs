@@ -15,7 +15,7 @@ use crate::device::requirements::{
     FormatUsage, Requirements, StageCreateFlag, VkFeature, VkLimit, VkProperty,
     WITHOUT_FORMAT_CAPABILITIES,
 };
-use crate::error::Capability;
+use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::vk;
 
 /// How a limit compares with a requirement.
@@ -85,17 +85,8 @@ impl DeviceProfile {
             }
         }
         for (&limit, &required) in &req.limits {
-            let (available, direction) = self.limit(limit);
-            let ok = match direction {
-                Direction::AtLeast => available >= required,
-                Direction::AtMost => available <= required,
-            };
-            if !ok {
-                return Err(Capability::Limit {
-                    limit,
-                    required,
-                    available,
-                });
+            if let Some(over) = self.over(limit, required) {
+                return Err(over);
             }
         }
         for &(format, usage) in &req.formats {
@@ -127,6 +118,35 @@ impl DeviceProfile {
             .formats
             .get(&format)
             .is_some_and(|usages| usages.contains(&usage))
+    }
+
+    /// What the profile lacks where `required` is past its `limit`: the limit, `required`, and the
+    /// device's value, in the unit [`Requirements::limits`] uses.
+    pub(crate) fn over(&self, limit: VkLimit, required: u64) -> Option<Capability> {
+        let (available, direction) = self.limit(limit);
+        let ok = match direction {
+            Direction::AtLeast => available >= required,
+            Direction::AtMost => available <= required,
+        };
+        (!ok).then_some(Capability::Limit {
+            limit,
+            required,
+            available,
+        })
+    }
+
+    /// `required` within the profile's `limit`, else `feature`'s refusal naming what
+    /// [`over`](Self::over) states.
+    pub(crate) fn within(
+        &self,
+        feature: Feature,
+        limit: VkLimit,
+        required: u64,
+    ) -> Result<(), Error> {
+        match self.over(limit, required) {
+            Some(over) => Err(Unsupported::needs(feature, over).into()),
+            None => Ok(()),
+        }
     }
 
     /// A limit's value, in the unit [`Requirements::limits`] uses, and how requirements compare

@@ -239,15 +239,8 @@ pub fn constexpr_desc(
         let limit = f32::from_bits(profile.fields().limits.max_sampler_lod_bias_bits);
         if bias.abs() > limit {
             // Float limits are compared in whole units, as the profile check reports them.
-            return Err(Unsupported::needs(
-                Feature::SamplerLodBias,
-                Capability::Limit {
-                    limit: VkLimit::MaxSamplerLodBias,
-                    required: bias.abs().ceil() as u64,
-                    available: if limit > 0.0 { limit.floor() as u64 } else { 0 },
-                },
-            )
-            .into());
+            let whole = bias.abs().ceil() as u64;
+            profile.within(Feature::SamplerLodBias, VkLimit::MaxSamplerLodBias, whole)?;
         }
         desc.mip_lod_bias = bias;
     }

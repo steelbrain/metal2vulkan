@@ -74,7 +74,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, DescriptorError, Error, Feature, Unsupported};
+use crate::error::{DescriptorError, Error, Feature, Unsupported};
 use crate::lower::stage_io::fetch::{class_match, encoding, ClassMatch, Encoding};
 use crate::metal::vertex::{
     fetch_as, vertex_alignment, vk_scaled_vertex_format, vk_vertex_format, AttributeFetch,
@@ -258,28 +258,11 @@ fn resolve<'a>(
         .filter(|r| matches!(r.fetch, AttributeFetch::FixedFunction { .. }))
         .collect();
     let layouts: BTreeSet<u32> = fixed.iter().map(|r| r.attr.buffer_index).collect();
-    let counts = [
-        (
-            VkLimit::MaxVertexInputAttributes,
-            fixed.len(),
-            l.max_vertex_input_attributes,
-        ),
-        (
-            VkLimit::MaxVertexInputBindings,
-            layouts.len(),
-            l.max_vertex_input_bindings,
-        ),
-    ];
-    let over = counts
-        .into_iter()
-        .find(|&(_, count, max)| count as u64 > u64::from(max));
-    if let Some((limit, count, max)) = over {
-        let limit = Capability::Limit {
-            limit,
-            required: count as u64,
-            available: u64::from(max),
-        };
-        return Err(Unsupported::needs(Feature::VertexInputLayout, limit).into());
+    for (limit, count) in [
+        (VkLimit::MaxVertexInputAttributes, fixed.len()),
+        (VkLimit::MaxVertexInputBindings, layouts.len()),
+    ] {
+        p.within(Feature::VertexInputLayout, limit, count as u64)?;
     }
     // Static strides under dynamic stride state cover their attributes (item 6).
     let dynamic = strides_dynamic(
