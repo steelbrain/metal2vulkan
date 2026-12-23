@@ -1574,9 +1574,9 @@ pub enum FormatCause {
     /// structure: any use of the input but an extract of lane 0, 1 or 2, a shuffle that takes none
     /// of lane 3, or an insert over lane 3, of the input or of a value that carries it whole.
     TwoPlaneAlphaRead,
-    /// An `RGB10A8_2P_XR10` attachment of a pipeline that rasterizes more than one sample: its
-    /// alpha plane is an image of one sample, and Metal's multisampled two-plane target is
-    /// unmeasured.
+    /// An `RGB10A8_2P_XR10` attachment of a pipeline that rasterizes more than one sample. Metal
+    /// makes the pipeline, but no texture of the format with more than one sample, so none could
+    /// draw into one.
     TwoPlaneSamples,
 }
 

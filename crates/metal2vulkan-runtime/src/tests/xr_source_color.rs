@@ -31,20 +31,23 @@
 //! `BGRA10_XR` stores alpha in a fourth field. Without dual-source blending, check the
 //! function's separate color and alpha equations over random 16-bit fields, through both
 //! forms of attachment read, including a device where neither is available. Test
-//! equations that need the decoded destination even on devices with dual-source blending.
+//! equations that need the decoded destination even on devices with dual-source blending. At
+//! four samples the function reads and blends each sample of its own (`bgra_samples`).
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with};
-    use crate::tests::draw::on_device::{library, run, without_dual_source, Buffers};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, pass, read, run, without_dual_source, Buffers, SIDE,
+    };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, Device, FunctionDescriptor, HostBytes, IndexClass, Library,
-        LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, FunctionDescriptor, HostBytes, IndexClass,
+        Library, LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
@@ -714,5 +717,136 @@ mod on_device {
         each_device(Label::ExtendedRangeBgraDestination, |name, _, device| {
             bgra_blends(name, &device, &library, DESTINATION);
         });
+    }
+
+    /// The codes, in the image's order, of `v` (red, green, blue, alpha).
+    fn image_codes([r, g, b, a]: [f64; 4]) -> [f64; 4] {
+        [b, g, r, a].map(|v| v * 510.0 + 384.0)
+    }
+
+    /// Four samples a pixel, resolved. A first draw replaces the clear left of the centre of the
+    /// third column of pixels, so that column holds the draw in two of its samples (Vulkan's
+    /// standard positions) and the clear in the other two. A second draw over the whole target adds
+    /// its color times one minus the destination's alpha, which the function computes. Each sample
+    /// blends over its own destination: the third column resolves to the mean of the two results,
+    /// where one read a pixel would store either result alone.
+    fn bgra_samples(name: &str, device: &Device, library: &Library) {
+        const EDGE: u32 = 2;
+        let core = device.core();
+        let can_read = core.feedback_loop || core.raster_order;
+        let format = PixelFormat::BGRA10XR;
+        let (clear, first, second) = (
+            [0.6, 0.2, 0.4, 0.8],
+            [0.2, 0.4, 0.8, 0.4],
+            [0.4, 0.8, -0.2, 0.2],
+        );
+        let over =
+            |d: [f64; 4]| -> [f64; 4] { std::array::from_fn(|i| second[i] * (1.0 - d[3]) + d[i]) };
+        let mut d = descriptor(library, "colored_fragment", format);
+        d.raster_sample_count = 4;
+        let replace = device
+            .new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let c = d.color_attachments[0].as_mut().expect("a color");
+        c.blending_enabled = true;
+        c.source_rgb_blend_factor = F::OneMinusDestinationAlpha;
+        c.source_alpha_blend_factor = F::OneMinusDestinationAlpha;
+        c.destination_rgb_blend_factor = F::One;
+        c.destination_alpha_blend_factor = F::One;
+        let state = device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers);
+        let under = match state {
+            Err(e) if !can_read && refused_read(&e) => {
+                println!("{name}: BGRA10_XR at four samples: no ordered input or feedback loop");
+                return;
+            }
+            made => made.unwrap_or_else(|e| panic!("{name}: {e}")),
+        };
+        let _grant = device
+            .grant_indices(IndexClass::Texture, 1, 2)
+            .expect("texture grant");
+        let mut t = TextureDescriptor::new(TextureType::Type2DMultisample, format, SIDE, SIDE);
+        t.sample_count = 4;
+        t.usage = TextureUsage::RENDER_TARGET;
+        t.storage_mode = StorageMode::Private;
+        let samples = (device.new_texture(&t, Some(2)))
+            .unwrap_or_else(|e| panic!("{name}: four samples: {e}"));
+        let resolved = target(name, device, format, (SIDE, SIDE));
+        let mut buffers = Buffers::new(device);
+        let edge = (EDGE as f32 + 0.5) / SIDE as f32 * 2.0 - 1.0;
+        let left = [-1.0, -1.0, edge, -1.0, -1.0, 1.0, edge, 1.0];
+        let left = buffers.of(device, &floats(&left));
+        let whole = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
+        let whole = buffers.of(device, &floats(&whole));
+        let color = |v: [f64; 4]| floats(&v.map(|v| v as f32).repeat(4));
+        let (one, two) = (
+            buffers.of(device, &color(first)),
+            buffers.of(device, &color(second)),
+        );
+        let mut p = pass(&samples, None);
+        let a = &mut p.color_attachments[0];
+        let [r, g, b, alpha] = clear;
+        a.clear_color = ClearColor::new(r, g, b, alpha);
+        a.store_action = StoreAction::MultisampleResolve;
+        a.resolve_texture = Some(resolved.clone());
+        let queue = device.new_command_queue(1).expect("queue");
+        let cb = queue.command_buffer().expect("a command buffer");
+        let mut e = cb.render_command_encoder(&p).expect("a pass");
+        for (state, positions, colors) in [(&replace, &left, &one), (&under, &whole, &two)] {
+            e.set_render_pipeline_state(state).expect("pipeline");
+            (e.set_vertex_buffer(Some(positions), 0, 0)).expect("positions");
+            e.set_vertex_buffer(Some(colors), 0, 1).expect("colors");
+            e.draw_primitives(PrimitiveType::TriangleStrip, 0, 4, 1, 0)
+                .expect("a draw");
+        }
+        e.end_encoding();
+        run(name, &cb);
+        let (drawn, cleared) = (image_codes(over(first)), image_codes(over(clear)));
+        let mean = std::array::from_fn(|i| (drawn[i] + cleared[i]) / 2.0);
+        for (i, texel) in read(&resolved, 8).as_chunks::<8>().0.iter().enumerate() {
+            let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);
+            let want = match x.cmp(&EDGE) {
+                std::cmp::Ordering::Less => drawn,
+                std::cmp::Ordering::Equal => mean,
+                std::cmp::Ordering::Greater => cleared,
+            };
+            for (k, want) in want.into_iter().enumerate() {
+                let field = u16::from_le_bytes([texel[2 * k], texel[2 * k + 1]]);
+                let got = f64::from(field) / 64.0;
+                assert!(
+                    (got - want).abs() <= 1.5,
+                    "{name}: ({x}, {y}) channel {k}: code {got}, expected {want}"
+                );
+            }
+        }
+        println!("{name}: BGRA10_XR at four samples: each sample blends over its own");
+    }
+
+    #[test]
+    fn bgra10_xr_blends_each_sample_over_its_own() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device(Label::ExtendedRangeBgraSamples, |name, _, device| {
+            bgra_samples(name, &device, &library);
+        });
+    }
+
+    #[test]
+    fn bgra10_xr_blends_each_sample_without_the_feedback_loop() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let options = || crate::DeviceOptions {
+            without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
+            ..Default::default()
+        };
+        each_device_with(
+            Label::ExtendedRangeBgraSamplesInput,
+            options,
+            |name, _, device| {
+                assert!(!device.core().feedback_loop);
+                bgra_samples(name, &device, &library);
+            },
+        );
     }
 }

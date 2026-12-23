@@ -45,7 +45,7 @@ use crate::render::{
 use crate::transcript::{
     Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
 };
-use metal2vulkan::metal::PixelFormat;
+use metal2vulkan::metal::{BlendOperation, PixelFormat};
 
 /// The fixture whose full-screen triangle and fills every draw here runs.
 pub(super) const FILLS: &str = "rt6_samples";
@@ -292,19 +292,40 @@ pub(super) fn half_bytes() -> Vec<u8> {
 /// takes. Each draw here is one fullscreen triangle, which overlaps itself nowhere, so no texel
 /// depends on that order.
 ///
+/// A `BGRA10_XR` blend that reads the destination's alpha or color in a factor, or subtracts the
+/// source from the destination, runs in the fragment function too, on the destination it reads,
+/// and announces the same three.
+///
 /// A blend the family does not draw is a panic here, so a new one is classified before it is
 /// recorded. Every texel still compares exactly: a difference is the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
-    let linear = format == PixelFormat::BGR10XRSRGB;
+    let reads = |factor| {
+        matches!(
+            factor,
+            F::DestinationAlpha
+                | F::OneMinusDestinationAlpha
+                | F::DestinationColor
+                | F::OneMinusDestinationColor
+                | F::SourceAlphaSaturated
+        )
+    };
+    let destination = |blend: &Blend| {
+        format == PixelFormat::BGRA10XR
+            && (reads(blend.source_rgb)
+                || reads(blend.destination_rgb)
+                || blend.rgb == BlendOperation::ReverseSubtract)
+    };
+    let fetched = format == PixelFormat::BGR10XRSRGB || blend.is_some_and(destination);
     let codes = matches!(
         format,
         PixelFormat::BGR10XR | PixelFormat::BGRA10XR | PixelFormat::RGB10A82PXR10
     );
-    let Some(blend) = blend.filter(|_| codes || linear) else {
+    let Some(blend) = blend.filter(|_| codes || fetched) else {
         return Vec::new();
     };
     let window = match (blend.source_rgb, blend.destination_rgb) {
+        _ if destination(blend) => false,
         (F::One, F::Zero) => return Vec::new(),
         (F::SourceAlpha, F::OneMinusSourceAlpha) | (F::Zero, F::One) => false,
         (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
@@ -321,7 +342,7 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
         other => panic!("a blend this family does not draw: {other:?}"),
     };
     let mut notes = vec![Degradation::ExtendedRangeBlend];
-    if linear {
+    if fetched {
         notes.extend([
             Degradation::ExtendedRangeFetch,
             Degradation::UnorderedFetchWithinDraw,

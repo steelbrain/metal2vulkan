@@ -18,8 +18,8 @@
 //!   the destination's one, so the target keeps the clear's color and alpha.
 //!
 //! At one sample the target is read back, and at four, every sample of a pixel holding the same
-//! value, the texture the pass resolves into is. `RGB10A8_2P_XR10` takes one sample alone (the
-//! runtime refuses its multisampled target), and its alpha plane, which the blit leaves out, is read
+//! value, the texture the pass resolves into is. `RGB10A8_2P_XR10` takes one sample alone
+//! (Metal makes no multisampled texture of it), and its alpha plane, which the blit leaves out, is read
 //! by a kernel and recorded as the byte of each `float` read (`alpha`). `BGRA8Unorm` is the format whose image does hold Metal's alpha.
 //!
 //! Every drawn value is a code of the format's (a multiple of 1/255, which is two codes of an

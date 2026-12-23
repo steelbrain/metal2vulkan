@@ -3881,7 +3881,10 @@ same colour with the larger mantissas.
   (`NotImplemented(Format)`). On `BGR10_XR` so are a destination colour factor and a reverse
   subtraction. With `dualSrcBlend` a Vulkan blend whose destination factor reads the source's
   colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
-  attachment 0. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
+  attachment 0. Such a blend at another attachment, or beside another written one, is refused where
+  it passes the device's `maxFragmentDualSrcAttachments` (`DualSourceBlending`, naming the limit),
+  premultiplied source-over into `BGRA10_XR` among them, though the fragment function could blend
+  it. A `BGR10_XR` blend whose destination factor reads the source's alpha reads it from
   the first output, beside any other attachment, and writes the format's two top bits as zeros,
   the padding's value Apple's documentation gives, where Metal's measured store writes ones under
   every color mask, full or partial (`PrecisionNote::ExtendedRangeDocumentedPadding`).
@@ -3893,8 +3896,8 @@ same colour with the larger mantissas.
   the saturated source alpha), the source's colour as a destination factor, the destination or
   blend colour, a second output, or a reverse subtraction (`NotImplemented(Format)` naming
   `FormatCause::TwoPlaneBlend`); a pipeline of more than one raster sample
-  (`FormatCause::TwoPlaneSamples`: the alpha plane is an image of one sample, and Metal's
-  multisampled two-plane target is unmeasured); and one whose planes pass the device's
+  (`FormatCause::TwoPlaneSamples`: Metal makes such a pipeline, but no texture of the format with
+  more than one sample, so none could draw into one); and one whose planes pass the device's
   `maxColorAttachments` (`InterfaceComponents`, naming the limit). A view of such a texture in the
   format reads and renders the texture's alpha plane of its own levels and slices, including
   a surface's alpha plane. One that shaders read or a pass renders in another format, or of a

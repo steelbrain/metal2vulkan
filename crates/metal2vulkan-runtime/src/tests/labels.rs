@@ -521,6 +521,8 @@ labels! {
     ExtendedRangeBgraBlend = "extended_range_bgra_blend",
     ExtendedRangeBgraDestination = "extended_range_bgra_destination",
     ExtendedRangeBgraInput = "extended_range_bgra_input",
+    ExtendedRangeBgraSamples = "extended_range_bgra_samples",
+    ExtendedRangeBgraSamplesInput = "extended_range_bgra_samples_input",
     ExtendedRangeKernels = "extended_range_kernels",
     ExtendedRangePrivate = "extended_range_private",
     ExtendedRangeSourceColorBlend = "extended_range_source_color_blend",
