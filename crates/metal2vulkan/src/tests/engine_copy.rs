@@ -1242,3 +1242,114 @@ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
         assert_eq!(views_of(&module, 1), views, "{what}: views of src");
     }
 }
+
+/// Kernels over two buffers whose copies are declared `align 2`. `gathered` copies 16 bytes from
+/// `src + 2` into threadgroup memory and stores them as words. `halves` copies 6 and 30 bytes
+/// between odd multiples of 2 through threadgroup memory, fills 10 bytes, then moves within `dst`:
+/// 14 bytes up by 2, 14 bytes down by 6, and 1030 bytes (a loop) up by 6 and down by 2.
+const HALF_UNITS: &str = r#"@tg = internal addrspace(3) global [16 x i32] undef, align 4
+
+define void @gathered(ptr addrspace(1) noundef "air-buffer-no-alias" %dst, ptr addrspace(1) noundef "air-buffer-no-alias" %src) {
+entry:
+  %s = getelementptr inbounds i8, ptr addrspace(1) %src, i64 2
+  call void @llvm.memcpy.p3.p1.i64(ptr addrspace(3) align 2 @tg, ptr addrspace(1) align 2 %s, i64 16, i1 false)
+  call void @llvm.memcpy.p1.p3.i64(ptr addrspace(1) align 4 %dst, ptr addrspace(3) align 4 @tg, i64 16, i1 false)
+  ret void
+}
+
+define void @halves(ptr addrspace(1) noundef "air-buffer-no-alias" %dst, ptr addrspace(1) noundef "air-buffer-no-alias" %src) {
+entry:
+  %s0 = getelementptr inbounds i8, ptr addrspace(1) %src, i64 10
+  %t0 = getelementptr inbounds i8, ptr addrspace(3) @tg, i64 6
+  %d0 = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 2
+  call void @llvm.memcpy.p3.p1.i64(ptr addrspace(3) align 2 %t0, ptr addrspace(1) align 2 %s0, i64 30, i1 false)
+  call void @llvm.memcpy.p1.p3.i64(ptr addrspace(1) align 2 %d0, ptr addrspace(3) align 2 %t0, i64 6, i1 false)
+  %d1 = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 14
+  call void @llvm.memcpy.p1.p3.i64(ptr addrspace(1) align 2 %d1, ptr addrspace(3) align 2 %t0, i64 30, i1 false)
+  %f = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 50
+  call void @llvm.memset.p1.i64(ptr addrspace(1) align 2 %f, i8 -91, i64 10, i1 false)
+  %a = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 70
+  %b = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 72
+  call void @llvm.memmove.p1.p1.i64(ptr addrspace(1) align 2 %b, ptr addrspace(1) align 2 %a, i64 14, i1 false)
+  %c = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 102
+  %e = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 108
+  call void @llvm.memmove.p1.p1.i64(ptr addrspace(1) align 2 %c, ptr addrspace(1) align 2 %e, i64 14, i1 false)
+  %g = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 130
+  %h = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 136
+  call void @llvm.memmove.p1.p1.i64(ptr addrspace(1) align 2 %h, ptr addrspace(1) align 2 %g, i64 1030, i1 false)
+  %i = getelementptr inbounds i8, ptr addrspace(1) %dst, i64 138
+  call void @llvm.memmove.p1.p1.i64(ptr addrspace(1) align 2 %h, ptr addrspace(1) align 2 %i, i64 1030, i1 false)
+  ret void
+}
+
+declare void @llvm.memcpy.p3.p1.i64(ptr addrspace(3), ptr addrspace(1), i64, i1)
+declare void @llvm.memcpy.p1.p3.i64(ptr addrspace(1), ptr addrspace(3), i64, i1)
+declare void @llvm.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
+declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
+
+!air.kernel = !{!0, !5}
+!air.version = !{!6}
+!air.language_version = !{!7}
+!0 = !{ptr @gathered, !1, !2}
+!1 = !{}
+!2 = !{!3, !4}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"dst"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"src"}
+!5 = !{ptr @halves, !1, !2}
+!6 = !{i32 2, i32 8, i32 0}
+!7 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+/// A copy of a constant even length between ends aligned to 2 moves 2-byte units: 16 bytes into
+/// threadgroup memory are eight stores of two atomics each, where single bytes would take
+/// thirty-two atomics.
+#[test]
+fn a_copy_aligned_to_two_moves_two_bytes_at_once() {
+    let Some(bc) = assemble("half_units", HALF_UNITS) else {
+        return;
+    };
+    let src: Vec<u8> = (0..20u32).map(|i| (i * 7 + 3) as u8).collect();
+    for (what, prof) in profiles() {
+        l3(&bc, "gathered", &prof, &what);
+        let a = compile(&bc, "gathered", &prof).expect("compile");
+        let count = |op: crate::spv::Op| super::engine_handles::count(&a, op as u16);
+        assert_eq!(
+            (
+                count(crate::spv::Op::AtomicAnd),
+                count(crate::spv::Op::AtomicOr)
+            ),
+            (8, 8),
+            "{what}: the atomics of the copy"
+        );
+        let (plan, m) = typed_module(&bc, "gathered", &prof).expect("module");
+        let res = resources(&plan, &[vec![0; 16], src.clone()], 1, &[]);
+        let out = run_both(&m, &res).expect("run");
+        assert_eq!(out[0], src[2..18], "{what}");
+    }
+}
+
+/// Copies, a fill and overlapping moves at odd multiples of 2 are exact, and no byte beside them
+/// changes.
+#[test]
+fn copies_fills_and_moves_at_odd_multiples_of_two_are_exact() {
+    let Some(bc) = assemble("half_units", HALF_UNITS) else {
+        return;
+    };
+    let dst: Vec<u8> = (0..1180u32).map(|i| (i * 13 + i / 256 + 5) as u8).collect();
+    let src: Vec<u8> = (0..44u32).map(|i| (i * 7 + 3) as u8).collect();
+    let mut want = dst.clone();
+    want[2..8].copy_from_slice(&src[10..16]);
+    want[14..44].copy_from_slice(&src[10..40]);
+    want[50..60].fill(0xA5);
+    want.copy_within(70..84, 72);
+    want.copy_within(108..122, 102);
+    want.copy_within(130..1160, 136);
+    want.copy_within(138..1168, 136);
+    for (what, prof) in profiles() {
+        l3(&bc, "halves", &prof, &what);
+        let (plan, m) = typed_module(&bc, "halves", &prof).expect("module");
+        let res = resources(&plan, &[dst.clone(), src.clone()], 1, &[]);
+        let out = run_both(&m, &res).expect("run");
+        assert_eq!(out[0], want, "{what}");
+    }
+}
