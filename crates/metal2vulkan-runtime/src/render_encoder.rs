@@ -7546,7 +7546,7 @@ impl RenderCommandEncoder {
         }
         self.shadows_written();
         self.interrupt(false, |building, core, _| {
-            let command = building.current_command()?;
+            let command = building.current()?;
             // SAFETY: the rendering ended, and the command buffer keeps each texture it uses
             // until it retires.
             unsafe {

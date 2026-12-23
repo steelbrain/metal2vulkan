@@ -3246,7 +3246,7 @@ impl Building {
     ) -> Result<bool, Error> {
         let indirect = accesses.indirect.is_some();
         let reach = Reach::Dispatches { indirect };
-        let command = self.current_command()?;
+        let command = self.current()?;
         let owed = self.owed();
         let marked = self.again.marked;
         let hazards = self.hazards();

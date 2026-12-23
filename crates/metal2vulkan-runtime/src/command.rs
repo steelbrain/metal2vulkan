@@ -2207,46 +2207,23 @@ impl Building {
         kept.handed.clear();
     }
 
-    /// Notes `image`, a plane's image in memory another API shares, for the current segment's
-    /// hand-over ([`Segment::handed`]), once a segment: a pointer that takes no count, among the
-    /// recording's notes ([`ByKind::handed`](crate::kept::ByKind::handed)), which the commit
-    /// lists ([`list_handed`](Self::list_handed)). No lock and no count; no allocation once the
-    /// notes' room, which they keep from one recording to the next, holds them.
+    /// Notes `noted`, a plane's image or a block in memory another API shares, for the current
+    /// segment's hand-over ([`Segment::handed`]), once a segment: a pointer that takes no count,
+    /// among the recording's notes ([`ByKind::handed`](crate::kept::ByKind::handed)), which the
+    /// commit lists ([`list_handed`](Self::list_handed)). No lock and no count; no allocation once
+    /// the notes' room, which they keep from one recording to the next, holds them.
     ///
-    /// # Safety
-    ///
-    /// Hold, then note: the command buffer keeps what holds `image` (a texture it keeps) until it
-    /// retires or drops.
-    unsafe fn note_image(&mut self, image: &Arc<Image>) {
+    /// Hold, then note: the command buffer keeps what holds the image (a texture it keeps) or the
+    /// block (a texture or a buffer over it, or the block itself, that it keeps) until it retires
+    /// or drops, past the note's last use, at its commit; its retirement or drop clears the note.
+    fn note_handed(&mut self, noted: Noted) {
         let segment = self.gpu.segments.len() - 1;
         let notes = &mut self.gpu.kept.handed;
-        let noted = (notes.iter().rev())
+        let known = (notes.iter().rev())
             .take_while(|(_, at)| *at == segment)
-            .any(|(kept, _)| kept.is_image(image));
-        if !noted {
-            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `image`
-            // past the note's last use, at its commit, and its retirement or drop clears the note.
-            notes.push((Noted::Image(unsafe { Uncounted::of(image) }), segment));
-        }
-    }
-
-    /// Notes `block`, a block another API shares, for the current segment's hand-over, once a
-    /// segment, as [`note_image`](Self::note_image) does.
-    ///
-    /// # Safety
-    ///
-    /// Hold, then note: the command buffer keeps what holds `block` (a texture or a buffer over
-    /// it, or the block itself, that it keeps) until it retires or drops.
-    unsafe fn note_block(&mut self, block: &Arc<Block>) {
-        let segment = self.gpu.segments.len() - 1;
-        let notes = &mut self.gpu.kept.handed;
-        let noted = (notes.iter().rev())
-            .take_while(|(_, at)| *at == segment)
-            .any(|(kept, _)| kept.is_block(block));
-        if !noted {
-            // SAFETY: hold, then note: the caller's; the command buffer keeps what holds `block`
-            // past the note's last use, at its commit, and its retirement or drop clears the note.
-            notes.push((Noted::Block(unsafe { Uncounted::of(block) }), segment));
+            .any(|(kept, _)| kept.is(&noted));
+        if !known {
+            notes.push((noted, segment));
         }
     }
 
@@ -2285,14 +2262,6 @@ impl Building {
         }
         self.wrote_memory();
         Ok(command)
-    }
-
-    /// The current segment's command buffer, with what is owed left for the caller to pay
-    /// ([`owed`](Self::owed)): a dispatch's, which counts its barrier by all of its causes, and
-    /// takes the command buffer it records into from [`command`](Self::command).
-    /// Commands after a signal go in a new segment.
-    pub(crate) fn current_command(&mut self) -> Result<vk::CommandBuffer, Error> {
-        self.current()
     }
 
     /// The barrier owed before the next command, by the first of its causes; `None` where none
@@ -2358,9 +2327,11 @@ impl Building {
         Ok(())
     }
 
-    /// The current segment's command buffer, begun where it has none. Commands after a signal go
-    /// in a new segment.
-    fn current(&mut self) -> Result<vk::CommandBuffer, Error> {
+    /// The current segment's command buffer, begun where it has none, with what is owed left for
+    /// the caller to pay ([`owed`](Self::owed)): a dispatch counts its barrier by all of its
+    /// causes, and takes the command buffer it records into from [`command`](Self::command).
+    /// Commands after a signal go in a new segment.
+    pub(crate) fn current(&mut self) -> Result<vk::CommandBuffer, Error> {
         if !self.last().signals.is_empty() {
             self.split()?;
         }
@@ -3237,15 +3208,15 @@ impl Building {
     }
 
     /// Notes `block` for the current segment's hand-over where another API shares it
-    /// ([`Segment::handed`], [`note_block`](Self::note_block)).
+    /// ([`Segment::handed`], [`note_handed`](Self::note_handed)).
     ///
     /// # Safety
     ///
-    /// As [`note_block`](Self::note_block): hold, then note.
+    /// Hold, then note: the command buffer keeps what holds `block` until it retires or drops.
     unsafe fn hand_block(&mut self, block: &Arc<Block>) {
         if block.memory.handed_family().is_some() {
             // SAFETY: the caller's.
-            unsafe { self.note_block(block) };
+            self.note_handed(Noted::Block(unsafe { Uncounted::of(block) }));
         }
     }
 
@@ -3484,12 +3455,12 @@ impl Building {
         if let Some(image) = texture.handed_image() {
             // SAFETY: hold, then note: the list keeps `texture` now, which holds its image, until
             // the command buffer retires or drops.
-            unsafe { self.note_image(image) };
+            self.note_handed(Noted::Image(unsafe { Uncounted::of(image) }));
         }
         if let Some(block) = texture.handed_block() {
             // SAFETY: hold, then note: the list keeps `texture` now, which holds the buffer it
             // lies over and so its block, until the command buffer retires or drops.
-            unsafe { self.note_block(block) };
+            self.note_handed(Noted::Block(unsafe { Uncounted::of(block) }));
         }
         lent
     }

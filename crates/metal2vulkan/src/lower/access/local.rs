@@ -144,7 +144,7 @@ use crate::spirv::ir::{
 
 use super::emit::index_u32;
 use super::extent::{self, Extent, Inside};
-use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm};
+use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm, IndexedTerm};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
 /// `typed_allocas`, `const_globals` or `typed_shared`).
@@ -1345,6 +1345,38 @@ fn array_limits(
         .collect()
 }
 
+/// Of the `getelementptr` that defines `ptr`: its base's constant offset into the object, its
+/// constant bytes, and its dynamic terms in index order. `None` where `ptr` is no
+/// `getelementptr`, or one whose base has a dynamic part. Only `ptr`'s own definition is read.
+fn based_gep(
+    cx: &mut SelectCx<'_>,
+    ptr: Value,
+    m: &mut Meter,
+) -> Result<Option<(i64, u64, Vec<IndexedTerm>)>, Error> {
+    m.tick(1)?;
+    let Value::Inst(i) = ptr else {
+        return Ok(None);
+    };
+    let Some(inst) = cx.body.insts.get(i) else {
+        return Err(cx.invariant("a pointer without a definition"));
+    };
+    let InstKind::Gep {
+        base,
+        src_ty,
+        indices,
+        ..
+    } = &inst.kind
+    else {
+        return Ok(None);
+    };
+    let (base, src_ty) = (*base, *src_ty);
+    let Some(Shape::Exact(start)) = cx.memory.shape(base) else {
+        return Ok(None);
+    };
+    let (konst, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
+    Ok(Some((start, konst, terms)))
+}
+
 /// The dynamic indices of the `getelementptr` that defines typed access pointer `ptr`, one per
 /// dynamic level of `path` in order, where they line up one to one with those levels; `None` where
 /// they do not (or `ptr` is no `getelementptr`), and the access recovers each index from its
@@ -1374,27 +1406,9 @@ fn lined_up(
     if levels.is_empty() {
         return Ok(None);
     }
-    m.tick(1)?;
-    let Value::Inst(i) = ptr else {
+    let Some((start, _, terms)) = based_gep(cx, ptr, m)? else {
         return Ok(None);
     };
-    let Some(inst) = cx.body.insts.get(i) else {
-        return Err(cx.invariant("a pointer without a definition"));
-    };
-    let InstKind::Gep {
-        base,
-        src_ty,
-        indices,
-        ..
-    } = &inst.kind
-    else {
-        return Ok(None);
-    };
-    let (base, src_ty) = (*base, *src_ty);
-    let Some(Shape::Exact(start)) = cx.memory.shape(base) else {
-        return Ok(None);
-    };
-    let (_, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
     if terms.len() != levels.len() {
         return Ok(None);
     }
@@ -1440,27 +1454,9 @@ fn flat_lined_up(
     f: FlatShared,
     m: &mut Meter,
 ) -> Result<Option<FlatIndex>, Error> {
-    m.tick(1)?;
-    let Value::Inst(i) = ptr else {
+    let Some((start, konst, terms)) = based_gep(cx, ptr, m)? else {
         return Ok(None);
     };
-    let Some(inst) = cx.body.insts.get(i) else {
-        return Err(cx.invariant("a pointer without a definition"));
-    };
-    let InstKind::Gep {
-        base,
-        src_ty,
-        indices,
-        ..
-    } = &inst.kind
-    else {
-        return Ok(None);
-    };
-    let (base, src_ty) = (*base, *src_ty);
-    let Some(Shape::Exact(start)) = cx.memory.shape(base) else {
-        return Ok(None);
-    };
-    let (konst, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
     let leaf = u64::from(f.leaf_bytes);
     let Some(bytes) = u64::try_from(start).ok().and_then(|s| s.checked_add(konst)) else {
         return Ok(None);

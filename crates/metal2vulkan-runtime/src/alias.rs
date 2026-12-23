@@ -739,7 +739,6 @@ pub(crate) fn stage(
     if moves.is_empty() {
         return Ok(None);
     }
-    let device = &core.device;
     let lost = |error: Error| match error {
         Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
         error => unreachable!("a recorder fails only in a Vulkan call: {error}"),
@@ -749,20 +748,19 @@ pub(crate) fn stage(
         None => recorder.insert(core.recorders.take(core).map_err(lost)?),
     };
     let command = next_own(core, recorder).map_err(lost)?;
-    let earlier = [memory_barrier(Reach::Commands)];
-    let dependency = vk::DependencyInfo::default()
-        .memory_barriers(&earlier)
-        .image_memory_barriers(&moves);
-    // SAFETY: the command buffer is recording, and only the submit thread has it; the command
-    // buffer it leads keeps, until it retires, each texture its commands name and the image of each
-    // a `useHeap:` found (`Building::reads_unmoved`); a move from undefined names no layout the
-    // image must be in.
-    unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+    // SAFETY: the command buffer is recording outside a rendering, and only the submit thread has
+    // it; the command buffer it leads keeps, until it retires, each texture its commands name and
+    // the image of each a `useHeap:` found (`Building::reads_unmoved`).
+    unsafe {
+        record(
+            &core.device,
+            command,
+            &moves,
+            Metric::OtherBarriers,
+            &mut |m| core.counters.count(m),
+        )
+    };
     end_own(core, command).map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
-    core.counters.count(Metric::OtherBarriers);
-    for _ in &moves {
-        core.counters.count(Metric::HeapMoves);
-    }
     Ok(Some(command))
 }
 

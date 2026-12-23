@@ -67,14 +67,13 @@ pub(crate) enum Noted {
 }
 
 impl Noted {
-    /// Whether it notes `image`.
-    pub(crate) fn is_image(&self, image: &Arc<Image>) -> bool {
-        matches!(self, Noted::Image(noted) if Arc::ptr_eq(noted, image))
-    }
-
-    /// Whether it notes `block`.
-    pub(crate) fn is_block(&self, block: &Arc<Block>) -> bool {
-        matches!(self, Noted::Block(noted) if Arc::ptr_eq(noted, block))
+    /// Whether it notes what `other` does.
+    pub(crate) fn is(&self, other: &Noted) -> bool {
+        match (self, other) {
+            (Noted::Image(a), Noted::Image(b)) => Arc::ptr_eq(a, b),
+            (Noted::Block(a), Noted::Block(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
     }
 }
 

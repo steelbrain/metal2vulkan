@@ -180,10 +180,6 @@ pub struct SlotPlan {
     /// beside an argument buffer's (`access::handle::plan_sides`), set by [`finish`]: the groups'
     /// classes reach it, not the slot's declaration.
     pub merged: Uses,
-    /// A read whose out-of-bounds texel the shader selects observes its alpha, which the slot's
-    /// resource ID's word gives (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`): a read the shader checks,
-    /// or a level-view read under any check, past the bound level count.
-    pub oob_alpha: bool,
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the set-1 array
     /// the slot's class indexes, through any slot or group of any of its classes (`array_of`),
     /// so accesses to that array must be volatile. Set by [`finish`].
@@ -226,7 +222,6 @@ impl SlotPlan {
             texel: None,
             uses: Uses::default(),
             merged: Uses::default(),
-            oob_alpha: false,
             volatile: false,
             offset_base: false,
             decl: None,

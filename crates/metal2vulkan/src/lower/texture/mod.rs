@@ -2140,26 +2140,16 @@ fn select_read(
     // checks, or tests against its level views, whose alpha the function observes takes it from the
     // slot's resource ID's word, or from a heap element's handle. A `ulong` read's lanes past the
     // first are Metal's constants `(0, 0, 1)` in and out of bounds, never the image's.
-    let observed = (check == ReadCheck::Shader || level_views)
+    let alpha = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
         && alpha_read(cx, at, m)?;
-    let alpha = match image {
-        ImageRef::Slot(index) if observed => {
-            if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-                s.oob_alpha = true;
-            }
-            // The slot's resource ID's word says it (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`).
-            true
-        }
-        // A heap element's format is the resident texture's: its handle-table entry's flags say
-        // whether it has alpha, which the search then carries in the handle.
-        ImageRef::Heap { .. } if observed => {
-            cx.families.access.heap_alpha = true;
-            true
-        }
-        _ => false,
-    };
+    // A slot's word says it (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`). A heap element's format is
+    // the resident texture's: its handle-table entry's flags say whether it has alpha, which the
+    // search then carries in the handle.
+    if alpha && matches!(image, ImageRef::Heap { .. }) {
+        cx.families.access.heap_alpha = true;
+    }
     // An 8-bit sRGB texel the device decodes through its view; another `half` texel converts by
     // the bound format's class, and its NaN is the device's decode.
     if matches!(texel.conv, TexelConv::F16 | TexelConv::F32) {
