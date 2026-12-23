@@ -19,6 +19,9 @@
 //!   (`sp_into_slot`, generated), through a pointer loaded from memory (`sp_through_loaded`), and
 //!   into a thread cell whose bytes are read at an offset only the run knows, an open cell
 //!   (`sp_open_cell`): each passes L3 and stores Metal's address on the CPU interpreter.
+//! - Memory reached through a `constant` pointer loaded from memory is loaded through `NonWritable`
+//!   places, whatever else the kernel stores; memory reached through a `device` one is not, and a
+//!   volatile or coherent load of either is not (generated, `CONSTANT_LOADS`).
 //! - A null pointer loaded from memory, and its members up to 64 KiB past it, reach no byte near
 //!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range,
 //!   `sp_through_loaded` through a loaded pointer of 0 writes nothing, and `at_through_loaded`'s
@@ -32,6 +35,7 @@
 
 use std::collections::BTreeMap;
 
+use super::engine_identity::device_address_loads;
 use super::engine_word_phases::{
     bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
 };
@@ -764,6 +768,146 @@ fn an_array_of_slot_pointers_is_a_closed_cell_read_and_written_at_run_time_indic
                 (&wa, &wb, &wc),
                 "{stem}: zero filled"
             );
+        }
+    }
+}
+
+/// A kernel whose `constant` slot 0 holds a `constant uint *` and a `device uint *`. Thread `i`
+/// stores `%x`, which `load_x` loads through the pointer `%cp` to element `i` of the first
+/// (`%dp` of the second), to element `i` of slot 1, and element `i` of the second, loaded as a
+/// `device` one, to element `THREADS + i`.
+fn constant_loads_kernel(load_x: &str) -> String {
+    format!(
+        r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @constant_loads(ptr addrspace(2) noundef %held, ptr addrspace(1) noundef %out, i32 noundef %i) {{
+  %z = zext i32 %i to i64
+  %c = load ptr addrspace(2), ptr addrspace(2) %held, align 8
+  %at = getelementptr inbounds i64, ptr addrspace(2) %held, i64 1
+  %d = load ptr addrspace(1), ptr addrspace(2) %at, align 8
+  %cp = getelementptr inbounds i32, ptr addrspace(2) %c, i64 %z
+  %dp = getelementptr inbounds i32, ptr addrspace(1) %d, i64 %z
+  %o = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %z
+{load_x}  %y = load i32, ptr addrspace(1) %dp, align 4
+  %p = getelementptr inbounds i32, ptr addrspace(1) %o, i64 {THREADS}
+  store i32 %y, ptr addrspace(1) %p, align 4
+  ret void
+}}
+
+declare i32 @air.load.device_coherent.i32.p2i32(ptr addrspace(2))
+declare void @llvm.memcpy.p1.p2.i64(ptr addrspace(1), ptr addrspace(2), i64, i1)
+
+!air.kernel = !{{!0}}
+!air.version = !{{!6}}
+!air.language_version = !{{!7}}
+!0 = !{{ptr @constant_loads, !1, !2}}
+!1 = !{{}}
+!2 = !{{!3, !4, !5}}
+!3 = !{{i32 0, !"air.buffer", !"air.buffer_size", i32 16, !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Held", !"air.arg_name", !"held"}}
+!4 = !{{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}}
+!5 = !{{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}}
+!6 = !{{i32 2, i32 8, i32 0}}
+!7 = !{{!"Metal", i32 4, i32 0, i32 0}}
+"#
+    )
+}
+
+/// The ways [`constant_loads_kernel`] loads `%x`: whether it is an element of the `device`
+/// buffer, and how many of the kernel's device-address loads go through a `NonWritable` place and
+/// how many through a writable one. The two pointers' own loads, of a `constant` slot, are
+/// `NonWritable`, and `%y`'s, through a `device` pointer, is writable.
+const CONSTANT_LOADS: [(&str, &str, bool, (usize, usize)); 6] = [
+    (
+        "a load",
+        "  %x = load i32, ptr addrspace(2) %cp, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        false,
+        (3, 1),
+    ),
+    (
+        "a copy",
+        "  call void @llvm.memcpy.p1.p2.i64(ptr addrspace(1) align 4 %o, ptr addrspace(2) align 4 %cp, i64 4, i1 false)\n",
+        false,
+        (3, 1),
+    ),
+    (
+        "a load through a device pointer converted to constant",
+        "  %q = addrspacecast ptr addrspace(1) %dp to ptr addrspace(2)\n  %x = load i32, ptr addrspace(2) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        true,
+        (3, 1),
+    ),
+    (
+        "a load through a constant pointer converted to device",
+        "  %q = addrspacecast ptr addrspace(2) %cp to ptr addrspace(1)\n  %x = load i32, ptr addrspace(1) %q, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        false,
+        (2, 2),
+    ),
+    (
+        "a volatile load",
+        "  %x = load volatile i32, ptr addrspace(2) %cp, align 4\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        false,
+        (2, 2),
+    ),
+    (
+        "a coherent load",
+        "  %x = call i32 @air.load.device_coherent.i32.p2i32(ptr addrspace(2) %cp)\n  store i32 %x, ptr addrspace(1) %o, align 4\n",
+        false,
+        (2, 2),
+    ),
+];
+
+/// Metal's `constant` address space is read-only, so memory a load reaches through a `constant`
+/// pointer, one loaded from memory too, is loaded through a `NonWritable` place in a kernel that
+/// stores to other memory, as a `constant` slot's is; the space is that of the load's own pointer.
+/// A `device` pointer's memory beside it is loaded through a writable place, and so is what a
+/// volatile or coherent load reads, which may change while the kernel runs. No store goes through a
+/// `NonWritable` place. Each kernel passes L3 and stores the elements on the CPU interpreter.
+#[test]
+fn memory_behind_a_loaded_constant_pointer_is_loaded_through_non_writable_places() {
+    let n = THREADS as u32;
+    let constant = words((0..n).map(|k| 0x1000 + k));
+    let device = words((0..n).map(|k| 0x7000_0000 + 3 * k));
+    let held = addresses(&[FIRST, SECOND]);
+    let out = vec![0u8; 8 * THREADS];
+    for (what, load_x, of_device, loads) in CONSTANT_LOADS {
+        let bc = match llvm_assemble_text(&constant_loads_kernel(load_x)) {
+            Ok(bc) => bc,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(e) => panic!("{what}: {e:?}"),
+        };
+        let mut want = if of_device { &device } else { &constant }.clone();
+        want.extend_from_slice(&device);
+        for (stem, p) in identity_profiles() {
+            let what = format!("{stem}: {what}");
+            let (a, plan, module) =
+                compile_kept(&bc, "constant_loads", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (read_only, writable, stores) = device_address_loads(&a.module.words);
+            assert_eq!(
+                (read_only, writable),
+                loads,
+                "{what}: the loads through NonWritable places and through writable ones"
+            );
+            assert_eq!(stores, 0, "{what}: a store through a NonWritable place");
+            let res = Resources {
+                push: push(
+                    &plan,
+                    &what,
+                    &[(SLOT0, 0, held.len()), (SLOT1, 0, out.len())],
+                ),
+                buffers: buffers(&[
+                    (SLOT0, &held),
+                    (SLOT1, &out),
+                    (FIRST, &constant),
+                    (SECOND, &device),
+                ]),
+                spec: spec(),
+            };
+            let got = run(&module, &config(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(got.buffers[1], want, "{what}: out");
         }
     }
 }

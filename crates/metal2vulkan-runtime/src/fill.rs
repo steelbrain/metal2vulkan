@@ -262,6 +262,9 @@ pub(crate) fn make(core: &Core) -> Result<(), Error> {
 pub(crate) struct Filler {
     zeros: vk::Buffer,
     zeros_memory: vk::DeviceMemory,
+    /// The memory type its allocation was asked of, for the device tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) memory_type: u32,
 }
 
 impl Filler {
@@ -352,6 +355,10 @@ impl Filler {
                 Some(Site::ZeroSource),
             )?;
             counters.count(Metric::BlocksMade);
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            {
+                self.memory_type = host_type;
+            }
             device
                 .bind_buffer_memory(self.zeros, self.zeros_memory, 0)
                 .map_err(Error::vulkan("vkBindBufferMemory"))?;

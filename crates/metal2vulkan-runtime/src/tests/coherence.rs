@@ -2,8 +2,8 @@
 //! kind: the device holds a coherence state exactly where its Shared type, as it reads it, is not
 //! host-coherent, and makes no flush or invalidate where it holds none. Where it holds one (every
 //! device the floor opens through the refused device's view,
-//! `crate::tests::command::on_device::cached_types_incoherent`): the zero source is flushed at its
-//! make; a fill into a Shared buffer is flushed over the buffer's atoms before its submission, then
+//! `crate::tests::command::on_device::cached_types_incoherent`): the zero source, in the parameter
+//! ring's coherent type, is not flushed at its make; a fill into a Shared buffer is flushed over the buffer's atoms before its submission, then
 //! flushed and invalidated there before its status reads completed, and its bytes are the fill's; a
 //! fill into a Private buffer makes no call; the bytes a texture's `replace_region` stages are
 //! flushed once, and those its `get_bytes` reads flushed and invalidated once. Each call is counted
@@ -362,12 +362,12 @@ mod on_device {
         assert!(bytes.iter().all(|&byte| byte == 0x5a), "{name}: the fill");
         assert_eq!(read, texels, "{name}: the texture's bytes");
         assert_eq!(into_private, [0; 9], "{name}: a fill into a Private buffer");
+        assert_eq!(
+            (made.shared_flushes, made.shared_invalidates),
+            (0, 0),
+            "{name}: the zero source's make, in a host-coherent type"
+        );
         let Some(atom) = atom else {
-            assert_eq!(
-                (made.shared_flushes, made.shared_invalidates),
-                (0, 0),
-                "{name}: the zero source's make, with no coherence state"
-            );
             for (work, calls) in [
                 ("a fill into a Shared buffer", into_shared),
                 ("replace_region", staged_in),
@@ -388,10 +388,6 @@ mod on_device {
             );
             return;
         };
-        assert!(
-            made.shared_flushes >= 1,
-            "{name}: the zero source was flushed at its make"
-        );
         // The buffer's bytes in its block, widened to whole atoms; a block starts at a multiple
         // of 64 KiB of its allocation.
         let widened = atoms(OFFSET, LEN, atom);
@@ -437,10 +433,6 @@ mod on_device {
             "{name}: get_bytes's settle, at the staging point, invalidating what it flushed"
         );
         let total = counters.metrics();
-        assert!(
-            made.shared_staging_flushed_bytes >= crate::fill::ZEROS,
-            "{name}: the zero source's flush, at the staging point: {made:?}"
-        );
         calls(&Metrics::default(), &total);
         let [flush, invalidate] = nanos(&Metrics::default(), &total);
         println!(

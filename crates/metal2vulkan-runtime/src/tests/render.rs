@@ -25,6 +25,8 @@
 //!   constant values, a field its specialization reads, and the device profile where the host has
 //!   two devices of the cfg's kind), changed once, misses the record, and a record of another
 //!   content under a content's name is no record of it.
+//! - A new content's vertex function is planned by its lowering alone, no plan before it asking
+//!   where its push fields end, but for a state whose private sample mask drops a sample.
 //! - A fragment function made for two colour formats whose writes lower to the same words
 //!   (`BGRA8Unorm`'s and `RGBA16Float`'s) lowers once: a device on the cache directory of a device
 //!   that made the first format's state reads the lowering for the second's. Each state keeps its
@@ -396,6 +398,41 @@ mod on_device {
             }
             assert_eq!(counters.gauges().render_contents, 0, "{name}: no content");
             println!("{name}: {} kinds refused, no pipeline made", cases.len());
+        });
+    }
+
+    /// A new content plans its vertex function once, in its lowering, which answers where the
+    /// fragment function's push fields start: the translator's entries count no plan made for that
+    /// answer alone. A state whose private sample mask drops a sample lowers its fragment function
+    /// to learn how the mask applies before its vertex function is lowered, so it makes one such
+    /// plan. Each makes the two functions' lowerings.
+    #[test]
+    fn every_device_plans_a_new_content_s_vertex_function_once() {
+        let Some(library) = library() else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
+        let mut masked = plain.clone();
+        masked.raster_sample_count = 4;
+        masked.private.sample_mask = 0b0101;
+        each_device(Label::VertexPlannedOnce, |name, _, device| {
+            let counters = device.counters();
+            for (what, d, want) in [("plain", &plain, 0), ("masked", &masked, 1)] {
+                let (before, _) = device.core().entries.push_ends();
+                let lowered = counters.metrics().translations;
+                let made = state(name, &device, d);
+                let (after, _) = device.core().entries.push_ends();
+                assert_eq!(
+                    after - before,
+                    want,
+                    "{name}: {what}: the vertex function's plans beside its lowering's"
+                );
+                assert!(
+                    counters.metrics().translations - lowered >= 1,
+                    "{name}: {what}: a new content lowers"
+                );
+                drop(made);
+            }
         });
     }
 

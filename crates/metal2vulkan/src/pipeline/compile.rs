@@ -995,10 +995,8 @@ struct Kept {
     /// before.
     orders_made: u64,
     orders_found: u64,
-    /// The vertex push-end placements computed vs reused from [`Self::push_ends`] (tests only).
-    #[cfg(test)]
+    /// The vertex push-end placements computed vs reused from [`Self::push_ends`].
     push_ends_made: u64,
-    #[cfg(test)]
     push_ends_found: u64,
     /// The uniform-varying analyses computed vs reused from [`Self::uniform_varyings`] (tests only).
     #[cfg(test)]
@@ -1342,10 +1340,7 @@ impl StageEntries {
         if let Some((theirs, _)) = kept.take_push_end(&vertex_key, stepped) {
             return Ok(theirs);
         }
-        #[cfg(test)]
-        {
-            kept.push_ends_made += 1;
-        }
+        kept.push_ends_made += 1;
         kept.push_ends.push(KeptPushEnd {
             vertex_key,
             stepped: stepped.to_vec(),
@@ -1356,9 +1351,11 @@ impl StageEntries {
         Ok(end)
     }
 
-    /// How many vertex push-end placements it has computed vs reused, over its whole life.
-    #[cfg(test)]
-    pub(crate) fn push_ends(&self) -> (u64, u64) {
+    /// How many vertex functions it has planned for where their push fields end alone, and how many
+    /// asks found an earlier plan's answer, over its whole life (neither ever falls):
+    /// [`Device::render_variant_key`](crate::device::Device::render_variant_key) plans one for each
+    /// `Function` vertex stage, whose compile plans it again.
+    pub fn push_ends(&self) -> (u64, u64) {
         let kept = self.kept.lock();
         kept.as_ref()
             .map_or((0, 0), |k| (k.push_ends_made, k.push_ends_found))
@@ -1441,10 +1438,7 @@ impl Kept {
         let entry = self.push_ends.remove(at);
         let found = (entry.push_end, entry.spent);
         self.push_ends.push(entry);
-        #[cfg(test)]
-        {
-            self.push_ends_found += 1;
-        }
+        self.push_ends_found += 1;
         Some(found)
     }
 

@@ -4184,7 +4184,7 @@ entry:\n\
 /// The device-address loads of serialized module `words`: how many go through a `NonWritable`
 /// place (a member of a block decorated `NonWritable`) and how many through a writable one, and
 /// how many stores go through a `NonWritable` place.
-fn device_address_loads(words: &[u32]) -> (usize, usize, usize) {
+pub(super) fn device_address_loads(words: &[u32]) -> (usize, usize, usize) {
     const MEMBER_DECORATE: u32 = 72;
     const NON_WRITABLE: u32 = 24;
     const TYPE_POINTER: u32 = 32;

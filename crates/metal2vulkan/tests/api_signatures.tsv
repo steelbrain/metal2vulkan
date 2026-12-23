@@ -7070,6 +7070,7 @@ method	metal2vulkan::pipeline::SamplerRef::constexpr_address_modes	pub fn conste
 method	metal2vulkan::pipeline::StageEntries::counts	pub fn counts(&self) -> (u64, u64)
 method	metal2vulkan::pipeline::StageEntries::held	pub fn held(&self) -> (u64, u64, u64)
 method	metal2vulkan::pipeline::StageEntries::new	pub fn new() -> StageEntries
+method	metal2vulkan::pipeline::StageEntries::push_ends	pub fn push_ends(&self) -> (u64, u64)
 method	metal2vulkan::pipeline::StageInputAttributeDescriptor::new	pub fn new(format: metal::AttributeFormat, offset: u32, buffer_index: u32) -> Self
 method	metal2vulkan::pipeline::StageInputDescriptor::canonical	pub fn canonical(&self) -> StageInputDescriptor
 method	metal2vulkan::pipeline::StageInputDescriptor::new	pub fn new() -> StageInputDescriptor

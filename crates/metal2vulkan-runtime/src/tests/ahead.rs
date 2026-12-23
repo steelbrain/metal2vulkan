@@ -5,14 +5,17 @@
 //! thread, while its first copy of a texture's bytes makes the staging region on its own; each
 //! such call made before the block-maker thread's make waits for it, allocates nothing and is
 //! counted in `Metrics::maker_waits`; and a device dropped before the block-maker thread made
-//! them, or while it makes one, frees what it made, every gauge at zero.
+//! them, or while it makes one, frees what it made, every gauge at zero. The zero source, which the
+//! host writes once and the GPU's copies read, lies in device-local memory.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
     use crate::memory::MakerTest;
     use crate::staging::REGION_LEN;
-    use crate::tests::command::on_device::{each_device, finished, within, Arena, Release};
+    use crate::tests::command::on_device::{
+        each_device, finished, on_each_device, within, Arena, Release,
+    };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -171,6 +174,39 @@ mod on_device {
                 after.ring_writes > before.ring_writes,
                 "{name}: the encoder wrote the ring"
             );
+        });
+    }
+
+    /// The zero source lies in the parameter ring's memory type, device-local and host-coherent, so
+    /// the copies that zero a block-compressed texture cross no host link on a discrete GPU, and its
+    /// make flushes nothing. Where a device's Shared type is that type too (lavapipe's one type),
+    /// the two cannot be told apart.
+    #[test]
+    fn every_device_keeps_the_zero_source_in_device_local_memory() {
+        use ash::vk::MemoryPropertyFlags as F;
+        let instance = crate::tests::validation::instance(&[]);
+        let (_, vk_instance) = instance.raw();
+        on_each_device(Label::ZeroSourceMemory, &instance, |name, _, device| {
+            within("the zero source", || device.core().filler.get().is_some());
+            let filler = device.core().filler.get().expect("the zero source");
+            let types = device.memory_types();
+            // SAFETY: the device's physical device is one of the instance's.
+            let memory = unsafe {
+                vk_instance.get_physical_device_memory_properties(device.raw().physical_device)
+            };
+            let flags = memory.memory_types_as_slice()[filler.memory_type as usize].property_flags;
+            println!(
+                "{name}: the zero source in type {} with {}, Shared's type {}, the ring's {}",
+                filler.memory_type,
+                crate::floor::flag_names(flags),
+                types.shared,
+                types.ring
+            );
+            assert!(
+                flags.contains(F::DEVICE_LOCAL | F::HOST_COHERENT),
+                "{name}: the zero source's memory type {flags:?}"
+            );
+            assert_eq!(filler.memory_type, types.ring, "{name}: the ring's type");
         });
     }
 

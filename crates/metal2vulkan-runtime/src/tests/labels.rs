@@ -778,6 +778,8 @@ labels! {
     InPlaceViews = "in_place_views",
     IndexBuffersKept = "index_buffers_kept",
     InternalsOffTheCaller = "internals_off_the_caller",
+    VertexPlannedOnce = "vertex_planned_once",
+    ZeroSourceMemory = "zero_source_memory",
     InterpolationAlone = "interpolation_alone",
     InterpolationExact = "interpolation_exact",
     InterpolationExactSamples = "interpolation_exact_samples",
