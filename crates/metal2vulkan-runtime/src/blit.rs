@@ -1119,8 +1119,8 @@ impl BlitCommandEncoder {
     /// word, and the fill the rest. The command buffer keeps the buffer until it retires.
     ///
     /// Ascending disjoint fills of one buffer share a barrier pair unless the buffer is
-    /// placed in a heap or a texture copy may intervene. Adjacent ranges of whole words
-    /// filled with the same value are recorded together.
+    /// placed in a heap or its device copy lies under a texture in an image of its own.
+    /// Adjacent ranges of whole words filled with the same value are recorded together.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::FillRange`] for an
     /// empty range or one past the buffer's end; what making the device's source of the bytes
@@ -1138,15 +1138,11 @@ impl BlitCommandEncoder {
         let (vk_buffer, base) = buffer.device_range();
         let (offset, end) = fill_range(base, buffer.length(), range)?;
         let source = crate::fill::zeros_for(&self.core, offset, end)?;
-        // Keeping the buffer, marking its writes and recording its coherence range apply
-        // to the entire buffer. Recheck for textures made over it since the previous call.
+        // Keeping the buffer, marking its writes (for the textures over its bytes in images of
+        // their own too) and recording its coherence range apply to the entire buffer. Recheck
+        // for textures made over its device copy since the previous call.
         if let Some(run) = &mut self.fills {
-            let building = self.building.as_deref().expect("an open encoder");
-            if run.id == buffer.id()
-                && offset >= run.end
-                && !building.copies_over()
-                && buffer.managed_overs().is_none()
-            {
+            if run.id == buffer.id() && offset >= run.end && buffer.managed_overs().is_none() {
                 if offset != run.end
                     || value != run.value
                     || source.is_some()
@@ -1166,9 +1162,7 @@ impl BlitCommandEncoder {
         building.order(command, &[], Metric::BlitBarriers);
         // Until the run of fills closes.
         building.wrote_memory();
-        let single = buffer.object().placement().is_some()
-            || building.copies_over()
-            || buffer.managed_overs().is_some();
+        let single = buffer.object().placement().is_some() || buffer.managed_overs().is_some();
         self.fills = Some(FillRun {
             command,
             buffer: vk_buffer,

@@ -6073,10 +6073,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `vkCmdCopyBuffer` of the up to 3 bytes before those words and the up to 3 after them (up to 6
   where no whole word lies inside) from the zero source's 8 bytes of that value, so it writes each
   byte of the range and no other. Ascending disjoint fills of one buffer share the same two
-  barriers unless the buffer is placed in a heap or a texture copy may intervene. Adjacent
-  ranges of whole words filled with the same value become one fill. The last fill waits until
-  the next call that cannot extend it or the encoder's end. A fill of a Shared buffer marks
-  the segment as a copy into one does. Refused (`Refusal::FillRange`), as
+  barriers unless the buffer is placed in a heap or its device copy lies under a texture in an
+  image of its own. Adjacent ranges of whole words filled with the same value become one fill.
+  The last fill waits until the next call that cannot extend it or the encoder's end. A fill of a
+  Shared buffer marks the segment as a copy into one does. Refused (`Refusal::FillRange`), as
   Metal's validation stops them: an empty range and one past the buffer's end.
 - `synchronize_resource` is `synchronizeResource:`, counted in `Metrics::synchronizations` and
   never a submission of its own. Of a Managed buffer with a device copy it records one

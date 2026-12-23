@@ -1973,6 +1973,62 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         encoder.end_encoding();
     }
 
+    /// Disjoint fills of a Shared buffer share their barriers while a texture lives over another
+    /// Shared buffer in an image of its own, and over the filled buffer itself, whose next use
+    /// copies in once and reads every fill.
+    #[test]
+    fn every_device_shares_the_barriers_of_fills_beside_a_texture_over_a_buffer() {
+        each_device(Label::OverFills, |name, _, device| {
+            let (cpu, buffer, texture) = copied(name, &device, TextureUsage::RENDER_TARGET);
+            let other = (device.new_buffer(cpu.id, LEN, LEN, Some(1)))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let scratch = plain(name, &device, &texels(0));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let pitch = pitch(&device);
+            // Three rows' starts, and the bytes between them left alone.
+            let fills = [(0, 0x31), (pitch, 0x52), (2 * pitch, 0x73)];
+            for (what, filled) in [("another buffer", &other), ("the texture's", &buffer)] {
+                let mut want: Vec<u8> = (0..LEN).map(|i| (i % 249) as u8).collect();
+                write(filled, &want);
+                let metrics = device.counters().metrics();
+                run(name, &queue, |cb| {
+                    let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                    for (start, value) in fills {
+                        (encoder.fill_buffer(filled, start..start + ROW, value)).expect("a fill");
+                        want[start as usize..(start + ROW) as usize].fill(value);
+                    }
+                    encoder.end_encoding();
+                });
+                assert_eq!(
+                    device.counters().metrics().blit_barriers - metrics.blit_barriers,
+                    1,
+                    "{name}: {what}: the barrier after the three fills"
+                );
+                assert!(held(filled) == want, "{name}: {what}: the bytes filled");
+            }
+            // The same three fills with other values, then a use of the texture, in one command
+            // buffer.
+            let mut want = held(&buffer);
+            let before = copies(&device);
+            run(name, &queue, |cb| {
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                for (start, value) in fills {
+                    (encoder.fill_buffer(&buffer, start..start + ROW, !value)).expect("a fill");
+                    want[start as usize..(start + ROW) as usize].fill(!value);
+                }
+                encoder.end_encoding();
+                blit(cb, &texture, &scratch);
+            });
+            assert_eq!(copies(&device) - before, 1, "{name}: one copy in");
+            assert!(
+                image(name, &scratch) == rows(&want, 0, pitch),
+                "{name}: the texture reads every fill"
+            );
+            drop((texture, scratch, buffer, other, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
     /// A draw that binds a texture over a Shared buffer in an image of its own after a fill of
     /// the buffer copies it in at the draw and reads the filled texel; the next draw of the
     /// binding copies nothing. A dispatch that does not reach it after a fill copies nothing, and
