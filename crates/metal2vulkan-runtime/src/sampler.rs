@@ -510,8 +510,7 @@ impl Device {
 
 /// Makes the `VkSampler` of `desc`.
 fn make(core: &Core, desc: &SamplerDesc) -> Result<vk::Sampler, Error> {
-    let mut reduction = vk::SamplerReductionModeCreateInfo::default();
-    let info = metal2vulkan::ash_interop::sampler_create_info(desc, &mut reduction);
+    let info = metal2vulkan::ash_interop::sampler_create_info(desc);
     // SAFETY: the translator's create info of the device's profile, whose features device
     // creation enabled.
     let sampler = unsafe { core.device.create_sampler(&info, None) }

@@ -4,7 +4,6 @@ use std::hash::{Hash, Hasher};
 
 use super::{
     BorderColor, CompareOp, ComponentSwizzle, Filter, SamplerAddressMode, SamplerMipmapMode,
-    SamplerReductionMode,
 };
 
 /// `VkSpecializationMapEntry`, with `size` narrowed to `u32` (entries are scalars of at most
@@ -200,7 +199,8 @@ impl Default for ComponentMapping {
     }
 }
 
-/// The translation-relevant subset of `VkSamplerCreateInfo`.
+/// The translation-relevant subset of `VkSamplerCreateInfo`. Its reduction is the weighted average,
+/// Vulkan's default, whatever Metal's `reductionMode` says (`metal::sampler::vk_sampler`).
 ///
 /// Floating-point fields compare and hash by bit pattern, so a descriptor is a usable map key
 /// (`-0.0` and `0.0` are distinct keys; both are valid Vulkan values).
@@ -222,8 +222,6 @@ pub struct SamplerDesc {
     pub min_lod: f32,
     pub max_lod: f32,
     pub border_color: BorderColor,
-    /// `VkSamplerReductionModeCreateInfo::reductionMode`.
-    pub reduction: SamplerReductionMode,
 }
 
 /// A [`SamplerDesc`] with floats as bit patterns, so equality is total.
@@ -237,7 +235,6 @@ struct SamplerKey {
     compare: Option<CompareOp>,
     lods: [u32; 2],
     border_color: BorderColor,
-    reduction: SamplerReductionMode,
 }
 
 impl SamplerDesc {
@@ -255,7 +252,6 @@ impl SamplerDesc {
             compare: self.compare,
             lods: [self.min_lod.to_bits(), self.max_lod.to_bits()],
             border_color: self.border_color,
-            reduction: self.reduction,
         }
     }
 }

@@ -382,7 +382,6 @@ pub fn vk_sampler(
         min_lod,
         max_lod: max_lod.max(min_lod),
         border_color,
-        reduction: vk::SamplerReductionMode::WEIGHTED_AVERAGE,
     })
 }
 
@@ -849,7 +848,6 @@ mod tests {
         assert_eq!(s.compare, None);
         assert_eq!(s.max_anisotropy, None);
         assert_eq!(s.address_mode_u, vk::SamplerAddressMode::CLAMP_TO_EDGE);
-        assert_eq!(s.reduction, vk::SamplerReductionMode::WEIGHTED_AVERAGE);
     }
 
     /// A descriptor's LOD bias makes, on every committed device and for every use, the Vulkan

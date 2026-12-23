@@ -3024,7 +3024,6 @@ field	metal2vulkan::vk::SamplerDesc.min_filter	pub min_filter: Filter
 field	metal2vulkan::vk::SamplerDesc.min_lod	pub min_lod: f32
 field	metal2vulkan::vk::SamplerDesc.mip_lod_bias	pub mip_lod_bias: f32
 field	metal2vulkan::vk::SamplerDesc.mipmap_mode	pub mipmap_mode: SamplerMipmapMode
-field	metal2vulkan::vk::SamplerDesc.reduction	pub reduction: SamplerReductionMode
 field	metal2vulkan::vk::SpecializationMapEntry.constant_id	pub constant_id: u32
 field	metal2vulkan::vk::SpecializationMapEntry.offset	pub offset: u32
 field	metal2vulkan::vk::SpecializationMapEntry.size	pub size: u32
@@ -3059,7 +3058,7 @@ fn	metal2vulkan-air::specialize_linked	pub fn specialize_linked(d: Decoded, r: &
 fn	metal2vulkan-runtime::floor::enable_set	pub fn enable_set() -> EnableSet
 fn	metal2vulkan-runtime::host_time	pub fn host_time() -> u64
 fn	metal2vulkan-runtime::serve_stage	pub fn serve_stage(instance: &Instance, mut options: DeviceOptions, mut from_parent: impl Read, mut to_parent: impl Write) -> io::Result<()>
-fn	metal2vulkan::ash_interop::sampler_create_info	pub fn sampler_create_info<'a>(desc: &vk::SamplerDesc, reduction: &'a mut ash::vk::SamplerReductionModeCreateInfo<'static>) -> ash::vk::SamplerCreateInfo<'a>
+fn	metal2vulkan::ash_interop::sampler_create_info	pub fn sampler_create_info(desc: &vk::SamplerDesc) -> ash::vk::SamplerCreateInfo<'static>
 fn	metal2vulkan::bind::alpha_test_code	pub fn alpha_test_code(reference: f32) -> u32
 fn	metal2vulkan::bind::function_table_entry_offset	pub fn function_table_entry_offset(index: u32) -> u64
 fn	metal2vulkan::bind::function_table_header	pub fn function_table_header(size: u32) -> [u32; 2]

@@ -74,7 +74,7 @@ use crate::reflection::{
 };
 use crate::spirv::serialize::RelocatableModule;
 use crate::vk;
-use crate::vk::{ComponentMapping, SamplerDesc};
+use crate::vk::ComponentMapping;
 
 use super::digest::Node;
 use super::PipelineKey;
@@ -679,12 +679,7 @@ codec_vk_raw!(
     BlendFactor: i32,
     BlendOp: i32,
     LogicOp: i32,
-    Filter: i32,
-    SamplerMipmapMode: i32,
-    SamplerAddressMode: i32,
     CompareOp: i32,
-    BorderColor: i32,
-    SamplerReductionMode: i32,
     ComponentSwizzle: i32,
     PipelineShaderStageCreateFlags: u32,
     DescriptorSetLayoutCreateFlags: u32,
@@ -807,13 +802,7 @@ impl Codec for ModuleStats {
     }
 }
 
-// Sampler state carries floats; `vk::SamplerDesc` compares them by bits, as `f32`'s codec
-// round-trips them.
 codec_struct! {
-    SamplerDesc {
-        mag_filter, min_filter, mipmap_mode, address_mode_u, address_mode_v, address_mode_w,
-        mip_lod_bias, max_anisotropy, compare, min_lod, max_lod, border_color, reduction,
-    }
     ComponentMapping { r, g, b, a }
 }
 

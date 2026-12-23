@@ -1098,7 +1098,7 @@ fn values_convert_both_ways() {
 }
 
 #[test]
-fn sampler_create_info_chains_reduction_only_when_needed() {
+fn sampler_create_info_takes_each_fact_of_the_description() {
     let desc = vk::SamplerDesc {
         mag_filter: vk::Filter::LINEAR,
         min_filter: vk::Filter::NEAREST,
@@ -1112,10 +1112,8 @@ fn sampler_create_info_chains_reduction_only_when_needed() {
         min_lod: 0.0,
         max_lod: 4.0,
         border_color: vk::BorderColor::FLOAT_OPAQUE_WHITE,
-        reduction: vk::SamplerReductionMode::WEIGHTED_AVERAGE,
     };
-    let mut reduction = avk::SamplerReductionModeCreateInfo::default();
-    let info = sampler_create_info(&desc, &mut reduction);
+    let info = sampler_create_info(&desc);
     assert!(info.p_next.is_null());
     assert_eq!(info.mag_filter.as_raw(), avk::Filter::LINEAR.as_raw());
     assert_eq!(
@@ -1131,19 +1129,14 @@ fn sampler_create_info_chains_reduction_only_when_needed() {
         (avk::TRUE, avk::CompareOp::LESS.as_raw())
     );
     assert_eq!(info.unnormalized_coordinates, avk::FALSE);
-    let min = vk::SamplerDesc {
-        reduction: vk::SamplerReductionMode::MIN,
+    let plain = vk::SamplerDesc {
         compare: None,
+        max_anisotropy: None,
         ..desc
     };
-    let mut reduction = avk::SamplerReductionModeCreateInfo::default();
-    let info = sampler_create_info(&min, &mut reduction);
-    assert!(!info.p_next.is_null());
-    assert_eq!(info.compare_enable, avk::FALSE);
-    let chained = info
-        .p_next
-        .cast::<avk::SamplerReductionModeCreateInfo<'_>>();
-    // SAFETY: `p_next` points at `reduction`, alive for this scope.
-    let mode = unsafe { (*chained).reduction_mode };
-    assert_eq!(mode.as_raw(), avk::SamplerReductionMode::MIN.as_raw());
+    let info = sampler_create_info(&plain);
+    assert_eq!(
+        (info.compare_enable, info.anisotropy_enable),
+        (avk::FALSE, avk::FALSE)
+    );
 }

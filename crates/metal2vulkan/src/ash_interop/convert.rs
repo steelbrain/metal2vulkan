@@ -122,13 +122,9 @@ impl From<vk::SpecializationMapEntry> for ash::vk::SpecializationMapEntry {
     }
 }
 
-/// The `VkSamplerCreateInfo` of a sampler description, with the reduction mode chained through
-/// `reduction`, the caller's storage, when it is not the default weighted average.
-pub fn sampler_create_info<'a>(
-    desc: &vk::SamplerDesc,
-    reduction: &'a mut ash::vk::SamplerReductionModeCreateInfo<'static>,
-) -> ash::vk::SamplerCreateInfo<'a> {
-    let mut info = ash::vk::SamplerCreateInfo::default()
+/// The `VkSamplerCreateInfo` of a sampler description.
+pub fn sampler_create_info(desc: &vk::SamplerDesc) -> ash::vk::SamplerCreateInfo<'static> {
+    ash::vk::SamplerCreateInfo::default()
         .mag_filter(desc.mag_filter.into())
         .min_filter(desc.min_filter.into())
         .mipmap_mode(desc.mipmap_mode.into())
@@ -142,11 +138,5 @@ pub fn sampler_create_info<'a>(
         .compare_op(desc.compare.unwrap_or(vk::CompareOp::NEVER).into())
         .min_lod(desc.min_lod)
         .max_lod(desc.max_lod)
-        .border_color(desc.border_color.into());
-    if desc.reduction != vk::SamplerReductionMode::WEIGHTED_AVERAGE {
-        *reduction = ash::vk::SamplerReductionModeCreateInfo::default()
-            .reduction_mode(desc.reduction.into());
-        info = info.push_next(reduction);
-    }
-    info
+        .border_color(desc.border_color.into())
 }

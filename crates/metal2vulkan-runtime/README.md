@@ -4799,8 +4799,8 @@ same colour with the larger mantissas.
 
 - `Device::new_sampler_state(descriptor, index)` is `newSamplerStateWithDescriptor:` at `index`
   of a live `IndexClass::Sampler` grant. `SamplerDescriptor` is the translator's, and so is each
-  device sampler: `metal::sampler::vk_sampler` of the use, its create info chained by
-  `ash_interop::sampler_create_info`. A state takes a device sampler for each array it can be
+  device sampler: `metal::sampler::vk_sampler` of the use, its create info
+  `ash_interop::sampler_create_info`'s. A state takes a device sampler for each array it can be
   read through: the plain array always, the comparison array where its compare function is not
   `Never` (else that element keeps the array's default), and the integer-texture array, nearest
   with the integer border colour. All three are written at `index` before the call returns.

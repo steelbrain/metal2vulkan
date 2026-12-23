@@ -208,7 +208,6 @@ fn sampler_desc_equality_is_total() {
         min_lod: 0.0,
         max_lod: 1000.0,
         border_color: BorderColor::FLOAT_TRANSPARENT_BLACK,
-        reduction: SamplerReductionMode::WEIGHTED_AVERAGE,
     };
     assert_eq!(desc, desc);
     let set: HashSet<SamplerDesc> = [desc, desc].into_iter().collect();
