@@ -27,9 +27,7 @@ use crate::pipeline::sym::PushField;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
-use crate::spirv::ir::BinOp;
 
-use super::emit::index_u32;
 use super::local::LocalPtr;
 use super::{is_ptr_ty, operand, refuse, GepTerms};
 
@@ -338,21 +336,8 @@ pub fn emit(
 ) -> BResult<()> {
     let r = match s {
         BlobStrategy::Gep { base, konst, terms } => {
-            let mut off = ptr_value(cx, fb, *base)?;
-            if *konst != 0 {
-                let c = fb.u32_value(*konst)?;
-                off = fb.binary(BinOp::IAdd, off, c)?;
-            }
-            for (v, stride, form) in terms {
-                let x = cx.operand(fb, *v)?;
-                let mut x = index_u32(fb, x, *form)?;
-                if *stride != 1 {
-                    let s = fb.u32_value(*stride)?;
-                    x = fb.binary(BinOp::IMul, x, s)?;
-                }
-                off = fb.binary(BinOp::IAdd, off, x)?;
-            }
-            off
+            let base = ptr_value(cx, fb, *base)?;
+            super::emit::gep_offset(cx, fb, base, (*konst, terms))?
         }
         BlobStrategy::Copy { of } => ptr_value(cx, fb, *of)?,
         BlobStrategy::Select { c, t, f } => {

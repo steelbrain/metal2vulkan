@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::air::ir::InstId;
+use crate::air::ir::{InstId, ValueId};
 use crate::lower::emit::EmitCx;
 use crate::memory::contain;
 use crate::memory::leaf::{self, u32_op, Leaf, Units, WordMem, WordOps};
@@ -638,6 +638,51 @@ pub(super) fn access_at(
             }
         }
     }
+}
+
+/// A `getelementptr`'s `u32` offset: `base`, the constant `konst` past it, and each term's index
+/// times its stride, mod 2^32.
+pub(super) fn gep_offset(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    base: SValue,
+    (konst, terms): (u32, &[(ValueId, u32, IndexForm)]),
+) -> BResult<SValue> {
+    let mut off = base;
+    if konst != 0 {
+        let c = fb.u32_value(konst)?;
+        off = fb.binary(BinOp::IAdd, off, c)?;
+    }
+    for &(v, stride, form) in terms {
+        let x = cx.operand(fb, v)?;
+        let mut x = index_u32(fb, x, form)?;
+        if stride != 1 {
+            let s = fb.u32_value(stride)?;
+            x = fb.binary(BinOp::IMul, x, s)?;
+        }
+        off = fb.binary(BinOp::IAdd, off, x)?;
+    }
+    Ok(off)
+}
+
+/// The entry a load of an argument array at byte offset `off` reads, of elements of `size` bytes:
+/// element `k = off / size`, clamped to `[lo, hi]`, is entry `first + (k - lo)`.
+pub(super) fn table_entry(
+    fb: &mut FunctionBuilder<'_>,
+    off: SValue,
+    size: u32,
+    (first, [lo, hi]): (u32, [u32; 2]),
+) -> BResult<SValue> {
+    let size = fb.u32_value(size)?;
+    let k = fb.binary(BinOp::UDiv, off, size)?;
+    let (lo, hi) = (fb.u32_value(lo)?, fb.u32_value(hi)?);
+    let below = fb.binary(BinOp::ULessThan, k, lo)?;
+    let k = fb.select(below, lo, k)?;
+    let above = fb.binary(BinOp::ULessThan, hi, k)?;
+    let k = fb.select(above, hi, k)?;
+    let delta = fb.binary(BinOp::ISub, k, lo)?;
+    let base = fb.u32_value(first)?;
+    fb.binary(BinOp::IAdd, base, delta)
 }
 
 /// The index operand `x` (held in `form`) as the index value mod 2^32.

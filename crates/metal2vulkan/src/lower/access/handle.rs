@@ -107,7 +107,6 @@ use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::BinOp;
 
 use super::dynamic::WideAccess;
-use super::emit::index_u32;
 use super::local::LocalAccess;
 use super::{is_ptr_ty, operand, refuse, Access, AccessPlan, BufferReach, GepTerms, SideReach};
 
@@ -1169,13 +1168,7 @@ pub fn phi_constant(
     {
         return emit_side(cx, fb, src, false).map(Some);
     }
-    let ty = cx
-        .plan
-        .phis
-        .binary_search_by_key(&phi, |(v, _)| *v)
-        .ok()
-        .and_then(|i| cx.plan.phis.get(i))
-        .map(|(_, t)| t.clone());
+    let ty = super::pointer::phi_ty(cx, phi);
     if matches!(
         cx.plan.strategy(src),
         Some(crate::lower::strategy::Strategy::Access(
@@ -1535,21 +1528,8 @@ pub fn emit(
 ) -> BResult<()> {
     let r = match s {
         HandleStrategy::ArrayGep { base, konst, terms } => {
-            let mut off = cx.operand(fb, *base)?;
-            if *konst != 0 {
-                let c = fb.u32_value(*konst)?;
-                off = fb.binary(BinOp::IAdd, off, c)?;
-            }
-            for (v, stride, form) in terms {
-                let x = cx.operand(fb, *v)?;
-                let mut x = index_u32(fb, x, *form)?;
-                if *stride != 1 {
-                    let s = fb.u32_value(*stride)?;
-                    x = fb.binary(BinOp::IMul, x, s)?;
-                }
-                off = fb.binary(BinOp::IAdd, off, x)?;
-            }
-            off
+            let base = cx.operand(fb, *base)?;
+            super::emit::gep_offset(cx, fb, base, (*konst, terms))?
         }
         HandleStrategy::Copy { of } => of.emit(cx, fb)?,
         HandleStrategy::Select { c, t, f } => {
@@ -1568,17 +1548,7 @@ pub fn emit(
             hi,
         }) => {
             let off = cx.operand(fb, *ptr)?;
-            let size = fb.u32_value(*size)?;
-            let k = fb.binary(BinOp::UDiv, off, size)?;
-            let (lo, hi) = (fb.u32_value(*lo)?, fb.u32_value(*hi)?);
-            let below = fb.binary(BinOp::ULessThan, k, lo)?;
-            let k = fb.select(below, lo, k)?;
-            let above = fb.binary(BinOp::ULessThan, hi, k)?;
-            let k = fb.select(above, hi, k)?;
-            // Slot `k` is handle `handle_lo + (k - lo)`.
-            let delta = fb.binary(BinOp::ISub, k, lo)?;
-            let base = fb.u32_value(*handle_lo)?;
-            fb.binary(BinOp::IAdd, base, delta)?
+            super::emit::table_entry(fb, off, *size, (*handle_lo, [*lo, *hi]))?
         }
         HandleStrategy::Lookup(a) | HandleStrategy::SamplerLookup(a) => {
             let id = match a.as_ref() {

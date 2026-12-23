@@ -41,9 +41,8 @@ use crate::memory::provenance::{self, Repr};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
-use crate::spirv::ir::{BinOp, Type as SType};
+use crate::spirv::ir::Type as SType;
 
-use super::emit::index_u32;
 use super::root_sets::TableSet;
 use super::{is_ptr_ty, operand, refuse, slot_root, GepTerms, NULL_ROOT};
 
@@ -298,21 +297,8 @@ pub fn emit(
 ) -> BResult<()> {
     let r = match s {
         TableStrategy::Gep { base, konst, terms } => {
-            let mut off = cx.operand(fb, *base)?;
-            if *konst != 0 {
-                let c = fb.u32_value(*konst)?;
-                off = fb.binary(BinOp::IAdd, off, c)?;
-            }
-            for (v, stride, form) in terms {
-                let x = cx.operand(fb, *v)?;
-                let mut x = index_u32(fb, x, *form)?;
-                if *stride != 1 {
-                    let s = fb.u32_value(*stride)?;
-                    x = fb.binary(BinOp::IMul, x, s)?;
-                }
-                off = fb.binary(BinOp::IAdd, off, x)?;
-            }
-            off
+            let base = cx.operand(fb, *base)?;
+            super::emit::gep_offset(cx, fb, base, (*konst, terms))?
         }
         TableStrategy::Copy { of } => cx.operand(fb, *of)?,
         TableStrategy::Select { c, t, f } => {
@@ -332,17 +318,7 @@ pub fn emit(
                     hi,
                 } => {
                     let off = cx.operand(fb, *ptr)?;
-                    let size = fb.u32_value(*size)?;
-                    let k = fb.binary(BinOp::UDiv, off, size)?;
-                    let (lo, hi) = (fb.u32_value(*lo)?, fb.u32_value(*hi)?);
-                    let below = fb.binary(BinOp::ULessThan, k, lo)?;
-                    let k = fb.select(below, lo, k)?;
-                    let above = fb.binary(BinOp::ULessThan, hi, k)?;
-                    let k = fb.select(above, hi, k)?;
-                    // Element `k` is root `root_lo + (k - lo)`.
-                    let delta = fb.binary(BinOp::ISub, k, lo)?;
-                    let base = fb.u32_value(*root_lo)?;
-                    fb.binary(BinOp::IAdd, base, delta)?
+                    super::emit::table_entry(fb, off, *size, (*root_lo, [*lo, *hi]))?
                 }
             };
             let zero = fb.u32_value(0)?;

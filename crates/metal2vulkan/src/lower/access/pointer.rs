@@ -218,11 +218,7 @@ pub(super) fn null_pointer_constant(cx: &SelectCx<'_>, v: Value) -> bool {
 /// or `poison`. A threadgroup or private null is not: the arena families hold those pointers as
 /// offsets with no null value, so such a constant operand stays refused there.
 pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
-    let Value::Const(c) = v else { return false };
-    matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Null | Const::Undef | Const::Poison)
-    ) && buffer_space(cx, v)
+    null_pointer_constant(cx, v) && buffer_space(cx, v)
 }
 
 /// Whether `v` is a device or constant pointer that can only be null: the null constant, or a
@@ -845,7 +841,7 @@ pub fn phi_incoming(
 }
 
 /// The lowered type of phi `phi`.
-fn phi_ty(cx: &EmitCx<'_>, phi: ValueId) -> Option<DemoteTy> {
+pub(super) fn phi_ty(cx: &EmitCx<'_>, phi: ValueId) -> Option<DemoteTy> {
     cx.plan
         .phis
         .binary_search_by_key(&phi, |(v, _)| *v)

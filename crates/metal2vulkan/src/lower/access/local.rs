@@ -122,7 +122,7 @@ use crate::air::ir::{
 };
 use crate::budget::{tree_bytes, Meter, PRIVATE_ARENA_BYTES};
 use crate::device::requirements::VkFeature;
-use crate::error::{AccessCause, Capability, Error, Feature, Limit, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, Limit, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
 use crate::memory::alloca::{self, DynLevel, Init, Shape, Step, TypedPath, TypedTy};
@@ -144,7 +144,7 @@ use crate::spirv::ir::{
 
 use super::emit::index_u32;
 use super::extent::{self, Extent, Inside};
-use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm, IndexedTerm};
+use super::{is_ptr_ty, operand, refuse, GepTerms, IndexForm, IndexedTerm};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
 /// `typed_allocas`, `const_globals` or `typed_shared`).
@@ -1268,24 +1268,6 @@ pub fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<LocalDecl> {
     })
 }
 
-/// The value id of a stored value: a constant must be one the arith family materializes.
-fn stored_value(cx: &SelectCx<'_>, value: Option<Value>) -> Result<Option<ValueId>, Error> {
-    Ok(match value {
-        None => None,
-        Some(v) if matches!(v, Value::Const(_)) => {
-            if cx.constant(v).is_none() {
-                return Err(not_lowered(LowerFamily::Arith));
-            }
-            Some(
-                cx.values
-                    .id(v)
-                    .ok_or_else(|| cx.invariant("a stored value out of range"))?,
-            )
-        }
-        Some(v) => Some(operand(cx, v)?),
-    })
-}
-
 /// A leaf load (or store of `value`) of AIR type `ty` through arena pointer `ptr`.
 pub(crate) fn access(
     cx: &mut SelectCx<'_>,
@@ -1311,7 +1293,9 @@ pub(crate) fn access(
             };
         }
     }
-    let value = stored_value(cx, value)?;
+    let value = value
+        .map(|v| super::dynamic::stored_value(cx, v))
+        .transpose()?;
     Ok(LocalAccess {
         arena,
         ptr,
@@ -1571,7 +1555,9 @@ fn typed_access(
         _ => (None, None),
     };
     let ptr = local_ptr(cx, ptr, home)?;
-    let value = stored_value(cx, value)?;
+    let value = value
+        .map(|v| super::dynamic::stored_value(cx, v))
+        .transpose()?;
     Ok(TypedAccess {
         home,
         ptr,

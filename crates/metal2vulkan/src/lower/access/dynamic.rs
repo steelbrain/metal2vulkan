@@ -584,7 +584,7 @@ fn static_access(
 
 /// A stored value operand: an instruction or parameter value, or a constant the arith family
 /// materializes.
-fn stored_value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
+pub(super) fn stored_value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if matches!(v, Value::Const(_)) {
         if cx.constant(v).is_none() {
             return Err(not_lowered(LowerFamily::Arith));
@@ -1250,26 +1250,7 @@ pub fn emit(
             // The address is the pointer, with no search.
             cx.operand(fb, *of)?
         }
-        DynStrategy::LoadPointer(Source::Static(a)) => {
-            let p = cx.operand(fb, a.ptr)?;
-            let m = fb.composite_extract(p, &[1])?;
-            let Some(guest) = super::emit::access_at(cx, fb, a, p, m, None)? else {
-                return Err(cx.fail("a pointer load without a value"));
-            };
-            guest
-        }
-        DynStrategy::LoadPointer(Source::Wide(a)) => {
-            let Some(guest) = wide_access(cx, fb, a, None)? else {
-                return Err(cx.fail("a pointer load without a value"));
-            };
-            guest
-        }
-        DynStrategy::LoadPointer(Source::Arena(a)) => {
-            let Some(guest) = local::emit_access(cx, fb, a, None)? else {
-                return Err(cx.fail("a pointer load without a value"));
-            };
-            guest
-        }
+        DynStrategy::LoadPointer(s) => emit_word(cx, fb, s)?,
         DynStrategy::StorePointer { to, value } => {
             let guest = metal_address(cx, fb, *value)?;
             return emit_store_word(cx, fb, to, guest);
