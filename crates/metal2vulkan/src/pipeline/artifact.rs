@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crate::cache::{Hash256, PipelineKey};
 use crate::device::requirements::Requirements;
-use crate::pipeline::facts::{Mechanism, RuntimeFact};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::graphics::GraphicsState;
 use crate::pipeline::interface::PipelineInterface;
 use crate::pipeline::layout::PipelineLayout;
@@ -270,19 +270,18 @@ pub struct SpecConstant {
     pub default: u64,
 }
 
-/// A runtime fact the pipeline depends on and how this profile honors it.
+/// A runtime fact the pipeline depends on.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct RuntimeDependency {
     pub fact: RuntimeFact,
-    pub mechanism: Mechanism,
 }
 
 impl RuntimeDependency {
-    /// The dependency on `fact`, met by `mechanism`.
-    pub fn new(fact: RuntimeFact, mechanism: Mechanism) -> RuntimeDependency {
-        RuntimeDependency { fact, mechanism }
+    /// The dependency on `fact`.
+    pub fn new(fact: RuntimeFact) -> RuntimeDependency {
+        RuntimeDependency { fact }
     }
 }
 

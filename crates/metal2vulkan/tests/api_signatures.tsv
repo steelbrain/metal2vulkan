@@ -841,7 +841,6 @@ enum	metal2vulkan::pipeline::ImageAccess	#[cfg_attr(feature = "serde", derive(se
 enum	metal2vulkan::pipeline::ImageDim	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ImageDim
 enum	metal2vulkan::pipeline::KernelVariant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum KernelVariant
 enum	metal2vulkan::pipeline::LinkedList	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinkedList<'a>
-enum	metal2vulkan::pipeline::Mechanism	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Mechanism
 enum	metal2vulkan::pipeline::NumberedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum NumberedSampler
 enum	metal2vulkan::pipeline::OwnKernel	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OwnKernel
 enum	metal2vulkan::pipeline::PatchDomain	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum PatchDomain
@@ -3016,7 +3015,6 @@ field	metal2vulkan::pipeline::ResourceSlot.index	pub index: u32
 field	metal2vulkan::pipeline::ResourceSlot.kind	pub kind: ResourceKind
 field	metal2vulkan::pipeline::ResourceSlot.stage	pub stage: Stage
 field	metal2vulkan::pipeline::RuntimeDependency.fact	pub fact: RuntimeFact
-field	metal2vulkan::pipeline::RuntimeDependency.mechanism	pub mechanism: Mechanism
 field	metal2vulkan::pipeline::SamplerSlot.compare	pub compare: bool
 field	metal2vulkan::pipeline::SamplerSlot.coordinate_sensitive	pub coordinate_sensitive: bool
 field	metal2vulkan::pipeline::SlotRef.class	pub class: SlotClass
@@ -7066,7 +7064,7 @@ method	metal2vulkan::pipeline::RenderPipelineDescriptor::slot_writes	pub fn slot
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan::pipeline::RenderPipelineDescriptor::vertex_returns_value	pub fn vertex_returns_value(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
-method	metal2vulkan::pipeline::RuntimeDependency::new	pub fn new(fact: RuntimeFact, mechanism: Mechanism) -> RuntimeDependency
+method	metal2vulkan::pipeline::RuntimeDependency::new	pub fn new(fact: RuntimeFact) -> RuntimeDependency
 method	metal2vulkan::pipeline::RuntimeFact::name	pub fn name(self) -> &'static str
 method	metal2vulkan::pipeline::SampleAspect::unit	pub fn unit(self) -> u32
 method	metal2vulkan::pipeline::SampleWrite::aspect	pub fn aspect(self) -> SampleAspect
@@ -10603,20 +10601,6 @@ variant	metal2vulkan::pipeline::LinkedList::BinaryFunctions	BinaryFunctions
 variant	metal2vulkan::pipeline::LinkedList::Functions	Functions
 variant	metal2vulkan::pipeline::LinkedList::Group	Group(&'a str)
 variant	metal2vulkan::pipeline::LinkedList::PrivateFunctions	PrivateFunctions
-variant	metal2vulkan::pipeline::Mechanism::BinderView	BinderView
-variant	metal2vulkan::pipeline::Mechanism::Builtin	Builtin
-variant	metal2vulkan::pipeline::Mechanism::DynamicState	DynamicState
-variant	metal2vulkan::pipeline::Mechanism::DynamicStateOrPushConstant	DynamicStateOrPushConstant
-variant	metal2vulkan::pipeline::Mechanism::KeyProjection	KeyProjection
-variant	metal2vulkan::pipeline::Mechanism::None	None
-variant	metal2vulkan::pipeline::Mechanism::PipelineState	PipelineState
-variant	metal2vulkan::pipeline::Mechanism::PipelineStateOrPushConstant	PipelineStateOrPushConstant
-variant	metal2vulkan::pipeline::Mechanism::PlanTimeCheck	PlanTimeCheck
-variant	metal2vulkan::pipeline::Mechanism::PushConstant	PushConstant
-variant	metal2vulkan::pipeline::Mechanism::RegionSelected	RegionSelected
-variant	metal2vulkan::pipeline::Mechanism::RenderPassContract	RenderPassContract
-variant	metal2vulkan::pipeline::Mechanism::Specialization	Specialization
-variant	metal2vulkan::pipeline::Mechanism::Variant	Variant
 variant	metal2vulkan::pipeline::NumberedSampler::Constexpr	Constexpr([u64; 2])
 variant	metal2vulkan::pipeline::NumberedSampler::Read	Read
 variant	metal2vulkan::pipeline::NumberedSampler::Write	Write

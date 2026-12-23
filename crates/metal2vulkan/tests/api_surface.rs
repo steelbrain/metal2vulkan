@@ -426,7 +426,6 @@ surface! {
         struct IndirectDrawLayout O;
         struct RenderPipelineKeys N;
         struct RenderStageInputs N;
-        enum Mechanism N;
         enum RuntimeFact N;
         enum AccelerationStructureLevel N;
         struct AirUserKey E;

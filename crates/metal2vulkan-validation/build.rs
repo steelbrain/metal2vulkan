@@ -148,7 +148,6 @@ fn main() {
         "metal2vulkan/src/device/enables.rs",
         "metal2vulkan/src/device/function_storage.rs",
         "metal2vulkan/src/device/khronos.rs",
-        "metal2vulkan/src/device/mechanism.rs",
         "metal2vulkan/src/device/metal.rs",
         "metal2vulkan/src/device/mod.rs",
         "metal2vulkan/src/device/profile.rs",

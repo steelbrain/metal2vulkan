@@ -28,7 +28,7 @@
 use crate::budget::{Budget, Meter};
 use crate::cache::VariantKey;
 use crate::device::requirements::{Requirements, VkExtension, VkFeature, VkLimit};
-use crate::device::{mechanism, Device, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::error::{
     Attachment, ComputePipelineProblem, DescriptorError, Error, Feature, InternalError,
     InternalKind, MeshPipelineProblem, MetalAnswer, RuntimeInput, Unsupported,
@@ -773,7 +773,7 @@ impl Device {
             requirements = p.union_requirements(&requirements, &r);
             stages.insert(0, module);
         }
-        let dependencies = dependencies(&artifacts, self);
+        let dependencies = dependencies(&artifacts);
         let (mut graphics, requirements) =
             graphics_requirements(requirements, &linked, &artifacts, p)?;
         graphics.max_total_threads_per_object_threadgroup = object.as_ref().map(|o| {
@@ -884,7 +884,7 @@ impl Device {
             profile,
             stage,
             layout: linked.layout,
-            dependencies: dependencies(&[a], self),
+            dependencies: dependencies(&[a]),
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
@@ -933,7 +933,7 @@ impl Device {
             profile,
             stage,
             layout: linked.layout,
-            dependencies: dependencies(&[a], self),
+            dependencies: dependencies(&[a]),
             interface: linked.interface,
             metal_info,
             requirements: a.requirements.clone(),
@@ -1133,7 +1133,7 @@ impl Device {
             }
             stages.splice(at..at, added);
         }
-        let dependencies = dependencies(&artifacts, self);
+        let dependencies = dependencies(&artifacts);
         let (mut graphics, requirements) =
             graphics_requirements(requirements, &linked, &artifacts, p)?;
         graphics.sample_mask = crate::pipeline::private_state::sample_mask(
@@ -2048,16 +2048,13 @@ fn note_device_runs(
     }
 }
 
-/// Every runtime fact of the stages, once, with the mechanism this profile honors it by.
-fn dependencies(stages: &[&FunctionArtifact], dev: &Device) -> Vec<RuntimeDependency> {
+/// Every runtime fact of the stages, once.
+fn dependencies(stages: &[&FunctionArtifact]) -> Vec<RuntimeDependency> {
     let mut out: Vec<RuntimeDependency> = Vec::new();
     for a in stages {
         for fact in &a.facts {
             if !out.iter().any(|d| d.fact == *fact) {
-                out.push(RuntimeDependency {
-                    fact: *fact,
-                    mechanism: mechanism(fact, dev.profile()),
-                });
+                out.push(RuntimeDependency { fact: *fact });
             }
         }
     }

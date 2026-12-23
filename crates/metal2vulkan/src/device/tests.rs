@@ -13,7 +13,6 @@ mod description;
 mod enables;
 mod from_queries;
 mod host_identity;
-mod mechanism;
 mod profile;
 mod render_vocabulary;
 mod required_formats;

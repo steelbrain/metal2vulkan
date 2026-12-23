@@ -1568,8 +1568,7 @@ for set in &pipeline.layout.sets {
     for binding in &set.bindings {
 // ...
 for dependency in &pipeline.dependencies {
-    let (fact, mechanism) = (dependency.fact, dependency.mechanism);
-    println!("  depends on {fact:?} via {mechanism:?}");
+    println!("  depends on {:?}", dependency.fact);
 }
 ```
 
@@ -1716,9 +1715,8 @@ for dependency in &pipeline.dependencies {
   sizes, so bind set 0 there for a pipeline a stage of which reads a buffer's length
   (`OpArrayLength`).
 - `dependencies` lists the bind-time state the pipeline depends on (`RuntimeFact`: threadgroup
-  sizes, sampler coordinate modes, buffer ranges, ...) and how this profile honors each
-  (`Mechanism`: a specialization constant, a push field, a plan-time check, a variant), which a
-  runtime honors at each draw or dispatch.
+  sizes, sampler coordinate modes, buffer ranges, ...), which a runtime honors at each draw or
+  dispatch: a specialization constant, a push field, a check before the draw, or a variant's key.
 - The format class of a bound texture is read by the shader as push data, not specialized, so binds
   that differ only in their textures' formats share one `VkPipeline`. On MoltenVK a slot read with a
   `half` result also specializes one bit of it: whether the class converts its texels to `half` by

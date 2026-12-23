@@ -23,8 +23,7 @@
 //!   per-pipeline queries ([`ComputePipelineMetalInfo`]);
 //! - the [`PipelineInterface`]: every statically used Metal argument slot ([`SlotRef`]), how the
 //!   shader accesses it, and each buffer's proven byte window;
-//! - its [`RuntimeDependency`]s: each piece of bind-time state it depends on ([`RuntimeFact`])
-//!   and how this profile honors it ([`Mechanism`]);
+//! - its [`RuntimeDependency`]s: each piece of bind-time state it depends on ([`RuntimeFact`]);
 //! - its [`Requirements`](crate::device::Requirements): what its modules need of the device.
 //!
 //! A pipeline's `plan` turns what the consumer binds into descriptor writes and push bytes (see
@@ -146,15 +145,15 @@ pub use own::{
     VisibilityResults, YCbCrDraw, YCbCrStoreBlock,
 };
 pub use table::FunctionHandle;
-// The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their
-// mechanisms, and the link symbols artifacts, layouts, and plans name.
+// The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts, and
+// the link symbols artifacts, layouts, and plans name.
 pub use compile::api::{CompileReport, RenderPipelineKeys, RenderStageInputs};
 // Translating one entry of a bare module.
 pub use compile::{
     EntryDescriptor, EntryPlan, EntryRef, LinkedSource, StageEntries, StandaloneModule,
     COMPILED_STAGE_WEIGHT,
 };
-pub use facts::{Mechanism, RuntimeFact};
+pub use facts::RuntimeFact;
 // The `DispatchRegion` push field's bytes, which a consumer of the identity domains pushes with
 // each dispatch, the tile a kernel's grid tiles cover a grid with (`RuntimeFact::GridTiles`), the
 // depth past which a threadgroup runs as one row (`SpecKey::DeepThreadgroup`), and every

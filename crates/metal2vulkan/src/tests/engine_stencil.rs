@@ -17,7 +17,7 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, Library};
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-use crate::pipeline::facts::{Mechanism, RuntimeFact};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
@@ -165,8 +165,7 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
                 let pipeline = dev
                     .compile_render_pipeline(&d, &Budget::standard())
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
-                let bits =
-                    RuntimeDependency::new(RuntimeFact::StencilBitDraws, Mechanism::PushConstant);
+                let bits = RuntimeDependency::new(RuntimeFact::StencilBitDraws);
                 assert!(pipeline.dependencies.contains(&bits), "{what}");
                 let notes = &pipeline.stages[1].precision_notes;
                 assert!(

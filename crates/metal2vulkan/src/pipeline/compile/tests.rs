@@ -307,10 +307,6 @@ fn a_compute_pipeline_compiles_from_a_function() {
         assert_eq!(pipe.metal_info.thread_execution_width, 32);
         assert_eq!(pipe.metal_info.static_threadgroup_memory_length, 0);
         assert!(pipe.metal_info.support_indirect_command_buffers);
-        assert!(pipe
-            .dependencies
-            .iter()
-            .all(|dep| dep.mechanism == crate::device::mechanism(&dep.fact, dev.profile())));
         l3(&pipe.stage.spirv, &pipe.requirements, &dev);
         // Metal's 0 is the device maximum.
         d.max_total_threads_per_threadgroup = None;

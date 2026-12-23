@@ -1,8 +1,5 @@
-//! `RuntimeFact` and `Mechanism`.
-//!
-//! `RuntimeFact` is the single dependency vocabulary: `select` emits facts, the planner supplies
-//! their values, and `device::mechanism(fact, profile)` is a total function with one [`Mechanism`]
-//! per (fact, profile).
+//! [`RuntimeFact`], the single dependency vocabulary: `select` emits facts, and the consumer
+//! supplies their values.
 
 use crate::pipeline::sym::SlotRef;
 
@@ -388,41 +385,4 @@ impl RuntimeFact {
             RuntimeFact::CommandCopies => "CommandCopies",
         }
     }
-}
-
-/// How a profile honors one runtime fact.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Mechanism {
-    /// Same SPIR-V; the value is a specialization constant.
-    Specialization,
-    /// Different SPIR-V; a separate per-function compile (`LowerInputs`).
-    Variant,
-    /// A per-draw push-constant field.
-    PushConstant,
-    /// Vulkan dynamic state.
-    DynamicState,
-    /// Dynamic state for fixed-function vertex layouts, a push field for pulled ones.
-    DynamicStateOrPushConstant,
-    /// A Vulkan builtin (e.g. base vertex with `shaderDrawParameters`).
-    Builtin,
-    /// Checked by the planner.
-    PlanTimeCheck,
-    /// Realized by the binder's view choice; no shader change.
-    BinderView,
-    /// Part of the `LowerInputs` key projection; the rest is link-time state.
-    KeyProjection,
-    /// `NumWorkgroups` for single-region dispatches, push fields for multi-region ones.
-    RegionSelected,
-    /// Graphics state plus the render-pass contract.
-    RenderPassContract,
-    /// Nothing is needed on this profile.
-    None,
-    /// Static pipeline state for fixed-function layouts (no dynamic stride on the profile), a
-    /// push field for pulled ones.
-    PipelineStateOrPushConstant,
-    /// Static pipeline state the consumer states as it makes the pipeline
-    /// (`VkPipelineRobustnessCreateInfo`).
-    PipelineState,
 }

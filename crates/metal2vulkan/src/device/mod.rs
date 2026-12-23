@@ -45,7 +45,6 @@ pub(crate) mod description;
 pub(crate) mod enables;
 pub(crate) mod function_storage;
 pub(crate) mod khronos;
-pub(crate) mod mechanism;
 pub(crate) mod metal;
 pub(crate) mod profile;
 pub(crate) mod requirements;
@@ -56,8 +55,6 @@ pub use description::{
     AllocationLimits, DeviceDescription, FormatProperties, FormatSupport, SubgroupProperties,
 };
 pub use enables::{EnableSet, Exposure};
-// The mechanism derivation: internal; a pipeline states each mechanism in its `dependencies`.
-pub(crate) use mechanism::mechanism;
 pub use metal::{MetalDeviceProperties, SimdSupport, StageSimd};
 pub(crate) use profile::whole_point_size;
 pub use profile::{

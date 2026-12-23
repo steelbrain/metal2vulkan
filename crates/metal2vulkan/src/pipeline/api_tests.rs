@@ -52,7 +52,7 @@ mod serde_round_trips {
     use std::collections::{BTreeMap, BTreeSet};
 
     use crate::cache::{ArtifactError, SpecializationKey};
-    use crate::pipeline::facts::{Mechanism, RuntimeFact};
+    use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::sym::{SampledType, SlotClass, SlotRef, SpecKey, Stage, SyntheticBinding};
 
     fn slot(stage: Stage, class: SlotClass, index: u32) -> SlotRef {
@@ -483,7 +483,6 @@ mod serde_round_trips {
             fact: RuntimeFact::StorageTextureNumericType {
                 slot: slot(Stage::Kernel, SlotClass::Texture, 0),
             },
-            mechanism: Mechanism::Variant,
         });
         round_trip(&SpecializationLayout {
             constants: vec![SpecConstant {

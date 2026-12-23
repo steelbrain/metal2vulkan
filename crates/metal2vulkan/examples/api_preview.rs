@@ -151,8 +151,7 @@ pub fn main() -> Result<()> {
         println!("  push constants: {range:?}");
     }
     for dependency in &pipeline.dependencies {
-        let (fact, mechanism) = (dependency.fact, dependency.mechanism);
-        println!("  depends on {fact:?} via {mechanism:?}");
+        println!("  depends on {:?}", dependency.fact);
     }
     println!("  precision notes: {:?}", pipeline.stage.precision_notes);
     println!("  Metal info: {:?}", pipeline.metal_info);

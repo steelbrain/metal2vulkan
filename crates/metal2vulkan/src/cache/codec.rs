@@ -37,7 +37,7 @@ use crate::pipeline::artifact::{
     StrategyCensus, StrategyUse,
 };
 use crate::pipeline::descriptor::TessellationDescriptor;
-use crate::pipeline::facts::{Mechanism, RuntimeFact};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::graphics::{
     BandPrimitive, BlendState, ColorAttachmentState, GraphicsState, LineBandState,
     TessellationState,
@@ -1251,12 +1251,6 @@ codec_enum! {
         CommandCopies,
         SamplePositions,
     }
-    Mechanism {
-        Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,
-        Builtin, PlanTimeCheck, BinderView, KeyProjection, RegionSelected,
-        RenderPassContract, None, PipelineStateOrPushConstant,
-        PipelineState,
-    }
 }
 
 // ---- Artifacts (`library`, `pipeline::artifact`) ----
@@ -1307,7 +1301,7 @@ codec_struct! {
     }
     SpecializationLayout { constants }
     SpecConstant { id, key, size, default }
-    RuntimeDependency { fact, mechanism }
+    RuntimeDependency { fact }
     ComputePipelineMetalInfo {
         max_total_threads_per_threadgroup, thread_execution_width,
         static_threadgroup_memory_length, support_indirect_command_buffers,

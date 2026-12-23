@@ -42,7 +42,7 @@ use crate::error::{Error, Feature};
 use crate::library::Library;
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
-use crate::pipeline::facts::{Mechanism, RuntimeFact};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
@@ -2064,8 +2064,7 @@ fn a_kernel_without_a_lockstep_pair_records_no_access_order_note() {
 
 /// Through the public API on `DIRECT`, a kernel whose simdgroups run on whole subgroups compiled
 /// under the emulated-simdgroups key is another function and another pipeline, which states the
-/// variant as its mechanism for `EmulatedSimdgroups` and runs with no subgroup requirement and no
-/// stage flags.
+/// fact `EmulatedSimdgroups` and runs with no subgroup requirement and no stage flags.
 #[test]
 fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
     let Some(bc) = assemble("simd_ops") else {
@@ -2096,7 +2095,7 @@ fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
     assert!(variant
         .dependencies
         .iter()
-        .any(|d| d.fact == RuntimeFact::EmulatedSimdgroups && d.mechanism == Mechanism::Variant));
+        .any(|d| d.fact == RuntimeFact::EmulatedSimdgroups));
     assert_eq!(variant.stage.required_subgroup_size, None);
     assert!(variant.stage.stage_flags.is_empty());
 }
