@@ -1225,7 +1225,7 @@ pub struct RenderCommandEncoder {
     /// rendering first ([`pixel_ordered`](Self::pixel_ordered)).
     pixel_owed: bool,
     /// Bit `c` for each Metal colour `c` the rendering's begin cleared in a pass of the own inputs
-    /// form, with no by-region barrier inside the rendering since: the next draw that reads one of
+    /// form, with no barrier since, by region or around the rendering's end: the next draw that reads one of
     /// them in place records that barrier first too.
     cleared: u8,
     /// The pass is of the own inputs form on a driver whose ordered reads miss what a pipeline
@@ -3764,7 +3764,10 @@ impl RenderCommandEncoder {
             self.read_alone |= std::mem::take(&mut self.sampled_alone);
         }
         if self.wrote {
-            return self.ordered();
+            self.ordered()?;
+            // Told to the shadows above, and ordered.
+            self.drew = false;
+            return Ok(());
         }
         self.owed |= self.drew && !self.moved.is_empty();
         Ok(())
@@ -4025,25 +4028,28 @@ impl RenderCommandEncoder {
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);
             pass.objects = Some(objects);
             Ok(())
-        })?;
-        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        (self.read_alone, self.sampled_alone, self.cleared) = (0, 0, 0);
-        Ok(())
+        })
     }
 
     /// Ends the rendering, records one global memory barrier and begins the rendering again: the
     /// encoder's draws so far are ordered before its later ones.
     fn ordered(&mut self) -> Result<(), Error> {
-        // Before the marks below: a make that fails leaves the barrier owed.
-        if let (true, Some(objects)) = (self.begun, &self.pass.objects) {
-            objects.resume(&self.core)?;
-        }
-        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        (self.read_alone, self.sampled_alone) = (0, 0);
+        self.ordered_by(&[], |_| {})
+    }
+
+    /// Ends the rendering, has one barrier order every earlier command before every later one and
+    /// make `moves`, layout changes of images, and begins the rendering again as `change` leaves
+    /// the pass; before the rendering began, the barrier goes before it.
+    fn ordered_by(
+        &mut self,
+        moves: &[vk::ImageMemoryBarrier2<'static>],
+        change: impl FnOnce(&mut Pass),
+    ) -> Result<(), Error> {
         let early = self.early.is_some();
-        self.interrupt(false, |building, _, _| {
+        self.interrupt(false, |building, _, pass| {
             let command = building.paying_command()?;
-            if building.order_rendering(command, &[], Metric::OtherBarriers, early) {
+            change(pass);
+            if building.order_rendering(command, moves, Metric::OtherBarriers, early) {
                 building.reached();
             }
             Ok(())
@@ -4107,17 +4113,10 @@ impl RenderCommandEncoder {
         self.declared.held |= held;
         self.moved.extend(moves);
         self.push_filled = false;
-        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        (self.read_alone, self.sampled_alone) = (0, 0);
-        let early = self.early.is_some();
-        self.interrupt(false, |building, _, _| {
-            let command = building.paying_command()?;
-            // Each range is in the layout it moves from: the attachment's in the layout the pass
-            // rendered it in, or at home where the pass's first barrier is still owed; the rest of
-            // the image at home.
-            building.order_rendering(command, &images, Metric::OtherBarriers, early);
-            Ok(())
-        })
+        // Each range is in the layout it moves from: the attachment's in the layout the pass
+        // rendered it in, or at home where the pass's first barrier is still owed; the rest of
+        // the image at home.
+        self.ordered_by(&images, |_| {})
     }
 
     /// The aspects of the pass's depth and stencil attachment the next draw may write.
@@ -4192,21 +4191,13 @@ impl RenderCommandEncoder {
             }
             return Ok(());
         }
-        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        (self.read_alone, self.sampled_alone) = (0, 0);
-        let early = self.early.is_some();
-        self.interrupt(false, |building, _, pass| {
-            let command = building.paying_command()?;
-            changed(pass);
-            let moves = [layout_barrier(image, range, from, to)];
-            let moves = match from == to {
-                true => &moves[..0],
-                false => &moves[..],
-            };
-            // The attachment's level and layers are in the layout the pass rendered them in.
-            building.order_rendering(command, moves, Metric::OtherBarriers, early);
-            Ok(())
-        })
+        // The attachment's level and layers are in the layout the pass rendered them in.
+        let moves = [layout_barrier(image, range, from, to)];
+        let moves = match from == to {
+            true => &moves[..0],
+            false => &moves[..],
+        };
+        self.ordered_by(moves, changed)
     }
 
     /// Copies into each image's shadow what the draw's `reads`, each a texture and what the draw
@@ -4442,8 +4433,6 @@ impl RenderCommandEncoder {
                 }
             }
         }
-        // The barrier below orders every earlier read before a later draw's writes too.
-        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(loaded, |building, core, _| {
             let command = building.ordered_command()?;
             let memory = [memory_barrier(Reach::Commands)];
@@ -6579,8 +6568,7 @@ impl RenderCommandEncoder {
                 shadowed.barrier();
             }
         }
-        (self.drew, self.owed) = (false, false);
-        (self.read_alone, self.sampled_alone) = (0, 0);
+        self.drew = false;
         // The kernel records no barrier before it: before the rendering began, the pass's first
         // barrier orders its read of the range after every earlier command, of every stage, as the
         // execution that follows needs it.
@@ -7175,8 +7163,6 @@ impl RenderCommandEncoder {
         if moves.is_empty() {
             return Ok(());
         }
-        (self.drew, self.owed, self.pixel_owed) = (false, false, false);
-        (self.read_alone, self.sampled_alone) = (0, 0);
         self.interrupt(false, |building, _, _| building.move_images(moves))
     }
 
@@ -7623,6 +7609,12 @@ impl RenderCommandEncoder {
     /// visibility result's query that counts the draws ends before the rendering does
     /// ([`Results::pause`]).
     ///
+    /// `record` orders every earlier command before every later one, their writes visible to
+    /// them. So where it answers Ok nothing the pass owed between two draws is owed any longer:
+    /// the barrier a read of an attachment or a write after a read waits on, and the one a clear
+    /// or an unflagged write owes a read in place. That draws came (`drew`) is the callers' to
+    /// strike off, as what the shadows hold is out of date all the same.
+    ///
     /// Err: [`Error::Vulkan`] where the ring takes no page for the query's count, where `record`
     /// fails, or, on a device without the loop, where the render pass object the begin again
     /// names cannot be made; [`Error::Translation`] or [`Error::Vulkan`] where the visibility
@@ -7685,8 +7677,11 @@ impl RenderCommandEncoder {
         // and what `record` recorded orders itself after the rendering and before the next by
         // barriers of its own.
         unsafe { self.pass.begin(&core.device, self.command, true) };
-        self.unflagged = 0;
-        self.wrote = false;
+        if recorded.is_ok() {
+            (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
+            (self.read_alone, self.sampled_alone) = (0, 0);
+            (self.cleared, self.unflagged) = (0, 0);
+        }
         split.and(recorded)
     }
 
