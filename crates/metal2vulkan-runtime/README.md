@@ -5788,6 +5788,23 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   copies its pixels whole, as Metal's copy takes no plane option: each region names both
   aspects. A size of 0 on an axis a texture lacks copies one
   texel there; on another axis the copy copies nothing.
+- `copy_from_texture_slices_and_levels` is `copyFromTexture:sourceSlice:sourceLevel:toTexture:`
+  `destinationSlice:destinationLevel:sliceCount:levelCount:`, the source's slices and levels two
+  ranges, and `copy_from_texture_to_texture` is `copyFromTexture:toTexture:`: every slice and
+  level both textures have, the first level of one paired with the other's level of its size, as
+  `MTLBlitCommandEncoder.h` computes them, and a cube's six faces counted as slices, as an Apple
+  M3 Max copies them (probe `whole_surface_copies.m` in the conformance crate). Each is one
+  `vkCmdCopyImage` of a region a level, its layers the slices, between one copy's two barriers,
+  which move every slice and level: a cube of ten levels takes 2 barriers, where a copy of each
+  face and level takes 120. Within one image, while two resources of one heap share memory on
+  the device, and of one level and slice, each level and slice is a `copy_from_texture`. Slices
+  of one texture onto its own hold what their source held before the call, as the M3 Max leaves
+  them. Counts of 0 copy nothing, wherever they start, as plain Metal does. Every slice and level
+  is checked before one is recorded. Refused, as Metal's header and its validation layer rule
+  them out: a slice or level past either texture's (`Refusal::TextureRegion`), two formats or two
+  sample counts (`Refusal::TextureCopyMismatch`), and two levels of unlike sizes or two textures
+  of which neither has a level of the other's first size (`Refusal::TextureCopySize`, whose doc
+  has what plain Metal does there).
 - A copy records two barriers. The first moves each texture's level and slice from its home
   layout to the transfer layout after every earlier command, and makes every earlier write visible
   to every later command; it pays a barrier an encoder owed, and the hazard sets start again. The
@@ -5852,9 +5869,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `Gap::OverlappingCopy` (below).
 - Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`) are
   aliases. Metal's validation layer takes a copy between aliases in a placement heap only of
-  entire texture surfaces (`copyFromTexture:toTexture:`, which the consumer copies as whole
-  levels), or between two linear textures of one row stride, which are the textures in place
-  above. So a copy between two heap textures that is not a whole level into a whole level, and
+  entire texture surfaces (`copyFromTexture:toTexture:`, `copy_from_texture_to_texture`), or
+  between two linear textures of one row stride, which are the textures in place above. So a copy between two heap textures that is not a whole level into a whole level, and
   any copy between a heap texture and a texture in place over a buffer, is refused
   (`Refusal::AliasingCopy`), as Metal's validation stops it: "blitting between aliasing resources
   is defined on a placement heap only when using a blit method copying entire texture surfaces,
@@ -5995,8 +6011,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   one that holds its pixel format through a conversion (extended-range, YCbCr), a view in
   another format than its image's, and a render target held through a word view, whose image is
   of the word's unsigned integer format (`WordAttachment::of`).
-- The slice-and-level and whole-texture forms of `copyFromTexture`,
-  `synchronizeTexture:slice:level:` (no recorded stream calls it), and the other blit commands
+- `synchronizeTexture:slice:level:` (no recorded stream calls it) and the other blit commands
   are not built yet.
 
 ### Known gaps of blit encoders

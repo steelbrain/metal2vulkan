@@ -10,6 +10,8 @@
 //! heap's aliases), not through the image alone. Under unified image layouts (`Core::home`) each
 //! texture stays at home in the general layout, which the copy names, and the two barriers order
 //! the copy with no move but the destination's from undefined. Nothing is copied but the region Metal names.
+//! A copy of whole slices and levels is one command too, of a region a level, and its two barriers
+//! move every slice and level.
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
 //! are the one exception to one command: slabs along one axis, or rows one at a time each cut
 //! across, one `vkCmdCopyImage` each, a barrier between two ([`Slabs`]). Memory a
@@ -318,6 +320,29 @@ impl BlitCommandEncoder {
             true => Reached::Texture(destination.object()),
             false => destination.copied_into(&copy.to, copy.aspect),
         };
+        let moves = copy.moves(source, destination);
+        let commands = copy.regions().map(|region| [region]);
+        self.record_texture_copies(source, destination, into, copy.layouts(), &moves, commands)
+    }
+
+    /// Records `commands`, each the regions of one `vkCmdCopyImage` from `source` to
+    /// `destination` in the copy's `layouts`, checked, between two barriers: the first after every
+    /// earlier command, with `moves` from home, the second with those back, the writes visible to
+    /// every later command; and between two commands the barrier of two slabs. `into` is how the
+    /// copy reaches the destination.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    #[inline(always)]
+    fn record_texture_copies(
+        &mut self,
+        source: &Texture,
+        destination: &Texture,
+        into: Reached<'_>,
+        (read, write): (vk::ImageLayout, vk::ImageLayout),
+        moves: &Moves,
+        commands: impl Iterator<Item = impl AsRef<[vk::ImageCopy]>>,
+    ) -> Result<(), Error> {
+        let (core, building) = self.parts();
         // The copy's segment marks what it does, in a new one past a signal.
         building.open_segment()?;
         building.keep_texture(source);
@@ -350,17 +375,15 @@ impl BlitCommandEncoder {
         }
         building.wrote_texture(destination);
         building.overs_after(overs, false);
-        let (read, write) = copy.layouts();
         let earlier = [memory_barrier(Reach::Commands)];
-        let moves = copy.moves(source, destination);
         let (away, back) = (moves.away(), moves.back());
         let between = [between()];
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
         // SAFETY: the command buffer records outside any render pass and keeps both images until
         // it retires; each subresource is in its home layout between commands, and in its copy
-        // layout between the barriers: two subresources, or one in the general layout; each
-        // slab's two regions share no byte (`texture_copy`), and lie in both.
+        // layout between the barriers: subresources of each side, or one in the general layout;
+        // each region's two sides share no byte (`texture_copy`), and lie in both.
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
@@ -368,7 +391,7 @@ impl BlitCommandEncoder {
                     .memory_barriers(&earlier)
                     .image_memory_barriers(away),
             );
-            for (n, region) in copy.regions().enumerate() {
+            for (n, regions) in commands.enumerate() {
                 if n > 0 {
                     let dependency = vk::DependencyInfo::default().memory_barriers(&between);
                     device.cmd_pipeline_barrier2(command, &dependency);
@@ -380,7 +403,7 @@ impl BlitCommandEncoder {
                     named_read,
                     destination.image(),
                     named_write,
-                    &[region],
+                    regions.as_ref(),
                 );
             }
             close(core, command, back);
@@ -400,9 +423,12 @@ impl BlitCommandEncoder {
     /// sample count, as `MTLBlitCommandEncoder.h` asks. Every slice and level is checked before
     /// any is recorded.
     ///
-    /// It is [`copy_from_texture`](Self::copy_from_texture) of each level and slice. Slices of one
-    /// texture onto its own, some of them both read and written, each hold what their source held
-    /// before the call, as an Apple M3 Max leaves them.
+    /// It is one `vkCmdCopyImage`, a region a level, between the two barriers of
+    /// [`copy_from_texture`](Self::copy_from_texture). Within one image (the texture into itself,
+    /// or a texture and its view), while two resources of one heap share memory on the device, and
+    /// of one level and slice, it is that call for each level and slice. Slices of one texture
+    /// onto its own, some of them both read and written, each hold what their source held before
+    /// the call, as an Apple M3 Max leaves them.
     ///
     /// No slices or no levels copy nothing, wherever they start and whatever the textures, as
     /// plain Metal does where its validation layer stops the call ("sliceCount must not be 0").
@@ -502,17 +528,36 @@ impl BlitCommandEncoder {
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
-        // One image's slices onto its own: the last first where they move up, so that none is
-        // written before it is read.
-        let up = same && first.to.layer > first.from.layer;
-        for level in 0..level_count {
-            for slice in 0..slice_count {
-                let slice = if up { slice_count - 1 - slice } else { slice };
-                let (from, size, to) = places(level, slice);
-                self.copy_from_texture(source, from, size, destination, to)?;
+        // A copy of each level and slice: within one image, where one barrier would move a slice
+        // both read and written to two layouts, and while a heap's resources share memory, where
+        // each copy marks its own use of it (`crate::alias`).
+        if same || self.building().aliased() {
+            // One image's slices onto its own: the last first where they move up, so that none is
+            // written before it is read.
+            let up = same && first.to.layer > first.from.layer;
+            for level in 0..level_count {
+                for slice in 0..slice_count {
+                    let slice = if up { slice_count - 1 - slice } else { slice };
+                    let (from, size, to) = places(level, slice);
+                    self.copy_from_texture(source, from, size, destination, to)?;
+                }
             }
+            return Ok(());
         }
-        Ok(())
+        // One region a level, of every slice; each level is copied whole, so the first's moves
+        // are every level's. A texture over a buffer has one level and one slice, copied above.
+        let regions: Vec<vk::ImageCopy> = (copies.iter())
+            .flat_map(ImageCopy::regions)
+            .map(|mut region| {
+                region.src_subresource.layer_count = slice_count;
+                region.dst_subresource.layer_count = slice_count;
+                region
+            })
+            .collect();
+        let moves = (first.moves(source, destination)).over(level_count, slice_count);
+        let into = Reached::Texture(destination.object());
+        let commands = std::iter::once(regions);
+        self.record_texture_copies(source, destination, into, first.layouts(), &moves, commands)
     }
 
     /// `copyFromTexture:toTexture:`: "as many whole surfaces as possible between textures", as
@@ -2053,6 +2098,20 @@ pub(crate) struct Moves {
 }
 
 impl Moves {
+    /// These moves over `levels` levels and `slices` slices from each one's own: those of a copy of
+    /// whole slices and levels, every one of which moves as the first does. A 3D level's range
+    /// names its whole depth already (`barrier_layers`).
+    fn over(mut self, levels: u32, slices: u32) -> Moves {
+        for barrier in self.away.iter_mut().chain(&mut self.back) {
+            let range = &mut barrier.subresource_range;
+            range.level_count = levels;
+            if range.layer_count != vk::REMAINING_ARRAY_LAYERS {
+                range.layer_count = slices;
+            }
+        }
+        self
+    }
+
     /// The moves from home, the source's first where there are two.
     pub(crate) fn away(&self) -> &[vk::ImageMemoryBarrier2<'static>] {
         &self.away[..self.count]
