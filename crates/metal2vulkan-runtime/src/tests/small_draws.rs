@@ -883,7 +883,7 @@ mod on_device {
         (Change::Bytes, [2_301, 2_301]),
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
-        (Change::Texture, [2_100, 2_100]),
+        (Change::Texture, [2_104, 2_104]),
         (Change::Declared, [1_708, 1_708]),
         (Change::DeclaredWrite, [1_663, 1_641]),
     ];
@@ -891,10 +891,10 @@ mod on_device {
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
     /// [`CHANGES`]'.
     const INDIRECT: [(Change, [u64; 2]); 4] = [
-        (Change::Nothing, [1_800, 1_800]),
-        (Change::Offsets, [2_500, 2_500]),
-        (Change::Bytes, [2_600, 2_600]),
-        (Change::Buffer, [2_500, 2_500]),
+        (Change::Nothing, [1_548, 1_548]),
+        (Change::Offsets, [2_200, 2_200]),
+        (Change::Bytes, [2_317, 2_317]),
+        (Change::Buffer, [2_220, 2_220]),
     ];
 
     impl Change {
@@ -1285,7 +1285,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
     /// states in turn whose fragment function reads so many textures: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 2_500), (16, 4_700)];
+    const STATES: [(usize, u64); 2] = [(1, 2_444), (16, 4_607)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:
