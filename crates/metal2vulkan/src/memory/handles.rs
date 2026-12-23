@@ -510,15 +510,21 @@ pub fn heap_handle(mp: &MemoryPlan, v: Value) -> Option<HandleClass> {
     }
 }
 
+/// Whether `v` is a constant that is null or undefined (`null`, `undef` or `poison`).
+pub(crate) fn null_or_undef(e: &Entry, v: Value) -> bool {
+    use crate::air::ir::Const;
+    let Value::Const(c) = v else { return false };
+    matches!(
+        e.module.consts().get(c).map(|k| &k.value),
+        Some(Const::Null | Const::Undef | Const::Poison)
+    )
+}
+
 /// Whether `v` is a null handle: a null, `undef`, or `poison` pointer constant, or a handle whose
 /// only root is null (`get_null_texture`).
 fn is_null_handle(e: &Entry, mp: &MemoryPlan, v: Value) -> bool {
-    use crate::air::ir::Const;
     match v {
-        Value::Const(c) => matches!(
-            e.module.consts().get(c).map(|k| &k.value),
-            Some(Const::Null | Const::Undef | Const::Poison)
-        ),
+        Value::Const(_) => null_or_undef(e, v),
         _ => matches!(
             mp.repr(v),
             Some(Repr::Handle { cands, .. }) if mp.roots(cands).iter().all(|r| *r == Root::Null)

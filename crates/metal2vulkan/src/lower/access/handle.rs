@@ -383,16 +383,6 @@ fn array_class(cx: &SelectCx<'_>, v: Value) -> Option<HandleClass> {
     }
 }
 
-/// Whether `v` is a pointer constant that is the null handle (null, `undef`, or `poison`).
-fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
-    use crate::air::ir::Const;
-    let Value::Const(c) = v else { return false };
-    matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Null | Const::Undef | Const::Poison)
-    )
-}
-
 /// The domain of handle value `v` of class `class` (texture or sampler only): whether its
 /// static candidates are one, or a heap handle ([`domain_kind`]).
 fn handle_domain(cx: &SelectCx<'_>, v: Value, class: HandleClass) -> Result<DomainKind, Error> {
@@ -443,7 +433,7 @@ fn static_candidates(
 
 /// Handle operand `v` of a handle-valued instruction of class `class`.
 fn handle_operand(cx: &SelectCx<'_>, v: Value, class: HandleClass) -> Result<HandleOperand, Error> {
-    if null_constant(cx, v) {
+    if handles::null_or_undef(cx.entry, v) {
         return Ok(HandleOperand::Const(NULL_HANDLE));
     }
     if matches!(v, Value::Const(_)) {
@@ -755,7 +745,7 @@ fn plan_side(
     class: HandleClass,
     m: &mut Meter,
 ) -> Result<bool, Error> {
-    if null_constant(cx, v)
+    if handles::null_or_undef(cx.entry, v)
         || handles::heap_handle(cx.memory, v).is_some()
         || super::pointer::null_load(cx, v)
     {
@@ -879,7 +869,7 @@ fn merge_operand(
     class: HandleClass,
 ) -> Result<HandleOperand, Error> {
     let access = &cx.families.access;
-    if access.heap_merges.contains(&at) && !null_constant(cx, v) {
+    if access.heap_merges.contains(&at) && !handles::null_or_undef(cx.entry, v) {
         let side = (cx.values.id(v)).and_then(|id| Some((id, access.heap_sides.get(&id)?)));
         if let Some((id, side)) = side {
             return Ok(HandleOperand::Side(id, side.ids.len() as u32));
@@ -1115,7 +1105,7 @@ fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error>
         for (v, _) in incoming.iter() {
             m.tick(1)?;
             let Value::Const(c) = v else { continue };
-            if null_constant(cx, *v) {
+            if handles::null_or_undef(cx.entry, *v) {
                 continue;
             }
             // A constexpr sampler beside an argument buffer's ([`plan_sides`]).
@@ -1160,7 +1150,6 @@ pub fn phi_constant(
     phi: ValueId,
     src: ValueId,
 ) -> BResult<Option<SValue>> {
-    use crate::air::ir::Const;
     let access = &cx.plan.families.access;
     if matches!(cx.plan.values.value(phi), Some(Value::Inst(p)) if access.heap_merges.contains(&p))
         && access.heap_sides.contains_key(&src)
@@ -1179,13 +1168,10 @@ pub fn phi_constant(
             _ => Ok(None),
         };
     }
-    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
+    let Some(v @ Value::Const(c)) = cx.plan.values.value(src) else {
         return Ok(None);
     };
-    let null = matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Null | Const::Undef | Const::Poison)
-    );
+    let null = handles::null_or_undef(cx.entry, v);
     let handle = match cx.plan.families.access.handle_constants.get(&c) {
         _ if null => NULL_HANDLE,
         Some(h) => *h,
@@ -1675,7 +1661,7 @@ fn target(
     class: HandleClass,
     m: &mut Meter,
 ) -> Result<HandleTarget, Error> {
-    if null_constant(cx, v) {
+    if handles::null_or_undef(cx.entry, v) {
         if !lowered_class(class) {
             return Err(refuse(AccessCause::HandleClass));
         }

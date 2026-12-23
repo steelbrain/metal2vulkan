@@ -18,6 +18,7 @@ use crate::air::ir::{InstId, InstKind, Type, Value};
 use crate::budget::{tree_bytes, Meter};
 use crate::error::{AccessCause, Error};
 use crate::lower::select::SelectCx;
+use crate::memory::handles::null_or_undef;
 
 use super::{blob, dynamic, local, pointer};
 
@@ -107,7 +108,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
                 placed_only &= placed;
             }
             constant |= is_const;
-            not_null |= is_const && !pointer::null_pointer_constant(cx, *x);
+            not_null |= is_const && !null_or_undef(cx.entry, *x);
             not_wide |= !null
                 && match is_const {
                     true => !dynamic::table(cx, *x)?,

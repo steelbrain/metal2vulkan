@@ -56,13 +56,13 @@
 use std::borrow::Cow;
 
 use crate::air::ir::{
-    Align, BinOp as AirBin, CastOp, Const, Inst, InstId, InstKind, IntPredicate, Type, Value,
-    ValueId,
+    Align, BinOp as AirBin, CastOp, Inst, InstId, InstKind, IntPredicate, Type, Value, ValueId,
 };
 use crate::budget::Meter;
 use crate::error::{AccessCause, Error, Feature, Unsupported};
 use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
+use crate::memory::handles::null_or_undef;
 use crate::memory::provenance::{gep_displacement, HandleClass, OffsetRange, Repr};
 use crate::pipeline::sym::{PushField, SlotRef};
 use crate::spirv::builder::FunctionBuilder;
@@ -207,20 +207,11 @@ impl PointerValue {
     }
 }
 
-/// Whether `v` is the null pointer constant (or an undefined pointer), in any space.
-pub(super) fn null_pointer_constant(cx: &SelectCx<'_>, v: Value) -> bool {
-    let Value::Const(c) = v else { return false };
-    matches!(
-        cx.entry.module.consts().get(c).map(|k| &k.value),
-        Some(Const::Null | Const::Undef | Const::Poison)
-    )
-}
-
 /// Whether `v` is a device or constant pointer constant that is the null root: `null`, `undef`,
 /// or `poison`. A threadgroup or private null is not: the arena families hold those pointers as
 /// offsets with no null value, so such a constant operand stays refused there.
 pub(super) fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
-    null_pointer_constant(cx, v) && buffer_space(cx, v)
+    null_or_undef(cx.entry, v) && buffer_space(cx, v)
 }
 
 /// Whether `v` is a device or constant pointer that can only be null: the null constant, or a
@@ -733,19 +724,22 @@ pub fn null_value(fb: &mut FunctionBuilder<'_>, ty: &DemoteTy) -> BResult<Option
 /// Whether AIR value `v` is a device or constant pointer constant that is the null root (the
 /// emitter's view of [`null_constant`]).
 fn null_source(cx: &EmitCx<'_>, v: ValueId) -> bool {
-    let Some(Value::Const(c)) = cx.plan.values.value(v) else {
-        return false;
-    };
-    let Some(k) = cx.entry.module.consts().get(c) else {
-        return false;
-    };
-    matches!(k.value, Const::Null | Const::Undef | Const::Poison)
-        && matches!(
-            cx.entry.module.types().get(k.ty),
-            Some(Type::Ptr {
-                space: crate::air::ir::AddrSpace::Device | crate::air::ir::AddrSpace::Constant
-            })
-        )
+    use crate::air::ir::AddrSpace;
+    cx.plan.values.value(v).is_some_and(|v| {
+        null_or_undef(cx.entry, v)
+            && matches!(
+                pointer_space(cx, v),
+                Some(AddrSpace::Device | AddrSpace::Constant)
+            )
+    })
+}
+
+/// The address space of pointer value `v`, `None` for a value that is no pointer.
+fn pointer_space(cx: &EmitCx<'_>, v: Value) -> Option<crate::air::ir::AddrSpace> {
+    let module = &cx.entry.module;
+    module
+        .value_ty(cx.entry.func, v)
+        .and_then(|t| module.types().ptr_space(t))
 }
 
 /// The value of AIR value `v` when it is a null device or constant pointer constant used as a
@@ -818,17 +812,10 @@ pub(super) fn phi_ty(cx: &EmitCx<'_>, phi: ValueId) -> Option<DemoteTy> {
 /// A threadgroup global's planned offset or the private arena's reserved null word
 /// (`access::local::lowered_pointer`).
 fn arena_constant(cx: &EmitCx<'_>, v: ValueId) -> Option<u32> {
-    let Value::Const(c) = cx.plan.values.value(v)? else {
+    let v @ Value::Const(c) = cx.plan.values.value(v)? else {
         return None;
     };
-    let k = cx.entry.module.consts().get(c)?;
-    if matches!(k.value, Const::Null | Const::Undef | Const::Poison)
-        && matches!(
-            cx.entry.module.types().get(k.ty),
-            Some(Type::Ptr {
-                space: crate::air::ir::AddrSpace::Thread
-            })
-        )
+    if null_or_undef(cx.entry, v) && pointer_space(cx, v) == Some(crate::air::ir::AddrSpace::Thread)
     {
         return Some(0);
     }
