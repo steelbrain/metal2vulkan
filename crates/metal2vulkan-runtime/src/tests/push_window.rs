@@ -202,8 +202,13 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             });
             let read = Resource::Buffer(&buffers[0]);
             type Set<'a> = &'a dyn Fn(Encoder<'_>) -> Result<(), Error>;
-            let steps: [(&str, Set<'_>, [bool; 3]); 15] = [
+            let steps: [(&str, Set<'_>, [bool; 3]); 16] = [
                 ("the offset held", &|e| e.set_buffer_offset(0, 0), [true; 3]),
+                (
+                    "nil at an empty slot",
+                    &|e| e.set_buffer(None, 0, 7),
+                    [true; 3],
+                ),
                 (
                     "a stride",
                     &|e| e.set_buffer_offset_with_attribute_stride(0, 16, 0),

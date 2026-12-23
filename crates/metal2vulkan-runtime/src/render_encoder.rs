@@ -2808,13 +2808,16 @@ impl RenderCommandEncoder {
     /// bound with the same stride, it changes what the slot's address, bounds and vertex range
     /// are, which the next draw patches as it patches a moved offset, and whether a buffer the
     /// draw reaches has a device copy. A slot that was empty, or is now, and another stride change
-    /// what a draw reads beside those.
+    /// what a draw reads beside those. An empty slot emptied changes nothing.
     fn rebind(&mut self, table: usize, slot: usize, bound: Bound) {
         let stride = |bound: &Bound| match bound {
             Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride) => Some(*stride),
             Bound::Empty => None,
         };
         let held = &self.tables[table].buffers[slot];
+        if matches!((held, &bound), (Bound::Empty, Bound::Empty)) {
+            return;
+        }
         let patched = stride(&bound).is_some() && stride(held) == stride(&bound);
         if let Bound::Buffer { buffer, .. } = &bound {
             self.facts.managed |= buffer.held().1.is_some();

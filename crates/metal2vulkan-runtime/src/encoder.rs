@@ -769,6 +769,7 @@ impl ComputeCommandEncoder {
                     stride,
                 }
             }
+            None if matches!(self.slots[slot], Slot::Empty) => return Ok(()),
             None => Slot::Empty,
         };
         self.slots[slot] = bound;

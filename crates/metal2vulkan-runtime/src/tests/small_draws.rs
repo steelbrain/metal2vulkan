@@ -870,12 +870,14 @@ mod on_device {
         /// Nothing but a `useResource:` that writes a buffer the draw does not bind, the same at
         /// each draw.
         DeclaredWrite,
+        /// Nothing but `set_vertex_buffer` of no buffer at a slot that holds none.
+        Empty,
     }
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
-    const CHANGES: [(Change, [u64; 2]); 10] = [
+    const CHANGES: [(Change, [u64; 2]); 11] = [
         (Change::Nothing, [1_556, 1_556]),
         (Change::Upload, [2_136, 2_137]),
         (Change::Aliased, [2_417, 2_418]),
@@ -886,6 +888,7 @@ mod on_device {
         (Change::Texture, [2_104, 2_104]),
         (Change::Declared, [1_708, 1_708]),
         (Change::DeclaredWrite, [1_663, 1_641]),
+        (Change::Empty, [1_499, 1_499]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
@@ -936,6 +939,7 @@ mod on_device {
                     Resource::Buffer(&resources.uploads[1]),
                     ResourceUsage::WRITE,
                 ),
+                Change::Empty => encoder.set_vertex_buffer(None, 0, PLACEMENT + 1),
             }
         }
     }
