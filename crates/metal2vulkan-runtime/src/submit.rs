@@ -3032,9 +3032,10 @@ impl WorkState {
         let partial = batch.partial;
         let head =
             (fifo.entries.front().filter(|_| partial)).and_then(|entry| entry.pending.as_ref());
-        // One the command buffer first writes whole takes none, its own copy back to come. It
-        // still takes it where a later submission carries its last segment, as the write may be
-        // there, behind another queue's read.
+        // One the command buffer first writes whole takes none, its own copy back to come, where
+        // the batch holds the command buffer whole. Where another submission carries a segment of
+        // it, it still takes it: the write may be in a later one, behind another queue's read, or
+        // was in an earlier one, and what another queue wrote into the buffer since is owed.
         let readers = (batch.finished.iter())
             .filter(|(_, _, error)| error.is_none())
             .map(|(_, pending, _)| (pending, true))
@@ -3049,7 +3050,8 @@ impl WorkState {
                 };
                 let taken =
                     (buffer.over_entries()).take_into(texture.id(), pending.seq, &mut batch.backs);
-                batch.overs.extend(taken.filter(|_| !(last && *whole)));
+                let spared = last && *whole && batch.leads.contains(&pending.seq);
+                batch.overs.extend(taken.filter(|_| !spared));
             }
         }
         // Over a block no host write reaches, a texture takes its copy in only where an event

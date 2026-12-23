@@ -3263,11 +3263,10 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     by the upload that leads the next submission using it, in the order submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
     copy ahead of that group. That upload makes none for a command buffer whose first use of the
-    texture is a render pass or a blit that writes it whole, as above, but where a later submission
-    carries
-    the command buffer's last segment. A capture over its range settles that copy only for the
-    command buffers committed at or after the capture; one committed before it takes its own. Both copy
-    from the device copy. Back, where device work
+    texture is a render pass or a blit that writes it whole, as above, but where another submission
+    carries a segment of the command buffer. A capture over its range settles that copy only for the
+    command buffers committed at or after the capture; one committed before it takes its own. Both
+    copy from the device copy. Back, where device work
     wrote the texture, before the next reader of the device copy (a binding that reaches the
     buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a copy into
     another texture over a range that meets its, a `synchronize_resource`, a capture of a range

@@ -27,6 +27,8 @@
 //!   kernel wrote such a texture, a didModifyRange over its whole range, committed alone in its
 //!   submission, copies it in alone (no copy back, whose bytes the capture overwrites); one over
 //!   part of its range copies it back first, its texels standing around that part.
+//!   A command buffer that clears such a texture and then lets another queue's fill the buffer
+//!   reads the filled bytes in it.
 //! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
 //!   ranges no two of which meet, each written and released with no reader of the device copy,
 //!   every second one released while its write waits unsubmitted behind an event wait, leave the
@@ -72,13 +74,15 @@ pub(crate) mod on_device {
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor, IndexClass,
-        Library, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPipelineDescriptor,
-        Resource, ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
+        CommandQueue, ComputePipelineDescriptor, Device, DispatchType, Error, Event,
+        FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, Resource,
+        ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text, AssembleError};
+    use std::cell::Cell;
     use std::sync::atomic::Ordering;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -462,6 +466,124 @@ pub(crate) mod on_device {
             );
             drop((scratch, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A Managed buffer whose device copy the device keeps, a texture over it in an image of its
+    /// own, and two queues with an event between them.
+    struct Between {
+        device: Device,
+        buffer: Buffer,
+        texture: Texture,
+        queues: [CommandQueue; 2],
+        event: Event,
+        value: Cell<u64>,
+    }
+
+    impl Between {
+        /// `None`, said so, on a device that keeps one copy of a Managed buffer.
+        fn new(name: &str, device: Device, block: &Block) -> Option<Between> {
+            if device.core().unified_memory() {
+                println!("over managed between queues: {name}: no device copy, the Shared rule");
+                return None;
+            }
+            let pitch = pitch(&device);
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, block.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            // A colour render target takes an index.
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            Some(Between {
+                buffer,
+                texture,
+                queues: [(); 2].map(|()| device.new_command_queue(4).expect("a queue")),
+                event: device.new_event().expect("an event"),
+                value: Cell::new(0),
+                device,
+            })
+        }
+
+        /// Runs `before`, signals, waits and runs `after` in a command buffer of the first queue,
+        /// and `between` in one of the second, committed first, whose run the first's signal and
+        /// wait hold between the two. The copies between buffer and texture the two took.
+        fn run(&self, name: &str, [before, between, after]: [&dyn Fn(&CommandBuffer); 3]) -> u64 {
+            let started = self.value.replace(self.value.get() + 2);
+            let copied = copies(&self.device);
+            let done = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let [a, b] = [0, 1].map(|at| self.queues[at].command_buffer().expect("a buffer"));
+            done(b.encode_wait_for_event(&self.event, started + 1));
+            between(&b);
+            done(b.encode_signal_event(&self.event, started + 2));
+            before(&a);
+            done(a.encode_signal_event(&self.event, started + 1));
+            done(a.encode_wait_for_event(&self.event, started + 2));
+            after(&a);
+            b.commit().expect("a commit");
+            a.commit().expect("a commit");
+            for cb in [&a, &b] {
+                finished(name, cb);
+                assert_eq!(cb.error(), None, "{name}");
+            }
+            copies(&self.device) - copied
+        }
+
+        fn fill(&self, cb: &CommandBuffer, value: u8) {
+            let mut encoder = cb.blit_command_encoder().expect("an encoder");
+            (encoder.fill_buffer(&self.buffer, 0..LEN, value)).expect("a fill");
+            encoder.end_encoding();
+        }
+    }
+
+    /// A command buffer's first use of a texture over a Managed buffer is a pass that clears it;
+    /// it signals an event and waits for another queue's command buffer, which fills the buffer:
+    /// what it then reads of the texture is the filled bytes, as is what the next command buffer
+    /// reads. Two copies: the clear back, ahead of the fill, and the fill in.
+    #[test]
+    fn every_device_copies_another_queue_s_write_into_a_managed_texture_cleared_before_it() {
+        each_device_in_both_forms(Label::OverManagedCleared, |name, _, device| {
+            let block = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let Some(at) = Between::new(name, device, &block) else {
+                return;
+            };
+            // The first copy in, owed from the texture's making, taken.
+            let scratch = plain(name, &at.device, &texels(0));
+            run(name, &at.queues[0], |cb| blit(cb, &at.texture, &scratch));
+            let [behind, next] = [(); 2].map(|()| plain(name, &at.device, &texels(0)));
+            let mut pass = RenderPassDescriptor::default();
+            pass.color_attachments[0].texture = Some(at.texture.clone());
+            pass.color_attachments[0].load_action = LoadAction::Clear;
+            pass.color_attachments[0].clear_color = ClearColor {
+                red: 1.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            let copied = at.run(
+                name,
+                [
+                    &|cb| {
+                        (cb.render_command_encoder(&pass))
+                            .unwrap_or_else(|e| panic!("{name}: {e}"))
+                            .end_encoding()
+                    },
+                    &|cb| at.fill(cb, 0x6B),
+                    &|cb| blit(cb, &at.texture, &behind),
+                ],
+            );
+            run(name, &at.queues[0], |cb| blit(cb, &at.texture, &next));
+            let filled = [&behind, &next].map(|t| image(name, t) == vec![0x6B; TEXELS]);
+            println!("over managed cleared: {name}: filled {filled:?}, {copied} copies");
+            assert_eq!((filled, copied), ([true; 2], 2), "{name}");
+            let device = at.device.clone();
+            drop((at, pass, scratch, behind, next));
+            (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
 
