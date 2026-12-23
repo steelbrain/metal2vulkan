@@ -400,13 +400,14 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
 mod on_device {
     use ash::vk;
 
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, readable, run, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::layouts::{global_barriers, image_barriers, Recording};
+    use crate::tests::managed::on_device::new_managed;
     use crate::{
         ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, FunctionDescriptor, HeapRange,
         IndexBuffer, IndexClass, IndexType, Library, LoadAction, MemoryClass, PixelFormat,
@@ -583,6 +584,137 @@ mod on_device {
                 "{name}: the first buffer's bytes in the last"
             );
             assert_eq!(recorded, 4, "{name}: blit barriers");
+        });
+    }
+
+    /// Copies in a row that write no byte another of them reads or writes share one pair of
+    /// barriers, and one that meets another waits for it: by the bytes, in one buffer and in two
+    /// over the same bytes, not by the buffer. Each buffer holds what the copies leave in their
+    /// order.
+    #[test]
+    fn every_device_orders_the_copies_between_buffers_that_meet() {
+        // Buffers of `LEN` bytes: 0 to 3 Shared, 4 over the bytes of 1, and 5 Managed.
+        const LEN: usize = 8192;
+        const MANAGED: usize = 5;
+        type Copies = Vec<(usize, u64, usize, u64, u64)>;
+        let scattered = |gap: u64, count: u64| -> Copies {
+            (0..count).map(|n| (0, 64 * n, 1, gap * n, 64)).collect()
+        };
+        let cases: Vec<(&str, Copies, u64)> = vec![
+            (
+                "three from one",
+                vec![(0, 0, 1, 0, 64), (0, 0, 2, 0, 64), (0, 0, 3, 0, 64)],
+                2,
+            ),
+            ("a chain", vec![(0, 0, 1, 0, 64), (1, 0, 2, 0, 64)], 3),
+            (
+                "bytes written after their read",
+                vec![(0, 0, 1, 0, 64), (2, 0, 0, 32, 64)],
+                3,
+            ),
+            (
+                "bytes written twice",
+                vec![(0, 0, 2, 0, 64), (1, 0, 2, 60, 64)],
+                3,
+            ),
+            (
+                "ranges of one buffer apart",
+                vec![(0, 0, 0, 128, 64), (0, 64, 0, 192, 64), (0, 32, 0, 512, 64)],
+                2,
+            ),
+            (
+                "a range of one buffer read behind its write",
+                vec![(0, 0, 0, 128, 64), (0, 64, 0, 192, 64), (0, 188, 0, 512, 8)],
+                3,
+            ),
+            (
+                "two buffers over the same bytes",
+                vec![(0, 0, 1, 0, 64), (4, 32, 2, 0, 64)],
+                3,
+            ),
+            ("a hundred that go on", scattered(64, 100), 2),
+            ("forty with gaps", scattered(128, 40), 3),
+            (
+                "a Managed buffer written twice, then read",
+                vec![
+                    (0, 0, MANAGED, 0, 64),
+                    (1, 0, MANAGED, 64, 64),
+                    (MANAGED, 32, 2, 0, 64),
+                ],
+                3,
+            ),
+        ];
+        each_device_in_both_forms(Label::PassBarrierCopiesApart, |name, _, device| {
+            let mut buffers = Buffers::sized(&device, 1 << 20);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            for (what, copies, barriers) in &cases {
+                let mut want: Vec<Vec<u8>> = (0..4u8)
+                    .map(|n| (0..LEN).map(|at| (at / 4) as u8 ^ (n * 67 + 1)).collect())
+                    .collect();
+                let mut held: Vec<_> = (want.iter())
+                    .map(|bytes| buffers.of(&device, bytes))
+                    .collect();
+                // SAFETY: both contents lie in the block, which is alive.
+                let over = unsafe {
+                    let start = buffers.block().contents.expect("a Shared block");
+                    let at = held[1].contents().expect("a Shared buffer");
+                    at.as_ptr().offset_from(start.as_ptr()) as u64
+                };
+                let block = buffers.block().id;
+                held.push((device.new_buffer(block, over, LEN as u64, None)).expect("a buffer"));
+                let bytes = (device.take_block(MemoryClass::Shared, LEN as u64)).expect("a block");
+                let managed = new_managed(&device, bytes.id, 0, LEN as u64, 0);
+                held.push(managed.unwrap_or_else(|error| panic!("{name}: {error}")));
+                let copy = |list: &[(usize, u64, usize, u64, u64)]| {
+                    let cb = queue.command_buffer().expect("a command buffer");
+                    // Something unordered before the first copy.
+                    cleared(name, &cb, &color, GREEN);
+                    let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                    for &(from, at, to, into, size) in list {
+                        let (from, to) = (&held[from], &held[to]);
+                        done(
+                            name,
+                            blit.copy_from_buffer_to_buffer(from, at, to, into, size),
+                        );
+                    }
+                    blit.end_encoding();
+                    run(name, &cb);
+                };
+                copy(&[(3, 0, MANAGED, 0, LEN as u64)]);
+                want.extend([want[1].clone(), want[3].clone()]);
+                for &(from, at, to, into, size) in copies {
+                    let (at, into, size) = (at as usize, into as usize, size as usize);
+                    let moved = want[from][at..at + size].to_vec();
+                    for to in [Some(to), (to == 1).then_some(4)].into_iter().flatten() {
+                        want[to][into..into + size].copy_from_slice(&moved);
+                    }
+                }
+                let before = counters.metrics().blit_barriers;
+                copy(copies);
+                let recorded = counters.metrics().blit_barriers - before;
+                println!("pass barriers: {name}: {what}: {recorded} blit barriers");
+                let read = |buffer: &crate::Buffer| {
+                    let contents = buffer.contents().expect("a Shared buffer");
+                    // SAFETY: the buffer is alive, `LEN` bytes long, and no pending command
+                    // reaches it.
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr(), LEN) }.to_vec()
+                };
+                let mut left: Vec<_> = held[..MANAGED].iter().map(read).collect();
+                copy(&[(MANAGED, 0, 3, 0, LEN as u64)]);
+                left.push(read(&held[3]));
+                for (n, (left, want)) in left.iter().zip(&want).enumerate() {
+                    assert!(left == want, "{name}: {what}: the bytes of buffer {n}");
+                }
+                assert_eq!(recorded, *barriers, "{name}: {what}: blit barriers");
+                held.clear();
+                (device.release_block(bytes)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 
