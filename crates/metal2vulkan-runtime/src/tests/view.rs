@@ -811,6 +811,28 @@ mod on_device {
         });
     }
 
+    /// A linear padded 10-bit plane, whose image holds its bits, answers the static note of the
+    /// filter a function lowered for it applies to the texels it decodes, decided by the format
+    /// alone.
+    #[test]
+    fn every_device_notes_the_filter_of_a_padded_plane() {
+        each_device(Label::PaddedPlaneFilterNote, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
+            let planes = [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12];
+            for (pixel_format, index) in planes.into_iter().zip(4096..) {
+                let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, 8, 8);
+                d.usage = TextureUsage::SHADER_READ;
+                let texture = (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: a {pixel_format:?} texture: {error}"));
+                assert_eq!(
+                    texture.precision_note(),
+                    Some(PrecisionNote::BicubicFilterArithmetic),
+                    "{name}: {pixel_format:?}"
+                );
+            }
+        });
+    }
+
     #[test]
     fn every_device_makes_views_again_as_views_of_another_texture() {
         each_device(Label::TextureViewsRetargeted, |name, _, device| {

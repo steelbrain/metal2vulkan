@@ -334,6 +334,7 @@ labels! {
     CompletionWaitFirst = "completion_wait_first",
     CompletionWaitLoop = "completion_wait_loop",
     CompressedDecodeNote = "compressed_decode_note",
+    PaddedPlaneFilterNote = "padded_plane_filter_note",
     ComputeAbsentRead = "compute_absent_read",
     ComputeAddressedAndViewed = "compute_addressed_and_viewed",
     ComputeAddressedAndViewedAddressForm = "compute_addressed_and_viewed_address_form",
