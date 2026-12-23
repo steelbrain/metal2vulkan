@@ -127,6 +127,14 @@ pub(crate) struct Aliases {
 }
 
 impl Aliases {
+    /// The set of a surface in place, with no member yet, whose buffer's bytes are `memory`.
+    pub(crate) fn within(memory: Option<Span>) -> Aliases {
+        Aliases {
+            memory,
+            ..Aliases::default()
+        }
+    }
+
     /// Adds `member`, which lies in the surface's memory, dropping the members gone.
     pub(crate) fn join(&self, member: &Handed) {
         let mut members = lock(&self.members);

@@ -1258,10 +1258,7 @@ impl Device {
             start: 0,
             end: made.export.size,
         });
-        let aliases = Arc::new(Aliases {
-            memory,
-            ..Aliases::default()
-        });
+        let aliases = Arc::new(Aliases::within(memory));
         let mut planes = Vec::with_capacity(count);
         let mut images = made.images.into_iter();
         for (plane, image) in spec.planes.iter().zip(images.by_ref()) {
