@@ -392,7 +392,7 @@ struct Query<'a> {
     instance: &'a ash::Instance,
     physical: vk::PhysicalDevice,
     handle: ExportHandle,
-    /// The device enabled `linearColorAttachment` (`Core::linear_attachments`).
+    /// The device enabled `linearColorAttachment`.
     linear_attachments: bool,
 }
 
@@ -403,7 +403,9 @@ impl Query<'_> {
             instance: core.instance.vk(),
             physical: core.physical,
             handle,
-            linear_attachments: core.linear_attachments,
+            linear_attachments: (core.capabilities.features.linear_attachment)
+                .linear_color_attachment
+                == vk::TRUE,
         }
     }
 

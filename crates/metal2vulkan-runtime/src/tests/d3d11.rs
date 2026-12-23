@@ -1029,7 +1029,7 @@ mod on_device {
                 let copied = vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
                 let read = copied | vk::ImageUsageFlags::SAMPLED;
                 let rendered = read | vk::ImageUsageFlags::COLOR_ATTACHMENT;
-                let looped = device.core().feedback_loop;
+                let looped = device.core().capabilities.feedback_loop;
                 for (bind, given, uses) in [
                     (
                         BOUND,

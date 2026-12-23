@@ -65,7 +65,7 @@ mod on_device {
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::OverReads, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))

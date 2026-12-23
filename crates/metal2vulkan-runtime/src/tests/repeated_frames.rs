@@ -350,7 +350,7 @@ mod on_device {
             "{name}: {frames} frames, each the first, of {} different words; images live in one \
              layout: {}",
             held.len(),
-            device.core().unified_layouts
+            device.core().capabilities.unified_layouts
         );
     }
 

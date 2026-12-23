@@ -283,7 +283,7 @@ mod on_device {
             let queue = ok(device.new_command_queue(4));
             let moves = source.sampled_away().is_some();
             assert!(
-                !(moves && device.core().unified_layouts),
+                !(moves && device.core().capabilities.unified_layouts),
                 "{name}: under unified layouts the target stays at home"
             );
             let counts = || {
@@ -405,7 +405,11 @@ mod on_device {
             // Six encoders sample it, each there and back once. The passes into `slot`, `middle`
             // and `again` take each of them from its home and back once.
             let sampled = if moves { 2 * 6 } else { 0 };
-            let passes = if device.core().unified_layouts { 0 } else { 6 };
+            let passes = if device.core().capabilities.unified_layouts {
+                0
+            } else {
+                6
+            };
             assert_eq!(after.0 - before.0, sampled + passes, "{name}: the moves");
             println!(
                 "{name}: a target of RenderTarget usage read as it was rendered, moves {moves}"
@@ -727,7 +731,7 @@ mod on_device {
             // Before the host's read, which moves the image of its own.
             let after = device.counters().metrics();
             holds("its own pixels", &target, 0);
-            if device.core().feedback_loop {
+            if device.core().capabilities.feedback_loop {
                 assert_eq!(
                     after.home_moves, before.home_moves,
                     "{name}: the loop's moves alone"

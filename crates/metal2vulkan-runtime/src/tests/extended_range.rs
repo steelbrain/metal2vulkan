@@ -1955,8 +1955,10 @@ pub(crate) mod on_device {
         let color = device.new_texture(&d, Some(1)).expect("XR target");
         let extra = PixelFormat::R8Unorm;
         let other = target(device, extra, TextureUsage::RENDER_TARGET);
-        let in_place = device.core().tile_image_color_read
-            || (!device.core().feedback_loop && color.takes_input() && other.takes_input());
+        let in_place = device.core().capabilities.tile_image_color_read
+            || (!device.core().capabilities.feedback_loop
+                && color.takes_input()
+                && other.takes_input());
         let pipeline = |src, dst, op, mask, alpha_to_one| {
             let mut d = descriptor(library, "colored_fragment", SRGB);
             d.alpha_to_one = alpha_to_one;
@@ -2196,7 +2198,10 @@ pub(crate) mod on_device {
             ..crate::DeviceOptions::default()
         };
         each_device_with(label, options, |name, _, device| {
-            assert!(!device.core().feedback_loop, "{name}: the loop is off");
+            assert!(
+                !device.core().capabilities.feedback_loop,
+                "{name}: the loop is off"
+            );
             blend_srgb(name, &device, &library, cleared);
         });
     }

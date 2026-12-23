@@ -732,7 +732,7 @@ mod on_device {
             let (positions, colors) = triangles(&device, &mut buffers);
             let visibility = buffers.of(&device, &[0xaa; 16]);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            let in_place = !device.core().feedback_loop && color.takes_input();
+            let in_place = !device.core().capabilities.feedback_loop && color.takes_input();
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             let before = counters.metrics().visibility_queries_split;
@@ -801,7 +801,7 @@ mod on_device {
             let (positions, colors) = triangles(&device, &mut buffers);
             let visibility = buffers.of(&device, &[0xaa; 16]);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let in_place = !looped && color.takes_input();
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
@@ -832,7 +832,7 @@ mod on_device {
             let after = counters.metrics();
             let want = match (looped, in_place) {
                 (true, _) => (3, 3),
-                (false, true) if device.core().raster_order => (1, 1),
+                (false, true) if device.core().capabilities.raster_order => (1, 1),
                 (false, true) => (3, 4),
                 (false, false) => (3, 0),
             };

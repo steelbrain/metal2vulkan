@@ -548,7 +548,7 @@ mod on_device {
         };
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.125, 0.5];
         each_device(Label::WordTargetReads, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let mut buffers = Buffers::new(&device);

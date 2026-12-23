@@ -1494,7 +1494,8 @@ impl Pass {
                 .map(|t| t.texture.hazard_id())
         });
         loop {
-            let no_inputs = !device.core().feedback_loop && !crate::render_pass::own_inputs(self);
+            let no_inputs =
+                !device.core().capabilities.feedback_loop && !crate::render_pass::own_inputs(self);
             let mut swapped = false;
             for (i, slot) in self.colors.iter_mut().enumerate() {
                 let Some(t) = slot else { continue };
@@ -1515,7 +1516,7 @@ impl Pass {
             }
         }
         self.formats = Formats::of(&self.colors, &self.planes);
-        self.input_layouts(device.core().feedback_loop);
+        self.input_layouts(device.core().capabilities.feedback_loop);
         Ok(())
     }
 
@@ -1878,7 +1879,7 @@ impl Pass {
             let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
             let pair = |r: &Resolve| {
                 self.depth.is_some() && self.stencil.is_some()
-                    || !core.feedback_loop && r.attachment.aspects.contains(both)
+                    || !core.capabilities.feedback_loop && r.attachment.aspects.contains(both)
             };
             if resolves[0].xor(resolves[1]).is_some_and(pair) {
                 return Err(gap(RenderPassKind::ResolveFilter));
@@ -1973,7 +1974,7 @@ impl Pass {
             self.depth.is_some(),
         )?;
         self.set_positions.clone_from(&d.sample_positions);
-        self.input_layouts(core.feedback_loop);
+        self.input_layouts(core.capabilities.feedback_loop);
         Ok(())
     }
 

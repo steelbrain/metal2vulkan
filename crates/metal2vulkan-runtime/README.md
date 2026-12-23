@@ -8607,7 +8607,7 @@ cache is answered compile-required on both.
   A `R32Float`, `RG32Float`, or `RGBA32Float` target with no native blend can evaluate supported
   blend equations in the fragment shader over its own ordered input attachment
   (`floor::Capabilities::raster_order`, without the feedback loop) or coherent tile image
-  (`Core::tile_image_color_read`, with the feedback loop). The target must be one of the first
+  (`floor::Capabilities::tile_image_color_read`, with the feedback loop). The target must be one of the first
   four colours, the fragment shader blends in 32-bit float, and the Vulkan pipeline writes the
   result without fixed-function blending. Without the feedback loop this content has only the
   own inputs form, and a draw in a pass without inputs gets `DrawKind::FetchedAttachment`. A copy

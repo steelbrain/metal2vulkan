@@ -259,7 +259,7 @@ mod on_device {
             return;
         };
         each_device(Label::D3d11Reads, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             // An index for each case's view: a plane in each form.
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -540,7 +540,7 @@ mod on_device {
             return;
         };
         each_device(Label::D3d11RenderedSince, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let plane = &PLANES[0];
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

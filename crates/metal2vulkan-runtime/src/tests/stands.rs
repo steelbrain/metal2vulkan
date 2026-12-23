@@ -118,17 +118,10 @@ pub(crate) struct Stands {
     /// the driver's own answer, so it never lands on the ask: the plane layout read from the made
     /// image answers that pitch. Read in `texture::explicit_image`.
     pub(crate) plane_layout_moved: AtomicBool,
-    /// The driver-bug row `floor::DriverBug::LinearPlanePitch` applies, as on RADV, whatever the
-    /// device's driver (`linear_plane_pitch`). Read in `texture::explicit_image`.
-    pub(crate) linear_plane_pitch_row: AtomicBool,
-    /// The driver-bug row `floor::DriverBug::MultisampleStencilCopy` applies, as on Intel's driver
-    /// for Windows, whatever the device's driver (`multisample_stencil_copy`). Read in
-    /// `crate::texture::contents`.
-    pub(crate) multisample_stencil_copy_row: AtomicBool,
-    /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies, as on Qualcomm's driver,
-    /// whatever the device's driver (`raster_order_writes`). Read in
-    /// `Core::misses_unflagged`.
-    pub(crate) raster_order_writes_row: AtomicBool,
+    /// Driver-bug rows that apply beside those of the device's driver, on a live device
+    /// (`Core::has_bug`). A row that the floor's check or the making of a pipeline reads goes in
+    /// `DeviceOptions::driver_bugs`.
+    pub(crate) driver_bugs: Mutex<Vec<crate::floor::DriverBug>>,
     /// Where not 0, the driver lays the plane of each explicit `DRM_FORMAT_MOD_LINEAR` image of a
     /// texture over a dma-buf at this row pitch of its own, whatever pitch was asked, as AMDVLK
     /// 2025.Q2.1 lays a plane whose asked pitch is not its own: each read of the made image's plane

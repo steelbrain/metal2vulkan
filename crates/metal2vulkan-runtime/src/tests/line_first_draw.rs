@@ -68,7 +68,7 @@ mod on_device {
         each_device(Label::LineFirstDraw, |name, _, device| {
             let offered = offers_libraries(&device);
             assert_eq!(
-                device.core().pipeline_libraries,
+                device.core().capabilities.pipeline_libraries,
                 offered,
                 "{name}: the device's form is its query's"
             );

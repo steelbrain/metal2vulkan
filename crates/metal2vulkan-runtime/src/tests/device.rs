@@ -706,10 +706,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
                 .filter(|&name| lists(name)),
         );
         // The attachment reads' extensions, where device creation took them.
-        if device.core().feedback_loop {
+        if device.core().capabilities.feedback_loop {
             expected.extend(floor::ATTACHMENT_READ_EXTENSIONS);
         }
-        if device.core().raster_order {
+        if device.core().capabilities.raster_order {
             expected.extend(floor::RASTER_ORDER_EXTENSIONS);
         }
         // The border swizzle's, where the device reports it from the image.
@@ -733,7 +733,7 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);
         }
         // The pipeline libraries' pair, where device creation took it.
-        if device.core().pipeline_libraries {
+        if device.core().capabilities.pipeline_libraries {
             expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
         }
         // The clock calibration's: the first of the floor's calibration extensions the device

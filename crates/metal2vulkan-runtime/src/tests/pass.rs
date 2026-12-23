@@ -440,7 +440,7 @@ mod on_device {
                 .end_encoding();
             run(name, &command_buffer);
             let after = counters.metrics();
-            let unified = device.core().unified_layouts;
+            let unified = device.core().capabilities.unified_layouts;
             assert_eq!(
                 (
                     after.submissions - before.submissions,

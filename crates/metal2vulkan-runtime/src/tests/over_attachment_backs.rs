@@ -337,7 +337,7 @@ mod on_device {
             ..DeviceOptions::default()
         };
         each_device_with(Label::OverHeldBack, options, |name, _, device| {
-            assert!(!device.core().unified_layouts, "{name}");
+            assert!(!device.core().capabilities.unified_layouts, "{name}");
             let (plain, own) = (state(name, &device, &plain), state(name, &device, &own));
             let mut buffers = Buffers::new(&device);
             let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];

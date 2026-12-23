@@ -1935,7 +1935,8 @@ impl Image {
     /// (`Core::home`), which every copy uses there; `transfer` for any other image.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
         let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.imported.is_some();
-        let unified = self.core.unified_layouts && self.home == vk::ImageLayout::GENERAL;
+        let unified =
+            self.core.capabilities.unified_layouts && self.home == vk::ImageLayout::GENERAL;
         match in_place || self.surface() || unified {
             true => self.home,
             false => transfer,
@@ -2616,7 +2617,7 @@ impl Device {
                 .is_some_and(|p| p.sample_counts.contains(plan.samples))
         };
         let planned = plan.query(&shape, vk::ImageTiling::OPTIMAL, usage, plan.flags(&shape));
-        if !core.feedback_loop {
+        if !core.capabilities.feedback_loop {
             let shadow = crate::facts::ImageQuery {
                 usage: SHADOW_USAGE,
                 ..planned.clone()
@@ -2900,7 +2901,7 @@ impl Device {
         // Without the loop, a colour render target whose swapchain gives its images the input
         // attachment usage is its own input in a render pass object's subpass, at home in the
         // general layout, the one such a pass renders it in (`crate::render_pass`).
-        let inputs = !core.feedback_loop
+        let inputs = !core.capabilities.feedback_loop
             && plan.aspects == vk::ImageAspectFlags::COLOR
             && (swapchain.image_usage).contains(
                 vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::INPUT_ATTACHMENT,
@@ -3321,7 +3322,7 @@ impl Device {
         // (`plan`).
         let looped = match laid_over {
             true => plan.linear_loop,
-            false => core.feedback_loop,
+            false => core.capabilities.feedback_loop,
         };
         let attachment_reads =
             plan.attachment_reads && (looped || !laid_over || plan.shadow_offered(core, &shape));
@@ -4212,7 +4213,13 @@ fn check_over(
     // features sample the format and the query makes the image with them; else a draw reads it
     // through its shadow (`Plan::linear_loop`).
     let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
-    if !spilled && extent && features && plan.attachment_reads && core.feedback_loop && sampled {
+    if !spilled
+        && extent
+        && features
+        && plan.attachment_reads
+        && core.capabilities.feedback_loop
+        && sampled
+    {
         plan.linear_loop = true;
         plan.linear_loop = fits(laid_extent(core, shape, plan, laid));
     }
@@ -4228,7 +4235,7 @@ fn check_over(
     // attachment (`Plan::linear_inputs`); else a pass that attaches it takes the no inputs form.
     let renders = plan.aspects == vk::ImageAspectFlags::COLOR
         && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT);
-    if !spilled && extent && features && !core.feedback_loop && renders && attached {
+    if !spilled && extent && features && !core.capabilities.feedback_loop && renders && attached {
         plan.linear_inputs = true;
         plan.linear_inputs = fits(laid_extent(core, shape, plan, laid));
     }
@@ -5171,7 +5178,7 @@ fn planned(
     // feedback loop, else through a copy into the image's shadow. The image takes the sampled
     // usage for it where shaders do not read the texture.
     let mut attachment_reads = plan.reads_attachments();
-    let looped = attachment_reads && core.feedback_loop;
+    let looped = attachment_reads && core.capabilities.feedback_loop;
     let mut image_usage = plan.usage;
     if attachment_reads {
         image_usage |= vk::ImageUsageFlags::SAMPLED;
@@ -5265,7 +5272,7 @@ fn planned(
     // renders it in, in place of the attachment layout. Else a pass that attaches it takes the no
     // inputs form.
     let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
-    let inputs = !core.feedback_loop
+    let inputs = !core.capabilities.feedback_loop
         && properties.is_some()
         && plan.aspects == vk::ImageAspectFlags::COLOR
         && image_usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
@@ -6080,7 +6087,10 @@ fn transient_plan(
     plan: &Plan,
 ) -> Option<Plan> {
     let lazy = effective_lazily_allocated(core);
-    let reads = (core.feedback_loop, core.tile_image_color_read);
+    let reads = (
+        core.capabilities.feedback_loop,
+        core.capabilities.tile_image_color_read,
+    );
     for (usage, home) in transient_usage_candidates(d, usage, lazy, reads, plan)
         .into_iter()
         .flatten()
@@ -6446,7 +6456,7 @@ fn over_import_bound(core: &Core) -> u64 {
 ///   validate the plane layout, as Vulkan has it do, makes the image at a layout of its own,
 ///   whose rows are not the texture's bytes ([`PlaneLayoutCause::Moved`]); the image is
 ///   destroyed;
-/// - where the driver-bug row `DriverBug::LinearPlanePitch` applies (`Core::linear_plane_pitch`),
+/// - where the driver-bug row `DriverBug::LinearPlanePitch` applies (`Core::has_bug`),
 ///   the plane's pitch in elements of `unit` times its rows, no multiple of the slice
 ///   [`misread_pitch`] names: the driver takes and lays it, and reads its rows at a pitch of its
 ///   own ([`PlaneLayoutCause::Misread`]); the image is destroyed.
@@ -6455,7 +6465,7 @@ fn over_import_bound(core: &Core) -> u64 {
 /// the device tests also under their stand-ins `Stands::plane_layout_refused`, for the driver's
 /// refusal, `Stands::plane_layout_own_pitch`, for a driver that lays a pitch of its own,
 /// `Stands::plane_layout_moved`, for a plane laid 256 bytes of pitch past the one asked, and
-/// `Stands::linear_plane_pitch_row`, for the driver-bug row on any driver); [`Error::Vulkan`] where
+/// `Stands::driver_bugs`, for the driver-bug row on any driver); [`Error::Vulkan`] where
 /// the create fails otherwise.
 ///
 /// # Safety
@@ -6540,10 +6550,7 @@ unsafe fn explicit_image(
         unsafe { core.device.destroy_image(image, None) };
         return unfit(PlaneLayoutCause::Moved);
     }
-    let row = core.linear_plane_pitch;
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    let row =
-        row || (core.stands.linear_plane_pitch_row).load(std::sync::atomic::Ordering::Relaxed);
+    let row = core.has_bug(crate::floor::DriverBug::LinearPlanePitch);
     let misread = unit.is_some_and(|unit| {
         let rows = info.extent.height.div_ceil(unit.block[1].max(1));
         misread_pitch(laid.row_pitch, u64::from(rows), u64::from(unit.bytes))
@@ -10265,7 +10272,7 @@ pub(crate) trait TextureObject {
         // for which a driver may prepare the image as each rendering begins.
         let input = vk::ImageUsageFlags::INPUT_ATTACHMENT;
         let usage = match usage.unwrap_or(image.usage) {
-            viewed if self.object().core.feedback_loop && viewed.contains(input) => {
+            viewed if self.object().core.capabilities.feedback_loop && viewed.contains(input) => {
                 Some(viewed & !input)
             }
             _ => usage,
@@ -12545,8 +12552,8 @@ impl Device {
         Ok(crate::surface::PlanePlan {
             format: plan.format,
             usage: plan.linear_usage(),
-            looped: plan.reads_attachments() && self.core().feedback_loop,
-            inputs: !self.core().feedback_loop
+            looped: plan.reads_attachments() && self.core().capabilities.feedback_loop,
+            inputs: !self.core().capabilities.feedback_loop
                 && plan.aspects == vk::ImageAspectFlags::COLOR
                 && plan.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT),
             view_formats: plan.view_formats.clone(),

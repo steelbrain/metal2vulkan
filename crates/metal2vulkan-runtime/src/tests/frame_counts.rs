@@ -213,7 +213,7 @@ mod on_device {
         unrendered.storage_mode = StorageMode::Private;
         let stencil = buffers.of(device, &[0xee; (WIDE * WIDE) as usize]);
 
-        let looped = device.core().feedback_loop;
+        let looped = device.core().capabilities.feedback_loop;
         assert!(
             looped || color.takes_input(),
             "{name}: a pass reads its target through a copy"
@@ -221,8 +221,8 @@ mod on_device {
         let form = Form {
             copies: !device.has_unified_memory(),
             looped,
-            ordered: device.core().raster_order,
-            moves: !device.core().unified_layouts,
+            ordered: device.core().capabilities.raster_order,
+            moves: !device.core().capabilities.unified_layouts,
             bound: device.translator().profile().binds_kernel_buffers(),
         };
         let queue = device.new_command_queue(4).expect("a queue");

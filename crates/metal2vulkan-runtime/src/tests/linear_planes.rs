@@ -259,7 +259,8 @@ mod on_device {
         type F = vk::FormatFeatureFlags2;
         each_device(Label::PlaneCensus, |name, _, device| {
             let core = device.core();
-            let enabled = core.linear_attachments;
+            let enabled =
+                (core.capabilities.features.linear_attachment).linear_color_attachment == vk::TRUE;
             println!("plane census: {name}: linearColorAttachment enabled {enabled}");
             for handle in [OPAQUE, ExportHandle::DmaBuf] {
                 if !core.exports.offers(handle) || (handle.foreign() && !core.exports.foreign) {

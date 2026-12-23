@@ -15,6 +15,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::floor::DriverBug;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
@@ -37,24 +38,20 @@ mod on_device {
     /// that keeps it).
     fn orders(device: &Device) -> bool {
         let core = device.core();
-        let row = core
-            .stands
-            .raster_order_writes_row
-            .load(std::sync::atomic::Ordering::Relaxed);
-        core.raster_order && !core.raster_order_writes && !row
+        core.capabilities.raster_order && !core.has_bug(DriverBug::RasterOrderWrites)
     }
 
     /// Runs `body`, told whether a read in place needs no barrier ([`orders`]), as `device`'s driver
     /// is and then, where that is so, under the driver-bug row
-    /// `floor::DriverBug::RasterOrderWrites` (`Stands::raster_order_writes_row`).
+    /// `floor::DriverBug::RasterOrderWrites` (`Stands::driver_bugs`).
     fn under_both(device: &Device, mut body: impl FnMut(bool)) {
         let ordered = orders(device);
         body(ordered);
         if ordered {
-            let row = &device.core().stands.raster_order_writes_row;
-            row.store(true, std::sync::atomic::Ordering::Relaxed);
+            let rows = &device.core().stands.driver_bugs;
+            crate::device::lock(rows).push(DriverBug::RasterOrderWrites);
             body(orders(device));
-            row.store(false, std::sync::atomic::Ordering::Relaxed);
+            crate::device::lock(rows).clear();
         }
     }
 
@@ -80,11 +77,11 @@ mod on_device {
             Label::ScissoredInput,
             || crate::DeviceOptions {
                 without: &[ash::ext::attachment_feedback_loop_layout::NAME],
-                separate_input_stores: true,
+                driver_bugs: &[DriverBug::InputAttachmentReads],
                 ..crate::DeviceOptions::default()
             },
             |name, _, device| {
-                assert!(!device.core().feedback_loop);
+                assert!(!device.core().capabilities.feedback_loop);
                 (device.grant_indices(IndexClass::Texture, 4096, 1))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
@@ -212,7 +209,7 @@ mod on_device {
         narrow.fragment = Some(function("ops_read_short"));
         narrow.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device(Label::InPlaceReads, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
@@ -342,7 +339,7 @@ mod on_device {
         ));
         each_device(Label::MixedInputs, |name, _, device| {
             let core = device.core();
-            let looped = core.feedback_loop;
+            let looped = core.capabilities.feedback_loop;
             (core.stands.linear_inputs_refused).store(true, std::sync::atomic::Ordering::Relaxed);
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -478,7 +475,7 @@ mod on_device {
             .write_mask = ColorWriteMask::NONE;
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::InPlaceReadsBeyond, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
@@ -624,8 +621,9 @@ mod on_device {
                     c.load_action = LoadAction::Clear;
                     c.store_action = StoreAction::Store;
                 }
-                let in_place =
-                    !device.core().feedback_loop && color.takes_input() && other.takes_input();
+                let in_place = !device.core().capabilities.feedback_loop
+                    && color.takes_input()
+                    && other.takes_input();
                 let mut bytes = vec![0; (WIDE * WIDE * 4) as usize];
                 let region = Region {
                     origin: [0; 3],
@@ -667,7 +665,8 @@ mod on_device {
                             let reads =
                                 after.attachment_in_place_reads - before.attachment_in_place_reads;
                             assert_eq!(reads, u64::from(ROUNDS), "{name}: pass {round}");
-                            let switch = u64::from(device.core().separate_input_stores);
+                            let switch =
+                                u64::from(device.core().has_bug(DriverBug::InputAttachmentReads));
                             let barriers = if ordered { 1 } else { reads };
                             let ends = after.rendering_interrupts - before.rendering_interrupts;
                             let within = after.in_pass_barriers - before.in_pass_barriers;
@@ -751,14 +750,14 @@ mod on_device {
                     c.store_action = StoreAction::Store;
                 }
                 let inputs = colors.iter().all(|color| color.takes_input());
-                let in_place = !device.core().feedback_loop && inputs;
+                let in_place = !device.core().capabilities.feedback_loop && inputs;
                 let queue = device.new_command_queue(4).expect("a queue");
                 let counters = device.counters();
                 let draw = |result: Result<(), Error>| {
                     result.unwrap_or_else(|e| panic!("{name}: {e}"));
                 };
                 under_both(&device, |ordered| {
-                    let row_applies = device.core().raster_order && !ordered;
+                    let row_applies = device.core().capabilities.raster_order && !ordered;
                     for (texture, value) in colors.iter().zip([0.0, 10.0]) {
                         let bytes = filled(value);
                         (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0))
@@ -791,7 +790,7 @@ mod on_device {
                     if !in_place {
                         return;
                     }
-                    let switch = u64::from(device.core().separate_input_stores);
+                    let switch = u64::from(device.core().has_bug(DriverBug::InputAttachmentReads));
                     let barriers = match (ordered, row_applies) {
                         (true, _) => 0,
                         (false, true) => 1 - switch,
@@ -921,8 +920,9 @@ mod on_device {
                 let pos = buffers.of(&device, &floats(&[-1., -1., 3., -1., -1., 3.]));
                 let tint = buffers.of(&device, &floats(&[[0., 1., 0., 0.]; 3].concat()));
                 let queue = device.new_command_queue(4).unwrap();
-                let inputs =
-                    !device.core().feedback_loop && left.takes_input() && right.takes_input();
+                let inputs = !device.core().capabilities.feedback_loop
+                    && left.takes_input()
+                    && right.takes_input();
                 let counters = device.counters();
                 // Load the two colours and read the second. Then exercise the
                 // runtime's ordering across barriers. Cache yellow from slice 0,

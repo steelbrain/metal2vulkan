@@ -83,7 +83,7 @@ pub(crate) mod on_device {
         /// In place, through the attachment's input attachment.
         InPlace,
         /// The same, by a pipeline whose fragments Vulkan orders after the colour writes of every
-        /// earlier fragment at the pixel (`Core::raster_order`).
+        /// earlier fragment at the pixel (`floor::Capabilities::raster_order`).
         Ordered,
         /// In place, through coherent `VK_EXT_shader_tile_image` reads.
         TileImage,
@@ -107,10 +107,14 @@ pub(crate) mod on_device {
     /// device without the loop, the input attachment usage, where the read may go in place
     /// (`inputs`).
     fn form(device: &Device, looped: bool, inputs: bool) -> Form {
-        match (device.core().tile_image_color_read, looped, inputs) {
+        match (
+            device.core().capabilities.tile_image_color_read,
+            looped,
+            inputs,
+        ) {
             (true, _, true) => Form::TileImage,
             (_, true, _) => Form::Loop,
-            (_, false, true) if device.core().raster_order => Form::Ordered,
+            (_, false, true) if device.core().capabilities.raster_order => Form::Ordered,
             (_, false, true) => Form::InPlace,
             (_, false, false) => Form::Copy,
         }
@@ -120,7 +124,8 @@ pub(crate) mod on_device {
     /// through coherent tile-image reads on a feedback-loop device, or through input attachments
     /// on a device without the feedback loop.
     fn inputs(device: &Device, color: &Texture) -> bool {
-        device.core().tile_image_color_read || (!device.core().feedback_loop && color.takes_input())
+        device.core().capabilities.tile_image_color_read
+            || (!device.core().capabilities.feedback_loop && color.takes_input())
     }
 
     /// A pass over `color`, cleared to `clear`, of `draws` draws of the triangle over the whole
@@ -356,7 +361,7 @@ pub(crate) mod on_device {
         each_device_and_without(Label::Fetch, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
             let clear = ClearColor {
@@ -458,12 +463,12 @@ pub(crate) mod on_device {
         };
         each_device_with(Label::FetchOrdered, options, |name, instance, device| {
             assert!(
-                !device.core().feedback_loop,
+                !device.core().capabilities.feedback_loop,
                 "{name}: the view without the loop's extensions has the loop"
             );
             let offered = offers_raster_order(instance, &device);
             assert_eq!(
-                device.core().raster_order,
+                device.core().capabilities.raster_order,
                 offered,
                 "{name}: raster order where the device offers it, and nowhere else"
             );
@@ -714,7 +719,10 @@ pub(crate) mod on_device {
         };
         each_device_with(Label::FetchVertexOnce, options, |name, _, device| {
             let core = device.core();
-            assert!(!core.feedback_loop, "{name}: the view without the loop");
+            assert!(
+                !core.capabilities.feedback_loop,
+                "{name}: the view without the loop"
+            );
             let key = |stage: &StageSource| match stage {
                 StageSource::Compiled(function) => *function.key().digest(),
                 other => panic!("{name}: a stage not lowered: {other:?}"),
@@ -814,8 +822,8 @@ pub(crate) mod on_device {
     /// holds. On an image of its own, and on one laid in a buffer, which a device without the
     /// feedback loop fetches through a copy. An execution over the CPU's range records what orders
     /// the direct draws, and no more: the same barriers inside the rendering, copies and renderings
-    /// ended; and where the device orders such a fetch itself (`Core::raster_order`,
-    /// `Core::tile_image_color_read`) the commands stay one multi-draw.
+    /// ended; and where the device orders such a fetch itself (`floor::Capabilities::raster_order`,
+    /// `floor::Capabilities::tile_image_color_read`) the commands stay one multi-draw.
     fn check_commands(name: &str, device: &Device, d: &RenderPipelineDescriptor) {
         const COMMANDS: u32 = 4;
         let mut one = IndirectCommandBufferDescriptor::new();
@@ -1113,13 +1121,13 @@ pub(crate) mod on_device {
             ..DeviceOptions::default()
         };
         each_device_with(Label::FetchOrderedAdd, options, |name, _, device| {
-            assert!(!device.core().feedback_loop, "{name}");
+            assert!(!device.core().capabilities.feedback_loop, "{name}");
             #[cfg(m2v_cpu_icd)]
             assert!(
-                device.core().raster_order,
+                device.core().capabilities.raster_order,
                 "{name}: lavapipe offers raster order"
             );
-            if !device.core().raster_order {
+            if !device.core().capabilities.raster_order {
                 println!("SKIPPED: {name}: no rasterization-order colour attachment reads");
                 return;
             }
@@ -1563,7 +1571,7 @@ pub(crate) mod on_device {
                 "{name}: {draws} draws through the loop"
             );
             assert!(
-                looped || !device.core().feedback_loop || in_place,
+                looped || !device.core().capabilities.feedback_loop || in_place,
                 "{name}: an image of its own on a device with the loop reads through it"
             );
             println!(
@@ -1860,7 +1868,7 @@ pub(crate) mod on_device {
         each_device(Label::FetchRenderTarget, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let feedback = device.core().feedback_loop;
+            let feedback = device.core().capabilities.feedback_loop;
             // The feedback usage is the loop's extension's, so only a device with the loop is
             // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
             // read only there.
@@ -1999,7 +2007,7 @@ pub(crate) mod on_device {
             let count = (usages.len() * DRAWS.len()) as u32;
             (device.grant_indices(IndexClass::Texture, 4096, count))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let feedback = device.core().feedback_loop;
+            let feedback = device.core().capabilities.feedback_loop;
             // The feedback usage is the loop's extension's, so only a device with the loop is
             // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
             // read only there.

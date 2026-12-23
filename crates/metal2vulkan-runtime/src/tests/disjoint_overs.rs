@@ -180,7 +180,7 @@ mod on_device {
             let colors = [[0.0; 4], BLUE].map(|c| [c; 3].concat());
             let colors = buffers.of(&device, &floats(&colors.concat()));
             let queue = device.new_command_queue(4).expect("a queue");
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let reads = [
                 ("own_pixel_fragment", true),
                 ("first_texel_fragment", false),

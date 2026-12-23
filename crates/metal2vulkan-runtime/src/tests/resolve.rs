@@ -683,7 +683,7 @@ pub(crate) mod on_device {
             let Ok(samples) = four(name, &device, FORMAT) else {
                 return;
             };
-            let objects = !device.core().feedback_loop;
+            let objects = !device.core().capabilities.feedback_loop;
             // A pass that clears each aspect it attaches and resolves it into `into`.
             let resolving = |[depth, stencil]: [bool; 2], to: (f64, u32), into: &Texture| {
                 let mut p = crate::RenderPassDescriptor::default();
@@ -802,7 +802,7 @@ pub(crate) mod on_device {
     /// The options of a device that takes the driver-bug row `DriverBug::DrawlessResolve`.
     fn drawless_row() -> crate::DeviceOptions {
         crate::DeviceOptions {
-            drawless_resolve: true,
+            driver_bugs: &[crate::floor::DriverBug::DrawlessResolve],
             ..Default::default()
         }
     }
@@ -1136,7 +1136,11 @@ pub(crate) mod on_device {
             let direct = after.renderings_not_begun - before.renderings_not_begun;
             assert_eq!(
                 direct,
-                u64::from(device.core().drawless_resolve),
+                u64::from(
+                    device
+                        .core()
+                        .has_bug(crate::floor::DriverBug::DrawlessResolve)
+                ),
                 "{name}: the walk begins a rendering but on the row's driver"
             );
             cleared(name, &read_at(&into, WALK, 4, 0, 0));
@@ -1350,7 +1354,11 @@ pub(crate) mod on_device {
                     assert_eq!(after.resolves - before.resolves, 1, "{name}: one resolve");
                     assert_eq!(
                         after.renderings_not_begun - before.renderings_not_begun,
-                        u64::from(device.core().drawless_resolve),
+                        u64::from(
+                            device
+                                .core()
+                                .has_bug(crate::floor::DriverBug::DrawlessResolve)
+                        ),
                         "{name}: {kind} at {pitch}: the resolve begins a rendering but on the \
                          row's driver"
                     );

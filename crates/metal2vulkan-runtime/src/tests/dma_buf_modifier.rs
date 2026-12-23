@@ -1164,8 +1164,8 @@ mod on_device {
 
     /// Where the device's queries give a texture over a dma-buf its explicit modifier image
     /// ([`Route::Explicit`]), in either arm ([`ARMS`]), with the driver-bug row
-    /// `DriverBug::LinearPlanePitch` applying (on RADV, `Core::linear_plane_pitch`, and on every
-    /// device under the device tests' stand-in `Stands::linear_plane_pitch_row`), a texture whose
+    /// `DriverBug::LinearPlanePitch` applying (on RADV, and on every
+    /// device under the device tests' stand-in `Stands::driver_bugs`), a texture whose
     /// plane the driver takes and lays where asked, its pitch in texels times its rows no multiple
     /// of the slice [`misread_pitch`] names, is the counted copy under
     /// `OverCause::PlaneLayout(PlaneLayoutCause::Misread)`, its copies counted under
@@ -1190,7 +1190,9 @@ mod on_device {
             let count = u32::try_from(2 * 2 * cases).expect("a count");
             (device.grant_indices(IndexClass::Texture, first, count)).expect("a grant");
             let mut index = first;
-            let drivers_row = device.core().linear_plane_pitch;
+            let drivers_row = device
+                .core()
+                .has_bug(crate::floor::DriverBug::LinearPlanePitch);
             for (refused, arm) in ARMS {
                 refusing(&device, refused);
                 let Some((block, file, released)) =
@@ -1228,9 +1230,12 @@ mod on_device {
                             Some(_) => None,
                         };
                         let before = counters.metrics();
-                        (core.stands.linear_plane_pitch_row).store(stand, Ordering::Relaxed);
+                        if stand {
+                            crate::device::lock(&core.stands.driver_bugs)
+                                .push(crate::floor::DriverBug::LinearPlanePitch);
+                        }
                         let made = buffer.new_texture(&shape.descriptor(), Some(index), 0, pitch);
-                        (core.stands.linear_plane_pitch_row).store(false, Ordering::Relaxed);
+                        crate::device::lock(&core.stands.driver_bugs).clear();
                         let texture = made.unwrap_or_else(|error| {
                             panic!("{name}: a texture over the dma-buf: {error}")
                         });

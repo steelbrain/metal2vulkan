@@ -2334,7 +2334,7 @@ mod on_device {
         let _recording = Recording::start();
         each_device(Label::BarrierCount, |name, _, device| {
             let handle = device.core().device.handle();
-            let unified = device.core().unified_layouts;
+            let unified = device.core().capabilities.unified_layouts;
             let causes = |m: &crate::Metrics| {
                 [
                     m.pass_start_barriers,
@@ -2442,7 +2442,7 @@ mod on_device {
         let _recording = Recording::start();
         each_device(Label::HomeMoves, |name, _, device| {
             let handle = device.core().device.handle();
-            let unified = device.core().unified_layouts;
+            let unified = device.core().capabilities.unified_layouts;
             let before = (device.counters().metrics(), home_moves(handle));
             let looped_before = feedback_moves(handle);
             let mut d =
@@ -2637,7 +2637,11 @@ mod on_device {
             // At least two for the replace, two for the blit, two for the pass (none under
             // unified image layouts, where the target moves nothing), the segment's end and two
             // for the read.
-            let least = if device.core().unified_layouts { 7 } else { 9 };
+            let least = if device.core().capabilities.unified_layouts {
+                7
+            } else {
+                9
+            };
             assert!(
                 all - submit >= least,
                 "{name}: {} barriers at the calls",

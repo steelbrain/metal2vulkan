@@ -437,7 +437,7 @@ pub(crate) mod on_device {
     /// without it, one of each render pass object form, the own inputs and the no inputs
     /// (`crate::render_pass`).
     pub(crate) fn forms(device: &Device) -> u64 {
-        match device.core().feedback_loop {
+        match device.core().capabilities.feedback_loop {
             true => 1,
             false => 2,
         }
@@ -2392,7 +2392,11 @@ pub(crate) mod on_device {
             // its upload's, which moves the two new images from undefined to their home layouts
             // in one and ends in the other, and one more where it clears a new image the runtime
             // placed between its move and its home.
-            let moves = if device.core().unified_layouts { 0 } else { 2 };
+            let moves = if device.core().capabilities.unified_layouts {
+                0
+            } else {
+                2
+            };
             for (load, first, color_of, barriers) in [
                 (crate::LoadAction::Clear, 3, BLUE, 3 + moves),
                 (crate::LoadAction::Load, 6, WHITE, 1 + moves),
@@ -4247,8 +4251,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         each_device(Label::AttachmentReads, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let looped = device.core().feedback_loop;
-            let unified = device.core().unified_layouts;
+            let looped = device.core().capabilities.feedback_loop;
+            let unified = device.core().capabilities.unified_layouts;
             let handle = device.core().device.handle();
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
@@ -4268,7 +4272,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 let color = readable(&device, PixelFormat::RGBA8Unorm, 1, index);
                 let in_place = !looped && case == "own pixel" && color.takes_input();
                 // The reading pipeline orders its read after earlier draws: no barrier does.
-                let orders = device.core().raster_order && !device.core().raster_order_writes;
+                let orders = device.core().capabilities.raster_order
+                    && !device
+                        .core()
+                        .has_bug(crate::floor::DriverBug::RasterOrderWrites);
                 let ordered = u64::from(in_place && orders);
                 // The upload that moves the new target to its home layout, in a submission apart.
                 let upload = queue.command_buffer().expect("a command buffer");
@@ -4499,7 +4506,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::LoopEnables, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
@@ -4712,7 +4719,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         d.fragment = Some(function("plain_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device(Label::VertexLoopEnables, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let reading = state(name, &device, &d);
@@ -4876,7 +4883,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let mut buffers = Buffers::new(&device);
             // Two triangles over the whole target: the reading one adds nothing, the plain one is
             // blue.
@@ -4957,7 +4964,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         "{name} {case}: the target's shadow"
                     );
                     let in_pass = after.in_pass_barriers - before.in_pass_barriers;
-                    let switched = device.core().separate_input_stores && drawn;
+                    let switched = device
+                        .core()
+                        .has_bug(crate::floor::DriverBug::InputAttachmentReads)
+                        && drawn;
                     if in_place {
                         assert_eq!(
                             after.rendering_interrupts - before.rendering_interrupts,
@@ -5012,7 +5022,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         };
         let d = descriptor(&library, "first_level_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::AttachmentLevels, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let before = counters.metrics();
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
@@ -5150,7 +5160,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .expect("a draw");
                 e.end_encoding();
                 let after = counters.metrics();
-                if device.core().feedback_loop {
+                if device.core().capabilities.feedback_loop {
                     (copies, size) = (0, 0);
                 }
                 let actual = (
@@ -5379,7 +5389,8 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         .expect("a draw");
                     e.end_encoding();
                     let after = counters.metrics();
-                    let (copies, size) = match (device.core().feedback_loop, previous) {
+                    let (copies, size) = match (device.core().capabilities.feedback_loop, previous)
+                    {
                         (true, _) => (0, 0),
                         (false, None) => (u64::from(LEVELS - 1), total - bytes(level)),
                         (false, Some(l)) if l == level => (0, 0),
@@ -5468,7 +5479,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         .expect("draw 1");
                     e.end_encoding();
                     let after = counters.metrics();
-                    let want = match device.core().feedback_loop {
+                    let want = match device.core().capabilities.feedback_loop {
                         true => (0, 0),
                         false => (u64::from(LEVELS - 1), total - bytes(3)),
                     };
@@ -5506,7 +5517,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                         .expect("draw 2");
                     e.end_encoding();
                     let after = counters.metrics();
-                    let want = match device.core().feedback_loop {
+                    let want = match device.core().capabilities.feedback_loop {
                         true => (0, 0),
                         false => (1, bytes(2)),
                     };

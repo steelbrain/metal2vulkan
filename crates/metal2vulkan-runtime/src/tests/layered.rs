@@ -382,7 +382,7 @@ mod on_device {
         let mut warned = 0;
         on_each_device(Label::Layered, &instance, |name, _, device| {
             let core = device.core();
-            if !core.feedback_loop {
+            if !core.capabilities.feedback_loop {
                 warned += (PASSES.iter()).filter(|pass| pass.length <= 1).count();
             }
             let enabled = &core.translator.profile().enabled().features;

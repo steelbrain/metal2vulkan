@@ -166,7 +166,7 @@ mod on_device {
     /// nothing unordered. Without unified image layouts each pass moves its target from home by one
     /// such barrier, the first too, and its end moves it back by a barrier of every stage.
     fn ahead_of(device: &Device, passes: u64) -> u64 {
-        match device.core().unified_layouts {
+        match device.core().capabilities.unified_layouts {
             true => passes - 1,
             false => passes,
         }
@@ -500,7 +500,7 @@ mod on_device {
             }
             assert_eq!(
                 cb.waits(),
-                device.core().unified_layouts,
+                device.core().capabilities.unified_layouts,
                 "{name}: the images the vertex stages did not wait for"
             );
             for (color, into) in colors.iter().zip(&into) {
@@ -544,7 +544,7 @@ mod on_device {
         };
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 4), true);
         let direct = || DeviceOptions {
-            drawless_resolve: true,
+            driver_bugs: &[crate::floor::DriverBug::DrawlessResolve],
             ..Default::default()
         };
         let _recording = Recording::start();

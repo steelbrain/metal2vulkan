@@ -751,7 +751,7 @@ pub(crate) struct RenderCompiled {
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
     /// The graphics pipeline libraries every `VkPipeline` of the content links, its words twin's
-    /// and its no inputs form's included, on a device with them (`Core::pipeline_libraries`);
+    /// and its no inputs form's included, on a device with them (`floor::Capabilities::pipeline_libraries`);
     /// none elsewhere.
     parts: Parts,
     /// The line or the point class's list topology, where the descriptor names that class
@@ -1036,7 +1036,7 @@ impl Cells {
     }
 }
 
-/// One of a render content's graphics pipeline libraries (`Core::pipeline_libraries`), by what
+/// One of a render content's graphics pipeline libraries (`floor::Capabilities::pipeline_libraries`), by what
 /// its make bakes: the key of its cell in [`Parts`]. Each `VkPipeline` of the content links one
 /// front and one back, each made by the first make that takes it. A stage compiled without its
 /// neighbour state's (the vertex input without the vertex stage, the attachments without the
@@ -2762,7 +2762,7 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
 /// fragment function reading its colours in place through the input attachments of a render pass
 /// object of the own inputs form (`VariantKey::input_attachments`, `crate::render_pass`), and
 /// else not, for the no inputs form ([`RenderCompiled::bare`]); on a device with coherent
-/// tile-image reads (`Core::tile_image_color_read`), every content's fragment function reading the
+/// tile-image reads (`floor::Capabilities::tile_image_color_read`), every content's fragment function reading the
 /// colours it fetches in place through their tile images (`VariantKey::tile_image_attachments`).
 pub(crate) fn lowered_content(
     core: &Core,
@@ -2776,8 +2776,8 @@ pub(crate) fn lowered_content(
     variant.viewport_fold = fold.viewport();
     variant.pulled_attributes = fold.pulled();
     variant.indirect_records = reads_records(core, descriptor);
-    variant.input_attachments = inputs && !core.feedback_loop;
-    variant.tile_image_attachments = core.tile_image_color_read;
+    variant.input_attachments = inputs && !core.capabilities.feedback_loop;
+    variant.tile_image_attachments = core.capabilities.tile_image_color_read;
     let mut stages = translating(core, TranslatorCall::Render, |budget| {
         (core.translator).render_stage_inputs(descriptor, &variant, budget, entries)
     })
@@ -2916,7 +2916,8 @@ impl RenderCompiled {
         })
         .map_err(Error::translation)?;
         let colors = (lowered.color_attachments).map(|color| color.map(|c| c.pixel_format));
-        let inputs = !core.feedback_loop && reads_input_attachments(&pipeline.layout.sets);
+        let inputs =
+            !core.capabilities.feedback_loop && reads_input_attachments(&pipeline.layout.sets);
         // A two-plane colour fetch reads its alpha at the plane's own input binding.
         // It has no sampled form without the loop. Keep the own-inputs form alone.
         let plane_input = inputs
@@ -3095,7 +3096,7 @@ impl RenderCompiled {
             words,
         };
         let mut no_inputs = None;
-        if !core.feedback_loop {
+        if !core.capabilities.feedback_loop {
             let passes = &core.render_passes;
             let pass = passes.compat(core, &fixed.form(), true)?;
             let ordered = requires_ordered_input(pipeline);
@@ -3557,7 +3558,7 @@ impl RenderCompiled {
     /// A `VkPipeline` of the content's plain or words twin's modules (`words`) of the own inputs
     /// form where `inputs`, else of the no inputs form ([`stages_of`](Self::stages_of)), for
     /// draws of the class of `topology`, a list topology, under `raster`. On a device with
-    /// graphics pipeline libraries (`Core::pipeline_libraries`) it is a link of the content's
+    /// graphics pipeline libraries (`floor::Capabilities::pipeline_libraries`) it is a link of the content's
     /// front and back libraries of what it takes ([`Part`]), with no link-time optimization,
     /// counted ([`Metrics::pipelines_linked`](crate::Metrics::pipelines_linked)): each library
     /// is made by the first make that takes it, and waited for where another thread's make of it
@@ -3573,7 +3574,7 @@ impl RenderCompiled {
     ) -> Result<vk::Pipeline, Error> {
         use vk::GraphicsPipelineLibraryFlagsEXT as L;
         let stages = self.stages_of(inputs, words);
-        if !self.core.pipeline_libraries {
+        if !self.core.capabilities.pipeline_libraries {
             return self.create(stages, topology, raster, inputs, L::empty());
         }
         let fragment = self.fragment();
@@ -3855,7 +3856,8 @@ impl RenderCompiled {
                     .then_some(vk::DynamicState::RASTERIZER_DISCARD_ENABLE),
             )
             .chain(
-                core.feedback_loop
+                core.capabilities
+                    .feedback_loop
                     .then_some(vk::DynamicState::ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT),
             )
             .chain(
@@ -3943,7 +3945,7 @@ impl RenderCompiled {
         created_through_cache(core, &self.origin, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
-            // libraries (`Core::pipeline_libraries`), whose subset this is.
+            // libraries (`floor::Capabilities::pipeline_libraries`), whose subset this is.
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })
     }

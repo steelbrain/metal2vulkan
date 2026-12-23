@@ -145,7 +145,7 @@ mod on_device {
         let first = ([4, 6], [0, 2]);
         let second = ([4, 6], [4, 6]);
         each_device(Label::VertexReadBarrier, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let reading = state(name, &device, &reading);
@@ -253,7 +253,10 @@ mod on_device {
                 false => {
                     assert_eq!(
                         (in_pass, loop_reads),
-                        (u64::from(in_place > 0 && !device.core().raster_order), 0),
+                        (
+                            u64::from(in_place > 0 && !device.core().capabilities.raster_order),
+                            0
+                        ),
                         "{name}: in-pass barriers, one where the fragment function reads in \
                          place and its pipeline orders no read, and reads through the loop"
                     );
@@ -292,7 +295,7 @@ mod on_device {
         let plain = pipeline("plain_vertex");
         let reading = pipeline("texture_vertex");
         each_device(Label::VertexReadAfterDraw, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
@@ -403,7 +406,7 @@ mod on_device {
         let area = ([4, 6], [4, 6]);
         let indices: Vec<u8> = (0u16..6).flat_map(|i| i.to_le_bytes()).collect();
         each_device(Label::VertexReadManagedViewed, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let reading = state(name, &device, &reading);

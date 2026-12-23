@@ -68,7 +68,7 @@ mod on_device {
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device(Label::HeldLoopReads, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             println!("{name}: feedback loop {looped}");
             let _grants = [
                 (IndexClass::Texture, TEXTURE, 2),
@@ -198,7 +198,7 @@ mod on_device {
                 assert_eq!(loop_reads, want, "{name} {case}: the pass's loop reads");
                 // Under unified image layouts only a slot's read through the loop holds the target
                 // out of home.
-                let want = match device.core().unified_layouts {
+                let want = match device.core().capabilities.unified_layouts {
                     true => u64::from(through_slot && looped),
                     false => u64::from(case != "control"),
                 };
@@ -319,7 +319,7 @@ mod on_device {
                 "{name}: the attachments walked by {DRAWS} draws after the first: before the \
                  target's read declaration, after it, and of the argument-buffer pipeline state"
             );
-            let want = match device.core().unified_layouts {
+            let want = match device.core().capabilities.unified_layouts {
                 true => 0,
                 false => DRAWS + 1,
             };

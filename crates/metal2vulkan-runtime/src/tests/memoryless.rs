@@ -875,13 +875,14 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             run(name, &cmd);
 
             let scratch = device.new_texture(&td, Some(4097)).unwrap();
-            let may_transient = !core.feedback_loop || core.tile_image_color_read;
+            let may_transient =
+                !core.capabilities.feedback_loop || core.capabilities.tile_image_color_read;
             let scratch_is_tr = is_tr(&scratch);
             assert!(
                 may_transient || !scratch_is_tr,
                 "{name}: ineligible device must stay pooled"
             );
-            if !core.feedback_loop {
+            if !core.capabilities.feedback_loop {
                 assert!(
                     scratch_is_tr,
                     "{name}: lazy color target without feedback loop must take transient backing"
@@ -940,7 +941,7 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             run_fetch(&output, 4, device.new_texture(&td, Some(4098)).unwrap());
             assert_eq!(read(&output, 16), expected, "{name}: slot 4 dropped handle");
 
-            if !core.feedback_loop {
+            if !core.capabilities.feedback_loop {
                 core.stands
                     .linear_inputs_refused
                     .store(true, Ordering::Relaxed);
@@ -969,7 +970,7 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             println!(
                 "memoryless transient: {name}: feedback_loop={} tile_image={} \
                  depth_transient={depth_is_tr} color_transient={scratch_is_tr}",
-                core.feedback_loop, core.tile_image_color_read
+                core.capabilities.feedback_loop, core.capabilities.tile_image_color_read
             );
         };
 

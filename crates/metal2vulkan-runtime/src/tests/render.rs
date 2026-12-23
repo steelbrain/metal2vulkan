@@ -624,7 +624,7 @@ mod on_device {
                     // As the device keys its render contents: without the loop, under the input
                     // attachments' variant.
                     let mut variant = VariantKey::new();
-                    variant.input_attachments = !device.core().feedback_loop;
+                    variant.input_attachments = !device.core().capabilities.feedback_loop;
                     let keys = (device.core().translator).render_variant_key(
                         &d,
                         &variant,

@@ -1311,7 +1311,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
             return;
         };
         each_device(Label::RealSizeTwoTargetLoops, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let sample = kernel(name, &device, &floats, "float_sample");
             let first = IndexClass::Texture.range().start;
@@ -1793,7 +1793,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
             return;
         };
         each_device(Label::RealSizeScreens, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let first = IndexClass::Texture.range().start;
             let count = 2 * SCREENS.len() as u32;

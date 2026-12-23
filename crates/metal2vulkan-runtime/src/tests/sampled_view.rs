@@ -617,7 +617,10 @@ mod on_device {
             ..Default::default()
         };
         each_device_with(lbl, opts, |n, _, d| {
-            assert!(!(lp && d.core().tile_image_color_read) && (lp || !d.core().feedback_loop));
+            assert!(
+                !(lp && d.core().capabilities.tile_image_color_read)
+                    && (lp || !d.core().capabilities.feedback_loop)
+            );
             match cap {
                 Some(0) => assert_eq!(d.core().arrays.fetch_elements, 0),
                 None if cfg!(m2v_cpu_icd) => {
@@ -625,7 +628,7 @@ mod on_device {
                 }
                 _ => {}
             }
-            check_swizzled_color_fetch(&v, &f, n, &d, lp && d.core().feedback_loop);
+            check_swizzled_color_fetch(&v, &f, n, &d, lp && d.core().capabilities.feedback_loop);
         });
     }
 
@@ -675,7 +678,7 @@ mod on_device {
                 let e = Env::new(n, &d, &v);
                 let rf = state(n, &d, &fdesc(&v, &f, RGBA));
                 let rw = Usg::SHADER_READ | Usg::RENDER_TARGET;
-                let lp = d.core().feedback_loop;
+                let lp = d.core().capabilities.feedback_loop;
                 let fetches = || d.core().arrays.free_fetches();
                 let a = e.tex(RGBA, rw, swz([B, G, R, One]), None);
                 let b = e.tex(RGBA, rw, swz([G, B, R, One]), None);
@@ -813,7 +816,7 @@ mod on_device {
             "linear samples: {name}: {taken} images of {placed} in place sampled without the \
              loop's usage"
         );
-        if cfg!(m2v_cpu_icd) && !core.feedback_loop {
+        if cfg!(m2v_cpu_icd) && !core.capabilities.feedback_loop {
             assert!(placed > 0, "{name}: none in place");
             assert_eq!(taken, placed, "{name}: every one in place");
         }

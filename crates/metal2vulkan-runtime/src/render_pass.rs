@@ -1,6 +1,6 @@
 //! Render pass objects: how a device without the attachment feedback loop renders a pass.
 //!
-//! Such a device (`Core::feedback_loop` false) renders every pass through a core render pass
+//! Such a device (`floor::Capabilities::feedback_loop` false) renders every pass through a core render pass
 //! object (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of
 //! dynamic rendering, and makes every render pipeline against a render pass object of its
 //! attachments' formats and samples ([`RenderPasses::compat`]), in one of two forms:
@@ -30,7 +30,7 @@
 //! passes of one subpass may differ in. Each input reference names its colour attachment itself,
 //! so the input attachments of both alias the same colour slots.
 //!
-//! Where a single subpass can miss colour writes (`Core::separate_input_stores`), a pass
+//! Where a single subpass can miss colour writes (`DriverBug::InputAttachmentReads`), a pass
 //! with single-sample inputs uses them again in a second subpass that records no draws and
 //! preserves its other attachments.
 //! The pipeline and the pass agree on this from their form, formats and samples alone.
@@ -345,7 +345,7 @@ impl Shape {
             .input_attachments(&inputs);
         // Only the own inputs form can read colours through input attachments. Order those
         // reads after the colour writes of earlier primitives in the same draw.
-        let ordered = self.inputs.is_some() && core.raster_order;
+        let ordered = self.inputs.is_some() && core.capabilities.raster_order;
         if ordered {
             subpass = subpass.flags(
                 vk::SubpassDescriptionFlags::RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_EXT,
@@ -386,7 +386,8 @@ impl Shape {
         // Input references count as uses even with no draws. The colour stores happen in
         // the last subpass that uses them (Vulkan, Render Pass Store Operations). The
         // drawing subpass and the pipelines made against it still have index zero.
-        let separate = core.separate_input_stores && self.can_separate_stores();
+        let separate = core.has_bug(crate::floor::DriverBug::InputAttachmentReads)
+            && self.can_separate_stores();
         let preserved = match separate {
             true => self.preserved(),
             false => Vec::new(),
@@ -1191,7 +1192,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     // pass without inputs. A first draw reading in place can still choose the other
     // form, or a later one resume in it. Keep transient attachments in one rendering.
     let deferred_inputs = defer
-        && core.separate_input_stores
+        && core.has_bug(crate::floor::DriverBug::InputAttachmentReads)
         && shape.can_separate_stores()
         && pass.planes.is_empty()
         && !pass.targets().any(|t| {

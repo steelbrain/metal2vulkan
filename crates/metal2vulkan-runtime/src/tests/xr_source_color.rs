@@ -21,7 +21,7 @@
 //!   attachment feedback loop on a device with it, else in place.
 //! - The same again on each device opened without `dualSrcBlend` and without the
 //!   attachment-read extensions (`floor::ATTACHMENT_READ_EXTENSIONS`): a device that orders input
-//!   reads within a draw (`Core::raster_order`) reads every destination in place through the
+//!   reads within a draw (`floor::Capabilities::raster_order`) reads every destination in place through the
 //!   colour's input attachment; one that does not refuses the state, the translator's
 //!   `FramebufferFetch`.
 //!
@@ -328,7 +328,9 @@ mod on_device {
         p.color_attachments[0].load_action = LoadAction::Load;
         let mut failures = Vec::new();
         for ((blend, src, dst, op), form) in blends {
-            let ordered = form != Form::Function || core.feedback_loop || core.raster_order;
+            let ordered = form != Form::Function
+                || core.capabilities.feedback_loop
+                || core.capabilities.raster_order;
             let what = format!("{name}: {blend}");
             let mut a = ColorAttachmentDescriptor::new(PixelFormat::BGR10XR);
             a.blending_enabled = true;
@@ -405,7 +407,10 @@ mod on_device {
                      {largest}), {tops} with other top bits"
                 ));
             }
-            let want_reads = match (form, core.feedback_loop && !core.tile_image_color_read) {
+            let want_reads = match (
+                form,
+                core.capabilities.feedback_loop && !core.capabilities.tile_image_color_read,
+            ) {
                 (Form::DualSource | Form::Source, _) => (0, 0),
                 (Form::Function, true) => (1, 0),
                 (Form::Function, false) => (0, 1),
@@ -423,7 +428,7 @@ mod on_device {
         assert!(failures.is_empty(), "{failures:#?}");
         println!(
             "{name}: BGR10_XR blends, feedback loop {}, ordered input {}",
-            core.feedback_loop, core.raster_order
+            core.capabilities.feedback_loop, core.capabilities.raster_order
         );
     }
 
@@ -475,7 +480,10 @@ mod on_device {
             Label::ExtendedRangeSourceColorInput,
             options,
             |name, _, device| {
-                assert!(!device.core().feedback_loop, "{name}: the loop");
+                assert!(
+                    !device.core().capabilities.feedback_loop,
+                    "{name}: the loop"
+                );
                 assert!(!dual_source(&device), "{name}: dualSrcBlend");
                 blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
             },
@@ -629,7 +637,7 @@ mod on_device {
         cases: impl IntoIterator<Item = &'static Case>,
     ) {
         let core = device.core();
-        let can_read = core.feedback_loop || core.raster_order;
+        let can_read = core.capabilities.feedback_loop || core.capabilities.raster_order;
         let format = PixelFormat::BGRA10XR;
         let _grant = device
             .grant_indices(IndexClass::Texture, 1, 1)
@@ -700,7 +708,8 @@ mod on_device {
                 after.attachment_in_place_reads - before.attachment_in_place_reads,
                 after.attachment_read_copies - before.attachment_read_copies,
             );
-            let looped = core.feedback_loop && !core.tile_image_color_read;
+            let looped =
+                core.capabilities.feedback_loop && !core.capabilities.tile_image_color_read;
             assert_eq!(
                 reads,
                 if !read {
@@ -780,7 +789,7 @@ mod on_device {
             ..Default::default()
         };
         each_device_with(Label::ExtendedRangeBgraInput, options, |name, _, device| {
-            assert!(!device.core().feedback_loop);
+            assert!(!device.core().capabilities.feedback_loop);
             assert!(!dual_source(&device));
             bgra_blends(name, &device, &library, SECOND.iter().chain(DESTINATION));
         });
@@ -810,7 +819,7 @@ mod on_device {
     fn bgra_samples(name: &str, device: &Device, library: &Library) {
         const EDGE: u32 = 2;
         let core = device.core();
-        let can_read = core.feedback_loop || core.raster_order;
+        let can_read = core.capabilities.feedback_loop || core.capabilities.raster_order;
         let format = PixelFormat::BGRA10XR;
         let (clear, first, second) = (
             [0.6, 0.2, 0.4, 0.8],
@@ -921,7 +930,7 @@ mod on_device {
             Label::ExtendedRangeBgraSamplesInput,
             options,
             |name, _, device| {
-                assert!(!device.core().feedback_loop);
+                assert!(!device.core().capabilities.feedback_loop);
                 bgra_samples(name, &device, &library);
             },
         );

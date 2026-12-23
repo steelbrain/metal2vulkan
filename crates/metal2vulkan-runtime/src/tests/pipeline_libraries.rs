@@ -127,7 +127,7 @@ mod on_device {
             |name, _, device| {
                 #[cfg(m2v_cpu_icd)]
                 assert!(
-                    device.core().pipeline_libraries,
+                    device.core().capabilities.pipeline_libraries,
                     "{name}: lavapipe offers the libraries"
                 );
                 makes(name, device, &plain);
@@ -147,7 +147,7 @@ mod on_device {
         };
         each_device_with(Label::PipelineLibrariesWhole, options, |name, _, device| {
             assert!(
-                !device.core().pipeline_libraries,
+                !device.core().capabilities.pipeline_libraries,
                 "{name}: the view without the extensions links"
             );
             makes(name, device, &plain);
@@ -169,12 +169,12 @@ mod on_device {
             options,
             |name, _, device| {
                 assert!(
-                    !device.core().feedback_loop,
+                    !device.core().capabilities.feedback_loop,
                     "{name}: the view without the loop's extensions has the loop"
                 );
                 #[cfg(m2v_cpu_icd)]
                 assert!(
-                    device.core().pipeline_libraries,
+                    device.core().capabilities.pipeline_libraries,
                     "{name}: lavapipe offers the libraries"
                 );
                 makes(name, device, &own);
@@ -210,7 +210,7 @@ mod on_device {
             options,
             |name, _, device| {
                 assert!(
-                    !device.core().feedback_loop,
+                    !device.core().capabilities.feedback_loop,
                     "{name}: the view without the loop's extensions has the loop"
                 );
                 names(name, &device, &own);
@@ -234,17 +234,17 @@ mod on_device {
             options,
             |name, instance, device| {
                 assert!(
-                    !device.core().feedback_loop,
+                    !device.core().capabilities.feedback_loop,
                     "{name}: the view without the loop's extensions has the loop"
                 );
                 assert_eq!(
-                    device.core().raster_order,
+                    device.core().capabilities.raster_order,
                     offers_raster_order(instance, &device),
                     "{name}: raster order where the device offers it, and nowhere else"
                 );
                 #[cfg(m2v_cpu_icd)]
                 assert!(
-                    device.core().raster_order,
+                    device.core().capabilities.raster_order,
                     "{name}: lavapipe offers raster order"
                 );
                 orders(name, &device, &own, &plain);
@@ -268,7 +268,7 @@ mod on_device {
         own: &RenderPipelineDescriptor,
         plain: &RenderPipelineDescriptor,
     ) {
-        let ordered = device.core().raster_order;
+        let ordered = device.core().capabilities.raster_order;
         let reading = state(name, device, own);
         let other = state(name, device, plain);
         let reading = lock(&reading.inner.compiled.passes).clone();
@@ -336,12 +336,12 @@ mod on_device {
         .unwrap_or_else(|error| panic!("{name}: lines: {error}"));
         let passes = lock(&compiled.passes).clone();
         let links = (passes.iter()).filter(|call| call.linked).count() as u64;
-        let want = match device.core().pipeline_libraries {
+        let want = match device.core().capabilities.pipeline_libraries {
             true => 2 * forms(device),
             false => 0,
         };
         assert_eq!(links, want, "{name}: the links of {passes:?}");
-        let looped = device.core().feedback_loop;
+        let looped = device.core().capabilities.feedback_loop;
         for inputs in [true, false] {
             let form: Vec<_> = (passes.iter())
                 .filter(|call| call.inputs == inputs)
@@ -375,7 +375,7 @@ mod on_device {
     /// later draw of a class made, the content made once, each make's time, the libraries live,
     /// and every gauge at 0 once the state and the device are gone.
     fn makes(name: &str, device: Device, plain: &RenderPipelineDescriptor) {
-        let linked = device.core().pipeline_libraries;
+        let linked = device.core().capabilities.pipeline_libraries;
         let forms = forms(&device);
         let counters = device.counters();
         let before = made(&counters.metrics());

@@ -710,7 +710,7 @@ mod on_device {
                     "two_plane_heap_alias: {what}: the attachment feedback loop {}, the image's \
                      input attachment usage {}: the image at home in layout {}, its alpha plane \
                      in layout {}",
-                    device.core().feedback_loop,
+                    device.core().capabilities.feedback_loop,
                     target.takes_input(),
                     homes[0].1,
                     homes[1].1
@@ -779,7 +779,7 @@ mod on_device {
         d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         let (color, alpha) = codes(CLEAR.map(|v| through_half(v as f32)));
         each_device(Label::TwoPlaneReadHome, |name, _, device| {
-            if !device.core().feedback_loop {
+            if !device.core().capabilities.feedback_loop {
                 println!("two_plane_read_home: {name}: no attachment feedback loop, nothing run");
                 return;
             }
@@ -815,7 +815,7 @@ mod on_device {
             run(name, &command_buffer);
             let moved = moves() - before;
             println!("two_plane_read_home: {name}: {moved} moves out of home and back");
-            let want = match device.core().unified_layouts {
+            let want = match device.core().capabilities.unified_layouts {
                 true => 0,
                 false => 2,
             };
@@ -1107,7 +1107,7 @@ mod on_device {
     /// target is an input attachment; else it is at home in the attachment layout.
     fn reads_unasked(device: &Device, apart: bool) -> bool {
         let core = device.core();
-        !apart || core.unified_layouts || !core.feedback_loop
+        !apart || core.capabilities.unified_layouts || !core.capabilities.feedback_loop
     }
 
     /// The forms of [`surface_texture`]'s planes, each at a texture index of its own: in place
@@ -1303,7 +1303,7 @@ mod on_device {
         d.fragment = Some(function(&blend, "exf_fetch_blend"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(TWO));
         each_device(Label::TwoPlaneSurfaceFetch, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(1).expect("a queue");

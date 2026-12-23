@@ -114,7 +114,7 @@ mod on_device {
             println!(
                 "{name}: feedback loop {}: the draw beside level 2's attachment {beside_drawn:?}, \
                  reads through the loop {}, copies into a shadow {}",
-                device.core().feedback_loop,
+                device.core().capabilities.feedback_loop,
                 after.attachment_loop_reads - before.attachment_loop_reads,
                 after.attachment_read_copies - before.attachment_read_copies,
             );
@@ -234,7 +234,7 @@ mod on_device {
                 run(name, &cb);
                 println!(
                     "{name}: feedback loop {}: the draw beside level 0's attachment {shared:?}",
-                    device.core().feedback_loop
+                    device.core().capabilities.feedback_loop
                 );
                 before.unwrap_or_else(|error| panic!("{name}: the draw before: {error}"));
                 after.unwrap_or_else(|error| panic!("{name}: the draw after: {error}"));
@@ -351,7 +351,7 @@ mod on_device {
                     "{name}: copies into the shadow, two passes over the pyramid {kept:?}, the \
                      first rendering over its bytes {over_it:?}"
                 );
-                let want = match device.core().feedback_loop {
+                let want = match device.core().capabilities.feedback_loop {
                     true => [[0, 0], [0, 0]],
                     false => [[3, 1], [3, 3]],
                 };

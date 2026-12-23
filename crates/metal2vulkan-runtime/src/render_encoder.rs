@@ -629,7 +629,7 @@ struct AttachmentReads {
 /// What a draw reads in place, with nothing copied (`metal2vulkan::pipeline::IN_PLACE`): on a
 /// device without the feedback loop, of colours the pass renders as their own input attachments
 /// (`crate::render_pass::own_input`); on a device with coherent tile-image reads
-/// (`Core::tile_image_color_read`), of colours the fragment function fetches, through their tile
+/// (`floor::Capabilities::tile_image_color_read`), of colours the fragment function fetches, through their tile
 /// images.
 #[derive(Default, PartialEq, Eq)]
 struct InPlace {
@@ -1919,7 +1919,7 @@ fn begin(
         }
     }
     // Without the loop, the pass renders through render pass objects (`crate::render_pass`).
-    if !core.feedback_loop {
+    if !core.capabilities.feedback_loop {
         pass.objects = Some(crate::render_pass::begun(core, pass, visibility.is_none())?);
     }
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
@@ -5948,7 +5948,7 @@ impl RenderCommandEncoder {
         self.rendering();
         // A read in place through input attachments pays the barrier owed inside the rendering,
         // which the pass's first draw began here: a colour its load cleared owes one too. Where
-        // the device orders such reads (`Core::raster_order`), the reading pipeline's blend flag is
+        // the device orders such reads (`floor::Capabilities::raster_order`), the reading pipeline's blend flag is
         // itself the dependency on the draws before it, its first scope the colour writes "by all
         // previous fragments (as defined by primitive order)" at the pixel (vkspec 1.4.366,
         // `VkPipelineColorBlendStateCreateFlagBits`), so the clear alone, which is no fragment's,
@@ -5957,10 +5957,10 @@ impl RenderCommandEncoder {
         // A tile-image read is coherent, in rasterization order after the colour writes of every
         // earlier fragment, and through the attachment itself, which the load goes before, so none
         // goes before it.
-        if self.in_place.reads() && !self.core.tile_image_color_read {
+        if self.in_place.reads() && !self.core.capabilities.tile_image_color_read {
             let clear = self.in_place.reads_any(self.cleared);
             if clear
-                || !self.core.raster_order
+                || !self.core.capabilities.raster_order
                 || self.misses_unflagged && self.in_place.reads_any(self.unflagged)
             {
                 self.pixel_owed |= clear;
@@ -6176,7 +6176,8 @@ impl RenderCommandEncoder {
         let core = &*self.core;
         let command = self.command;
         // Marked bound only here: nothing past this can fail before both are recorded.
-        let (bind, first) = building.bind_graphics(pipeline, (strides, core.feedback_loop));
+        let (bind, first) =
+            building.bind_graphics(pipeline, (strides, core.capabilities.feedback_loop));
         // SAFETY: the command buffer is inside the pass's rendering, which the pipeline renders
         // into (its formats are the attachments'), and keeps the pipeline state, every bound
         // resource and set 1 until it retires; the layout and set 1 are the device's, set 1 of
@@ -6260,7 +6261,7 @@ impl RenderCommandEncoder {
                 decided: looped,
                 named,
             });
-            if core.feedback_loop {
+            if core.capabilities.feedback_loop {
                 let held = building.loop_held();
                 let bits = held.map(vk::ImageAspectFlags::as_raw);
                 assert_eq!(
@@ -6335,7 +6336,7 @@ impl RenderCommandEncoder {
                 if twin != vk::Pipeline::null() {
                     if let Some(stated) = call.stated([instance_count, base_instance]) {
                         let index = index.map(|(_, buffer, offset, ty)| (buffer, offset, ty));
-                        let state = (strides, core.feedback_loop, discards);
+                        let state = (strides, core.capabilities.feedback_loop, discards);
                         draw_either(core, building, command, (stated, index), (twin, state))?;
                         continue;
                     }
@@ -6722,7 +6723,8 @@ impl RenderCommandEncoder {
         };
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
-        let ordered = self.core.tile_image_color_read || self.core.raster_order;
+        let ordered =
+            self.core.capabilities.tile_image_color_read || self.core.capabilities.raster_order;
         let in_place = self.attachment_reads(compiled)?.in_place;
         Ok((draws.fetched.iter().chain(&draws.in_place_colors))
             .any(|&color| !(ordered && in_place.reads_color(color))))
@@ -6965,11 +6967,11 @@ impl RenderCommandEncoder {
 
     /// Whether a fragment function's read of the pass's colour attachment `target` can be in
     /// place: of its own input attachment (`crate::render_pass::own_input`), or, on a device with
-    /// coherent tile-image reads (`Core::tile_image_color_read`), of the tile image of an
+    /// coherent tile-image reads (`floor::Capabilities::tile_image_color_read`), of the tile image of an
     /// attachment of one plane that the pass renders itself, not through a stand-in.
     fn reads_in_place(&self, target: &Target) -> bool {
         (self.own_inputs() && crate::render_pass::own_input(target))
-            || (self.core.tile_image_color_read
+            || (self.core.capabilities.tile_image_color_read
                 && target.stand_in.is_none()
                 && target.attachment.aspects == vk::ImageAspectFlags::COLOR)
     }
@@ -7204,7 +7206,7 @@ impl RenderCommandEncoder {
             {
                 found.in_place.read_color(color);
                 // A tile image's read is in rasterization order with the attachment's writes.
-                if !self.core.tile_image_color_read {
+                if !self.core.capabilities.tile_image_color_read {
                     found.fetched |= 1 << color;
                 }
                 continue;
@@ -7303,7 +7305,7 @@ impl RenderCommandEncoder {
                 return fetched();
             }
             found.in_place.read_color(color);
-            if !self.core.tile_image_color_read {
+            if !self.core.capabilities.tile_image_color_read {
                 found.fetched |= 1 << color;
             }
         }
@@ -8036,7 +8038,7 @@ impl RenderCommandEncoder {
     /// textures, any copies back and the barriers around the work.
     fn resolve_loaded(&mut self) -> bool {
         if !self.pass.resolving
-            || !self.core.drawless_resolve
+            || !(self.core).has_bug(crate::floor::DriverBug::DrawlessResolve)
             || self.results.open()
             || self.pass.loads_write()
             || self.pass.stands_in
@@ -8517,7 +8519,7 @@ impl RenderCommandEncoder {
         let Some(state) = &self.pipeline else {
             return false;
         };
-        if !self.core.feedback_loop {
+        if !self.core.capabilities.feedback_loop {
             return false;
         }
         // Whether `word` names `texture`'s second element, in the feedback layout.

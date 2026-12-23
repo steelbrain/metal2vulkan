@@ -1103,7 +1103,7 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
             return;
         };
         each_device(Label::RealSizeAttachmentLoops, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let reading = Reading::new(name, &device, &libraries);
             let own = &libraries.1;
             let first = IndexClass::Texture.range().start;

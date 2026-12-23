@@ -122,7 +122,7 @@ mod on_device {
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let label = Label::PassCountsFirstDraw;
         each_device(label, |name, _, device| {
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
@@ -194,7 +194,12 @@ mod on_device {
             // A draw, then one that reads the target.
             encode(LoadAction::Load, &[(&plain, 3), (&own, 0)]);
             let after = counters.metrics();
-            let ends = u64::from(!in_place || device.core().separate_input_stores);
+            let ends = u64::from(
+                !in_place
+                    || device
+                        .core()
+                        .has_bug(crate::floor::DriverBug::InputAttachmentReads),
+            );
             assert_eq!(
                 counts(&before, &cleared),
                 [u64::from(looped); 2],
@@ -238,8 +243,8 @@ mod on_device {
         };
         let label = Label::PassCountsFirstBarrier;
         each_device(label, |name, _, device| {
-            let looped = device.core().feedback_loop;
-            let unified = device.core().unified_layouts;
+            let looped = device.core().capabilities.feedback_loop;
+            let unified = device.core().capabilities.unified_layouts;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let reading = match looped {

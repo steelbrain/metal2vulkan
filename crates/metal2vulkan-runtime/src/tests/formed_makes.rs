@@ -28,7 +28,7 @@ mod on_device {
         };
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::FormedMakes, |name, _, device| {
-            if device.core().feedback_loop {
+            if device.core().capabilities.feedback_loop {
                 println!("{name}: the attachment feedback loop: one form, passed over");
                 return;
             }

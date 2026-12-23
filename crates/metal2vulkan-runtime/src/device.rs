@@ -294,38 +294,14 @@ pub(crate) struct Core {
     /// where the floor chose one (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`); none on a device
     /// without clock calibration, which pairs the clocks at completions (`times::Calibration`).
     pub(crate) calibrated: Option<crate::times::CalibratedTimestamps>,
-    /// Device creation enabled the attachment feedback loop (`floor::Capabilities::feedback_loop`):
-    /// a draw reads an attachment of its pass with the image in the feedback layout, and sets the
-    /// loop's enable, which every render pipeline takes as dynamic state, to the colour aspect
-    /// where it reads one through the loop (`crate::render_encoder`).
-    pub(crate) feedback_loop: bool,
+    /// What the floor's check answered of the device, and what device creation enabled: each path
+    /// that a query chooses reads its answer here, and a driver-bug row's through
+    /// [`has_bug`](Self::has_bug).
+    pub(crate) capabilities: floor::Capabilities,
     /// `VK_EXT_attachment_feedback_loop_dynamic_state`'s command, where device creation enabled the
-    /// attachment feedback loop ([`feedback_loop`](Self::feedback_loop)): each draw sets the loop's
+    /// attachment feedback loop (`floor::Capabilities::feedback_loop`): each draw sets the loop's
     /// enable through it where it changes (`crate::command::Building::loop_needed`).
     pub(crate) loop_enable: Option<ash::ext::attachment_feedback_loop_dynamic_state::Device>,
-    /// Device creation enabled the tile image's colour read (`floor::Capabilities::
-    /// tile_image_color_read`): every render content is lowered under
-    /// `VariantKey::tile_image_attachments`, and a draw reads a colour attachment its fragment
-    /// function fetches in place through its tile image where the attachment allows it
-    /// (`crate::render_encoder`'s attachment reads), with no barrier.
-    pub(crate) tile_image_color_read: bool,
-    /// Device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`):
-    /// every image's home is the general layout, and a pass, blit, copy or staging write uses an
-    /// image there with no move ([`home`](Self::home)).
-    pub(crate) unified_layouts: bool,
-    /// Whether the own inputs form orders its colour reads in primitive order
-    /// ([`floor::Capabilities::raster_order`]).
-    pub(crate) raster_order: bool,
-    /// The driver-bug row `floor::DriverBug::InputAttachmentReads` applies. Keep single-sample
-    /// input attachments in use through an empty final subpass.
-    pub(crate) separate_input_stores: bool,
-    /// The driver drops a drawless colour resolve of a loaded attachment
-    /// (`floor::DriverBug::DrawlessResolve`).
-    pub(crate) drawless_resolve: bool,
-    /// The driver-bug row `floor::DriverBug::RasterOrderWrites` applies to the device's driver
-    /// (`floor::Capabilities::driver_bugs`): such a read misses what a pipeline without the order's
-    /// flag wrote ([`misses_unflagged`](Self::misses_unflagged)).
-    pub(crate) raster_order_writes: bool,
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
@@ -337,19 +313,6 @@ pub(crate) struct Core {
     pub(crate) capture_replay: Result<(), ReplayGap>,
     /// The identity of the device's captures ([`Device::replay_identity`]).
     pub(crate) replay_identity: Vec<u8>,
-    /// Device creation enabled graphics pipeline libraries
-    /// (`floor::Capabilities::pipeline_libraries`): every render content is made as libraries,
-    /// each of its `VkPipeline`s a fast link of them (`crate::render`).
-    pub(crate) pipeline_libraries: bool,
-    /// The driver-bug row `floor::DriverBug::LinearPlanePitch` applies to the device's driver
-    /// (`floor::Capabilities::driver_bugs`): a texture over a dma-buf whose explicit
-    /// `DRM_FORMAT_MOD_LINEAR` plane's pitch the driver misreads is the counted copy
-    /// (`texture::explicit_image`).
-    pub(crate) linear_plane_pitch: bool,
-    /// The driver-bug row `floor::DriverBug::MultisampleStencilCopy` applies to the device's driver
-    /// (`floor::Capabilities::driver_bugs`): a multisample stencil's contents are refused
-    /// (`crate::texture::contents`).
-    pub(crate) multisample_stencil_copy: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -360,13 +323,6 @@ pub(crate) struct Core {
     /// (`floor::Capabilities::indirect_commands`); an indirect command buffer is refused without
     /// one.
     pub(crate) indirect: Option<crate::indirect::Indirect>,
-    /// Device creation enabled `linearColorAttachment` (`VK_NV_linear_color_attachment`, where
-    /// the device lists it): an opaque handle's surface plane whose format's `LINEAR` tiling
-    /// renders through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone lies in place
-    /// (`crate::surface`), its image marked: a pass of such planes alone renders it in place, and
-    /// a pass that mixes it with another attachment renders it through its stand-in
-    /// (`crate::pass::StandIn`).
-    pub(crate) linear_attachments: bool,
     /// The depth and stencil resolve modes a render pass may resolve by.
     pub(crate) resolve_modes: ResolveModes,
     /// `VK_EXT_sample_locations`' commands and sample counts, where device creation enabled it
@@ -646,13 +602,11 @@ pub struct DeviceOptions {
     /// The Vulkan device and every other answer are the same.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) without: &'static [&'static std::ffi::CStr],
-    /// For the device tests: exercise the input attachment reads row from device creation,
-    /// so every pipeline and rendering agrees on the number of subpasses.
+    /// For the device tests: driver-bug rows that apply beside those of the device's driver, from
+    /// the floor's check on, so what the check decides by a row and every read of one
+    /// (`Core::has_bug`) are those of a driver with the bug.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) separate_input_stores: bool,
-    /// For the device tests: exercise the drawless colour resolve row on any driver.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) drawless_resolve: bool,
+    pub(crate) driver_bugs: &'static [DriverBug],
     /// For the device tests: the view of a device that reports its features otherwise, taking
     /// some away. The floor's check decides on them as this leaves them (`floor::Queried`),
     /// so device creation enables none that is taken away, and the translator's description and
@@ -756,6 +710,8 @@ impl Device {
         if let Some(view) = options.reported {
             view(&mut queried.features);
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        queried.driver_bugs.extend(options.driver_bugs);
         let capabilities = floor::decide(&queried).map_err(Error::BelowFloor)?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let capabilities = match options.memory {
@@ -1042,16 +998,6 @@ impl Device {
                 false => 0,
             },
         );
-        let separate_input_stores = capabilities
-            .driver_bugs
-            .contains(&DriverBug::InputAttachmentReads);
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let separate_input_stores = separate_input_stores || options.separate_input_stores;
-        let drawless_resolve = capabilities
-            .driver_bugs
-            .contains(&DriverBug::DrawlessResolve);
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let drawless_resolve = drawless_resolve || options.drawless_resolve;
         let core = Arc::new(Core {
             instance,
             physical: raw,
@@ -1068,33 +1014,21 @@ impl Device {
             counters,
             ticks,
             calibrated,
-            feedback_loop: capabilities.feedback_loop,
             loop_enable,
-            tile_image_color_read: capabilities.tile_image_color_read,
-            unified_layouts: capabilities.unified_layouts,
-            raster_order: capabilities.raster_order,
-            separate_input_stores,
-            drawless_resolve,
-            raster_order_writes: (capabilities.driver_bugs).contains(&DriverBug::RasterOrderWrites),
             render_passes,
             capture_replay: match capabilities.buffer_device_address_capture_replay {
                 true => Ok(()),
                 false => Err(replay_gap(&capabilities.driver_bugs)),
             },
+            capabilities,
             replay_identity: crate::replay::of_parts(
                 vulkan11.device_uuid,
                 vulkan11.driver_uuid,
                 properties,
             ),
-            pipeline_libraries: capabilities.pipeline_libraries,
-            linear_plane_pitch: (capabilities.driver_bugs).contains(&DriverBug::LinearPlanePitch),
-            multisample_stencil_copy: (capabilities.driver_bugs)
-                .contains(&DriverBug::MultisampleStencilCopy),
             fault,
             mesh,
             indirect,
-            linear_attachments: (capabilities.features.linear_attachment).linear_color_attachment
-                == vk::TRUE,
             resolve_modes,
             sample_locations,
             max_block_len,
@@ -2192,15 +2126,22 @@ pub(crate) fn enables_digest(
 }
 
 impl Core {
-    /// Whether a read in place that the reading pipeline orders ([`raster_order`](Self::raster_order))
+    /// Whether the driver-bug row of `bug` applies to the device's driver
+    /// (`floor::Capabilities::driver_bugs`). A device test sets a row on a live device through
+    /// `Stands::driver_bugs`.
+    pub(crate) fn has_bug(&self, bug: DriverBug) -> bool {
+        let has = self.capabilities.driver_bugs.contains(&bug);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let has = has || lock(&self.stands.driver_bugs).contains(&bug);
+        has
+    }
+
+    /// Whether a read in place that the reading pipeline orders (`floor::Capabilities::raster_order`)
     /// misses the colour a draw before it wrote through a pipeline without the order's flag, one
     /// that reads no input attachment: the driver-bug row `floor::DriverBug::RasterOrderWrites`.
     /// Such a read waits on a by-region barrier (`crate::render_encoder`). Asked as a pass begins.
     pub(crate) fn misses_unflagged(&self) -> bool {
-        let row = self.raster_order_writes;
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let row = row || self.stands.raster_order_writes_row.load(Ordering::Relaxed);
-        row && self.raster_order
+        self.capabilities.raster_order && self.has_bug(DriverBug::RasterOrderWrites)
     }
 
     /// Whether the content of a state made now holds the map of extended-range textures
@@ -2212,7 +2153,7 @@ impl Core {
     }
 
     /// The home layout of an image whose use's own layout is `wanted`: the general layout where
-    /// device creation enabled unified image layouts ([`unified_layouts`](Self::unified_layouts)),
+    /// device creation enabled unified image layouts (`floor::Capabilities::unified_layouts`),
     /// in which every use of the image is as fast as in its own (Vulkan's `unifiedImageLayouts`);
     /// `wanted` elsewhere. The attachment feedback layout and the present layout are kept on both:
     /// a read through the loop moves the image to the feedback layout (the general layout in its
@@ -2223,7 +2164,7 @@ impl Core {
             vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT,
             vk::ImageLayout::PRESENT_SRC_KHR,
         ];
-        match self.unified_layouts && !kept.contains(&wanted) {
+        match self.capabilities.unified_layouts && !kept.contains(&wanted) {
             true => vk::ImageLayout::GENERAL,
             false => wanted,
         }

@@ -119,7 +119,7 @@ mod on_device {
         each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let solid = state(name, &device, &descriptor(&library, "slow_solid"));
             let color = target(name, &device, 4096);
@@ -214,7 +214,7 @@ mod on_device {
                 );
                 // One before the later draw of each pass whose reading draw wrote no colour. A tile
                 // image's read is in rasterization order with the attachment's writes.
-                let owes = reads.stores() && !device.core().tile_image_color_read;
+                let owes = reads.stores() && !device.core().capabilities.tile_image_color_read;
                 assert_eq!(
                     after.in_pass_barriers - before.in_pass_barriers,
                     if owes { u64::from(PASSES) } else { 0 },
@@ -250,7 +250,7 @@ mod on_device {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let tiled = device.core().tile_image_color_read;
+            let tiled = device.core().capabilities.tile_image_color_read;
             // The state of `function` over colours of `samples` samples, colour 1's write mask none
             // where `masked`.
             let made = |function, masked, samples| {
@@ -317,7 +317,8 @@ mod on_device {
             // A draw that writes the other colour alone pays nothing for it. This one fetches the
             // colour itself, after an earlier draw, and records the barrier that read owes, where
             // its pipeline does not order the read after that draw.
-            let ordered = !device.core().feedback_loop && device.core().raster_order;
+            let ordered = !device.core().capabilities.feedback_loop
+                && device.core().capabilities.raster_order;
             let fetched = u64::from(!tiled && !ordered);
             assert_eq!(
                 inside(&[Some(&stored), Some(&beside)]),
@@ -342,7 +343,7 @@ mod on_device {
             );
             // In a multisampled pass, whose regions order no read of a pixel, through the loop:
             // the rendering ended around a global barrier.
-            if !device.core().feedback_loop || tiled {
+            if !device.core().capabilities.feedback_loop || tiled {
                 return;
             }
             let colors = [4098, 4099].map(|index| {

@@ -463,7 +463,11 @@ mod on_device {
             // `BGRA8Unorm`'s bytes: blue, green, red, alpha.
             let first_texels = [0u8, 153, 51, 255].repeat(32);
             let third_texels = [102u8, 0, 255, 255].repeat(32);
-            let moves = if device.core().unified_layouts { 0 } else { 2 };
+            let moves = if device.core().capabilities.unified_layouts {
+                0
+            } else {
+                2
+            };
             for (usage, index, moves, kind) in [
                 (TextureUsage::RENDER_TARGET, 4097, 0, "render-target"),
                 (read_render, 4096, moves, "shader-read"),
@@ -757,7 +761,7 @@ mod on_device {
             device
                 .grant_indices(IndexClass::Texture, 4096, 2)
                 .expect("a grant");
-            let looped = device.core().feedback_loop;
+            let looped = device.core().capabilities.feedback_loop;
             let ready = semaphore(&device);
             let mut arena = Arena::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");

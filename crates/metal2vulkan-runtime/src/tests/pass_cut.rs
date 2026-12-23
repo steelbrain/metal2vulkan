@@ -429,7 +429,7 @@ mod on_device {
                 .collect();
             let colors = buffers.of(&device, &floats(&colors));
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            let in_place = !device.core().feedback_loop && color.takes_input();
+            let in_place = !device.core().capabilities.feedback_loop && color.takes_input();
             let queue = device.new_command_queue(4).expect("a queue");
             let mut texels = Vec::new();
             for cuts in [false, true] {

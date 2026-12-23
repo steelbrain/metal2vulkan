@@ -15,7 +15,6 @@ use crate::{
 };
 use metal2vulkan::metal::format::is_depth_stencil;
 use std::collections::BTreeMap;
-use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 /// How long the device may take to run what a test committed.
@@ -426,8 +425,7 @@ fn refused_with_no_counts<T: std::fmt::Debug>(
 /// the contents of multisample `texture`, one with a stencil, is then the refusal with no counts.
 pub(crate) fn refused_by_the_row(device: &Device, what: &str, texture: &Texture) -> bool {
     let core = device.core();
-    let row =
-        core.multisample_stencil_copy || core.stands.multisample_stencil_copy_row.load(Relaxed);
+    let row = core.has_bug(crate::floor::DriverBug::MultisampleStencilCopy);
     if row {
         refused_with_no_counts(what, texture, texture.contents_info());
         println!("SKIPPED: {what}: refused by the driver-bug row of multisample stencil copies");
@@ -457,7 +455,8 @@ fn every_device_refuses_a_multisample_stencil_s_contents_under_the_driver_bug_ro
         let stencils = stencils.map(|format| of(format, 4));
         // What a save of each is elsewhere, for the import under the row.
         let infos = stencils.each_ref().map(|texture| texture.contents_info());
-        (device.core().stands.multisample_stencil_copy_row).store(true, Relaxed);
+        crate::device::lock(&device.core().stands.driver_bugs)
+            .push(crate::floor::DriverBug::MultisampleStencilCopy);
         for (texture, info) in stencils.iter().zip(infos) {
             let what = format!("{name}: {:?}", texture.descriptor().pixel_format);
             assert!(refused_by_the_row(&device, &what, texture));
