@@ -6209,7 +6209,6 @@ method	metal2vulkan-runtime::Buffer::gpu_address	pub fn gpu_address(&self) -> u6
 method	metal2vulkan-runtime::Buffer::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::Buffer::modified_range	pub fn modified_range(&self, start: u64, length: u64) -> Result<ModifiedRange<'_>, Error>
 method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
-method	metal2vulkan-runtime::Buffer::new_texture_fenced	pub fn new_texture_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place_fenced	pub fn new_texture_in_place_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_tiled_texture	pub fn new_tiled_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>

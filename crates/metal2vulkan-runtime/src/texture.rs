@@ -11307,20 +11307,19 @@ impl TextureObject for Arc<TextureInner> {
 /// other owner of host memory is the host, whose accesses Vulkan leaves to host access
 /// synchronization alone (section 11.2.6).
 ///
-/// [`Buffer::new_texture_fenced`] and [`Buffer::new_texture_in_place_fenced`] take one. On a make
-/// that restores, on the make's thread and in this order, the make waits for the GPU work already
-/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and the
-/// write-back, to the upload of the next commit, has that upload go at once in the submit thread's
-/// next submission (its own, or a group's, in a batch of its own ahead of the group's command
-/// buffers, with a signal of its own, and where an upload in it uses memory another API shares,
-/// a part of its own that acquires that memory), waits for that upload's batch, and calls
-/// [`after`](Self::after). The span between the two calls holds the save, the move and the
-/// write-back, the uploads of other threads that go with them, and the GPU work submitted ahead of
-/// them since the make's first wait, but none of a group's command buffers that go in the same
-/// submission behind them. Every
-/// save, move and write-back of the make lies between the two calls, so a caller that fences its
-/// host writers there loses no write to those bytes; a caller with no such writer gives no fence. A
-/// make that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a
+/// [`Buffer::new_texture_in_place_fenced`] takes one. On a make that restores, on the make's thread
+/// and in this order, the make waits for the GPU work already submitted, calls
+/// [`before`](Self::before), adds the image's move home, between the save and the write-back, to
+/// the upload of the next commit, has that upload go at once in the submit thread's next submission
+/// (its own, or a group's, in a batch of its own ahead of the group's command buffers, with a
+/// signal of its own, and where an upload in it uses memory another API shares, a part of its own
+/// that acquires that memory), waits for that upload's batch, and calls [`after`](Self::after). The
+/// span between the two calls holds the save, the move and the write-back, the uploads of other
+/// threads that go with them, and the GPU work submitted ahead of them since the make's first wait,
+/// but none of a group's command buffers that go in the same submission behind them. Every save,
+/// move and write-back of the make lies between the two calls, so a caller that fences its host
+/// writers there loses no write to those bytes; a caller with no such writer gives no fence. A make
+/// that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a
 /// texture buffer) calls neither, and so does a refusal ahead of the restore
 /// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make is
 /// the same with a fence or without one.
@@ -11414,9 +11413,10 @@ impl Buffer {
     /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
     /// another thread while the make runs may be lost, and a host read of them then may see them
     /// undefined; one before the make or after it returns holds. A caller that can have such a
-    /// writer makes the texture with [`Buffer::new_texture_fenced`], and the runtime calls the
-    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A texture in place
-    /// over either import counts in
+    /// writer makes the texture with [`Buffer::new_texture_in_place_fenced`], and the runtime calls
+    /// the caller's [`RestoreFence`] around that span; where that call refuses the texture as not
+    /// in place, this one makes the counted copy, which needs no fence. Metal copies nothing here.
+    /// A texture in place over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
     ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
@@ -11510,28 +11510,6 @@ impl Buffer {
         )
     }
 
-    /// `newTextureWithDescriptor:offset:bytesPerRow:`, as [`Buffer::new_texture`] makes it, with
-    /// the caller's `fence` around the save and write-back of a texture in place over host
-    /// memory's import ([`RestoreFence`]). On that make alone the runtime calls the fence's
-    /// `before` ahead of the image's move home and its `after` once the write-back completed,
-    /// both on this thread; on any other make neither is called, and the make is `new_texture`'s.
-    /// Metal's make touches no bytes, so Metal has no such span and nothing to fence.
-    ///
-    /// Err: as [`Buffer::new_texture`]; [`Refusal::RestoreFenceRefused`] where the fence's
-    /// `before` refuses the make.
-    pub fn new_texture_fenced(
-        &self,
-        descriptor: &TextureDescriptor,
-        index: Option<u32>,
-        offset: u64,
-        bytes_per_row: u64,
-        fence: &mut dyn RestoreFence,
-    ) -> Result<Texture, Error> {
-        let reach = Reach::Index(index);
-        let rows = (offset, bytes_per_row);
-        self.texture_over(descriptor, reach, rows, Unplaced::Copy, Some(fence))
-    }
-
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, a texture made from a buffer, in place
     /// alone: [`Buffer::new_texture`] where it makes the texture in place, the device's linear
     /// image bound in the buffer's own bytes, and a refusal where it would make the counted copy,
@@ -11588,10 +11566,11 @@ impl Buffer {
 
     /// `newTextureWithDescriptor:offset:bytesPerRow:` in place alone, as
     /// [`Buffer::new_texture_in_place`] makes it, with the caller's `fence` around the save and
-    /// write-back of a texture in place over host memory's import ([`RestoreFence`]), as
-    /// [`Buffer::new_texture_fenced`] calls it: on that make alone, on this thread; a refusal of
-    /// the texture as not in place calls neither of the fence's methods. Metal's make touches no
-    /// bytes, so Metal has no such span and nothing to fence.
+    /// write-back of a texture in place over host memory's import ([`RestoreFence`]). On that make
+    /// alone the runtime calls the fence's `before` ahead of the image's move home and its `after`
+    /// once the write-back completed, both on this thread; on any other make, and on a refusal of
+    /// the texture as not in place, neither is called. Metal's make touches no bytes, so Metal has
+    /// no such span and nothing to fence.
     ///
     /// Err: as [`Buffer::new_texture_in_place`]; [`Refusal::RestoreFenceRefused`] where the
     /// fence's `before` refuses the make.

@@ -1453,32 +1453,33 @@ copy below, since
 its shaders would read the host's memory across the device's link at each use, slower there than the
 copy (Known gaps of memory blocks).
 
-The caller's fence. `Buffer::new_texture_fenced` and `Buffer::new_texture_in_place_fenced` make the
-texture as `new_texture` and `new_texture_in_place` do, and take a `RestoreFence`, two calls of the
-caller's that the runtime makes on this make alone, the one that restores, on the make's thread. In
-order: the make waits for the GPU work already submitted, calls `before`, adds the image's move home
-to the upload, flushes it, waits for the batch that carries it, and calls `after`. Between `before`
-and `after` the runtime saves, moves and writes back the block's bytes, so a host write to them in
-that span is lost, and a host read of them then may see them undefined. The span holds the upload's
-batch and the GPU work submitted ahead of it since the make's first wait. It holds no command buffer
-of a group that goes in the same submission. Each restoring make counts in `Metrics::restoring_makes` once its wait returns,
-with its two waits apart: `restoring_make_drain_nanos`, the fenced make's wait for the GPU work
-already submitted, before `before`, and `restoring_make_wait_nanos`, its wait for the batch, inside
-the span, with the runtime's submissions not yet seen complete as that wait began in
+The caller's fence. `Buffer::new_texture_in_place_fenced` makes the texture as
+`new_texture_in_place` does, and takes a `RestoreFence`, two calls of the caller's that the runtime
+makes on this make alone, the one that restores, on the make's thread. In order: the make waits for
+the GPU work already submitted, calls `before`, adds the image's move home to the upload, flushes
+it, waits for the batch that carries it, and calls `after`. Between `before` and `after` the runtime
+saves, moves and writes back the block's bytes, so a host write to them in that span is lost, and a
+host read of them then may see them undefined. The span holds the upload's batch and the GPU work
+submitted ahead of it since the make's first wait. It holds no command buffer of a group that goes
+in the same submission. Each restoring make counts in `Metrics::restoring_makes` once its wait
+returns, with its two waits apart: `restoring_make_drain_nanos`, the fenced make's wait for the GPU
+work already submitted, before `before`, and `restoring_make_wait_nanos`, its wait for the batch,
+inside the span, with the runtime's submissions not yet seen complete as that wait began in
 `restoring_make_wait_submissions` (more than one for a make: work submitted ahead of its batch). A
-make whose batch went ahead of a group's command buffers with an upload that uses memory another
-API shares, and so as a part of its own that acquires that memory, also counts in
-`restoring_makes_shared`, its wait in `restoring_make_shared_wait_nanos`. A caller that can have such a writer fences it
-there; a caller without one passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
+make whose batch went ahead of a group's command buffers with an upload that uses memory another API
+shares, and so as a part of its own that acquires that memory, also counts in
+`restoring_makes_shared`, its wait in `restoring_make_shared_wait_nanos`. A caller that can have
+such a writer fences it there; a caller without one passes nothing, through the calls without a
+fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
 ownership from the source instance or API", and section 7.7.6, the release and acquire of an
 ownership transfer), and the other owner of host memory is the host itself, whose accesses Vulkan
-leaves to host access synchronization ("it is the application's responsibility to synchronize
-device and non-device access to the payload", section 11.2.6). `before` may refuse the make with a
-reason (`Refusal::RestoreFenceRefused`): then nothing is saved, moved or written back, no texture is
-made, and `after` is not called. Once `before` returned, `after` is called on every exit of the
-make: the texture made, the make failed (`Error::Quiesced`, or `Error::Vulkan` where the device is
-lost), or a panic unwinding through it. No other make calls either, a refusal ahead of the restore
+leaves to host access synchronization ("it is the application's responsibility to synchronize device
+and non-device access to the payload", section 11.2.6). `before` may refuse the make with a reason
+(`Refusal::RestoreFenceRefused`): then nothing is saved, moved or written back, no texture is made,
+and `after` is not called. Once `before` returned, `after` is called on every exit of the make: the
+texture made, the make failed (`Error::Quiesced`, or `Error::Vulkan` where the device is lost), or a
+panic unwinding through it. No other make calls either, a refusal ahead of the restore
 (`Refusal::InScheduledHandler`, `Refusal::TextureNotInPlace`, the descriptor's) included, and the
 make is the same with a fence or without one: an unused seam costs one branch. Metal's make touches
 no bytes, so Metal has no such span.
@@ -3396,10 +3397,9 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   runtime would copy gets the runtime's in-place texture everywhere else. With `index` None, for
   any usage, the texture takes no index of its own and shaders reach it through its views alone,
   as they reach an image `Device::new_texture_for_views` makes, each view at an index of its own.
-- `Buffer::new_texture_fenced` and `Buffer::new_texture_in_place_fenced` make the texture the
-  two calls above make, and take the caller's `RestoreFence`, which the runtime calls around the
-  save, move and write-back of a texture in place over host memory's import, and on no other make
-  (Imported blocks).
+- `Buffer::new_texture_in_place_fenced` makes the texture `Buffer::new_texture_in_place` makes, and
+  takes the caller's `RestoreFence`, which the runtime calls around the save, move and write-back of
+  a texture in place over host memory's import, and on no other make (Imported blocks).
 - `Buffer::new_tiled_texture(descriptor, index, offset, bytes_per_row)` is
   `newTiledTextureWithDescriptor:offset:bytesPerRow:`, a form of Metal's buffer that is not in
   Metal's public headers. Metal's answers here are those the conformance crate's probe

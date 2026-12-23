@@ -1270,8 +1270,7 @@ pub enum Refusal {
     /// [`RestoreFence`](crate::RestoreFence) refused: its `before` answered `reason`, on the make's
     /// thread, before anything of the restore was recorded. Nothing is saved, moved or written
     /// back, no texture is made, and the fence's `after` does not run. Only
-    /// [`Buffer::new_texture_fenced`](crate::Buffer::new_texture_fenced) and
-    /// [`Buffer::new_texture_in_place_fenced`](crate::Buffer::new_texture_in_place_fenced) give a
+    /// [`Buffer::new_texture_in_place_fenced`](crate::Buffer::new_texture_in_place_fenced) gives a
     /// fence, and only a make that restores the bytes calls it. Metal's make touches no bytes and
     /// has no such span, so it has no such refusal.
     ///

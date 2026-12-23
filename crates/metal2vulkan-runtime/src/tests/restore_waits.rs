@@ -167,7 +167,7 @@ mod on_device {
             assert!(submissions >= 1, "{name}: its own submission among them");
             assert_eq!((shared, shared_wait), (0, 0), "{name}: no shared upload");
             let mut fence = Counted::default();
-            let fenced = (over.buffer).new_texture_fenced(
+            let fenced = (over.buffer).new_texture_in_place_fenced(
                 &over.d,
                 Some(over.first + 2),
                 0,

@@ -410,16 +410,15 @@ mod on_device {
     }
 
     /// Off unified memory a texture over host memory's import is the counted copy whatever its
-    /// size and usage, made with a fence or without one: measured on discrete cards, in place lost
-    /// to the copy on repeated reads at every size on one card and on writes past a size on others
-    /// (the crate's README, known gaps of memory blocks), so no size or usage is in place there.
+    /// size and usage: measured on discrete cards, in place lost to the copy on repeated reads at
+    /// every size on one card and on writes past a size on others (the crate's README, known gaps
+    /// of memory blocks), so no size or usage is in place there.
     /// On every device in both forms, a texture of 16 by 4 and 64 by 64 RGBA8Unorm texels (256
     /// bytes and 16 KiB) and of 1024 by 1024 BGRA8Unorm texels (4 MiB), each over an import of
     /// its own, with usage read alone, read and shader write, and read and render target, made by
-    /// `Buffer::new_texture` and by `Buffer::new_texture_fenced`: off unified memory each is the
-    /// counted copy under `OverCause::HostMemory`, counts no restore pair and no texture in
-    /// place, and its fence is not called. On unified memory each form is printed, as the device's
-    /// linear image decides it.
+    /// `Buffer::new_texture`: off unified memory each is the counted copy under
+    /// `OverCause::HostMemory`, and counts no restore pair and no texture in place. On unified
+    /// memory each form is printed, as the device's linear image decides it.
     #[test]
     fn each_device_copies_a_texture_over_host_memory_off_unified_memory_whatever_its_size_and_usage(
     ) {
@@ -430,10 +429,9 @@ mod on_device {
             };
             let unified = device.has_unified_memory();
             let first = IndexClass::Texture.range().start;
-            (device.grant_indices(IndexClass::Texture, first, 18)).expect("a grant");
+            (device.grant_indices(IndexClass::Texture, first, 9)).expect("a grant");
             let mut index = first;
             let counters = device.counters();
-            let gate = Mutex::new(());
             let sizes = [
                 (PixelFormat::RGBA8Unorm, [16, 4]),
                 (PixelFormat::RGBA8Unorm, [64, 64]),
@@ -467,35 +465,28 @@ mod on_device {
                     d.usage = usage;
                     let label = format!("{name}: {width}x{height} {format:?}, {what}");
                     let before = counters.metrics();
-                    let plain = (buffer.new_texture(&d, Some(index), 0, pitch))
+                    let texture = (buffer.new_texture(&d, Some(index), 0, pitch))
                         .unwrap_or_else(|error| panic!("{label}: a make: {error}"));
-                    let mut fence = Gate::new(&gate, None);
-                    let fenced =
-                        (buffer.new_texture_fenced(&d, Some(index + 1), 0, pitch, &mut fence))
-                            .unwrap_or_else(|error| panic!("{label}: a fenced make: {error}"));
                     let after = counters.metrics();
-                    index += 2;
-                    let forms = [&plain, &fenced]
-                        .map(|texture| texture.copied_over().map(|(_, copy)| copy.kind.cause));
+                    index += 1;
+                    let form = texture.copied_over().map(|(_, copy)| copy.kind.cause);
                     let counted = (
                         restore_pair(&before, &after).0,
                         after.textures_in_place_over_imports
                             - before.textures_in_place_over_imports,
-                        fence.befores + fence.afters,
                     );
                     println!(
-                        "host_copy_by_usage: {label}: unified memory {unified}: forms (plain, \
-                         fenced) {forms:?}; restore copies, textures in place and fence calls \
-                         {counted:?}"
+                        "host_copy_by_usage: {label}: unified memory {unified}: form \
+                         {form:?}; restore copies and textures in place {counted:?}"
                     );
                     if !unified {
                         assert_eq!(
-                            (forms, counted),
-                            ([Some(OverCause::HostMemory); 2], (0, 0, 0)),
-                            "{label}: off unified memory, the counted copy for either make"
+                            (form, counted),
+                            (Some(OverCause::HostMemory), (0, 0)),
+                            "{label}: off unified memory, the counted copy"
                         );
                     }
-                    drop((plain, fenced));
+                    drop(texture);
                 }
                 drop((buffer, import));
                 wait_until(&device, "the release", || released.load(Ordering::SeqCst));
@@ -890,17 +881,15 @@ mod on_device {
     /// that the writer lands in the span: the loss needs a stamp between the GPU's save and its
     /// write-back, in one batch, which no host call bounds). Made with a fence whose `before`
     /// takes the writer's gate and whose `after` gives it back once the writer has found it held
-    /// ([`Buffer::new_texture_fenced`]), the writer finds the gate held, by that handshake, and
-    /// loses none, and the fence runs once each way. Both makes
-    /// count the same restore pair ([`OverCause::HostMemoryRestore`]), and every word not stamped
+    /// ([`Buffer::new_texture_in_place_fenced`]), the writer finds the gate held, by that
+    /// handshake, and loses none, and the fence runs once each way. Both makes count the same restore pair ([`OverCause::HostMemoryRestore`]), and every word not stamped
     /// holds the bytes written before the make. A `before` that refuses makes no texture, counts
-    /// no copy and no texture, and is not followed by `after`; the in-place-alone call
-    /// ([`Buffer::new_texture_in_place_fenced`]) runs the fence the same way. Then sixteen
+    /// no copy and no texture, and is not followed by `after`. Then sixteen
     /// fenced makes of the frame, and sixteen of 16 by 4 RGBA8Unorm texels, are timed: the span
     /// between `before` and `after`, and the make, each set's median and largest printed. On a
-    /// discrete or virtual device, or through the two-copy view, the texture is the counted copy:
-    /// neither of the fence's methods runs, and the in-place-alone call is refused as not in
-    /// place, with no call either.
+    /// discrete or virtual device, or through the two-copy view, the texture is the counted copy
+    /// and loses no write, and the fenced make is refused as not in place, with neither of the
+    /// fence's methods run.
     #[test]
     fn each_device_fences_a_host_writer_around_the_restore_alone() {
         each_device_in_both_forms(Label::HostFence, |name, _, device| {
@@ -950,7 +939,7 @@ mod on_device {
                     std::thread::sleep(Duration::from_millis(2));
                     let made = match fence {
                         Some(fence) => {
-                            buffer.new_texture_fenced(&frame, Some(index), 0, pitch, fence)
+                            buffer.new_texture_in_place_fenced(&frame, Some(index), 0, pitch, fence)
                         }
                         None => buffer.new_texture(&frame, Some(index), 0, pitch),
                     };
@@ -963,19 +952,14 @@ mod on_device {
             };
 
             if !unified {
-                let mut fence = Gate::new(&gate, None);
-                let (made, stamped, _, lost, kept) = under_writer(index, Some(&mut fence));
+                let (made, stamped, _, lost, kept) = under_writer(index, None);
                 index += 1;
-                let texture = made.unwrap_or_else(|error| panic!("{name}: a fenced make: {error}"));
+                let texture = made.unwrap_or_else(|error| panic!("{name}: a make: {error}"));
                 assert!(
                     texture.copied_over().is_some(),
                     "{name}: off unified memory, the counted copy"
                 );
-                assert_eq!(
-                    (fence.befores, fence.afters, lost),
-                    (0, 0, 0),
-                    "{name}: the counted copy calls no fence and loses no write"
-                );
+                assert_eq!(lost, 0, "{name}: the counted copy loses no write");
                 assert!(
                     kept,
                     "{name}: the bytes past the {stamped} stamped words hold"
@@ -1078,7 +1062,8 @@ mod on_device {
             let mut refusing = Gate::new(&gate, Some("unsettled"));
             let before = counters.metrics();
             let refused =
-                (buffer.new_texture_fenced(&frame, Some(index), 0, pitch, &mut refusing)).err();
+                (buffer.new_texture_in_place_fenced(&frame, Some(index), 0, pitch, &mut refusing))
+                    .err();
             index += 1;
             let after = counters.metrics();
             assert!(
@@ -1104,24 +1089,6 @@ mod on_device {
                 ((0, 0), 0, 0),
                 "{name}: a refused make saves and writes back nothing"
             );
-
-            // In place alone, the same calls.
-            let mut alone = Gate::new(&gate, None);
-            let before = counters.metrics();
-            let texture =
-                (buffer.new_texture_in_place_fenced(&frame, Some(index), 0, pitch, &mut alone))
-                    .unwrap_or_else(|error| panic!("{name}: in place alone: {error}"));
-            index += 1;
-            assert_eq!(
-                (
-                    alone.befores,
-                    alone.afters,
-                    restore_pair(&before, &counters.metrics())
-                ),
-                (1, 1, unfenced),
-                "{name}: in place alone, the fence once each way around the same pair"
-            );
-            drop(texture);
 
             // Sixteen fenced makes of the frame, and sixteen of 16 by 4 texels over an import of
             // their own, timed: the span between before and after, and the make.
@@ -1161,9 +1128,14 @@ mod on_device {
                 let before = counters.metrics();
                 for at in index..index + 16 {
                     let start = Instant::now();
-                    let texture =
-                        (over.new_texture_fenced(descriptor, Some(at), 0, rows, &mut timed))
-                            .unwrap_or_else(|error| panic!("{name}: a timed make: {error}"));
+                    let texture = (over.new_texture_in_place_fenced(
+                        descriptor,
+                        Some(at),
+                        0,
+                        rows,
+                        &mut timed,
+                    ))
+                    .unwrap_or_else(|error| panic!("{name}: a timed make: {error}"));
                     makes.push(start.elapsed().as_micros());
                     drop(texture);
                 }
