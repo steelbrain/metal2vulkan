@@ -74,6 +74,16 @@
 //!   `RG10Unorm_PACKED` and no IOSurface render cell was run, and none may be: the hang takes
 //!   unrelated work on the machine down with it.
 //!
+//! # A pipeline state needs no texture
+//!
+//! Metal makes a render pipeline whose colour attachment names either format, and takes and
+//! refuses the same fragment outputs as for `R16Float` and `RG16Float`: one float component or
+//! more for the first, two or more for the second, no integer output, and no output at all, each
+//! with blending on or off and under a write mask of all or none (48 pipelines a run, three runs
+//! alike, on the same venue: the conformance crate's `probes/packed10_pipelines.m`, which makes
+//! pipelines and no pass). So link names those formats' images in the pipeline's state
+//! (`pipeline::link::graphics`), and the runtime draws such a state into no pass.
+//!
 //! # Metal's own answers disagree with each other
 //!
 //! Two of those rows contradict Metal's other answers for the same format, which is Metal's

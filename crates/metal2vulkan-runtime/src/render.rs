@@ -1315,6 +1315,10 @@ struct Fixed {
     colors: Vec<vk::Format>,
     /// How many of `colors`' last entries are second planes.
     planes: usize,
+    /// Bit `c` for each Metal colour `c` of a pixel format no texture of the runtime has
+    /// (`Footprint::NoTexture`: the packed 10-bit formats), whose entry in `colors` is another
+    /// format's, named so that the `VkPipeline` can be made: no pass attaches it.
+    imageless: u8,
     /// Bit `c` for each Metal colour `c` a draw of the content writes: an attachment the fragment
     /// function has an output for and whose write mask is not none, or whose second plane's is not.
     written: u8,
@@ -2416,6 +2420,7 @@ impl Fixed {
             logic_op: (g.logic_op).map(|op| vk::LogicOp::from_raw(op.as_raw())),
             colors,
             planes: 0,
+            imageless: 0,
             written: 0,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
@@ -2423,6 +2428,14 @@ impl Fixed {
                 .any(|dependency| dependency.fact == RuntimeFact::DepthRangeFold),
         }
     }
+}
+
+/// `Fixed::imageless` of a content whose colour attachments' pixel formats are `colors`.
+fn imageless_colors(colors: &[Option<metal2vulkan::metal::PixelFormat>; 8]) -> u8 {
+    use metal2vulkan::metal::format::{footprint, Footprint};
+    (colors.iter().enumerate())
+        .filter(|(_, pf)| pf.and_then(footprint) == Some(Footprint::NoTexture))
+        .fold(0, |bits, (at, _)| bits | 1 << at)
 }
 
 /// `descriptor` with each `Function` stage lowered under `keys` through the cache directory
@@ -2869,6 +2882,7 @@ impl RenderCompiled {
         let planes = metal2vulkan::metal::format::second_plane_attachments(&content.colors);
         let fixed = Fixed {
             planes: planes.len(),
+            imageless: imageless_colors(&content.colors),
             written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline)
         };
@@ -3345,7 +3359,8 @@ impl RenderCompiled {
         let format = |t: Option<&crate::pass::Target>| {
             t.map_or(vk::Format::UNDEFINED, |t| t.attachment.format)
         };
-        fixed.colors.as_slice() == pass.formats.as_slice()
+        fixed.imageless == 0
+            && fixed.colors.as_slice() == pass.formats.as_slice()
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples
@@ -3371,7 +3386,9 @@ impl RenderCompiled {
         // checks.
         let colors = &fixed.colors[..fixed.colors.len() - fixed.planes];
         let (within, past) = colors.split_at_checked(pass.colors.len())?;
-        let renders = (within.iter().zip(&pass.colors)).all(|(&f, t)| f == format(t.as_ref()))
+        let imageless = u32::from(fixed.imageless) & ((1 << within.len()) - 1);
+        let renders = imageless == 0
+            && (within.iter().zip(&pass.colors)).all(|(&f, t)| f == format(t.as_ref()))
             && fixed.depth == format(pass.depth.as_ref())
             && fixed.stencil == format(pass.stencil.as_ref())
             && fixed.samples == pass.samples;

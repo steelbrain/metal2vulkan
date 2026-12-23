@@ -2600,6 +2600,29 @@ fn packed_ten_bit_attachments_link_render_pipelines() {
                 };
                 assert_eq!(result, want, "{pf:?} {class:?} {count} blending {blend}");
             }
+            // An Apple M3 Max checks the output the same under a write mask of none, and makes the
+            // pipeline of a function with no colour output (`probes/packed10_pipelines.m`).
+            let mut a = ColorAttachmentDescriptor::new(pf);
+            a.blending_enabled = blend;
+            a.write_mask = crate::metal::ColorWriteMask::NONE;
+            let mut r = RenderLinkInputs::new();
+            r.color_attachments[0] = Some(a);
+            let masked = LinkInputs::Render(Box::new(r));
+            for (outputs, inputs, made) in [
+                (vec![color(0, 0, io_ty(IoNumeric::Float, 4))], &masked, true),
+                (vec![color(0, 0, io_ty(IoNumeric::Uint, 4))], &masked, false),
+                (vec![], &masked, true),
+                (vec![], &inputs, true),
+            ] {
+                let fa = io_stage(Stage::Fragment, stage_io(vec![], outputs));
+                let got = link(&[&va, &fa], inputs, &p);
+                assert_eq!(
+                    got.is_ok(),
+                    made,
+                    "{pf:?} blending {blend}: {:?}",
+                    got.err()
+                );
+            }
         }
     }
 }

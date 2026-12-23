@@ -239,6 +239,52 @@ pub(crate) mod on_device {
         });
     }
 
+    /// A state for a packed code stream draws into no pass. Its `VkPipeline` names `R16_SFLOAT` or
+    /// `R16G16_SFLOAT`, and a draw into a texture of `R16Float` or `RG16Float`, whose image has
+    /// that very format, is still the mismatch it is in Metal. A state of the texture's own format
+    /// draws there.
+    #[test]
+    fn every_device_draws_a_packed_ten_bit_state_into_no_pass() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device(Label::PackedCodeMismatch, |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for (packed, float) in [
+                (PixelFormat::R10UnormPACKED, PixelFormat::R16Float),
+                (PixelFormat::RG10UnormPACKED, PixelFormat::RG16Float),
+            ] {
+                let color = target(&device, float, TextureUsage::RENDER_TARGET);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                for (format, drawn) in [(packed, false), (float, true)] {
+                    let d = descriptor(&library, "colored_fragment", format);
+                    ok(encoder.set_render_pipeline_state(&state(name, &device, &d)));
+                    let got = encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0);
+                    let refused = matches!(
+                        got,
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::AttachmentFormats,
+                        }))
+                    );
+                    assert_eq!(
+                        (got.is_ok(), refused),
+                        (drawn, !drawn),
+                        "{name}: {format:?} into {float:?}: {got:?}"
+                    );
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            }
+        });
+    }
+
     /// The state of `d` on `device`, its main pipelines then finished, as a consumer finishes
     /// them once it has answered.
     pub(crate) fn state(
