@@ -768,9 +768,9 @@ impl Indirect {
         }
     }
 
-    /// How an execution of `buffer`'s commands that runs `kinds` over each with `compiled`'s
-    /// `pipeline` draws them: the generated form's shapes ([`shapes`](Self::shapes)), or the
-    /// multi-draws over the records ([`record_draws`]).
+    /// How an execution of `buffer`'s commands, at most `most` of them a part, that runs `kinds`
+    /// over each with `compiled`'s `pipeline` draws them: the generated form's shapes
+    /// ([`shapes`](Self::shapes)), or the multi-draws over the records ([`record_draws`]).
     ///
     /// Err: as [`shapes`](Self::shapes); [`Gap::IndirectCommandBuffers`] of what [`record_draws`]
     /// answers.
@@ -778,18 +778,20 @@ impl Indirect {
         &self,
         core: &Core,
         (compiled, pipeline): (&RenderCompiled, vk::Pipeline),
-        buffer: &IndirectCommandBuffer,
+        (buffer, most): (&IndirectCommandBuffer, u32),
         kinds: &'static [CommandDraw],
     ) -> Result<Drawn, Error> {
         let commands = buffer.commands();
         match self.form {
             Form::Generated(_) => {
                 let of = (compiled, pipeline);
-                (self.shapes(core, of, commands, kinds, buffer.size())).map(Drawn::Generated)
+                (self.shapes(core, of, commands, kinds, most)).map(Drawn::Generated)
             }
-            Form::Draws { most } => (record_draws(&compiled.draws, kinds, most.min(buffer.size())))
-                .map(Drawn::Records)
-                .map_err(|kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind })),
+            Form::Draws { most: device } => {
+                (record_draws(&compiled.draws, kinds, device.min(most)))
+                    .map(Drawn::Records)
+                    .map_err(|kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind }))
+            }
         }
     }
 
@@ -1437,8 +1439,9 @@ pub(crate) enum Execution {
 }
 
 impl Execution {
-    /// The execution of `sequences` of `buffer`'s commands on `core` that runs `kinds` over each,
-    /// with `compiled`'s `pipeline`: a generated one takes its preprocess region.
+    /// The execution of `sequences` of `buffer`'s commands on `core`, at most `most` of them a
+    /// part, that runs `kinds` over each, with `compiled`'s `pipeline`: a generated one takes its
+    /// preprocess region.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device with
     /// neither form; what [`Indirect::drawn`] and [`Indirect::executed`] return.
@@ -1446,18 +1449,20 @@ impl Execution {
     pub(crate) fn of(
         core: &Arc<Core>,
         of: (&RenderCompiled, vk::Pipeline),
-        (buffer, sequences): (&IndirectCommandBuffer, u32),
+        (buffer, sequences, most): (&IndirectCommandBuffer, u32, u32),
         kinds: &'static [CommandDraw],
     ) -> Result<Box<Execution>, Error> {
         let indirect = indirect(core)?;
-        Ok(Box::new(match indirect.drawn(core, of, buffer, kinds)? {
-            Drawn::Generated(shapes) => {
-                let parts = sequences.div_ceil(shapes.part);
-                let (executed, preprocess) = indirect.executed(core, &shapes, parts)?;
-                Execution::Generated(shapes, executed, preprocess)
-            }
-            Drawn::Records(draws) => Execution::Draws(draws),
-        }))
+        Ok(Box::new(
+            match indirect.drawn(core, of, (buffer, most), kinds)? {
+                Drawn::Generated(shapes) => {
+                    let parts = sequences.div_ceil(shapes.part);
+                    let (executed, preprocess) = indirect.executed(core, &shapes, parts)?;
+                    Execution::Generated(shapes, executed, preprocess)
+                }
+                Drawn::Records(draws) => Execution::Draws(draws),
+            },
+        ))
     }
 
     /// `building`'s command buffer, which recorded the execution, holds what it does until it
@@ -1469,9 +1474,10 @@ impl Execution {
         }
     }
 
-    /// Records the execution of `buffer`'s commands `commands` with `pipeline`, whose push bytes
-    /// `push` the draw recorded for its first part, each part running as many as its count at
-    /// `counts` says (part `p`'s at `counts` plus `4 * p` bytes) or, with none, all of them.
+    /// Records the execution of `buffer`'s commands `commands`, its parts from part `at` on, with
+    /// `pipeline`, whose push bytes `push` the draw recorded for the first of them, each part
+    /// running as many as its count at `counts` says (that of the `p`th of them at `counts` plus
+    /// `4 * p` bytes) or, with none, all of them.
     /// Where commands draw indexed strips, `restarts` is their indices' type
     /// ([`Primitives::restarts`](crate::command_states::Primitives::restarts)).
     ///
@@ -1486,6 +1492,7 @@ impl Execution {
         (pipeline, restarts): (vk::Pipeline, Option<IndexType>),
         push: &mut [u8],
         (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<&Placed>),
+        at: u32,
     ) {
         let layout = buffer.layout();
         let sequences = commands.end - commands.start;
@@ -1526,7 +1533,7 @@ impl Execution {
                     let first = commands.start + from;
                     let stream = buffer.gpu_resource_id() + layout.command(first);
                     let size = u64::from(count) * u64::from(layout.stride());
-                    let region = *preprocess + shapes.part_stride() * part as u64;
+                    let region = *preprocess + shapes.part_stride() * (u64::from(at) + part as u64);
                     for (kind, shape, offset) in shapes.each() {
                         pushed(&[(shapes.base as usize, first)]);
                         if let Some(((records, at), ty)) = restarts {
@@ -1553,12 +1560,12 @@ impl Execution {
             // order, each part's first command pushed at the base field, and of plain and indexed
             // draws the kind in the layout's word, before every one but the first.
             Execution::Draws(draws) => {
-                let (records, at) = buffer.records();
+                let (records, base) = buffer.records();
                 let inherits = buffer.commands().inherits_buffers;
                 for (part, from) in (0..sequences).step_by(draws.part as usize).enumerate() {
                     let count = (sequences - from).min(draws.part);
                     let first = commands.start + from;
-                    let record = at + layout.command(first);
+                    let record = base + layout.command(first);
                     for &kind in draws.kinds {
                         let word = layout.push_word(inherits, kind == CommandDraw::Indexed);
                         let words = [

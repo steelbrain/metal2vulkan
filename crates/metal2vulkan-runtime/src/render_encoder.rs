@@ -200,6 +200,7 @@ use metal2vulkan::pipeline::{
     in_place_word, ConvertedPlanes, OwnKernel, PrecisionNote, Stage, XrSrgbState, YCbCrDraw,
     YCbCrStoreBlock, INPUT_ATTACHMENT_SET, IN_PLACE, IN_PLACE_COLORS,
 };
+use std::cell::OnceCell;
 use std::ops::Range;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
@@ -1207,7 +1208,7 @@ enum Call<'a> {
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
     /// 0 through every command, each part running as many as its count at `counts` (part `p`'s
     /// at `counts` plus `4 * p` bytes, which the count kernel wrote; none for a range the CPU
-    /// gave).
+    /// gave). With `apart`, one command of a run each of whose commands is a draw of its own.
     Commands {
         buffer: &'a IndirectCommandBuffer,
         first: u32,
@@ -1216,10 +1217,22 @@ enum Call<'a> {
         restarts: Option<IndexType>,
         range: Option<(&'a Buffer, u64)>,
         counts: Option<&'a Placed>,
+        apart: Option<Apart<'a>>,
     },
     /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`), with an indirect draw's
     /// arguments, Metal's `MTLDispatchThreadgroupsIndirectArguments`, at an offset into a buffer.
     Mesh(MeshCall, Option<(&'a Buffer, u64)>),
+}
+
+/// One command of a run whose commands read a colour that the device does not order among them, so
+/// that each is a draw of its own ([`RenderCommandEncoder::draws_apart`]): the run's execution, of
+/// one command a part, which the first of them makes, the command's place in it, and the run's
+/// commands.
+#[derive(Clone, Copy)]
+struct Apart<'a> {
+    execution: &'a OnceCell<Box<Execution>>,
+    at: u32,
+    of: u32,
 }
 
 /// Records a draw of the pipeline bound, a content's plain one, and one of `twin`, its words twin,
@@ -5856,21 +5869,40 @@ impl RenderCommandEncoder {
         let building = (self.building.as_deref())
             .expect("an encoder holds its command buffer's recording until it ends");
         // How an execution draws its commands, with a generated one's preprocess region, before
-        // anything is recorded.
-        let execution = match (call, kinds) {
+        // anything is recorded: its own, or that of the run a command drawn apart is of.
+        let mut made = None;
+        let (execution, part) = match (call, kinds) {
             (
                 Call::Commands {
-                    buffer, sequences, ..
+                    buffer,
+                    sequences,
+                    apart,
+                    ..
                 },
                 Some(kinds),
             ) if !PLAIN => {
                 let core = building.device.core();
                 let of = (&**compiled, pipeline);
-                Some(Execution::of(core, of, (buffer, sequences), kinds)?)
+                match apart {
+                    None => {
+                        let commands = (buffer, sequences, buffer.size());
+                        made = Some(Execution::of(core, of, commands, kinds)?);
+                        (made.as_deref(), 0)
+                    }
+                    Some(apart) => {
+                        if apart.execution.get().is_none() {
+                            let first = Execution::of(core, of, (buffer, apart.of, 1), kinds)?;
+                            _ = apart.execution.set(first);
+                        }
+                        (apart.execution.get().map(|run| &**run), apart.at)
+                    }
+                }
             }
-            _ => None,
+            _ => (None, 0),
         };
         let commands = execution.is_some();
+        // A command drawn apart writes and reads what its state does, as a direct draw.
+        let several = commands && made.is_some();
         // What a draw reaches that each draw looks at again: an attachment of its pass through a
         // texture, a Managed buffer's device copy or a texture over one, or, while a texture over
         // a buffer in an image of its own lives (`crate::over`), such a texture bound or declared,
@@ -5917,7 +5949,7 @@ impl RenderCommandEncoder {
         // The colours the draw writes, where a draw that wrote none read them before it. An
         // execution's commands may each set a pipeline of their own: it may write every colour,
         // and may write none.
-        let written = match commands {
+        let written = match several {
             true => u8::MAX,
             false => compiled.written_colors(),
         };
@@ -5933,7 +5965,7 @@ impl RenderCommandEncoder {
             self.sampled_away()?;
         }
         let (fetched, sampled) = (reads.as_ref())
-            .filter(|_| commands || written == 0)
+            .filter(|_| several || written == 0)
             .map_or((0, 0), |reads| (reads.fetched, reads.sampled));
         if written == 0
             && (reads.as_ref()).is_some_and(|r| r.fetched | r.sampled != 0 || r.in_place.reads())
@@ -6454,13 +6486,14 @@ impl RenderCommandEncoder {
                         },
                         _,
                     ) if !PLAIN => {
-                        let execution = (execution.as_deref())
-                            .expect("an execution of commands is found before it records");
+                        let execution =
+                            execution.expect("an execution of commands is found before it records");
                         execution.record(
                             (building, core, command),
                             (pipeline, restarts),
                             &mut self.push,
                             (buffer, first..first + sequences, counts),
+                            part,
                         );
                     }
                     (Call::Mesh(drawn, _), _) if !PLAIN => {
@@ -6493,9 +6526,12 @@ impl RenderCommandEncoder {
         }
         // An execution holds its records until the command buffer retires, a generated one its
         // layout and region too, which leaves the push bytes and the index buffer undefined.
-        if let (false, Call::Commands { buffer, .. }, Some(execution)) = (PLAIN, call, execution) {
+        // The run's keeps what a command drawn apart uses (`draw_run`).
+        if let (false, Call::Commands { buffer, .. }) = (PLAIN, call) {
             building.keep_block(buffer.block());
-            execution.kept(building);
+            if let Some(execution) = made {
+                execution.kept(building);
+            }
             building.executed_commands();
         }
         // After a draw by bits, the push bytes keep every fragment again, and the next draw
@@ -6546,7 +6582,11 @@ impl RenderCommandEncoder {
     /// run. Neighbouring commands of different primitive types, or of vertex buffers bound with
     /// different strides, are runs of their own too, of any buffer, and a command with a barrier
     /// ([`IndirectRenderCommand::set_barrier`](crate::IndirectRenderCommand::set_barrier)) begins
-    /// one, after a [`memory_barrier`](Self::memory_barrier). An empty range records nothing. Each
+    /// one, after a [`memory_barrier`](Self::memory_barrier). Commands whose fragment function reads
+    /// a colour of the pass (`[[color(n)]]`) each read what the ones before them left: where the
+    /// device does not order such a read after an earlier draw's writes, each is an execution of its
+    /// own, after the barrier or the copy a direct draw of the state records (the README's known
+    /// gaps). An empty range records nothing. Each
     /// call that answers `Ok`, an empty range's included, is an execution in
     /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
     /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
@@ -6582,20 +6622,8 @@ impl RenderCommandEncoder {
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         self.each_run(&runs, |encoder, _, run| {
-            if run.barrier {
-                encoder.memory_barrier()?;
-            }
-            let call = Call::Commands {
-                buffer,
-                first: run.commands.start,
-                sequences: run.commands.end - run.commands.start,
-                strides: &run.strides,
-                restarts: run.primitives.restarts,
-                range: None,
-                counts: None,
-            };
-            let topology = encoder.executed_topology(run.primitives.primitive_type);
-            encoder.draw::<false>(topology, call, Some([1, 0]))
+            let apart = encoder.draws_apart(buffer, run)?;
+            encoder.draw_run(buffer, run, None, apart)
         })?;
         self.count_runs(buffer, &runs);
         self.count_execution(sequences);
@@ -6705,34 +6733,118 @@ impl RenderCommandEncoder {
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
         let mut counted = Vec::with_capacity(runs.len());
+        let mut aparts = Vec::with_capacity(runs.len());
         self.each_run(&runs, |encoder, _, run| {
             let part = encoder.execution_part(buffer, run.primitives.primitive_type)?;
-            counted.push((run.commands.clone(), part, None));
+            let apart = encoder.draws_apart(buffer, run)?;
+            counted.push((run.commands.clone(), if apart { 1 } else { part }, None));
+            aparts.push(apart);
             Ok(())
         })?;
         if !counted.is_empty() {
             self.execution_counts(range, &mut counted)?;
         }
         self.each_run(&runs, |encoder, at, run| {
-            if run.barrier {
-                encoder.memory_barrier()?;
-            }
-            let call = Call::Commands {
-                buffer,
-                first: run.commands.start,
-                sequences: run.commands.end - run.commands.start,
-                strides: &run.strides,
-                restarts: run.primitives.restarts,
-                range: Some((range_buffer, offset)),
-                counts: counted[at].2.as_ref(),
-            };
-            let topology = encoder.executed_topology(run.primitives.primitive_type);
-            encoder.draw::<false>(topology, call, Some([1, 0]))
+            let held = ((range_buffer, offset), counted[at].2.as_ref());
+            encoder.draw_run(buffer, run, Some(held), aparts[at])
         })?;
         self.count_runs(buffer, &runs);
         // The range is the GPU's to read: the buffer's commands are the most it runs.
         self.count_execution(buffer.size());
         Ok(())
+    }
+
+    /// Whether each command of `run`, of `buffer`, is a draw of its own: its fragment function reads
+    /// a colour of the pass (`[[color(n)]]`), which Metal orders after every earlier fragment, those
+    /// of the commands before it among them, and the device orders the read after an earlier draw's
+    /// writes by what the encoder records between them alone. Read in place through a tile image or
+    /// in rasterization order, the commands are ordered in one execution.
+    ///
+    /// Err: as [`draw`](Self::draw) for the state's content and what it reads.
+    fn draws_apart(&mut self, buffer: &IndirectCommandBuffer, run: &Run) -> Result<bool, Error> {
+        let reads = |draws: &Draws| !draws.fetched.is_empty() || !draws.in_place_colors.is_empty();
+        if run.commands.len() < 2
+            || !(self.base.as_ref()).is_some_and(|state| {
+                state.inner.compiled.mesh.is_none() && reads(&state.inner.compiled.draws)
+            })
+        {
+            return Ok(false);
+        }
+        // The content the commands draw through: their draw finds the facts of it again.
+        self.facts.held = false;
+        self.bind_content(!buffer.commands().inherits_buffers)?;
+        let Some(state) = &self.pipeline else {
+            return Ok(false);
+        };
+        let draws = &state.inner.compiled.draws;
+        let ordered = self.core.tile_image_color_read || self.core.raster_order;
+        let in_place = self.attachment_reads(draws)?.in_place;
+        Ok((draws.fetched.iter().chain(&draws.in_place_colors))
+            .any(|&color| !(ordered && in_place.reads_color(color))))
+    }
+
+    /// Draws the commands of `run`, of `buffer`, over the range the CPU gave or that a buffer holds
+    /// (`held`: the buffer with the range's offset, and where the count kernel wrote the parts'
+    /// counts): in one execution, or, `apart` ([`draws_apart`](Self::draws_apart)), each as a draw of
+    /// its own, before which the encoder records what it does before a direct draw that reads the
+    /// colour. The run is one execution's all the same, of one command a part, with one preprocess
+    /// region.
+    ///
+    /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer).
+    fn draw_run(
+        &mut self,
+        buffer: &IndirectCommandBuffer,
+        run: &Run,
+        held: Option<((&Buffer, u64), Option<&Placed>)>,
+        apart: bool,
+    ) -> Result<(), Error> {
+        if run.barrier {
+            self.memory_barrier()?;
+        }
+        let topology = self.executed_topology(run.primitives.primitive_type);
+        let Range { start, end } = run.commands;
+        let (range, counts) = (
+            held.map(|(range, _)| range),
+            held.and_then(|(_, counts)| counts),
+        );
+        let whole = Call::Commands {
+            buffer,
+            first: start,
+            sequences: end - start,
+            strides: &run.strides,
+            restarts: run.primitives.restarts,
+            range,
+            counts,
+            apart: None,
+        };
+        if !apart {
+            return self.draw::<false>(topology, whole, Some([1, 0]));
+        }
+        let execution = OnceCell::new();
+        let drew = (start..end).try_for_each(|first| {
+            let at = first - start;
+            let counts = counts.map(|counts| counts.past(4 * u64::from(at)));
+            let one = Call::Commands {
+                buffer,
+                first,
+                sequences: 1,
+                strides: &run.strides,
+                restarts: run.primitives.restarts,
+                range,
+                counts: counts.as_ref(),
+                apart: Some(Apart {
+                    execution: &execution,
+                    at,
+                    of: end - start,
+                }),
+            };
+            self.draw::<false>(topology, one, Some([1, 0]))
+        });
+        // What the commands drawn use, those before a refused one too.
+        if let Some(execution) = execution.into_inner() {
+            execution.kept(self.building());
+        }
+        drew
     }
 
     /// The topology an execution of commands draws under the encoder's pipeline state: a patch
@@ -6788,7 +6900,8 @@ impl RenderCommandEncoder {
         });
         let pipeline =
             compiled.pipeline(topology, self.raster, words.twin(false), self.own_inputs())?;
-        let drawn = indirect.drawn(&self.core, (&**compiled, pipeline), buffer, kinds)?;
+        let of = (&**compiled, pipeline);
+        let drawn = indirect.drawn(&self.core, of, (buffer, buffer.size()), kinds)?;
         Ok(drawn.part())
     }
 

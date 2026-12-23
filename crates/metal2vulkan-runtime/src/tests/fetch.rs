@@ -18,7 +18,7 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
     };
-    use crate::tests::indirect::on_device::{commands, ok};
+    use crate::tests::indirect::on_device::{commands, each_form, ok};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -552,24 +552,10 @@ pub(crate) mod on_device {
             let positions = buffers.of(&device, &floats(&whole));
             let colors = buffers.of(&device, &floats(&[0.0; 12]));
             let range = buffers.of(&device, &[0, 1u32].map(u32::to_le_bytes).concat());
-            let format = PixelFormat::RGBA32Uint;
-            let answer = ok(name, device.minimum_linear_texture_alignment(format));
-            let pitch = (u64::from(SIDE) * 16).next_multiple_of(answer.max(1));
-            let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);
-            let block = ok(name, device.take_block(MemoryClass::Shared, at + bytes));
-            let laid = ok(name, device.new_buffer(block.id, at, bytes, None));
-            let mut t = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
-            t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-            t.storage_mode = crate::StorageMode::Shared;
-            ok(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let refused = &device.core().linear_inputs_refused;
             refused.store(true, std::sync::atomic::Ordering::Relaxed);
-            let color = match laid.new_texture_in_place(&t, Some(4096), 0, pitch) {
-                Err(Error::Refused(Refusal::TextureNotInPlace { .. })) => {
-                    println!("SKIPPED: {name}: renders no RGBA32Uint texture in a buffer");
-                    return;
-                }
-                color => ok(name, color),
+            let Some(color) = laid(name, &device) else {
+                return;
             };
             assert!(!color.takes_input(), "{name}: the input usage was refused");
             let queue = device.new_command_queue(4).expect("a queue");
@@ -608,6 +594,211 @@ pub(crate) mod on_device {
             assert_eq!(counted(false), counted_texels(3), "{name}: the CPU's range");
             assert_eq!(counted(true), counted_texels(3), "{name}: a held range");
         });
+    }
+
+    /// An `RGBA32Uint` target laid in a Shared buffer, its index granted, or `None` (printed) on a
+    /// device that renders none in place. On a device without the feedback loop whose linear images
+    /// are refused the input attachment usage (`Core::linear_inputs_refused`), a fetch of it reads a
+    /// copy.
+    fn laid(name: &str, device: &Device) -> Option<Texture> {
+        let format = PixelFormat::RGBA32Uint;
+        let answer = ok(name, device.minimum_linear_texture_alignment(format));
+        let pitch = (u64::from(SIDE) * 16).next_multiple_of(answer.max(1));
+        let (at, bytes) = (65_536, u64::from(SIDE) * pitch + 65_536);
+        let block = ok(name, device.take_block(MemoryClass::Shared, at + bytes));
+        let laid = ok(name, device.new_buffer(block.id, at, bytes, None));
+        let mut t = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+        t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+        t.storage_mode = crate::StorageMode::Shared;
+        ok(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+        match laid.new_texture_in_place(&t, Some(4096), 0, pitch) {
+            Err(Error::Refused(Refusal::TextureNotInPlace { .. })) => {
+                println!("SKIPPED: {name}: renders no RGBA32Uint texture in a buffer");
+                None
+            }
+            color => Some(ok(name, color)),
+        }
+    }
+
+    /// The draws of a pass of [`check_commands`].
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Drawing {
+        /// So many direct draws.
+        Direct(u32),
+        /// One execution of so many commands, the range the CPU's.
+        Execution(u32),
+        /// One over the range a buffer holds: its first command and their count.
+        Held([u32; 2]),
+    }
+
+    /// The commands of one execution of an indirect command buffer that fetch the colour are
+    /// ordered as as many direct draws are: each covers the whole target and reads what the one
+    /// before it wrote, so four count four, over the range the CPU gives and over one a buffer
+    /// holds. On an image of its own, and on one laid in a buffer, which a device without the
+    /// feedback loop fetches through a copy. An execution over the CPU's range records what orders
+    /// the direct draws, and no more: the same barriers inside the rendering, copies and renderings
+    /// ended; and where the device orders such a fetch itself (`Core::raster_order`,
+    /// `Core::tile_image_color_read`) the commands stay one multi-draw.
+    fn check_commands(name: &str, device: &Device, d: &RenderPipelineDescriptor) {
+        const COMMANDS: u32 = 4;
+        let mut one = IndirectCommandBufferDescriptor::new();
+        one.command_types = IndirectCommandType::DRAW;
+        one.inherit_pipeline_state = true;
+        one.inherit_buffers = true;
+        let Some(commands) = commands(name, device, &one, COMMANDS) else {
+            return;
+        };
+        for at in 0..COMMANDS {
+            let command = ok(name, commands.indirect_render_command(at));
+            ok(
+                name,
+                command.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+            );
+        }
+        let state = state(name, device, d);
+        let mut buffers = Buffers::new(device);
+        let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+        let positions = buffers.of(device, &floats(&whole));
+        let colors = buffers.of(device, &floats(&[0.0; 12]));
+        let queue = device.new_command_queue(4).expect("a queue");
+        // `laid` grants 4096.
+        ok(name, device.grant_indices(IndexClass::Texture, 4097, 1));
+        let own = readable(device, PixelFormat::RGBA32Uint, 1, 4097);
+        let refused = &device.core().linear_inputs_refused;
+        refused.store(true, std::sync::atomic::Ordering::Relaxed);
+        for color in [Some(own), laid(name, device)].into_iter().flatten() {
+            let mut drew = |drawing: Drawing| {
+                let range = match drawing {
+                    Drawing::Held(range) => range,
+                    _ => [0; 2],
+                };
+                let range = buffers.of(device, &range.map(u32::to_le_bytes).concat());
+                let mut p = RenderPassDescriptor::default();
+                let c = &mut p.color_attachments[0];
+                c.texture = Some(color.clone());
+                c.load_action = LoadAction::Clear;
+                c.clear_color = ClearColor {
+                    red: 0.0,
+                    green: 0.0,
+                    blue: 0.0,
+                    alpha: 1.0,
+                };
+                settled(device);
+                let before = device.counters().metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut e = ok(name, command_buffer.render_command_encoder(&p));
+                ok(name, e.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(name, e.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(name, e.set_render_pipeline_state(&state));
+                match drawing {
+                    Drawing::Direct(draws) => (0..draws).for_each(|_| {
+                        ok(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }),
+                    Drawing::Execution(count) => {
+                        ok(name, e.execute_commands_in_buffer(&commands, 0..count));
+                    }
+                    Drawing::Held(_) => ok(
+                        name,
+                        e.execute_commands_in_buffer_with_range(&commands, &range, 0),
+                    ),
+                }
+                e.end_encoding();
+                run(name, &command_buffer);
+                let after = device.counters().metrics();
+                let ordering = [
+                    after.in_pass_barriers - before.in_pass_barriers,
+                    after.attachment_read_copies - before.attachment_read_copies,
+                    after.rendering_interrupts - before.rendering_interrupts,
+                ];
+                let multi = after.indirect_record_draws - before.indirect_record_draws;
+                (read(&color, 16), ordering, multi)
+            };
+            let form = form(device, color.looped(), inputs(device, &color));
+            let (want, ordering, _) = drew(Drawing::Direct(COMMANDS));
+            assert_eq!(want, counted_texels(COMMANDS), "{name}: {form:?}: direct");
+            for (drawing, count) in [
+                (Drawing::Execution(COMMANDS), COMMANDS),
+                (Drawing::Execution(1), 1),
+                (Drawing::Held([0, COMMANDS]), COMMANDS),
+                (Drawing::Held([1, 2]), 2),
+            ] {
+                let (texels, ordered, multi) = drew(drawing);
+                println!(
+                    "{name}: {form:?}: {drawing:?}: barriers inside the rendering, copies, \
+                     renderings ended {ordered:?}, multi-draws {multi}, exact {}",
+                    texels == counted_texels(count)
+                );
+                assert_eq!(
+                    texels,
+                    counted_texels(count),
+                    "{name}: {form:?}: {drawing:?}"
+                );
+                if drawing == Drawing::Execution(COMMANDS) {
+                    assert_eq!(ordered, ordering, "{name}: {form:?}: what orders them");
+                    if matches!(form, Form::Ordered | Form::TileImage) && multi != 0 {
+                        assert_eq!(multi, 1, "{name}: {form:?}: one multi-draw");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The state of [`check_commands`]: `exf_fetch_count`, which execution of commands takes.
+    fn fetching_commands() -> Option<RenderPipelineDescriptor> {
+        let fragment = "exf_fetch_count";
+        let mut d = fetching(fragment, fragment, PixelFormat::RGBA32Uint)?;
+        d.support_indirect_command_buffers = true;
+        Some(d)
+    }
+
+    /// [`check_commands`] in each device's own form, and with its commands drawn from their records.
+    #[test]
+    fn every_device_orders_the_fetching_commands_of_an_execution() {
+        let Some(d) = fetching_commands() else {
+            return;
+        };
+        each_form(Label::FetchCommands, |name, _, device| {
+            check_commands(name, &device, &d);
+        });
+    }
+
+    /// [`check_commands`] in the view of a device without the feedback loop's extensions.
+    #[test]
+    fn every_device_without_the_loop_orders_the_fetching_commands_of_an_execution() {
+        let Some(d) = fetching_commands() else {
+            return;
+        };
+        let options = || DeviceOptions {
+            without: ATTACHMENT_READ_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(Label::FetchCommandsNoLoop, options, |name, _, device| {
+            check_commands(name, &device, &d);
+        });
+    }
+
+    /// [`check_commands`] in the view of a device with neither the feedback loop's extensions nor
+    /// generated commands.
+    #[test]
+    fn every_device_without_the_loop_orders_the_fetching_commands_it_draws_from_records() {
+        const WITHOUT: &[&std::ffi::CStr] = &[
+            ATTACHMENT_READ_EXTENSIONS[0],
+            ATTACHMENT_READ_EXTENSIONS[1],
+            ATTACHMENT_READ_EXTENSIONS[2],
+            crate::dgc::NAME,
+        ];
+        let Some(d) = fetching_commands() else {
+            return;
+        };
+        let options = || DeviceOptions {
+            without: WITHOUT,
+            ..DeviceOptions::default()
+        };
+        each_device_with(
+            Label::FetchCommandsNoLoopRecords,
+            options,
+            |name, _, device| check_commands(name, &device, &d),
+        );
     }
 
     /// Overlapping instances accumulate exactly, including terms too small to change

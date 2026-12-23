@@ -184,6 +184,17 @@ pub(crate) struct Placed {
     pub(crate) offset: u64,
 }
 
+impl Placed {
+    /// Where the bytes `offset` bytes past it lie, of the same write.
+    pub(crate) fn past(&self, offset: u64) -> Placed {
+        Placed {
+            address: self.address + offset,
+            offset: self.offset + offset,
+            ..*self
+        }
+    }
+}
+
 impl Chunk {
     /// Where the bytes `offset` bytes into the chunk lie.
     fn placed(&self, offset: u64) -> Placed {

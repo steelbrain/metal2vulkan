@@ -737,11 +737,22 @@ pub(crate) mod on_device {
                     "{name}: {what}: the executions and their commands"
                 );
             };
-            let before = executions();
+            // What the encoder records to order the commands: nothing, their functions reading no
+            // colour of the pass.
+            let ordering = || {
+                let m = device.counters().metrics();
+                [
+                    m.in_pass_barriers,
+                    m.attachment_read_copies,
+                    m.rendering_interrupts,
+                ]
+            };
+            let (before, unordered) = (executions(), ordering());
             let all = drawn(name, &device, &state, |e| {
                 ok(name, e.execute_commands_in_buffer(&commands, 0..N))
             });
             counted(before, (1, u64::from(N)), "all four");
+            assert_eq!(ordering(), unordered, "{name}: between the commands");
             // On the form without generated commands, one multi-draw over the four records.
             assert_eq!(
                 device.counters().metrics().indirect_record_draws,

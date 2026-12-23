@@ -9491,6 +9491,13 @@ of its command buffer reads: a render pass's end orders its writes before every 
   pipeline the execution binds (the depth clip and triangle fill modes choose the state's
   pipeline, and so does a texture buffer held as words, its words twin's), layout, kind of draw
   and capacity.
+- A command whose fragment function reads a colour of the pass (`[[color(n)]]`, Attachment reads)
+  reads what every command before it left, as Metal orders the read. Where the device orders it
+  (through a tile image, or in place through an input attachment where
+  `floor::Capabilities::raster_order` holds), such commands are one execution, as any others are.
+  Else each is a draw of its own, an execution of one command, and before it the encoder records
+  what it records before a direct draw that reads the colour: a barrier or a copy. They share one
+  preprocess region (known gaps, below).
 - `execute_commands_in_buffer_with_range` reads the range (`MTLIndirectCommandBufferExecutionRange`)
   where a buffer holds it when the command runs, the one form for every range the GPU reads,
   location 0 included: the rendering ends, the device's count kernel (the translator's
@@ -9610,6 +9617,14 @@ and the count kernel are the same in both forms.
   7900 XTX, below). Its two shapes (each kind's, of one command) are kept among the device's 256,
   and its region, like every execution's, belongs to the command buffer that records it and goes
   back to the device's pool when that completes.
+- An execution of N commands whose fragment function reads a colour of the pass costs, where the
+  device does not order that read, what N direct draws of the state do between them, where Metal
+  runs one execution: N executions or multi-draws, and N - 1 by-region barriers inside the rendering
+  (in place through an input attachment, or through the feedback loop in a pass of one layer and one
+  sample), or N - 1 ends of the rendering, each with a barrier (through the loop in any other pass)
+  or a copy of the attachment (with neither). Over a range a buffer holds, N is the commands of the
+  buffer, whatever the range: only the GPU reads it, so the barriers or copies are recorded for the
+  commands outside it too. Commands whose function reads no colour pay none of this.
 - An execution over a range a buffer holds runs its parts from command 0: each part wholly before
   the range's location runs no command but costs its execution (below), and the part that holds
   the location runs its commands before it, at most a part's less one, each costing its vertex

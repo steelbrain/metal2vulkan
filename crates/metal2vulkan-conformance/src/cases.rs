@@ -99,6 +99,7 @@ pub mod extended_range_targets;
 pub mod extended_range_two_planes;
 pub mod extended_swizzles;
 pub mod fence_orders;
+pub mod fetch_commands;
 pub mod fetch_ordered;
 pub mod format_copies;
 pub mod format_footprints;
@@ -676,6 +677,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             .into_iter()
             .map(|case| Box::new(case) as Box<dyn Case>),
     );
+    cases.push(Box::new(fetch_commands::FetchCommands));
     cases.extend(
         srgb_fetch::all()
             .into_iter()
