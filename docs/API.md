@@ -1301,8 +1301,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   Where this would need a second output and the device lacks `dualSrcBlend`, the fragment
   function blends instead. This applies to a destination factor of the source's color or one
   minus it on either linear format, and of the source's alpha or one minus it on `BGRA10_XR`.
-  A `BGRA10_XR` equation that needs the destination color or alpha as a factor, saturated
-  source alpha or reverse subtraction also runs in the function, with or without `dualSrcBlend`.
+  On both formats a destination color factor or reverse subtraction also runs in the
+  function, with or without `dualSrcBlend`. On `BGR10_XR` the destination alpha is one,
+  so a saturated source alpha weighs RGB by zero. On `BGRA10_XR` a destination alpha
+  factor or saturated source alpha can require a read of that field.
   The function blends in `float` with Vulkan blending off. It evaluates color and alpha
   separately and stores whole codes, 0 to 1023 for color and 384 to 894 for `BGRA10_XR` alpha.
   The alpha factor of saturated source alpha is one. On `BGR10_XR` the function writes the two
@@ -1322,8 +1324,8 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   measured device writes them as ones under every color mask, full or partial: a blend that reads
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
   `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A blend
-  needing a blend constant or a second output of the function's own is refused. On `BGR10_XR`
-  a destination color factor and reverse subtraction are also refused (`NotImplemented(Format)`).
+  needing a blend constant or a second output of the function's own is refused
+  (`NotImplemented(Format)`).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
   of set 2's array at the texture's index. A function lowered for it
@@ -1333,7 +1335,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   texel, a sample the plane's own sample with the site's coordinate and operands, and a gather of
   alpha the plane's gather. A function lowered without it reads alpha 1 from the color plane.
   An `RGB10A8_2P_XR10` attachment is two Vulkan color attachments. Its color plane, at the
-  attachment's own index, is `BGR10_XR`'s image, written and blended as `BGR10_XR`'s but for its two
+  attachment's own index, uses `BGR10_XR` codes and Vulkan blending. It differs in its two
   top bits, which it stores as zeros, as Metal does. Its alpha plane is an `R8_UNORM` image at a
   color attachment past the pipeline's last (`metal::format::second_plane_attachments`: the `k`-th
   such attachment's plane at `n + k`, `n` one past the last attachment, as a render pass of the
@@ -2903,7 +2905,7 @@ category, and says what makes an operation carry the note and what may differ. E
   fragment function blends an XR color attachment by more than storing its source as it is
   (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in `float` for
   `BGR10_XR_sRGB`, for a linear XR blend that would need a second output on a device without
-  `dualSrcBlend`, and for `BGRA10_XR` equations outside Vulkan's blend of codes. It clamps
+  `dualSrcBlend`, and for equations on either linear target outside Vulkan's blend of codes. It clamps
   the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes
   the result at each draw. A `BGRA10_XR` store writes whole codes with six low bits zero.
   A destination read decodes the quantized codes (`ExtendedRangeFetch`) and carries the usual

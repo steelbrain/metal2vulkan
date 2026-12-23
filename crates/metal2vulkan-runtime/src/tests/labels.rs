@@ -529,6 +529,7 @@ labels! {
     ExtendedContentsFinished = "extended_contents_finished",
     ExtendedContentsRoutes = "extended_contents_routes",
     ExtendedRangeArgumentBuffer = "extended_range_argument_buffer",
+    ExtendedRangeBgrDestination = "extended_range_bgr_destination",
     ExtendedRangeBgraBlend = "extended_range_bgra_blend",
     ExtendedRangeBgraDestination = "extended_range_bgra_destination",
     ExtendedRangeBgraInput = "extended_range_bgra_input",

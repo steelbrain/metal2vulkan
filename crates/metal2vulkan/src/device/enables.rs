@@ -570,11 +570,15 @@ fn closed(
     supports: impl Fn(vk::Format, FormatUsage) -> bool,
 ) -> EnableSet {
     // Only ordered colour input reads on the render pass path. Even with dual-source
-    // blending, a BGRA10_XR blend can need the decoded destination. Without it both
-    // linear XR formats can. A float target needs the read where it lacks native blending.
+    // blending, both linear XR formats can need the decoded destination. A float
+    // target needs the read where it lacks native blending.
     let ordered_blend = !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
         && (!features.contains(&VkFeature::DualSrcBlend)
             || supports(vk::Format::R16G16B16A16_UNORM, FormatUsage::ColorAttachment)
+            || supports(
+                vk::Format::A2B10G10R10_UNORM_PACK32,
+                FormatUsage::ColorAttachment,
+            )
             || FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
                 supports(fmt, FormatUsage::ColorAttachment)
                     && !supports(fmt, FormatUsage::ColorAttachmentBlend)

@@ -8,10 +8,10 @@
 //! (`PrecisionNote::ExtendedRangeBlend`). Vulkan's blend is off.
 //!
 //! On `BGR10_XR` and `BGRA10_XR` the function takes over a blend of the codes that would
-//! need a second output on a device without `dualSrcBlend` ([`takes_shader_blend`]). On
-//! `BGRA10_XR` it also computes equations that no blend of the codes can express, including
-//! destination alpha and color factors, saturated source alpha and reverse subtraction.
-//! It evaluates the color and alpha equations on decoded values and stores all four codes.
+//! need a second output on a device without `dualSrcBlend` ([`takes_shader_blend`]).
+//! It also computes equations that no blend of the codes can express, including destination
+//! color factors and reverse subtraction. `BGR10_XR` has destination alpha one, so a saturated
+//! source alpha weighs a color by zero. `BGRA10_XR` reads alpha and blends its fourth code.
 //!
 //! A destination read for either linear format goes through the attachment feedback loop
 //! where enabled, ordered between draws (`PrecisionNote::UnorderedFetchWithinDraw`). Without
@@ -44,7 +44,7 @@
 //!   `maxFragmentDualSrcAttachments`). On `BGR10_XR` the destination alpha is one and its
 //!   complement zero.
 //! - **Outside the blend of codes** are reverse subtraction and any other factors. The shader
-//!   covers the `BGRA10_XR` cases above. A blend requiring a blend constant or a factor of
+//!   covers the single-plane cases above. A blend requiring a blend constant or a factor of
 //!   Metal's own second output stays unsupported.
 //!
 //! `BGR10_XR`'s two alpha bits are padding whose value is 0, as Apple's documentation of the format
@@ -54,8 +54,8 @@
 //! `PrecisionNote::ExtendedRangeDocumentedPadding`; every other store writes them as ones, its
 //! output's alpha 1 under alpha factors of one and zero.
 //!
-//! `RGB10A8_2P_XR10` blends as `BGR10_XR` does in its color plane, but for its alpha, which its
-//! alpha plane holds, a color attachment of its own (`metal::format::second_plane_attachments`).
+//! `RGB10A8_2P_XR10` blends its color plane's codes in Vulkan. Its alpha plane is a separate
+//! color attachment (`metal::format::second_plane_attachments`).
 //! Vulkan takes no `SRC1` factor once an output lies past color attachment 0, so the color plane's
 //! destination factors that read the source's alpha read the first output's alpha lane, where the
 //! function writes Metal's clamped source alpha (`SRC_ALPHA`), and its alpha bits blend to zeros
@@ -340,17 +340,18 @@ fn equation(
 /// The shader blend of `b`. Keep the linear formats' Vulkan blend wherever
 /// possible. Both can require a second output for a destination factor, including
 /// the alpha equation on `BGRA10_XR`. With no such output the function fetches
-/// the destination. A `BGRA10_XR` blend outside the code-space equations and a
-/// nonlinear blend always run in the function, reading only what they need.
+/// the destination. Other single-plane equations outside the blend of codes
+/// run in the function with or without a second output, reading only what they need.
 fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<ShaderBlend> {
-    if matches!(pf, PixelFormat::BGR10XR | PixelFormat::BGRA10XR) {
-        if let Some((terms, _)) = reads(pf, b) {
-            let second = terms.iter().any(|r| matches!(r, Read::Synthesized(..)));
-            return (!dual && second).then_some(ShaderBlend::Fetch);
+    match pf {
+        PixelFormat::BGR10XR | PixelFormat::BGRA10XR => {
+            if let Some((terms, _)) = reads(pf, b) {
+                let second = terms.iter().any(|r| matches!(r, Read::Synthesized(..)));
+                return (!dual && second).then_some(ShaderBlend::Fetch);
+            }
         }
-    }
-    if !four(pf) && (pf != PixelFormat::BGR10XRSRGB || b.stores_source(pf)) {
-        return None;
+        PixelFormat::BGR10XRSRGB if !b.stores_source(pf) => {}
+        _ => return None,
     }
     let rgb = equation(
         (b.source_rgb, b.destination_rgb, b.rgb_operation),
