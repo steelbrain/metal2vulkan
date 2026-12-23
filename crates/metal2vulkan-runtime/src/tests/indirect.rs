@@ -73,6 +73,8 @@
 //!     own, reads that range: the copy back goes before the count kernel's dispatch.
 //!   - an execution at a tessellation factor scale of 0, which draws nothing, keeps the buffer
 //!     of its range: its count kernel reads it.
+//!   - an execution over a range a buffer holds, of more parts than the device takes workgroups,
+//!     counts them in dispatches within that limit, and draws what its range names.
 //!   - a dispatch after executions over ranges a buffer holds (all four commands, none, and the
 //!     first record again), in the same command buffer, reads its texture through set 1, texel
 //!     for texel: the count kernel, the command buffer's first compute pipeline, leaves set 1
@@ -109,11 +111,40 @@
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
-use crate::indirect::{tokens, CommandDraw, Commands, Tokens, UNCHECKED_BOUNDS};
+use crate::indirect::{tokens, CommandDraw, Commands, PartCounts, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
 use crate::render::{Addresses, BindingStride, DrawBinding, DrawPlace, Draws, FRAGMENT, VERTEX};
 use crate::IndirectCommandsKind;
 use metal2vulkan::pipeline::IndirectDrawLayout;
+
+/// The blocks the count kernel writes the counts of an execution's parts into: each starts at a
+/// multiple of 8, where the one before it ends, and holds no more parts than the device takes
+/// workgroups; each part's count is the kernel's for its workgroup, from whichever part the
+/// counts begin at.
+#[test]
+fn the_counts_of_an_execution_lie_in_blocks_the_device_can_dispatch() {
+    use crate::ring::Placed;
+    use metal2vulkan::pipeline::ExecutionCounts;
+    let limits = [1, 2, 3, 4, 65_535, 65_536, u32::MAX].map(PartCounts::block);
+    assert_eq!(limits, [1, 1, 3, 3, 65_535, 65_535, u32::MAX]);
+    let blocks = Placed {
+        address: 0x1_0000,
+        buffer: ash::vk::Buffer::null(),
+        offset: 64,
+    };
+    let head = u64::from(ExecutionCounts::COUNTS_AT);
+    let counts = PartCounts::new(blocks, 3);
+    for part in 0..10 {
+        let block = counts.block_of(part);
+        assert_eq!(block, 0x1_0000 + u64::from(part / 3) * (head + 12));
+        assert_eq!(block % 8, 0, "part {part}'s block");
+        for first in 0..=part {
+            let placed = counts.past(first).of(part - first);
+            assert_eq!(placed.address, block + head + u64::from(part % 3) * 4);
+            assert_eq!(placed.address - 0x1_0000, placed.offset - 64);
+        }
+    }
+}
 
 /// A content of `fields`, reading nothing else.
 fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
@@ -2506,6 +2537,78 @@ pub(crate) mod on_device {
             drop((texture, range, source, queue));
             ok(name, device.release_block(block));
         });
+    }
+
+    /// An execution of commands of a buffer of two draw kinds, each command a part of its own, on a
+    /// device whose `maxComputeWorkGroupCount` is read as 3: over a range a buffer holds, the count
+    /// kernel runs the four parts in two dispatches, and the commands the range names draw as their
+    /// draws direct: all four, those either side of the split, the one past it, and those before
+    /// it.
+    #[test]
+    fn every_device_counts_more_parts_than_it_takes_workgroups_in_dispatches_within() {
+        use crate::tests::layouts::{submitted, Ordered, Recording};
+        let _recording = Recording::start();
+        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+            return;
+        };
+        let three = || DeviceOptions {
+            group_count_cap: Some(3),
+            ..DeviceOptions::default()
+        };
+        let records_three = || DeviceOptions {
+            group_count_cap: Some(3),
+            without: &[crate::dgc::NAME],
+            ..DeviceOptions::default()
+        };
+        let arms: [(Label, Options); 2] = [
+            (Label::IcbHeldRangeSplit, three),
+            (Label::IcbHeldRangeSplitDraws, records_three),
+        ];
+        for (test, options) in arms {
+            each_device_with(test, options, |name, _, device| {
+                let mut d = descriptor(3, 1);
+                d.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
+                let Some(commands) = commands(name, &device, &d, N) else {
+                    return;
+                };
+                let state = flagged(
+                    name,
+                    &device,
+                    &indexed,
+                    ("icb_indexed_vertex", "icb_indexed_fragment"),
+                );
+                let kernel = kernel(name, &device, &indexed, "icb_indexed_16");
+                let mut buffers = Buffers::new(&device);
+                let s = Scene::new(&device, &mut buffers, &commands);
+                let at = (&s, &s.xy, 0);
+                encode(name, &device, &kernel, &commands, at, N);
+                for range in [0..N, 2..N, 3..N, 0..3] {
+                    let held = buffers.of(&device, &words(&[range.start, range.len() as u32]));
+                    let executed = drawn(name, &device, &state, |e| {
+                        ok(
+                            name,
+                            e.execute_commands_in_buffer_with_range(&commands, &held, 0),
+                        )
+                    });
+                    let submitted = submitted(device.core().device.handle());
+                    let counted = (submitted.iter().rev())
+                        .map(|order| order.iter().filter(|c| **c == Ordered::Dispatch).count())
+                        .find(|&dispatches| dispatches > 0);
+                    assert_eq!(
+                        counted,
+                        Some(2),
+                        "{name}: {range:?}: the kernel's dispatches"
+                    );
+                    let drawn = drawn(name, &device, &state, |e| {
+                        for i in range.clone() {
+                            direct(name, e, at, i, 4 * i as i32);
+                        }
+                    });
+                    assert_eq!(executed, drawn, "{name}: {range:?}");
+                }
+                println!("{name}: the counts of four parts in two dispatches of at most three");
+            });
+        }
     }
 
     /// An execution of patch commands over a range a buffer holds, at a tessellation factor scale

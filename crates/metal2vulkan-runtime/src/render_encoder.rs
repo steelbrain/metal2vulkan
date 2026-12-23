@@ -169,7 +169,8 @@ use crate::fence::Fence;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
 use crate::indirect::{
-    direct_record, CommandDraw, Execution, IndirectCommandBuffer, DIRECT_RECORD, UNCHECKED_BOUNDS,
+    direct_record, CommandDraw, Execution, IndirectCommandBuffer, PartCounts, DIRECT_RECORD,
+    UNCHECKED_BOUNDS,
 };
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
@@ -1174,9 +1175,9 @@ enum Call<'a> {
     /// draws, each patch one vertex as a direct patch draw's, its indexed strips' indices of the
     /// type `restarts`: over the range the CPU gave, or, where
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
-    /// 0 through every command, each part running as many as its count at `counts` (part `p`'s
-    /// at `counts` plus `4 * p` bytes, which the count kernel wrote; none for a range the CPU
-    /// gave). With `apart`, one command of a run each of whose commands is a draw of its own.
+    /// 0 through every command, each part running as many as its count in `counts` (which the
+    /// count kernel wrote; none for a range the CPU gave). With `apart`, one command of a run each
+    /// of whose commands is a draw of its own.
     Commands {
         buffer: &'a IndirectCommandBuffer,
         first: u32,
@@ -1184,7 +1185,7 @@ enum Call<'a> {
         strides: &'a [u32],
         restarts: Option<IndexType>,
         range: Option<(&'a Buffer, u64)>,
-        counts: Option<&'a Placed>,
+        counts: Option<PartCounts>,
         apart: Option<Apart<'a>>,
     },
     /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`), with an indirect draw's
@@ -6672,7 +6673,7 @@ impl RenderCommandEncoder {
             self.execution_counts(range, &mut counted)?;
         }
         self.each_run(&runs, |encoder, at, run| {
-            let held = ((range_buffer, offset), counted[at].2.as_ref());
+            let held = ((range_buffer, offset), counted[at].2);
             encoder.draw_run(buffer, run, Some(held), aparts[at])
         })?;
         self.count_runs(buffer, &runs);
@@ -6723,7 +6724,7 @@ impl RenderCommandEncoder {
         &mut self,
         buffer: &IndirectCommandBuffer,
         run: &Run,
-        held: Option<((&Buffer, u64), Option<&Placed>)>,
+        held: Option<((&Buffer, u64), Option<PartCounts>)>,
         apart: bool,
     ) -> Result<(), Error> {
         if run.barrier {
@@ -6751,7 +6752,6 @@ impl RenderCommandEncoder {
         let execution = OnceCell::new();
         let drew = (start..end).try_for_each(|first| {
             let at = first - start;
-            let counts = counts.map(|counts| counts.past(4 * u64::from(at)));
             let one = Call::Commands {
                 buffer,
                 first,
@@ -6759,7 +6759,7 @@ impl RenderCommandEncoder {
                 strides: &run.strides,
                 restarts: run.primitives.restarts,
                 range,
-                counts: counts.as_ref(),
+                counts: counts.map(|counts| counts.past(at)),
                 apart: Some(Apart {
                     execution: &execution,
                     at,
@@ -6836,15 +6836,16 @@ impl RenderCommandEncoder {
     /// Ends the rendering, runs the device's count kernel over the range at device address
     /// `range` for each of `runs`, an execution of its commands in parts of its second, records one
     /// global barrier and begins the rendering again, loading what it stored. Each run's third is
-    /// then where its parts' counts lie, part `p`'s at that place plus `4 * p` bytes, in the
-    /// command buffer's ring.
+    /// then where its parts' counts lie, in the command buffer's ring. A run of more parts than the
+    /// device's `maxComputeWorkGroupCount` takes a dispatch, with a parameter block of its own, for
+    /// each [`PartCounts::block`] of them.
     ///
     /// Err: [`Error::Translation`] or [`Error::Vulkan`] where the kernel cannot be made;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     fn execution_counts(
         &mut self,
         range: u64,
-        runs: &mut [(Range<u32>, u32, Option<Placed>)],
+        runs: &mut [(Range<u32>, u32, Option<PartCounts>)],
     ) -> Result<(), Error> {
         use metal2vulkan::pipeline::{ExecutionCounts, OwnKernel};
         let pipeline = (self.core.own).pipeline(&self.core, OwnKernel::ExecutionCounts)?;
@@ -6864,35 +6865,40 @@ impl RenderCommandEncoder {
             let command = building.ordered_command()?;
             for (commands, part, counts) in runs.iter_mut() {
                 let parts = (commands.end - commands.start).div_ceil(*part);
-                let mut block = vec![0; ExecutionCounts::COUNTS_AT as usize + 4 * parts as usize];
-                for (at, word) in [
-                    (ExecutionCounts::RANGE_AT, range as u32),
-                    (ExecutionCounts::RANGE_AT + 4, (range >> 32) as u32),
-                    (ExecutionCounts::CAPACITY_AT, commands.end),
-                    (ExecutionCounts::PART_AT, *part),
-                    (ExecutionCounts::FIRST_AT, commands.start),
-                ] {
-                    block[at as usize..][..4].copy_from_slice(&word.to_le_bytes());
+                let each = PartCounts::block(core.limits.max_group_count[0]);
+                let mut bytes = Vec::new();
+                for first in (0..parts).step_by(each as usize) {
+                    let block = bytes.len();
+                    let counts = 4 * (parts - first).min(each) as usize;
+                    bytes.resize(block + ExecutionCounts::COUNTS_AT as usize + counts, 0);
+                    for (at, word) in [
+                        (ExecutionCounts::RANGE_AT, range as u32),
+                        (ExecutionCounts::RANGE_AT + 4, (range >> 32) as u32),
+                        (ExecutionCounts::CAPACITY_AT, commands.end),
+                        (ExecutionCounts::PART_AT, *part),
+                        (ExecutionCounts::FIRST_AT, commands.start + first * *part),
+                    ] {
+                        bytes[block + at as usize..][..4].copy_from_slice(&word.to_le_bytes());
+                    }
                 }
-                let placed = building.write_ring_placed(&block)?;
-                let at = u64::from(ExecutionCounts::COUNTS_AT);
-                *counts = Some(Placed {
-                    address: placed.address + at,
-                    offset: placed.offset + at,
-                    ..placed
-                });
-                let push = placed.address.to_le_bytes();
+                let placed = building.write_ring_placed(&bytes)?;
+                let at = PartCounts::new(placed, each);
+                *counts = Some(at);
                 // SAFETY: the command buffer is the current segment's and records outside any
                 // rendering; the pipeline is the device's, of its layout, the kernel's push field
                 // lies in the layout's one push range, of `PUSH_STAGES`, and its block in the
                 // ring, which the command buffer keeps until it retires.
                 unsafe {
                     building.bind_compute(core, command, pipeline);
-                    if building.push_needed(&push) {
-                        let layout = core.layout;
-                        (core.device).cmd_push_constants(command, layout, PUSH_STAGES, 0, &push);
+                    for first in (0..parts).step_by(each as usize) {
+                        let push = at.block_of(first).to_le_bytes();
+                        if building.push_needed(&push) {
+                            let (layout, stages) = (core.layout, PUSH_STAGES);
+                            (core.device).cmd_push_constants(command, layout, stages, 0, &push);
+                        }
+                        let groups = (parts - first).min(each);
+                        core.device.cmd_dispatch(command, groups, 1, 1);
                     }
-                    core.device.cmd_dispatch(command, parts, 1, 1);
                 }
             }
             building.barrier(command, Reach::Commands, Metric::OtherBarriers);

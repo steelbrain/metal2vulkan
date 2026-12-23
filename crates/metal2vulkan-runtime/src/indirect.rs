@@ -44,7 +44,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
 use metal2vulkan::metal::{IndexType, TessellationControlPointIndexType};
-use metal2vulkan::pipeline::IndirectDrawLayout;
+use metal2vulkan::pipeline::{ExecutionCounts, IndirectDrawLayout};
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
 use crate::buffer::heap_buffer_size_and_align;
@@ -65,6 +65,59 @@ use crate::render::{DrawPlace, Draws, RenderCompiled, VERTEX};
 use crate::ring::Placed;
 use crate::submit::Held;
 use crate::{Device, MemoryClass, SizeAndAlign};
+
+/// Where the count kernel (`metal2vulkan::pipeline::OwnKernel::ExecutionCounts`) wrote the counts
+/// of an execution's parts: in parameter blocks one after another in the command buffer's ring,
+/// each of [`block`](Self::block) parts but the last, each with a dispatch of its own.
+#[derive(Clone, Copy)]
+pub(crate) struct PartCounts {
+    /// The first block.
+    blocks: Placed,
+    /// The parts of a block.
+    each: u32,
+    /// The part these counts begin at.
+    first: u32,
+}
+
+impl PartCounts {
+    /// The counts that the kernel writes from `blocks` on, of `each` parts a block.
+    pub(crate) fn new(blocks: Placed, each: u32) -> PartCounts {
+        PartCounts {
+            blocks,
+            each,
+            first: 0,
+        }
+    }
+
+    /// The most parts of a block on a device whose `maxComputeWorkGroupCount` is `groups`, a
+    /// workgroup a part: an odd number, so that the next block starts at a multiple of 8, as the
+    /// kernel reads it.
+    pub(crate) const fn block(groups: u32) -> u32 {
+        const _: () = assert!(ExecutionCounts::COUNTS_AT % 8 == 4);
+        (groups - 1) | 1
+    }
+
+    /// The device address of the block that holds part `part`.
+    pub(crate) fn block_of(&self, part: u32) -> u64 {
+        let bytes = u64::from(ExecutionCounts::COUNTS_AT) + 4 * u64::from(self.each);
+        self.blocks.address + u64::from((self.first + part) / self.each) * bytes
+    }
+
+    /// Where part `part`'s count lies.
+    pub(crate) fn of(&self, part: u32) -> Placed {
+        let at = self.block_of(part) - self.blocks.address;
+        let within = 4 * u64::from((self.first + part) % self.each);
+        (self.blocks).past(at + u64::from(ExecutionCounts::COUNTS_AT) + within)
+    }
+
+    /// The counts from part `part` on.
+    pub(crate) fn past(&self, part: u32) -> PartCounts {
+        PartCounts {
+            first: self.first + part,
+            ..*self
+        }
+    }
+}
 
 /// The most templates of reset commands a device keeps, one per record layout.
 pub(crate) const TEMPLATES: usize = 16;
@@ -1497,10 +1550,9 @@ impl Execution {
 
     /// Records the execution of `buffer`'s commands `commands`, its parts from part `at` on, with
     /// `pipeline`, whose push bytes `push` the draw recorded for the first of them, each part
-    /// running as many as its count at `counts` says (that of the `p`th of them at `counts` plus
-    /// `4 * p` bytes) or, with none, all of them.
-    /// Where commands draw indexed strips, `restarts` is their indices' type
-    /// ([`Primitives::restarts`](crate::command_states::Primitives::restarts)).
+    /// running as many as its count in `counts` says, that of the `p`th of them part `p`'s, or,
+    /// with none, all of them. Where commands draw indexed strips, `restarts` is their indices'
+    /// type ([`Primitives::restarts`](crate::command_states::Primitives::restarts)).
     ///
     /// # Safety
     ///
@@ -1512,7 +1564,7 @@ impl Execution {
         (building, core, command): (&mut Building, &Core, vk::CommandBuffer),
         (pipeline, restarts): (vk::Pipeline, Option<IndexType>),
         push: &mut [u8],
-        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<&Placed>),
+        (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<PartCounts>),
         at: u32,
     ) {
         let layout = buffer.layout();
@@ -1550,7 +1602,7 @@ impl Execution {
                 });
                 for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
                     let count = (sequences - from).min(shapes.part);
-                    let counted = counts.map_or(0, |counts| counts.address + 4 * part as u64);
+                    let counted = counts.map_or(0, |counts| counts.of(part as u32).address);
                     let first = commands.start + from;
                     let stream = buffer.gpu_resource_id() + layout.command(first);
                     let size = u64::from(count) * u64::from(layout.stride());
@@ -1602,15 +1654,18 @@ impl Execution {
                                 None => {
                                     device.cmd_draw_indirect(command, records, place, count, stride)
                                 }
-                                Some(counts) => device.cmd_draw_indirect_count(
-                                    command,
-                                    records,
-                                    place,
-                                    counts.buffer,
-                                    counts.offset + 4 * part as u64,
-                                    count,
-                                    stride,
-                                ),
+                                Some(counts) => {
+                                    let counted = counts.of(part as u32);
+                                    device.cmd_draw_indirect_count(
+                                        command,
+                                        records,
+                                        place,
+                                        counted.buffer,
+                                        counted.offset,
+                                        count,
+                                        stride,
+                                    )
+                                }
                             }
                         }
                         building.count(Metric::IndirectRecordDraws);

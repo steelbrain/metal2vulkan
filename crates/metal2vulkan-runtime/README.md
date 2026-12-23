@@ -9581,10 +9581,11 @@ of its command buffer reads: a render pass's end orders its writes before every 
   where a buffer holds it when the command runs, the one form for every range the GPU reads,
   location 0 included: the rendering ends, the device's count kernel (the translator's
   `OwnKernel::ExecutionCounts`, made at its first use and counted in `pipelines_created`) runs one
-  workgroup a part, reads the range and writes each part's count into the command buffer's ring,
-  one global barrier follows, and the rendering begins again, loading what it stored. The parts
-  run from command 0, each through the range's last command (its `sequenceCountAddress`), none
-  past it and none wholly before its location; in the part that holds the location, the vertex
+  workgroup a part (in dispatches of at most `maxComputeWorkGroupCount` parts), reads the range and
+  writes each part's count into the command buffer's ring, one global barrier follows, and the
+  rendering begins again, loading what it stored. The parts run from command 0, each through the
+  range's last command (its `sequenceCountAddress`), none past it and none wholly before its
+  location; in the part that holds the location, the vertex
   function returns before its body for each command before it. A range past the buffer's
   commands is clamped to them. A range the CPU gives (`execute_commands_in_buffer`) runs no
   kernel.

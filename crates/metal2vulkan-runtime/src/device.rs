@@ -671,6 +671,10 @@ pub struct DeviceOptions {
     /// buffer's records (`floor::IndirectCommandForm::Draws`), so that an execution takes several.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) record_draws_cap: Option<u32>,
+    /// For the device tests: caps `maxComputeWorkGroupCount` on each axis as an encoder reads it, so
+    /// that a dispatch splits. The Vulkan device is the same.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) group_count_cap: Option<u32>,
 }
 
 /// Takes a lock. A panic while another thread held it leaves what it guards usable (a queue, the
@@ -1017,6 +1021,12 @@ impl Device {
             arena_budget: crate::arena::budget(&capabilities.memory, max_block_len),
             max_framebuffer: [limits.max_framebuffer_width, limits.max_framebuffer_height],
             max_vertex_stride: limits.max_vertex_input_binding_stride,
+        };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let limits = EncoderLimits {
+            max_group_count: (limits.max_group_count)
+                .map(|axis| axis.min(options.group_count_cap.unwrap_or(u32::MAX))),
+            ..limits
         };
         let resolve_modes = ResolveModes {
             depth: vulkan12.supported_depth_resolve_modes,
