@@ -674,26 +674,8 @@ fn profitable(
             let ints = const_loads::integers_only(types, inst.ty);
             let candidate = match &inst.kind {
                 InstKind::Phi { .. } => nested_header && ints,
-                InstKind::BinOp { op, .. } => !op.is_float() && ints,
-                InstKind::ICmp { .. } => true,
-                InstKind::Cast {
-                    op: CastOp::Trunc | CastOp::ZExt | CastOp::SExt,
-                    ..
-                } => ints,
-                InstKind::Select { .. }
-                | InstKind::Freeze(_)
-                | InstKind::ExtractElement { .. }
-                | InstKind::InsertElement { .. }
-                | InstKind::ShuffleVector { .. }
-                | InstKind::ExtractValue { .. }
-                | InstKind::InsertValue { .. } => ints,
-                InstKind::Gep { .. } => true,
-                InstKind::Load {
-                    volatile: false,
-                    atomic: None,
-                    ..
-                } => ints,
-                _ => false,
+                InstKind::ICmp { .. } | InstKind::Gep { .. } => true,
+                kind => evaluated(kind) && ints,
             };
             if let Some(slot) = inside.get_mut(i.index()) {
                 *slot = candidate;
@@ -770,6 +752,28 @@ fn profitable(
     Ok(decided)
 }
 
+/// Whether an iteration's evaluation ([`Sim::eval`]) computes `kind` over constants: no float
+/// arithmetic, comparison or conversion (module docs).
+fn evaluated(kind: &InstKind) -> bool {
+    match kind {
+        InstKind::BinOp { op, .. } => !op.is_float(),
+        InstKind::Cast { op, .. } => matches!(op, CastOp::Trunc | CastOp::ZExt | CastOp::SExt),
+        InstKind::Load {
+            volatile, atomic, ..
+        } => !volatile && atomic.is_none(),
+        InstKind::ICmp { .. }
+        | InstKind::Select { .. }
+        | InstKind::Freeze(_)
+        | InstKind::ExtractElement { .. }
+        | InstKind::InsertElement { .. }
+        | InstKind::ShuffleVector { .. }
+        | InstKind::ExtractValue { .. }
+        | InstKind::InsertValue { .. }
+        | InstKind::Gep { .. } => true,
+        _ => false,
+    }
+}
+
 /// The texel offset a texture operation `inst` reads, if it reads one.
 fn texel_offset(inst: &Inst) -> Option<Value> {
     let (_, AirIntrinsic::Texture(t), call) = inst.kind.air_call()? else {
@@ -824,12 +828,12 @@ impl Sim<'_> {
             .insts
             .get(i)
             .ok_or_else(|| invariant("instruction out of range"))?;
-        let ty = inst.ty;
-        let mut ops = Vec::new();
-        match &inst.kind {
-            InstKind::Phi { .. } => {}
-            kind => kind.for_each_value(|v| ops.push(v)),
+        if !evaluated(&inst.kind) {
+            self.memo.push((i, None));
+            return Ok(None);
         }
+        let mut ops = Vec::new();
+        inst.kind.for_each_value(|v| ops.push(v));
         let mut cs = Vec::with_capacity(ops.len());
         for v in ops {
             match self.eval(v, vals, (&mut *f, globals), m)? {
@@ -841,41 +845,12 @@ impl Sim<'_> {
             }
         }
         let r = match (&inst.kind, cs.as_slice()) {
-            (InstKind::BinOp { op, .. }, &[a, b]) if !op.is_float() => f.binop(*op, ty, a, b, m)?,
-            (InstKind::ICmp { pred, .. }, &[a, b]) => f.icmp(*pred, ty, a, b, m)?,
-            (
-                InstKind::Cast {
-                    op: op @ (CastOp::Trunc | CastOp::ZExt | CastOp::SExt),
-                    ..
-                },
-                &[x],
-            ) => f.cast(*op, x, ty, m)?,
             (InstKind::Select { .. }, &[c, t, e]) => match f.int(c) {
                 Some(0) => Some(e),
                 Some(_) => Some(t),
                 None => None,
             },
-            (InstKind::Freeze(_), &[x]) => f.freeze(x, m)?,
-            (InstKind::ExtractElement { .. }, &[v, x]) => f.extract_element(v, x, m)?,
-            (InstKind::InsertElement { .. }, &[v, e, x]) => f.insert_element(ty, v, e, x, m)?,
-            (InstKind::ExtractValue { indices, .. }, &[a]) => f.extract_value(a, indices, m)?,
-            (InstKind::InsertValue { indices, .. }, &[a, v]) => f.insert_value(a, v, indices, m)?,
-            (InstKind::ShuffleVector { mask, .. }, &[a, b]) => f.shuffle(ty, a, b, mask, m)?,
-            (
-                InstKind::Gep {
-                    src_ty, inbounds, ..
-                },
-                ops,
-            ) => const_loads::constant_field_address(f, globals, (*src_ty, *inbounds, ty), ops, m)?,
-            (
-                InstKind::Load {
-                    volatile: false,
-                    atomic: None,
-                    ..
-                },
-                &[p],
-            ) => const_loads::constant_field_load(f, globals, p, ty, m)?,
-            _ => None,
+            (kind, ops) => f.inst(kind, inst.ty, ops, globals, m)?,
         };
         // An undefined value decides nothing here.
         let r = r.filter(|&c| {

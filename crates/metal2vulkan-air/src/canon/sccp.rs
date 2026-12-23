@@ -72,7 +72,6 @@ use crate::ir::{
     Users, Value,
 };
 
-use super::const_loads;
 use super::fold::{FloatClass, Folder, Parts};
 use super::rewrite::{apply, filled, hold, invariant, scoped, BodyEdit};
 
@@ -1510,7 +1509,10 @@ impl<'b> Solver<'b> {
             .copied()
             .unwrap_or(BlockId::new(0));
         let ty = inst.ty;
-        let never = |_: &mut Folder<'_>, _: &[ConstId], _: &mut Meter| Ok(None);
+        let globals = cx.globals;
+        let fold = |f: &mut Folder<'_>, c: &[ConstId], m: &mut Meter| {
+            f.inst(&inst.kind, ty, c, globals, m)
+        };
         let new = match &inst.kind {
             InstKind::BinOp { op, fmf, a, b, .. } => {
                 let op = *op;
@@ -1522,85 +1524,32 @@ impl<'b> Solver<'b> {
                 };
                 match folded {
                     Some(lat) => lat,
-                    None => self.pure(&[*a, *b], cx, m, held, |f, c, m| match c {
-                        [x, y] => f.binop(op, ty, *x, *y, m),
-                        _ => Ok(None),
-                    })?,
+                    None => self.pure(&[*a, *b], cx, m, held, fold)?,
                 }
             }
-            InstKind::ICmp { pred, a, b } => {
-                let pred = *pred;
-                self.pure(&[*a, *b], cx, m, held, |f, c, m| match c {
-                    [x, y] => f.icmp(pred, ty, *x, *y, m),
-                    _ => Ok(None),
-                })?
+            InstKind::ICmp { a, b, .. }
+            | InstKind::FCmp { a, b, .. }
+            | InstKind::ExtractElement { vec: a, idx: b } => {
+                self.pure(&[*a, *b], cx, m, held, fold)?
             }
-            InstKind::FCmp { pred, a, b, .. } => {
-                let pred = *pred;
-                self.pure(&[*a, *b], cx, m, held, |f, c, m| match c {
-                    [x, y] => f.fcmp(pred, ty, *x, *y, m),
-                    _ => Ok(None),
-                })?
-            }
-            InstKind::Cast { op, v } => {
-                let op = *op;
-                self.pure(&[*v], cx, m, held, |f, c, m| match c {
-                    [x] => f.cast(op, *x, ty, m),
-                    _ => Ok(None),
-                })?
-            }
-            InstKind::Freeze(v) => self.pure(&[*v], cx, m, held, |f, c, m| match c {
-                [x] => f.freeze(*x, m),
-                _ => Ok(None),
-            })?,
-            InstKind::ExtractElement { vec, idx } => {
-                self.pure(&[*vec, *idx], cx, m, held, |f, c, m| match c {
-                    [v, x] => f.extract_element(*v, *x, m),
-                    _ => Ok(None),
-                })?
-            }
+            InstKind::Cast { v, .. }
+            | InstKind::Freeze(v)
+            | InstKind::FNeg { v, .. }
+            | InstKind::ExtractValue { agg: v, .. } => self.pure(&[*v], cx, m, held, fold)?,
             InstKind::InsertElement { vec, elt, idx } => {
-                self.placed(&[*vec, *elt, *idx], cx, m, held, |f, c, m| match c {
-                    [v, e, x] => f.insert_element(ty, *v, *e, *x, m),
-                    _ => Ok(None),
-                })?
+                self.placed(&[*vec, *elt, *idx], cx, m, held, fold)?
             }
-            InstKind::ExtractValue { agg, indices } => {
-                self.pure(&[*agg], cx, m, held, |f, c, m| match c {
-                    [a] => f.extract_value(*a, indices, m),
-                    _ => Ok(None),
-                })?
+            InstKind::InsertValue { agg: a, val: b, .. } | InstKind::ShuffleVector { a, b, .. } => {
+                self.placed(&[*a, *b], cx, m, held, fold)?
             }
-            InstKind::InsertValue { agg, val, indices } => {
-                self.placed(&[*agg, *val], cx, m, held, |f, c, m| match c {
-                    [a, v] => f.insert_value(*a, *v, indices, m),
-                    _ => Ok(None),
-                })?
-            }
-            InstKind::FNeg { v, .. } => self.pure(&[*v], cx, m, held, never)?,
-            InstKind::ShuffleVector { a, b, mask } => {
-                self.placed(&[*a, *b], cx, m, held, |f, c, m| match c {
-                    [x, y] => f.shuffle(ty, *x, *y, mask, m),
-                    _ => Ok(None),
-                })?
-            }
-            InstKind::Gep {
-                src_ty,
-                base,
-                indices,
-                inbounds,
-            } => match self.lat(*base) {
+            InstKind::Gep { base, indices, .. } => match self.lat(*base) {
                 // An address in an unsupplied constant's global, whatever its indices.
                 Lat::Fc(i) => Lat::Fc(i),
                 _ => {
                     let mut ops = Vec::with_capacity(indices.len() + 1);
                     ops.push(*base);
                     ops.extend_from_slice(indices);
-                    // A field of a constant global SCCP reads is its address constant.
-                    let (gep, globals) = ((*src_ty, *inbounds, ty), cx.globals);
-                    self.pure(&ops, cx, m, held, |f, c, m| {
-                        const_loads::constant_field_address(f, globals, gep, c, m)
-                    })?
+                    self.pure(&ops, cx, m, held, fold)?
                 }
             },
             InstKind::Select { c, t, f, .. } => {
@@ -1645,8 +1594,7 @@ impl<'b> Solver<'b> {
                             .map_or(Lat::Bottom, Lat::Const)
                     }
                     // An integer or pointer field of a constant global: the initializer's constant.
-                    _ => const_loads::constant_field_load(&mut cx.folder, cx.globals, k, ty, m)?
-                        .map_or(Lat::Bottom, Lat::Const),
+                    _ => fold(&mut cx.folder, &[k], m)?.map_or(Lat::Bottom, Lat::Const),
                 },
             },
             InstKind::Call(call) if is_normalize(&inst.kind) => match call.args.first() {

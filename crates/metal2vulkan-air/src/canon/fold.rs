@@ -25,8 +25,12 @@ use crate::bitcode::mask;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntOp;
-use crate::ir::{BinOp, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant, DataLayout};
-use crate::ir::{FloatPredicate, IntPredicate, Type, TypeId, TypeTable, Value};
+use crate::ir::{
+    Arena, BinOp, CastOp, Const, ConstExpr, ConstId, ConstTable, Constant, DataLayout,
+};
+use crate::ir::{
+    FloatPredicate, Global, GlobalId, InstKind, IntPredicate, Type, TypeId, TypeTable, Value,
+};
 
 use super::const_loads;
 
@@ -252,6 +256,49 @@ impl Folder<'_> {
             return Ok(None);
         };
         self.mk(ty, Const::Int(v & mask(u32::from(w))), m).map(Some)
+    }
+
+    /// The value of instruction `kind`, typed `ty`, over the constants `ops`, its operands in order
+    /// (`InstKind::for_each_value`): an integer operation, a comparison, a cast, a `freeze`, the
+    /// parts of vectors and aggregates, and the address and the load of a field of one of
+    /// `globals` ([`const_loads`]). `None` for one that does not fold, and for every other kind.
+    pub fn inst(
+        &mut self,
+        kind: &InstKind,
+        ty: TypeId,
+        ops: &[ConstId],
+        globals: &Arena<GlobalId, Global>,
+        m: &mut Meter,
+    ) -> Result<Option<ConstId>, Error> {
+        match (kind, ops) {
+            (InstKind::BinOp { op, .. }, &[a, b]) => self.binop(*op, ty, a, b, m),
+            (InstKind::ICmp { pred, .. }, &[a, b]) => self.icmp(*pred, ty, a, b, m),
+            (InstKind::FCmp { pred, .. }, &[a, b]) => self.fcmp(*pred, ty, a, b, m),
+            (InstKind::Cast { op, .. }, &[v]) => self.cast(*op, v, ty, m),
+            (InstKind::Freeze(_), &[v]) => self.freeze(v, m),
+            (InstKind::ExtractElement { .. }, &[v, i]) => self.extract_element(v, i, m),
+            (InstKind::InsertElement { .. }, &[v, e, i]) => self.insert_element(ty, v, e, i, m),
+            (InstKind::ExtractValue { indices, .. }, &[a]) => self.extract_value(a, indices, m),
+            (InstKind::InsertValue { indices, .. }, &[a, v]) => self.insert_value(a, v, indices, m),
+            (InstKind::ShuffleVector { mask, .. }, &[a, b]) => self.shuffle(ty, a, b, mask, m),
+            (
+                InstKind::Gep {
+                    src_ty, inbounds, ..
+                },
+                ops,
+            ) => {
+                const_loads::constant_field_address(self, globals, (*src_ty, *inbounds, ty), ops, m)
+            }
+            (
+                InstKind::Load {
+                    volatile: false,
+                    atomic: None,
+                    ..
+                },
+                &[p],
+            ) => const_loads::constant_field_load(self, globals, p, ty, m),
+            _ => Ok(None),
+        }
     }
 
     /// `a op b` over scalar integers.
