@@ -6087,8 +6087,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - Each level `generate_mipmaps` makes of a `BGR10_XR` texture is within one code of the average of
   the level above it, by the device's own filter and rounding, and Metal's is that average rounded.
   Each level is made from the one above, so the difference carries down: at the sixth level of a 64
-  by 64 texture a colour is two codes from Metal's on an RX 7900 XTX, a Radeon 780M and an RTX 5080
-  (`blit-generated-mipmaps-bgr10xr`).
+  by 64 texture a colour is two codes from Metal's on an RX 7900 XTX, a Radeon 780M, an Iris Xe and
+  on an RTX 2080, 3090 and 5080 (`blit-generated-mipmaps-bgr10xr`).
 - The levels `generate_mipmaps` makes of a `BGR10_XR` texture hold in each word's two top bits the
   average of the level above's, where an M3 Max writes ones (`blit-generated-mipmaps-bgr10xr`).
   No shader reads them: a program sees them only in a level's bytes it copies out.
