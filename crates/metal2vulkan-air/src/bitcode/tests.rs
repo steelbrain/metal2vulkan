@@ -214,28 +214,12 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ModuleTables, Error> {
     decode_module(bytes, DecodeOptions::default(), &mut meter())
 }
 
-/// Every option on: what a decode keeps for the writer and for comparisons across LLVM majors.
-pub(super) const KEEP_ALL: DecodeOptions = DecodeOptions {
-    enum_attrs: true,
-    drop_unused_markers: true,
-};
+/// What a decode keeps for the writer: the uninterpreted enum attributes.
+const KEEP_ENUMS: DecodeOptions = DecodeOptions { enum_attrs: true };
 
 /// Decode keeping the uninterpreted enum attributes.
 fn decode_keeping_enums(bytes: &[u8]) -> Result<ModuleTables, Error> {
-    let opts = DecodeOptions {
-        enum_attrs: true,
-        ..DecodeOptions::default()
-    };
-    decode_module(bytes, opts, &mut meter())
-}
-
-/// Decode for a comparison across LLVM majors: unused marker declarations removed.
-pub(super) fn decode_compared(bytes: &[u8]) -> Result<ModuleTables, Error> {
-    let opts = DecodeOptions {
-        drop_unused_markers: true,
-        ..DecodeOptions::default()
-    };
-    decode_module(bytes, opts, &mut meter())
+    decode_module(bytes, KEEP_ENUMS, &mut meter())
 }
 
 /// Verify the decoded tables and bodies through the IR verifier.
@@ -850,7 +834,7 @@ fn attribute_lists_decode_in_linear_work() {
     });
     let cap = 16 * (ops + groups.len() as u64) + 4096;
     let mut m = Meter::with_caps(&Budget::default(), cap, 256 << 20);
-    let t = decode_module(&bytes, KEEP_ALL, &mut m).unwrap();
+    let t = decode_module(&bytes, KEEP_ENUMS, &mut m).unwrap();
     assert!(m.work() <= cap);
     let n = usize::try_from(N).unwrap();
     let r = t.attr_lists[0]
@@ -1518,7 +1502,7 @@ pub(super) fn mutate(bytes: &[u8]) {
     let words = bytes.len() / 4;
     for cut in 0..words {
         let mut m = Meter::with_caps(&Budget::default(), 1 << 24, 64 << 20);
-        let _ = decode_module(&bytes[..cut * 4], KEEP_ALL, &mut m);
+        let _ = decode_module(&bytes[..cut * 4], KEEP_ENUMS, &mut m);
         assert!(m.work() <= 1 << 24);
     }
     let mut rng = XorShift(0x9E37_79B9_7F4A_7C15);
@@ -1529,7 +1513,7 @@ pub(super) fn mutate(bytes: &[u8]) {
             b[bit / 8] ^= 1 << (bit % 8);
         }
         let mut m = Meter::with_caps(&Budget::default(), 1 << 24, 64 << 20);
-        let _ = decode_module(&b, KEEP_ALL, &mut m);
+        let _ = decode_module(&b, KEEP_ENUMS, &mut m);
     }
 }
 
@@ -1676,16 +1660,14 @@ fn check_fixture(t: &ModuleTables, text: &str, what: &Path) {
     named.sort();
     expected.sort();
     assert_eq!(named, expected, "{what:?}: named metadata");
-    // Value numbering: every global, then every function (a marker declaration decode removed
-    // without a constant), then the module constants.
-    let removed = t.values.iter().filter(|v| v.id.is_none()).count();
-    let (g, f) = (p.globals.len(), p.funcs.len() + removed);
+    // Value numbering: every global, then every function, then the module constants.
+    let (g, f) = (p.globals.len(), p.funcs.len());
     for (i, v) in t.values.iter().enumerate() {
-        let c = v.id.map(|c| &p.consts.get(c).unwrap().value);
+        let c = &p.consts.get(v.id).unwrap().value;
         let ok = match c {
-            Some(Const::GlobalAddr(_)) => i < g,
-            None | Some(Const::FuncAddr(_)) => (g..g + f).contains(&i),
-            Some(_) => i >= g + f,
+            Const::GlobalAddr(_) => i < g,
+            Const::FuncAddr(_) => (g..g + f).contains(&i),
+            _ => i >= g + f,
         };
         assert!(ok, "{what:?}: value {i} is {c:?}");
     }
@@ -1925,7 +1907,7 @@ fn typed_pointer_fixtures_keep_their_pointees() {
             let params = t.types.params(u64::from(fn_idx)).unwrap();
             for &p in params {
                 let bc = t.types.get(u64::from(p)).unwrap();
-                if matches!(t.parts.types.get(bc.ty.unwrap()), Some(Type::Ptr { .. })) {
+                if matches!(t.parts.types.get(bc.ty), Some(Type::Ptr { .. })) {
                     assert!(
                         bc.pointee.is_some(),
                         "{air_ll:?}: untyped parameter pointer"
@@ -1942,7 +1924,7 @@ fn typed_pointer_fixtures_keep_their_pointees() {
 fn function_bc_types(t: &ModuleTables) -> Vec<(crate::ir::FuncId, u32)> {
     t.values
         .iter()
-        .filter_map(|v| match t.parts.consts.get(v.id?)?.value {
+        .filter_map(|v| match t.parts.consts.get(v.id)?.value {
             Const::FuncAddr(f) => Some((f, v.object_bc_type.expect("function type recorded"))),
             _ => None,
         })
@@ -2060,7 +2042,9 @@ fn opaque_intrinsic_name(name: &str) -> String {
 /// `captures(none)`). Definitions are compared in order and declarations as a set: the opaque text
 /// is `llvm-dis` of the typed module, and LLVM's reader re-mangles a typed-pointer intrinsic
 /// (`llvm.memcpy.p0i8.p0i8.i64` to `llvm.memcpy.p0.p0.i64`) into a new declaration after the
-/// module's others, so a declaration's position is the reader's.
+/// module's others, so a declaration's position is the reader's. The declarations of
+/// `llvm.lifetime.*`, whose calls decode drops, are left out: LLVM 22 took the size operand the
+/// typed spelling has.
 fn pointee_free_summary(t: &ModuleTables) -> Vec<String> {
     let p = &t.parts;
     let name = |s| opaque_intrinsic_name(&String::from_utf8_lossy(p.symbols.get(s).unwrap()));
@@ -2085,7 +2069,7 @@ fn pointee_free_summary(t: &ModuleTables) -> Vec<String> {
         );
         if f.body.is_some() {
             out.push(line);
-        } else {
+        } else if !name(f.name).starts_with("llvm.lifetime.") {
             declared.push(line);
         }
     }
@@ -2130,8 +2114,8 @@ fn typed_and_opaque_fixtures_agree_modulo_pointees() {
         let args = [std::ffi::OsStr::new("metal-as"), air_ll.as_os_str()];
         let typed = assemble(Path::new("xcrun"), &args, &air)
             .unwrap_or_else(|| panic!("xcrun metal-as rejected {air_ll:?}"));
-        let o = decode_compared(stream_of(&opaque)).unwrap();
-        let t = decode_compared(stream_of(&typed)).unwrap();
+        let o = decode(stream_of(&opaque)).unwrap();
+        let t = decode(stream_of(&typed)).unwrap();
         assert_eq!(pointee_free_summary(&o), pointee_free_summary(&t), "{ll:?}");
         assert!(o.types.iter().all(|b| b.pointee.is_none()), "{ll:?}");
         assert!(t.types.iter().any(|b| b.pointee.is_some()), "{ll:?}");

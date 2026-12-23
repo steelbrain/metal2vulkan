@@ -146,8 +146,6 @@ pub(crate) struct FnCx<'c> {
     pub inst_total: &'c mut u64,
     /// Collect each call's uninterpreted enum attributes ([`DecodedBody::call_enums`]).
     pub keep_enums: bool,
-    /// Collect the constants each dropped marker call named ([`DecodedBody::marker_consts`]).
-    pub keep_marker_operands: bool,
 }
 
 /// A decoded body and the argument names from the function's symbol table.
@@ -158,9 +156,6 @@ pub(crate) struct DecodedBody {
     /// With [`FnCx::keep_enums`], each call with uninterpreted enum attributes and those
     /// attributes by position.
     pub call_enums: Vec<(InstId, SiteEnums)>,
-    /// With [`FnCx::keep_marker_operands`], every constant operand of a dropped marker call, in
-    /// call order (repeats included).
-    pub marker_consts: Vec<ConstId>,
 }
 
 /// Decode the `FUNCTION` block just entered, for function `func`.
@@ -198,7 +193,6 @@ pub(crate) fn decode(
         records: 0,
         dropped: Vec::new(),
         call_enums: Vec::new(),
-        marker_consts: Vec::new(),
         ret,
         func,
     };
@@ -258,8 +252,6 @@ struct FnDecoder {
     dropped: Vec<u32>,
     /// Calls with uninterpreted enum attributes, when the context keeps them.
     call_enums: Vec<(InstId, SiteEnums)>,
-    /// The constant operands of the dropped marker calls, when the context keeps them.
-    marker_consts: Vec<ConstId>,
     ret: TypeId,
     /// The function this block defines, to name it where a declaration mismatch is reported.
     func: FuncId,
@@ -345,7 +337,7 @@ impl FnDecoder {
             usize::try_from(id)
                 .ok()
                 .and_then(|i| values.get(i))
-                .and_then(|v| v.id)
+                .map(|v| v.id)
         };
         let mut ccx = ConstCx {
             bc_types: cx.bc_types,
@@ -1545,14 +1537,6 @@ impl FnDecoder {
             ),
         };
         if dropped {
-            if cx.keep_marker_operands {
-                for a in &args {
-                    if let Value::Const(c) = a {
-                        m.grow(&mut self.marker_consts, 1)?;
-                        self.marker_consts.push(*c);
-                    }
-                }
-            }
             return self.drop_call(s, cx, m);
         }
         let mut enums = SiteEnums::default();
@@ -1782,7 +1766,6 @@ impl FnDecoder {
             body: Body { blocks, insts },
             param_names: self.param_names,
             call_enums: self.call_enums,
-            marker_consts: self.marker_consts,
         })
     }
 }
@@ -1869,7 +1852,7 @@ fn lookup(
 ) -> Option<(Value, TypeId)> {
     match id.checked_sub(module_count) {
         None => {
-            let c = values.get(id as usize)?.id?;
+            let c = values.get(id as usize)?.id;
             Some((Value::Const(c), consts.ty(c)?))
         }
         Some(l) => local.get(l as usize).copied(),

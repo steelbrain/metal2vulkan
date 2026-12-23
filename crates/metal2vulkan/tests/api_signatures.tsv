@@ -465,7 +465,7 @@ const-value	metal2vulkan-air::container::FAT_MAGIC_64	[0xCA, 0xFE, 0xBA, 0xBF]
 const-value	metal2vulkan-air::container::MTLB_MAGIC	*b"MTLB"
 const-value	metal2vulkan-air::container::UNIVERSAL_MAGIC	[0xCB, 0xFE, 0xBA, 0xBE]
 const-value	metal2vulkan-air::container::WRAPPER_MAGIC	[0xDE, 0xC0, 0x17, 0x0B]
-const-value	metal2vulkan-air::intrinsics::UNDECODED	&[("air.function_constant_predicate", "no declaration observed in the corpus or the fixtures"), ("air.set_intersection_function_table.", "no declaration observed in the corpus or the fixtures"), ("air.convert.f.f8e4m3.", FP8_NARROWING), ("air.convert.f.f8e4m3fn.", FP8_NARROWING), ("air.convert.f.f8e5m2.", FP8_NARROWING), ("air.get_imageblock_samples", MULTISAMPLE_IMAGEBLOCK), ("air.get_imageblock_num_colors", MULTISAMPLE_IMAGEBLOCK), ("air.get_color_coverage_mask", MULTISAMPLE_IMAGEBLOCK), ("air.store.implicit_imageblock.mask.", MULTISAMPLE_IMAGEBLOCK), ("llvm.trap", TRAP)]
+const-value	metal2vulkan-air::intrinsics::UNDECODED	&[("air.function_constant_predicate", "no declaration observed in the corpus or the fixtures"), ("air.set_intersection_function_table.", "no declaration observed in the corpus or the fixtures"), ("air.convert.f.f8e4m3.", FP8_NARROWING), ("air.convert.f.f8e4m3fn.", FP8_NARROWING), ("air.convert.f.f8e5m2.", FP8_NARROWING), ("air.get_imageblock_samples", MULTISAMPLE_IMAGEBLOCK), ("air.get_imageblock_num_colors", MULTISAMPLE_IMAGEBLOCK), ("air.get_color_coverage_mask", MULTISAMPLE_IMAGEBLOCK), ("air.store.implicit_imageblock.mask.", MULTISAMPLE_IMAGEBLOCK), ("air.get_data_pointer_private_tensor.", TENSOR_ELEMENTS), ("air.get_stride_private_tensor.", TENSOR_ELEMENTS), ("llvm.trap", TRAP)]
 const-value	metal2vulkan-air::intrinsics::UNDECODED_FEATURES	&[("air.set_intersection_function_table.", Feature::IntersectionFunctionTable), ("air.get_imageblock_samples", Feature::Imageblocks), ("air.get_imageblock_num_colors", Feature::Imageblocks), ("air.get_color_coverage_mask", Feature::Imageblocks), ("air.store.implicit_imageblock.mask.", Feature::Imageblocks)]
 const-value	metal2vulkan-air::tensor_ops::DESCRIPTOR_BYTES	20
 const-value	metal2vulkan-air::tensor_ops::PREFIX	b"__tensorops_impl_matmul2d_op_"
@@ -1058,7 +1058,6 @@ field	metal2vulkan-air::abi::VisibleFunctionRef.target	pub target: VisibleTarget
 field	metal2vulkan-air::abi::VisibleOutput.type_name	pub type_name: Option<DiagName>
 field	metal2vulkan-air::abi::VisibleParam.kind	pub kind: VisibleParamKind
 field	metal2vulkan-air::abi::VisibleParam.param	pub param: u32
-field	metal2vulkan-air::bitcode::DecodeOptions.drop_unused_markers	pub drop_unused_markers: bool
 field	metal2vulkan-air::bitcode::DecodeOptions.enum_attrs	pub enum_attrs: bool
 field	metal2vulkan-air::bitcode::MdKinds.loop_hints	pub loop_hints: Option<u64>
 field	metal2vulkan-air::bitcode::MdKinds.range	pub range: Option<u64>
@@ -1073,7 +1072,7 @@ field	metal2vulkan-air::bitcode::ModuleTables.sync_scopes	pub sync_scopes: Vec<O
 field	metal2vulkan-air::bitcode::ModuleTables.types	pub types: BitcodeTypes
 field	metal2vulkan-air::bitcode::ModuleTables.values	pub values: Vec<ModuleValue>
 field	metal2vulkan-air::bitcode::ModuleValue.bc_type	pub bc_type: Option<u32>
-field	metal2vulkan-air::bitcode::ModuleValue.id	pub id: Option<ConstId>
+field	metal2vulkan-air::bitcode::ModuleValue.id	pub id: ConstId
 field	metal2vulkan-air::bitcode::ModuleValue.object_bc_type	pub object_bc_type: Option<u32>
 field	metal2vulkan-air::bitcode::SiteEnums.func	pub func: EnumAttrs
 field	metal2vulkan-air::bitcode::SiteEnums.params	pub params: Vec<EnumAttrs>

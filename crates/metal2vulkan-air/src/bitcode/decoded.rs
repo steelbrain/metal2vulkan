@@ -37,23 +37,14 @@ impl Decoded {
     }
 }
 
-/// What a decode keeps beyond what translation reads. The default keeps neither, which is what
-/// translation uses: neither changes what the module computes, and neither is free (each costs
-/// memory or a pass over every instruction).
+/// What a decode keeps beyond what translation reads. The default keeps nothing, which is what
+/// translation uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DecodeOptions {
     /// Record the enum attributes the IR does not interpret, by function and call site
     /// ([`Decoded::enum_attrs`]), for a writer that must hand Metal's compiler the module as
     /// written.
     pub enum_attrs: bool,
-    /// Remove each marker declaration (`llvm.lifetime.*`, `llvm.assume`,
-    /// `llvm.experimental.noalias.scope.decl`) that no use survives once its calls are dropped,
-    /// with its address constant, every constant only the dropped calls named, and the types only
-    /// the removed used, renumbering what remains in order: what is left of such a declaration and
-    /// its calls is how an LLVM major spells the marker, so a decoded module compared across majors
-    /// (a golden printout, the typed and opaque spellings of one program) needs it gone.
-    /// Translation does not: entry pruning keeps only what the entry reaches.
-    pub drop_unused_markers: bool,
 }
 
 /// The typed-pointer pointees the IR erases, kept for decode-time ABI cross-checks only (parameter
@@ -129,9 +120,7 @@ impl PointeeTable {
         };
         for v in &t.values {
             m.tick(1)?;
-            let Some(Const::FuncAddr(f)) =
-                v.id.and_then(|c| t.parts.consts.get(c)).map(|c| &c.value)
-            else {
+            let Some(Const::FuncAddr(f)) = t.parts.consts.get(v.id).map(|c| &c.value) else {
                 continue;
             };
             let Some(fn_bc) = v.object_bc_type else {

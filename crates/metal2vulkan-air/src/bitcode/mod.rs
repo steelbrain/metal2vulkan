@@ -11,11 +11,9 @@
 //! decoded before them, and associated with the defined functions in record order; once the
 //! module block ends the association is checked against `VSTOFFSET` and the symbol table's
 //! function offsets. Calls to markers (`llvm.lifetime.*` and the like) are dropped as they are
-//! read. Two things translation does not read are kept only when a decode asks
-//! ([`DecodeOptions`]): the enum attributes the IR does not interpret ([`EnumAttrTable`]), for a
-//! writer that hands the module back as written; and the removal of a marker declaration no use
-//! survives, with what only it used, the rest renumbered in order (`markers`), so that how an LLVM
-//! major spells a marker does not reach a decoded module that is compared across majors.
+//! read. The enum attributes the IR does not interpret ([`EnumAttrTable`]), which translation does not
+//! read, are kept only when a decode asks ([`DecodeOptions`]), for a writer that hands the module
+//! back as written.
 //!
 //! Records outside the accepted subset are typed errors: a code LLVM defines but the typed model
 //! does not cover is `Unsupported` (an input construct with its code), a code LLVM does not define
@@ -31,7 +29,6 @@ mod enum_attrs;
 mod function;
 #[cfg(test)]
 mod function_tests;
-mod markers;
 mod metadata;
 mod module;
 mod sampler_literals;
@@ -56,9 +53,8 @@ use crate::ir::{ConstId, FuncId, ModuleParts, SyncScope};
 /// One module-level value (global, function, or module constant) in bitcode value-id order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ModuleValue {
-    /// The value as an IR constant (globals and functions as `GlobalAddr`/`FuncAddr`); `None`
-    /// for a marker declaration decode removed because no use of it survives (`markers`).
-    pub id: Option<ConstId>,
+    /// The value as an IR constant (globals and functions as `GlobalAddr`/`FuncAddr`).
+    pub id: ConstId,
     /// The bitcode type index of the value itself, when the record names it: every module
     /// constant, a global in the older pointer-typed spelling, and a function whose record names
     /// a pointer to its function type. `None` when the record names only the addressed object's
@@ -107,7 +103,7 @@ impl ModuleTables {
         usize::try_from(id)
             .ok()
             .and_then(|i| self.values.get(i))
-            .and_then(|v| v.id)
+            .map(|v| v.id)
     }
 }
 

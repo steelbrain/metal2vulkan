@@ -27,9 +27,8 @@ use crate::ir::{AddrSpace, Symbols, Type, TypeId, TypeTable};
 /// pointee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BcType {
-    /// The erased IR type; `None` when the IR keeps none, because only a marker declaration
-    /// decode removed used it (`markers`).
-    pub ty: Option<TypeId>,
+    /// The erased IR type.
+    pub ty: TypeId,
     /// `Some` only for a typed (non-opaque) pointer.
     pub pointee: Option<u32>,
 }
@@ -57,7 +56,7 @@ impl BitcodeTypes {
 
     /// The erased IR type at bitcode index `idx`.
     pub fn ty(&self, idx: u64) -> Option<TypeId> {
-        self.get(idx).and_then(|t| t.ty)
+        self.get(idx).map(|t| t.ty)
     }
 
     /// The bitcode index of the pointee of the typed pointer at `idx`.
@@ -116,23 +115,6 @@ impl BitcodeTypes {
     #[cfg(test)]
     pub fn iter(&self) -> impl Iterator<Item = &BcType> + '_ {
         self.entries.iter()
-    }
-
-    /// The table with every IR type renumbered by `new` (`None`: the IR no longer has it).
-    pub(super) fn renumbered(self, new: impl Fn(TypeId) -> Option<TypeId>) -> BitcodeTypes {
-        let BitcodeTypes {
-            mut entries,
-            fn_sigs,
-            aggregates,
-        } = self;
-        for e in entries.iter_mut() {
-            e.ty = e.ty.and_then(&new);
-        }
-        BitcodeTypes {
-            entries,
-            fn_sigs,
-            aggregates,
-        }
     }
 }
 
@@ -314,10 +296,7 @@ pub(crate) fn decode(
             }
             _ => None,
         };
-        entries.push(BcType {
-            ty: Some(ty),
-            pointee,
-        });
+        entries.push(BcType { ty, pointee });
     }
     Ok(BitcodeTypes {
         entries,

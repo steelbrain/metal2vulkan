@@ -182,20 +182,4 @@ impl EnumAttrTable {
             }
         }
     }
-
-    /// The table with its functions renumbered: `to` maps each old function id to its new one,
-    /// `None` for a function that is gone (with its calls).
-    pub(crate) fn renumbered_funcs(self, to: impl Fn(FuncId) -> Option<FuncId>) -> EnumAttrTable {
-        let EnumAttrTable { funcs, calls } = self;
-        EnumAttrTable {
-            funcs: funcs
-                .into_iter()
-                .filter_map(|(f, site)| Some((to(f)?, site)))
-                .collect(),
-            calls: calls
-                .into_iter()
-                .filter_map(|((f, call), site)| Some(((to(f)?, call), site)))
-                .collect(),
-        }
-    }
 }

@@ -18,7 +18,7 @@ use std::process::Command;
 
 use sha2::{Digest, Sha256};
 
-use crate::air::bitcode::{decode, decode_with, DecodeOptions, Decoded};
+use crate::air::bitcode::{decode, Decoded};
 use crate::air::error::{Error, InputErrorKind};
 use crate::air::ir::print::print;
 use crate::air::ir::{Callee, CastOp, Const, ConstExpr, ConstId, FuncId, InstKind, Type, TypeId};
@@ -163,17 +163,6 @@ fn all_opaque_fixtures() -> Vec<PathBuf> {
     let mut out = opaque_fixtures(&fixtures_dir());
     out.extend(opaque_fixtures(&engine_dir()));
     out
-}
-
-/// Decode for a comparison across assemblers: a marker declaration no use survives is how an LLVM
-/// major spells the marker, so it is removed (`DecodeOptions::drop_unused_markers`).
-fn decode_compared(bytes: &[u8], what: &Path) -> Decoded {
-    let mut m = Meter::new(&Budget::default());
-    let opts = DecodeOptions {
-        drop_unused_markers: true,
-        ..DecodeOptions::default()
-    };
-    decode_with(bytes, opts, &mut m).unwrap_or_else(|e| panic!("{what:?}: {e}"))
 }
 
 /// Decode a public fixture; `None` when a legacy top-level fixture's hand-written metadata is not
@@ -367,40 +356,34 @@ impl Calls {
 /// intrinsic calls decode or are of a family the decoder lists as not decoded; an engine fixture's
 /// printout is the recorded one ([`Printouts`]).
 ///
-/// The host's `llvm-as` assembles them, and where it is not of the pinned major
-/// ([`pinned_llvm_major`]), one that is assembles the engine fixtures again for their printouts.
-/// Without one that leg is skipped visibly, unless `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1`, which
+/// The host's `llvm-as` assembles them. The printouts are of the pinned major's bitcode
+/// ([`pinned_llvm_major`]), so where the host's is not of it, one that is assembles the engine
+/// fixtures again for them. Without one that leg is skipped visibly, unless `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1`, which
 /// makes it a failure.
 #[test]
 fn every_public_fixture_decodes_as_recorded() {
     let test = "every_public_fixture_decodes_as_recorded";
-    let mut tools: Vec<PathBuf> = llvm_as().into_iter().collect();
     let major = pinned_llvm_major();
-    let pinned = |tool: &PathBuf| llvm_major(tool).as_deref() == Some(major.as_str());
-    if !tools.iter().any(pinned) {
-        match llvm_as_of_major(&major) {
-            Some(tool) => tools.push(tool),
-            None => {
-                assert!(
-                    std::env::var_os("METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM")
-                        .is_none_or(|v| v != "1"),
-                    "{test}: METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1: no llvm-as of the pinned \
-                     LLVM {major} found"
-                );
-                eprintln!("SKIP {test} under LLVM {major}: no llvm-as of that major found");
-            }
-        }
+    let pinned = llvm_as_of_major(&major);
+    if pinned.is_none() {
+        assert!(
+            std::env::var_os("METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM").is_none_or(|v| v != "1"),
+            "{test}: METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1: no llvm-as of the pinned LLVM \
+             {major} found"
+        );
+        eprintln!("SKIP {test}: the printouts: no llvm-as of LLVM {major} found");
     }
-    let Some(host) = tools.first() else {
+    let Some(host) = llvm_as() else {
         eprintln!("SKIP {test}: llvm-as not found");
         return;
     };
+    let host_is_pinned = llvm_major(&host).as_deref() == Some(major.as_str());
     let scratch = Scratch::new("m2v-air-input");
     let mut printouts = Printouts::recorded();
     let mut calls = Calls::default();
     let (mut decoded, mut skipped, mut refused) = (0, Vec::new(), Vec::new());
     for ll in all_opaque_fixtures() {
-        let Some(bytes) = try_llvm_assemble(host, &ll, &scratch) else {
+        let Some(bytes) = try_llvm_assemble(&host, &ll, &scratch) else {
             skipped.push(ll);
             continue;
         };
@@ -413,14 +396,14 @@ fn every_public_fixture_decodes_as_recorded() {
         assert!(d.pointees.is_empty(), "{ll:?}: opaque bitcode has pointees");
         assert_eq!(Some(&d), decode_fixture(&bytes, &ll).as_ref(), "{ll:?}");
         calls.add(&d, &ll);
-        if ll.starts_with(engine_dir()) {
-            printouts.compare(&ll, &bytes, host);
+        if host_is_pinned && ll.starts_with(engine_dir()) {
+            printouts.compare(&ll, &d);
         }
         decoded += 1;
     }
-    for tool in tools.iter().skip(1) {
+    if let Some(tool) = pinned.filter(|_| !host_is_pinned) {
         for ll in opaque_fixtures(&engine_dir()) {
-            printouts.compare(&ll, &llvm_assemble(tool, &ll, &scratch), tool);
+            printouts.compare(&ll, &decoded_engine(&tool, &ll, &scratch));
         }
     }
     if !skipped.is_empty() {
@@ -447,7 +430,8 @@ const PRINTOUTS: &str = "tests/air_printouts.txt";
 
 const PRINTOUTS_TITLE: &str = "\
 # Each engine fixture's module as the decoder's printer writes it (src/tests/air_input.rs): the
-# first 64 bits of its SHA-256, type and constant ids by first appearance. Recorded with
+# first 64 bits of its SHA-256, assembled by the LLVM that TOOLCHAIN beside the fixtures pins.
+# Recorded with
 #   cargo nextest run -p metal2vulkan --all-features --run-ignored ignored-only -E 'test(bless_engine_goldens)'
 ";
 
@@ -462,15 +446,16 @@ fn file_name(ll: &Path) -> String {
     ll.file_name().unwrap().to_string_lossy().into_owned()
 }
 
-/// The printer's output of the module `bytes` holds, decoded for comparison ([`decode_compared`]),
-/// with its ids by first appearance: one text under every LLVM major ([`ids_by_first_appearance`]).
-/// It holds every decoded fact, those no lowering reads among them.
-fn printout(bytes: &[u8], ll: &Path) -> String {
-    ids_by_first_appearance(&print(&decode_compared(bytes, ll).module))
+/// Engine fixture `ll`, assembled by `tool` and decoded.
+fn decoded_engine(tool: &Path, ll: &Path, scratch: &Scratch) -> Decoded {
+    let mut m = Meter::new(&Budget::default());
+    decode(&llvm_assemble(tool, ll, scratch), &mut m).unwrap_or_else(|e| panic!("{ll:?}: {e}"))
 }
 
-fn printout_hash(printout: &str) -> String {
-    hex16(&Sha256::digest(printout.as_bytes()))
+/// The hash of the printer's output of `d`, which holds every decoded fact, those no lowering reads
+/// among them.
+fn printout_hash(d: &Decoded) -> String {
+    hex16(&Sha256::digest(print(&d.module)))
 }
 
 /// The recorded printouts, and how a sweep's differ from them.
@@ -499,25 +484,19 @@ impl Printouts {
         }
     }
 
-    /// Compare fixture `ll`'s, assembled to `bytes` by `tool`: the first [`PRINTED`] that differ
-    /// are printed whole.
-    fn compare(&mut self, ll: &Path, bytes: &[u8], tool: &Path) {
-        let (name, text) = (file_name(ll), printout(bytes, ll));
-        let hash = printout_hash(&text);
+    /// Compare fixture `ll`'s module `d`: the first [`PRINTED`] that differ are printed whole.
+    fn compare(&mut self, ll: &Path, d: &Decoded) {
+        let (name, hash) = (file_name(ll), printout_hash(d));
         let recorded = self.recorded.get(&name).map(String::as_str);
         if recorded == Some(hash.as_str()) {
             return;
         }
         if self.differ.len() < PRINTED {
-            eprintln!(
-                "---- {name} under {} ----\n{text}\n---- end ----",
-                tool.display()
-            );
+            eprintln!("---- {name} ----\n{}\n---- end ----", print(&d.module));
         }
         self.differ.push(format!(
-            "{name} {hash} (recorded: {}; under {})",
-            recorded.unwrap_or("none"),
-            tool.display()
+            "{name} {hash} (recorded: {})",
+            recorded.unwrap_or("none")
         ));
     }
 
@@ -539,108 +518,6 @@ impl Printouts {
     }
 }
 
-/// `text` with every type and constant id renumbered by order of first appearance, which is what
-/// two printouts of one fixture under two LLVM majors may differ in and nothing else.
-///
-/// LLVM numbers a module's types and constants in the order its writer reaches them, and a marker
-/// declaration's type is part of that order: LLVM 21 spells `llvm.lifetime.start(i64, ptr)` and
-/// LLVM 22 and later `llvm.lifetime.start(ptr)`, so a type the marker's signature alone reached
-/// first (LLVM 21 numbers `i64` there) is numbered later under a newer major and every type after
-/// it moves down one. Dropping the unused marker (`DecodeOptions::drop_unused_markers`, which
-/// [`decode_compared`] asks for) does not undo that: it renumbers what remains in its old order,
-/// and the orders themselves differ (`air/src/bitcode/markers.rs`).
-///
-/// A quoted name is copied through, since a name may read like an id (`"c0"` is an MSL name in
-/// these fixtures); only `%t<n>` and `c<n>` outside quotes are rewritten. Renaming cannot hide a
-/// changed printout: a line the renumbering does not explain still differs, because the mapping is
-/// by first appearance and every later use must agree with it.
-fn ids_by_first_appearance(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut slots: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    let bytes = text.as_bytes();
-    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let (mut i, mut quoted) = (0, false);
-    while i < bytes.len() {
-        if bytes[i] == b'"' {
-            quoted = !quoted;
-            out.push('"');
-            i += 1;
-            continue;
-        }
-        // An id is `%t<n>` or `c<n>` with no word character on either side: `c` in `bitcast` has
-        // one before it, and `%t1` in a longer `%t12` has one after.
-        let prefix = (!quoted)
-            .then(|| {
-                ["%t", "c"].into_iter().find(|p| {
-                    text[i..].starts_with(p)
-                        && (i == 0 || !word(bytes[i - 1]))
-                        && bytes[i + p.len()..].first().is_some_and(u8::is_ascii_digit)
-                })
-            })
-            .flatten();
-        let Some(prefix) = prefix else {
-            let c = text[i..].chars().next().expect("char boundary");
-            out.push(c);
-            i += c.len_utf8();
-            continue;
-        };
-        let start = i + prefix.len();
-        let end = start
-            + bytes[start..]
-                .iter()
-                .take_while(|b| b.is_ascii_digit())
-                .count();
-        if bytes.get(end).is_some_and(|&b| word(b)) {
-            out.push_str(prefix);
-            i = start;
-            continue;
-        }
-        let next = counts.entry(prefix).or_default();
-        let slot = *slots.entry((prefix, &text[start..end])).or_insert_with(|| {
-            *next += 1;
-            *next
-        });
-        out.push_str(prefix);
-        out.push('#');
-        out.push_str(&slot.to_string());
-        i = end;
-    }
-    out
-}
-
-/// What [`ids_by_first_appearance`] may and may not hide: a shift of every id after one point
-/// compares equal, while a quoted name that reads like an id, an id inside a word, and an id
-/// changed in only some of its uses do not.
-#[test]
-fn renumbering_ids_hides_a_shift_and_nothing_else() {
-    let same = |a: &str, b: &str| ids_by_first_appearance(a) == ids_by_first_appearance(b);
-    // The real case: the types after the marker's move down one.
-    assert!(same(
-        "%t23 = type void ()\n%t26 = type [2 x i32]\nc25 = %t26 [27, 0]",
-        "%t23 = type void ()\n%t25 = type [2 x i32]\nc25 = %t25 [27, 0]",
-    ));
-    // A name may read like an id; these fixtures have `"c0"`. It is not renumbered, so two
-    // printouts naming different ones differ.
-    assert!(!same(r#"%a0="c0" c1 = i32 1"#, r#"%a0="c9" c1 = i32 1"#));
-    assert_eq!(
-        ids_by_first_appearance(r#"call @f3 "c0" (c7)"#),
-        r#"call @f3 "c0" (c#1)"#
-    );
-    // An id in only some of its uses, and a changed value, are not a shift.
-    assert!(!same(
-        "%t5 = type i32\nc1 = %t5 0\nc2 = %t5 1",
-        "%t5 = type i32\nc1 = %t9 0\nc2 = %t5 1"
-    ));
-    assert!(!same("c25 = %t26 [27, 0]", "c25 = %t26 [28, 0]"));
-    // `c` inside a word is not an id, and `%t1` is not the start of `%t12`.
-    assert_eq!(
-        ids_by_first_appearance("bitcast %t12 c3"),
-        "bitcast %t#1 c#1"
-    );
-    assert!(!same("%t1 = type i32", "%t12 = type i32\n%t1 = type i64"));
-}
-
 /// One decoded fact that no lowering reads changes the recorded hash.
 #[test]
 fn a_changed_attribute_changes_the_recorded_hash() {
@@ -653,17 +530,15 @@ fn a_changed_attribute_changes_the_recorded_hash() {
     let hash = |attribute: &str| {
         let text = format!("define void @k(ptr addrspace(1) {attribute} %p) {{\n  ret void\n}}\n");
         std::fs::write(&ll, text).unwrap();
-        printout_hash(&printout(&llvm_assemble(&tool, &ll, &scratch), &ll))
+        printout_hash(&decoded_engine(&tool, &ll, &scratch))
     };
     assert_eq!(hash("readonly"), hash("readonly"));
     assert_ne!(hash("readonly"), hash("writeonly"));
     assert_ne!(hash("readonly"), hash(""));
 }
 
-/// Record every engine fixture's printout: the command [`PRINTOUTS`]' header has.
-///
-/// A printout is one text under every LLVM major, but the fixtures are written for the pinned one
-/// ([`pinned_llvm_major`]), so only an `llvm-as` of it records them.
+/// Record every engine fixture's printout, of the pinned major's bitcode ([`pinned_llvm_major`]):
+/// the command [`PRINTOUTS`]' header has.
 #[test]
 #[ignore]
 fn bless_engine_goldens() {
@@ -673,8 +548,8 @@ fn bless_engine_goldens() {
     let scratch = Scratch::new("m2v-air-input");
     let mut table = PRINTOUTS_TITLE.to_owned();
     for ll in opaque_fixtures(&engine_dir()) {
-        let text = printout(&llvm_assemble(&tool, &ll, &scratch), &ll);
-        table.push_str(&format!("{} {}\n", file_name(&ll), printout_hash(&text)));
+        let hash = printout_hash(&decoded_engine(&tool, &ll, &scratch));
+        table.push_str(&format!("{} {hash}\n", file_name(&ll)));
     }
     std::fs::write(printouts_path(), table).unwrap();
 }
@@ -688,7 +563,9 @@ fn bless_engine_goldens() {
 /// (`llvm.memcpy.p1i8.p1i8.i64` typed, `llvm.memcpy.p1.p1.i64` opaque), which decode erases.
 /// Definitions are rendered in order and declarations as a set: the opaque text is `llvm-dis` of
 /// the typed module, and LLVM's reader re-mangles a typed-pointer intrinsic into a new declaration
-/// after the module's others, so a declaration's position is the reader's.
+/// after the module's others, so a declaration's position is the reader's. The declarations of
+/// `llvm.lifetime.*`, whose calls decode drops, are left out: LLVM 22 took the size operand the
+/// typed spelling has.
 fn structural(d: &Decoded) -> Vec<String> {
     let m = &d.module;
     let ty = |t: TypeId| render_type(d, t);
@@ -720,7 +597,9 @@ fn structural(d: &Decoded) -> Vec<String> {
             format!("fn {} {}", name(d, f.name), ty(f.ty))
         };
         let Some(body) = &f.body else {
-            declared.push(line);
+            if !name(d, f.name).starts_with("llvm.lifetime.") {
+                declared.push(line);
+            }
             continue;
         };
         out.push(line);
@@ -866,8 +745,10 @@ fn typed_and_opaque_fixtures_decode_to_the_same_instructions() {
     let mut compared = 0;
     for ll in opaque_fixtures(&engine_dir()) {
         let air_ll = ll.with_extension("air.ll");
-        let opaque = decode_compared(&llvm_assemble(&tool, &ll, &scratch), &ll);
-        let typed = decode_compared(&metal_assemble(&air_ll, &scratch), &air_ll);
+        let opaque = decoded_engine(&tool, &ll, &scratch);
+        let mut m = Meter::new(&Budget::default());
+        let typed = decode(&metal_assemble(&air_ll, &scratch), &mut m)
+            .unwrap_or_else(|e| panic!("{air_ll:?}: {e}"));
         assert_eq!(structural(&opaque), structural(&typed), "{ll:?}");
         assert!(opaque.pointees.is_empty(), "{ll:?}");
         // A typed spelling records a pointee wherever a signature has a pointer; a module

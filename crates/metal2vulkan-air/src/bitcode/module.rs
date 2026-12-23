@@ -24,7 +24,6 @@ use super::codes::*;
 use super::constants::{self, ConstCx};
 use super::enum_attrs::EnumAttrTable;
 use super::function::{self, FnCx};
-use super::markers;
 use super::metadata::{self, KindTable, MdCx, MdIds, MdValue};
 use super::stream::{Item, Stream};
 use super::types::{self, BitcodeTypes, TypeIds, NO_TYPE_ID};
@@ -179,7 +178,6 @@ pub(crate) fn decode(
         type_ids: TypeIds::default(),
         value_type_ids: Vec::new(),
         intrinsics: Vec::new(),
-        marker_consts: Vec::new(),
         function_blocks: 0,
         fn_entries: Vec::new(),
         block_bits: Vec::new(),
@@ -364,8 +362,6 @@ struct ModuleDecoder<'a> {
     value_type_ids: Vec<u32>,
     /// Every declaration named `air.*`/`llvm.*` with its class, in function id order.
     intrinsics: Vec<(FuncId, DeclClass)>,
-    /// With `opts.drop_unused_markers`, every constant operand of a dropped marker call.
-    marker_consts: Vec<ConstId>,
     function_blocks: u32,
     fn_entries: Vec<(FuncId, u64)>,
     /// The bit position of each function block's `ENTER_SUBBLOCK`, in stream order.
@@ -582,7 +578,7 @@ impl<'a> ModuleDecoder<'a> {
         let id = self.parts.consts.intern(c, m)?;
         m.grow(&mut self.values, 1)?;
         self.values.push(ModuleValue {
-            id: Some(id),
+            id,
             bc_type,
             object_bc_type: Some(object_bc_type),
         });
@@ -835,7 +831,7 @@ impl<'a> ModuleDecoder<'a> {
             self.values.len().saturating_sub(known),
         )?;
         for v in self.values.iter().skip(known) {
-            let ptr = v.id.and_then(|c| self.parts.consts.ty(c));
+            let ptr = self.parts.consts.ty(v.id);
             let tid = match (v.bc_type, v.object_bc_type, ptr) {
                 (Some(own), _, _) => own,
                 (None, Some(object), Some(ptr)) => self.type_ids.id(bc_types, ptr, &[object], m)?,
@@ -871,15 +867,10 @@ impl<'a> ModuleDecoder<'a> {
             alloca_space: data_layout.alloca_space,
             inst_total: &mut self.inst_total,
             keep_enums: self.opts.enum_attrs,
-            keep_marker_operands: self.opts.drop_unused_markers,
         };
         let decoded = function::decode(s, &mut cx, func, m)?;
         for (call, enums) in decoded.call_enums {
             self.enum_attrs.set_call(func, call, enums);
-        }
-        for c in decoded.marker_consts {
-            m.grow(&mut self.marker_consts, 1)?;
-            self.marker_consts.push(c);
         }
         let f = self
             .parts
@@ -1012,7 +1003,7 @@ impl<'a> ModuleDecoder<'a> {
             let global = usize::try_from(v)
                 .ok()
                 .and_then(|i| self.values.get(i))
-                .and_then(|v| self.parts.consts.get(v.id?))
+                .and_then(|v| self.parts.consts.get(v.id))
                 .is_some_and(|c| matches!(c.value, Const::GlobalAddr(_) | Const::FuncAddr(_)));
             if !global {
                 return Err(InputError::new(
@@ -1037,7 +1028,7 @@ impl<'a> ModuleDecoder<'a> {
             usize::try_from(id)
                 .ok()
                 .and_then(|i| values.get(i))
-                .and_then(|v| v.id)
+                .map(|v| v.id)
         };
         let mut cx = ConstCx {
             bc_types,
@@ -1048,7 +1039,7 @@ impl<'a> ModuleDecoder<'a> {
         let decoded = constants::decode(s, &mut cx, base, &prior, m)?;
         m.reserve(&mut self.values, decoded.len())?;
         self.values.extend(decoded.into_iter().map(|c| ModuleValue {
-            id: Some(c.id),
+            id: c.id,
             bc_type: Some(c.bc_type),
             object_bc_type: None,
         }));
@@ -1071,8 +1062,7 @@ impl<'a> ModuleDecoder<'a> {
             let found = (|| {
                 let v = values.get(usize::try_from(id).ok()?)?;
                 let want = bc_types?.ty(ty)?;
-                let id = v.id?;
-                (consts.ty(id)? == want).then_some(id)
+                (consts.ty(v.id)? == want).then_some(v.id)
             })();
             found.map_or(MdValue::Bad, MdValue::Const)
         };
@@ -1080,7 +1070,7 @@ impl<'a> ModuleDecoder<'a> {
             usize::try_from(id)
                 .ok()
                 .and_then(|i| values.get(i))
-                .and_then(|v| consts.get(v.id?))
+                .and_then(|v| consts.get(v.id))
                 .is_some_and(|c| matches!(c.value, Const::GlobalAddr(_) | Const::FuncAddr(_)))
         };
         let types: &crate::ir::TypeTable = types;
@@ -1113,7 +1103,7 @@ impl<'a> ModuleDecoder<'a> {
                 let func = usize::try_from(v)
                     .ok()
                     .and_then(|i| values.get(i))
-                    .and_then(|v| match consts.get(v.id?)?.value {
+                    .and_then(|v| match consts.get(v.id)?.value {
                         Const::FuncAddr(f) => Some(f),
                         _ => None,
                     })
@@ -1175,12 +1165,12 @@ impl<'a> ModuleDecoder<'a> {
             let c = usize::try_from(v)
                 .ok()
                 .and_then(|i| self.values.get(i))
-                .and_then(|v| v.id)
+                .map(|v| v.id)
                 .ok_or_else(bad)?;
             let global = self.parts.globals.get_mut(g).ok_or_else(bad)?;
             global.init = Some(c);
         }
-        let tables = ModuleTables {
+        Ok(ModuleTables {
             parts: self.parts,
             types: self.bc_types.unwrap_or_default(),
             values: self.values,
@@ -1191,12 +1181,7 @@ impl<'a> ModuleDecoder<'a> {
             function_blocks: self.function_blocks,
             fn_entries: self.fn_entries,
             enum_attrs: self.enum_attrs,
-        };
-        if self.opts.drop_unused_markers {
-            markers::drop_unused(tables, &self.intrinsics, &self.marker_consts, m)
-        } else {
-            Ok(tables)
-        }
+        })
     }
 }
 
