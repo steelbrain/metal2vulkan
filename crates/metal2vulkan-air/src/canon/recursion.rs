@@ -519,14 +519,7 @@ fn prepare_in(
             let mut with_word = Vec::with_capacity(params.len() + 1);
             with_word.push(i32t);
             with_word.extend(params);
-            let dty = parts.types.intern(
-                Type::Function {
-                    ret,
-                    params: with_word.into_boxed_slice(),
-                    vararg: false,
-                },
-                m,
-            )?;
+            let dty = parts.types.function(ret, &with_word, m)?;
             let marker = declare(parts, (b"recursion dispatch", dty), m)?;
             r.markers.insert(marker, Marker::Dispatch { comp: c, ty });
             for &(_, member) in words {
@@ -1164,28 +1157,11 @@ impl Recursion {
         let ty = fn_ty(parts, member)?;
         let (ret, params) = signature(parts, ty)?;
         let void = parts.types.intern(Type::Void, m)?;
-        let unit = parts.types.intern(
-            Type::Function {
-                ret: void,
-                params: Box::new([]),
-                vararg: false,
-            },
-            m,
-        )?;
+        let unit = parts.types.function(void, &[], m)?;
         let head = declare(parts, (b"recursion head", unit), m)?;
         self.markers.insert(head, Marker::Head { region, member });
-        let ret_ty = parts.types.intern(
-            Type::Function {
-                ret: void,
-                params: if ret == void {
-                    Box::new([])
-                } else {
-                    Box::new([ret])
-                },
-                vararg: false,
-            },
-            m,
-        )?;
+        let returned: &[TypeId] = if ret == void { &[] } else { &[ret] };
+        let ret_ty = parts.types.function(void, returned, m)?;
         let ret_marker = declare(parts, (b"recursion return", ret_ty), m)?;
         self.markers
             .insert(ret_marker, Marker::Ret { region, member });
@@ -1217,14 +1193,7 @@ impl Recursion {
             match given {
                 Some(a) => param_values.push(a),
                 None => {
-                    let pty_fn = parts.types.intern(
-                        Type::Function {
-                            ret: pty,
-                            params: Box::new([]),
-                            vararg: false,
-                        },
-                        m,
-                    )?;
+                    let pty_fn = parts.types.function(pty, &[], m)?;
                     let marker = declare(parts, (b"recursion parameter", pty_fn), m)?;
                     self.markers.insert(
                         marker,

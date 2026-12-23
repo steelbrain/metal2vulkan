@@ -424,14 +424,7 @@ pub(super) fn function(
         .map(|i| u32::try_from(i).map(|i| Value::Arg(ArgIdx::new(i))))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| invariant("parameters"))?;
-    let fn_ty = parts.types.intern(
-        Type::Function {
-            ret,
-            params: params.into(),
-            vararg: false,
-        },
-        m,
-    )?;
+    let fn_ty = parts.types.function(ret, &params, m)?;
     let lanes = match (needs_lanes(l), n.checked_sub(2)) {
         (true, Some(at)) => Some(Lanes {
             lane: arg_at(&args, at)?,

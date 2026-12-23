@@ -235,6 +235,21 @@ impl TypeTable {
         TypeTable::default()
     }
 
+    /// Intern the type of a function that returns `ret` and takes `params` alone.
+    pub(crate) fn function(
+        &mut self,
+        ret: TypeId,
+        params: &[TypeId],
+        meter: &mut Meter,
+    ) -> Result<TypeId, Error> {
+        let ty = Type::Function {
+            ret,
+            params: params.into(),
+            vararg: false,
+        };
+        self.intern(ty, meter)
+    }
+
     /// Intern `ty`, checking it is well formed: children exist, integer widths are 1..=64,
     /// vector elements are scalars, aggregate members are sized, and function signatures take
     /// and return value types. The table is capped at [`Limit::TypeCount`].

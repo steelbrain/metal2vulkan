@@ -19,7 +19,7 @@ use crate::ir::{
     Type, TypeId, TypeLayouts, Value,
 };
 
-use super::devirt::declare;
+use super::devirt::declare_once;
 use super::rewrite::{expand, invariant, Becomes};
 
 /// The copy's declaration: `void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)`.
@@ -99,21 +99,8 @@ pub(super) fn explicit(parts: &mut ModuleParts, m: &mut Meter) -> Result<(), Err
     let i1t = parts.types.intern(Type::Int(1), m)?;
     let one = intern(parts, i32t, Const::Int(1), m)?;
     let no = intern(parts, i1t, Const::Int(0), m)?;
-    let memcpy_ty = parts.types.intern(
-        Type::Function {
-            ret: void,
-            params: vec![ptr, ptr, i64t, i1t].into_boxed_slice(),
-            vararg: false,
-        },
-        m,
-    )?;
-    let found = parts.funcs.iter().find(|(_, f)| {
-        f.body.is_none() && f.ty == memcpy_ty && parts.symbols.get(f.name) == Some(MEMCPY)
-    });
-    let memcpy = match found {
-        Some((id, _)) => id,
-        None => declare(parts, (MEMCPY, memcpy_ty), m)?,
-    };
+    let memcpy_ty = (parts.types).function(void, &[ptr, ptr, i64t, i1t], m)?;
+    let memcpy = declare_once(parts, (MEMCPY, memcpy_ty), m)?;
     let shared = Shared {
         copies,
         ptr,

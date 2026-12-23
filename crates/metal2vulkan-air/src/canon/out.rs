@@ -11,7 +11,7 @@ use crate::ir::{
     Function, Idx, Inst, InstId, InstKind, IntPredicate, ModuleParts, Sym, Type, TypeId, Value,
 };
 
-use super::devirt::declare;
+use super::devirt::declare_once;
 use super::rewrite::invariant;
 
 /// The block after `b`.
@@ -276,23 +276,8 @@ impl<'p> Out<'p> {
         params: &[TypeId],
         m: &mut Meter,
     ) -> Result<(FuncId, TypeId), Error> {
-        let fn_ty = self.ty(
-            Type::Function {
-                ret,
-                params: params.into(),
-                vararg: false,
-            },
-            m,
-        )?;
-        let found = self.parts.funcs.iter().find(|(_, f)| {
-            f.body.is_none()
-                && f.ty == fn_ty
-                && self.parts.symbols.get(f.name) == Some(name.as_bytes())
-        });
-        if let Some((id, _)) = found {
-            return Ok((id, fn_ty));
-        }
-        let id = declare(self.parts, (name.as_bytes(), fn_ty), m)?;
+        let fn_ty = self.parts.types.function(ret, params, m)?;
+        let id = declare_once(self.parts, (name.as_bytes(), fn_ty), m)?;
         Ok((id, fn_ty))
     }
 

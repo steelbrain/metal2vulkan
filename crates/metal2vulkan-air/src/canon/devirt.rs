@@ -502,12 +502,7 @@ fn unfolded_decl(
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
     let i32t = parts.types.intern(Type::Int(32), m)?;
-    let ty = Type::Function {
-        ret,
-        params: Box::new([i32t]),
-        vararg: false,
-    };
-    let ty = parts.types.intern(ty, m)?;
+    let ty = parts.types.function(ret, &[i32t], m)?;
     let e = Unsupported::not_implemented(Feature::DynamicCall).into();
     refused(parts, stubs, (b"function pointer", ty), e, m)
 }
@@ -522,12 +517,7 @@ fn refused_marker(
     m: &mut Meter,
 ) -> Result<FuncId, Error> {
     let void = parts.types.intern(Type::Void, m)?;
-    let ty = Type::Function {
-        ret: void,
-        params: Box::new([]),
-        vararg: false,
-    };
-    let ty = parts.types.intern(ty, m)?;
+    let ty = parts.types.function(void, &[], m)?;
     refused(parts, stubs, (name, ty), e, m)
 }
 
@@ -587,19 +577,23 @@ fn word_decl(parts: &mut ModuleParts, m: &mut Meter) -> Result<FuncId, Error> {
     const NAME: &[u8] = b"visible_function_table word";
     let i32t = parts.types.intern(Type::Int(32), m)?;
     let i64t = parts.types.intern(Type::Int(64), m)?;
-    let ty = Type::Function {
-        ret: i32t,
-        params: Box::new([i64t, i32t]),
-        vararg: false,
-    };
-    let ty = parts.types.intern(ty, m)?;
+    let ty = parts.types.function(i32t, &[i64t, i32t], m)?;
+    declare_once(parts, (NAME, ty), m)
+}
+
+/// The module's own declaration named `name`, of function type `ty`, or else a new one.
+pub(super) fn declare_once(
+    parts: &mut ModuleParts,
+    (name, ty): (&[u8], TypeId),
+    m: &mut Meter,
+) -> Result<FuncId, Error> {
     let found = parts
         .funcs
         .iter()
-        .find(|(_, f)| f.body.is_none() && f.ty == ty && parts.symbols.get(f.name) == Some(NAME));
+        .find(|(_, f)| f.body.is_none() && f.ty == ty && parts.symbols.get(f.name) == Some(name));
     match found {
         Some((id, _)) => Ok(id),
-        None => declare(parts, (NAME, ty), m),
+        None => declare(parts, (name, ty), m),
     }
 }
 
