@@ -8144,41 +8144,41 @@ cache is answered compile-required on both.
   allows any value there. A resolving pass resolves the band too, from the samples its load left
   there (Known gaps of render encoders).
 - A pass orders itself as a blit's copy does, with two barriers. The first runs it after every
-  earlier command, makes their writes visible to it, and moves each attachment whose home layout
-  is read-only to the attachment layout; one whose home is general or the attachment layout
-  renders there. On a device with unified image layouts every attachment's home is general
-  (Floor: Image layouts), so no attachment moves for the pass, and a blit's or copy's image is
-  copied at home with no move either; only a read through the feedback loop moves an image, to
-  the feedback layout and home. It pays a barrier an encoder owed, and the hazard sets start again. It is
-  recorded as the pass's rendering begins. Where the first draw reads an attachment the pass loads,
-  the move to the feedback layout or the copy into the shadow goes ahead of the rendering, and its
-  own barrier orders every earlier command and takes the attachment from home: with no other
-  attachment to move, the pass records no first barrier. A pass that begins no rendering
-  needs no first barrier unless it resolves an image directly. A pass that
-  opens its command buffer (its command buffer's first command, or the first after an event's
-  signal or wait) and moves no attachment records no first barrier: every command before it is
-  in a command buffer that ended with a barrier ordering it before every later command on the
-  queue. Nor does one right after a blit, whose last barrier did the same. The second, after the rendering ends, moves those attachments home and makes the pass's
+  earlier command, makes their writes visible to it, and moves each attachment whose home layout is
+  read-only to the attachment layout; one whose home is general or the attachment layout renders
+  there. On a device with unified image layouts every attachment's home is general (Floor: Image
+  layouts), so no attachment moves for the pass, and a blit's or copy's image is copied at home with
+  no move either; only a read through the feedback loop moves an image, to the feedback layout and
+  home. It pays a barrier an encoder owed, and the hazard sets start again. It is recorded as the
+  pass's rendering begins. Where the first draw reads an attachment the pass loads, the move to the
+  feedback layout or the copy into the shadow goes ahead of the rendering, and its own barrier
+  orders every earlier command and takes the attachment from home: with no other attachment to move,
+  the pass records no first barrier. A pass that begins no rendering needs no first barrier unless
+  it resolves an image directly. A pass that opens its command buffer (its command buffer's first
+  command, or the first after an event's signal or wait) and moves no attachment records no first
+  barrier: every command before it is in a command buffer that ended with a barrier ordering it
+  before every later command on the queue. Nor does one right after a blit, whose last barrier did
+  the same. The second, after the rendering ends, moves those attachments home and makes the pass's
   writes visible to every later command. Where no attachment moves, it is owed instead: the next
   command records it first, reaching every later command, and where the pass is the last command
   before the command buffer's end, the end's barrier is it. A command buffer of one pass whose
-  attachments render at home has one barrier, its end's, one pass in `Metrics::passes`, and
-  copies nothing.
+  attachments render at home has one barrier, its end's, one pass in `Metrics::passes`, and copies
+  nothing.
 - The barrier after a pass that wrote its attachments and resolve textures and nothing else names
-  those images, not all memory: an image barrier each, from the attachment writes to every access
-  of an image, from every stage to every stage. A driver whose attachments and shaders share a
-  coherent cache then keeps it (on AMD, Mesa's RADV writes the whole second-level cache back and
-  drops it for a global barrier after a write, and not for an image it knows is coherent there).
-  It is a global barrier where the pass may have written anything else, or where the image's bytes
-  are another resource's too: a draw whose functions write memory, an execution of an indirect
-  command buffer, visibility results, a texture placed in a heap, over a buffer, of a surface or
-  of an import, one rendered in a stand-in or an image of floats, a resolve into a buffer's bytes,
-  resolves recorded with no rendering, a pass with no attachment, and more than 12 images since the last barrier. The barrier that ends
-  each `VkCommandBuffer` is a global one always. The Khronos validation layer's silence in a
-  recorded play is no proof of these barriers: over a whole play on a Radeon 780M (RADV, Mesa
-  26.3.2), with layer 1.4.363's synchronization checks asked for, a build that left out the barrier
-  before every pass drew no message either. The runtime's own tests hold them: which images and
-  writes each barrier names, and the values read after it.
+  those images, not all memory: an image barrier each, from the attachment writes to every access of
+  an image, from every stage to every stage. A driver whose attachments and shaders share a coherent
+  cache then keeps it (on AMD, Mesa's RADV writes the whole second-level cache back and drops it for
+  a global barrier after a write, and not for an image it knows is coherent there). It is a global
+  barrier where the pass may have written anything else, or where the image's bytes are another
+  resource's too: a draw whose functions write memory, an execution of an indirect command buffer,
+  visibility results, a texture placed in a heap, over a buffer, of a surface or of an import, one
+  rendered in a stand-in or an image of floats, a resolve into a buffer's bytes, resolves recorded
+  with no rendering, a pass with no attachment, and more than 12 images since the last barrier. The
+  barrier that ends each `VkCommandBuffer` is a global one always. The Khronos validation layer's
+  silence in a recorded play is no proof of these barriers: over a whole play on a Radeon 780M
+  (RADV, Mesa 26.3.2), with layer 1.4.363's synchronization checks asked for, a build that left out
+  the barrier before every pass drew no message either. The runtime's own tests hold them: which
+  images and writes each barrier names, and the values read after it.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
   (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's

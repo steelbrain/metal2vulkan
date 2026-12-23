@@ -2379,12 +2379,12 @@ impl Building {
     /// The one function that notes a write of memory the runtime records itself outside the pass's
     /// rendering and closes with no barrier of its own: visibility results' copies and sums, a
     /// resolve's copy into a buffer's bytes, a pass's resolves recorded with no rendering, a
-    /// stand-in's copy, a two-plane attachment's store,
-    /// loads drawn or copied ahead of the rendering, and an execution's preprocess. The next
-    /// barrier then orders every write of memory ([`order`](Self::order)). Called after the write
-    /// and before the next. A dispatch, and any other command whose command buffer
-    /// [`command`](Self::command) gives, is noted there. `tests::pass_barriers` holds the list:
-    /// a function that records such a write and is not in it fails the test.
+    /// stand-in's copy, a two-plane attachment's store, loads drawn or copied ahead of the
+    /// rendering, and an execution's preprocess. The next barrier then orders every write of memory
+    /// ([`order`](Self::order)). Called after the write and before the next. A dispatch, and any
+    /// other command whose command buffer [`command`](Self::command) gives, is noted there.
+    /// `tests::pass_barriers` holds the list: a function that records such a write and is not in it
+    /// fails the test.
     pub(crate) fn wrote_memory(&mut self) {
         self.unordered.memory();
     }

@@ -3746,11 +3746,11 @@ pub struct Metrics {
     /// Each counts in one of the seven causes below, whose sum this is.
     pub barriers: u64,
     /// Of [`barriers`](Self::barriers), the first barrier of each render pass, before it: it pays
-    /// what is owed and moves the attachments from their home layouts to the pass's (none where
-    /// the pass opens its command buffer or follows a blit, or an earlier barrier that no command
-    /// came after, and moves nothing, where a copy or a move its first draw
-    /// needs goes ahead of it and leaves nothing to move, or where the pass neither
-    /// begins a rendering nor resolves an image directly).
+    /// what is owed and moves the attachments from their home layouts to the pass's (none where the
+    /// pass opens its command buffer or follows a blit, or an earlier barrier that no command came
+    /// after, and moves nothing, where a copy or a move its first draw needs goes ahead of it and
+    /// leaves nothing to move, or where the pass neither begins a rendering nor resolves an image
+    /// directly).
     pub pass_start_barriers: u64,
     /// Of [`barriers`](Self::barriers), the barrier at a render pass's end that moves its
     /// attachments back to their home layouts. A pass that moves none home owes its barrier: the
