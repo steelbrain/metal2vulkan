@@ -249,7 +249,14 @@ pub(crate) struct Placement {
     /// write recorded its upload): its first use moves it. Clear for every other placement, and
     /// never set again once clear. An unmoved texture is stale.
     unmoved: AtomicBool,
+    /// Its bytes `[start, end)` in its heap's block, out to whole [`GRAIN`]s.
+    bytes: [u64; 2],
 }
+
+/// The bytes a placement's range is taken out to at both ends for the hazard sets
+/// ([`Placement::bytes`]): the alignment heap buffers are placed at, so an access of a whole
+/// word at a resource's end stays in its own grains.
+const GRAIN: u64 = 256;
 
 impl Placement {
     /// A resource placed at bytes `[start, end)` of `heap`'s block, an image where `moved`,
@@ -269,6 +276,10 @@ impl Placement {
             linked: AtomicBool::new(false),
             shared: Arc::default(),
             unmoved: AtomicBool::new(false),
+            bytes: [
+                start / GRAIN * GRAIN,
+                end.div_ceil(GRAIN).saturating_mul(GRAIN),
+            ],
         });
         let texture = moved.is_some();
         let mut places = lock(heap.places());
@@ -321,6 +332,13 @@ impl Placement {
         drop(places);
         drop(met);
         place
+    }
+
+    /// Its bytes `[start, end)` in its heap's block, out to whole [`GRAIN`]s: two resources of the
+    /// heap whose bytes do not meet conflict nowhere in the hazard sets
+    /// ([`Hazards::meets`](crate::hazard::Hazards::meets)).
+    pub(crate) fn bytes(&self) -> [u64; 2] {
+        self.bytes
     }
 
     /// Whether it takes part: a texture whose bytes another placement of its heap meets, or

@@ -1,7 +1,8 @@
 //! The hazard sets of a command buffer's compute encoders: the resources read and the resources
-//! written since the last barrier, by resource as Metal tracks them (a heap's resources as one, the
-//! heap's: [`HeapId`]), not by byte range. They are a
-//! table indexed by resource id with a generation counter, so starting the sets again costs one
+//! written since the last barrier, by resource. A heap's resources take one id there, the heap's
+//! ([`HeapId`]), as resources of one heap may share bytes, and two of them conflict where the bytes
+//! they are placed at meet ([`Hazards::meets`]). The sets are a
+//! table indexed by resource id with a generation counter, so starting them again costs one
 //! increment. They carry across the encoders of a command buffer until a barrier, so a write after
 //! an encoder that only read still finds the read.
 
@@ -49,15 +50,33 @@ pub(crate) enum Dependency {
     Read,
 }
 
+/// The bytes one access marked of a resource that takes a shared id.
+struct Marks {
+    id: u32,
+    written: bool,
+    start: u64,
+    end: u64,
+}
+
+/// The most accesses the sets keep the bytes of ([`Hazards::mark_bytes`]): one past them may be of
+/// any bytes.
+pub(crate) const SPANS: usize = 32;
+
 /// The sets.
 pub(crate) struct Hazards {
     /// Per resource id, the generations it was last read and last written in; a mark of an older
     /// generation is in neither set.
     marks: Vec<[u32; 2]>,
     /// The same marks by a resource's own id, of each resource that takes a shared id in
-    /// `marks` (a heap's, [`HeapId`]): they place no barrier, and only tell a dependency on the
-    /// resource itself from a conflict through the shared id alone, for the barrier's count.
+    /// `marks` (a heap's, [`HeapId`]): they tell a dependency on the resource itself from a
+    /// conflict through the shared id alone, which stands where the bytes meet.
     own: Vec<[u32; 2]>,
+    /// The bytes of those resources' marks of the generation `spanned`, at most [`SPANS`], a mark
+    /// within an earlier one left out; of an older generation, none.
+    spans: Vec<Marks>,
+    /// A mark of `spanned` found no room in `spans`.
+    overflowed: bool,
+    spanned: u32,
     /// The current generation, from 1.
     generation: u32,
     /// The first generation whose writes no barrier since has ordered before indirect argument
@@ -118,6 +137,9 @@ impl Default for Hazards {
         Hazards {
             marks: Vec::new(),
             own: Vec::new(),
+            spans: Vec::new(),
+            overflowed: false,
+            spanned: 0,
             generation: 1,
             arguments_from: 1,
             arguments_wild: false,
@@ -168,6 +190,52 @@ impl Hazards {
     pub(crate) fn mark_own(&mut self, id: u32, access: Access) {
         self.changes += 1;
         set(&mut self.own, self.generation, id, access);
+    }
+
+    /// Adds the bytes `[start, end)` of an access of a resource that takes the shared id `id`, in
+    /// the memory the id's resources share; `None` where they are not known, which are any.
+    pub(crate) fn mark_bytes(&mut self, id: u32, bytes: Option<[u64; 2]>, access: Access) {
+        if self.spanned != self.generation {
+            self.spanned = self.generation;
+            self.spans.clear();
+            self.overflowed = false;
+        }
+        let [start, end] = bytes.unwrap_or(ANY);
+        let written = access.writes();
+        let held = (self.spans.iter()).any(|marks| {
+            marks.id == id
+                && (marks.written || !written)
+                && marks.start <= start
+                && end <= marks.end
+        });
+        if held {
+            return;
+        }
+        if self.spans.len() == SPANS {
+            self.overflowed = true;
+            return;
+        }
+        self.spans.push(Marks {
+            id,
+            written,
+            start,
+            end,
+        });
+    }
+
+    /// Whether `access` of `bytes` of a resource that takes the shared id `id` conflicts with a
+    /// mark of that id whose bytes meet them ([`mark_bytes`](Self::mark_bytes)): bytes not known
+    /// meet any, and so do marks that found no room.
+    pub(crate) fn meets(&self, id: u32, bytes: Option<[u64; 2]>, access: Access) -> bool {
+        let [start, end] = bytes.unwrap_or(ANY);
+        self.spanned == self.generation
+            && (self.overflowed
+                || (self.spans.iter()).any(|marks| {
+                    marks.id == id
+                        && (marks.written || access.writes())
+                        && marks.start < end
+                        && start < marks.end
+                }))
     }
 
     /// A write through an address outside every resource.
@@ -257,6 +325,7 @@ impl Hazards {
         if self.generation == u32::MAX {
             self.marks.fill([0, 0]);
             self.own.fill([0, 0]);
+            self.spanned = 0;
             self.generation = 0;
             self.arguments_from = 1;
             self.arguments_wild = true;
@@ -289,6 +358,9 @@ impl Hazards {
         self.arguments_wild |= self.wrote || self.arguments_behind;
     }
 }
+
+/// The bytes of a resource where they are not known.
+const ANY: [u64; 2] = [0, u64::MAX];
 
 /// What `access` of resource `id` depends on in `marks` at `generation`: a write of it, or a read
 /// of it alone where the access writes.

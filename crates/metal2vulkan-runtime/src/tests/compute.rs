@@ -16,7 +16,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::hazard::Access;
+    use crate::hazard::{Access, SPANS};
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
     use crate::tests::budget::DriverBars;
     use crate::tests::command::on_device::{
@@ -1758,19 +1758,20 @@ entry:
         });
     }
 
-    /// A heap's resources are one resource in the hazard sets, as Metal tracks a heap's: in a
+    /// A heap's resources conflict in the hazard sets where their bytes meet: in a
     /// serial encoder, a dispatch that uses a heap's buffer after one that wrote another of the
-    /// heap gets a barrier, the two over the same bytes or apart, and the second sees the first's
-    /// writes; two heaps' buffers get none. The barrier counts in the heap's source, and one
+    /// heap over the same bytes, or over some of them, gets a barrier, and the second sees the
+    /// first's writes; one over bytes apart gets none, nor do two heaps' buffers. After 32
+    /// buffers apart, the next takes one. The barrier counts in the heap's source, and one
     /// after a write of the same buffer of the heap in the dependency on a write. A buffer past
     /// its heap's end is refused, and the device's map of heaps stays bounded as heaps come and
     /// go.
     #[test]
-    fn every_device_orders_a_heap_s_resources_as_one() {
+    fn every_device_orders_a_heap_s_resources_whose_bytes_meet() {
         each_device(Label::ComputeHeapIds, |name, _, device| {
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
-            let block = (device.take_block(MemoryClass::Shared, 8192)).expect("a Shared block");
+            let block = (device.take_block(MemoryClass::Shared, 32768)).expect("a Shared block");
             let heap = |offset, len| HeapRange {
                 block: block.id,
                 offset,
@@ -1782,7 +1783,7 @@ entry:
             };
             // Two dispatches of `step`, each over one buffer: the barriers they take, the
             // segment's end among them, and the dispatches' by source.
-            let barriers = |buffers: [&Buffer; 2]| -> (u64, [u64; 9]) {
+            let barriers = |buffers: &[&Buffer]| -> (u64, [u64; 9]) {
                 let before = device.counters().metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = command_buffer
@@ -1808,27 +1809,58 @@ entry:
             let heap_source = (2, only(7, 1));
             write_words(&a, |index| index);
             assert_eq!(
-                barriers([&a, &b]),
+                barriers(&[&a, &b]),
                 heap_source,
                 "{name}: one heap, the same bytes"
             );
             let twice: Vec<u32> = (0..WORDS as u32).map(|x| (x * 2 + 1) * 2 + 1).collect();
             assert_eq!(words(&b), twice, "{name}: one heap, the same bytes");
 
-            // Apart in one heap: still one resource.
+            // Apart in one heap: nothing to order, side by side too, until one is used again.
             assert_eq!(
-                barriers([&a, &apart]),
-                heap_source,
+                barriers(&[&a, &apart]),
+                (1, [0; 9]),
                 "{name}: one heap, apart"
+            );
+            let across = (device.new_heap_buffer(heap(0, 1024), 256, WORDS as u64 * 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(
+                barriers(&[&a, &across, &apart, &across, &a]),
+                (2, only(0, 1)),
+                "{name}: three buffers side by side, then the second and the first again"
+            );
+            let inner = (device.new_heap_buffer(heap(1024, 1024), 0, 512)).expect("a buffer");
+            let part = placed(heap(1024, 1024), 256);
+            write_words(&part, |index| index);
+            let first = barriers(&[&inner, &part]);
+            assert_eq!(first, heap_source, "{name}: one within the other's bytes");
+            // Past the accesses whose bytes the sets hold, a heap's resources are one again.
+            let row: Vec<Buffer> = (0..SPANS as u64 + 2)
+                .map(|at| placed(heap(8192, 16384), at * 256))
+                .collect();
+            let row: Vec<&Buffer> = row.iter().collect();
+            assert_eq!(
+                barriers(&row[..SPANS]),
+                (1, [0; 9]),
+                "{name}: {SPANS} buffers apart"
+            );
+            assert_eq!(
+                barriers(&row),
+                heap_source,
+                "{name}: two past the {SPANS} buffers' bytes held"
             );
             // One buffer of a heap twice: the dependency on its write.
             assert_eq!(
-                barriers([&a, &a]),
+                barriers(&[&a, &a]),
                 (2, only(0, 1)),
                 "{name}: one heap's buffer"
             );
             // Two heaps of one block: two resources.
-            assert_eq!(barriers([&apart, &other]), (1, [0; 9]), "{name}: two heaps");
+            assert_eq!(
+                barriers(&[&apart, &other]),
+                (1, [0; 9]),
+                "{name}: two heaps"
+            );
 
             match device.new_heap_buffer(heap(0, 1024), 1000, 256) {
                 Err(Error::Refused(refusal)) => assert_eq!(

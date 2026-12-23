@@ -3813,8 +3813,10 @@ pub struct Metrics {
     /// Of those, the ones before each piece of a dispatch split for its Private-arena slots but
     /// the first in a block taken new: the piece reuses slots an earlier command may have used.
     pub dispatch_arena_piece_barriers: u64,
-    /// Of those, the ones at a conflict through the one id of a heap's resources (or an exported
-    /// surface's buffer and planes), which Metal tracks as one resource.
+    /// Of those, the ones at a conflict between two resources of one heap whose bytes meet, or
+    /// whose bytes the hazard sets no longer tell apart as more than 32 accesses of heap resources
+    /// went before them since the last barrier; or between an exported surface's buffer and
+    /// planes.
     pub dispatch_heap_barriers: u64,
     /// Of those, the rest: owed by a memory barrier call, a release to another API, or a
     /// concurrent encoder after commands that touched resources, and paid by a dispatch with

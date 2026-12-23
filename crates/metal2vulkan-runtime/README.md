@@ -5737,11 +5737,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   slots, with the access the translator states for each (a texture's sample and read are reads),
   the `use_resource` declarations, and an indirect dispatch's arguments buffer (a read). The
   hazard sets (resources read and resources written since the last barrier) are kept by resource,
-  a buffer or a texture being one resource, and every resource placed in one heap
-  (`Device::new_heap_buffer`, `Device::new_heap_texture`) being that heap, whatever its tracking
-  mode and whatever bytes each reaches: Metal tracks a heap's resources as one ("tracking is done
-  at the granularity of the heap", `MTLHeap.h`'s `hazardTrackingMode`), so a write through one
-  orders every later use of another. They are a table indexed by
+  a buffer or a texture being one resource, whatever its tracking mode. Two resources placed in one
+  heap (`Device::new_heap_buffer`, `Device::new_heap_texture`) conflict where the bytes they are
+  placed at meet, taken out to whole 256 bytes, so a write through one orders every later use of
+  another over any of its bytes. Metal tracks a heap's resources as one ("tracking is done at the
+  granularity of the heap", `MTLHeap.h`'s `hazardTrackingMode`); two that share no byte see no
+  difference, and a kernel that reaches one through an address alone conflicts with every write
+  (below). The sets hold the bytes of 32 accesses of heap resources since the last barrier; past
+  them every resource of a heap conflicts with the heap's others. They are a table indexed by
   a small resource id with a generation counter, so clearing them is one increment. They carry
   across the encoders of a command buffer until a barrier. A dispatch after one of the same
   pipeline, slots and declarations that finds them as that one's marks left them walks none of its

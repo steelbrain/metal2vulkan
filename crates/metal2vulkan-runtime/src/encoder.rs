@@ -14,7 +14,7 @@ use crate::error::{
 use crate::fence::Fence;
 use crate::floor;
 use crate::function_table::VisibleFunctionTable;
-use crate::hazard::{Access, Dependency};
+use crate::hazard::{Access, Dependency, Hazards};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
@@ -3224,6 +3224,75 @@ impl Accesses<'_> {
         let indirect = (self.indirect).map(|(.., place)| (place, Access::Read));
         slots.chain(textures).chain(declared).chain(indirect)
     }
+
+    /// Gives `to` each access of a resource that takes a shared id, of those [`each`](Self::each)
+    /// gives, by that id, with the resource's bytes in the memory the id's resources share: a heap
+    /// placement's, `None` for an exported surface's buffer and planes. True at once where `to`
+    /// answers true. A walk of its own, so [`each`](Self::each) stays inlined where every dispatch
+    /// runs it.
+    fn shared(
+        &self,
+        interface: &Interface,
+        to: &mut dyn FnMut(u32, Option<[u64; 2]>, Access) -> bool,
+    ) -> bool {
+        let mut one = |tracked: u32, own: u32, place: Option<&Arc<Placement>>, access: Access| {
+            tracked != own && to(tracked, place.map(|place| place.bytes()), access)
+        };
+        for &(slot, access) in &interface.buffers {
+            if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
+                let place = BufferObject::object(&**buffer).placement();
+                if one(buffer.tracked_id(), buffer.id(), place, access) {
+                    return true;
+                }
+            }
+        }
+        for &(slot, access) in &interface.textures {
+            let Some(texture) = (self.textures.get(slot as usize)).and_then(|t| t.as_deref())
+            else {
+                continue;
+            };
+            let found = match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
+                (true, Some((_, buffer))) => {
+                    let place = BufferObject::object(buffer).placement();
+                    one(buffer.tracked_id(), buffer.id(), place, access)
+                }
+                _ => {
+                    let place = TextureObject::object(texture).placement();
+                    one(texture.tracked_id(), texture.hazard_id(), place, access)
+                }
+            };
+            if found {
+                return true;
+            }
+        }
+        for ([own, tracked], access, .., place) in self.declared {
+            if one(*tracked, *own, place.as_ref(), *access) {
+                return true;
+            }
+        }
+        (self.indirect)
+            .is_some_and(|([own, tracked], _, place)| one(tracked, own, place, Access::Read))
+    }
+
+    /// Whether an access of a resource that takes a shared id conflicts in `hazards` with one
+    /// whose bytes meet its.
+    #[cold]
+    #[inline(never)]
+    fn meets(&self, interface: &Interface, hazards: &Hazards) -> bool {
+        self.shared(interface, &mut |id, bytes, access| {
+            hazards.meets(id, bytes, access)
+        })
+    }
+
+    /// Adds the bytes of each access of a resource that takes a shared id to `hazards`.
+    #[cold]
+    #[inline(never)]
+    fn mark_bytes(&self, interface: &Interface, hazards: &mut Hazards) {
+        self.shared(interface, &mut |id, bytes, access| {
+            hazards.mark_bytes(id, bytes, access);
+            false
+        });
+    }
 }
 
 /// What a dispatch depends on in the hazard sets, where Metal orders it after what they hold.
@@ -3234,7 +3303,7 @@ struct Depends {
     /// It writes a resource only read, by the resource's own id.
     read: bool,
     /// It conflicts through a shared id alone ([`HeapId`](crate::hazard::HeapId)): a heap's
-    /// resources, or an exported surface's, whose own ids find no dependency.
+    /// resources whose bytes meet, or an exported surface's, whose own ids find no dependency.
     shared: bool,
 }
 
@@ -3315,6 +3384,10 @@ impl Building {
                 }
             }
         }
+        // Resources of one heap that lie apart in it share an id and no byte.
+        if depends.shared {
+            depends.shared = accesses.meets(interface, hazards);
+        }
         // A read through an address outside every resource may have been of anything: it orders
         // after every write before it and before every write after it.
         let unbound = ordered
@@ -3355,12 +3428,17 @@ impl Building {
         // An indirect dispatch marks its arguments too, which the next need not read.
         let alone = !hazards.touched() && accesses.indirect.is_none();
         let mut wrote = false;
+        let mut shared = false;
         for ([tracked, own], access) in accesses.each(interface) {
             hazards.mark(tracked, access);
             if own != tracked {
                 hazards.mark_own(own, access);
+                shared = true;
             }
             wrote |= access.writes();
+        }
+        if shared {
+            accesses.mark_bytes(interface, hazards);
         }
         let writes = wrote;
         if interface.reads_unbound {
