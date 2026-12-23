@@ -170,7 +170,7 @@ mod on_device {
     use super::HOLD;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::tests::command::on_device::{
-        each_device, each_device_with, idle_clock_held, pass_events, stocked, within,
+        each_device_with, idle_clock_held, pass_events, stocked, within,
     };
     use crate::tests::labels::Label;
     use crate::MemoryClass;
