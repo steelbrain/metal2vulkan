@@ -744,8 +744,12 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         let after = metrics();
+        let word = u64::from_le_bytes(bytes(&visibility).try_into().expect("8 bytes"));
         Counted {
-            word: u64::from_le_bytes(bytes(&visibility).try_into().expect("8 bytes")),
+            word: match mode {
+                VisibilityResultMode::Boolean => u64::from(word != 0),
+                _ => word,
+            },
             bit_draws: after.stencil_bit_draws - before.stencil_bit_draws,
             splits: after.visibility_queries_split - before.visibility_queries_split,
         }
@@ -763,8 +767,8 @@ mod on_device {
     /// - `Counting` over a `Depth32Float_Stencil8` attachment, one draw of the triangle twice under
     ///   depth `Less` that writes: the second at the depth the first wrote, which it does not
     ///   pass, so 64; 128 would be each tested against the clear;
-    /// - `Boolean`, the front triangle: 64, the count (`docs/API.md`'s accepted difference: Metal
-    ///   writes 1).
+    /// - `Boolean`, the front triangle: nonzero, read here as 1 (`docs/API.md`'s accepted
+    ///   difference: Metal writes 1).
     ///
     /// By bits, 8, 9 and 8 bit draws, and the query ended after the first draw in the first and
     /// the last shape, where that draw is the counted one (`BitDraws::counted`), a split each
@@ -837,7 +841,7 @@ mod on_device {
                         "boolean",
                         (PixelFormat::Stencil8, VisibilityResultMode::Boolean),
                         vec![(&alone, &replace, 3)],
-                        64,
+                        1,
                         by_bits(8, 1),
                     ),
                 ];

@@ -57,6 +57,13 @@ use metal2vulkan::pipeline::{OwnKernel, VisibilityResults};
 use std::collections::HashSet;
 use std::sync::{Mutex, PoisonError};
 
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    /// For the device tests: the control flags of each occlusion query the thread began.
+    pub(crate) static BEGINS: std::cell::RefCell<Vec<vk::QueryControlFlags>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The queries of an occlusion query pool.
 pub(crate) const POOL_QUERIES: u32 = 256;
 
@@ -704,6 +711,8 @@ impl Sums {
 /// `command` is inside a rendering, and keeps the query's pool until it retires; the query is
 /// reset, and no other occlusion query is active.
 unsafe fn begin(device: &ash::Device, command: vk::CommandBuffer, query: Query) {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    BEGINS.with(|begins| begins.borrow_mut().push(vk::QueryControlFlags::PRECISE));
     // SAFETY: by the caller; the floor enables `occlusionQueryPrecise`.
     unsafe {
         device.cmd_begin_query(

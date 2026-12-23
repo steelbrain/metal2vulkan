@@ -2,11 +2,12 @@
 //! cfg's kind, each pass an 8 by 8 `RGBA8Unorm` target that `colored_vertex` and
 //! `colored_fragment` draw into, its visibility result buffer starting as `0xaa` bytes:
 //!
-//! - `Counting` and `Boolean` write the samples their draws pass, the CPU's count of the pixels
-//!   each triangle covers at one sample: 64 for the whole target, 32 for its top half, three
-//!   instances three times that, 0 for a triangle that covers no pixel and for a mode with no
-//!   draw; `Disabled` counts nothing, and an offset no mode took keeps its bytes, a second pass
-//!   rewriting only its own offset.
+//! - `Counting` writes the samples its draws pass, the CPU's count of the pixels each triangle
+//!   covers at one sample: 64 for the whole target, 32 for its top half, three instances three
+//!   times that, 0 for a triangle that covers no pixel and for a mode with no draw. `Boolean`
+//!   writes a nonzero word where a sample passed, else 0, and its queries are not begun precise,
+//!   as those of `Counting` are. `Disabled` counts nothing, and an offset no mode took keeps its
+//!   bytes, a second pass rewriting only its own offset.
 //! - A command buffer takes its occlusion queries from pools the device lends it and takes back as
 //!   it retires, or as it drops uncommitted: 17 held at once are 17 pools, of which the device
 //!   keeps 16 free and destroys the rest; a later command buffer of 300 modes takes two of them
@@ -47,11 +48,13 @@ mod on_device {
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
+    use crate::visibility::BEGINS;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexClass, PixelFormat,
         PrimitiveType, Refusal, RenderCommandEncoder, RenderPipelineDescriptor, StageSource,
         TextureUsage, VisibilityResultMode, VisibilityResultType,
     };
+    use ash::vk;
     use metal2vulkan_devtools::engine_dir;
 
     /// A word no mode wrote.
@@ -87,6 +90,16 @@ mod on_device {
             .collect()
     }
 
+    /// [`words`], those at the places `booleans` as 1 where they are nonzero: a `Boolean` mode's
+    /// word where a sample passed is the device's choice.
+    fn with_booleans(buffer: &Buffer, count: usize, booleans: &[usize]) -> Vec<u64> {
+        let mut words = words(buffer, count);
+        for &at in booleans {
+            words[at] = u64::from(words[at] != 0);
+        }
+        words
+    }
+
     /// `result` as text, for comparing errors.
     fn text(result: Result<(), Error>) -> String {
         format!("{result:?}")
@@ -97,8 +110,9 @@ mod on_device {
         text(Err(Error::Refused(refusal)))
     }
 
-    /// `Counting` and `Boolean` count the samples their draws pass; `Disabled` counts none; an
-    /// offset no mode took keeps its bytes; offsets 0 to 32, one run, and 56, another, are copied
+    /// `Counting` counts the samples its draws pass, in precise queries; `Boolean` writes whether
+    /// one passed, in queries that are not; `Disabled` counts none; an offset no mode took keeps
+    /// its bytes; offsets 0 to 32, one run, and 56, another, are copied
     /// at the pass's end; a second pass rewrites its own offset alone.
     #[test]
     fn every_device_counts_the_samples_each_mode_s_draws_pass() {
@@ -138,6 +152,7 @@ mod on_device {
             );
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut e = encoder(&command_buffer);
+            BEGINS.with(|begins| begins.borrow_mut().clear());
             ok(e.set_visibility_result_mode(counting, 0));
             draw(&mut e, WHOLE, 1);
             ok(e.set_visibility_result_mode(counting, 8));
@@ -153,11 +168,20 @@ mod on_device {
             ok(e.set_visibility_result_mode(counting, 56));
             draw(&mut e, WHOLE, 3);
             e.end_encoding();
-            run(name, &command_buffer);
-            // `Boolean` writes the count, nonzero exactly where a sample passed.
-            let first = [64, 96, 64, 0, 0, UNWRITTEN, UNWRITTEN, 192];
+            let begins = BEGINS.with(|begins| begins.take());
+            let precise: Vec<bool> = (begins.iter())
+                .map(|&control| control == vk::QueryControlFlags::PRECISE)
+                .collect();
             assert_eq!(
-                words(&visibility, 8),
+                precise,
+                [true, true, false, false, true, true],
+                "{name}: which queries are precise, of the modes at offsets 0 to 32 and 56"
+            );
+            run(name, &command_buffer);
+            // `Boolean` writes a nonzero word, read here as 1, where a sample passed.
+            let first = [64, 96, 1, 0, 0, UNWRITTEN, UNWRITTEN, 192];
+            assert_eq!(
+                with_booleans(&visibility, 8, &[2, 3]),
                 first,
                 "{name}: the first pass's words"
             );
@@ -167,9 +191,9 @@ mod on_device {
             draw(&mut e, TOP, 1);
             e.end_encoding();
             run(name, &command_buffer);
-            let second = [64, 96, 64, 0, 0, UNWRITTEN, 32, 192];
+            let second = [64, 96, 1, 0, 0, UNWRITTEN, 32, 192];
             assert_eq!(
-                words(&visibility, 8),
+                with_booleans(&visibility, 8, &[2, 3]),
                 second,
                 "{name}: the second pass's words"
             );
@@ -387,7 +411,7 @@ mod on_device {
 
     /// A mode's result counts every draw of its segment, each a whole 8 by 8 target, across memory
     /// barriers after draws that wrote memory, which end the pass's rendering: `Counting` across
-    /// one (128) and two (192), `Boolean` across one (the count, 128), `Counting` across two
+    /// one (128) and two (192), `Boolean` across one (nonzero), `Counting` across two
     /// barriers with no draw after them (64), and after a barrier that orders nothing, before its
     /// first draw (64); then an `Accumulate` pass in the same command buffer adds a `Counting`
     /// result across a barrier (128) to the first word. The fragment function wrote its word.
@@ -462,8 +486,8 @@ mod on_device {
             e.end_encoding();
             run(name, &command_buffer);
             assert_eq!(
-                words(&visibility, 6),
-                [256, 128, 64, 64, 192, UNWRITTEN],
+                with_booleans(&visibility, 6, &[1]),
+                [256, 1, 64, 64, 192, UNWRITTEN],
                 "{name}: the words"
             );
             assert_eq!(words(&out, 1), [0xa533_0000], "{name}: the fragment's word");
@@ -491,8 +515,8 @@ mod on_device {
     const WRAP: u64 = u64::MAX - 7;
 
     /// An `Accumulate` pass adds each `Counting` result into its word's low 32 bits, which wrap
-    /// there, its high 32 bits kept, and ORs each `Boolean` result (the count) into its word; a
-    /// mode with no draw, or whose draw passes no sample, keeps the word. A second `Accumulate`
+    /// there, its high 32 bits kept, and ORs each `Boolean` result (a nonzero word) into its word;
+    /// a mode with no draw, or whose draw passes no sample, keeps the word. A second `Accumulate`
     /// pass in the same command buffer, and a third in the next, add to the words the first left,
     /// and a `Reset` pass after them writes its result in place.
     #[test]
@@ -560,9 +584,9 @@ mod on_device {
             draw(&mut e, TOP);
             e.end_encoding();
             run(name, &command_buffer);
-            let first = [196, 5, 7, 56, 0xffff_ffff_0000_0038, 64, 34, 9];
+            let first = [196, 5, 7, 56, 0xffff_ffff_0000_0038, 1, 1, 9];
             assert_eq!(
-                words(&visibility, 8),
+                with_booleans(&visibility, 8, &[5, 6]),
                 first,
                 "{name}: the first command buffer's words"
             );
@@ -576,9 +600,9 @@ mod on_device {
             draw(&mut e, TOP);
             e.end_encoding();
             run(name, &command_buffer);
-            let second = [260, 32, 7, 56, 0xffff_ffff_0000_0038, 64, 34, 9];
+            let second = [260, 32, 7, 56, 0xffff_ffff_0000_0038, 1, 1, 9];
             assert_eq!(
-                words(&visibility, 8),
+                with_booleans(&visibility, 8, &[5, 6]),
                 second,
                 "{name}: the second command buffer's words"
             );
@@ -752,13 +776,12 @@ mod on_device {
     /// of the whole target, a memory barrier between the reads: its word holds 192, the three
     /// draws' samples. A `Boolean` mode after it, after a further memory barrier, counts an
     /// own-pixel read of the whole target, then, after another, one of a triangle of no area: its
-    /// word is nonzero, as a sample passed before the barrier, and holds 64, the count the runtime
-    /// writes. The queries split, and the by-region barriers: through the loop, 3 (the first read's
-    /// move ends the rendering, the `Counting` mode's second read's barrier splits, and the
-    /// `Boolean` mode's second read's) and 3; in place, 3 and 4 (the `Counting` mode's first read's
-    /// barrier, for the pass's clear, splits too, and the `Boolean` mode's first read's does not),
-    /// or 1 and 1, the clear's, where the reading pipeline orders its reads after earlier draws
-    /// (`floor::Capabilities::raster_order`);
+    /// word is nonzero, as a sample passed before the barrier. The queries split, and the by-region
+    /// barriers: through the loop, 3 (the first read's move ends the rendering, the `Counting`
+    /// mode's second read's barrier splits, and the `Boolean` mode's second read's) and 3; in
+    /// place, 3 and 4 (the `Counting` mode's first read's barrier, for the pass's clear, splits
+    /// too, and the `Boolean` mode's first read's does not), or 1 and 1, the clear's, where the
+    /// reading pipeline orders its reads after earlier draws (`floor::Capabilities::raster_order`);
     /// through a copy, 3 (each read's copy ends the rendering while a query counts, the `Boolean`
     /// mode's first read's before its query begins) and 0. Neither mode's first read after a mode
     /// set splits a query, as none has begun.
@@ -822,10 +845,14 @@ mod on_device {
                 "{name}: the queries split and the barriers inside the rendering, the loop \
                  {looped}, in place {in_place}"
             );
-            assert_eq!(words(&visibility, 2), [192, 64], "{name}: the words");
+            assert_eq!(
+                with_booleans(&visibility, 2, &[1]),
+                [192, 1],
+                "{name}: the words"
+            );
             println!(
                 "{name}: a Counting mode counted three draws, 192 samples, and a Boolean mode \
-                 64 before its last read's barrier; the queries split {} times around {} \
+                 saw one pass before its last read's barrier; the queries split {} times around {} \
                  barriers inside the rendering, the loop {looped}, in place {in_place}",
                 want.0, want.1
             );

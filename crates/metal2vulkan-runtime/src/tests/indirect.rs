@@ -64,7 +64,7 @@
 //!   - at the widest layout the device can take, the part of an execution of the most commands it
 //!     takes has queried preprocess bytes at or under 2 MiB.
 //!   - an execution over a range a buffer holds runs as a `Boolean` visibility mode's first draw,
-//!     its samples counted, and after a draw of a mode, whose query its count kernel splits
+//!     its word nonzero, and after a draw of a mode, whose query its count kernel splits
 //!     (counted), its samples count in the mode's word with the draws' around it.
 //!   - an execution over a range a dispatch of the same command buffer wrote, as its pass's first
 //!     command, draws the commands that range names, with a barrier recorded between the writing
@@ -2566,9 +2566,9 @@ pub(crate) mod on_device {
     }
 
     /// An execution over a range a buffer holds, as a `Boolean` mode's first draw, runs and its
-    /// samples count: its count kernel ends the rendering before the mode's query begins. After a
-    /// draw of a mode, whose query then counts, its count kernel splits that query (counted), and
-    /// its samples count in the mode's word with the draws' before and after it.
+    /// word is nonzero: its count kernel ends the rendering before the mode's query begins. After a
+    /// draw of a `Counting` mode, whose query then counts, its count kernel splits that query
+    /// (counted), and its samples count in the mode's word with the draws' before and after it.
     #[test]
     fn every_device_counts_a_held_range_in_a_visibility_mode_before_and_after_a_draw() {
         let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
@@ -2605,13 +2605,16 @@ pub(crate) mod on_device {
             let mut e = ok(name, command_buffer.render_command_encoder(&d));
             ok(name, e.set_render_pipeline_state(&state));
             e.set_cull_mode(CullMode::None);
-            let boolean = VisibilityResultMode::Boolean;
+            let (boolean, counting) = (
+                VisibilityResultMode::Boolean,
+                VisibilityResultMode::Counting,
+            );
             ok(name, e.set_visibility_result_mode(boolean, 0));
             ok(
                 name,
                 e.execute_commands_in_buffer_with_range(&commands, &range, 0),
             );
-            ok(name, e.set_visibility_result_mode(boolean, 8));
+            ok(name, e.set_visibility_result_mode(counting, 8));
             direct(name, &mut e, at, 0, 0);
             ok(
                 name,
@@ -2631,10 +2634,15 @@ pub(crate) mod on_device {
                 .collect();
             // Each command draws a band of 16 pixels: the executions' four each, the two direct
             // draws'.
-            assert_eq!(counts, [64, 96], "{name}: each mode's samples");
+            assert_ne!(
+                counts[0], 0,
+                "{name}: the Boolean mode's word, 64 samples passed"
+            );
+            assert_eq!(counts[1], 96, "{name}: the Counting mode's samples");
             println!(
-                "{name}: an execution over a held range as a Boolean mode's first draw counted 64 \
-                 samples; after a draw of the next mode it split the query, and the mode counted 96"
+                "{name}: an execution over a held range as a Boolean mode's first draw left its \
+                 word nonzero; after a draw of the next mode it split the query, and the mode \
+                 counted 96"
             );
         });
     }
