@@ -6702,8 +6702,10 @@ heaviest such stage's weight.
   device with the same features. The enables are a digest of the device's extensions, the consumer's
   features and the translator's profile, and are part of the stage key; they leave out
   `VK_KHR_present_id`, `VK_KHR_present_wait`, `VK_KHR_present_id2` and `VK_KHR_present_wait2`, which
-  only number a present or wait for one and add nothing to a shader or a pipeline, so a consumer that
-  comes to enable them compiles no kept stage again, and its helper may open its device without them.
+  only number a present or wait for one, and `VK_KHR_present_mode_fifo_latest_ready` and
+  `VK_EXT_present_mode_fifo_latest_ready`, which only add a present mode. None of the six adds
+  anything to a shader or a pipeline, so a consumer that comes to enable them compiles no kept stage
+  again, and its helper may open its device without them.
   A helper whose device differs is answered `StageFill::NoDevice` or `StageFill::Enables`, and one
   of another build of the runtime `StageFill::Version`.
 - rt starts, caps, times and kills no process, and asks no helper again. A consumer that ends its

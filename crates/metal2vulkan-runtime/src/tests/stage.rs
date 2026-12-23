@@ -612,7 +612,7 @@ fn the_wire_reads_its_own_version_alone() {
     ));
 }
 
-/// The digest of a device's enables leaves out the presenting extensions alone: with any of the four
+/// The digest of a device's enables leaves out the presenting extensions alone: with any of the six
 /// it is the digest without them, wherever they stand, and with none of them it is the whole
 /// digest, every extension's name in its order. Another extension changes it, one the swapchain's
 /// own included, and so do the consumer's features and the translator's profile. The list holds
@@ -655,18 +655,16 @@ fn the_digest_of_the_enables_leaves_out_the_presenting_extensions_alone() {
             "{name:?} first"
         );
     }
-    assert_eq!(
-        digest(&[&today[..], &PRESENTING].concat()),
-        kept,
-        "all four"
-    );
+    assert_eq!(digest(&[&today[..], &PRESENTING].concat()), kept, "all six");
 
     for name in [
-        c"VK_KHR_swapchain_mutable_format",
         c"VK_KHR_present_mode_fifo_latest_ready",
+        c"VK_EXT_present_mode_fifo_latest_ready",
     ] {
-        assert_ne!(digest(&[&today[..], &[name]].concat()), kept, "{name:?}");
+        assert_eq!(digest(&[&today[..], &[name]].concat()), kept, "{name:?}");
     }
+    let name = c"VK_KHR_swapchain_mutable_format";
+    assert_ne!(digest(&[&today[..], &[name]].concat()), kept, "{name:?}");
     for at in 0..today.len() {
         let mut less = today.clone();
         let name = less.remove(at);
