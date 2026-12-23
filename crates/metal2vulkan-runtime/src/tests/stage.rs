@@ -10,7 +10,8 @@
 //! its own life alone at 1 and in every life at 2, a fill clearing it and a time breach of the old
 //! format dropped; a helper killed mid-reply ends its fill at once, and the memory or time breach
 //! kept for the kill refuses every make at once, on threads at once, a time breach in a later life
-//! only once kept there too.
+//! only once kept there too; and a device that enables the presenting extensions takes the
+//! entries a device without them kept.
 
 use crate::stage::{
     keep_entry, read_entry, read_frame, timed, write_frame, Entry, Framing, StageBounds, Timed,
@@ -739,6 +740,121 @@ mod on_device {
                 spans.device_nanos / 1_000_000,
                 spans.compile_nanos / 1_000_000
             );
+        }
+    }
+
+    /// The digest of `device`'s enables as it is without the presenting extensions' exception:
+    /// every enabled extension's name, the consumer's features and the translator's profile.
+    fn whole_digest(device: &Device) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for name in device.extensions() {
+            h.update(name.as_bytes_with_nul());
+        }
+        for feature in device.features() {
+            h.update(format!("{feature:?};"));
+        }
+        h.update(device.core().translator.profile().fingerprint());
+        h.finalize().into()
+    }
+
+    /// A consumer that comes to enable `VK_KHR_present_id` and `VK_KHR_present_wait` compiles no
+    /// kept stage again. On a device that enables neither, the digest of its enables is the whole
+    /// one, so the keys of the entries kept before are the keys now. A device that enables both has
+    /// that digest too: it asks for the same fill, and makes the kernel from the entry the device
+    /// without them kept, whose helper opened its own device without them. A device that offers
+    /// neither extension (lavapipe) is held to the first part alone, and one whose driver keeps no
+    /// creation to the digest and the request.
+    #[test]
+    fn a_kept_stage_serves_a_device_with_the_presenting_extensions() {
+        use crate::DeviceExtension;
+        use ash::{khr, vk};
+        let Some(descriptor) = tiled() else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let make = |device: &Device| {
+            device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+        };
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for (name, physical) in &devices {
+            let scratch = Scratch::new("stage-present");
+            let without = on(name, physical, Some(&scratch.0), 0);
+            assert_eq!(
+                without.core().enables(),
+                whole_digest(&without),
+                "{name}: the digest of a device that enables neither"
+            );
+            let options = DeviceOptions {
+                pipeline_cache_dir: Some(scratch.0.clone()),
+                extensions: vec![
+                    DeviceExtension::with_features(
+                        khr::present_id::NAME,
+                        vk::PhysicalDevicePresentIdFeaturesKHR::default().present_id(true),
+                        |answer| answer.present_id == vk::TRUE,
+                    ),
+                    DeviceExtension::with_features(
+                        khr::present_wait::NAME,
+                        vk::PhysicalDevicePresentWaitFeaturesKHR::default().present_wait(true),
+                        |answer| answer.present_wait == vk::TRUE,
+                    ),
+                ],
+                ..DeviceOptions::default()
+            };
+            let with =
+                Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let enabled = with.extensions();
+            if ![khr::present_id::NAME, khr::present_wait::NAME]
+                .iter()
+                .all(|&asked| enabled.iter().any(|name| name.as_c_str() == asked))
+            {
+                println!("{name}: offers no pair of presenting extensions, digest held alone");
+                continue;
+            }
+            assert_eq!(
+                with.core().enables(),
+                without.core().enables(),
+                "{name}: the digest with the presenting extensions"
+            );
+            if !crate::tests::keeps_a_blob(name, &without) {
+                println!("{name}: writes no pipeline cache header, digest held alone");
+                continue;
+            }
+            let unfilled = |device: &Device| match make(device) {
+                Err(Error::StageUnfilled(request)) => request,
+                other => panic!("{name}: {:?}", other.err()),
+            };
+            let request = unfilled(&without);
+            assert_eq!(unfilled(&with), request, "{name}: the same fill");
+            let helpers: &crate::Instance = &instance;
+            let (helper_in, to_helper) = std::io::pipe().expect("a pipe");
+            let (from_helper, helper_out) = std::io::pipe().expect("a pipe");
+            let (filled, served) = std::thread::scope(|scope| {
+                let helper = scope.spawn(move || {
+                    serve_stage(helpers, DeviceOptions::default(), helper_in, helper_out)
+                });
+                let filled = without.fill_stage(&unfilled(&with), to_helper, from_helper);
+                (filled, helper.join().expect("the helper's thread"))
+            });
+            served.expect("the helper's pipes");
+            filled.unwrap_or_else(|fill| panic!("{name}: the fill: {fill}"));
+            drop(without);
+            match make(&with) {
+                Ok(_) => {
+                    let metrics = with.counters().metrics();
+                    assert_eq!(metrics.pipelines_from_stage_fills, 1, "{name}");
+                    assert_eq!(metrics.stage_fills, 0, "{name}");
+                    println!("{name}: made from the entry kept without the extensions");
+                }
+                // A driver whose cache data holds nothing of the helper's compile.
+                Err(Error::Unsupported(Gap::StageSize {
+                    cause: StageGap::Breach(StageBreach::CompileRequired),
+                    ..
+                })) => println!("{name}: keeps no creation, the request held alone"),
+                Err(error) => panic!("{name}: {error}"),
+            }
         }
     }
 
