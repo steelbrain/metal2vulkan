@@ -761,6 +761,7 @@ labels! {
     InterpolationAlone = "interpolation_alone",
     InterpolationExact = "interpolation_exact",
     InterpolationExactSamples = "interpolation_exact_samples",
+    InterpolationLooping = "interpolation_looping",
     KeptLibraries = "kept_libraries",
     KeptLibrariesLive = "kept_libraries_live",
     KeptLibrariesRender = "kept_libraries_render",

@@ -24,6 +24,11 @@
 //! quad's read is the geometry's value at its position; the others are refused, and measured the
 //! same way where made.
 //!
+//! A function that reads `[[sample_mask]]` and `[[sample_id]]` loops over its covered samples, and
+//! the three helpers of that pixel leave the loop at once. Over the same one pixel, four samples, it
+//! reads at a constant sample index and at one the invocation computes, in its first block: the
+//! geometry's value at the sample's position, on every device.
+//!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -33,8 +38,9 @@ mod on_device {
     use crate::tests::interpolation::on_device::made;
     use crate::tests::labels::Label;
     use crate::{
-        CullMode, Device, Error, Library, PixelFormat, PrimitiveType, Region, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        CullMode, Device, Error, Library, PixelFormat, PrecisionNote, PrimitiveType, Region,
+        StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
@@ -213,6 +219,22 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     /// here.
     const COVERAGE: &str = "define <4 x float> @alone_coverage(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2) local_unnamed_addr #0 {\nentry:\n  %n = tail call i32 @llvm.ctpop.i32(i32 %2)\n  %f = uitofp i32 %n to float\n  %none = icmp eq i32 %n, 0\n  %less = add i32 %n, -1\n  %last = select i1 %none, i32 0, i32 %less\n  %v = tail call <4 x float> @air.interpolate_sample_perspective.v4f32(ptr addrspace(1) readonly captures(none) %1, i32 %last)\n  %a = insertelement <4 x float> %v, float %f, i64 0\n  %b = insertelement <4 x float> %a, float %f, i64 1\n  %c = insertelement <4 x float> %b, float %f, i64 2\n  ret <4 x float> %c\n}\n\n";
 
+    /// The function `name`, which loops over its covered samples, since it reads `[[sample_mask]]`
+    /// and `[[sample_id]]`. Its first block reads the interpolant at sample `index`, which every
+    /// covered sample's run answers alike. `%zero` is the pixel's column, 0 in a target of one
+    /// pixel, so an index added to it is computed as the function runs.
+    fn looping(name: &str, index: &str) -> String {
+        let at = read_at("sample", index);
+        format!("define <4 x float> @{name}(<4 x float> %0, ptr addrspace(1) readonly captures(none) %1, i32 %2, i32 %3) local_unnamed_addr #0 {{\nentry:\n  %x = extractelement <4 x float> %0, i64 0\n  %zero = fptosi float %x to i32\n  %computed = add i32 %zero, 1\n  %v = {at}\n  %either = or i32 %2, %3\n  %none = icmp eq i32 %either, 0\n  %out = select i1 %none, <4 x float> zeroinitializer, <4 x float> %v\n  ret <4 x float> %out\n}}\n\n")
+    }
+
+    /// The looping functions: each one's name, the index it reads at, and that sample's position
+    /// from the pixel's centre (Metal's and Vulkan's standard positions of four samples).
+    const LOOPING: [(&str, &str, (f32, f32)); 2] = [
+        ("looping_constant", "2", (-0.375, 0.125)),
+        ("looping_computed", "%computed", (0.375, -0.125)),
+    ];
+
     fn library() -> Option<Library> {
         let mut text = String::from(HEADER);
         let mut defined = Vec::new();
@@ -242,11 +264,17 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         }
         text.push_str(COVERAGE);
         defined.push(("alone_coverage".to_string(), "!23"));
+        for (name, index, _) in LOOPING {
+            text.push_str(&looping(name, index));
+            defined.push((name.to_string(), "!25"));
+        }
         text.push_str("declare i32 @llvm.cttz.i32(i32, i1 immarg)\n");
         text.push_str("declare i32 @llvm.ctpop.i32(i32)\n");
         text.push_str("declare i1 @air.simd_is_helper_thread() local_unnamed_addr #1\n\n");
         text.push_str("!23 = !{!12, !13, !24}\n");
         text.push_str("!24 = !{i32 2, !\"air.sample_mask_in\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"mask\"}\n");
+        text.push_str("!25 = !{!12, !13, !24, !26}\n");
+        text.push_str("!26 = !{i32 3, !\"air.sample_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"sample\"}\n");
         text.push_str("!air.fragment = !{");
         text.push_str(
             &defined
@@ -286,6 +314,12 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         )));
         d.raster_sample_count = samples;
         let state = made(&format!("{name}: {function}"), device, &d)?;
+        if LOOPING.iter().any(|(looping, ..)| *looping == function) {
+            assert!(
+                (state.precision_notes()).contains(&PrecisionNote::LoopedSampleOutputs),
+                "{name}: {function} does not loop over its covered samples"
+            );
+        }
         let mut buffers = Buffers::new(device);
         let positions = buffers.of(device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
         let colors = buffers.of(
@@ -606,6 +640,30 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
             }
             assert_eq!(reads, 28, "{name}");
             measured.finish(name, &refusable);
+        });
+    }
+
+    /// In a target of one pixel, whose quad holds the covered invocation and three helpers, a
+    /// function that loops over its covered samples, which the helpers leave at once, reads its
+    /// interpolant at a constant and at a computed sample index as the geometry's value at that
+    /// sample's position, on every device.
+    #[test]
+    fn a_function_looping_over_its_samples_reads_its_interpolant_in_a_pixel_alone_in_its_quad() {
+        let (Some(examples), Some(fragments)) = (examples(), library()) else {
+            return;
+        };
+        each_device(Label::InterpolationLooping, |name, _, device| {
+            let mut wrong = Vec::new();
+            for (function, _, at) in LOOPING {
+                let texels = draw(name, &device, (&examples, &fragments), function, (1, 4))
+                    .unwrap_or_else(|| panic!("{name}: {function} refused"));
+                let (got, want) = (texel(&texels, 0, 0), geometry(1, 0, 0, at));
+                println!("{name}: {function}: {got:?}, want {want:?}");
+                if !close(got, want) {
+                    wrong.push(format!("{function}: {got:?}, want {want:?}"));
+                }
+            }
+            assert!(wrong.is_empty(), "{name}: {}", wrong.join("; "));
         });
     }
 }
