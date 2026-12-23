@@ -2283,7 +2283,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// before the dispatches. Prints whether the variant runs only whole SIMD groups.
     #[test]
     fn every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups() {
-        use crate::pipeline::Which;
+        use crate::pipeline::{Host, Which, HOST};
         use crate::Dispatch;
 
         const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
@@ -2313,7 +2313,9 @@ attributes #1 = { convergent nounwind willreturn }
                 let refused = |_: crate::pipeline::VariantRefusal| -> Error {
                     panic!("{name}: the partial-threadgroups variant is refused")
                 };
-                crate::pipeline::EXPIRED.set(true);
+                // Past what the kernel reads and whether it observes its partition, the variant's
+                // lowering is the late one.
+                HOST.set(Host::Late(2));
                 let late = state(name, &device, &descriptor);
                 match late.inner.compiled.variant_kernel(Which::Partial, refused) {
                     Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
@@ -2337,9 +2339,11 @@ attributes #1 = { convergent nounwind willreturn }
                         || state.prepare_dispatch(shape, [PARTIAL_SIZE, 1, 1], &[], [1, 1]);
                     // The first call's lowering of the variant is past the deadline, which a
                     // pre-pass does not hear of; the second lowers it.
-                    crate::pipeline::EXPIRED.set(whole_only);
+                    if whole_only {
+                        HOST.set(Host::Late(0));
+                    }
                     prepared().unwrap_or_else(|error| panic!("{name}: a late one: {error}"));
-                    assert!(!crate::pipeline::EXPIRED.get(), "{name}: the late lowering");
+                    assert_eq!(HOST.get(), Host::Idle, "{name}: the late lowering");
                     prepared().unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
                 }
                 for _ in 0..2 {
@@ -2459,6 +2463,41 @@ attributes #1 = { convergent nounwind willreturn }
                 println!("{name}: {RACERS} racing dispatches made {lowered} at encode");
             },
         );
+    }
+
+    /// Each call into the translator has a budget of its own (README, "within its 20-second budget
+    /// per lowering"): under budgets of 1.5 s of which 0.4 s is gone as each call begins, a kernel
+    /// that observes its partition, whose make is six calls, and a render pipeline, whose make is
+    /// four, are made, though their calls together take longer than one budget holds.
+    #[test]
+    fn every_device_gives_each_call_into_the_translator_a_budget_of_its_own() {
+        use crate::pipeline::{Host, HOST};
+        use crate::tests::draw::on_device as draw;
+        use std::time::{Duration, Instant};
+
+        let (length, gone) = (Duration::from_millis(1500), Duration::from_millis(400));
+        let Some(kernel) = descriptor_of("wps_shuffles", "wps_uint_k24_s32") else {
+            return;
+        };
+        let Some(library) = draw::examples() else {
+            return;
+        };
+        let render = draw::descriptor(&library, "colored_fragment", crate::PixelFormat::RGBA8Unorm);
+        each_device(Label::TranslatorBudgets, |name, _, device| {
+            HOST.set(Host::Slow(length, gone));
+            let began = Instant::now();
+            let _kernel = state(name, &device, &kernel);
+            let kernel = began.elapsed();
+            let began = Instant::now();
+            let _render = draw::unfinished(name, &device, &render);
+            let render = began.elapsed();
+            HOST.set(Host::Idle);
+            assert!(
+                kernel > length && render > length,
+                "{name}: the makes took {kernel:?} and {render:?}, within one budget"
+            );
+            println!("{name}: made in {kernel:?} and {render:?} under budgets of {length:?}");
+        });
     }
 
     /// The device's map of compiled contents, capped at 1 and filled past it, frees what a
@@ -3243,7 +3282,7 @@ attributes #1 = { convergent nounwind willreturn }
                             .compile_function_from_entries(function, inputs, &budget, &entries)
                             .map_err(|error| error.to_string())?;
                         let imageblock =
-                            crate::pipeline::declares_imageblock(&descriptor, &lowered, &budget);
+                            crate::pipeline::declares_imageblock(&descriptor, &lowered);
                         let mut linked = descriptor.clone();
                         linked.kernel = StageSource::Compiled(lowered);
                         let pipeline = (translator.compile_compute_pipeline(&linked, &budget))

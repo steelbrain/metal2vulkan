@@ -116,7 +116,7 @@ use crate::hazard::Access;
 use crate::kernel_map::{Aliases, Chroma, KernelKey, Kinds, Memo};
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, created_through_cache, extended_slot, loaded, lower, made_through_cache, need_budget,
+    access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
     number_samplers, of_the_device, passes, reads_input_attachments, reads_second_planes,
     slot_usage, texture_access, translating, FieldValue, Numbered, WordsRun,
 };
@@ -136,7 +136,6 @@ use metal2vulkan::pipeline::{
     RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
-use metal2vulkan::Budget;
 use std::ffi::CString;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
@@ -1614,7 +1613,7 @@ impl crate::Device {
     /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, without reflection.
     ///
     /// The translator compiles the descriptor's content on the calling thread, which waits for
-    /// it, within its 20-second budget per lowering: its object function where it has one (a
+    /// it, within one 20-second budget for them all: its object function where it has one (a
     /// launcher task stage the translator adds where it has none), its mesh function and its
     /// fragment function (`metal2vulkan::device::Device::compile_mesh_pipeline`). It does so at
     /// each call: the translator gives no key of a mesh descriptor before its compile, so neither
@@ -1678,7 +1677,7 @@ impl crate::Device {
         }
         let core = self.core();
         let began = host_time();
-        let compiled = RenderCompiled::of_mesh(core, descriptor, &Budget::standard());
+        let compiled = RenderCompiled::of_mesh(core, descriptor);
         (core.counters).render_content_made(host_time().saturating_sub(began));
         let mut compiled = compiled?;
         compiled.origin = Origin::mesh(descriptor, began);
@@ -1764,7 +1763,6 @@ fn render_pipeline_state(
                 core.counters.count(Metric::TwoPlaneContents);
             }
             let made = (|| -> Result<Arc<RenderCompiled>, Error> {
-                let budget = Budget::standard();
                 let content = key.pipeline.digest();
                 // A content for a pass's 2D arrays or for its draws' bindings has no record of
                 // its own, nor has one that reads its commands' records, whose name would be that
@@ -1783,36 +1781,29 @@ fn render_pipeline_state(
                 let (lowered, bare, mut lowerings, kept) = match record {
                     Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
                     None => {
-                        let (lowered, lowerings) = lowered_content(
-                            core,
-                            descriptor,
-                            &made_for,
-                            (Fold::default(), true),
-                            &budget,
-                        )?;
+                        let (lowered, lowerings) =
+                            lowered_content(core, descriptor, &made_for, (Fold::default(), true))?;
                         (lowered, None, lowerings, false)
                     }
                 };
                 let mut bared = false;
-                let mut compiled =
-                    RenderCompiled::of(core, &lowered, made_for.clone(), &budget, || {
-                        if let Some(bare) = bare {
-                            return Ok(bare);
-                        }
-                        let inputs = (Fold::default(), false);
-                        let mut bare_descriptor;
-                        let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
-                            bare_descriptor = descriptor.clone();
-                            bare_descriptor.vertex = lowered.vertex.clone();
-                            &bare_descriptor
-                        } else {
-                            descriptor
-                        };
-                        let (bare, made) =
-                            lowered_content(core, bare_base, &made_for, inputs, &budget)?;
-                        (lowerings.bare, bared) = (made.fragment, true);
-                        Ok(bare)
-                    })?;
+                let mut compiled = RenderCompiled::of(core, &lowered, made_for.clone(), || {
+                    if let Some(bare) = bare {
+                        return Ok(bare);
+                    }
+                    let inputs = (Fold::default(), false);
+                    let mut bare_descriptor;
+                    let bare_base = if bare_vertex_untouched(words, aliases, chroma) {
+                        bare_descriptor = descriptor.clone();
+                        bare_descriptor.vertex = lowered.vertex.clone();
+                        &bare_descriptor
+                    } else {
+                        descriptor
+                    };
+                    let (bare, made) = lowered_content(core, bare_base, &made_for, inputs)?;
+                    (lowerings.bare, bared) = (made.fragment, true);
+                    Ok(bare)
+                })?;
                 if own && (!kept || bared) {
                     cache::keep_record(core, content, &lowerings);
                 }
@@ -2631,7 +2622,6 @@ fn lower_stages(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
     mut stages: RenderStageInputs,
-    budget: &Budget,
     entries: &StageEntries,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let mut lowered = descriptor.clone();
@@ -2642,7 +2632,7 @@ fn lower_stages(
     };
     if let (StageSource::Function(function), Some(inputs)) = (&descriptor.vertex, &stages.vertex) {
         let of = TranslatorCall::Render;
-        let function = lower(core, function, inputs, budget, entries, of);
+        let function = lower(core, function, inputs, entries, of);
         let function = function.map_err(Error::translation)?;
         lowerings.vertex = Some(*function.key().digest());
         lowered.vertex = StageSource::Compiled(function);
@@ -2657,7 +2647,7 @@ fn lower_stages(
             inputs.push_base = vertex.fragment_push_base();
         }
         let of = TranslatorCall::FragmentLowering;
-        let function = lower(core, function, inputs, budget, entries, of);
+        let function = lower(core, function, inputs, entries, of);
         let function = function.map_err(Error::translation)?;
         lowerings.fragment = Some(*function.key().digest());
         lowered.fragment = Some(StageSource::Compiled(function));
@@ -2692,7 +2682,6 @@ fn lowered_content(
     descriptor: &RenderPipelineDescriptor,
     (arrays, words, aliases, chroma): &MadeFor,
     (fold, inputs): (Fold, bool),
-    budget: &Budget,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let entries = &core.entries;
     let mut variant = VariantKey::new();
@@ -2702,7 +2691,7 @@ fn lowered_content(
     variant.indirect_records = reads_records(core, descriptor);
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
-    let mut stages = translating(core, TranslatorCall::Render, || {
+    let mut stages = translating(core, TranslatorCall::Render, |budget| {
         (core.translator).render_stage_inputs(descriptor, &variant, budget, entries)
     })
     .map_err(Error::translation)?;
@@ -2758,7 +2747,7 @@ fn lowered_content(
         inputs.no_extended_slots = !chroma.kinds.maps();
         inputs.no_extended_handles = !chroma.kinds.maps();
     }
-    let lowered = lower_stages(core, descriptor, stages, budget, entries);
+    let lowered = lower_stages(core, descriptor, stages, entries);
     core.note_entries();
     lowered
 }
@@ -2859,12 +2848,11 @@ impl RenderCompiled {
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
         content: MadeFor,
-        budget: &Budget,
         bare: impl FnOnce() -> Result<RenderPipelineDescriptor, Error>,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
         let of = TranslatorCall::Render;
-        let pipeline = translating(core, of, || {
+        let pipeline = translating(core, of, |budget| {
             translator.compile_render_pipeline(lowered, budget)
         })
         .map_err(Error::translation)?;
@@ -2884,7 +2872,7 @@ impl RenderCompiled {
         let bare = match inputs && !plane_input && !requires_ordered_input(&pipeline) {
             true => {
                 let bare = bare()?;
-                let compiled = translating(core, of, || {
+                let compiled = translating(core, of, |budget| {
                     translator.compile_render_pipeline(&bare, budget)
                 });
                 Some(compiled.map_err(Error::translation)?)
@@ -2922,15 +2910,13 @@ impl RenderCompiled {
     /// The translation of mesh descriptor `d`, whose stages are lowered here, with its shader
     /// modules, their object and mesh stages specialized to the state's workgroups
     /// ([`MeshThreads`]), and no `VkPipeline` made.
-    fn of_mesh(
-        core: &Arc<Core>,
-        d: &MeshPipelineDescriptor,
-        budget: &Budget,
-    ) -> Result<RenderCompiled, Error> {
+    fn of_mesh(core: &Arc<Core>, d: &MeshPipelineDescriptor) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
         let of = TranslatorCall::Render;
-        let pipeline = translating(core, of, || translator.compile_mesh_pipeline(d, budget))
-            .map_err(Error::translation)?;
+        let pipeline = translating(core, of, |budget| {
+            translator.compile_mesh_pipeline(d, budget)
+        })
+        .map_err(Error::translation)?;
         let mesh = MeshThreads::of(&pipeline, d, &translator.profile().limits().mesh)?;
         let content = Content {
             samples: d.raster_sample_count,
@@ -3223,11 +3209,9 @@ impl RenderCompiled {
         let core = &self.core;
         let began = host_time();
         let made = (|| {
-            let budget = need_budget();
-            let lower =
-                |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs), &budget);
+            let lower = |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs));
             let (lowered, _) = lower(true)?;
-            RenderCompiled::of(core, &lowered, self.content.clone(), &budget, || {
+            RenderCompiled::of(core, &lowered, self.content.clone(), || {
                 let mut bare_descriptor;
                 let bare_base =
                     if bare_vertex_untouched(self.content.1, &self.content.2, self.content.3) {
@@ -3237,7 +3221,7 @@ impl RenderCompiled {
                     } else {
                         descriptor
                     };
-                Ok(lowered_content(core, bare_base, &self.content, (fold, false), &budget)?.0)
+                Ok(lowered_content(core, bare_base, &self.content, (fold, false))?.0)
             })
         })();
         let nanos = host_time().saturating_sub(began);
@@ -4572,11 +4556,10 @@ impl RenderPipelineState {
         let compiled = &self.inner.compiled;
         if let (None, Some(descriptor)) = (compiled.digest.get(), &self.inner.descriptor) {
             let core = &compiled.core;
-            let budget = Budget::standard();
             let own = (Fold::default(), true);
-            let (lowered, _) = lowered_content(core, descriptor, &compiled.content, own, &budget)?;
-            let pipeline = translating(core, TranslatorCall::Render, || {
-                (core.translator).compile_render_pipeline(&lowered, &budget)
+            let (lowered, _) = lowered_content(core, descriptor, &compiled.content, own)?;
+            let pipeline = translating(core, TranslatorCall::Render, |budget| {
+                (core.translator).compile_render_pipeline(&lowered, budget)
             })
             .map_err(Error::translation)?;
             compiled.digest.get_or_init(|| pipeline.content_digest());

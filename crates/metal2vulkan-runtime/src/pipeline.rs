@@ -291,11 +291,10 @@ impl Answers {
 pub(crate) fn declares_imageblock(
     descriptor: &ComputePipelineDescriptor,
     function: &CompiledFunction,
-    budget: &Budget,
 ) -> Option<bool> {
     let mut compiled = descriptor.clone();
     compiled.kernel = StageSource::Compiled(function.clone());
-    let reflection = compiled.reflection(budget).ok()?;
+    let reflection = compiled.reflection(&Budget::standard()).ok()?;
     let mut bindings = reflection.bindings().iter();
     Some(bindings.any(|binding| matches!(binding.binding_type(), BindingType::Imageblock)))
 }
@@ -463,19 +462,42 @@ pub(crate) fn passes(error: &TranslationError) -> bool {
     error.retry() == Retry::Later
 }
 
-/// The budget of a content's further form or variant ([`Budget::standard`]).
-pub(crate) fn need_budget() -> Budget {
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if EXPIRED.replace(false) {
-        return Budget::with_deadline(Some(std::time::Instant::now()));
-    }
-    Budget::standard()
+/// What a test makes of the host under a thread's calls into the translator ([`budget`]).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Host {
+    /// As it is.
+    Idle,
+    /// The call after so many is past its deadline as it begins, and those after it are not.
+    Late(u32),
+    /// Each call's budget is of the first length, of which the second is gone as the call begins.
+    Slow(std::time::Duration, std::time::Duration),
 }
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 thread_local! {
-    /// Whether the next [`need_budget`] on this thread is past its deadline already, for a test.
-    pub(crate) static EXPIRED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This thread's [`Host`].
+    pub(crate) static HOST: std::cell::Cell<Host> = const { std::cell::Cell::new(Host::Idle) };
+}
+
+/// The budget of one call into the translator: 20 seconds of its own ([`Budget::standard`]), so
+/// that a make of several lowerings gives each what the first had.
+fn budget() -> Budget {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    match HOST.get() {
+        Host::Idle => {}
+        Host::Late(0) => {
+            HOST.set(Host::Idle);
+            return Budget::with_deadline(Some(std::time::Instant::now()));
+        }
+        Host::Late(after) => HOST.set(Host::Late(after - 1)),
+        Host::Slow(length, gone) => {
+            let budget = Budget::with_deadline(std::time::Instant::now().checked_add(length));
+            std::thread::sleep(gone);
+            return budget;
+        }
+    }
+    Budget::standard()
 }
 
 /// What the lowering of a kernel's variant gave at its state's make: its emulated-SIMD-group
@@ -1455,14 +1477,13 @@ impl Compiled {
     ) -> Result<Compiled, Error> {
         let began = host_time();
         let core = Arc::clone(core);
-        let budget = Budget::standard();
         let translator = &core.translator;
         let required = descriptor.required_threads_per_threadgroup;
         let compiled = |function: CompiledFunction| {
             let mut compiled = descriptor.clone();
             compiled.kernel = StageSource::Compiled(function);
-            translating(&core, TranslatorCall::Kernel, || {
-                translator.compile_compute_pipeline(&compiled, &budget)
+            translating(&core, TranslatorCall::Kernel, |budget| {
+                translator.compile_compute_pipeline(&compiled, budget)
             })
         };
         let (whole, notes, partial, image_only, source, answers) = match &descriptor.kernel {
@@ -1507,15 +1528,14 @@ impl Compiled {
                         index,
                     })
                     .collect();
-                let plain = translating(&core, TranslatorCall::Kernel, || {
-                    translator.kernel_inputs_read(function, &inputs, &budget, entries)
+                let plain = translating(&core, TranslatorCall::Kernel, |budget| {
+                    translator.kernel_inputs_read(function, &inputs, budget, entries)
                 })
                 .map_err(Error::translation)?;
                 let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
                 let of = TranslatorCall::Kernel;
-                let lower =
-                    |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries, of);
+                let lower = |inputs: &LoweringInputs| lower(&core, function, inputs, entries, of);
                 // The partial-threadgroups variant: what the cache directory holds, else lowered
                 // where the kernel does not observe its partition; where the translator answers
                 // that it observes it, it is lowered below, before the plain module the state
@@ -1532,8 +1552,8 @@ impl Compiled {
                 } else if core.caches.observed(&variant_key) {
                     Found::Observing
                 } else {
-                    let observes = translating(&core, TranslatorCall::Kernel, || {
-                        translator.kernel_observes_partition(function, &inputs, &budget, entries)
+                    let observes = translating(&core, TranslatorCall::Kernel, |budget| {
+                        translator.kernel_observes_partition(function, &inputs, budget, entries)
                     })
                     .map_err(Error::translation);
                     core.note_entries();
@@ -1559,7 +1579,7 @@ impl Compiled {
                     // tiles where the variant states them, else at its own size.
                     Found::Lowered(variant) if !variant.observes_threadgroup_partition() => {
                         let image_only = variant.is_image_only();
-                        let imageblock = declares_imageblock(descriptor, &variant, &budget);
+                        let imageblock = declares_imageblock(descriptor, &variant);
                         let pipeline = compiled(variant).map_err(Error::translation)?;
                         let partial = (!grid_tiles(&pipeline)).then_some(Partial::Absent);
                         let answers = Answers::of(&pipeline, imageblock);
@@ -1576,7 +1596,7 @@ impl Compiled {
                                 |(_, pipeline)| made_variant(&core, pipeline, (descriptor, began)),
                             );
                         let plain = lower(&plain).map_err(Error::translation)?;
-                        let imageblock = declares_imageblock(descriptor, &plain, &budget);
+                        let imageblock = declares_imageblock(descriptor, &plain);
                         let plain = compiled(plain).map_err(Error::translation)?;
                         let answers = Answers::of(&plain, imageblock);
                         let (whole, notes) = made(&core, plain, (descriptor, began))?;
@@ -1588,8 +1608,8 @@ impl Compiled {
             }
             // A kernel the consumer compiled: the variant it was compiled under.
             StageSource::Compiled(function) => {
-                let pipeline = translating(&core, TranslatorCall::Kernel, || {
-                    translator.compile_compute_pipeline(descriptor, &budget)
+                let pipeline = translating(&core, TranslatorCall::Kernel, |budget| {
+                    translator.compile_compute_pipeline(descriptor, budget)
                 })
                 .map_err(Error::translation)?;
                 // Only a non-observer's partial variant runs its grid in tiles. It has no
@@ -1606,7 +1626,7 @@ impl Compiled {
                 if let Some(&(index, _)) = views.iter().find(|&&(_, uniform)| uniform) {
                     return Err(gap(KernelInputKind::UniformConstantBuffer { index }));
                 }
-                let imageblock = declares_imageblock(descriptor, function, &budget);
+                let imageblock = declares_imageblock(descriptor, function);
                 let answers = Answers::of(&pipeline, imageblock);
                 let (whole, notes) = made(&core, pipeline, (descriptor, began))?;
                 (
@@ -1846,7 +1866,6 @@ fn link_variant(
     found: Found,
 ) -> Result<(CompiledFunction, ComputePipeline), Lowered> {
     let translator = &core.translator;
-    let budget = need_budget();
     let compiled = match found {
         Found::Lowered(compiled) => compiled,
         Found::Refused(why) => return Err(Lowered::Refused(why)),
@@ -1862,7 +1881,6 @@ fn link_variant(
                 core,
                 function,
                 inputs,
-                &budget,
                 &core.entries,
                 TranslatorCall::Kernel,
             ) {
@@ -1878,8 +1896,8 @@ fn link_variant(
     };
     let mut descriptor = descriptor.clone();
     descriptor.kernel = StageSource::Compiled(compiled.clone());
-    match translating(core, TranslatorCall::Kernel, || {
-        translator.compile_compute_pipeline(&descriptor, &budget)
+    match translating(core, TranslatorCall::Kernel, |budget| {
+        translator.compile_compute_pipeline(&descriptor, budget)
     }) {
         Ok(pipeline) => Ok((compiled, pipeline)),
         Err(TranslationError::Unsupported(refused)) => {
@@ -1941,13 +1959,12 @@ pub(crate) fn lower(
     core: &Core,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
-    budget: &Budget,
     entries: &StageEntries,
     of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
     match kept(core, function, inputs) {
         Some(kept) => Ok(kept),
-        None => lower_anew(core, function, inputs, budget, entries, of),
+        None => lower_anew(core, function, inputs, entries, of),
     }
 }
 
@@ -1956,14 +1973,13 @@ fn lower_anew(
     core: &Core,
     function: &FunctionDescriptor,
     inputs: &LoweringInputs,
-    budget: &Budget,
     entries: &StageEntries,
     of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
     let translator = &core.translator;
     let key = translator.function_compile_key(function, inputs);
     core.counters.count(Metric::Translations);
-    let lowered = translating(core, of, || {
+    let lowered = translating(core, of, |budget| {
         translator.compile_function_from_entries(function, inputs, budget, entries)
     });
     core.note_entries();
@@ -1972,14 +1988,18 @@ fn lower_anew(
     Ok(lowered)
 }
 
-/// `call`, a call into the translator made for `of`, its time counted
-/// ([`Metrics::translation_nanos`], and by `of` the render contents' and the fragment lowerings'
-/// fields).
+/// `call`, a call into the translator made for `of` within a budget of its own ([`budget`]), its
+/// time counted ([`Metrics::translation_nanos`], and by `of` the render contents' and the fragment
+/// lowerings' fields).
 ///
 /// [`Metrics::translation_nanos`]: crate::Metrics::translation_nanos
-pub(crate) fn translating<T>(core: &Core, of: TranslatorCall, call: impl FnOnce() -> T) -> T {
+pub(crate) fn translating<T>(
+    core: &Core,
+    of: TranslatorCall,
+    call: impl FnOnce(&Budget) -> T,
+) -> T {
     let began = host_time();
-    let answer = call();
+    let answer = call(&budget());
     core.counters
         .translation(host_time().saturating_sub(began), of);
     answer

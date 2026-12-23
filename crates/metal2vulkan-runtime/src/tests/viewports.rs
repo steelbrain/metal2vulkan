@@ -183,7 +183,7 @@ mod on_device {
                 }
             }
             draw(encoder.set_viewports(&[past(columns(0, half)), past(columns(half, half))]));
-            crate::pipeline::EXPIRED.set(true);
+            crate::pipeline::HOST.set(crate::pipeline::Host::Late(0));
             match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0) {
                 Err(Error::Translation { error, .. }) if crate::pipeline::passes(&error) => {}
                 other => panic!("{name}: a twin made past the deadline: {other:?}"),

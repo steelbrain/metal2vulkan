@@ -394,6 +394,7 @@ labels! {
     ComputeWpsPartialSimdgroupsK24S32 = "compute_wps_partial_simdgroups_k24_s32",
     ComputeWpsPartialSimdgroupsK8S48 = "compute_wps_partial_simdgroups_k8_s48",
     ComputeWpsPartialSimdgroupsRacing = "compute_wps_partial_simdgroups_racing",
+    TranslatorBudgets = "translator_budgets",
     ComputeWpsRagged = "compute_wps_ragged",
     ConstantViews = "constant_views",
     ConstantViewsManagedChunk = "constant_views_managed_chunk",
