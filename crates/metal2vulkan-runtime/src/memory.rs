@@ -2599,9 +2599,11 @@ impl Pool {
     /// make, where an allocation of its own would be a second one beside it, and is counted in
     /// [`Metrics::take_unit_waits`](crate::Metrics::take_unit_waits). While it waits the thread
     /// makes the unit before its other work, and holds the make for no submit call
-    /// ([`SubmitCalls::hurry`]). `None`, for the take to allocate at once, where the thread is
-    /// inside a free, an internal's make or the other class's, where the make failed, and on that
-    /// thread. The thread tells the takes that wait as it goes on to any of those, or to sleep.
+    /// ([`SubmitCalls::hurry`]). A range that fits by now, as the unit joined the pool since the
+    /// take's first look, it lands in at once. `None`, for the take to allocate at once, where the
+    /// thread is inside a free, an internal's make or the other class's, where the make failed, and
+    /// on that thread. The thread tells the takes that wait as it goes on to any of those, or to
+    /// sleep.
     ///
     /// Err: [`Error::Quiesced`] once the pool is stopped.
     fn await_unit(
@@ -2616,12 +2618,20 @@ impl Pool {
         if len > ALLOCATION_LEN || on_maker() {
             return Ok(None);
         }
+        let texture = matches!(site, Site::TextureBlock);
         let mut state = self.lock();
+        // The unit may have joined the pool since the take found no range ([`land`](Self::land)),
+        // with the thread asleep again.
+        if !state.stop {
+            if let Some(fit) = state.fit(class, len, align, texture) {
+                let block = self.landed(state, class, fit, (make.block, len), site, false);
+                return Ok(Some(self.took(class, block, started, false)));
+            }
+        }
         if !state.makes(class) {
             return Ok(None);
         }
         let since = crate::host_time();
-        let texture = matches!(site, Site::TextureBlock);
         state.awaited[class.index()] += 1;
         // In a pass that is past its look for such a take, the thread makes another for the wake.
         if state.maker == Maker::Passing {

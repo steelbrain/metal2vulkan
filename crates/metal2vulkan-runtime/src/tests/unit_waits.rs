@@ -2,14 +2,15 @@
 //! (`Pool::await_unit`), under a device cfg on every device of the cfg's kind: whole units taken
 //! one after another land each in a unit that thread made, and none allocates on the consumer's
 //! thread, a take in the middle of a pass of that thread's among them; the unit a take waits for
-//! waits for no submit call inside the driver; and a take goes
-//! on with an allocation of its own before that thread's first pass, while it is inside a free,
-//! and where the consumer mapped no allocation of that thread's.
+//! waits for no submit call inside the driver; a take lands in a unit that joined the pool after
+//! the take found no range, the thread asleep again; and a take goes on with an allocation of its
+//! own before that thread's first pass, while it is inside a free, and where the consumer mapped no
+//! allocation of that thread's.
 
 use crate::memory::MakerTest;
 use crate::tests::allocation_retries::{holds, idle, HeldFrees};
 use crate::tests::command::on_device::{
-    each_device, each_device_with, stocked, within, Release, PATIENCE,
+    each_device, each_device_with, stocked, within, Release, Stocked, PATIENCE,
 };
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::labels::Label;
@@ -151,6 +152,45 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
             }
         });
         drop(clock);
+    });
+}
+
+/// A take finds no free range, and before it asks for the unit (held there by the test's gate,
+/// `Pool::gate_miss`) the block-maker thread makes one and sleeps again: the take lands in that
+/// unit, waits for nothing and allocates nothing.
+#[test]
+fn a_take_lands_in_the_unit_made_since_it_found_no_range() {
+    each_device(Label::UnitWaitMadeMeanwhile, |name, _, device| {
+        let core = device.core();
+        for class in [MemoryClass::Shared, MemoryClass::Private] {
+            let Stocked { clock, ahead } = stocked(core);
+            let first = whole(name, &device, class);
+            assert!(!core.pool.stocked(class), "{name}: {class:?}: one unit");
+            let before = device.counters().metrics();
+            let (arrived, at_gate) = mpsc::channel();
+            let (go, gate) = mpsc::channel::<()>();
+            core.pool.gate_miss((arrived, gate));
+            let second = thread::scope(|scope| {
+                let second = scope.spawn(|| whole(name, &device, class));
+                (at_gate.recv_timeout(PATIENCE))
+                    .unwrap_or_else(|_| panic!("{name}: {class:?}: the take at the gate"));
+                drop(ahead);
+                within("the unit", || core.pool.stocked(class));
+                // Answered by a pass that found nothing to do, the thread's last before it sleeps.
+                core.pool.await_pass();
+                drop(go);
+                second.join().expect("the take")
+            });
+            assert_eq!(
+                since(&device, &before),
+                (0, 0),
+                "{name}: {class:?}: (allocated on its own thread, waited for the unit)"
+            );
+            for block in [first, second] {
+                device.release_block(block).expect("a release");
+            }
+            drop(clock);
+        }
     });
 }
 

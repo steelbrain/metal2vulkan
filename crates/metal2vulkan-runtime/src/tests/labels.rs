@@ -1425,6 +1425,7 @@ labels! {
     UnitWaitBesideAFree = "unit_wait_beside_a_free",
     UnitWaitHurries = "unit_wait_hurries",
     UnitWaitInWindow = "unit_wait_in_window",
+    UnitWaitMadeMeanwhile = "unit_wait_made_meanwhile",
     UnitWaitUnmade = "unit_wait_unmade",
     UnitsInARow = "units_in_a_row",
     UnknownUsageViews = "unknown_usage_views",
