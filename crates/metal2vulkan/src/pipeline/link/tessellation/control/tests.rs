@@ -633,6 +633,13 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
         (F::TessellationFactorAddress, 0),
         (F::PatchIndexAddress, 16),
     );
+    let of = |step, scale_enabled, index_type, records| Control {
+        step,
+        scale_enabled,
+        index_type,
+        records,
+        ..control(PatchDomain::Triangle, Partition::Integer, 16)
+    };
     for (step, scale, index_type, fields) in [
         (
             Step::PerPatch,
@@ -667,29 +674,18 @@ fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     ] {
         let what = format!("{step:?} {scale} {index_type:?}");
         assert!(address_fits(step, scale, index_type), "{what}");
-        assert_eq!(
-            address_fields(step, scale, index_type, false),
-            fields,
-            "{what}"
-        );
-        assert_eq!(
-            Control::push_bytes(step, scale, index_type, false),
-            (PUSH_BYTES, 8)
-        );
+        let c = of(step, scale, index_type, false);
+        assert_eq!(c.fields(), fields, "{what}");
+        assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{what}");
     }
     // Reading its command's record, the stage pushes where the records lie and the multi-draw's
     // first command in the addresses' place, whatever its index type.
     let records = [(F::IndirectRecords, 0), (F::IndirectLayout, 8)];
     for index_type in [IndexType::None, IndexType::UInt16, IndexType::UInt32] {
-        assert_eq!(
-            address_fields(Step::PerPatch, false, index_type, true),
-            [records[0], records[1], (F::IndirectBase, 20)],
-            "{index_type:?}"
-        );
-        assert_eq!(
-            Control::push_bytes(Step::PerPatch, false, index_type, true),
-            (PUSH_BYTES, 8)
-        );
+        let c = of(Step::PerPatch, false, index_type, true);
+        let fields = [records[0], records[1], (F::IndirectBase, 20)];
+        assert_eq!(c.fields(), fields, "{index_type:?}");
+        assert_eq!(c.push_bytes(), (PUSH_BYTES, 8), "{index_type:?}");
     }
     for (step, scale) in [
         (Step::PerInstance, false),

@@ -79,6 +79,8 @@ use crate::spirv::ir::TypedModule;
 use crate::spirv::serialize::{SymbolTable, ENTRY_NAME};
 use crate::vk;
 
+use tessellation::control::Control;
+
 /// What link assigned.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LinkTable {
@@ -284,7 +286,7 @@ pub struct Linked {
     pub specialization: Vec<(Stage, SpecializationLayout)>,
     /// The synthesized control stage of a tessellation pipeline, with its push fields placed: the
     /// compile API builds its vertex and control stages from it.
-    pub control: Option<tessellation::control::Control>,
+    pub control: Option<Control>,
     /// The launcher task stage of a mesh render pipeline without an object function
     /// ([`mesh::Launcher`]), with its push field placed: the compile API builds it.
     pub launcher: Option<mesh::Launcher>,
@@ -354,9 +356,9 @@ pub fn link(
     let mut table = LinkTable::default();
     let mut layout = layout(&ifaces, &mut table, p)?;
     let control = match plan {
-        Some(plan) => {
-            let (bytes, align) = plan.push_bytes();
-            let offset = tessellation::push_offset(
+        Some(mut control) => {
+            let (bytes, align) = control.push_bytes();
+            control.push_offset = tessellation::push_offset(
                 &layout.push_constants,
                 (bytes, align),
                 Feature::Tessellation,
@@ -364,10 +366,10 @@ pub fn link(
             )?;
             layout.push_constants.push(PushConstantRange {
                 stages: vk::ShaderStageFlags::TESSELLATION_CONTROL,
-                offset,
+                offset: control.push_offset,
                 size: bytes,
             });
-            Some((plan, offset))
+            Some(control)
         }
         None => None,
     };
@@ -380,9 +382,8 @@ pub fn link(
     table.locations = varyings::assign(stages, p)?;
     let mut interface = pipeline_interface(&ifaces);
     // The address form's control stage states its push fields as the vertex stage's.
-    if let Some((plan, offset)) = control {
-        let placement = plan.placement(offset);
-        interface.push.push(placement);
+    if let Some(control) = &control {
+        interface.push.push(control.placement());
     }
     // The launcher states its field as the object stage's, first.
     if let Some(l) = &launcher {
@@ -407,7 +408,7 @@ pub fn link(
                     vi
                 }
             };
-            let ts = control.map(|(plan, offset)| plan.state(offset));
+            let ts = control.as_ref().map(Control::state);
             let fragment = stages.get(1).copied();
             let opaque = r.opaque(p);
             let (r, opaque) = (opaque.as_ref().unwrap_or(r), opaque.is_some());
@@ -459,7 +460,7 @@ pub fn link(
         interface,
         graphics,
         specialization,
-        control: control.map(|(plan, offset)| plan.control(offset)),
+        control,
         launcher,
     })
 }

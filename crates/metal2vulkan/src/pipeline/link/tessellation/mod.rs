@@ -46,7 +46,7 @@
 //! read Vulkan's is `NeedsInput(PrimitiveId)` ([`check_fragment`]).
 //!
 //! Link states the control stage's push fields in the pipeline's interface as a vertex-stage
-//! placement ([`ControlPlan::placement`]), as a function's own fields are stated.
+//! placement ([`Control::placement`]), as a function's own fields are stated.
 
 pub mod control;
 
@@ -65,18 +65,15 @@ use crate::lower::stage_io::fetch::{class_match, encoding};
 use crate::metal::TessellationPartitionMode as Partition;
 use crate::pipeline::artifact::{PrecisionNote, StageModule};
 use crate::pipeline::descriptor::{TessellationDescriptor, VertexDescriptor};
-use crate::pipeline::graphics::TessellationState;
-use crate::pipeline::interface::{
-    PlacedField, PushLoc, PushPlacement, StageInterface, TessellationStage,
-};
+use crate::pipeline::interface::{StageInterface, TessellationStage};
 use crate::pipeline::layout::PushConstantRange;
 use crate::pipeline::lower_inputs::{VertexFetch, VertexFetchProjection};
 use crate::pipeline::stage_io::{IoNumeric, StageBuiltin};
-use crate::pipeline::sym::Stage;
-use crate::pipeline::vertex::{PulledAttribute, VertexInputState, VertexStride};
+use crate::pipeline::vertex::VertexInputState;
 use crate::spirv::serialize::SymbolTable;
 use crate::vk;
 
+use super::vertex::{pulled, stated};
 use control::Control;
 
 /// The projection of `attributes` (the Metal attribute indices a post-tessellation vertex
@@ -92,16 +89,7 @@ pub fn patch_fetch_projection(
     }
     let mut out = VertexFetchProjection::new();
     for (&a, &numeric) in attributes {
-        let attr = desc
-            .and_then(|d| d.attributes.get(&a))
-            .ok_or(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-                attribute: a,
-            }))?;
-        let layout = desc.and_then(|d| d.layouts.get(&attr.buffer_index)).ok_or(
-            Error::InvalidDescriptor(DescriptorError::VertexLayout {
-                layout: attr.buffer_index,
-            }),
-        )?;
+        let (attr, layout) = stated(desc, a)?;
         class_match(encoding(attr.format)?, numeric == IoNumeric::Float, a)?;
         out.attributes.insert(a, VertexFetch::pulled(attr, layout));
     }
@@ -126,126 +114,22 @@ pub fn vertex_input_state(
                 attribute: a,
             }));
         }
-        // The projection holds exactly the descriptor's attributes and layouts it read.
-        let (Some(attr), Some(layout)) = (
-            desc.and_then(|d| d.attributes.get(&a)),
-            desc.and_then(|d| {
-                d.attributes
-                    .get(&a)
-                    .and_then(|attr| d.layouts.get(&attr.buffer_index))
-            }),
-        ) else {
-            return Err(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-                attribute: a,
-            }));
-        };
-        state.pulled.push(PulledAttribute {
-            attribute: a,
-            buffer_index: attr.buffer_index,
-            format: attr.format,
-            offset: attr.offset,
-            step_function: layout.step_function,
-            step_rate: layout.step_rate,
-            stride: match layout.stride {
-                Some(s) => VertexStride::Static(s),
-                None => VertexStride::PerBind,
-            },
-        });
+        let (attr, layout) = stated(desc, a)?;
+        state.pulled.push(pulled(a, attr, layout));
     }
     Ok(state)
 }
 
-/// A tessellation pipeline's control stage as link plans it: the descriptor's tessellation
-/// state (Metal's defaults when it states none) and the evaluation stage's interface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ControlPlan {
-    pub desc: TessellationDescriptor,
-    pub stage: TessellationStage,
-    /// Whether the synthesized stages hand the evaluation stage the draw's base instance (a
-    /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]`
-    /// there).
-    pub base_instance: bool,
-    /// Whether the stages read their command's record: the evaluation stage pushes the records'
-    /// address (`LoweringInputs::indirect_records`).
-    pub records: bool,
-}
-
-impl ControlPlan {
-    /// The control stage of this plan with its push fields at `push_offset`.
-    pub fn control(&self, push_offset: u32) -> Control {
-        Control {
-            domain: self.stage.domain,
-            partition: self.desc.partition_mode,
-            winding: self.desc.output_winding_order,
-            max_factor: self.desc.max_tessellation_factor,
-            step: self.desc.factor_step_function,
-            scale_enabled: self.desc.factor_scale_enabled,
-            push_offset,
-            control_points: self.stage.control_points,
-            index_type: self.desc.control_point_index_type,
-            base_instance: self.base_instance,
-            records: self.records,
-        }
-    }
-
-    /// Bytes and alignment of the control stage's push range.
-    pub fn push_bytes(&self) -> (u32, u32) {
-        Control::push_bytes(
-            self.desc.factor_step_function,
-            self.desc.factor_scale_enabled,
-            self.desc.control_point_index_type,
-            self.records,
-        )
-    }
-
-    /// The control stage's push fields at `push_offset`, as the pipeline interface's placement of
-    /// a vertex-stage range (the control stage belongs to Metal's vertex stage).
-    pub fn placement(&self, push_offset: u32) -> PushPlacement {
-        let fields = control::address_fields(
-            self.desc.factor_step_function,
-            self.desc.factor_scale_enabled,
-            self.desc.control_point_index_type,
-            self.records,
-        );
-        PushPlacement {
-            stage: Stage::Vertex,
-            fields: (fields.into_iter())
-                .map(|(field, at)| PlacedField {
-                    field,
-                    loc: PushLoc::Push {
-                        offset: push_offset + at,
-                    },
-                    size: crate::lower::push::shape(field).size(),
-                })
-                .collect(),
-            push_range: Some((push_offset, self.push_bytes().0)),
-            argument_table_size: 0,
-            tail_word: None,
-        }
-    }
-
-    /// The pipeline's `TessellationState` with the control stage's push fields at `push_offset`.
-    pub fn state(&self, push_offset: u32) -> TessellationState {
-        TessellationState {
-            patch_control_points: 1,
-            domain: self.stage.domain,
-            control_points: self.stage.control_points,
-            factor_step_function: self.desc.factor_step_function,
-            push_offset,
-            control_point_index_type: self.desc.control_point_index_type,
-        }
-    }
-}
-
-/// Check the descriptor's tessellation state `desc` (`None`: Metal's defaults) of a pipeline
-/// whose evaluation stage is `stage`, reading its command's record or not (`records`), and whose `maxVertexAmplificationCount` is `amplification`
-/// on profile `p` (see the module docs).
+/// The control stage of a pipeline whose descriptor's tessellation state is `desc` (`None`: Metal's
+/// defaults), whose evaluation stage is `stage`, reading its command's record or not (`records`),
+/// and whose `maxVertexAmplificationCount` is `amplification`, checked on profile `p` (see the
+/// module docs), its push range not placed yet.
 pub fn control_plan(
     desc: Option<&TessellationDescriptor>,
     (stage, records): (TessellationStage, bool),
     amplification: u32,
     p: &DeviceProfile,
-) -> Result<ControlPlan, Error> {
+) -> Result<Control, Error> {
     let desc = checked(desc)?;
     let fits = control::address_fits(
         desc.factor_step_function,
@@ -281,9 +165,16 @@ pub fn control_plan(
         )
         .into());
     }
-    Ok(ControlPlan {
-        desc,
-        stage,
+    Ok(Control {
+        domain: stage.domain,
+        partition: desc.partition_mode,
+        winding: desc.output_winding_order,
+        max_factor: max,
+        step: desc.factor_step_function,
+        scale_enabled: desc.factor_scale_enabled,
+        push_offset: 0,
+        control_points: stage.control_points,
+        index_type: desc.control_point_index_type,
         base_instance: f.draw_parameters,
         records,
     })

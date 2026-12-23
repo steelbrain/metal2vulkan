@@ -74,8 +74,11 @@ fn the_factor_maximum_follows_metals_rules() {
         }
     }
     // `None` is Metal's defaults.
-    let plan = control_plan(None, (stage(), false), 1, &p).expect("defaults");
-    assert_eq!(plan.desc, TessellationDescriptor::default());
+    let defaults = TessellationDescriptor::default();
+    assert_eq!(
+        control_plan(None, (stage(), false), 1, &p).expect("defaults"),
+        control_plan(Some(&defaults), (stage(), false), 1, &p).expect("the defaults stated")
+    );
 }
 
 /// A control-point index type goes to the control stage, which reads the indices at their pushed
@@ -90,10 +93,9 @@ fn a_control_point_index_type_reaches_the_control_stage_and_its_state() {
         TessellationControlPointIndexType::UInt32,
     ] {
         d.control_point_index_type = ty;
-        let plan = control_plan(Some(&d), (stage(), false), 1, &p).expect("indexed");
-        let c = plan.control(8);
+        let c = control_plan(Some(&d), (stage(), false), 1, &p).expect("indexed");
         assert_eq!((c.control_points, c.index_type), (3, ty));
-        assert_eq!(plan.state(8).control_point_index_type, ty);
+        assert_eq!(c.state().control_point_index_type, ty);
     }
 }
 

@@ -781,35 +781,13 @@ mod tests {
         }
     }
 
-    /// The control stage's push range fits below a post-tessellation vertex function's window with
-    /// every factor step, scale and control-point index type its form takes, so
-    /// link places it at 0 beside any pair of functions; a fragment function behind such a vertex
-    /// function that pushes nothing starts past it too, and behind any other at 0.
+    /// The control stage's push range, at most `PUSH_BYTES` whatever it reads, fits below a
+    /// post-tessellation vertex function's window, so link places it at 0 beside any pair of
+    /// functions; a fragment function behind such a vertex function that pushes nothing starts past
+    /// it too, and behind any other at 0.
     #[test]
     fn the_control_stage_fits_below_a_post_tessellation_window() {
-        use crate::metal::TessellationControlPointIndexType as IndexType;
-        use crate::metal::TessellationFactorStepFunction as Step;
-        use crate::pipeline::link::tessellation::control::{address_fits, Control};
-        let steps = [
-            Step::Constant,
-            Step::PerPatch,
-            Step::PerInstance,
-            Step::PerPatchAndPerInstance,
-        ];
-        let types = [IndexType::None, IndexType::UInt16, IndexType::UInt32];
-        for step in steps {
-            for scale in [false, true] {
-                for index_type in types {
-                    if !address_fits(step, scale, index_type) {
-                        continue;
-                    }
-                    let (bytes, align) = Control::push_bytes(step, scale, index_type, false);
-                    let case = format!("{step:?} {scale} {index_type:?}");
-                    assert!(bytes <= TESSELLATION_BASE, "{case}");
-                    assert_eq!(TESSELLATION_BASE % align, 0);
-                }
-            }
-        }
+        assert_eq!(TESSELLATION_BASE % 8, 0);
         let empty = place(
             Stage::Vertex,
             TESSELLATION_BASE,

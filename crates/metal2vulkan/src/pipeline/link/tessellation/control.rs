@@ -144,8 +144,11 @@ use crate::metal::{
     TessellationPartitionMode as Partition, Winding,
 };
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::interface::{PatchDomain, TessellationStage};
-use crate::pipeline::sym::PushField;
+use crate::pipeline::graphics::TessellationState;
+use crate::pipeline::interface::{
+    PatchDomain, PlacedField, PushLoc, PushPlacement, TessellationStage,
+};
+use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -228,7 +231,8 @@ pub struct Control {
     pub max_factor: u32,
     pub step: Step,
     pub scale_enabled: bool,
-    /// The byte offset of the first push field.
+    /// The byte offset of the first push field: 0 until link places the range
+    /// ([`super::push_offset`]).
     pub push_offset: u32,
     /// The `N` of the function's `[[patch(_, N)]]` (0 when unstated: the evaluation stage then
     /// reads no control point, and the stage hands no element).
@@ -239,7 +243,8 @@ pub struct Control {
     /// `shaderDrawParameters`).
     pub base_instance: bool,
     /// Whether the stage reads its addresses from its command's record, and hands the command on
-    /// (the module docs).
+    /// (the module docs): the evaluation stage pushes the records' address
+    /// (`LoweringInputs::indirect_records`).
     pub records: bool,
 }
 
@@ -252,19 +257,51 @@ impl Control {
         }
     }
 
-    /// Bytes and alignment of the stage's push range: its fields ([`address_fields`]), 8-aligned
-    /// for the addresses.
-    pub fn push_bytes(
-        step: Step,
-        scale_enabled: bool,
-        index_type: IndexType,
-        records: bool,
-    ) -> (u32, u32) {
-        let end = (address_fields(step, scale_enabled, index_type, records).iter())
+    /// The stage's push fields ([`address_fields`]).
+    pub fn fields(&self) -> Vec<(PushField, u32)> {
+        address_fields(self.step, self.scale_enabled, self.index_type, self.records)
+    }
+
+    /// Bytes and alignment of the stage's push range: its [`fields`](Self::fields), 8-aligned for
+    /// the addresses.
+    pub fn push_bytes(&self) -> (u32, u32) {
+        let end = (self.fields().iter())
             .map(|&(field, at)| at + crate::lower::push::shape(field).size())
             .max()
             .unwrap_or(0);
         (end, 8)
+    }
+
+    /// The stage's push fields as the pipeline interface's placement of a vertex-stage range (the
+    /// control stage belongs to Metal's vertex stage).
+    pub fn placement(&self) -> PushPlacement {
+        PushPlacement {
+            stage: Stage::Vertex,
+            fields: (self.fields().into_iter())
+                .map(|(field, at)| PlacedField {
+                    field,
+                    loc: PushLoc::Push {
+                        offset: self.push_offset + at,
+                    },
+                    size: crate::lower::push::shape(field).size(),
+                })
+                .collect(),
+            push_range: Some((self.push_offset, self.push_bytes().0)),
+            argument_table_size: 0,
+            tail_word: None,
+        }
+    }
+
+    /// The pipeline's `TessellationState`.
+    pub fn state(&self) -> TessellationState {
+        TessellationState {
+            patch_control_points: 1,
+            domain: self.domain,
+            control_points: self.control_points,
+            factor_step_function: self.step,
+            push_offset: self.push_offset,
+            control_point_index_type: self.index_type,
+        }
     }
 
     /// Bytes of one patch's factors (`tessellationFactorStride`).
@@ -353,7 +390,7 @@ pub fn declare_sources(mb: &mut ModuleBuilder, c: &Control) -> BResult<Sources> 
     let f32_ = mb.f32_ty()?;
     let u64_ = mb.uint_ty(64)?;
     let mut members = [0; 6];
-    for (field, at) in address_fields(c.step, c.scale_enabled, c.index_type, c.records) {
+    for (field, at) in c.fields() {
         let (k, ty) = match field {
             PushField::TessellationFactorInstanceStride => (1, u32_),
             PushField::TessellationFactorScale => (2, f32_),

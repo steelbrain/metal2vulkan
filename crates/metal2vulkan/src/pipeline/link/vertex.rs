@@ -166,6 +166,45 @@ struct Resolved<'a> {
     signed: bool,
 }
 
+/// What `desc` states of attribute `a`, and the layout of the buffer it reads: an attribute or a
+/// layout it lacks is an invalid descriptor.
+pub(super) fn stated(
+    desc: Option<&VertexDescriptor>,
+    a: u32,
+) -> Result<(&VertexAttributeDescriptor, &VertexBufferLayoutDescriptor), Error> {
+    let attr = desc
+        .and_then(|d| d.attributes.get(&a))
+        .ok_or(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
+            attribute: a,
+        }))?;
+    let layout =
+        desc.and_then(|d| d.layouts.get(&attr.buffer_index))
+            .ok_or(Error::InvalidDescriptor(DescriptorError::VertexLayout {
+                layout: attr.buffer_index,
+            }))?;
+    Ok((attr, layout))
+}
+
+/// Attribute `a`, which the function pulls, as `attr` and `layout` state it.
+pub(super) fn pulled(
+    a: u32,
+    attr: &VertexAttributeDescriptor,
+    layout: &VertexBufferLayoutDescriptor,
+) -> PulledAttribute {
+    PulledAttribute {
+        attribute: a,
+        buffer_index: attr.buffer_index,
+        format: attr.format,
+        offset: attr.offset,
+        step_function: layout.step_function,
+        step_rate: layout.step_rate,
+        stride: match layout.stride {
+            Some(s) => VertexStride::Static(s),
+            None => VertexStride::PerBind,
+        },
+    }
+}
+
 /// Every attribute of `attributes` resolved (items 1-7 of the module docs; item 7 when
 /// `pull_every` is set). Any attribute of `desc` whose buffer has no layout, read or not, is
 /// `InvalidDescriptor(VertexLayout)` first (`VertexDescriptor::check_layouts`).
@@ -181,16 +220,7 @@ fn resolve<'a>(
     }
     let mut out = BTreeMap::new();
     for (&a, &numeric) in attributes {
-        let attr = desc
-            .and_then(|d| d.attributes.get(&a))
-            .ok_or(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-                attribute: a,
-            }))?;
-        let layout = desc.and_then(|d| d.layouts.get(&attr.buffer_index)).ok_or(
-            Error::InvalidDescriptor(DescriptorError::VertexLayout {
-                layout: attr.buffer_index,
-            }),
-        )?;
+        let (attr, layout) = stated(desc, a)?;
         let (vk_format, signed) = class_format(attr.format, numeric, a)?;
         let fetch = fetch_as(vk_format, layout.step_function, layout.step_rate, p)?;
         let emitted = binding_stride(fetch, layout);
@@ -361,11 +391,7 @@ pub(crate) fn fixed_function_notes(
         ) {
             continue;
         }
-        let attr = desc
-            .and_then(|d| d.attributes.get(&a))
-            .ok_or(Error::InvalidDescriptor(DescriptorError::VertexAttribute {
-                attribute: a,
-            }))?;
+        let (attr, _) = stated(desc, a)?;
         let e = encoding(attr.format)?;
         let f32_read = f32_reads.contains(&a);
         if e.is_normalized() {
@@ -467,18 +493,7 @@ pub fn vertex_input_state(
                     offset: r.attr.offset,
                 })
             }
-            _ => state.pulled.push(PulledAttribute {
-                attribute: a,
-                buffer_index: r.attr.buffer_index,
-                format: r.attr.format,
-                offset: r.attr.offset,
-                step_function: r.layout.step_function,
-                step_rate: r.layout.step_rate,
-                stride: match r.layout.stride {
-                    Some(s) => VertexStride::Static(s),
-                    None => VertexStride::PerBind,
-                },
-            }),
+            _ => state.pulled.push(pulled(a, r.attr, r.layout)),
         }
     }
     Ok(state)
