@@ -1063,20 +1063,24 @@ fn read_texel(
 
 /// `h`, each lane of `v` (a `vec4` of `f32`) rounded to nearest even to a small float, with a lane
 /// that rounded to the infinity from a finite value held at its format's largest finite value
-/// (`largest`): an infinity stays, and a NaN is the quiet NaN still.
+/// (`largest`): an infinity stays, and a NaN is the quiet NaN still. Told on the bits, so no device
+/// may assume there is no infinity.
 fn held_finite(
     fb: &mut FunctionBuilder<'_>,
     v: SValue,
     h: SValue,
     largest: [f32; 4],
 ) -> BResult<SValue> {
-    let infinity = kf4(fb, [f32::INFINITY; 4])?;
-    let past = fb.binary(BinOp::FOrdEqual, h, infinity)?;
-    let was = fb.unary(UnOp::IsInf, v)?;
-    let finite = fb.unary(UnOp::LogicalNot, was)?;
+    let (uv, fv) = (uvec4(fb)?, fvec4(fb)?);
+    let v = fb.convert(ConvOp::Bitcast, v, uv)?;
+    let h = fb.convert(ConvOp::Bitcast, h, uv)?;
+    let infinity = ku4(fb, [f32::INFINITY.to_bits(); 4])?;
+    let past = fb.binary(BinOp::IEqual, h, infinity)?;
+    let finite = fb.binary(BinOp::INotEqual, v, infinity)?;
     let held = fb.binary(BinOp::LogicalAnd, past, finite)?;
-    let top = kf4(fb, largest)?;
-    fb.select(held, top, h)
+    let top = ku4(fb, largest.map(f32::to_bits))?;
+    let h = fb.select(held, top, h)?;
+    fb.convert(ConvOp::Bitcast, h, fv)
 }
 
 /// For the tests: the words `(lo, hi)` a write of `v` (a `vec4` of `f32`) stores in a texel of
@@ -1183,45 +1187,59 @@ fn write_texel(
             Ok((word, zero))
         }
         WordLayout::SmallFloats => {
-            let rule = |mantissa| match half_up {
-                true => ChannelWrite::FloatNearestEven {
-                    mantissa,
-                    signed: false,
-                },
-                false => ChannelWrite::FloatTowardZero {
-                    mantissa,
-                    signed: false,
-                },
-            };
-            let rg = crate::lower::arith::color_write::small_float(fb, f4, v, rule(6))?;
-            let b = crate::lower::arith::color_write::small_float(fb, f4, v, rule(5))?;
-            let h = fb.vector_shuffle(rg, b, &[0, 1, 6, 3])?;
-            // Metal's mode 2 holds a finite value past the largest at the largest (65024 for an
-            // 11-bit float, 64512 for a 10-bit one), where nearest even gives the infinity.
-            let h = match half_up {
-                true => held_finite(fb, v, h, [65024.0, 65024.0, 64512.0, 65024.0])?,
-                false => h,
-            };
-            let codes = small_float_bits(fb, h, [6, 6, 5, 6], [false; 4])?;
-            // Red's bits from bit 0, green's from 11, blue's from 22.
-            let field = |shift, bits| {
-                Some(TexelField {
-                    shift,
-                    bits,
-                    srgb: false,
-                })
-            };
-            placed(
-                fb,
-                [field(0, 11), field(11, 11), field(22, 10), None],
-                codes,
-            )
+            let word = rg11b10f_word(fb, v, half_up)?;
+            let zero = fb.u32_value(0)?;
+            Ok((word, zero))
         }
         WordLayout::Extended(form) => {
             let raw = crate::lower::arith::extended_range::encode_by_transfer(fb, form, v)?;
             extended_words(fb, form, raw)
         }
     }
+}
+
+/// The `RG11B10Float` word, a `u32`, of the red, green and blue of `v` (a `vec4` of `f32`): red's
+/// bits from bit 0, green's from 11, blue's from 22. Each channel is rounded toward zero or, where
+/// `nearest`, to nearest with ties to even, and a finite value past its float's largest finite
+/// value is held there (65024 for an 11-bit float, 64512 for a 10-bit one). A negative value is 0,
+/// an infinity the infinity and a NaN the quiet NaN of its fraction's top bit.
+pub(crate) fn rg11b10f_word(
+    fb: &mut FunctionBuilder<'_>,
+    v: SValue,
+    nearest: bool,
+) -> BResult<SValue> {
+    let f4 = Form {
+        held: Held::Float(FloatFmt::F32),
+        lanes: 4,
+    };
+    let rule = |mantissa| match nearest {
+        true => ChannelWrite::FloatNearestEven {
+            mantissa,
+            signed: false,
+        },
+        false => ChannelWrite::FloatTowardZero {
+            mantissa,
+            signed: false,
+        },
+    };
+    let rg = crate::lower::arith::color_write::small_float(fb, f4, v, rule(6))?;
+    let b = crate::lower::arith::color_write::small_float(fb, f4, v, rule(5))?;
+    let h = fb.vector_shuffle(rg, b, &[0, 1, 6, 3])?;
+    let h = match nearest {
+        true => held_finite(fb, v, h, [65024.0, 65024.0, 64512.0, 65024.0])?,
+        false => h,
+    };
+    let codes = small_float_bits(fb, h, [6, 6, 5, 6], [false; 4])?;
+    let field = |shift, bits| {
+        Some(TexelField {
+            shift,
+            bits,
+            srgb: false,
+        })
+    };
+    let fields = [field(0, 11), field(11, 11), field(22, 10), None];
+    let (word, _) = placed(fb, fields, codes)?;
+    Ok(word)
 }
 
 /// The words `(lo, hi)` of codes `c` (a `uvec4`, each code within its field) placed in `fields`.

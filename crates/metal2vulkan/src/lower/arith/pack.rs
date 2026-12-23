@@ -14,7 +14,8 @@
 //! `1.055 c^(1/2.4) - 0.055` above, a decode `c / 12.92` up to `0.04045` and
 //! `((c + 0.055) / 1.055)^2.4` above; alpha is the plain 8-bit channel. A NaN channel is the
 //! device's instruction's answer. The packed float formats' unpack moves the fields' bits
-//! (`math::unpack_float`, exact: every field is a `half` value).
+//! (`math::unpack_float`, exact: every field is a `half` value), and their pack computes the word a
+//! texel write stores on the channels' bits ([`pack_float`], exact too).
 
 use crate::air::intrinsics::{PackDir, PackFormat};
 use crate::lower::arith::exact_division::per_lane;
@@ -22,6 +23,7 @@ use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::math;
 use crate::lower::arith::narrow;
 use crate::lower::arith::ops::{fsplat, lane, low_word, ones, splat, ty, unpack_words};
+use crate::lower::texture;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, OperandRule};
 use crate::spirv::ids::Value;
@@ -127,8 +129,8 @@ pub fn packed_word(bits: u8) -> Form {
     }
 }
 
-/// The error of a conversion whose format or lanes the emission cannot take (a packed float
-/// format to pack to, a lane count not the format's): selection rules both out.
+/// The error of a conversion whose format or lanes the emission cannot take (a lane count not the
+/// format's): selection rules it out.
 fn unpackable() -> BuildError {
     BuildError::Operand {
         op: crate::spv::Op::ExtInst,
@@ -144,6 +146,9 @@ fn container(f: Form) -> Form {
 /// `air.pack.<format>`: float lanes `x` (form `f`, held in `float`) to the packed integer, of
 /// `math::packed_bits` bits, a narrower one than a `u32` zero-extended.
 pub fn pack(fb: &mut FunctionBuilder<'_>, format: PackFormat, f: Form, x: Value) -> BResult<Value> {
+    if math::packed_float_lanes(format).is_some() {
+        return pack_float(fb, format, f, x);
+    }
     let Some((widths, snorm)) = math::pack_layout(format) else {
         return Err(unpackable());
     };
@@ -199,6 +204,29 @@ pub fn pack(fb: &mut FunctionBuilder<'_>, format: PackFormat, f: Form, x: Value)
     Ok(acc)
 }
 
+/// `air.pack` of a packed float format, a store to a buffer's `rg11b10f<T>` or `rgb9e5<T>`: the
+/// word of the three `float` lanes `x`, computed on their bits. `rg11b10f`'s channels round to the
+/// nearest 11-bit or 10-bit float, ties to even, a finite value past the largest held there, an
+/// infinity the infinity, a negative value 0 and a NaN a NaN (`texture::rg11b10f_word`). `rgb9e5`
+/// takes MSL 8.7.5's rule: each channel clamped to `[0, 65408]`, a NaN 0, under the exponent the
+/// largest takes, each mantissa rounded half up (`texture::rgb9e5_word`). Both are Metal's words
+/// (the conformance crate's probe `packed_float_stores`, an Apple M3 Max under macOS 27.0.1).
+fn pack_float(
+    fb: &mut FunctionBuilder<'_>,
+    format: PackFormat,
+    f: Form,
+    x: Value,
+) -> BResult<Value> {
+    match format {
+        PackFormat::UnormRg11b10f if f.lanes == 3 => {
+            let v = fb.vector_shuffle(x, x, &[0, 1, 2, 2])?;
+            texture::rg11b10f_word(fb, v, true)
+        }
+        PackFormat::UnormRgb9e5 if f.lanes == 3 => texture::rgb9e5_word(fb, x, true),
+        _ => Err(unpackable()),
+    }
+}
+
 /// `air.unpack.<format>`: the packed integer `w` (as [`pack`] answers it) to float lanes of form
 /// `f`, a narrow form rounding each lane once.
 pub fn unpack(
@@ -207,7 +235,7 @@ pub fn unpack(
     f: Form,
     w: Value,
 ) -> BResult<Value> {
-    if math::float_unpack_lanes(format).is_some() {
+    if math::packed_float_lanes(format).is_some() {
         return math::unpack_float(fb, format, f, w);
     }
     let Some((widths, snorm)) = math::pack_layout(format) else {
@@ -384,9 +412,13 @@ pub(crate) fn srgb_decode(fb: &mut FunctionBuilder<'_>, s: Form, c: Value) -> BR
 /// conversion and division), the sRGB transfer's steps, and a narrow form's rounding.
 pub fn words(format: PackFormat, dir: PackDir, floats: Form) -> u32 {
     let lanes = u32::from(floats.lanes);
-    let body = if math::float_unpack_lanes(format).is_some() {
-        // The packed float formats' bit moves (`math::unpack_float`).
-        400
+    let body = if math::packed_float_lanes(format).is_some() {
+        match dir {
+            // The channels' rounding on their bits and their placement (`pack_float`).
+            PackDir::Pack => 1200,
+            // The fields' bit moves (`math::unpack_float`).
+            PackDir::Unpack => 400,
+        }
     } else if instruction(format, dir).is_some() {
         16
     } else if named_words(format).is_some() {

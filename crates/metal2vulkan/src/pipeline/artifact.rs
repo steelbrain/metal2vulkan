@@ -1686,11 +1686,10 @@ pub enum PrecisionNote {
     /// write record the note where the profile holds an extended-range format's texture buffers as
     /// words, and its write where it holds an 8-bit sRGB one's so, the routine converting every
     /// format the profile holds as words. In an entry without that mode a NaN channel of its
-    /// normalized formats may store any code too, and an infinity written to an `RG11B10Float` one
-    /// under `TextureWriteRoundingMode::NearestEven` the largest finite value. Its other
-    /// conversions are exact: a normalized code to its correctly rounded
-    /// quotient, a value to the exact product's code rounded to nearest even, a half or small
-    /// float exactly, and a write's half or small float toward zero, as Metal's kernel writes.
+    /// normalized formats may store any code too. Its other conversions are exact: a normalized
+    /// code to its correctly rounded quotient, a value to the exact product's code rounded to
+    /// nearest even, a half or small float exactly, and a write's half or small float toward zero,
+    /// as Metal's kernel writes.
     /// Validation derives no tolerance from it.
     DevicePackConversion,
     /// A tessellation pipeline drawn through the device's tessellation stages (a device with

@@ -2836,7 +2836,7 @@ fn saturate_int(
 
 /// The packed-channel layout of a normalized `air.pack`/`air.unpack` format: each channel's
 /// width, low channel first, and whether channels are signed-normalized; `None` for the packed
-/// float formats (`rg11b10f`, `rgb9e5`, [`float_unpack_lanes`]). `rgb565` holds red in bits
+/// float formats (`rg11b10f`, `rgb9e5`, [`packed_float_lanes`]). `rgb565` holds red in bits
 /// 0..5, green in 5..11, and blue in 11..16 (device-measured by the old engine); the `snorm`
 /// `rgb10a2` fields are two's complement at `rgb10a2`'s positions (measured).
 pub fn pack_layout(format: PackFormat) -> Option<(&'static [u32], bool)> {
@@ -2860,10 +2860,9 @@ pub fn pack_layout(format: PackFormat) -> Option<(&'static [u32], bool)> {
     })
 }
 
-/// The float lanes of a packed float format this family unpacks (`rg11b10f`, `rgb9e5`: 3), or
-/// `None` for a normalized one. Packing to them is not lowered (Metal's rounding, overflow, and NaN
-/// rules for these encodings are not established).
-pub fn float_unpack_lanes(format: PackFormat) -> Option<u8> {
+/// The float lanes of a packed float format (`rg11b10f`, `rgb9e5`: 3), or `None` for a normalized
+/// one.
+pub fn packed_float_lanes(format: PackFormat) -> Option<u8> {
     match format {
         PackFormat::UnormRg11b10f | PackFormat::UnormRgb9e5 => Some(3),
         _ => None,

@@ -2381,14 +2381,12 @@ fn select_pack(
     call: &crate::air::ir::Call,
     p: &Pack,
 ) -> Result<ArithStrategy, Error> {
-    // The float lane count; packing to a packed float format is not lowered.
-    let lanes = match (
-        math::pack_layout(p.format),
-        math::float_unpack_lanes(p.format),
-    ) {
+    // The float lane count.
+    let floating = math::packed_float_lanes(p.format);
+    let lanes = match (math::pack_layout(p.format), floating) {
         (Some((widths, _)), _) => widths.len(),
-        (None, Some(n)) if p.dir == PackDir::Unpack => usize::from(n),
-        _ => return Err(not_lowered()),
+        (None, Some(n)) => usize::from(n),
+        (None, None) => return Err(not_lowered()),
     };
     let x = *call
         .args
@@ -2405,7 +2403,10 @@ fn select_pack(
     }
     // The device's conversion: GLSL.std.450's instruction for the format, or its multiply,
     // `RoundEven` and clamp, whose rounding Vulkan leaves to the device (`DevicePackConversion`).
-    cx.precision.insert(PrecisionNote::DevicePackConversion);
+    // A pack to a packed float format is computed on the bits.
+    if p.dir == PackDir::Unpack || floating.is_none() {
+        cx.precision.insert(PrecisionNote::DevicePackConversion);
+    }
     Ok(ArithStrategy::Pack {
         dir: p.dir,
         format: p.format,

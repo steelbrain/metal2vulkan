@@ -240,7 +240,7 @@ pub(crate) use slot::depth_comparison;
 pub use status::StatusUse;
 #[cfg(test)]
 pub(crate) use words::written_words;
-pub(crate) use words::{gate as words_gate, HANDLE_WORD, HANDLE_WORD_SHIFT};
+pub(crate) use words::{gate as words_gate, rg11b10f_word, HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 use crate::lower::access::handle::HandleTarget;
 use crate::memory::handles::{Candidate, HeapGroups};

@@ -3365,7 +3365,11 @@ category, and says what makes an operation carry the note and what may differ. E
   (the pixel types of fewer channels of 8 or 16 bits by the same instruction, the other channels 0,
   and `rgba16unorm` and `rgba16snorm` by two of them),
   their definition by the device's `NClamp`, multiply, `RoundEven` and reciprocal for `rgb10a2` and
-  `rgb565`, and the MSL transfer functions by the device's `Pow` for `unorm4x8_srgb`'s colour. Metal
+  `rgb565`, and the MSL transfer functions by the device's `Pow` for `unorm4x8_srgb`'s colour. A
+  pack to `rg11b10f` or `rgb9e5` (a store to a buffer's pixel of the type) is computed on the bits
+  and records nothing: Metal's word (an Apple M3 Max, macOS 27.0.1, by the conformance crate's probe
+  `packed_float_stores`: 65,536 pixels of `float3` and of `half3` each), which rounds an `rg11b10f`
+  channel to nearest even held at the largest finite value and an `rgb9e5` mantissa half up. Metal
   rounds the exact product and divides correctly rounded (`unorm565` in `float`: the product
   rounded to `float` first, and the code times the `float` nearest the reciprocal, as the
   definition does), answers code 0 for a NaN channel, and
@@ -3415,10 +3419,9 @@ category, and says what makes an operation carry the note and what may differ. E
   the profile holds an extended-range format's texture buffers as words, and its write where it
   holds an 8-bit sRGB one's so, the routine converting every format the profile holds as words. Its
   other conversions are exact, but that in an entry without that mode a NaN channel of its
-  normalized formats may store any code, and an infinity written to an `RG11B10Float` one under
-  `TextureWriteRoundingMode::NearestEven` the largest finite value: a normalized code to its
-  correctly rounded quotient, a value to the exact product's code rounded to nearest even, a half or
-  small float exactly, and a write's half or small float toward zero, as Metal's kernel writes. A
+  normalized formats may store any code: a normalized code to its correctly rounded quotient, a
+  value to the exact product's code rounded to nearest even, a half or small float exactly, and a
+  write's half or small float toward zero, as Metal's kernel writes. A
   fragment function's write in a pipeline of `TextureWriteRoundingMode::NearestEven` rounds a half
   or small float to nearest even instead (a half-float channel's finite value past the largest to
   the infinity, an `RG11B10Float` channel's held at the largest finite value) and an `RGB9E5Float`
