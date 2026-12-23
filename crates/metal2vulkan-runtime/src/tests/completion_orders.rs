@@ -24,6 +24,8 @@
 //! - **What a wait returns after.** A wait returns once what the command buffer used went back:
 //!   a run of commit and wait takes one recorder and one timestamp pair, and its gauges hold from
 //!   its 100th wait to its 200th.
+//! - **Behind a submission not yet handed over.** A command buffer with no GPU work completes
+//!   after its queue's earlier one, whatever moment the GPU completed that one at.
 //! - **As the device stops, and at a loss.** What a stop never ran completes after its queue's
 //!   work still on the GPU, and what is committed to a lost device after its queue's submissions
 //!   that were in flight at the loss.
@@ -1121,5 +1123,81 @@ fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submissi
         println!("completion order: {name}: at a loss {ran:?}");
         assert_eq!(ran, [0, 1, 2], "{name}: the order they completed in");
         drop((first, second, third, busy, queue, target, arena, device));
+    });
+}
+
+/// The GPU completes a command buffer while its submission has not yet reached the completion side,
+/// as its submitted handler has not returned, and a round reads the progress of that submission for
+/// two others, of queues of their own, that it retires. An empty command buffer committed then on
+/// the first one's queue completes behind it all the same.
+#[test]
+fn an_empty_command_buffer_completes_behind_one_the_gpu_completed_before_its_hand_over() {
+    each_device(Label::CompletionHandOver, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let core = device.core();
+        let submissions = || device.counters().metrics().submissions;
+        // A handler that says it began and waits until the test lets it go.
+        let gate = || {
+            let ((began, begins), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+            let handler = move |_: &CommandBuffer| {
+                let _ = began.send(());
+                let _ = goes.recv_timeout(PATIENCE);
+            };
+            (begins, go, handler)
+        };
+        let others: [CommandQueue; 3] = std::array::from_fn(|_| queue(&device));
+        let other = |at: usize| {
+            let command_buffer = others[at].command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 1);
+            command_buffer
+        };
+        // The first holds the round it retires in, so the next one finds both others in flight.
+        let (holds, let_round_go, handler) = gate();
+        let holding = other(0);
+        (holding.add_completed_handler(handler)).expect("a completed handler");
+        holding.commit().expect("a commit");
+        (holds.recv_timeout(PATIENCE)).expect("the first round's handler");
+        let (retires, let_second_go, handler) = gate();
+        let pair = [other(1), other(2)];
+        (pair[0].add_completed_handler(handler)).expect("a completed handler");
+        for command_buffer in &pair {
+            let before = submissions();
+            command_buffer.commit().expect("a commit");
+            within(name, || submissions() > before);
+        }
+
+        let (send, receive) = mpsc::channel();
+        let queue = queue(&device);
+        let [runs, empty] = numbered(&queue, &send);
+        fill(&runs, &target, 2);
+        let (submitted, let_hand_over, handler) = gate();
+        (runs.add_submitted_handler(handler)).expect("a submitted handler");
+        runs.commit().expect("a commit");
+        (submitted.recv_timeout(PATIENCE)).expect("the submitted handler");
+        let (_, value) = *core.work.assigned().last().expect("the submission's value");
+        within(name, || {
+            crate::complete::reached_by_wait(core, value) == Ok(true)
+        });
+        // The round that retires the pair reads the progress of the one not handed over.
+        let_round_go.send(()).expect("the first round's handler");
+        (retires.recv_timeout(PATIENCE)).expect("the second round's handler");
+        let_hand_over.send(()).expect("the submitted handler");
+        within(name, || core.done.stall(core).contains("among 1 retirees"));
+        empty.commit().expect("a commit");
+        within(name, || {
+            let state = core.done.stall(core);
+            state.contains("among 1 retirees, 1 ended") || state.contains("among 2 retirees")
+        });
+        let_second_go.send(()).expect("the second round's handler");
+        for command_buffer in [&holding, &pair[0], &pair[1], &runs, &empty] {
+            finished(name, command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+        }
+        let ran: Vec<usize> = receive.try_iter().collect();
+        println!("completion order: {name}: behind a late hand-over {ran:?}");
+        assert_eq!(ran, [0, 1], "{name}: the order they completed in");
+        drop((holding, pair, runs, empty, queue, others, target, arena));
+        drop(device);
     });
 }

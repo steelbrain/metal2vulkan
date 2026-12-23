@@ -110,8 +110,8 @@ pub(crate) struct Done {
     asked: Condvar,
     /// Each batch signals its value when it completes.
     pub(crate) progress: vk::Semaphore,
-    /// The highest progress value the completion thread has seen reached, or, at a loss, that
-    /// the lost device's idle wait covered.
+    /// The highest progress value handed over ([`Done::submitted`]) that the completion thread has
+    /// seen reached, or, at a loss, that the lost device's idle wait covered.
     completed: AtomicU64,
     /// The highest progress value a host wait saw reached, a round's or an event read's
     /// ([`EventInner::reached`]). Never raised at a loss, unlike `completed`.
@@ -386,8 +386,8 @@ impl Done {
         lock(&self.state)
     }
 
-    /// The highest progress value the completion thread has seen reached, or, at a loss, that
-    /// the lost device's idle wait covered.
+    /// The highest progress value handed over ([`Done::submitted`]) that the completion thread has
+    /// seen reached, or, at a loss, that the lost device's idle wait covered.
     pub(crate) fn completed(&self) -> u64 {
         self.completed.load(Ordering::SeqCst)
     }
@@ -1189,6 +1189,12 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
             };
             match seen {
                 Ok((reached, behind)) => {
+                    // The GPU may have completed a submission the submit thread has not yet
+                    // handed over: its call returned, and its scheduled and submitted handlers
+                    // run first. It is a later round's, its signals and its mark too: seen
+                    // complete here, it would leave its queue with nothing in flight, and a
+                    // command buffer with no GPU work committed next would complete before it.
+                    let reached = reached.min(back);
                     let seen = times::host_time();
                     seen_at = Some(seen);
                     state.behind = behind;
@@ -1200,9 +1206,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                     while (state.flight.front()).is_some_and(|retiree| retiree.value <= reached) {
                         retire.extend(state.flight.pop_front());
                     }
-                    // The signals of what the submit thread has not yet handed over are a later
-                    // round's, behind its command buffers' handlers.
-                    state.seen = state.seen.max(reached.min(back));
+                    state.seen = state.seen.max(reached);
                     // A round that took work: its time, with the command buffers still in
                     // flight, for a loss's timing (`Done::loss_timing`).
                     if retire.len() > ended {

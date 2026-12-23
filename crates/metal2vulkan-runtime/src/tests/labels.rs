@@ -303,6 +303,7 @@ labels! {
     CommandWaitSplitSharer = "command_wait_split_sharer",
     CommitReturns = "commit_returns",
     CompletionEmptyWakes = "completion_empty_wakes",
+    CompletionHandOver = "completion_hand_over",
     CompletionLossOrder = "completion_loss_order",
     CompletionOrder = "completion_order",
     CompletionRecycle = "completion_recycle",
