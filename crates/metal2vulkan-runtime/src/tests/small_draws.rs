@@ -998,6 +998,20 @@ mod on_device {
         Ok(([first, second], block))
     }
 
+    /// `count` buffers of 256 bytes in one heap, each apart, and the heap's block.
+    fn placed(device: &Device, count: u64) -> Result<(Vec<Buffer>, crate::Block), Error> {
+        const BYTES: u64 = 256;
+        let len = count * BYTES;
+        let block = device.take_block(MemoryClass::Private, len)?;
+        let heap = HeapRange {
+            block: block.id,
+            offset: 0,
+            len,
+        };
+        let buffers = (0..count).map(|at| device.new_heap_buffer(heap, at * BYTES, BYTES));
+        Ok((buffers.collect::<Result<_, _>>()?, block))
+    }
+
     /// Whether `device`'s type is a CPU's, whose counts the bars hold.
     fn a_cpu(instance: &crate::Instance, device: &Device) -> bool {
         let (_, vk_instance) = instance.raw();
@@ -1161,7 +1175,9 @@ mod on_device {
     /// such a texture can be owed. On every device, what the segment keeps of its commands'
     /// writes over buffers is as the draw before left it (`crate::over::Overs::changes`);
     /// and in an optimised build a draw retires no more past 256 declared buffers than past 16,
-    /// within a tenth (`crate::tests::budget`).
+    /// within a tenth (`crate::tests::budget`). So it does while two heap textures no draw reaches
+    /// lie over the same bytes (`crate::alias`), and where the buffers declared lie in a heap too,
+    /// apart: it looks at none of them again.
     #[test]
     fn every_device_draws_through_an_address_past_many_declarations_at_no_cost() {
         const DRAWS: u64 = 1024;
@@ -1190,55 +1206,75 @@ mod on_device {
             );
             let queue = device.new_command_queue(4).expect("a queue");
             let mut counter = crate::tests::budget::counter(name);
-            let mut counts = Vec::new();
-            for of in [16, 16, 256] {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                ok(encoder.set_render_pipeline_state(&state));
-                // A nil resource ID, which reads zero.
-                ok(encoder.set_fragment_bytes(&[0; 8], 0));
-                for buffer in &declared[..of] {
-                    ok(encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ));
+            let (placed, room) = placed(&device, 256)
+                .unwrap_or_else(|error| panic!("{name}: buffers in a heap: {error}"));
+            let mut pair = None;
+            let mut slow = Vec::new();
+            for (what, declared, aliasing) in [
+                ("", &declared, false),
+                (" beside heap textures over the same bytes", &declared, true),
+                (", each in a heap, beside such textures", &placed, true),
+            ] {
+                if aliasing && pair.is_none() {
+                    pair = Some(aliased(&device).unwrap_or_else(|e| panic!("{name}: {e}")));
                 }
-                let draw = |encoder: &mut RenderCommandEncoder| {
-                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
-                };
-                draw(&mut encoder);
-                let left = encoder.overs_left_for_test();
-                assert!(left.is_some(), "{name}: the first draw keeps its writes");
-                for _ in 0..8 {
+                let mut counts = Vec::new();
+                for of in [16, 16, 256] {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    ok(encoder.set_render_pipeline_state(&state));
+                    // A nil resource ID, which reads zero.
+                    ok(encoder.set_fragment_bytes(&[0; 8], 0));
+                    for buffer in &declared[..of] {
+                        ok(encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ));
+                    }
+                    let draw = |encoder: &mut RenderCommandEncoder| {
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+                    };
                     draw(&mut encoder);
+                    let left = encoder.overs_left_for_test();
+                    assert!(left.is_some(), "{name}: the first draw keeps its writes");
+                    for _ in 0..8 {
+                        draw(&mut encoder);
+                    }
+                    assert_eq!(
+                        encoder.overs_left_for_test(),
+                        left,
+                        "{name}: a look at what the segment wrote over buffers past {of} buffers"
+                    );
+                    if let Some(counter) = &mut counter {
+                        let ((), counted) = (counter
+                            .measure(|| (0..DRAWS).for_each(|_| draw(&mut encoder))))
+                        .expect("a count");
+                        counts.push(counted / DRAWS);
+                    }
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
                 }
-                assert_eq!(
-                    encoder.overs_left_for_test(),
-                    left,
-                    "{name}: a look at what the segment wrote over buffers past {of} buffers"
-                );
-                if let Some(counter) = &mut counter {
-                    let ((), counted) = (counter
-                        .measure(|| (0..DRAWS).for_each(|_| draw(&mut encoder))))
-                    .expect("a count");
-                    counts.push(counted / DRAWS);
+                // The first encoder's draws grew what the command buffer records into.
+                if let [_, few, many] = counts[..] {
+                    println!(
+                        "{name}: user-space instructions a draw that reads through an address, 16 \
+                         buffers declared{what}: {few}, 256: {many}"
+                    );
+                    if many * 10 > few * DECLARED_TENTHS {
+                        slow.push(format!(
+                            "{many} past 256 declared buffers{what}, {few} past 16"
+                        ));
+                    }
                 }
-                encoder.end_encoding();
-                run(name, &command_buffer);
             }
-            // The first encoder's draws grew what the command buffer records into.
-            if let [_, few, many] = counts[..] {
-                println!(
-                    "{name}: user-space instructions a draw that reads through an address, 16 \
-                     buffers declared: {few}, 256: {many}"
-                );
+            if counter.is_some() {
                 crate::tests::budget::measured(test.name(), name);
-                assert!(
-                    many * 10 <= few * DECLARED_TENTHS,
-                    "{name}: {many} instructions a draw past 256 declared buffers, {few} past 16"
-                );
             }
+            assert!(slow.is_empty(), "{name}: instructions a draw: {slow:?}");
+            drop((placed, pair));
             let (block, buffer, texture) = alive;
             drop((buffer, texture));
-            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            for block in [block, room] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 

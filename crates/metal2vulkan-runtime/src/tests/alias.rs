@@ -29,6 +29,8 @@
 //!   with 100; a new heap texture at the heap's live placements at most.
 //! - A buffer read before a texture is placed over its bytes, in one command buffer: the segment
 //!   ends before the texture's check all the same.
+//! - So where an encoder declared the buffer (`useResource:`) and the texture is placed with the
+//!   encoder open, whatever its commands so far found of the declarations.
 //! - So where the last placements that met were released before the read; and a pair placed in a
 //!   command buffer under way ends at most one segment of it.
 //! - So behind a render pass that follows an event signal: its attachment keeps the number of the
@@ -72,9 +74,10 @@ mod on_device {
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
         ComputeCommandEncoder, CullMode, Device, DispatchType, Error, ExportHandle,
         FunctionDescriptor, Gap, HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType,
-        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
     use metal2vulkan::metal::{DataType, VertexFormat};
@@ -1011,6 +1014,135 @@ mod on_device {
     const WIDTH: u32 = 32;
     const HEIGHT: u32 = 16;
 
+    /// The state of a draw over the whole target whose fragment writes the texture at its slot and a
+    /// word of the buffer at its slot (`lw_late_write` of `writes`), and its target.
+    fn late_write(name: &str, device: &Device, writes: &Library) -> (RenderPipelineState, Texture) {
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                writes.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
+        d.fragment = Some(function("lw_late_write"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let drawn = state(name, device, &d);
+        let mut target =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+        target.usage = TextureUsage::RENDER_TARGET;
+        target.storage_mode = StorageMode::Private;
+        let target = (device.new_texture_for_views(&target))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        (drawn, target)
+    }
+
+    /// Heap resources an encoder declares, and no slot binds, none of which shares its bytes while
+    /// its first commands run, a pair elsewhere on the device sharing theirs: those commands look
+    /// at the declarations once a segment, and a texture placed over the declared buffer's bytes
+    /// with the encoder open finds their uses all the same. In a compute encoder the segment ends
+    /// before the texture's check, and its second write moves it in place, as the command before
+    /// it, which may write the buffer declared written, left it stale; in a render encoder the
+    /// check leads the pass's segment, and the second draw's move interrupts the rendering. The
+    /// barrier among the first commands gives the ones behind it a new number, which the
+    /// declared texture, written, keeps (an unoptimised build asserts it).
+    #[test]
+    fn every_device_finds_a_declared_heap_resource_s_uses_as_a_texture_is_placed_over_it() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
+            return;
+        };
+        each_device(Label::AliasDeclared, |name, _, device| {
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 11))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, over) = heap(name, &device);
+            let (apart, elsewhere) = heap(name, &device);
+            let pair = pair(name, &device, elsewhere);
+            let shape = |t| (t, F32, WIDTH, HEIGHT);
+            let far = place_at(name, &device, (over, over.len / 2), shape(2), FIRST + 4);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, F32, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            d.storage_mode = StorageMode::Private;
+            let plain = (device.new_texture(&d, Some(FIRST + 6)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut buffers = Buffers::new(name, &device, 2);
+            let texels = buffers.of(name, &device, &input(&far));
+            let runs = buffers.of(name, &device, &[0.0]);
+            let (drawn, target) = late_write(name, &device, &writes);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let bytes = u64::from(WIDTH * HEIGHT) * 16;
+            // The declared buffer, and the texture over it, at a place of the encoder's own.
+            let buffer = |at: u64| {
+                (device.new_heap_buffer(over, at * over.len / 4, bytes))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let texture = |at: u64| {
+                let index = FIRST + 7 + 2 * at as u32;
+                place_at(name, &device, (over, at * over.len / 4), shape(3), index)
+            };
+            let done = |result: Result<(), Error>| done(name, result);
+
+            let b = buffer(0);
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            let mut e = (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            done(e.use_resource(Resource::Buffer(&b), ResourceUsage::WRITE));
+            done(e.use_resource(Resource::Texture(&far.texture), ResourceUsage::WRITE));
+            done(e.set_compute_pipeline_state(&kernels.write));
+            done(e.set_buffer(Some(&texels), 0, 0));
+            done(e.set_bytes(&WIDTH.to_ne_bytes(), 1));
+            let fill = |e: &mut ComputeCommandEncoder, to: &Texture| {
+                done(e.set_texture(Some(to), 0));
+                done(e.dispatch_threads([WIDTH, HEIGHT, 1], [8, 8, 1]));
+            };
+            fill(&mut e, &plain);
+            fill(&mut e, &plain);
+            e.memory_barrier();
+            fill(&mut e, &plain);
+            let t = texture(0);
+            fill(&mut e, &t.view);
+            fill(&mut e, &t.view);
+            e.end_encoding();
+            assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: dispatches");
+            run(name, &cb);
+            assert_eq!(moves(&device) - before, 2, "{name}: dispatches: T's moves");
+
+            let drawn_over = buffer(1);
+            let before = moves(&device);
+            let cb = queue.command_buffer().expect("a command buffer");
+            let mut e = (cb.render_command_encoder(&pass(&target, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            done(e.use_resource(Resource::Buffer(&drawn_over), ResourceUsage::WRITE));
+            done(e.use_resource(Resource::Texture(&far.texture), ResourceUsage::WRITE));
+            done(e.set_render_pipeline_state(&drawn));
+            e.set_cull_mode(CullMode::None);
+            done(e.set_fragment_buffer(Some(&runs), 0, 0));
+            let draw = |e: &mut RenderCommandEncoder, to: &Texture| {
+                done(e.set_fragment_texture(Some(to), 0));
+                done(e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            };
+            draw(&mut e, &plain);
+            draw(&mut e, &plain);
+            done(e.memory_barrier());
+            draw(&mut e, &plain);
+            let drawn_into = texture(1);
+            draw(&mut e, &drawn_into.texture);
+            draw(&mut e, &drawn_into.texture);
+            e.end_encoding();
+            assert_eq!(cb.alias_checks_for_test(), [1], "{name}: draws");
+            run(name, &cb);
+            assert_eq!(moves(&device) - before, 2, "{name}: draws: T's moves");
+
+            println!("heap checks: {name}: a placement over what an open encoder declared");
+            drop((b, t, drawn_over, drawn_into, cb, far, plain, pair));
+            drop((texels, runs, buffers, target, queue));
+            for block in [block, apart] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+        });
+    }
+
     /// A dispatch writes Q, then a draw whose fragment (`lw_late_write`) writes P, an
     /// `RGBA32Float` texture at Q's offset: P moves in place, through the pass's interruption,
     /// and the fragment runs.
@@ -1039,21 +1171,7 @@ mod on_device {
             let mut buffers = Buffers::new(name, &device, 2);
             let q_in = buffers.of(name, &device, &input(&q));
             let runs = buffers.of(name, &device, &[0.0]);
-            let function = |name| {
-                StageSource::Function(FunctionDescriptor::new(
-                    writes.function(name).expect("the function"),
-                ))
-            };
-            let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
-            d.fragment = Some(function("lw_late_write"));
-            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-            let drawn = state(name, &device, &d);
-            let mut target =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
-            target.usage = TextureUsage::RENDER_TARGET;
-            target.storage_mode = StorageMode::Private;
-            let target = (device.new_texture_for_views(&target))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (drawn, target) = late_write(name, &device, &writes);
             let queue = device.new_command_queue(4).expect("a queue");
             let before = moves(&device);
             let cb = queue.command_buffer().expect("a command buffer");
@@ -2068,21 +2186,7 @@ mod on_device {
             let mut buffers = Buffers::new(name, &device, 2);
             let source_in = buffers.of(name, &device, &input(&source));
             let runs = buffers.of(name, &device, &[0.0]);
-            let function = |name| {
-                StageSource::Function(FunctionDescriptor::new(
-                    writes.function(name).expect("the function"),
-                ))
-            };
-            let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
-            d.fragment = Some(function("lw_late_write"));
-            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-            let drawn = state(name, &device, &d);
-            let mut target =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
-            target.usage = TextureUsage::RENDER_TARGET;
-            target.storage_mode = StorageMode::Private;
-            let target = (device.new_texture_for_views(&target))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (drawn, target) = late_write(name, &device, &writes);
             let queue = device.new_command_queue(4).expect("a queue");
             let cb = queue.command_buffer().expect("a command buffer");
             write(name, &cb, &kernels, &source, &source_in);

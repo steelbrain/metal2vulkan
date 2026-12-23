@@ -122,6 +122,7 @@ labels! {
     AliasHeapAfterSignal = "alias_heap_after_signal",
     AliasHeapReleased = "alias_heap_released",
     AliasHeapOver = "alias_heap_over",
+    AliasDeclared = "alias_declared",
     AliasHostWrite = "alias_host_write",
     AliasInPlace = "alias_in_place",
     AliasIndirect = "alias_indirect",
