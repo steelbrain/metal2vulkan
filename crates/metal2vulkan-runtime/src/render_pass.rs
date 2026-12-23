@@ -130,7 +130,9 @@ struct Described {
 }
 
 impl Described {
-    /// A colour attachment's.
+    /// A colour attachment's. Its format has no stencil, whose load Vulkan ignores: it is a load,
+    /// as a begin again's is ([`Shape::resumed`]), so a pass that loads its colours begins again
+    /// through its own object.
     fn color(
         format: vk::Format,
         samples: vk::SampleCountFlags,
@@ -142,7 +144,7 @@ impl Described {
             samples,
             load,
             store,
-            stencil_load: vk::AttachmentLoadOp::DONT_CARE,
+            stencil_load: vk::AttachmentLoadOp::LOAD,
             stencil_store: vk::AttachmentStoreOp::DONT_CARE,
             layout,
         }
@@ -1012,12 +1014,10 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass) -> Result<Begun, Error> {
     }
     // One depth and stencil attachment: the depth target's view, which the stencil target's is
     // where both are set (`Pass::check`). An aspect of its format the pass does not attach is
-    // loaded and not stored, so its texels stay.
+    // loaded and not stored, so its texels stay. One its format lacks, whose operations Vulkan
+    // ignores, is a load too (`Described::color`).
     let kept_ops = (vk::AttachmentLoadOp::LOAD, vk::AttachmentStoreOp::NONE);
-    let unused = (
-        vk::AttachmentLoadOp::DONT_CARE,
-        vk::AttachmentStoreOp::DONT_CARE,
-    );
+    let unused = (vk::AttachmentLoadOp::LOAD, vk::AttachmentStoreOp::DONT_CARE);
     let depth_stencil = match (&pass.depth, &pass.stencil) {
         (None, None) => None,
         (depth, stencil) => {
