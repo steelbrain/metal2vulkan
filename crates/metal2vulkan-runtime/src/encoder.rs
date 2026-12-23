@@ -1961,12 +1961,21 @@ impl ComputeCommandEncoder {
                 building.places(|| accesses.places(interface))?;
             }
             // Textures over a buffer in an image of their own take their copies first
-            // (`crate::over`): looked for where one is bound or declared, the kernel reaches
-            // memory outside its resources, or such an image is ahead of its buffer, and among
-            // the buffers it reaches only in the last two.
+            // (`crate::over`): looked for where one is bound or declared, or such an image is
+            // ahead of its buffer, and among the buffers it reaches only in the last, every one
+            // taken back where the kernel reaches memory outside its resources.
             let unbound = interface.reads_unbound || interface.writes_unbound;
             let ahead = building.overs_ahead();
-            if building.copies_over() && (unbound || self.copied > 0 || ahead) {
+            let looks = building.copies_over() && (self.copied > 0 || ahead);
+            #[cfg(debug_assertions)]
+            assert!(
+                looks
+                    || !accesses.overs(interface, false, false).any(|(reached, _)| {
+                        matches!(reached, Reached::Texture(t) if over::copied(Some(t)) > 0)
+                    }),
+                "a dispatch that looks for no copy over a buffer reaches a texture that takes one"
+            );
+            if looks {
                 let reached = accesses.overs(interface, unbound || ahead, false);
                 building.overs_before(reached, unbound)?;
             }
