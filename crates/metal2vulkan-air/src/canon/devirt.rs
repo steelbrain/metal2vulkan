@@ -52,7 +52,7 @@ use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, MissingInput, Unsupported};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::TailKind;
-use crate::ir::{AddrSpace, Align, Block, BlockId, Body, Call, Callee, CastOp, Const};
+use crate::ir::{AddrSpace, Align, BlockId, Body, Call, Callee, CastOp, Const};
 use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Users, Value};
 use crate::ir::{ConstExpr, ConstId, GlobalId};
 use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKind};
@@ -60,6 +60,7 @@ use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKin
 use super::fold::Folder;
 use super::function_table::{FIRST_ENTRY_WORD, SIZE_WORD};
 use super::link::{self, Candidate, Stub, Stubs};
+use super::out::Blocks;
 use super::renumber::isomorphism;
 use super::rewrite::{filled, hold, invariant, scoped};
 use super::sccp::{self, Fact, FcState};
@@ -1859,42 +1860,10 @@ struct Emit<'a> {
     a: &'a Analysis,
     lay: &'a Layout,
     words: Words,
-    out: Body,
-    open: Option<(InstId, Option<crate::ir::Sym>)>,
+    out: Blocks,
 }
 
 impl Emit<'_> {
-    fn next_inst(&self) -> Result<u32, Error> {
-        u32::try_from(self.out.insts.len()).map_err(|_| invariant("instruction ids"))
-    }
-
-    fn next_block(&self) -> Result<u32, Error> {
-        u32::try_from(self.out.blocks.len()).map_err(|_| invariant("block ids"))
-    }
-
-    fn start(&mut self, name: Option<crate::ir::Sym>) -> Result<(), Error> {
-        if self.open.is_some() {
-            return Err(invariant("a segment is already open"));
-        }
-        self.open = Some((InstId::new(self.next_inst()?), name));
-        Ok(())
-    }
-
-    fn close(&mut self, m: &mut Meter) -> Result<(), Error> {
-        let (start, name) = self
-            .open
-            .take()
-            .ok_or_else(|| invariant("no open segment"))?;
-        let end = InstId::new(self.next_inst()?);
-        self.out.blocks.push(Block { start, end, name }, m)?;
-        Ok(())
-    }
-
-    fn push(&mut self, ty: TypeId, kind: InstKind, m: &mut Meter) -> Result<Value, Error> {
-        let id = self.out.push_inst(Inst { ty, kind }, m)?;
-        Ok(Value::Inst(id))
-    }
-
     /// The output value of operand `v`.
     fn map(&self, v: Value) -> Result<Value, Error> {
         let mut v = v;
@@ -1996,7 +1965,7 @@ impl Emit<'_> {
                 flags: IntFlags::NONE,
                 fmf: FastMath::NONE,
             };
-            return self.push(self.words.i32t, kind, m);
+            return self.out.push(self.words.i32t, kind, m);
         }
         let decl = self
             .a
@@ -2013,7 +1982,7 @@ impl Emit<'_> {
             attrs: None,
             range: None,
         };
-        self.push(self.words.i32t, InstKind::Call(Box::new(call)), m)
+        self.out.push(self.words.i32t, InstKind::Call(Box::new(call)), m)
     }
 
     fn first(&self, b: BlockId) -> Result<BlockId, Error> {
@@ -2039,16 +2008,7 @@ impl Emit<'_> {
         f: &dyn Fn(&Self, Value) -> Result<Value, Error>,
     ) -> Result<InstKind, Error> {
         let mut kind = kind.clone();
-        let mut failed = None;
-        kind.for_each_value_mut(|v| match f(self, *v) {
-            Ok(n) => *v = n,
-            Err(e) => {
-                failed.get_or_insert(e);
-            }
-        });
-        if let Some(e) = failed {
-            return Err(e);
-        }
+        kind.try_map_values(|v| f(self, v))?;
         kind.try_map_successors(|b| self.first(b))?;
         if let InstKind::Phi { incoming, .. } = &mut kind {
             for (_, p) in incoming.iter_mut() {
@@ -2080,8 +2040,7 @@ fn emit(
         a,
         lay: &lay,
         words,
-        out: Body::default(),
-        open: None,
+        out: Blocks::default(),
     };
     let table_ty = |table: Value| -> Result<TypeId, Error> {
         match table {
@@ -2095,10 +2054,9 @@ fn emit(
     };
     for (b, block) in body.blocks.iter() {
         m.tick(1)?;
-        if e.first(b)?.raw() != e.next_block()? {
+        if e.out.open(block.name)? != e.first(b)? {
             return Err(invariant("devirtualized block offsets disagree"));
         }
-        e.start(block.name)?;
         for i in block.inst_ids() {
             m.tick(1)?;
             let inst = body
@@ -2122,12 +2080,12 @@ fn emit(
                     attrs: None,
                     range: None,
                 };
-                e.push(void, InstKind::Call(Box::new(marker)), m)?;
+                e.out.push(void, InstKind::Call(Box::new(marker)), m)?;
             }
             match a.plans.get(&i).copied() {
                 None => {
                     let kind = e.rewrite(&inst.kind, &|e, v| e.plain(v))?;
-                    e.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::Forward(_)) => {}
                 Some(Plan::Retype) => {
@@ -2136,18 +2094,18 @@ fn emit(
                         (InstKind::Select { c, .. }, v) if v == *c => e.map(v),
                         _ => e.word(parts, v),
                     })?;
-                    e.push(e.words.i32t, kind, m)?;
+                    e.out.push(e.words.i32t, kind, m)?;
                 }
                 Some(Plan::Cmp) => {
                     let kind = e.rewrite(&inst.kind, &|e, v| e.word(parts, v))?;
-                    e.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::Word(op)) => {
                     let InstKind::Cast { v, .. } = inst.kind else {
                         return Err(invariant("a pointer word that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.push(inst.ty, InstKind::Cast { op, v }, m)?;
+                    e.out.push(inst.ty, InstKind::Cast { op, v }, m)?;
                 }
                 Some(Plan::Size(TableRef::Id(table))) => {
                     let id = e.id(parts, table)?;
@@ -2161,7 +2119,7 @@ fn emit(
                         a: w,
                         b: Value::Const(e.words.zero),
                     };
-                    e.push(inst.ty, cmp, m)?;
+                    e.out.push(inst.ty, cmp, m)?;
                 }
                 Some(Plan::Lookup {
                     table: TableRef::Id(table),
@@ -2175,7 +2133,7 @@ fn emit(
                         a: e.map(index)?,
                         b: Value::Const(e.words.first_entry32),
                     };
-                    let k = e.push(e.words.i32t, k, m)?;
+                    let k = e.out.push(e.words.i32t, k, m)?;
                     e.table_word(id, k, m)?;
                 }
                 Some(Plan::IdLoad) => {
@@ -2190,7 +2148,7 @@ fn emit(
                         range: None,
                         speculative: false,
                     };
-                    e.push(e.words.i64t, kind, m)?;
+                    e.out.push(e.words.i64t, kind, m)?;
                 }
                 Some(Plan::IdRetype) => {
                     let kind = e.rewrite(&inst.kind, &|e, v| match (&inst.kind, v) {
@@ -2198,7 +2156,7 @@ fn emit(
                         (InstKind::Select { c, .. }, v) if v == *c => e.map(v),
                         _ => e.id(parts, v),
                     })?;
-                    e.push(e.words.i64t, kind, m)?;
+                    e.out.push(e.words.i64t, kind, m)?;
                 }
                 Some(Plan::WordLoad) => {
                     let InstKind::Load { ptr, align, .. } = inst.kind else {
@@ -2212,19 +2170,19 @@ fn emit(
                         range: None,
                         speculative: false,
                     };
-                    let wide = e.push(e.words.i64t, kind, m)?;
+                    let wide = e.out.push(e.words.i64t, kind, m)?;
                     let cast = InstKind::Cast {
                         op: CastOp::Trunc,
                         v: wide,
                     };
-                    e.push(e.words.i32t, cast, m)?;
+                    e.out.push(e.words.i32t, cast, m)?;
                 }
                 Some(Plan::FromInt(op)) => {
                     let InstKind::Cast { v, .. } = inst.kind else {
                         return Err(invariant("an integer's pointer that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.push(e.words.i32t, InstKind::Cast { op, v }, m)?;
+                    e.out.push(e.words.i32t, InstKind::Cast { op, v }, m)?;
                 }
                 Some(Plan::WordStore) => {
                     let InstKind::Store {
@@ -2241,7 +2199,7 @@ fn emit(
                         op: CastOp::ZExt,
                         v: e.word(parts, val)?,
                     };
-                    let wide = e.push(e.words.i64t, cast, m)?;
+                    let wide = e.out.push(e.words.i64t, cast, m)?;
                     let kind = InstKind::Store {
                         val: wide,
                         ptr: e.plain(ptr)?,
@@ -2249,7 +2207,7 @@ fn emit(
                         volatile,
                         atomic,
                     };
-                    e.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::IdStore) => {
                     let InstKind::Store {
@@ -2269,7 +2227,7 @@ fn emit(
                         volatile,
                         atomic,
                     };
-                    e.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::Size(TableRef::Param(table))) => {
                     let ptr = table_ty(table)?;
@@ -2279,17 +2237,17 @@ fn emit(
                         indices: Box::new([Value::Const(e.words.size_word)]),
                         inbounds: true,
                     };
-                    let at = e.push(ptr, gep, m)?;
-                    e.push(inst.ty, load(at), m)?;
+                    let at = e.out.push(ptr, gep, m)?;
+                    e.out.push(inst.ty, load(at), m)?;
                 }
                 Some(Plan::IsNull(TableRef::Param(table))) => {
-                    let w = e.push(e.words.i32t, load(e.map(table)?), m)?;
+                    let w = e.out.push(e.words.i32t, load(e.map(table)?), m)?;
                     let cmp = InstKind::ICmp {
                         pred: IntPredicate::Eq,
                         a: w,
                         b: Value::Const(e.words.zero),
                     };
-                    e.push(inst.ty, cmp, m)?;
+                    e.out.push(inst.ty, cmp, m)?;
                 }
                 Some(Plan::Lookup {
                     table: TableRef::Param(table),
@@ -2300,7 +2258,7 @@ fn emit(
                         op: CastOp::ZExt,
                         v: e.map(index)?,
                     };
-                    let wide = e.push(e.words.i64t, wide, m)?;
+                    let wide = e.out.push(e.words.i64t, wide, m)?;
                     let word = InstKind::BinOp {
                         op: BinOp::Add,
                         flags: IntFlags::NONE,
@@ -2308,15 +2266,15 @@ fn emit(
                         a: wide,
                         b: Value::Const(e.words.first_entry),
                     };
-                    let word = e.push(e.words.i64t, word, m)?;
+                    let word = e.out.push(e.words.i64t, word, m)?;
                     let gep = InstKind::Gep {
                         src_ty: e.words.i32t,
                         base: e.map(table)?,
                         indices: Box::new([word]),
                         inbounds: true,
                     };
-                    let at = e.push(ptr, gep, m)?;
-                    e.push(e.words.i32t, load(at), m)?;
+                    let at = e.out.push(ptr, gep, m)?;
+                    e.out.push(e.words.i32t, load(at), m)?;
                 }
                 Some(Plan::Direct(f)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2325,7 +2283,7 @@ fn emit(
                     let mut call = call.clone();
                     call.callee = Callee::Direct(f);
                     let kind = e.rewrite(&InstKind::Call(call), &|e, v| e.plain(v))?;
-                    e.push(inst.ty, kind, m)?;
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::Unfolded(decl)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2342,7 +2300,7 @@ fn emit(
                         attrs: None,
                         range: None,
                     };
-                    e.push(inst.ty, InstKind::Call(Box::new(kind)), m)?;
+                    e.out.push(inst.ty, InstKind::Call(Box::new(kind)), m)?;
                 }
                 Some(Plan::Site(s)) => {
                     let InstKind::Call(call) = &inst.kind else {
@@ -2356,7 +2314,7 @@ fn emit(
                         .get(s)
                         .ok_or_else(|| invariant("a site out of range"))?;
                     let n = u32::try_from(site.arms.len()).map_err(|_| invariant("cases"))?;
-                    let arm0 = e.next_block()? + 1;
+                    let arm0 = e.out.current()?.raw() + 1;
                     let default = BlockId::new(arm0 + n);
                     let cont = BlockId::new(arm0 + n + 1);
                     let to = |arm: usize| {
@@ -2376,8 +2334,8 @@ fn emit(
                         cases,
                         hints: None,
                     };
-                    e.push(void, switch, m)?;
-                    e.close(m)?;
+                    e.out.push(void, switch, m)?;
+                    e.out.close(m)?;
                     let returns = inst.ty != void;
                     // The join's PHI, when the call returns: its incoming list is its operand
                     // list, charged once, by `push_inst` as the PHI is pushed. A `void` call has
@@ -2385,7 +2343,7 @@ fn emit(
                     let mut incoming =
                         Vec::with_capacity(if returns { site.arms.len() + 1 } else { 0 });
                     for (a, arm) in site.arms.iter().zip(arm0..) {
-                        e.start(None)?;
+                        e.out.open(None)?;
                         let mut direct: Box<Call> = call.clone();
                         direct.callee = Callee::Direct(a.callee);
                         let mut kind = e.rewrite(&InstKind::Call(direct), &|e, v| e.plain(v))?;
@@ -2396,8 +2354,8 @@ fn emit(
                             args.extend(c.args.iter().copied());
                             c.args = args.into_boxed_slice();
                         }
-                        let r = e.push(inst.ty, kind, m)?;
-                        e.push(
+                        let r = e.out.push(inst.ty, kind, m)?;
+                        e.out.push(
                             void,
                             InstKind::Br {
                                 dest: cont,
@@ -2405,13 +2363,13 @@ fn emit(
                             },
                             m,
                         )?;
-                        e.close(m)?;
+                        e.out.close(m)?;
                         if returns {
                             incoming.push((r, BlockId::new(arm)));
                         }
                     }
-                    e.start(None)?;
-                    e.push(
+                    e.out.open(None)?;
+                    e.out.push(
                         void,
                         InstKind::Br {
                             dest: cont,
@@ -2419,8 +2377,8 @@ fn emit(
                         },
                         m,
                     )?;
-                    e.close(m)?;
-                    e.start(None)?;
+                    e.out.close(m)?;
+                    e.out.open(None)?;
                     if returns {
                         // The default calls nothing: its result is zero.
                         let zero = site
@@ -2431,20 +2389,19 @@ fn emit(
                             incoming: incoming.into_boxed_slice(),
                             fmf: FastMath::NONE,
                         };
-                        e.push(inst.ty, phi, m)?;
+                        e.out.push(inst.ty, phi, m)?;
                     }
                 }
             }
         }
-        e.close(m)?;
-        if e.last(b)?.raw() + 1 != e.next_block()? {
+        if e.out.close(m)? != e.last(b)? {
             return Err(invariant("devirtualized block offsets disagree"));
         }
     }
     for (i, &r) in lay.result.iter().enumerate() {
-        if r != u32::MAX && r as usize >= e.out.insts.len() {
+        if r != u32::MAX && r as usize >= e.out.body.insts.len() {
             return Err(invariant(format!("result {i} past the body")));
         }
     }
-    Ok(e.out)
+    Ok(e.out.body)
 }

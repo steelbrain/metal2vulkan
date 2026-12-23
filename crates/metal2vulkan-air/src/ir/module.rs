@@ -315,6 +315,23 @@ impl Body {
         self.insts.push(inst, m)
     }
 
+    /// The id the next appended instruction takes: where the next block starts.
+    pub fn next_inst(&self) -> Result<InstId, Error> {
+        InstId::from_index(self.insts.len())
+            .ok_or_else(|| crate::error::invariant("instruction ids"))
+    }
+
+    /// Append the block, named `name`, of the instructions appended from `start` on.
+    pub fn push_block(
+        &mut self,
+        start: InstId,
+        name: Option<Sym>,
+        m: &mut Meter,
+    ) -> Result<BlockId, Error> {
+        let end = self.next_inst()?;
+        self.blocks.push(Block { start, end, name }, m)
+    }
+
     /// The heap bytes the body holds: its arenas' capacity and every instruction's boxed payload.
     /// Building a body charged at least this much: [`Body::push_inst`] charges each payload and
     /// the arenas charge their capacity, and the decoder charges each list it reads at least at

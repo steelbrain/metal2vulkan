@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
-use crate::ir::{Block, BlockId, Body, Call, Callee, Const, ConstExpr, Constant, FastMath, Idx};
+use crate::ir::{BlockId, Body, Call, Callee, Const, ConstExpr, Constant, FastMath, Idx};
 use crate::ir::{Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeTable, Value};
 
 use super::devirt::{self, TableParam};
@@ -689,9 +689,8 @@ fn rebuild(
         }
     };
     let mut out = Body::with_capacity(n as usize, body.blocks.len(), m)?;
-    let at = |out: &Body| u32::try_from(out.insts.len()).map(InstId::new);
     for block in body.blocks.values() {
-        let start = at(&out).map_err(|_| invariant("ids"))?;
+        let start = out.next_inst()?;
         for i in block.inst_ids() {
             m.tick(1)?;
             let inst = body
@@ -700,16 +699,7 @@ fn rebuild(
                 .ok_or_else(|| invariant("instruction out of range"))?;
             if !gone(i) {
                 let mut kind = inst.kind.clone();
-                let mut failed = None;
-                kind.for_each_value_mut(|v| match read(Source::Old(*v), m) {
-                    Ok(n) => *v = n,
-                    Err(e) => {
-                        failed.get_or_insert(e);
-                    }
-                });
-                if let Some(e) = failed {
-                    return Err(e);
-                }
+                kind.try_map_values(|v| read(Source::Old(v), m))?;
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
             for &k in beside.get(&i).into_iter().flatten() {
@@ -738,15 +728,7 @@ fn rebuild(
                 out.push_inst(Inst { ty: made.ty, kind }, m)?;
             }
         }
-        let end = at(&out).map_err(|_| invariant("ids"))?;
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
+        out.push_block(start, block.name, m)?;
     }
     Ok(out)
 }

@@ -499,22 +499,13 @@ fn moved(body: &Body, moves: &[(InstId, [BlockId; 2])], m: &mut Meter) -> Result
     };
     let copy = |inst: &Inst| -> Result<Inst, Error> {
         let mut kind = inst.kind.clone();
-        let mut failed = None;
-        kind.for_each_value_mut(|val| match remap(*val) {
-            Ok(n) => *val = n,
-            Err(e) => {
-                failed.get_or_insert(e);
-            }
-        });
-        match failed {
-            Some(e) => Err(e),
-            None => Ok(Inst { ty: inst.ty, kind }),
-        }
+        kind.try_map_values(remap)?;
+        Ok(Inst { ty: inst.ty, kind })
     };
     let mut out = Body::with_capacity(next as usize, body.blocks.len(), m)?;
     for (b, block) in body.blocks.iter() {
         m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
+        let start = out.next_inst()?;
         let copies = heads.get(&b).map(Vec::as_slice).unwrap_or(&[]);
         let head = head_of(block, copies.len())?;
         for (pos, id) in block.inst_ids().enumerate() {
@@ -536,15 +527,7 @@ fn moved(body: &Body, moves: &[(InstId, [BlockId; 2])], m: &mut Meter) -> Result
                 .ok_or_else(|| invariant("a block names a missing instruction"))?;
             out.push_inst(copy(inst)?, m)?;
         }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
+        out.push_block(start, block.name, m)?;
     }
     m.release(crate::budget::vec_bytes(&map));
     Ok(out)

@@ -196,7 +196,7 @@ fn function(
             .map_err(|_| invariant("parameters"))
     };
     let mut out = Out::new(parts);
-    out.open(None)?;
+    out.blocks.open(None)?;
     let result = match lowered {
         Lowered::Copy { size, align } => {
             let first = n

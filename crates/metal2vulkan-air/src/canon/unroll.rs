@@ -1052,7 +1052,7 @@ fn build(
             .blocks
             .get(b)
             .ok_or_else(|| invariant("block out of range"))?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
+        let start = out.next_inst()?;
         let ctx = (p != NONE).then_some((p, k));
         for (i, inst) in body.block_insts(b) {
             if ctx.is_some() && at(&phi_slot, i.index())? != NONE {
@@ -1061,15 +1061,7 @@ fn build(
             let kind = map.inst(ctx, b, inst, &subs, consts, m)?;
             out.push_inst(Inst { ty: inst.ty, kind }, m)?;
         }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
+        out.push_block(start, block.name, m)?;
     }
     if out.insts.len() != ni as usize || out.blocks.len() != nb as usize {
         return Err(invariant("the unrolled body is not its measured size"));
@@ -1263,18 +1255,7 @@ impl Map<'_> {
             *incoming = kept.into_boxed_slice();
             return Ok(kind);
         }
-        let mut ops = Vec::new();
-        kind.for_each_value(|v| ops.push(v));
-        let mut mapped = Vec::with_capacity(ops.len());
-        for v in ops {
-            mapped.push(self.value(ctx, v, subs, &[], consts, m)?);
-        }
-        let mut next = mapped.into_iter();
-        kind.for_each_value_mut(|v| {
-            if let Some(n) = next.next() {
-                *v = n;
-            }
-        });
+        kind.try_map_values(|v| self.value(ctx, v, subs, &[], consts, m))?;
         kind.try_map_successors(|b| self.block(ctx, b))?;
         Ok(kind)
     }

@@ -450,7 +450,7 @@ pub(super) fn function(
         (false, _) => None,
     };
     let mut out = Out::new(parts);
-    out.open(None)?;
+    out.blocks.open(None)?;
     let result = match l {
         Lowered::Const { value, bits } => Some(out.int(*bits, *value, m)?),
         Lowered::Nothing => None,

@@ -91,7 +91,7 @@ use std::sync::Arc;
 
 use crate::budget::{Meter, CALL_STACK_BYTES};
 use crate::error::{Error, Feature, Limit, Unsupported};
-use crate::ir::{AddrSpace, BinOp, Block, BlockId, Body, Callee, CastOp, Const, ConstId};
+use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, CastOp, Const, ConstId};
 use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind, IntFlags};
 use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value};
 
@@ -1261,7 +1261,7 @@ impl Recursion {
         }
         // The head block: the head marker, each parameter the root does not give, then a branch
         // to the copy's entry.
-        let first_inst = u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?;
+        let first_inst = out.next_inst()?;
         let first_block = u32::try_from(out.blocks.len()).map_err(|_| invariant("ids"))?;
         let call = call_of;
         out.push_inst(
@@ -1321,15 +1321,7 @@ impl Recursion {
             },
             m,
         )?;
-        let head_end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start: InstId::new(first_inst),
-                end: head_end,
-                name: None,
-            },
-            m,
-        )?;
+        out.push_block(first_inst, None, m)?;
         // The member's blocks. Each `ret` is two instructions, so ids are laid out first.
         let mut new_id = Vec::with_capacity(src.insts.len());
         let mut next = u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?;
@@ -1358,18 +1350,11 @@ impl Recursion {
         };
         let shift = |b: BlockId| BlockId::new(b.raw() + block0);
         for block in src.blocks.values() {
-            let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
+            let start = out.next_inst()?;
             for i in block.inst_ids() {
                 let inst = src.insts.get(i).ok_or_else(|| invariant("instruction"))?;
                 let mut kind = inst.kind.clone();
-                let mut failed = None;
-                kind.for_each_value_mut(|v| match map(*v) {
-                    Ok(x) => *v = x,
-                    Err(e) => failed = Some(e),
-                });
-                if let Some(e) = failed {
-                    return Err(e);
-                }
+                kind.try_map_values(map)?;
                 if let InstKind::Phi { incoming, .. } = &mut kind {
                     for (_, b) in incoming.iter_mut() {
                         *b = shift(*b);
@@ -1396,15 +1381,7 @@ impl Recursion {
                     out.push_inst(Inst { ty: inst.ty, kind }, m)?;
                 }
             }
-            let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-            out.blocks.push(
-                Block {
-                    start,
-                    end,
-                    name: block.name,
-                },
-                m,
-            )?;
+            out.push_block(start, block.name, m)?;
         }
         m.release(new_id.len() * std::mem::size_of::<u32>());
         Ok(())
@@ -3021,29 +2998,14 @@ impl Asm<'_> {
         };
         let mut out = Body::default();
         for (block, name) in d.blocks.iter().zip(&d.names) {
-            let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
+            let start = out.next_inst()?;
             for &p in block {
                 let inst = d.insts.get(p as usize).ok_or_else(|| invariant("draft"))?;
                 let mut kind = inst.kind.clone();
-                let mut failed = None;
-                kind.for_each_value_mut(|v| match resolve(*v) {
-                    Ok(r) => *v = r,
-                    Err(e) => failed = Some(e),
-                });
-                if let Some(e) = failed {
-                    return Err(e);
-                }
+                kind.try_map_values(resolve)?;
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
-            let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-            out.blocks.push(
-                Block {
-                    start,
-                    end,
-                    name: *name,
-                },
-                m,
-            )?;
+            out.push_block(start, *name, m)?;
         }
         Ok(out)
     }

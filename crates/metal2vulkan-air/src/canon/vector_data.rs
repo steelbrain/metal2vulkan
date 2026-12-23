@@ -123,7 +123,7 @@ fn function(
     let widened = v.data() != v.ty.elem;
     let bytes = u64::from(v.data().bits() / 8);
     let mut out = Out::new(parts);
-    out.open(None)?;
+    out.blocks.open(None)?;
     let lane_ty = out.ty(element(v.ty.elem)?, m)?;
     let data_ty = out.ty(element(v.data())?, m)?;
     let i64t = out.int_ty(64, m)?;

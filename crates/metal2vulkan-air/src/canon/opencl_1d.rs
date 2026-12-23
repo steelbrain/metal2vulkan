@@ -146,7 +146,7 @@ fn function(
     };
     let void = matches!(parts.types.get(ret), Some(Type::Void));
     let mut out = Out::new(parts);
-    out.open(None)?;
+    out.blocks.open(None)?;
     let mut tys = Vec::new();
     let mut wide_args = Vec::new();
     for (role, _) in wide.layout().positions() {
@@ -191,7 +191,7 @@ fn function(
     let result = out.intrinsic(&wide_name, ret, &tys, &wide_args, m)?;
     // The declaration decodes as the 2D operation meant, its immediates bound alike.
     let bound = match result {
-        Value::Inst(id) => out.body.insts.get(id).map(|i| &i.kind),
+        Value::Inst(id) => out.blocks.body.insts.get(id).map(|i| &i.kind),
         _ => None,
     };
     let meant =

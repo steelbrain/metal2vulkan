@@ -33,10 +33,11 @@ use crate::budget::Meter;
 use crate::error::{DiagName, Location};
 use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::intrinsics::AirIntrinsic;
-use crate::ir::{Arena, Block, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
+use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
 use crate::ir::{Call, FastMath, ModuleParts, TailKind, Value};
 use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
 
+use super::out::Blocks;
 use super::rewrite::{filled, hold, invariant, scoped};
 
 #[cfg(test)]
@@ -66,6 +67,7 @@ pub(super) fn inline(
         let tables = Tables::build(funcs, types, &sizes, m, held)?;
         // The counts are exact: the inlined body holds no arena slack.
         let out = Body::with_capacity(usize_of(insts)?, usize_of(sizes.blocks(entry)?)?, m)?;
+        let out = Blocks::new(out);
         let e = Emit {
             funcs,
             types,
@@ -73,7 +75,6 @@ pub(super) fn inline(
             sizes: &sizes,
             tables: &tables,
             out,
-            open: None,
         };
         e.run(entry, m, held).map(Some)
     })
@@ -474,9 +475,8 @@ struct Emit<'a> {
     consts: &'a mut ConstTable,
     sizes: &'a Sizes,
     tables: &'a Tables,
-    out: Body,
-    /// The open segment: its first instruction and its name.
-    open: Option<(InstId, Option<crate::ir::Sym>)>,
+    /// The output, each of its blocks a segment of an old one.
+    out: Blocks,
 }
 
 impl<'a> Emit<'a> {
@@ -505,29 +505,6 @@ impl<'a> Emit<'a> {
             at,
             resume: None,
         })
-    }
-
-    fn next_inst(&self) -> Result<u32, Error> {
-        u32::try_from(self.out.insts.len()).map_err(|_| invariant("instruction ids"))
-    }
-
-    fn next_block(&self) -> Result<u32, Error> {
-        u32::try_from(self.out.blocks.len()).map_err(|_| invariant("block ids"))
-    }
-
-    fn close(&mut self, m: &mut Meter) -> Result<(), Error> {
-        let (start, name) = self
-            .open
-            .take()
-            .ok_or_else(|| invariant("no open segment"))?;
-        let end = InstId::new(self.next_inst()?);
-        self.out.blocks.push(Block { start, end, name }, m)?;
-        Ok(())
-    }
-
-    fn push(&mut self, ty: TypeId, kind: InstKind, m: &mut Meter) -> Result<(), Error> {
-        self.out.push_inst(Inst { ty, kind }, m)?;
-        Ok(())
     }
 
     /// The output value of `v`, an operand in `fr`.
@@ -594,18 +571,7 @@ impl<'a> Emit<'a> {
             (InstKind::Ret(_), Some(dest)) => return Ok(InstKind::Br { dest, hints: None }),
             (k, _) => k.clone(),
         };
-        let mut ops = Vec::new();
-        kind.for_each_value(|v| ops.push(v));
-        let mut mapped = Vec::with_capacity(ops.len());
-        for v in ops {
-            mapped.push(self.map(fr, v, m)?);
-        }
-        let mut next = mapped.into_iter();
-        kind.for_each_value_mut(|v| {
-            if let Some(n) = next.next() {
-                *v = n;
-            }
-        });
+        kind.try_map_values(|v| self.map(fr, v, m))?;
         kind.try_map_successors(|b| Self::target(fr, b, false))?;
         if let InstKind::Phi { incoming, .. } = &mut kind {
             for (_, p) in incoming.iter_mut() {
@@ -664,33 +630,26 @@ impl<'a> Emit<'a> {
                 }
                 continue;
             };
-            if self.open.is_none() {
-                let name = match top.resume.take() {
+            if !self.out.is_open() {
+                match top.resume.take() {
                     Some(r) => {
-                        if r.cont != self.next_block()? {
+                        if self.out.open(None)?.raw() != r.cont {
                             return Err(invariant("inlined block offsets disagree"));
                         }
-                        let start = InstId::new(self.next_inst()?);
-                        self.open = Some((start, None));
                         if let Some(ty) = r.phi {
                             let kind = InstKind::Phi {
                                 incoming: r.incoming.into_boxed_slice(),
                                 fmf: crate::ir::FastMath::NONE,
                             };
-                            self.push(ty, kind, m)?;
+                            self.out.push(ty, kind, m)?;
                         }
-                        None
                     }
                     None => {
                         let expect = Self::target(top, BlockId::new(top.block), false)?;
-                        if expect.raw() != self.next_block()? {
+                        if self.out.open(block.name)? != expect {
                             return Err(invariant("inlined block offsets disagree"));
                         }
-                        Some(block.name)
                     }
-                };
-                if let Some(name) = name {
-                    self.open = Some((InstId::new(self.next_inst()?), name));
                 }
             }
             let mut call = None;
@@ -711,15 +670,15 @@ impl<'a> Emit<'a> {
                     .get(i.index())
                     .copied()
                     .ok_or_else(|| invariant("instruction out of range"))?;
-                if top.ib.checked_add(off) != Some(self.next_inst()?) {
+                if top.ib.checked_add(off) != Some(self.out.body.next_inst()?.raw()) {
                     return Err(invariant("inlined instruction offsets disagree"));
                 }
                 let kind = self.rewrite(top, inst, m)?;
-                self.push(inst.ty, kind, m)?;
+                self.out.push(inst.ty, kind, m)?;
             }
             let Some((g, inst)) = call else {
                 // The block's terminator is out.
-                self.close(m)?;
+                self.out.close(m)?;
                 top.block += 1;
                 if let Some(b) = body.blocks.get(BlockId::new(top.block)) {
                     top.at = b.start;
@@ -727,8 +686,8 @@ impl<'a> Emit<'a> {
                 continue;
             };
             // A call to `g`: branch into its inlined body, which follows this segment.
-            let callee_bb = self.next_block()? + 1;
-            self.push(
+            let callee_bb = self.out.current()?.raw() + 1;
+            self.out.push(
                 void,
                 InstKind::Br {
                     dest: BlockId::new(callee_bb),
@@ -736,9 +695,9 @@ impl<'a> Emit<'a> {
                 },
                 m,
             )?;
-            self.close(m)?;
+            self.out.close(m)?;
             let c = self.sizes.get(g)?;
-            let callee_ib = self.next_inst()?;
+            let callee_ib = self.out.body.next_inst()?.raw();
             let cont = u64::from(callee_bb) + c.blocks;
             let InstKind::Call(call) = &inst.kind else {
                 return Err(invariant("a call that is not a call"));
@@ -759,9 +718,9 @@ impl<'a> Emit<'a> {
             stack.push(callee);
         }
         let expect = self.sizes.insts(entry)?;
-        if self.out.insts.len() as u64 != expect {
+        if self.out.body.insts.len() as u64 != expect {
             return Err(invariant("the inlined body is not the measured size"));
         }
-        Ok(self.out)
+        Ok(self.out.body)
     }
 }

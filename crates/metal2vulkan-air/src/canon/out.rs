@@ -7,9 +7,9 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{self, AirIntrinsic, Bound, DeclClass};
 use crate::ir::{
-    AddrSpace, Align, BinOp, Block, BlockId, Body, Call, Callee, CastOp, Const, Constant, FastMath,
-    FuncId, Function, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Sym, TailKind,
-    Type, TypeId, Value,
+    AddrSpace, Align, BinOp, BlockId, Body, Call, Callee, CastOp, Const, Constant, FastMath,
+    FuncId, Function, Idx, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Sym,
+    TailKind, Type, TypeId, Value,
 };
 
 use super::devirt::declare;
@@ -23,37 +23,31 @@ fn next_block(b: BlockId) -> Result<BlockId, Error> {
         .ok_or_else(|| invariant("block ids"))
 }
 
-/// The output body under construction.
-pub(super) struct Out<'p> {
-    pub parts: &'p mut ModuleParts,
+/// A body built a block at a time: an instruction goes into the open block, and blocks are numbered
+/// in the order they open.
+#[derive(Default)]
+pub(super) struct Blocks {
     pub body: Body,
     /// The open block: its first instruction and name.
     open: Option<(InstId, Option<Sym>)>,
 }
 
-impl<'p> Out<'p> {
-    pub fn new(parts: &'p mut ModuleParts) -> Out<'p> {
-        Out {
-            parts,
-            body: Body::default(),
-            open: None,
-        }
+impl Blocks {
+    /// `body`, which holds no block yet, to be built.
+    pub fn new(body: Body) -> Blocks {
+        Blocks { body, open: None }
     }
 
-    fn next_inst(&self) -> Result<InstId, Error> {
-        u32::try_from(self.body.insts.len())
-            .map(InstId::new)
-            .map_err(|_| invariant("instruction ids"))
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
     }
 
-    /// The id of the open block (blocks are numbered in the order they open).
+    /// The id of the open block.
     pub fn current(&self) -> Result<BlockId, Error> {
         if self.open.is_none() {
             return Err(invariant("no open block"));
         }
-        u32::try_from(self.body.blocks.len())
-            .map(BlockId::new)
-            .map_err(|_| invariant("block ids"))
+        BlockId::from_index(self.body.blocks.len()).ok_or_else(|| invariant("block ids"))
     }
 
     /// Open the next block; returns its id.
@@ -61,17 +55,14 @@ impl<'p> Out<'p> {
         if self.open.is_some() {
             return Err(invariant("a block is already open"));
         }
-        self.open = Some((self.next_inst()?, name));
+        self.open = Some((self.body.next_inst()?, name));
         self.current()
     }
 
     /// Close the open block, which must end in a terminator; returns its id.
     pub fn close(&mut self, m: &mut Meter) -> Result<BlockId, Error> {
-        let id = self.current()?;
         let (start, name) = self.open.take().ok_or_else(|| invariant("no open block"))?;
-        let end = self.next_inst()?;
-        self.body.blocks.push(Block { start, end, name }, m)?;
-        Ok(id)
+        self.body.push_block(start, name, m)
     }
 
     pub fn push(&mut self, ty: TypeId, kind: InstKind, m: &mut Meter) -> Result<Value, Error> {
@@ -80,6 +71,26 @@ impl<'p> Out<'p> {
         }
         let id = self.body.push_inst(Inst { ty, kind }, m)?;
         Ok(Value::Inst(id))
+    }
+}
+
+/// The output body of an expansion under construction, and the module it is built for.
+pub(super) struct Out<'p> {
+    pub parts: &'p mut ModuleParts,
+    pub blocks: Blocks,
+}
+
+impl<'p> Out<'p> {
+    pub fn new(parts: &'p mut ModuleParts) -> Out<'p> {
+        Out {
+            parts,
+            blocks: Blocks::default(),
+        }
+    }
+
+    /// [`Blocks::push`].
+    pub fn push(&mut self, ty: TypeId, kind: InstKind, m: &mut Meter) -> Result<Value, Error> {
+        self.blocks.push(ty, kind, m)
     }
 
     pub fn push_void(&mut self, kind: InstKind, m: &mut Meter) -> Result<InstId, Error> {
@@ -91,7 +102,8 @@ impl<'p> Out<'p> {
     }
 
     pub fn inst_mut(&mut self, id: InstId) -> Result<&mut Inst, Error> {
-        self.body
+        self.blocks
+            .body
             .insts
             .get_mut(id)
             .ok_or_else(|| invariant("instruction out of range"))
@@ -319,7 +331,7 @@ impl<'p> Out<'p> {
     ) -> Result<FuncId, Error> {
         let name = format!("__m2v.{what}.{}", self.parts.funcs.len());
         let name = self.parts.symbols.intern(name.as_bytes(), m)?;
-        let f = Function::plain((name, ty), params, Some(self.body), m)?;
+        let f = Function::plain((name, ty), params, Some(self.blocks.body), m)?;
         self.parts.funcs.push(f, m)
     }
 
@@ -398,7 +410,7 @@ impl<'p> Out<'p> {
     /// `ret v`, closing the open block.
     pub fn ret(&mut self, v: Option<Value>, m: &mut Meter) -> Result<(), Error> {
         self.push_void(InstKind::Ret(v), m)?;
-        self.close(m)?;
+        self.blocks.close(m)?;
         Ok(())
     }
 
@@ -413,7 +425,7 @@ impl<'p> Out<'p> {
         m: &mut Meter,
         then: &mut dyn FnMut(&mut Self, &mut Meter) -> Result<Value, Error>,
     ) -> Result<Value, Error> {
-        let here = self.current()?;
+        let here = self.blocks.current()?;
         let then_block = next_block(here)?;
         let test = self.push_void(
             InstKind::CondBr {
@@ -424,14 +436,14 @@ impl<'p> Out<'p> {
             },
             m,
         )?;
-        self.close(m)?;
-        self.open(None)?;
+        self.blocks.close(m)?;
+        self.blocks.open(None)?;
         let v = then(self, m)?;
-        let end = self.current()?;
+        let end = self.blocks.current()?;
         let merge = next_block(end)?;
         self.br(merge, m)?;
-        self.close(m)?;
-        if self.open(None)? != merge {
+        self.blocks.close(m)?;
+        if self.blocks.open(None)? != merge {
             return Err(invariant("a merge block out of order"));
         }
         if let InstKind::CondBr { f, .. } = &mut self.inst_mut(test)?.kind {
@@ -476,11 +488,11 @@ impl<'p> Out<'p> {
         m: &mut Meter,
         body: &mut dyn FnMut(&mut Self, Value, &[Value], &mut Meter) -> Result<Vec<Value>, Error>,
     ) -> Result<Vec<Value>, Error> {
-        let pre = self.current()?;
+        let pre = self.blocks.current()?;
         let header = next_block(pre)?;
         self.br(header, m)?;
-        self.close(m)?;
-        if self.open(None)? != header {
+        self.blocks.close(m)?;
+        if self.blocks.open(None)? != header {
             return Err(invariant("a loop header out of order"));
         }
         let phi = |init: Value| InstKind::Phi {
@@ -504,17 +516,17 @@ impl<'p> Out<'p> {
             },
             m,
         )?;
-        self.close(m)?;
-        self.open(None)?;
+        self.blocks.close(m)?;
+        self.blocks.open(None)?;
         let next = body(self, i, &phis, m)?;
         if next.len() != phis.len() {
             return Err(invariant("a loop body's carried values"));
         }
         let i1 = self.bin(ty, BinOp::Add, i, step, m)?;
-        let latch = self.current()?;
+        let latch = self.blocks.current()?;
         self.br(header, m)?;
-        self.close(m)?;
-        let exit = self.open(None)?;
+        self.blocks.close(m)?;
+        let exit = self.blocks.open(None)?;
         if let InstKind::CondBr { f, .. } = &mut self.inst_mut(test)?.kind {
             *f = exit;
         }

@@ -581,6 +581,24 @@ impl InstKind {
         }
     }
 
+    /// Replace each value operand by what `f` makes of it, in the order of
+    /// [`InstKind::for_each_value`]. The first error ends the walk.
+    pub fn try_map_values<E>(
+        &mut self,
+        mut f: impl FnMut(Value) -> Result<Value, E>,
+    ) -> Result<(), E> {
+        let mut failed = None;
+        self.for_each_value_mut(|v| {
+            if failed.is_none() {
+                match f(*v) {
+                    Ok(n) => *v = n,
+                    Err(e) => failed = Some(e),
+                }
+            }
+        });
+        failed.map_or(Ok(()), Err)
+    }
+
     /// The successor blocks of a terminator, in operand order (duplicates kept: a switch with
     /// two cases to one block has two edges). Empty for non-terminators.
     /// Allocation-free: the CFG of a body is walked through this on every build.

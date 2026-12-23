@@ -234,7 +234,7 @@ fn apply_in(
         if map_block(b).is_none() {
             continue;
         }
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
+        let start = out.next_inst()?;
         for i in placed(body, block, b, edit) {
             m.tick(1)?;
             if new_inst.get(i.index()).copied().flatten().is_none() {
@@ -251,28 +251,11 @@ fn apply_in(
             // Blocks first: a PHI entry from a dropped block goes with its block, and its value
             // (which may be defined only in that block) is never mapped.
             map_targets(&mut kind, &map_block)?;
-            let mut failed = None;
-            kind.for_each_value_mut(|v| match map_value(*v) {
-                Ok(n) => *v = n,
-                Err(e) => {
-                    failed.get_or_insert(e);
-                }
-            });
-            if let Some(e) = failed {
-                return Err(e);
-            }
+            kind.try_map_values(&map_value)?;
             let ty = edit.retype.get(&i).copied().unwrap_or(old.ty);
             out.push_inst(Inst { ty, kind }, m)?;
         }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
+        out.push_block(start, block.name, m)?;
     }
     fix_phis(&mut out, m, held)?;
     Ok(out)
@@ -307,14 +290,8 @@ impl Renamed {
     /// A copy of `kind` with its operands renamed.
     pub fn kind(&self, kind: &InstKind) -> Result<InstKind, Error> {
         let mut kind = kind.clone();
-        let mut failed = None;
-        kind.for_each_value_mut(|v| match self.value(*v) {
-            Ok(n) => *v = n,
-            Err(e) => {
-                failed.get_or_insert(e);
-            }
-        });
-        failed.map_or(Ok(kind), Err)
+        kind.try_map_values(|v| self.value(v))?;
+        Ok(kind)
     }
 }
 
@@ -357,7 +334,7 @@ pub(super) fn expand<C: ?Sized>(
     let mut out = Body::default();
     for (_, block) in body.blocks.iter() {
         m.tick(1)?;
-        let start = InstId::from_index(out.insts.len()).ok_or_else(ids)?;
+        let start = out.next_inst()?;
         for i in block.inst_ids() {
             let inst = body
                 .insts
@@ -373,15 +350,7 @@ pub(super) fn expand<C: ?Sized>(
                 }
             }
         }
-        let end = InstId::from_index(out.insts.len()).ok_or_else(ids)?;
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
+        out.push_block(start, block.name, m)?;
     }
     m.release(renamed.0.len() * std::mem::size_of::<Option<Value>>());
     Ok(out)

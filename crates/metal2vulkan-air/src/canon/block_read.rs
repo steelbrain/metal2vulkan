@@ -211,7 +211,7 @@ fn function(
         ..block
     };
     let mut out = Out::new(parts);
-    out.open(None)?;
+    out.blocks.open(None)?;
     let i32t = out.int_ty(32, m)?;
     let i8t = out.int_ty(8, m)?;
     let pair_ty = out.ty(Type::Vector { elem: i32t, len: 2 }, m)?;

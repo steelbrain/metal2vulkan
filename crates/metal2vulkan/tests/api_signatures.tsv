@@ -6000,6 +6000,8 @@ method	metal2vulkan-air::ir::Block::len	pub fn len(&self) -> usize
 method	metal2vulkan-air::ir::Body::block_insts	pub fn block_insts(&self, block: BlockId) -> impl Iterator<Item = (InstId, &Inst)> + '_
 method	metal2vulkan-air::ir::Body::block_of	pub fn block_of(&self, id: InstId) -> Option<BlockId>
 method	metal2vulkan-air::ir::Body::footprint	pub fn footprint(&self) -> usize
+method	metal2vulkan-air::ir::Body::next_inst	pub fn next_inst(&self) -> Result<InstId, Error>
+method	metal2vulkan-air::ir::Body::push_block	pub fn push_block(&mut self, start: InstId, name: Option<Sym>, m: &mut Meter) -> Result<BlockId, Error>
 method	metal2vulkan-air::ir::Body::push_inst	pub fn push_inst(&mut self, inst: Inst, m: &mut Meter) -> Result<InstId, Error>
 method	metal2vulkan-air::ir::Body::release	pub fn release(self, m: &mut Meter)
 method	metal2vulkan-air::ir::Body::release_shared	pub fn release_shared(body: Arc<Body>, m: &mut Meter)
@@ -6035,6 +6037,7 @@ method	metal2vulkan-air::ir::InstKind::loop_hints	pub fn loop_hints(&self) -> Op
 method	metal2vulkan-air::ir::InstKind::opcode	pub fn opcode(&self) -> Opcode
 method	metal2vulkan-air::ir::InstKind::successors	pub fn successors(&self) -> impl Iterator<Item = BlockId> + '_
 method	metal2vulkan-air::ir::InstKind::try_map_successors	pub fn try_map_successors<E>(&mut self, mut f: impl FnMut(BlockId) -> Result<BlockId, E>) -> Result<(), E>
+method	metal2vulkan-air::ir::InstKind::try_map_values	pub fn try_map_values<E>(&mut self, mut f: impl FnMut(Value) -> Result<Value, E>) -> Result<(), E>
 method	metal2vulkan-air::ir::IntPredicate::mnemonic	pub fn mnemonic(self) -> &'static str
 method	metal2vulkan-air::ir::Linkage::keyword	pub fn keyword(self) -> &'static str
 method	metal2vulkan-air::ir::MemoryEffects::uniform	pub const fn uniform(m: ModRef) -> MemoryEffects
