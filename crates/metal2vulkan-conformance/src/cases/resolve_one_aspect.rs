@@ -10,8 +10,9 @@
 //! API validation allows no resolve beside a plain store of the other aspect, so none is here.
 //!
 //! Every attachment is one 4-sample `Depth32Float_Stencil8` texture. The first pass clears both
-//! aspects to [`FIRST`] and resolves both; the second clears its own to [`SECOND`]. No pass draws, so every sample of a pixel is alike and no filter decides an answer. The answer is
-//! both aspects of each cell's own resolve texture.
+//! aspects to `FIRST` and resolves both; the second clears its own to `SECOND`. No pass draws, so
+//! every sample of a pixel is alike and no filter decides an answer. The answer is both aspects of
+//! each cell's own resolve texture.
 
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
 use crate::recording::ShaderRef;
