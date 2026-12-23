@@ -222,6 +222,19 @@ struct Used {
     image_stale: bool,
     /// A command wrote the image after its bytes last went back.
     buffer_stale: bool,
+    /// Its image is ahead of its buffer by what the open pass wrote as its attachments and
+    /// resolves alone, and no memory barrier of the pass came since: Metal orders no read of the
+    /// buffer after those writes ([`Overs::attached`], [`Overs::attachments_ordered`]).
+    attached: bool,
+}
+
+/// What a command reaches in memory through addresses outside its resources.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outside {
+    Nothing,
+    /// A draw of the open pass that reads there, and writes nothing there.
+    DrawReads,
+    Anything,
 }
 
 /// What a held group's ended segments wrote, as [`Overs`] keeps it.
@@ -288,17 +301,24 @@ impl Overs {
     /// buffer in an image of its own taking its image in where a command of the segment wrote
     /// memory its texels lie in since, and each buffer reached (a texture in place over one
     /// reaches it) taking back the images a command wrote since of the textures whose bytes meet
-    /// its, every one where `unbound` (the command reaches memory through an address outside its
-    /// resources). While no image is ahead of its buffer ([`ahead`](Self::ahead)), a buffer
-    /// reached owes nothing. A texture over a surface's two planes reaches its second plane as
-    /// well: a two-plane YCbCr texture's chroma plane (read by shaders or written by a pass's
-    /// store), or an alpha plane, which a pass writes as an
-    /// attachment of its own and so reaches itself.
+    /// its, every one where the command reaches memory through an address outside its resources
+    /// (`outside`), but for a draw that only reads there: that one owes none for an image that
+    /// the draw's own pass alone wrote, as an attachment, since the pass's last memory barrier,
+    /// as Metal orders no read of the buffer after those writes. While no image is ahead of its
+    /// buffer ([`ahead`](Self::ahead)), a buffer reached owes nothing. A texture over a surface's
+    /// two planes reaches its second plane as well: a two-plane YCbCr texture's chroma plane
+    /// (read by shaders or written by a pass's store), or an alpha plane, which a pass writes as
+    /// an attachment of its own and so reaches itself.
     pub(crate) fn before<'a>(
         &mut self,
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
-        unbound: bool,
+        outside: Outside,
     ) -> Copies {
+        let unbound = |used: &Used| match outside {
+            Outside::Nothing => false,
+            Outside::DrawReads => !used.attached,
+            Outside::Anything => true,
+        };
         self.changes += 1;
         let mut copies = Copies::default();
         for (reached, _) in reached {
@@ -323,13 +343,13 @@ impl Overs {
             for span in spans.into_iter().flatten() {
                 if self.ahead > 0 {
                     self.backs(&mut copies.back, |used| {
-                        unbound || used.copy.memory.meets(span)
+                        unbound(used) || used.copy.memory.meets(span)
                     });
                 }
             }
         }
-        if unbound && self.ahead > 0 {
-            self.backs(&mut copies.back, |_| true);
+        if outside != Outside::Nothing && self.ahead > 0 {
+            self.backs(&mut copies.back, unbound);
         }
         copies
     }
@@ -406,6 +426,7 @@ impl Overs {
             draw_rows: rows,
             image_stale: false,
             buffer_stale: false,
+            attached: false,
         });
         true
     }
@@ -435,6 +456,35 @@ impl Overs {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         unbound: bool,
     ) {
+        self.written(reached, unbound, false);
+    }
+
+    /// [`after`](Self::after) for `reached`, the attachments and resolve textures the open pass
+    /// writes as such: until its next memory barrier, a read of the pass's own draws through an
+    /// address outside their resources owes no copy back of one that was not ahead of its buffer
+    /// already.
+    pub(crate) fn attached<'a>(
+        &mut self,
+        reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
+    ) {
+        self.written(reached, false, true);
+    }
+
+    /// A memory barrier of the open pass, or its end: every later read of memory comes after what
+    /// it wrote so far.
+    pub(crate) fn attachments_ordered(&mut self) {
+        for used in &mut self.used {
+            used.attached = false;
+        }
+    }
+
+    /// What [`after`](Self::after) and [`attached`](Self::attached) share.
+    fn written<'a>(
+        &mut self,
+        reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
+        unbound: bool,
+        attached: bool,
+    ) {
         self.changes += 1;
         for (reached, access) in reached {
             if !access.writes() {
@@ -446,8 +496,10 @@ impl Overs {
                     if texture.copied_shared() {
                         if let Some(at) = self.used.iter().rposition(|used| used.texture == id) {
                             let memory = self.used[at].copy.memory;
-                            if !self.used[at].buffer_stale {
-                                self.used[at].buffer_stale = true;
+                            let used = &mut self.used[at];
+                            used.attached = attached && (used.attached || !used.buffer_stale);
+                            if !used.buffer_stale {
+                                used.buffer_stale = true;
                                 self.ahead += 1;
                             }
                             // The other images over these bytes hold them no longer.

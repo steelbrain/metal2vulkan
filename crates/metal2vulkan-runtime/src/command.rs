@@ -20,7 +20,7 @@ use crate::hazard::{Access, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::memory::{Block, BlockId};
-use crate::over::{self, Overs, Reached};
+use crate::over::{self, Outside, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
@@ -3578,7 +3578,11 @@ impl Building {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         unbound: bool,
     ) -> Result<(), Error> {
-        let copies = self.overs_owed(reached, unbound);
+        let outside = match unbound {
+            true => Outside::Anything,
+            false => Outside::Nothing,
+        };
+        let copies = self.overs_owed(reached, outside);
         self.record_overs(copies)
     }
 
@@ -3594,7 +3598,7 @@ impl Building {
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
         whole: impl Fn(vk::Image) -> bool,
     ) -> Result<(), Error> {
-        let copies = self.overs_owed(reached, false);
+        let copies = self.overs_owed(reached, Outside::Nothing);
         for copy in copies.into.iter().filter(|copy| whole(copy.image)) {
             self.tally.count(Metric::OverCopiesBeforeClears);
             self.tally
@@ -3603,20 +3607,20 @@ impl Building {
         self.record_overs(copies)
     }
 
-    /// The copies a command that reaches `reached`, `unbound` where it reaches memory through an
-    /// address outside its resources, needs first (`crate::over`), in the current segment, which
+    /// The copies a command that reaches `reached`, and memory through addresses outside its
+    /// resources as `outside` says, needs first (`crate::over`), in the current segment, which
     /// the caller records ([`record_overs`](Self::record_overs)): a draw's, which ends its pass's
     /// rendering to record them. None while no texture over a buffer in an image of its own
     /// lives.
     pub(crate) fn overs_owed<'a>(
         &mut self,
         reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
-        unbound: bool,
+        outside: Outside,
     ) -> over::Copies {
         if !self.copies_over() {
             return over::Copies::default();
         }
-        self.last().overs.before(reached, unbound)
+        self.last().overs.before(reached, outside)
     }
 
     /// Whether a texture over a buffer in an image of its own that the current segment used has
@@ -3754,6 +3758,23 @@ impl Building {
             true => self.last().overs.after(reached, unbound),
             false => self.last().overs.untracked(),
         }
+    }
+
+    /// [`overs_after`](Self::overs_after) for the attachments and resolve textures the open pass
+    /// writes as such ([`Overs::attached`]).
+    pub(crate) fn overs_attached<'a>(
+        &mut self,
+        reached: impl IntoIterator<Item = (Reached<'a>, Access)>,
+    ) {
+        match self.copies_over() {
+            true => self.last().overs.attached(reached),
+            false => self.last().overs.untracked(),
+        }
+    }
+
+    /// At a memory barrier of the open pass, and at its end ([`Overs::attachments_ordered`]).
+    pub(crate) fn overs_attachments_ordered(&mut self) {
+        self.last().overs.attachments_ordered();
     }
 
     /// After a command recorded while no texture over a buffer in an image of its own lives

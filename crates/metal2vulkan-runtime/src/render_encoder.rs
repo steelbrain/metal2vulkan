@@ -173,7 +173,7 @@ use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
-use crate::over::{self, Reached};
+use crate::over::{self, Outside, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, Resolve, StandIn,
     StoreAction, Target, VisibilityResultType, YCbCrTarget,
@@ -2089,7 +2089,7 @@ fn begin(
     if host_reads {
         building.wrote_host();
     }
-    building.overs_after(overs_after(), false);
+    building.overs_attached(overs_after());
     building.count(Metric::Passes);
     if !planes_in && !wider_clear && !pass.stands_in {
         for t in pass.each_target_mut() {
@@ -3866,7 +3866,7 @@ impl RenderCommandEncoder {
             return Ok(());
         };
         let written = [(Reached::Buffer(buffer.span()), access)];
-        let copies = building.overs_owed(written, false);
+        let copies = building.overs_owed(written, Outside::Nothing);
         let mut backs = Vec::new();
         building.managed_reach(&**buffer, &mut backs);
         self.overs_between(copies, backs)
@@ -4085,6 +4085,10 @@ impl RenderCommandEncoder {
     /// draw that reads an attachment copies what it reads of that again (`crate::shadow`), and
     /// the next that reads one in place records a by-region barrier first.
     ///
+    /// The next draw that reads through an address outside its slots and declared resources first
+    /// takes each attachment over a Shared buffer in an image of its own back into its buffer
+    /// (`crate::over`).
+    ///
     /// Where a visibility result's query counts the draws, the rendering's end ends it, and the
     /// mode's next draw begins the next (`crate::visibility`).
     ///
@@ -4092,6 +4096,7 @@ impl RenderCommandEncoder {
     /// query pool or the ring takes no page for a split query; [`Error::Translation`] or
     /// [`Error::Vulkan`] where the visibility results' sum kernel cannot be made.
     pub fn memory_barrier(&mut self) -> Result<(), Error> {
+        self.building().overs_attachments_ordered();
         if self.drew {
             for shadowed in &mut self.shadowed {
                 shadowed.barrier();
@@ -4337,7 +4342,7 @@ impl RenderCommandEncoder {
                 Access::ReadWrite,
             )
         });
-        building.overs_after(reached, false);
+        building.overs_attached(reached);
         for texture in textures() {
             building.wrote_texture_managed(texture);
         }
@@ -7532,8 +7537,12 @@ impl RenderCommandEncoder {
             true => {
                 // The buffers it reads owe copies back only where it reaches memory outside its
                 // resources or such an image is ahead of its buffer.
-                let unbound = draws.reads_unbound || draws.writes_unbound || commands;
-                let buffers = unbound || building.overs_ahead();
+                let outside = match draws.reads_unbound {
+                    _ if draws.writes_unbound || commands => Outside::Anything,
+                    true => Outside::DrawReads,
+                    false => Outside::Nothing,
+                };
+                let buffers = outside != Outside::Nothing || building.overs_ahead();
                 let vertex = (vertex_reads.clone())
                     .filter(|_| buffers)
                     .map(|buffer| (Reached::Buffer(buffer.span()), Access::Read));
@@ -7548,9 +7557,9 @@ impl RenderCommandEncoder {
                         let reached = reached.map(|(reached, access)| {
                             (rows_reached(reached, draws, tables, &rows), access)
                         });
-                        building.overs_owed(reached.chain(vertex), unbound)
+                        building.overs_owed(reached.chain(vertex), outside)
                     }
-                    false => building.overs_owed(reached.chain(vertex), unbound),
+                    false => building.overs_owed(reached.chain(vertex), outside),
                 }
             }
         };
@@ -8260,6 +8269,7 @@ impl RenderCommandEncoder {
         let Some(mut building) = self.building.take() else {
             return;
         };
+        building.overs_attachments_ordered();
         if !self.begun {
             building.count(Metric::RenderingsNotBegun);
         }
