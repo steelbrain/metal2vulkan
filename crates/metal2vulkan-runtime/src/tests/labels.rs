@@ -996,6 +996,7 @@ labels! {
     MipmapExtendedRange = "mipmap_extended_range",
     MipmapRenderedLevel = "mipmap_rendered_level",
     Mipmaps = "mipmaps",
+    MipmapsOfAView = "mipmaps_of_a_view",
     MismatchedVaryings = "mismatched_varyings",
     MismatchedVaryingsHalfToFloat = "mismatched_varyings_half_to_float",
     MixedInputs = "mixed_inputs",

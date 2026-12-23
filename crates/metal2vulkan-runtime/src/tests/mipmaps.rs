@@ -13,6 +13,11 @@
 //! - A `BGR10_XR` and a `BGRA10_XR` texture's levels are averages of the codes above them, over the
 //!   codes' whole range, each within one code; a `BGR10_XR_sRGB` texture's, whose codes are not
 //!   linear, stay `Gap::MipmapFilter`.
+//! - The levels of an sRGB view of a `RGBA8Unorm` texture, and of a `RGBA8Unorm` view of an sRGB
+//!   one, of sides that do not halve evenly, are the linear filter's means of the view's values:
+//!   linear ones encoded, or the codes themselves. Of a 2D array each slice is its own, a slice and
+//!   a level outside the view are kept, and the chain is one barrier a level. A cube's stay
+//!   `Gap::MipmapFilter`.
 
 use crate::blit::{averaged, filtered, mipmapped};
 use crate::PixelFormat;
@@ -66,15 +71,17 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::tests::layouts::{image_barriers, Recording};
     use crate::{
-        BlitCommandEncoder, ClearColor, Device, Error, Gap, LoadAction, PixelFormat, Refusal,
-        Region, RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage,
+        BlitCommandEncoder, ClearColor, Device, Error, Gap, IndexClass, LoadAction, PixelFormat,
+        Refusal, Region, RenderPassDescriptor, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
 
     /// The texture's side, and its levels.
     const SIDE: u32 = 8;
     const LEVELS: u32 = 4;
+    /// The first texture index of the views that shaders read.
+    const INDEX: u32 = 4096;
 
     /// A Shared 2D texture of `pf`, `SIDE` square, of `levels` levels.
     fn texture(name: &str, device: &Device, pf: PixelFormat, levels: u32) -> Texture {
@@ -366,6 +373,173 @@ mod on_device {
                     pixel_format: PixelFormat::BGR10XRSRGB,
                 })) => {}
                 other => panic!("{name}: a level of codes that are not linear: {other:?}"),
+            }
+        });
+    }
+
+    /// The linear value of an sRGB code, and the code of a linear value, not rounded.
+    fn linear(code: f32) -> f32 {
+        let c = code / 255.0;
+        match c <= 0.04045 {
+            true => c / 12.92,
+            false => ((c + 0.055) / 1.055).powf(2.4),
+        }
+    }
+
+    fn encoded(value: f32) -> f32 {
+        let c = match value <= 0.003_130_8 {
+            true => value * 12.92,
+            false => 1.055 * value.powf(1.0 / 2.4) - 0.055,
+        };
+        c * 255.0
+    }
+
+    /// The two texels of a level `from` long that texel `at` of the next, `into` long, lies
+    /// between, and the second's weight: the linear filter at the scaled texel centre.
+    fn between(at: u32, from: u32, into: u32) -> ([u32; 2], f32) {
+        let u = (at as f32 + 0.5) * from as f32 / into as f32 - 0.5;
+        let held = |t: f32| t.clamp(0.0, (from - 1) as f32) as u32;
+        ([held(u.floor()), held(u.floor() + 1.0)], u - u.floor())
+    }
+
+    #[test]
+    fn every_device_draws_the_levels_of_a_view_in_another_format() {
+        // The view's levels past the texture's first, over sides that do not halve evenly.
+        const SIDES: [u32; 2] = [12, 7];
+        const SLICES: u32 = 3;
+        let shader_read = TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
+        let (unorm, srgb) = (PixelFormat::RGBA8Unorm, PixelFormat::RGBA8UnormSRGB);
+        each_device(Label::MipmapsOfAView, |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, INDEX, 4)).expect("a grant");
+            for (index, base, view, usage, arrayed) in [
+                (INDEX, unorm, srgb, shader_read, false),
+                (
+                    INDEX + 1,
+                    unorm,
+                    srgb,
+                    shader_read | TextureUsage::RENDER_TARGET,
+                    true,
+                ),
+                (INDEX + 2, srgb, unorm, shader_read, true),
+            ] {
+                let name = &format!("{name}, {view:?} of {base:?}, arrayed {arrayed}");
+                let texture_type = match arrayed {
+                    true => TextureType::Type2DArray,
+                    false => TextureType::Type2D,
+                };
+                let slices = if arrayed { SLICES } else { 1 };
+                let mut d = TextureDescriptor::new(texture_type, base, SIDES[0] * 2, SIDES[1] * 2);
+                d.array_length = slices;
+                d.mipmap_level_count = 5;
+                d.usage = usage;
+                d.storage_mode = StorageMode::Shared;
+                let texture = (device.new_texture_for_views(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let sides = |level: u32| [d.width, d.height].map(|side| (side >> level).max(1));
+                let whole = |level: u32| {
+                    let [width, height] = sides(level);
+                    let region = Region {
+                        origin: [0; 3],
+                        size: [width, height, 1],
+                    };
+                    (region, u64::from(width) * 4, (width * height * 4) as usize)
+                };
+                // Black beside white in most places, whose means of codes and of values part.
+                let first = |level: u32, slice: u32| -> Vec<u8> {
+                    (0..whole(level).2 as u32)
+                        .map(|i| match (i / 4 * 5 + i % 4 + slice + level) % 3 {
+                            0 => 0,
+                            1 => 255,
+                            _ => (i * 37 + slice * 11) as u8,
+                        })
+                        .collect()
+                };
+                for (level, slice) in (0..5).flat_map(|l| (0..slices).map(move |s| (l, s))) {
+                    let (region, row, len) = whole(level);
+                    let bytes = first(level, slice);
+                    let bytes = crate::HostBytes::from(&bytes[..]);
+                    (texture.replace_region(region, level, slice, bytes, row, len as u64))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                }
+                let read = |level: u32, slice: u32| {
+                    let (region, row, len) = whole(level);
+                    let mut bytes = vec![0; len];
+                    (texture.get_bytes(&mut bytes, row, len as u64, region, level, slice))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    bytes
+                };
+                assert_eq!(read(0, 0), first(0, 0), "{name}: level 0 uploaded");
+                // The view: levels 1 to 3, and of an array its last two slices.
+                let from = slices.min(2) - 1;
+                let viewed = (texture)
+                    .new_texture_view(view, texture_type, 1..4, from..slices, Some(index))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let counters = device.counters();
+                settled(&device);
+                let before = counters.metrics();
+                (generate(name, &device, &viewed)).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let after = counters.metrics();
+                assert_eq!(
+                    after.barriers - before.barriers,
+                    3 + 1,
+                    "{name}: barriers (the chain's and the segment's end)"
+                );
+                let mut worst = 0.0f32;
+                for (level, slice) in (0..5).flat_map(|l| (0..slices).map(move |s| (l, s))) {
+                    let got = read(level, slice);
+                    if !(2..4).contains(&level) || slice < from {
+                        assert!(
+                            got == first(level, slice),
+                            "{name}: {level}, {slice} is kept"
+                        );
+                        continue;
+                    }
+                    let above = read(level - 1, slice);
+                    let ([wide, high], [width, height]) = (sides(level - 1), sides(level));
+                    for (x, y) in (0..width * height).map(|i| (i % width, i / width)) {
+                        let (columns, across) = between(x, wide, width);
+                        let (rows, down) = between(y, high, height);
+                        for c in 0..4 {
+                            // Alpha is linear in either format.
+                            let curved = view == srgb && c < 3;
+                            let value = |x: u32, y: u32| {
+                                let code = f32::from(above[((y * wide + x) * 4 + c) as usize]);
+                                if curved {
+                                    linear(code)
+                                } else {
+                                    code
+                                }
+                            };
+                            let row = |y: u32| {
+                                value(columns[0], y) * (1.0 - across)
+                                    + value(columns[1], y) * across
+                            };
+                            let mean = row(rows[0]) * (1.0 - down) + row(rows[1]) * down;
+                            let mean = if curved { encoded(mean) } else { mean };
+                            let texel = f32::from(got[((y * width + x) * 4 + c) as usize]);
+                            worst = worst.max((texel - mean).abs());
+                            assert!(
+                                (texel - mean).abs() <= 1.0,
+                                "{name}: level {level} slice {slice} texel ({x}, {y}) channel \
+                                 {c}: {texel} against the mean {mean}"
+                            );
+                        }
+                    }
+                }
+                println!("{name}: each level within {worst} of a code of the mean above");
+            }
+            let mut d = TextureDescriptor::new(TextureType::Cube, unorm, SIDE, SIDE);
+            d.mipmap_level_count = LEVELS;
+            d.usage = shader_read;
+            let cube = device.new_texture_for_views(&d).expect("a cube");
+            let viewed =
+                (cube.new_texture_view(srgb, TextureType::Cube, 0..LEVELS, 0..6, Some(INDEX + 3)))
+                    .expect("a view of the cube");
+            match generate(name, &device, &viewed) {
+                Err(Error::Unsupported(Gap::MipmapFilter { pixel_format })) => {
+                    assert_eq!(pixel_format, srgb, "{name}");
+                }
+                other => panic!("{name}: a cube view's levels: {other:?}"),
             }
         });
     }
