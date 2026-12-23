@@ -562,9 +562,10 @@ fn pulled_read(
         }));
     };
     let encoding = fetch::encoding(format)?;
-    if encoding.is_float() != form.is_float() || form.is_bool() {
+    if form.is_bool() {
         return Err(not_lowered());
     }
+    fetch::class_match(encoding, form.is_float(), attribute)?;
     fetch::decode_notes(cx, encoding, form);
     let element = match (kind, step_function) {
         (Kind::ControlPoint, VertexStepFunction::PerPatchControlPoint) => Element::ControlPoint,

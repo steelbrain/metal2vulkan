@@ -18,8 +18,7 @@ use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::requirements::{VkFeature, VkProperty};
 use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{
-    Capability, Cause, DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput,
-    TessellationCause,
+    Capability, Cause, DescriptorError, Error, Feature, Needs, RuntimeInput, TessellationCause,
 };
 use crate::library::{FunctionArtifact, FunctionConstantValues, Library};
 use crate::metal::{
@@ -947,11 +946,7 @@ fn the_patch_projection_pulls_every_attribute() {
     let float_as_uint = BTreeMap::from([(0, IoNumeric::Uint)]);
     assert_eq!(
         patch_fetch_projection(Some(&d), &float_as_uint),
-        Err(Error::Unsupported(
-            crate::error::Unsupported::not_implemented(Feature::Lowering(
-                LowerFamily::Tessellation
-            ))
-        ))
+        Err(crate::error::Unsupported::stage_io(crate::error::StageIoCause::AttributeClass).into())
     );
     let missing = BTreeMap::from([(9, IoNumeric::Float)]);
     assert_eq!(

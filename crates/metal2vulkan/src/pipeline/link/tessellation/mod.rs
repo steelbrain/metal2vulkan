@@ -5,8 +5,10 @@
 //! or a control-point field) is pulled: a tessellation evaluation shader has no fixed-function
 //! vertex input. So the projection is each read attribute's descriptor entry as it stands
 //! (`VertexFetch::pulled`), after the numeric-class check a vertex function's projection makes
-//! (`link::vertex`): a float-class format read into an integer value, or an unnormalized integer
-//! format read into a float one, is not a conversion whose Metal meaning is established. Which step
+//! (`fetch::class_match`): an unnormalized 8- or 16-bit integer format converts into a `float`
+//! attribute, as Metal's does (an Apple M3 Max reads a control point's and a patch input's `UChar4`
+//! as a plain vertex function's), a 32-bit one there is an invalid descriptor, and a float-class
+//! format read into an integer attribute is refused. Which step
 //! functions the evaluation shader fetches is `lower::tessellation`'s. The pipeline's
 //! `VertexInputState` lists every attribute pulled and no fixed-function binding
 //! ([`vertex_input_state`]).
@@ -57,10 +59,9 @@ use crate::budget::Meter;
 use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, TessellationCause,
-    Unsupported,
+    Capability, DescriptorError, Error, Feature, RuntimeInput, TessellationCause, Unsupported,
 };
-use crate::lower::stage_io::fetch::encoding;
+use crate::lower::stage_io::fetch::{class_match, encoding};
 use crate::metal::TessellationPartitionMode as Partition;
 use crate::pipeline::artifact::{
     PrecisionNote, Reconvergence, SpecializationLayout, StageModule, StrategyCensus,
@@ -103,12 +104,7 @@ pub fn patch_fetch_projection(
                 layout: attr.buffer_index,
             }),
         )?;
-        let float = encoding(attr.format)?.is_float();
-        if float != (numeric == IoNumeric::Float) {
-            return Err(
-                Unsupported::not_implemented(Feature::Lowering(LowerFamily::Tessellation)).into(),
-            );
-        }
+        class_match(encoding(attr.format)?, numeric == IoNumeric::Float, a)?;
         out.attributes.insert(a, VertexFetch::pulled(attr, layout));
     }
     Ok(out)
