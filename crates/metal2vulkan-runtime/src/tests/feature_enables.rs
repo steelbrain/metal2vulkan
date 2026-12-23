@@ -6,8 +6,8 @@
 
 use super::floor::{at_the_floor, table};
 use crate::floor::{
-    creation_extensions, decide, enable_set, shader_enables, shader_extension, vulkan_name,
-    Capabilities, Queried, DEVICE_EXTENSIONS, ENABLED, INDIRECT_COMMANDS, LEVEL_ELEMENTS,
+    self, creation_extensions, decide, enable_set, shader_enables, shader_extension, vulkan_name,
+    Capabilities, Queried, DEVICE_EXTENSIONS, INDIRECT_COMMANDS, LEVEL_ELEMENTS,
     SAMPLER_DESCRIPTORS, TEXTURES,
 };
 use ash::vk;
@@ -77,10 +77,7 @@ fn recorded() -> BTreeSet<VkFeature> {
 /// Each feature of a table device creation enables, by the translator's name, where it names
 /// one.
 fn creation_features() -> BTreeSet<VkFeature> {
-    ENABLED
-        .iter()
-        .copied()
-        .flatten()
+    floor::creation_features()
         .filter_map(|feature| vocabulary(&vulkan_name(feature.member)))
         .collect()
 }
@@ -95,7 +92,7 @@ fn every_feature_creation_enables_reaches_the_translator() {
     let unstated = unstated("feature");
     let mut met = BTreeSet::new();
     let mut device = at_the_floor();
-    for feature in ENABLED.iter().copied().flatten() {
+    for feature in floor::creation_features() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
@@ -105,7 +102,7 @@ fn every_feature_creation_enables_reaches_the_translator() {
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     let enables = shader_enables(&capabilities);
     let mut named = 0;
-    for feature in ENABLED.iter().copied().flatten() {
+    for feature in floor::creation_features() {
         let member = vulkan_name(feature.member);
         let name = vocabulary(&member);
         if unstated.contains(&member) {
@@ -194,7 +191,7 @@ fn a_portability_device_gives_the_translator_each_portability_feature_it_states(
 #[test]
 fn the_enable_set_is_the_union_of_creation_with_and_without_the_feedback_loop() {
     let mut device = at_the_floor();
-    for feature in ENABLED.iter().copied().flatten() {
+    for feature in floor::creation_features() {
         *(feature.field)(&mut device.features) = vk::TRUE;
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
@@ -348,7 +345,7 @@ fn queried(doc: &Value, description: &DeviceDescription) -> Queried {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    for feature in ENABLED.iter().copied().flatten() {
+    for feature in floor::creation_features() {
         let member = vulkan_name(feature.member);
         let stated = blocks
             .iter()
@@ -489,7 +486,7 @@ fn committed_profiles() -> Vec<(String, String)> {
 /// The features creation never enables that the translator's profile reads: on each committed
 /// device profile at or above the floor, each feature the device reports that creation does not
 /// enable, whose enabling changes the profile, is one the README's `Not enabled` table records;
-/// and each recorded feature is one no table of creation's enables, and one the profile reads
+/// and each recorded feature is one creation enables nowhere, and one the profile reads
 /// where a profile reports it.
 #[test]
 fn the_profile_reads_no_feature_creation_withholds_unrecorded() {

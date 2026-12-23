@@ -1,5 +1,5 @@
 //! A kernel's buffer arguments as storage buffers of set 0, on a device whose translator profile
-//! binds them (`DeviceProfile::binds_kernel_buffers`): the twelfth form a query chooses.
+//! binds them (`DeviceProfile::binds_kernel_buffers`).
 //!
 //! There set 0's layout is [`KERNEL_BUFFER_BINDINGS`] storage buffers at the compute stage
 //! (`crate::arrays::buffer_bindings`), and every kernel's pipeline is made with robust buffer

@@ -1092,8 +1092,8 @@ pub(crate) const PORTABILITY_STATED: &[Feature] = &[
     feature!(portability.point_polygons => PointPolygons),
 ];
 
-/// The features the runtime uses only where the device reports them. Each answer chooses one of
-/// two forms; no other feature does.
+/// The features the runtime uses only where the device reports them, each on its own, and each
+/// answer chooses one of two forms.
 pub(crate) const OPTIONAL: &[Feature] = &[
     feature!(vulkan12.shader_float16 => ShaderFloat16),
     feature!(core.shader_storage_image_read_without_format => ShaderStorageImageReadWithoutFormat),
@@ -1127,50 +1127,54 @@ pub(crate) const ATTACHMENT_READS: &[Feature] = &[
     feature!(local_read.dynamic_rendering_local_read => DynamicRenderingLocalRead),
 ];
 
-/// The features device creation enables where the device reports them, for Metal's per-instance
-/// step at a rate above 1, which the translator builds in one form, a binding's divisor, and
-/// refuses on a device without them (`Feature::VertexStepRate`). No answer chooses a second form.
-pub(crate) const STEP_RATES: &[Feature] = &[feature!(
-    divisor.vertex_attribute_instance_rate_divisor => VertexAttributeInstanceRateDivisor
-)];
-
-/// The feature device creation enables where the device reports it, for a sample's
-/// `min_lod_clamp` other than 0, which the translator builds in one form, SPIR-V's `MinLod` image
-/// operand, and refuses on a device without it (`Feature::MinLodClamp`). No answer chooses a
-/// second form.
-pub(crate) const MIN_LOD_CLAMPS: &[Feature] =
-    &[feature!(core.shader_resource_min_lod => ShaderResourceMinLod)];
-
-/// The feature device creation enables where the device reports it, for the triangle fill mode
-/// `Lines` (`setTriangleFillMode:`), a pipeline's `polygonMode` `LINE`, which the render encoder
-/// refuses on a device without it (`DrawKind::FillMode`). No answer chooses a second form.
-pub(crate) const FILL_MODES: &[Feature] = &[feature!(core.fill_mode_non_solid => FillModeNonSolid)];
-
-/// The feature device creation enables where the device reports it, for a render pipeline's
-/// `alphaToOneEnabled`, which the translator builds in one form, the device's own
-/// `alphaToOneEnable` (each sample's alpha 1 after the coverage is taken), and refuses on a device
-/// without it (`Feature::AlphaToOne`). No answer chooses a second form.
-pub(crate) const ALPHA_TO_ONE: &[Feature] = &[feature!(core.alpha_to_one => AlphaToOne)];
-
-/// The feature of `VK_KHR_shader_quad_control` (one of [`OPTIONAL_EXTENSIONS`]), which device
-/// creation enables where the device lists the extension and reports it: a fragment function whose
-/// group operations read, combine or count other lanes runs its quads whole
-/// (`RequireFullQuadsKHR`), helpers included, as Metal runs them, the one form the translator
-/// builds; on a device without it the translator refuses the function (`SubgroupOperations`). No
-/// answer chooses a second form.
-pub(crate) const QUAD_CONTROL: &[Feature] =
-    &[feature!(quad_control.shader_quad_control => ShaderQuadControl)];
-
-/// The feature of `VK_EXT_fragment_shader_interlock` (one of [`OPTIONAL_EXTENSIONS`]), which
-/// device creation enables where the device lists the extension and reports it: a fragment
-/// function's raster order group on memory the function reads and writes runs inside the ordered
-/// pixel interlock, the one form the translator builds; on a device without it the translator
-/// refuses the group (`RasterOrderGroups`). Under the identity domains the interlock chooses no
-/// other form: a framebuffer fetch, a stencil output and a blend the function computes take the
-/// forms they take without it. No answer chooses a second form, and no other feature of the
-/// extension is enabled.
-pub(crate) const PIXEL_INTERLOCK: &[Feature] =
-    &[feature!(interlock.fragment_shader_pixel_interlock => FragmentShaderPixelInterlock)];
+/// The features device creation enables where the device reports them, one by one, and which choose
+/// no second form of a function or a state: the translator or the runtime refuses what needs one on
+/// a device without it. A feature of an extension is reported only where the device lists the
+/// extension, one of [`OPTIONAL_EXTENSIONS`], since the floor reads its structure from no other
+/// device. The README's Floor has a section for each.
+pub(crate) const REPORTED: &[Feature] = &[
+    // Metal's per-instance step at a rate above 1, a binding's divisor (`Feature::VertexStepRate`).
+    feature!(
+        divisor.vertex_attribute_instance_rate_divisor => VertexAttributeInstanceRateDivisor
+    ),
+    // A sample's `min_lod_clamp` other than 0, SPIR-V's `MinLod` image operand
+    // (`Feature::MinLodClamp`).
+    feature!(core.shader_resource_min_lod => ShaderResourceMinLod),
+    // The triangle fill mode `Lines`, a pipeline's `polygonMode` `LINE` (`DrawKind::FillMode`).
+    feature!(core.fill_mode_non_solid => FillModeNonSolid),
+    // A render pipeline's `alphaToOneEnabled`, the device's own `alphaToOneEnable`: each sample's
+    // alpha 1 after the coverage is taken (`Feature::AlphaToOne`).
+    feature!(core.alpha_to_one => AlphaToOne),
+    // `VK_KHR_shader_quad_control`: a fragment function whose group operations read, combine or
+    // count other lanes runs its quads whole (`RequireFullQuadsKHR`), helpers included, as Metal
+    // runs them (`SubgroupOperations`).
+    feature!(quad_control.shader_quad_control => ShaderQuadControl),
+    // `VK_EXT_fragment_shader_interlock`: a fragment function's raster order group on memory it
+    // reads and writes runs inside the ordered pixel interlock (`RasterOrderGroups`). A
+    // framebuffer fetch, a stencil output and a blend the function computes take the forms they
+    // take without it, and no other feature of the extension is enabled.
+    feature!(interlock.fragment_shader_pixel_interlock => FragmentShaderPixelInterlock),
+    // `VK_NV_linear_color_attachment`, which Vulkan requires of a device that lists it: an exported
+    // surface's plane whose `LINEAR` format renders through
+    // `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone lies in place, marked. The format
+    // query then chooses the second form of a pass over such a plane: Vulkan renders one only where
+    // every colour attachment of the pass is `LINEAR`, so a pass that mixes it with another
+    // attachment renders it through its stand-in, an optimal image of the runtime's, with counted
+    // copies (`crate::pass::StandIn`). The translator does not name it.
+    feature!(linear_attachment.linear_color_attachment),
+    // `VK_EXT_device_fault`, which Vulkan requires of a device that lists it: a lost device's report
+    // is read once, at its first loss, and nothing is read beside the work
+    // (`DeviceLoss::fault`). The translator does not name it.
+    feature!(fault.device_fault),
+    // `VK_EXT_extended_dynamic_state`: no form and no state, as the dynamic state every render
+    // pipeline takes is Vulkan 1.3's, which needs no feature. A driver may key work of its own on
+    // it: RADV in Mesa 26.3.1 creates its cache of fragment epilogs only on a device that enables
+    // this feature, graphics pipeline libraries, shader objects or one of five extended dynamic
+    // state 3 features, and draws a fragment function's depth or stencil output through such an
+    // epilog under the dynamic depth or stencil test enable every render pipeline takes; with no
+    // cache, that draw's epilog lookup calls through a null pointer.
+    feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState),
+];
 
 /// The feature of `VK_KHR_fragment_shader_barycentric` ([`BARYCENTRIC_EXTENSIONS`]): enabled with
 /// the extension where the device lists it and reports the feature, and neither otherwise. A
@@ -1210,47 +1214,16 @@ pub(crate) const BORDER_SWIZZLE: &[Feature] = &[
     feature!(border_swizzle.border_color_swizzle_from_image => BorderColorSwizzleFromImage),
 ];
 
-/// The feature of `VK_NV_linear_color_attachment` (one of [`OPTIONAL_EXTENSIONS`]), which Vulkan
-/// requires of a device that lists it: enabled where the device lists the extension and reports
-/// it. An exported surface's plane takes one of the surface's two forms by the device's queries,
-/// and with it a `LINEAR` image whose format renders through
-/// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone holds the plane in place, marked.
-/// The format query then chooses the second form of a pass over such a plane: Vulkan renders one
-/// only where every colour attachment of the pass is `LINEAR`, so a pass of such planes alone
-/// renders it in place, and a pass that mixes it with another attachment renders it through its
-/// stand-in, an optimal image of the runtime's, with counted copies (`crate::pass::StandIn`). The
-/// translator does not name it.
-pub(crate) const LINEAR_ATTACHMENTS: &[Feature] =
-    &[feature!(linear_attachment.linear_color_attachment)];
-
-/// The feature of `VK_EXT_device_fault` (one of [`OPTIONAL_EXTENSIONS`]), which Vulkan requires of
-/// a device that lists it: enabled where the device lists the extension and reports it. It adds no
-/// form: a lost device's report is read once, at its first loss, and nothing is read beside the
-/// work ([`DeviceLoss::fault`](crate::DeviceLoss::fault)). The translator does not name it.
-pub(crate) const FAULT_REPORTS: &[Feature] = &[feature!(fault.device_fault)];
-
 /// The feature of `VK_EXT_pipeline_robustness` (one of [`OPTIONAL_EXTENSIONS`]): enabled where the
 /// device lists the extension and reports it, and its per-stage update-after-bind resources hold
 /// set 0's kernel storage buffers beside set 1 ([`kernel_buffers_fit`]). With it, where the translator's profile binds a
 /// kernel's buffer arguments (`DeviceProfile::binds_kernel_buffers`: robust buffer access 2
 /// supported, though never enabled for the device, and its other terms), a kernel reaches each
 /// buffer argument through a storage buffer of set 0 that its pipeline's robust buffer access 2
-/// contains (`VkPipelineRobustnessCreateInfo`), in place of its checked device address: the
-/// twelfth form a query chooses.
+/// contains (`VkPipelineRobustnessCreateInfo`), in place of its checked device address.
 pub(crate) const PIPELINE_ROBUSTNESS: &[Feature] =
     &[feature!(pipeline_robustness.pipeline_robustness => PipelineRobustness)];
 
-/// The feature of `VK_EXT_extended_dynamic_state` (one of [`OPTIONAL_EXTENSIONS`]): enabled where
-/// the device lists the extension and reports it. It adds no form and no state: the dynamic state
-/// every render pipeline takes is Vulkan 1.3's, which needs no feature, and the translator, told of
-/// both, answers at Vulkan 1.3 as it does untold. A driver may key work of its own on it: RADV in
-/// Mesa 26.3.1 creates its cache of fragment epilogs only on a device that enables this feature,
-/// graphics pipeline libraries, shader objects or one of five extended dynamic state 3 features,
-/// and draws a fragment function's depth or stencil output through such an epilog under the
-/// dynamic depth or stencil test enable every render pipeline takes; with no cache, that draw's
-/// epilog lookup calls through a null pointer.
-pub(crate) const EXTENDED_DYNAMIC_STATE: &[Feature] =
-    &[feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState)];
 /// The features of Metal's object and mesh functions ([`MESH_EXTENSIONS`]): enabled together where
 /// the device lists `VK_EXT_mesh_shader` and reports all three, and none otherwise. An object
 /// function is a task shader and a mesh function a mesh shader, and an object grid past the task
@@ -1293,62 +1266,87 @@ pub(crate) const INDIRECT_DRAWS: &[Feature] = &[
     feature!(vulkan12.draw_indirect_count => DrawIndirectCount),
 ];
 
-/// Every table of features device creation enables, each where its own rule says: the floor's,
-/// the portability subset's, and the optional ones. [`shader_enables`] reads the translator's
-/// names from all of them, so a feature creation enables reaches the translator wherever the
-/// translator names it.
-pub(crate) const ENABLED: &[&[Feature]] = &[
-    REQUIRED,
-    PORTABILITY,
-    PORTABILITY_STATED,
-    OPTIONAL,
-    ATTACHMENT_READS,
-    RASTER_ORDER,
-    STEP_RATES,
-    MIN_LOD_CLAMPS,
-    FILL_MODES,
-    ALPHA_TO_ONE,
-    QUAD_CONTROL,
-    PIXEL_INTERLOCK,
-    BARYCENTRICS,
-    BORDER_SWIZZLE,
-    LINEAR_ATTACHMENTS,
-    FAULT_REPORTS,
-    PIPELINE_ROBUSTNESS,
-    EXTENDED_DYNAMIC_STATE,
-    INDIRECT_COMMAND_FEATURES,
-    INDIRECT_DRAWS,
-    MESH_STAGES,
-    TILE_IMAGE,
-    UNIFIED_LAYOUTS,
-    PIPELINE_LIBRARIES,
+/// The feature of a block's capture and replay: enabled where the device reports it, on a driver
+/// without [`DriverBug::CaptureReplay`]
+/// ([`Capabilities::buffer_device_address_capture_replay`]). The translator does not name it.
+pub(crate) const CAPTURE_REPLAY: &[Feature] =
+    &[feature!(vulkan12.buffer_device_address_capture_replay)];
+
+/// Extensions and features device creation enables together, or none of them: on a device that lists
+/// every one of the extensions, reports every one of the features and meets the condition. An
+/// extension that [`DEVICE_EXTENSIONS`] or [`OPTIONAL_EXTENSIONS`] holds stands in no group.
+pub(crate) struct Group(
+    pub(crate) &'static [&'static CStr],
+    pub(crate) &'static [Feature],
+    fn(&Queried) -> bool,
+);
+
+/// Every group, in the order device creation enables their extensions.
+pub(crate) const GROUPS: &[Group] = &[
+    Group(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS, |_| true),
+    Group(RASTER_ORDER_EXTENSIONS, RASTER_ORDER, |device| {
+        !device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
+    }),
+    Group(BORDER_SWIZZLE_EXTENSIONS, BORDER_SWIZZLE, |_| true),
+    Group(BARYCENTRIC_EXTENSIONS, BARYCENTRICS, |_| true),
+    Group(
+        INDIRECT_COMMANDS,
+        INDIRECT_COMMAND_FEATURES,
+        indirect_commands_fit,
+    ),
+    Group(MESH_EXTENSIONS, MESH_STAGES, |_| true),
+    Group(TILE_IMAGE_EXTENSIONS, TILE_IMAGE, |device| {
+        device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
+            && (device.tile_image).shader_tile_image_coherent_read_accelerated == vk::TRUE
+    }),
+    Group(UNIFIED_LAYOUT_EXTENSIONS, UNIFIED_LAYOUTS, |_| true),
+    Group(PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_LIBRARIES, |device| {
+        let library = &device.pipeline_library;
+        library.graphics_pipeline_library_fast_linking == vk::TRUE
+            && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
+            && !device.driver_bugs.contains(&DriverBug::PipelineLibraries)
+    }),
+    Group(&[], INDIRECT_DRAWS, |device| {
+        !device.offers(INDIRECT_COMMANDS, &[])
+    }),
+    Group(&[], PIPELINE_ROBUSTNESS, |device| {
+        kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS)
+    }),
+    Group(&[], CAPTURE_REPLAY, |device| {
+        !device.driver_bugs.contains(&DriverBug::CaptureReplay)
+    }),
 ];
 
-/// Each feature of a table device creation enables ([`ENABLED`]) that the translator names, with
+/// Every feature device creation enables on some device, each where its own rule says: the
+/// floor's, the portability subset's, and the optional ones. [`shader_enables`] reads the
+/// translator's names from all of them, so a feature creation enables reaches the translator
+/// wherever the translator names it.
+pub(crate) fn creation_features() -> impl Iterator<Item = &'static Feature> {
+    (REQUIRED.iter())
+        .chain(PORTABILITY)
+        .chain(PORTABILITY_STATED)
+        .chain(OPTIONAL)
+        .chain(REPORTED)
+        .chain(GROUPS.iter().flat_map(|group| group.1))
+}
+
+/// Each feature device creation enables ([`creation_features`]) that the translator names, with
 /// its name.
 fn named_features() -> impl Iterator<Item = (&'static Feature, VkFeature)> {
-    (ENABLED.iter().copied().flatten())
-        .filter_map(|feature| feature.translator.map(|name| (feature, name)))
+    creation_features().filter_map(|feature| feature.translator.map(|name| (feature, name)))
 }
 
 /// Every extension device creation may enable, each where its own rule says.
 pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
     (DEVICE_EXTENSIONS.iter())
         .chain(OPTIONAL_EXTENSIONS)
-        .chain(ATTACHMENT_READ_EXTENSIONS)
-        .chain(RASTER_ORDER_EXTENSIONS)
-        .chain(BORDER_SWIZZLE_EXTENSIONS)
-        .chain(BARYCENTRIC_EXTENSIONS)
-        .chain(INDIRECT_COMMANDS)
-        .chain(MESH_EXTENSIONS)
-        .chain(TILE_IMAGE_EXTENSIONS)
-        .chain(UNIFIED_LAYOUT_EXTENSIONS)
-        .chain(PIPELINE_LIBRARY_EXTENSIONS)
+        .chain(GROUPS.iter().flat_map(|group| group.0))
+        .chain(&CALIBRATED_TIMESTAMP_EXTENSIONS)
         .copied()
 }
 
 /// What the translator's description of the device states as enabled: each feature of
-/// `capabilities` device creation enables ([`ENABLED`]) that the translator names, and each
+/// `capabilities` device creation enables ([`creation_features`]) that the translator names, and each
 /// enabled extension it names.
 pub(crate) fn shader_enables(capabilities: &Capabilities) -> EnableSet {
     let mut features = capabilities.features;
@@ -1420,6 +1418,19 @@ pub(crate) struct Queried {
     /// The driver bugs of the driver-bug table's rows that apply to the device's driver
     /// (`driver_bugs::applying`).
     pub(crate) driver_bugs: Vec<DriverBug>,
+}
+
+impl Queried {
+    /// Whether the device lists `extension`.
+    fn lists(&self, extension: &CStr) -> bool {
+        lists(&self.extensions, extension)
+    }
+
+    /// Whether the device lists every one of `extensions` and reports every one of `features`.
+    fn offers(&self, extensions: &[&CStr], features: &[Feature]) -> bool {
+        let mut reported = self.features;
+        extensions.iter().all(|&name| self.lists(name)) && reported.all(features)
+    }
 }
 
 /// No Metal counterpart: a driver bug the runtime works around on the drivers that have it, a row
@@ -1836,7 +1847,7 @@ pub(crate) unsafe fn check(
     physical: vk::PhysicalDevice,
 ) -> Result<Capabilities, BelowFloor> {
     // SAFETY: the caller's contract.
-    decide(&unsafe { query(entry, instance, physical) })
+    decide(&unsafe { query(entry, instance, physical, &[]) })
 }
 
 /// [`check`], for the device tests: the answer of the device as one that lists none of `without`
@@ -1855,15 +1866,15 @@ pub(crate) unsafe fn check_without(
     reported: Option<fn(&mut Features)>,
 ) -> Result<Capabilities, BelowFloor> {
     // SAFETY: the caller's contract.
-    let mut queried = unsafe { query(entry, instance, physical) };
-    (queried.extensions).retain(|name| !without.contains(&name.as_c_str()));
+    let mut queried = unsafe { query(entry, instance, physical, without) };
     if let Some(view) = reported {
         view(&mut queried.features);
     }
     decide(&queried)
 }
 
-/// Reads what [`decide`] needs. A device below Vulkan 1.3 gets its version read alone.
+/// Reads what [`decide`] needs, as of a device that does not list `without`. A device below
+/// Vulkan 1.3 gets its version read alone.
 ///
 /// # Safety
 ///
@@ -1872,6 +1883,7 @@ unsafe fn query(
     entry: &ash::Entry,
     instance: &ash::Instance,
     physical: vk::PhysicalDevice,
+    without: &[&CStr],
 ) -> Queried {
     // SAFETY: the caller's contract; each structure below is one Vulkan 1.3 defines, read only
     // from a device of Vulkan 1.3 or later, or one of an extension the device lists.
@@ -1902,6 +1914,7 @@ unsafe fn query(
             .unwrap_or_default()
             .iter()
             .filter_map(|extension| extension.extension_name_as_c_str().ok())
+            .filter(|name| !without.contains(name))
             .map(CStr::to_owned)
             .collect();
         let generated_listed = lists(&queried.extensions, crate::dgc::NAME);
@@ -1968,16 +1981,15 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             missing: vec![Missing::Version(device.version)],
         });
     }
-    let listed = |extension: &CStr| lists(&device.extensions, extension);
     let mut missing = Vec::new();
     for &extension in DEVICE_EXTENSIONS {
-        if !listed(extension) {
+        if !device.lists(extension) {
             missing.push(Missing::Extension(extension));
         }
     }
     let mut reported = device.features;
     let mut features = Features::default();
-    let portability = listed(ash::khr::portability_subset::NAME);
+    let portability = device.lists(ash::khr::portability_subset::NAME);
     let portability: &[Feature] = if portability { PORTABILITY } else { &[] };
     for feature in REQUIRED.iter().chain(portability) {
         if *(feature.field)(&mut reported) == vk::TRUE {
@@ -2021,69 +2033,16 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
-    let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE
-        && !device.driver_bugs.contains(&DriverBug::CaptureReplay);
-    if capture_replay {
-        features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
-    }
-    let asked = (OPTIONAL.iter().chain(PORTABILITY_STATED))
-        .chain(STEP_RATES)
-        .chain(MIN_LOD_CLAMPS)
-        .chain(FILL_MODES)
-        .chain(ALPHA_TO_ONE)
-        .chain(QUAD_CONTROL)
-        .chain(PIXEL_INTERLOCK);
+    let asked = (OPTIONAL.iter()).chain(PORTABILITY_STATED).chain(REPORTED);
     features.take(&mut reported, asked);
-    // The floor's limits hold the sampled-texture array's second elements
-    // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
-    let attachment_reads = true;
-    let mut offered = |extensions: &[&CStr], features: &[Feature]| {
-        extensions.iter().all(|&name| listed(name)) && reported.all(features)
-    };
-    let feedback_loop = offered(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS);
-    let tile_image_color_read = feedback_loop
-        && offered(TILE_IMAGE_EXTENSIONS, TILE_IMAGE)
-        && device
-            .tile_image
-            .shader_tile_image_coherent_read_accelerated
-            == vk::TRUE;
-    let unified_layouts = offered(UNIFIED_LAYOUT_EXTENSIONS, UNIFIED_LAYOUTS);
-    let raster_order = !feedback_loop && offered(RASTER_ORDER_EXTENSIONS, RASTER_ORDER);
-    let border_swizzle = offered(BORDER_SWIZZLE_EXTENSIONS, BORDER_SWIZZLE);
-    let barycentric = offered(BARYCENTRIC_EXTENSIONS, BARYCENTRICS);
-    let mesh = offered(MESH_EXTENSIONS, MESH_STAGES);
-    let library = &device.pipeline_library;
-    let pipeline_libraries = offered(PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_LIBRARIES)
-        && library.graphics_pipeline_library_fast_linking == vk::TRUE
-        && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
-        && !device.driver_bugs.contains(&DriverBug::PipelineLibraries);
-    let kernel_buffers = listed(ash::ext::pipeline_robustness::NAME)
-        && kernel_buffers_fit(device, KERNEL_BUFFER_BINDINGS);
-    for (enabled, group) in [
-        (feedback_loop, ATTACHMENT_READS),
-        (tile_image_color_read, TILE_IMAGE),
-        (unified_layouts, UNIFIED_LAYOUTS),
-        (raster_order, RASTER_ORDER),
-        (border_swizzle, BORDER_SWIZZLE),
-        (barycentric, BARYCENTRICS),
-        (mesh, MESH_STAGES),
-        (pipeline_libraries, PIPELINE_LIBRARIES),
-        (
-            listed(ash::nv::linear_color_attachment::NAME),
-            LINEAR_ATTACHMENTS,
-        ),
-        (listed(ash::ext::device_fault::NAME), FAULT_REPORTS),
-        (kernel_buffers, PIPELINE_ROBUSTNESS),
-        (
-            listed(ash::ext::extended_dynamic_state::NAME),
-            EXTENDED_DYNAMIC_STATE,
-        ),
-    ] {
-        if enabled {
-            features.take(&mut reported, group);
-        }
+    let taken: Vec<&Group> = (GROUPS.iter())
+        .filter(|Group(extensions, features, fits)| {
+            device.offers(extensions, features) && fits(device)
+        })
+        .collect();
+    for Group(_, group, _) in &taken {
+        features.take(&mut reported, *group);
     }
-    let indirect_commands = indirect_commands(device, &mut features);
     Ok(Capabilities {
         float16: features.vulkan12.shader_float16 == vk::TRUE,
         storage_read_without_format: features.core.shader_storage_image_read_without_format
@@ -2099,50 +2058,33 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             == vk::TRUE,
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
         dual_source_blend: features.core.dual_src_blend == vk::TRUE,
-        attachment_reads,
-        feedback_loop,
-        buffer_device_address_capture_replay: capture_replay,
-        tile_image_color_read,
-        unified_layouts,
-        pipeline_libraries,
-        raster_order,
+        // The floor's limits hold the sampled-texture array's second elements
+        // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
+        attachment_reads: true,
+        feedback_loop: features.feedback_loop.attachment_feedback_loop_layout == vk::TRUE,
+        buffer_device_address_capture_replay: features
+            .vulkan12
+            .buffer_device_address_capture_replay
+            == vk::TRUE,
+        tile_image_color_read: features.tile_image.shader_tile_image_color_read_access == vk::TRUE,
+        unified_layouts: features.unified_layouts.unified_image_layouts == vk::TRUE,
+        pipeline_libraries: features.graphics_pipeline_library.graphics_pipeline_library
+            == vk::TRUE,
+        raster_order: (features.raster_order).rasterization_order_color_attachment_access
+            == vk::TRUE,
+        indirect_commands: indirect_commands(device, &features),
         driver_bugs: device.driver_bugs.clone(),
         features,
-        extensions: DEVICE_EXTENSIONS
-            .iter()
-            .chain(
-                OPTIONAL_EXTENSIONS
-                    .iter()
-                    .filter(|&&extension| listed(extension)),
-            )
-            .chain(ATTACHMENT_READ_EXTENSIONS.iter().filter(|_| feedback_loop))
-            .chain(RASTER_ORDER_EXTENSIONS.iter().filter(|_| raster_order))
-            .chain(BORDER_SWIZZLE_EXTENSIONS.iter().filter(|_| border_swizzle))
-            .chain(BARYCENTRIC_EXTENSIONS.iter().filter(|_| barycentric))
-            .chain(
-                INDIRECT_COMMANDS.iter().filter(|_| {
-                    matches!(indirect_commands, Some(IndirectCommandForm::Generated(_)))
-                }),
-            )
-            .chain(MESH_EXTENSIONS.iter().filter(|_| mesh))
-            .chain(
-                TILE_IMAGE_EXTENSIONS
-                    .iter()
-                    .filter(|_| tile_image_color_read),
-            )
-            .chain(UNIFIED_LAYOUT_EXTENSIONS.iter().filter(|_| unified_layouts))
-            .chain(
-                PIPELINE_LIBRARY_EXTENSIONS
-                    .iter()
-                    .filter(|_| pipeline_libraries),
-            )
+        extensions: (DEVICE_EXTENSIONS.iter())
+            .chain((OPTIONAL_EXTENSIONS.iter()).filter(|&&extension| device.lists(extension)))
+            .chain(taken.iter().flat_map(|group| group.0))
             .copied()
             .chain(
                 CALIBRATED_TIMESTAMP_EXTENSIONS
                     .into_iter()
                     .zip(&device.time_domains)
                     .find(|(extension, domains)| {
-                        listed(extension)
+                        device.lists(extension)
                             && TIME_DOMAINS.iter().all(|domain| domains.contains(domain))
                     })
                     .map(|(extension, _)| extension),
@@ -2150,50 +2092,45 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             .collect(),
         queue_family,
         memory: device.memory,
-        indirect_commands,
         constant_views: kernel_buffers_fit(device, 2 * KERNEL_BUFFER_BINDINGS),
     })
 }
 
-/// The form of an indirect command buffer's executions, its features set in `features`: generated
-/// commands ([`INDIRECT_COMMANDS`]) where the device offers them, multi-draws
-/// ([`INDIRECT_DRAWS`]) where it does not list both extensions and reports those, else none. It
-/// offers generated commands with both extensions and their features, the Vulkan index buffer token's input mode, the vertex and fragment stages,
-/// and a command of the runtime's largest layout (`IndirectDrawLayout`'s stride of 560 bytes, and a
-/// token at most that far in).
-fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandForm> {
-    let listed = |name: &CStr| lists(&device.extensions, name);
-    let mut reported = device.features;
+/// Whether the generated commands of a device that offers [`INDIRECT_COMMANDS`] hold the Vulkan index
+/// buffer token's input mode, the vertex and fragment stages, and a command of the runtime's largest
+/// layout (`IndirectDrawLayout`'s stride of 560 bytes, and a token at most that far in).
+fn indirect_commands_fit(device: &Queried) -> bool {
     let p = &device.generated_commands;
     let most = metal2vulkan::pipeline::IndirectDrawLayout::MAX_SLOTS;
     let largest = metal2vulkan::pipeline::IndirectDrawLayout::new(most, most)
         .map_or(u32::MAX, |layout| layout.stride());
-    let both = INDIRECT_COMMANDS.iter().all(|&name| listed(name));
-    let offered = both
-        && reported.generated_commands.device_generated_commands == vk::TRUE
-        && reported.maintenance5.maintenance5 == vk::TRUE
-        && p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0
+    p.supported_input_modes & crate::dgc::INPUT_MODE_VULKAN != 0
         && p.supported_shader_stages.contains(crate::dgc::STAGES)
         && p.max_indirect_commands_indirect_stride >= largest
-        && p.max_indirect_commands_token_offset >= largest;
-    if !offered {
-        if both || !reported.all(INDIRECT_DRAWS) {
-            return None;
-        }
-        features.take(&mut reported, INDIRECT_DRAWS);
-        return Some(IndirectCommandForm::Draws {
+        && p.max_indirect_commands_token_offset >= largest
+}
+
+/// The form of an indirect command buffer's executions on a device whose creation enables `enabled`:
+/// generated commands with the features of [`INDIRECT_COMMANDS`], multi-draws with
+/// [`INDIRECT_DRAWS`], of which `drawIndirectCount` is in no other group, else none.
+fn indirect_commands(device: &Queried, enabled: &Features) -> Option<IndirectCommandForm> {
+    let p = &device.generated_commands;
+    if enabled.generated_commands.device_generated_commands == vk::TRUE {
+        Some(IndirectCommandForm::Generated(IndirectCommandLimits {
+            sequences: p.max_indirect_sequence_count,
+            tokens: p.max_indirect_commands_token_count,
+            tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
+        }))
+    } else if enabled.vulkan12.draw_indirect_count == vk::TRUE {
+        Some(IndirectCommandForm::Draws {
             most: device.limits.max_draw_indirect_count,
             tessellation_stages: !device
                 .driver_bugs
                 .contains(&DriverBug::IndirectPatchInstances),
-        });
+        })
+    } else {
+        None
     }
-    features.take(&mut reported, INDIRECT_COMMAND_FEATURES);
-    Some(IndirectCommandForm::Generated(IndirectCommandLimits {
-        sequences: p.max_indirect_sequence_count,
-        tokens: p.max_indirect_commands_token_count,
-        tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
-    }))
 }
 
 /// Chooses the memory types on a device created from `capabilities`.

@@ -1,4 +1,4 @@
-//! A fragment function that samples with a `min_lod_clamp` (`floor`'s `MIN_LOD_CLAMPS`), under a
+//! A fragment function that samples with a `min_lod_clamp` (`floor`'s `REPORTED`), under a
 //! device cfg on every device of the cfg's kind: where device creation enabled
 //! `shaderResourceMinLod`, the translator's profile has it, the state is made and each drawn pixel
 //! reads the levels the clamp selects; elsewhere creation refuses the state, naming `MinLodClamp`.

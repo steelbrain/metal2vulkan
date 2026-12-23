@@ -1,5 +1,5 @@
 //! A fragment function's raster order group on memory it reads and writes (`floor`'s
-//! `PIXEL_INTERLOCK`), under a device cfg on every device of the cfg's kind: where device creation
+//! `REPORTED`), under a device cfg on every device of the cfg's kind: where device creation
 //! enabled `VK_EXT_fragment_shader_interlock`, the translator's profile has
 //! `fragmentShaderPixelInterlock`, the state is made and the draw answers Metal's values; elsewhere
 //! creation refuses the state, naming `RasterOrderGroups`.

@@ -1,4 +1,4 @@
-//! A fragment function whose group operations read other lanes (`floor`'s `QUAD_CONTROL`), under a
+//! A fragment function whose group operations read other lanes (`floor`'s `REPORTED`), under a
 //! device cfg on every device of the cfg's kind: where device creation enabled
 //! `VK_KHR_shader_quad_control`, the translator's profile has `shaderQuadControl`, the state is
 //! made and the draw answers Metal's values; elsewhere creation refuses the state, naming
