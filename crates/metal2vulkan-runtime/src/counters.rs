@@ -5928,7 +5928,7 @@ pub struct Gauges {
     /// through them in bands, and adds none.
     pub staging_bytes: u64,
     /// The translator's specialized entries and module decodes the device keeps for its pipeline
-    /// creations: at most 32 entries and 4 decodes, the least recently used going past them.
+    /// creations: at most 32 entries and 16 decodes, the least recently used going past them.
     pub stage_entries: u64,
     /// The bytes those entries and decodes hold, each counted as the ledger bytes making it held:
     /// at most 64 MiB of entries and 32 MiB of decodes.
@@ -5953,11 +5953,11 @@ pub struct Gauges {
     /// Render pass objects, on a device without the attachment feedback loop, where every pass
     /// renders through one (`VkRenderPass`): one for each attachment form the live render
     /// pipeline contents render into, and the ones the device keeps for its recent passes' forms,
-    /// at most 64 (a pass's own, and, where its encoder ended its rendering early, the twin that
+    /// at most 256 (a pass's own, and, where its encoder ended its rendering early, the twin that
     /// loads every attachment), with those of the passes in flight. 0 on a device with the loop.
     pub render_passes: u64,
     /// Framebuffers, on a device without the attachment feedback loop: the ones the device keeps
-    /// for its recent passes' views, at most 64, each until a later pass that finds none of its
+    /// for its recent passes' views, at most 256, each until a later pass that finds none of its
     /// views drops it once its render pass object or a view is gone, with those of the passes in
     /// flight that the device no longer keeps or never kept (a pass with a plane's stand-in or a
     /// resolve image's view makes its own, freed as its command buffer retires). 0 on a device
