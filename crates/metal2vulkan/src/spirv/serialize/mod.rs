@@ -1753,99 +1753,65 @@ impl Ser<'_> {
             Inst::Load { ptr, access } => {
                 let mut ops = with(head()?, &[v(*ptr)?]);
                 ops.extend(self.access(*access)?);
-                w.inst(Op::Load, &ops)
+                w.inst(inst.opcode(), &ops)
             }
             Inst::Store { ptr, value, access } => {
                 let mut ops = vec![v(*ptr)?, v(*value)?];
                 ops.extend(self.access(*access)?);
-                w.inst(Op::Store, &ops)
+                w.inst(inst.opcode(), &ops)
             }
             // A copy that shares its operand's id is not written.
             Inst::Unary {
                 op: UnOp::CopyObject,
                 a,
             } if result.map(|(_, id)| id) == Some(v(*a)?) => Ok(()),
-            Inst::Unary { op, a } => w.inst(op.to_spirv(), &with(head()?, &[v(*a)?])),
-            Inst::Binary { op, a, b, .. } => {
-                w.inst(op.to_spirv(), &with(head()?, &[v(*a)?, v(*b)?]))
-            }
-            Inst::Select { cond, t, f } => {
-                w.inst(Op::Select, &with(head()?, &[v(*cond)?, v(*t)?, v(*f)?]))
-            }
-            Inst::BitFieldInsert {
-                base,
-                insert,
-                offset,
-                count,
-            } => w.inst(
-                Op::BitFieldInsert,
-                &with(head()?, &[v(*base)?, v(*insert)?, v(*offset)?, v(*count)?]),
-            ),
-            Inst::BitFieldExtract {
-                signed,
-                base,
-                offset,
-                count,
-            } => w.inst(
-                if *signed {
-                    Op::BitFieldSExtract
-                } else {
-                    Op::BitFieldUExtract
-                },
-                &with(head()?, &[v(*base)?, v(*offset)?, v(*count)?]),
-            ),
-            Inst::Convert { op, a, .. } => w.inst(op.to_spirv(), &with(head()?, &[v(*a)?])),
-            Inst::CompositeConstruct { parts } => {
-                let mut ops = head()?;
-                for p in parts.iter() {
-                    ops.push(v(*p)?);
-                }
-                w.inst(Op::CompositeConstruct, &ops)
-            }
-            Inst::CompositeExtract { composite, indices } => {
-                let mut ops = with(head()?, &[v(*composite)?]);
-                ops.extend_from_slice(indices);
-                w.inst(Op::CompositeExtract, &ops)
-            }
-            Inst::CompositeInsert {
-                object,
-                composite,
-                indices,
-            } => {
-                let mut ops = with(head()?, &[v(*object)?, v(*composite)?]);
-                ops.extend_from_slice(indices);
-                w.inst(Op::CompositeInsert, &ops)
-            }
-            Inst::VectorExtractDynamic { vector, index } => w.inst(
-                Op::VectorExtractDynamic,
-                &with(head()?, &[v(*vector)?, v(*index)?]),
-            ),
-            Inst::VectorInsertDynamic {
-                vector,
-                component,
-                index,
-            } => w.inst(
-                Op::VectorInsertDynamic,
-                &with(head()?, &[v(*vector)?, v(*component)?, v(*index)?]),
-            ),
-            Inst::VectorShuffle { a, b, components } => {
-                let mut ops = with(head()?, &[v(*a)?, v(*b)?]);
-                ops.extend_from_slice(components);
-                w.inst(Op::VectorShuffle, &ops)
-            }
             // Written once per type among the declarations.
             Inst::Undef => Ok(()),
-            Inst::AccessChain { base, indices, .. } => {
-                let mut ops = with(head()?, &[v(*base)?]);
-                for i in indices.iter() {
-                    ops.push(v(*i)?);
+            // The result, the values in their order, then the literals.
+            Inst::Unary { .. }
+            | Inst::Binary { .. }
+            | Inst::Select { .. }
+            | Inst::BitFieldInsert { .. }
+            | Inst::BitFieldExtract { .. }
+            | Inst::Convert { .. }
+            | Inst::CompositeConstruct { .. }
+            | Inst::CompositeExtract { .. }
+            | Inst::CompositeInsert { .. }
+            | Inst::VectorExtractDynamic { .. }
+            | Inst::VectorInsertDynamic { .. }
+            | Inst::VectorShuffle { .. }
+            | Inst::AccessChain { .. }
+            | Inst::ArrayLength { .. }
+            | Inst::ImageTexelPointer { .. }
+            | Inst::SampledImage { .. }
+            | Inst::Image(_)
+            | Inst::ImageQuery { .. }
+            | Inst::ImageQueryLod { .. }
+            | Inst::ColorAttachmentRead { .. }
+            | Inst::Derivative { .. }
+            | Inst::IsHelperInvocation
+            | Inst::RayQuery(RayQueryInst::Proceed { .. }) => {
+                let mut ops = head()?;
+                self.values(&mut ops, inst)?;
+                match inst {
+                    Inst::CompositeExtract { indices, .. }
+                    | Inst::CompositeInsert { indices, .. } => ops.extend_from_slice(indices),
+                    Inst::VectorShuffle { components, .. } => ops.extend_from_slice(components),
+                    Inst::ArrayLength { member, .. } => ops.push(*member),
+                    _ => {}
                 }
-                w.inst(Op::AccessChain, &ops)
+                w.inst(inst.opcode(), &ops)
             }
-            Inst::ArrayLength { ptr, member } => {
-                w.inst(Op::ArrayLength, &with(head()?, &[v(*ptr)?, *member]))
+            Inst::BeginInterlock
+            | Inst::EndInterlock
+            | Inst::DemoteToHelperInvocation
+            | Inst::SetMeshOutputs { .. }
+            | Inst::RayQuery(RayQueryInst::Initialize { .. } | RayQueryInst::Confirm { .. }) => {
+                let mut ops = Vec::new();
+                self.values(&mut ops, inst)?;
+                w.inst(inst.opcode(), &ops)
             }
-            Inst::Call { func, args } => {
+            Inst::Call { func, .. } => {
                 // A void call still has a result id in SPIR-V; the typed IR gives it no value,
                 // so its id comes from `Ids::void_calls` and its type is the callee's `void`.
                 let mut ops = match result {
@@ -1866,13 +1832,11 @@ impl Ser<'_> {
                     }
                 };
                 ops.push(self.ids.func(*func)?);
-                for a in args.iter() {
-                    ops.push(v(*a)?);
-                }
-                w.inst(Op::FunctionCall, &ops)
+                self.values(&mut ops, inst)?;
+                w.inst(inst.opcode(), &ops)
             }
             Inst::AtomicLoad { ptr, scope, sem } => w.inst(
-                Op::AtomicLoad,
+                inst.opcode(),
                 &with(head()?, &[v(*ptr)?, self.cid(scope.id)?, self.cid(sem.id)?]),
             ),
             Inst::AtomicStore {
@@ -1881,17 +1845,17 @@ impl Ser<'_> {
                 sem,
                 value,
             } => w.inst(
-                Op::AtomicStore,
+                inst.opcode(),
                 &[v(*ptr)?, self.cid(scope.id)?, self.cid(sem.id)?, v(*value)?],
             ),
             Inst::Atomic {
-                op,
                 ptr,
                 scope,
                 sem,
                 value,
+                ..
             } => w.inst(
-                op.to_spirv(),
+                inst.opcode(),
                 &with(
                     head()?,
                     &[v(*ptr)?, self.cid(scope.id)?, self.cid(sem.id)?, v(*value)?],
@@ -1905,7 +1869,7 @@ impl Ser<'_> {
                 value,
                 comparator,
             } => w.inst(
-                Op::AtomicCompareExchange,
+                inst.opcode(),
                 &with(
                     head()?,
                     &[
@@ -1918,44 +1882,31 @@ impl Ser<'_> {
                     ],
                 ),
             ),
-            Inst::ImageTexelPointer {
-                image,
-                coord,
-                sample,
-            } => w.inst(
-                Op::ImageTexelPointer,
-                &with(head()?, &[v(*image)?, v(*coord)?, v(*sample)?]),
-            ),
             Inst::ControlBarrier { exec, mem, sem } => w.inst(
-                Op::ControlBarrier,
+                inst.opcode(),
                 &[self.cid(exec.id)?, self.cid(mem.id)?, self.cid(sem.id)?],
             ),
             Inst::MemoryBarrier { mem, sem } => {
-                w.inst(Op::MemoryBarrier, &[self.cid(mem.id)?, self.cid(sem.id)?])
+                w.inst(inst.opcode(), &[self.cid(mem.id)?, self.cid(sem.id)?])
             }
-            Inst::SampledImage { image, sampler } => w.inst(
-                Op::SampledImage,
-                &with(head()?, &[v(*image)?, v(*sampler)?]),
-            ),
-            Inst::Image(a) => w.inst(Op::Image, &with(head()?, &[v(*a)?])),
             Inst::ImageSample {
-                form,
                 sampled_image,
                 coord,
                 dref,
                 ops,
+                ..
             } => {
                 let mut o = with(head()?, &[v(*sampled_image)?, v(*coord)?]);
                 if let Some(d) = dref {
                     o.push(v(*d)?);
                 }
                 o.extend(self.image_ops(ops)?);
-                w.inst(form.to_spirv(), &o)
+                w.inst(inst.opcode(), &o)
             }
             Inst::ImageFetch { image, coord, ops } => {
                 let mut o = with(head()?, &[v(*image)?, v(*coord)?]);
                 o.extend(self.image_ops(ops)?);
-                w.inst(Op::ImageFetch, &o)
+                w.inst(inst.opcode(), &o)
             }
             Inst::ImageGather {
                 sampled_image,
@@ -1969,7 +1920,7 @@ impl Ser<'_> {
                     &[v(*sampled_image)?, v(*coord)?, self.cid(*component_id)?],
                 );
                 o.extend(self.image_ops(ops)?);
-                w.inst(Op::ImageGather, &o)
+                w.inst(inst.opcode(), &o)
             }
             Inst::ImageDrefGather {
                 sampled_image,
@@ -1979,7 +1930,7 @@ impl Ser<'_> {
             } => {
                 let mut o = with(head()?, &[v(*sampled_image)?, v(*coord)?, v(*dref)?]);
                 o.extend(self.image_ops(ops)?);
-                w.inst(Op::ImageDrefGather, &o)
+                w.inst(inst.opcode(), &o)
             }
             Inst::ImageRead {
                 image,
@@ -1989,14 +1940,7 @@ impl Ser<'_> {
             } => {
                 let mut o = with(head()?, &[v(*image)?, v(*coord)?]);
                 o.extend(self.storage_ops(ops, *mem, false)?);
-                w.inst(Op::ImageRead, &o)
-            }
-            Inst::ColorAttachmentRead { attachment, sample } => {
-                let mut o = with(head()?, &[v(*attachment)?]);
-                if let Some(s) = sample {
-                    o.push(v(*s)?);
-                }
-                w.inst(Op::ColorAttachmentReadEXT, &o)
+                w.inst(inst.opcode(), &o)
             }
             Inst::ImageWrite {
                 image,
@@ -2007,23 +1951,8 @@ impl Ser<'_> {
             } => {
                 let mut o = vec![v(*image)?, v(*coord)?, v(*texel)?];
                 o.extend(self.storage_ops(ops, *mem, true)?);
-                w.inst(Op::ImageWrite, &o)
+                w.inst(inst.opcode(), &o)
             }
-            Inst::ImageQuery { query, image } => {
-                let mut o = with(head()?, &[v(*image)?]);
-                if let ImageQuery::SizeLod(lod) = query {
-                    o.push(v(*lod)?);
-                }
-                w.inst(query.to_spirv(), &o)
-            }
-            Inst::ImageQueryLod {
-                sampled_image,
-                coord,
-            } => w.inst(
-                Op::ImageQueryLod,
-                &with(head()?, &[v(*sampled_image)?, v(*coord)?]),
-            ),
-            Inst::Derivative { op, a } => w.inst(op.to_spirv(), &with(head()?, &[v(*a)?])),
             Inst::Group { scope, op } => {
                 // `OpGroupNonUniformQuadAllKHR` and `…AnyKHR` have no execution scope operand.
                 let mut o = match op {
@@ -2031,39 +1960,29 @@ impl Ser<'_> {
                     _ => with(head()?, &[self.cid(scope.id)?]),
                 };
                 self.group_operands(&mut o, op)?;
-                w.inst(op.to_spirv(), &o)
+                w.inst(inst.opcode(), &o)
             }
-            Inst::Glsl { op, args, .. } => {
+            Inst::Glsl { op, .. } => {
                 let set = self.ids.glsl.ok_or(BuildError::IdSpaceExhausted)?;
                 let mut o = with(head()?, &[set, op.to_spirv() as u32]);
-                for a in args.iter() {
-                    o.push(v(*a)?);
-                }
-                w.inst(Op::ExtInst, &o)
+                self.values(&mut o, inst)?;
+                w.inst(inst.opcode(), &o)
             }
-            Inst::BeginInterlock => w.inst(Op::BeginInvocationInterlockEXT, &[]),
-            Inst::EndInterlock => w.inst(Op::EndInvocationInterlockEXT, &[]),
-            Inst::DemoteToHelperInvocation => w.inst(Op::DemoteToHelperInvocation, &[]),
-            Inst::IsHelperInvocation => w.inst(Op::IsHelperInvocationEXT, &head()?),
-            Inst::SetMeshOutputs {
-                vertices,
-                primitives,
-            } => w.inst(Op::SetMeshOutputsEXT, &[v(*vertices)?, v(*primitives)?]),
-            Inst::RayQuery(op) => {
-                let o = match op {
-                    RayQueryInst::Initialize { .. } | RayQueryInst::Confirm { .. } => {
-                        let mut o = Vec::with_capacity(8);
-                        op.for_each_value(|x| o.push(x));
-                        o.iter().map(|x| v(*x)).collect::<BResult<Vec<u32>>>()?
-                    }
-                    RayQueryInst::Proceed { query } => with(head()?, &[v(*query)?]),
-                    RayQueryInst::Get { query, which, .. } => {
-                        with(head()?, &[v(*query)?, self.cid(*which)?])
-                    }
-                };
-                w.inst(op.to_spirv(), &o)
-            }
+            Inst::RayQuery(RayQueryInst::Get { query, which, .. }) => w.inst(
+                inst.opcode(),
+                &with(head()?, &[v(*query)?, self.cid(*which)?]),
+            ),
         }
+    }
+
+    /// Append the ids of `inst`'s values, in their order ([`Inst::for_each_value`]).
+    fn values(&self, o: &mut Vec<u32>, inst: &Inst) -> BResult<()> {
+        let mut all = Ok(());
+        inst.for_each_value(|v| match self.val(v) {
+            Ok(id) => o.push(id),
+            Err(e) => all = Err(e),
+        });
+        all
     }
 
     fn group_operands(&self, o: &mut Vec<u32>, op: &GroupInst) -> BResult<()> {

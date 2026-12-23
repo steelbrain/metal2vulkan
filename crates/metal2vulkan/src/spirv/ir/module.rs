@@ -1083,6 +1083,59 @@ impl Inst {
         }
     }
 
+    /// The opcode the instruction is written as.
+    pub fn opcode(&self) -> crate::spv::Op {
+        use crate::spv::Op;
+        match self {
+            Inst::Load { .. } => Op::Load,
+            Inst::Store { .. } => Op::Store,
+            Inst::Unary { op, .. } => op.to_spirv(),
+            Inst::Binary { op, .. } => op.to_spirv(),
+            Inst::Select { .. } => Op::Select,
+            Inst::BitFieldInsert { .. } => Op::BitFieldInsert,
+            Inst::BitFieldExtract { signed: true, .. } => Op::BitFieldSExtract,
+            Inst::BitFieldExtract { signed: false, .. } => Op::BitFieldUExtract,
+            Inst::Convert { op, .. } => op.to_spirv(),
+            Inst::CompositeConstruct { .. } => Op::CompositeConstruct,
+            Inst::CompositeExtract { .. } => Op::CompositeExtract,
+            Inst::CompositeInsert { .. } => Op::CompositeInsert,
+            Inst::VectorExtractDynamic { .. } => Op::VectorExtractDynamic,
+            Inst::VectorInsertDynamic { .. } => Op::VectorInsertDynamic,
+            Inst::VectorShuffle { .. } => Op::VectorShuffle,
+            Inst::Undef => Op::Undef,
+            Inst::AccessChain { .. } => Op::AccessChain,
+            Inst::ArrayLength { .. } => Op::ArrayLength,
+            Inst::Call { .. } => Op::FunctionCall,
+            Inst::AtomicLoad { .. } => Op::AtomicLoad,
+            Inst::AtomicStore { .. } => Op::AtomicStore,
+            Inst::Atomic { op, .. } => op.to_spirv(),
+            Inst::AtomicCompareExchange { .. } => Op::AtomicCompareExchange,
+            Inst::ImageTexelPointer { .. } => Op::ImageTexelPointer,
+            Inst::ControlBarrier { .. } => Op::ControlBarrier,
+            Inst::MemoryBarrier { .. } => Op::MemoryBarrier,
+            Inst::SampledImage { .. } => Op::SampledImage,
+            Inst::Image(_) => Op::Image,
+            Inst::ImageSample { form, .. } => form.to_spirv(),
+            Inst::ImageFetch { .. } => Op::ImageFetch,
+            Inst::ImageGather { .. } => Op::ImageGather,
+            Inst::ImageDrefGather { .. } => Op::ImageDrefGather,
+            Inst::ImageRead { .. } => Op::ImageRead,
+            Inst::ColorAttachmentRead { .. } => Op::ColorAttachmentReadEXT,
+            Inst::ImageWrite { .. } => Op::ImageWrite,
+            Inst::ImageQuery { query, .. } => query.to_spirv(),
+            Inst::ImageQueryLod { .. } => Op::ImageQueryLod,
+            Inst::Derivative { op, .. } => op.to_spirv(),
+            Inst::Group { op, .. } => op.to_spirv(),
+            Inst::Glsl { .. } => Op::ExtInst,
+            Inst::BeginInterlock => Op::BeginInvocationInterlockEXT,
+            Inst::EndInterlock => Op::EndInvocationInterlockEXT,
+            Inst::DemoteToHelperInvocation => Op::DemoteToHelperInvocation,
+            Inst::IsHelperInvocation => Op::IsHelperInvocationEXT,
+            Inst::SetMeshOutputs { .. } => Op::SetMeshOutputsEXT,
+            Inst::RayQuery(op) => op.to_spirv(),
+        }
+    }
+
     /// What the instruction needs from the entry point's execution model, if anything.
     pub fn model_need(&self) -> Option<ModelNeed> {
         match self {

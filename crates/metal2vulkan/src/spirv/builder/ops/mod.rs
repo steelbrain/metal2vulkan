@@ -278,35 +278,10 @@ pub(super) fn check_entry_model(
                 ModelNeed::Mesh => entry.model == ExecModel::MeshEXT,
             };
             if !ok {
-                return Err(BuildError::Entry(EntryRule::InstructionForModel(model_op(
-                    &node.inst,
-                ))));
+                let op = node.inst.opcode();
+                return Err(BuildError::Entry(EntryRule::InstructionForModel(op)));
             }
         }
     }
     Ok(())
-}
-
-/// The opcode of an instruction that has a [`ModelNeed`], for error reporting.
-fn model_op(inst: &Inst) -> crate::spv::Op {
-    use crate::spv::Op;
-    match inst {
-        Inst::ImageSample { form, .. } => form.to_spirv(),
-        Inst::ImageQueryLod { .. } => Op::ImageQueryLod,
-        Inst::Derivative { op, .. } => op.to_spirv(),
-        Inst::DemoteToHelperInvocation => Op::DemoteToHelperInvocation,
-        Inst::IsHelperInvocation => Op::IsHelperInvocationEXT,
-        Inst::BeginInterlock => Op::BeginInvocationInterlockEXT,
-        Inst::ImageRead { .. } => Op::ImageRead,
-        Inst::EndInterlock => Op::EndInvocationInterlockEXT,
-        Inst::AtomicLoad { .. } => Op::AtomicLoad,
-        Inst::AtomicStore { .. } => Op::AtomicStore,
-        Inst::Atomic { op, .. } => op.to_spirv(),
-        Inst::AtomicCompareExchange { .. } => Op::AtomicCompareExchange,
-        Inst::ControlBarrier { .. } => Op::ControlBarrier,
-        Inst::MemoryBarrier { .. } => Op::MemoryBarrier,
-        Inst::Group { op, .. } => op.to_spirv(),
-        Inst::SetMeshOutputs { .. } => Op::SetMeshOutputsEXT,
-        _ => Op::ExtInst,
-    }
 }
