@@ -1,14 +1,15 @@
-//! A state's own content holds no map of extended-range textures (`Kinds::maps`,
-//! `LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`) until the device's
-//! first texture whose codes need the map, under a device cfg on every device of the cfg's kind:
+//! A state's own content holds the map of extended-range textures (`Kinds::maps`; without it
+//! `LoweringInputs::no_extended_slots` and `LoweringInputs::no_extended_handles`) where a texture
+//! whose codes need it lives as the state is made, under a device cfg on every device of the cfg's
+//! kind:
 //!
-//! - what sets it: a texture or view of `BGRA10_XR` or `BGR10_XR` that shaders may read through an
+//! - what is one: a texture or view of `BGRA10_XR` or `BGR10_XR` that shaders may read through an
 //!   index, and none of render-target usage alone, with no index, of `BGR10_XR_sRGB` or held in
 //!   two planes;
 //! - a state made before it takes its second content at its first draw or dispatch that binds one
 //!   at a slot, or that may reach one through a handle while one lives, or in a `finish_pipeline`
-//!   after the texture's making, once, whichever thread comes first, and one made after it takes
-//!   none;
+//!   after the texture's making, once, whichever thread comes first, and one made while one lives
+//!   takes none;
 //! - every route reads Metal's values: a kernel's slot, a fragment and a vertex function's, a
 //!   texture bound between two draws of an encoder, an argument buffer, functions the consumer
 //!   compiled, a state for indirect command buffers and a pass that lacks one of the state's
@@ -59,9 +60,10 @@ mod on_device {
         ]
     }
 
-    /// Whether a state made now holds the map, over a device of its own for each first texture.
+    /// Whether a state made now holds the map, over a device of its own for each kind of texture:
+    /// it does while one whose codes need the map lives, and no longer once the last one went.
     #[test]
-    fn the_first_texture_of_codes_a_slot_maps_sets_every_later_states_content() {
+    fn a_state_holds_the_map_where_a_texture_of_codes_lives_as_it_is_made() {
         let instance = crate::tests::validation::instance(&[]);
         for (name, physical) in crate::tests::devices_of_the_cfgs_kind(&instance) {
             for case in ["BGRA10_XR", "BGR10_XR", "a view", "a view of two planes"] {
@@ -103,7 +105,7 @@ mod on_device {
                     assert!(!holds(), "{what}: the base alone");
                     base.new_texture_view(LINEAR, TextureType::Type2D, 0..1, 0..1, Some(6))
                 });
-                match view {
+                match &view {
                     // A two-plane texture has no view in one of its planes' formats.
                     Some(Err(error)) if case == "a view of two planes" => {
                         println!("{what}: refused: {error}");
@@ -112,7 +114,8 @@ mod on_device {
                     Some(Err(error)) => panic!("{what}: {error}"),
                     Some(Ok(_)) | None => assert!(holds(), "{what}"),
                 }
-                drop(base);
+                drop((view, base));
+                assert!(!holds(), "{what}: none lives any more");
             }
         }
     }

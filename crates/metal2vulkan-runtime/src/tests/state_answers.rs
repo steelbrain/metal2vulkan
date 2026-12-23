@@ -19,6 +19,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
+    use crate::tests::extended_range::on_device::coded;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
@@ -141,9 +142,9 @@ mod on_device {
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::R8Unorm);
         each_device(Label::ContentDigest, |name, _, device| {
-            // The content of a device that has had a texture whose codes need the map: the
+            // The content of a state made while a texture whose codes need the map lives: the
             // translator's default lowering.
-            (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
+            let _coded = coded(name, &device);
             let asked = |state: &RenderPipelineState| {
                 (state.content_digest()).unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -203,9 +204,9 @@ mod on_device {
                     "{name}: {function}: two states of one content"
                 );
             }
-            // The content of a device that has had a texture whose codes need the map: the
+            // The content of a state made while a texture whose codes need the map lives: the
             // translator's default lowering.
-            (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
+            let _coded = coded(name, &device);
             let render = state(name, &device, &first);
             let size = render.allocated_size();
             assert_ne!(size, 0, "{name}: the render state");

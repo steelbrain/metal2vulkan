@@ -528,6 +528,16 @@ pub(crate) mod on_device {
         }
     }
 
+    /// A texture whose codes need the map, at texture index 1, granted here: while it lives a state
+    /// made on `device` holds the map (`Core::extended`), the translator's default lowering.
+    pub(crate) fn coded(name: &str, device: &Device) -> Texture {
+        (device.grant_indices(IndexClass::Texture, 1, 1))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGR10XR, 4, 4);
+        d.usage = TextureUsage::SHADER_READ;
+        (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
     /// A Shared 4 by 4 texture of `format` that shaders read, at `index`, each texel `texel`.
     pub(crate) fn filled(
         name: &str,

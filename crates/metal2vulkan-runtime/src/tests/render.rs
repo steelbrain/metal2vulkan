@@ -39,6 +39,7 @@ mod on_device {
     use crate::cache::{hex, read_record};
     use crate::tests::command::on_device::{each_device, each_device_with, within};
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
+    use crate::tests::extended_range::on_device::coded;
     use crate::tests::labels::Label;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
@@ -593,9 +594,9 @@ mod on_device {
                         .expect("the fragment's lowering removed");
                 }
                 let device = on_directory(name, physical, &dir);
-                // The content of a device that has had a texture whose codes need the map: the
+                // The content of a state made while a texture whose codes need the map lives: the
                 // translator's default lowering.
-                (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
+                let coded = coded(name, &device);
                 key = Some(content(&device, &d));
                 let counters = device.counters();
                 let (read_before, _) = device.core().entries.counts();
@@ -638,6 +639,7 @@ mod on_device {
                     );
                     assert_eq!(names, want, "{name}: the record names the keys' lowerings");
                 }
+                drop(coded);
                 torn_down(device);
                 let records = kept_files(&dir, "renders").len();
                 assert_eq!(records, 1, "{name}: device {round} leaves one record");
