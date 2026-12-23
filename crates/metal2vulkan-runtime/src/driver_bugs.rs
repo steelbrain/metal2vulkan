@@ -154,7 +154,8 @@ const ROWS: &[Row] = rows! {
     // the general one, and of a slice past the first nothing arrived right. The range starts
     // at that version, the one measured, 0x19485c: older versions are not measured, and the row
     // does not claim them. No fixed driver is known, so it is open at the end. There the contents
-    // of a multisample stencil, which pass through such a copy, are refused.
+    // of a multisample stencil, which pass through such a copy, are refused, and so is a blit's
+    // copy between two such textures.
     DriverBug {
         bug: DriverBug::MultisampleStencilCopy,
         driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,

@@ -46,7 +46,7 @@ fn info(what: &str, texture: &Texture) -> TextureContentsInfo {
 }
 
 /// Every piece of `texture`, each in bytes of its own, checked against its info.
-fn save(what: &str, texture: &Texture) -> (TextureContentsInfo, Vec<Vec<u8>>) {
+pub(super) fn save(what: &str, texture: &Texture) -> (TextureContentsInfo, Vec<Vec<u8>>) {
     let info = info(what, texture);
     let mut into = vec![0xa5; info.largest_piece as usize];
     let pieces: Vec<Vec<u8>> = (0..info.pieces)
@@ -68,7 +68,12 @@ fn save(what: &str, texture: &Texture) -> (TextureContentsInfo, Vec<Vec<u8>>) {
 }
 
 /// Gives `texture` the `pieces`, the last first: any order serves.
-fn restore(what: &str, texture: &Texture, info: &TextureContentsInfo, pieces: &[Vec<u8>]) {
+pub(super) fn restore(
+    what: &str,
+    texture: &Texture,
+    info: &TextureContentsInfo,
+    pieces: &[Vec<u8>],
+) {
     for (piece, bytes) in pieces.iter().enumerate().rev() {
         (texture.import_contents(info, piece as u32, bytes.as_slice().into()))
             .unwrap_or_else(|error| panic!("{what}: piece {piece}: {error}"));
@@ -129,7 +134,7 @@ fn defined(d: &TextureDescriptor, pieces: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// Contents for a texture of `d` in pieces of `lens`: noise, of depths where they are.
-fn made(d: &TextureDescriptor, lens: &[usize]) -> Vec<Vec<u8>> {
+pub(super) fn made(d: &TextureDescriptor, lens: &[usize]) -> Vec<Vec<u8>> {
     let mut bytes = noise(u64::from(d.pixel_format.as_raw()), lens.iter().sum());
     for (at, len) in depth_runs(d) {
         depths(d.pixel_format, &mut bytes[at..at + len]);

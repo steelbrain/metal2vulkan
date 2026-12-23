@@ -58,6 +58,7 @@ use crate::device::Core;
 use crate::encoder::{recording, Resource};
 use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
+use crate::floor::DriverBug;
 use crate::hazard::Access;
 use crate::indirect::{command_copy, reset_regions, IndirectCommandBuffer};
 use crate::over::{Reached, Through};
@@ -324,7 +325,9 @@ impl BlitCommandEncoder {
     /// every later command; and between two commands the barrier of two slabs. `into` is how the
     /// copy reaches the destination.
     ///
-    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    /// Err: [`Gap::TextureCopy`] for the stencil of a multisample texture where the driver copies
+    /// part of it (`floor::DriverBug::MultisampleStencilCopy`); [`Error::Vulkan`] where the command buffer
+    /// cannot record.
     #[inline(always)]
     fn record_texture_copies(
         &mut self,
@@ -336,6 +339,21 @@ impl BlitCommandEncoder {
         commands: impl Iterator<Item = impl AsRef<[vk::ImageCopy]>>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
+        let TextureDescriptor {
+            pixel_format,
+            sample_count,
+            ..
+        } = *source.descriptor();
+        let stencil = || {
+            (formats::aspects(pixel_format).map(vk::ImageAspectFlags::from))
+                .is_some_and(|aspects| aspects.contains(vk::ImageAspectFlags::STENCIL))
+        };
+        if sample_count > 1 && core.has_bug(DriverBug::MultisampleStencilCopy) && stencil() {
+            return Err(Error::Unsupported(Gap::TextureCopy {
+                source: pixel_format,
+                destination: pixel_format,
+            }));
+        }
         let command = building.touch(&[
             (
                 Touched::Texture(source, Reached::Texture(source.object())),
@@ -400,7 +418,7 @@ impl BlitCommandEncoder {
     /// [`Refusal::TextureCopySize`] for a level of two sizes; [`Refusal::TextureCopyMismatch`] for
     /// two pixel formats or two sample counts; what
     /// [`copy_from_texture`](Self::copy_from_texture) refuses of a whole level into a whole level:
-    /// [`Gap::TextureCopy`], a multisample texture among them, and [`Gap::OverlappingCopy`];
+    /// [`Gap::TextureCopy`] and [`Gap::OverlappingCopy`];
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_texture_slices_and_levels(
         &mut self,
@@ -2554,16 +2572,14 @@ pub(crate) fn texture_copy(
     // both has no unit, no buffer copy taking its two aspects in one region; one sample of it
     // copies both in one region of texels, as Metal copies its pixels whole
     // (`VkImageSubresourceLayers::aspectMask` selects "the color, depth and/or stencil aspects to
-    // be copied"). No unit else: a multisample texture.
+    // be copied"). A multisample texture has none either, as no buffer copy takes its samples; one
+    // region copies every sample of its texels, between two images of one sample count.
     let both = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
-    let (aspect, block) = match source.unit {
-        Some(unit) => (unit.aspect, unit.block),
-        None if s.sample_count == 1
-            && formats::aspects(s.pixel_format).map(vk::ImageAspectFlags::from) == Some(both) =>
-        {
-            (both, [1, 1])
-        }
-        None => return Err(gap()),
+    let aspects = formats::aspects(s.pixel_format).map(vk::ImageAspectFlags::from);
+    let (aspect, block) = match (source.unit, aspects) {
+        (Some(unit), _) => (unit.aspect, unit.block),
+        (None, Some(aspects)) if s.sample_count > 1 || aspects == both => (aspects, [1, 1]),
+        (None, _) => return Err(gap()),
     };
     // One pixel format in two Vulkan formats (chosen by the textures' usages) holds its texels in
     // two layouts.

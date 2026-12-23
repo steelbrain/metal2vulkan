@@ -1903,10 +1903,11 @@ pub enum Gap {
         cause: TextureBytesCause,
     },
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
-    /// that the floor's `vkCmdCopyImage` does not make: a multisample texture; one pixel format
-    /// held in two Vulkan formats, which the two textures' usages chose; a 1D texture with one of
-    /// another type; or a
-    /// compressed region of whole blocks that ends inside one level's last block past its edge
+    /// that the floor's `vkCmdCopyImage` does not make: one pixel format held in two Vulkan
+    /// formats, which the two textures' usages chose; a 1D texture with one of another type; the
+    /// stencil of a multisample texture on a driver that copies part of it
+    /// ([`DriverBug::MultisampleStencilCopy`](crate::floor::DriverBug::MultisampleStencilCopy)); or
+    /// a compressed region of whole blocks that ends inside one level's last block past its edge
     /// and not inside the other's (the one 4 x 4 block of a level of 4 x 2 texels into a level of
     /// 8 x 4), which plain Metal copies whole and one command's one extent cannot stop at one
     /// image's edge alone.

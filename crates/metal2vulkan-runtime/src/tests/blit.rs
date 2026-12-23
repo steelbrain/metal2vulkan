@@ -3,7 +3,8 @@
 //! - The rules: a texture copies into one of its own pixel format and sample count; two formats
 //!   or two sample counts are `Refusal::TextureCopyMismatch`, as Metal's validation refuses them;
 //!   what one copy command in the floor does not make, one pixel format held in two Vulkan formats
-//!   and a multisample texture among it, is `Gap::TextureCopy`; a format of depth and stencil
+//!   among it, is `Gap::TextureCopy`; a multisample texture's region is one region, as any
+//!   other's; a format of depth and stencil
 //!   both copies both aspects in each region, overlapping regions of one texture too; within one level and slice of one image (one texture, or a
 //!   texture and its view), regions apart copy in the general layout, the same region copies
 //!   nothing, and overlapping regions, which Metal leaves undefined, copy in slabs across the
@@ -150,6 +151,16 @@ fn copied(result: Result<Option<ImageCopy>, Error>) -> ImageCopy {
         Ok(None) => panic!("it copies nothing"),
         Err(error) => panic!("{error}"),
     }
+}
+
+/// Each region's source and destination aspects, as numbers.
+fn aspects(copy: &ImageCopy) -> Vec<[u32; 2]> {
+    (copy.regions())
+        .map(|r| {
+            let masks = [r.src_subresource.aspect_mask, r.dst_subresource.aspect_mask];
+            masks.map(vk::ImageAspectFlags::as_raw)
+        })
+        .collect()
 }
 
 fn refused<T>(result: Result<Option<T>, Error>) -> Refusal {
@@ -658,9 +669,10 @@ fn what_metal_refuses_is_refused_and_what_one_command_does_not_make_is_a_gap() {
         mismatch(PixelFormat::RGBA8Unorm, PixelFormat::RGBA8Unorm)
     );
     let msaa = side(&msaa, vk::Format::R8G8B8A8_UNORM, None);
+    let samples = copied(whole(&msaa, &msaa));
     assert_eq!(
-        gap(whole(&msaa, &msaa)),
-        not_built(PixelFormat::RGBA8Unorm, PixelFormat::RGBA8Unorm)
+        aspects(&samples),
+        [[vk::ImageAspectFlags::COLOR.as_raw(); 2]]
     );
     assert_eq!(
         refused(whole(&bc1, &side(&rg32, vk::Format::R32G32_UINT, color(8)))),
@@ -741,7 +753,6 @@ fn what_metal_refuses_is_refused_and_what_one_command_does_not_make_is_a_gap() {
 #[test]
 fn a_format_of_depth_and_stencil_both_copies_both_aspects_in_each_region() {
     use vk::ImageAspectFlags as A;
-    // Each region's source and destination aspects, as numbers.
     let both = [(A::DEPTH | A::STENCIL).as_raw(); 2];
     let held = [
         (
@@ -756,14 +767,6 @@ fn a_format_of_depth_and_stencil_both_copies_both_aspects_in_each_region() {
     for (pf, format) in held {
         let d = descriptor(TextureType::Type2D, pf, [8, 8, 1]);
         let (a, b) = (side(&d, format, None), side(&d, format, None));
-        let aspects = |copy: &ImageCopy| {
-            (copy.regions())
-                .map(|r| {
-                    let masks = [r.src_subresource.aspect_mask, r.dst_subresource.aspect_mask];
-                    masks.map(A::as_raw)
-                })
-                .collect::<Vec<_>>()
-        };
         let copy = copied(texture_copy(
             &a,
             at(0, 0, [1, 2, 0]),
@@ -798,7 +801,7 @@ fn a_format_of_depth_and_stencil_both_copies_both_aspects_in_each_region() {
         );
         assert_eq!(aspects(&overlapping), [both; 2]);
     }
-    // A multisample texture of both stays unbuilt.
+    // A multisample texture of both copies both too: one region, every sample of its texels.
     let mut msaa = descriptor(
         TextureType::Type2DMultisample,
         PixelFormat::Depth32FloatStencil8,
@@ -806,20 +809,16 @@ fn a_format_of_depth_and_stencil_both_copies_both_aspects_in_each_region() {
     );
     msaa.sample_count = 4;
     let msaa = side(&msaa, vk::Format::D32_SFLOAT_S8_UINT, None);
-    assert_eq!(
-        gap(texture_copy(
-            &msaa,
-            at(0, 0, [0; 3]),
-            [8, 8, 1],
-            &msaa,
-            at(0, 0, [0; 3]),
-            false
-        )),
-        Gap::TextureCopy {
-            source: PixelFormat::Depth32FloatStencil8,
-            destination: PixelFormat::Depth32FloatStencil8,
-        }
-    );
+    let copy = copied(texture_copy(
+        &msaa,
+        at(0, 0, [2, 1, 0]),
+        [4, 3, 1],
+        &msaa,
+        at(0, 0, [0; 3]),
+        false,
+    ));
+    assert_eq!(aspects(&copy), [both]);
+    assert_eq!(slab_regions(&copy), [([2, 1], [0, 0], [4, 3])]);
 }
 
 /// A buffer at `base` in its block, `len` bytes long, and a region in it at `offset`, rows

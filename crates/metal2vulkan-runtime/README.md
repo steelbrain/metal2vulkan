@@ -3663,7 +3663,8 @@ same colour with the larger mantissas.
   `Limit::TextureContentsSamples` with no counts, by the driver-bug row
   `floor::DriverBug::MultisampleStencilCopy`. The row starts at 101.2140, the version measured, and
   is open at the end, as no fixed driver is known; an older driver is not measured, and a save there
-  is not refused. A program's own copies of such a stencil to and from
+  is not refused. A blit's copy between two such textures is that command too, and is
+  `Gap::TextureCopy` there. A program's own copies of such a stencil to and from
   a buffer use no such command and are whole there.
 - A multisample `Depth32Float_Stencil8` texture that is no render target, whose image takes the
   attachment usage for its zeroing (Memory blocks and buffers), holds the depth compression's
@@ -5902,8 +5903,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
     though in Vulkan 1.4.366 only the source's extent has a valid usage of that
     (`VUID-vkCmdCopyImage-srcImage-01728`), and the destination's extent is bounded only by its
     level (`VUID-vkCmdCopyImage-dstOffset-00150`).
-- Not built (`Gap::TextureCopy`): what one `vkCmdCopyImage` in the floor does not make (a
-  multisample texture, one pixel format held in two Vulkan formats by the textures' usages, a 1D
+- A copy between two multisample textures copies every sample of the region's texels, by one
+  `vkCmdCopyImage` between two images of one sample count.
+- Not built (`Gap::TextureCopy`): what one `vkCmdCopyImage` in the floor does not make (one
+  pixel format held in two Vulkan formats by the textures' usages, a 1D
   texture with another type, and whole blocks that end inside one level's last block past its
   edge and not inside the other's, as the 4 x 4 block of a level of 4 x 2 texels into a level of
   8 x 4, which plain Metal copies whole: one extent stops at one image's edge alone).

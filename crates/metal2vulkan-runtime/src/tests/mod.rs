@@ -166,6 +166,8 @@ mod moltenvk_semaphores;
 mod moves_within_a_buffer;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod multisample_bytes;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod multisample_copies;
 mod narrow;
 mod nil_slots;
 mod no_attachment;

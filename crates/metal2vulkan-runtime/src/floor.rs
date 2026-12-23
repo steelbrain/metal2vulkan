@@ -1486,7 +1486,8 @@ pub enum DriverBug {
     /// samples and a sixteenth at 16. Older versions are not measured, and nothing is refused there.
     /// The contents of a multisample texture with a stencil are refused there
     /// ([`Limit::TextureContentsSamples`](crate::Limit::TextureContentsSamples)), as their samples
-    /// pass through such a copy.
+    /// pass through such a copy, and so is a blit's copy between two such textures
+    /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)).
     MultisampleStencilCopy,
     /// Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`), every version: a draw whose pipeline
     /// orders its input attachment reads in primitive order
