@@ -1420,13 +1420,27 @@ enum Maker {
     /// Not in its first pass yet, or ended: it makes nothing a take can wait for.
     Away,
     /// A pass over its work, the lock let go of for its looks at what waits, or for a free
-    /// ([`State::freeing`]) or an internal's make ([`State::making`]).
+    /// ([`State::freeing`]).
     Passing,
     /// A unit of the class ahead of need ([`ahead`]), off the lock.
     Making(MemoryClass),
+    /// An internal it took up ([`State::asked`]), off the lock.
+    Internal(Internal),
     /// Its sleep, begun at this count of [`State::wakes`]: a higher count is a wake it has not
     /// looked at yet.
     Asleep(u64),
+}
+
+/// Why the block-maker thread's last make ahead of need of a class was not made ([`ahead`]). The
+/// class's next take or give-back has the thread try again.
+#[derive(Clone, Copy)]
+enum Unmade {
+    /// The make failed.
+    Failed,
+    /// The consumer's limit refused it ([`Limit::HostMemory`]) at this host charge
+    /// ([`Gauges::host_bytes`](crate::Gauges::host_bytes)): the thread also tries again once the
+    /// charge is below it.
+    Limited(u64),
 }
 
 struct State {
@@ -1444,14 +1458,9 @@ struct State {
     /// The block-maker has the last entry of [`held`](Self::held) out of the queue. Until it has
     /// handed it on, a later release must still queue behind it.
     handing_off_release: bool,
-    /// Per class, the block-maker thread could not make the last allocation it tried. It tries
-    /// again after the class's next take or give-back.
-    failed: [bool; 2],
-    /// Per class, the host charge ([`Gauges::host_bytes`](crate::Gauges::host_bytes)) at which
-    /// the consumer's limit refused the last allocation the block-maker thread tried
-    /// ([`Limit::HostMemory`]). It tries again once the charge is below it, or after the class's
-    /// next take or give-back. The class is not marked failed for it.
-    limited: [Option<u64>; 2],
+    /// Per class, why the block-maker thread could not make the last allocation it tried, where it
+    /// could not.
+    unmade: [Option<Unmade>; 2],
     /// Per class, the idle allocations of it freed last ([`Freed`]).
     freed: [Freed; 2],
     /// The frees of the pool's in flight, on any thread ([`Freeing`]), by number, and the next
@@ -1471,8 +1480,6 @@ struct State {
     /// the zero source and the ring's first block from the device's making, and each later ring
     /// block a take asks for.
     asked: [bool; INTERNALS],
-    /// The internal the block-maker thread took up and is making ([`run`]).
-    making: Option<Internal>,
     /// The replays ([`Pool::take_replayed`]) past their first look for their allocation: the
     /// block-maker thread makes no allocation ahead of need while one runs ([`Replaying`]).
     replays: usize,
@@ -1690,8 +1697,7 @@ impl Pool {
                 loose: VecDeque::new(),
                 held: VecDeque::new(),
                 handing_off_release: false,
-                failed: [false, false],
-                limited: [None, None],
+                unmade: [None; 2],
                 freed: Default::default(),
                 freeing: Vec::new(),
                 free_next: 0,
@@ -1701,7 +1707,6 @@ impl Pool {
                 free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
-                making: None,
                 replays: 0,
                 replayed_at: None,
                 maker: Maker::Away,
@@ -2060,20 +2065,20 @@ impl Pool {
         self.lock().whole(class)
     }
 
-    /// For the device tests: whether the block-maker thread marked the class failed
-    /// ([`State::failed`]), so it makes nothing ahead of need for it until the class's next take
+    /// For the device tests: whether the block-maker thread's last make of the class failed
+    /// ([`Unmade::Failed`]), so it makes nothing ahead of need for it until the class's next take
     /// or give-back.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn failed(&self, class: MemoryClass) -> bool {
-        self.lock().failed[class.index()]
+        matches!(self.lock().unmade[class.index()], Some(Unmade::Failed))
     }
 
-    /// For the device tests: has the block-maker thread try again the makes ahead of need that
-    /// failed ([`State::failed`]), as each class's next take or give-back has it do.
+    /// For the device tests: has the block-maker thread try again the makes ahead of need it could
+    /// not make ([`State::unmade`]), as each class's next take or give-back has it do.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn retry_failed(&self) {
         let mut state = self.lock();
-        state.failed = [false; 2];
+        state.unmade = [None; 2];
         self.wake(&mut state);
     }
 
@@ -2354,9 +2359,7 @@ impl Pool {
         self.counters
             .timed(Part::TakeLock, 0, locked.saturating_sub(started), false);
         // A take is a pool event: the block-maker thread tries a failed allocation again.
-        let cleared = state.failed[index] || state.limited[index].is_some();
-        state.failed[index] = false;
-        state.limited[index] = None;
+        let cleared = state.unmade[index].take().is_some();
         let id = number(&mut state);
         if state.stop {
             return Err(Error::Quiesced);
@@ -2818,7 +2821,10 @@ impl Pool {
     /// for the replays' end instead ([`State::replaying`]).
     fn await_maker(&self) {
         let mut state = self.lock();
-        while matches!(state.maker, Maker::Making(_)) || state.making == Some(Internal::RingBlock) {
+        while matches!(
+            state.maker,
+            Maker::Making(_) | Maker::Internal(Internal::RingBlock)
+        ) {
             state = self.wait(state);
         }
         drop(state);
@@ -2935,8 +2941,7 @@ impl Pool {
             }
             self.replay_begins(&mut state);
             // A take is a pool event: the block-maker thread tries a failed allocation again.
-            state.failed[index] = false;
-            state.limited[index] = None;
+            state.unmade[index] = None;
             let id = number(&mut state);
             if let Some(carve) = state.take_at(class, wanted, alloc_len, offset, len) {
                 self.settle(&mut state, class);
@@ -3009,9 +3014,7 @@ impl Pool {
         let mut state = self.lock();
         let index = class.index();
         // A failed or limited class tries again.
-        let cleared = state.failed[index] || state.limited[index].is_some();
-        state.failed[index] = false;
-        state.limited[index] = None;
+        let cleared = state.unmade[index].take().is_some();
         let moved = (state.find(class, memory.memory)).map(|allocation| {
             let out = Share::of(allocation);
             allocation.free.give(memory.base, memory.len);
@@ -3175,7 +3178,7 @@ impl Pool {
         let patience = crate::tests::command::on_device::PATIENCE;
         let deadline = std::time::Instant::now() + patience;
         let mut state = self.lock();
-        while state.asked.contains(&true) || state.making.is_some() {
+        while state.asked.contains(&true) || matches!(state.maker, Maker::Internal(_)) {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
             assert!(
                 !left.is_zero(),
@@ -3227,7 +3230,7 @@ impl State {
 
     /// Whether `internal` is asked of the block-maker thread or being made there.
     fn pending(&self, internal: Internal) -> bool {
-        self.asked[internal.index()] || self.making == Some(internal)
+        self.asked[internal.index()] || self.maker == Maker::Internal(internal)
     }
 
     /// Whether a replay runs, or began last with none of the device's events since, `events`
@@ -3237,17 +3240,6 @@ impl State {
     /// copy through staging or commit ends it, or a chunk asked of a ring a replay left no block.
     fn replaying(&self, events: u64) -> bool {
         self.replays > 0 || self.replayed_at == Some(events)
-    }
-
-    /// The block-maker thread's make ahead of need of `class` was not made ([`ahead`]): where the
-    /// consumer's host-memory limit refused it at a charge of `limited`, the thread makes it again
-    /// once the charge is below that ([`limited`](Self::limited)); else the class is failed until
-    /// its next take or give-back ([`failed`](Self::failed)).
-    fn unmade(&mut self, class: MemoryClass, limited: Option<u64>) {
-        match limited {
-            Some(held) => self.limited[class.index()] = Some(held),
-            None => self.failed[class.index()] = true,
-        }
     }
 
     /// Whether the class holds a wholly free unit: a unit allocation of [`ALLOCATION_LEN`], not
@@ -3269,31 +3261,32 @@ impl State {
 
     /// Whether the block-maker thread is making a unit of `class`, or is about to begin a pass,
     /// which makes the unit a take waits for before its other work ([`run`]): it sleeps with a
-    /// wake it has not looked at yet, or is in a pass that is inside no free and no internal's
-    /// make. A free of another thread's counts as its own.
+    /// wake it has not looked at yet, or is in a pass that is inside no free. A free of another
+    /// thread's counts as its own.
     fn makes(&self, class: MemoryClass) -> bool {
         match self.maker {
             Maker::Making(making) => making == class,
             Maker::Asleep(wakes) => self.wakes != wakes,
-            Maker::Away => false,
-            Maker::Passing => self.making.is_none() && self.freeing.is_empty(),
+            Maker::Away | Maker::Internal(_) => false,
+            Maker::Passing => self.freeing.is_empty(),
         }
     }
 
-    /// Whether the block-maker thread owes `class` a unit it can make: the class holds no wholly
-    /// free one ([`whole`](Self::whole)), its last make did not fail ([`failed`](Self::failed)),
-    /// and where the consumer's host-memory limit refused it, `charge` is below what that make met
-    /// ([`limited`](Self::limited)).
+    /// Whether the block-maker thread owes `class` a unit it can make, at a host charge of
+    /// `charge`: the class holds no wholly free one ([`whole`](Self::whole)), and nothing it met at
+    /// its last make ([`Unmade`]) still stops it.
     fn owes(&self, class: MemoryClass, charge: u64) -> bool {
         // The device tests' hold of the makes ahead of need, where they hold it.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if self.ahead_held {
             return false;
         }
-        let index = class.index();
-        !self.failed[index]
-            && self.limited[index].is_none_or(|held| charge < held)
-            && !self.whole(class)
+        let stopped = match self.unmade[class.index()] {
+            None => false,
+            Some(Unmade::Failed) => true,
+            Some(Unmade::Limited(held)) => charge >= held,
+        };
+        !stopped && !self.whole(class)
     }
 
     /// The allocation of `class` whose memory is `memory`.
@@ -3503,22 +3496,21 @@ fn allocation_number(state: &mut State) -> AllocationId {
 }
 
 /// Makes an allocation ahead of need of `class`, and has the consumer map it: the allocation, or
-/// `Err` where it was not made or not mapped, with the host charge it met where the consumer's
-/// limit refused it ([`Limit::HostMemory`]).
-fn ahead(core: &Core, class: MemoryClass) -> Result<Allocation, Option<u64>> {
+/// why it was not made, a failed one where the consumer did not map it.
+fn ahead(core: &Core, class: MemoryClass) -> Result<Allocation, Unmade> {
     let started = crate::host_time();
     let id = allocation_number(&mut core.pool.lock());
     let mut allocation = match make_allocation(core, class, ALLOCATION_LEN, None, id, None) {
         Ok(allocation) => allocation,
-        Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Some(held)),
-        Err(_) => return Err(None),
+        Err(Error::Limit(Limit::HostMemory { held, .. })) => return Err(Unmade::Limited(held)),
+        Err(_) => return Err(Unmade::Failed),
     };
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
     let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
     if !mapped {
         free_allocation(core, allocation);
-        return Err(None);
+        return Err(Unmade::Failed);
     }
     Ok(allocation)
 }
@@ -3537,7 +3529,7 @@ pub(crate) fn stock(core: &Core) {
         let mut state = core.pool.lock();
         match made {
             Ok(allocation) => state.push(allocation),
-            Err(limited) => state.unmade(class, limited),
+            Err(why) => state.unmade[class.index()] = Some(why),
         }
         core.pool.settle(&mut state, class);
         core.pool.age(&state);
@@ -3655,11 +3647,11 @@ pub(crate) fn run(core: Arc<Core>) {
             // Taken up before the make: an ask made while it runs (the ring asks again once it has
             // this make's block) is a new one, made next.
             state.asked[internal.index()] = false;
-            state.making = Some(internal);
+            state.maker = Maker::Internal(internal);
             drop(state);
             make_internal(&core, internal);
             state = pool.lock();
-            state.making = None;
+            state.maker = Maker::Passing;
             pool.changed.notify_all();
             continue;
         }
@@ -3822,7 +3814,8 @@ pub(crate) fn run(core: Arc<Core>) {
         pool.awaiting.store(held, Ordering::SeqCst);
         // A class whose make the host-memory limit refused is looked at again as the device's work
         // ends: what the work held may have left the charge.
-        let limited = state.limited.iter().any(Option::is_some);
+        let limited =
+            (state.unmade.iter()).any(|unmade| matches!(unmade, Some(Unmade::Limited(_))));
         (pool.sleeps_to_quiet).store(to_quiet.is_some() && !limited, Ordering::SeqCst);
         state.maker = Maker::Asleep(state.wakes);
         pool.tell(&state);
@@ -3856,9 +3849,9 @@ fn make_unit<'a>(
         Ok(mut allocation) => {
             allocation.ahead = true;
             state.push(allocation);
-            state.limited[class.index()] = None;
+            state.unmade[class.index()] = None;
         }
-        Err(limited) => state.unmade(class, limited),
+        Err(why) => state.unmade[class.index()] = Some(why),
     }
     pool.settle(&mut state, class);
     pool.changed.notify_all();
@@ -3895,7 +3888,6 @@ impl Drop for Ends<'_> {
         let mut state = pool.lock();
         state.stop = true;
         state.asked = [false; INTERNALS];
-        state.making = None;
         state.maker = Maker::Away;
         pool.changed.notify_all();
         drop(state);
