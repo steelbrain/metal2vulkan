@@ -2265,13 +2265,23 @@ impl Building {
         if !rendering && !self.last().signals.is_empty() {
             self.split()?;
         }
-        let mut segment = self.gpu.segments.len() - 1;
+        let segment = self.gpu.segments.len() - 1;
         let marks = self.marks.get_or_insert_with(Box::default);
         if !rendering && self.gpu.segments[segment].command.is_some() && marks.splits(uses, segment)
         {
             self.split()?;
-            segment += 1;
         }
+        Ok(self.alias_marks(uses))
+    }
+
+    /// The marks and the checks of a command's uses of heap placements with links, `uses`, in the
+    /// segment being recorded, and the moves owed in place ([`aliases`](Self::aliases), which ends
+    /// a segment first where one must end).
+    pub(crate) fn alias_marks(
+        &mut self,
+        uses: &[(&Arc<Placement>, Access)],
+    ) -> Vec<vk::ImageMemoryBarrier2<'static>> {
+        let segment = self.gpu.segments.len() - 1;
         let part = self.gpu.segments[segment]
             .aliased
             .get_or_insert_with(Box::default);
@@ -2287,7 +2297,7 @@ impl Building {
         }) {
             self.shadow_levels = None;
         }
-        Ok(moves)
+        moves
     }
 
     /// Whether a heap placement of the device has links (`crate::alias`): where none has, a

@@ -3647,6 +3647,14 @@ impl RenderCommandEncoder {
         }
         let (range, at) = buffer.device_range();
         let address = BufferObject::gpu_address(&**buffer);
+        // A write of the heap memory it lies in, which leaves each texture over the same bytes
+        // stale (`crate::alias`). A buffer moves nothing.
+        if building.aliased() {
+            let uses = alias::uses(std::iter::once((buffer.placement(), self.results_access())));
+            if !uses.is_empty() {
+                building.alias_marks(&uses);
+            }
+        }
         // SAFETY: every segment ended; the command buffer is the current segment's, records
         // outside any rendering and keeps the buffer until it retires; each offset was checked a
         // multiple of 8 in its allocation, its 8 bytes in the buffer
@@ -5614,7 +5622,9 @@ impl RenderCommandEncoder {
             false => compiled.written_colors(),
         };
         if self.core.heap_ids.any_linked() {
-            self.draw_aliases()?;
+            let [patch_indices, control_points] = patch_buffers;
+            let reads = [index_buffer, arguments, patch_indices, control_points];
+            self.draw_aliases(reads, commands)?;
         }
         if self.samples_away || self.declared.samples_away != 0 {
             self.sampled_away()?;
@@ -7123,8 +7133,11 @@ impl RenderCommandEncoder {
 
     /// A draw's uses of heap placements with links (`crate::alias`): its marks, and the moves of
     /// the heap textures it writes that an alias's write left stale, recorded between the
-    /// rendering's end and its new beginning.
-    fn draw_aliases(&mut self) -> Result<(), Error> {
+    /// rendering's end and its new beginning. Beside its functions' slots and the encoder's
+    /// declarations it reads the buffers of `reads`, those its call names (its indices', its
+    /// arguments' and a patch draw's indices'), its vertex descriptor's streams and a patch draw's
+    /// factors, but an execution's (`commands`), whose commands name their own.
+    fn draw_aliases(&mut self, reads: [Option<&Buffer>; 4], commands: bool) -> Result<(), Error> {
         let met = self.away.met();
         self.move_images(&met)?;
         let Some(state) = &self.pipeline else {
@@ -7146,7 +7159,15 @@ impl RenderCommandEncoder {
         });
         let declared =
             (self.declared.each.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
-        let uses = alias::uses(bound.chain(textures).chain(declared));
+        let factors = (self.factors.as_ref())
+            .filter(|_| draws.patches && !commands)
+            .map(|(buffer, _)| &**buffer);
+        let read = (draws.bindings.iter())
+            .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
+            .chain(reads.into_iter().flatten().map(BufferObject::object))
+            .chain(factors)
+            .map(|buffer| (buffer.placement(), Access::Read));
+        let uses = alias::uses(bound.chain(textures).chain(declared).chain(read));
         if uses.is_empty() {
             return Ok(());
         }
