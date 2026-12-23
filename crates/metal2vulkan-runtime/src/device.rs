@@ -243,6 +243,12 @@ pub(crate) fn on_handler_thread(core: &Arc<Core>) -> bool {
     role(core) == Role::Submit || on_completion_thread(core)
 }
 
+/// Whether this thread runs the handlers or listeners of any device.
+fn runs_handlers() -> bool {
+    let (_, role) = SERVES.get();
+    role == Role::Submit || role.completes()
+}
+
 /// The role of this thread for `core`.
 fn role(core: &Arc<Core>) -> Role {
     let (serves, role) = SERVES.get();
@@ -2502,9 +2508,11 @@ impl Drop for Shared {
                 indirect.clear(core);
             }
         };
-        if on_handler_thread(&self.core) {
-            // A handler or listener dropped the last handle: the reaper tears down, once the
-            // handler returns and its thread can end.
+        if runs_handlers() {
+            // A handler or listener dropped the last handle: this device's reaper tears down, once
+            // the handler returns and its thread can end. One of another device's too: the thread
+            // it runs on is all that ends that device's work, which a handler of this one still to
+            // run may wait for.
             self.core.reaper.give(Job::Teardown(Box::new(teardown)));
         } else {
             teardown(&self.core);

@@ -5243,6 +5243,65 @@ pub(crate) mod on_device {
         }
     }
 
+    /// The last handle of a device dropped in a completed handler of another device: its reaper runs
+    /// the teardown, as in a handler of its own, so the block still held is unmapped there and no
+    /// thread of the other device waits for this one's work.
+    #[test]
+    fn every_device_tears_down_from_another_devices_handler() {
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let hook = Arc::new(Hook::default());
+            let options = DeviceOptions {
+                block_mappings: Some(hook.clone() as Arc<dyn BlockMappings>),
+                ..idle_clock_held()
+            };
+            let other = Device::new(physical, options).expect("a device");
+            let counters = other.counters();
+            let block = other
+                .take_block(MemoryClass::Shared, 1)
+                .expect("a Shared block");
+            let device = Device::new(physical, idle_clock_held()).expect("a second device");
+            let queue = queue(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let handles = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&handles);
+            command_buffer
+                .add_completed_handler(move |_| {
+                    seen.store(other.handles(), Ordering::SeqCst);
+                    drop(other);
+                })
+                .expect("a handler");
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(
+                handles.load(Ordering::SeqCst),
+                1,
+                "{name}: the handler held the other device's last handle"
+            );
+            drop((command_buffer, queue, device));
+            assert!(
+                instance.wait_until_devices_torn_down(PATIENCE),
+                "{name}: both devices torn down"
+            );
+            assert_eq!(
+                counters.gauges(),
+                Gauges::default(),
+                "{name}: every gauge of the other device zero"
+            );
+            let (unmapped, mapped) = hook.unmaps(Some("m2v-reaper"));
+            assert_eq!(
+                unmapped, mapped,
+                "{name}: each allocation mapped once, by the reaper"
+            );
+            assert!(
+                (unmapped.iter()).any(|(allocation, _)| *allocation == block.allocation),
+                "{name}: the block's allocation"
+            );
+        }
+    }
+
     /// Jobs given while the reaper is awake wake it no more: it takes its whole queue before it
     /// waits again. The reaper is held at a job, awake, and given 64 releases of images already
     /// gone; none of the gives wakes it, and once it goes on it does all 64 without being woken.
