@@ -264,7 +264,9 @@ mod on_device {
     /// its rendering ends once for the draw, in one of plain attachments and in a multisampled
     /// memoryless one that resolves. The next pass that starts with the same state begins with
     /// every stage waiting, and its rendering ends for nothing; one that starts with another state
-    /// still runs ahead.
+    /// still runs ahead. Without unified image layouts the pass before ends with a barrier of every
+    /// stage, which moves its target home: no rendering ends for the read, and nothing is
+    /// remembered.
     #[test]
     fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -278,6 +280,7 @@ mod on_device {
             let long_state = state(name, &device, &long_state);
             let fresh = target(&device, LONG, Some(4096));
             let queue = device.new_command_queue(4).expect("a queue");
+            let behind = device.core().capabilities.unified_layouts;
             for samples in [1, 4] {
                 let of = |names, writes| pipeline(&library, names, (2, samples), writes);
                 let solid = state(name, &device, &of(["var_rect", "var_solid"], false));
@@ -298,8 +301,8 @@ mod on_device {
                 }
                 let interrupts = || device.counters().metrics().rendering_interrupts;
                 for (time, ahead_expected, ended) in [
-                    ("first", ahead_of(&device, 2), 1),
-                    ("next", ahead_of(&device, 1), 0),
+                    ("first", ahead_of(&device, 2), u64::from(behind)),
+                    ("next", ahead_of(&device, if behind { 1 } else { 2 }), 0),
                 ] {
                     let what = format!("{name}: {samples} samples: the {time} pass");
                     let (before, interrupted) = (fragment_barriers(handle), interrupts());
@@ -330,7 +333,10 @@ mod on_device {
                     );
                     assert_eq!(ahead, ahead_expected, "{what}: its first barrier");
                     assert_eq!(interrupted, ended, "{what}: renderings ended for its draws");
-                    let remembered = u64::from(samples > 1) + (1 - ended);
+                    let remembered = match behind {
+                        true => u64::from(samples > 1) + (1 - ended),
+                        false => 0,
+                    };
                     assert_eq!(waited(&device), [0, 0, 0, 0, 0, remembered], "{what}: why");
                 }
                 // What that state remembers is its own: a pass that starts with another runs ahead.
