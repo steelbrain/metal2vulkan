@@ -100,8 +100,8 @@ fn a_barrier_names_the_images_written_or_every_write() {
 
 /// Before a rendering the fragment stages alone wait: what that barrier names waits from there for
 /// a barrier of every stage, which names it once more, and the next one before a rendering does
-/// not. An image that barrier moves behind commands all ordered already gives a stage before the
-/// fragments nothing to wait for.
+/// not. Behind commands all ordered already, an image that barrier moves gives a stage before the
+/// fragments something to wait for only where a shader may read it in its new layout.
 #[test]
 fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
     type S = vk::PipelineStageFlags2;
@@ -127,18 +127,29 @@ fn a_barrier_before_a_rendering_leaves_its_images_waiting() {
         Some(vec![])
     );
     assert!(!unordered.waits(), "nothing written");
-    let own = [crate::pass::layout_barrier(
-        a,
-        range(0, 0, 1),
-        sampled,
-        general,
-    )];
-    assert_eq!(
-        named(list(|list| unordered.fragment_barriers(&own, list))),
-        Some(vec![(1, at_home, true)]),
-        "the rendering's own move"
-    );
-    assert!(!unordered.waits(), "a move behind nothing written");
+    let undefined = vk::ImageLayout::UNDEFINED;
+    let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+    let looped = vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT;
+    let still = vk::ImageLayout::DEPTH_READ_ONLY_STENCIL_ATTACHMENT_OPTIMAL;
+    for (from, to, waits) in [
+        (sampled, attachment, false),
+        (undefined, attachment, false),
+        (undefined, general, false),
+        (sampled, looped, true),
+        (attachment, looped, true),
+        (sampled, general, true),
+        (attachment, still, true),
+    ] {
+        let mut unordered = Unordered::default();
+        let own = [crate::pass::layout_barrier(a, range(0, 0, 1), from, to)];
+        let what = format!("from layout {} to {}", from.as_raw(), to.as_raw());
+        assert_eq!(
+            named(list(|list| unordered.fragment_barriers(&own, list))),
+            Some(vec![(1, to.as_raw(), true)]),
+            "{what}"
+        );
+        assert_eq!(unordered.waits(), waits, "{what}");
+    }
     unordered.image(a, range(0, 0, 1));
     assert_eq!(
         named(list(|list| unordered.fragment_barriers(&[], list))),

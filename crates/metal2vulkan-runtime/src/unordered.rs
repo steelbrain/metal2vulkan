@@ -113,7 +113,8 @@ pub(crate) struct Unordered {
     /// does, the first `waiting_len`.
     waiting: [(vk::Image, vk::ImageSubresourceRange); INLINE_BARRIERS],
     waiting_len: usize,
-    /// A rendering's writes are among those, and not the moves alone of images it found ordered.
+    /// A stage before the fragments may read what one of those waits for: an earlier rendering's
+    /// writes, or a move of an image to a layout a shader reads it in ([`readable`]).
     behind: bool,
 }
 
@@ -136,9 +137,13 @@ impl Unordered {
     }
 
     /// Whether a stage before the fragments, a kernel or a copy still has to wait for a rendering
-    /// whose images the fragment stages wait for already. Not for images a barrier before a
-    /// rendering only moved: with nothing unordered then, every earlier command runs before every
-    /// stage already.
+    /// whose images the fragment stages wait for already, or for the move of an image to a layout a
+    /// shader reads it in, the feedback layout among them: a move is a write of the image. Not where
+    /// a barrier found nothing unordered and only moved the coming rendering's own images to the
+    /// attachment layout, or a resolve's image from undefined: every earlier command runs before
+    /// every stage already, no shader reads an image in the attachment layout, so one that reads it
+    /// comes behind another move, and what an image from undefined holds is written by the
+    /// rendering's end, which counts as its writes.
     pub(crate) fn waits(&self) -> bool {
         self.behind
     }
@@ -246,7 +251,7 @@ impl Unordered {
             barrier.dst_stage_mask = FRAGMENT_STAGES;
             barrier.dst_access_mask = FRAGMENT_ACCESSES;
         }
-        self.behind |= self.len > 0;
+        self.behind |= self.len > 0 || named.as_slice().iter().any(readable);
         self.len = 0;
         true
     }
@@ -263,6 +268,13 @@ fn narrowed(barrier: &vk::ImageMemoryBarrier2<'static>) -> vk::ImageMemoryBarrie
         narrow.dst_access_mask = IMAGE_ACCESSES;
     }
     narrow
+}
+
+/// Whether a shader may read its image where `barrier` leaves it, with no other barrier of the
+/// image first: neither in the attachment layout nor with its contents discarded.
+fn readable(barrier: &vk::ImageMemoryBarrier2<'static>) -> bool {
+    barrier.old_layout != vk::ImageLayout::UNDEFINED
+        && barrier.new_layout != vk::ImageLayout::ATTACHMENT_OPTIMAL
 }
 
 /// Whether `whole` holds every subresource of `part`.
