@@ -148,6 +148,10 @@ pub(crate) struct Stands {
     /// file (`/dev/null`) then takes, while it is set. Read in `import::import_lent`.
     #[cfg(unix)]
     pub(crate) over_import_fd_reused: AtomicBool,
+    /// The fd of each new dma-buf surface lists no memory type for its planes' own imports, while
+    /// it is set. Read in `Device::dma_buf_in_place`.
+    #[cfg(unix)]
+    pub(crate) surface_types_none: AtomicBool,
     /// Treat `device_local` as lazily allocated on a device that lists no
     /// `VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT` memory type, so transient `Memoryless` paths run
     /// on every device (`tests::memoryless`).

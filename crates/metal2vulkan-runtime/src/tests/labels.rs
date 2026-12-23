@@ -1411,6 +1411,7 @@ labels! {
     SurfaceModifierViews = "surface_modifier_views",
     SurfaceNextPicture = "surface_next_picture",
     SurfaceNoModifier = "surface_no_modifier",
+    SurfaceNoType = "surface_no_type",
     SurfaceReadyOrder = "surface_ready_order",
     SurfaceStorage = "surface_storage",
     SurfaceTogether = "surface_together",

@@ -32,7 +32,8 @@
 //! kernel writes, and the surface's buffer holds each texel it wrote at the plane's offset and
 //! pitch. A dma-buf surface takes the copy form for the missing modifier extension
 //! (`SurfaceCopy::NoModifier`) on a device that enabled no `VK_EXT_image_drm_format_modifier`,
-//! and on no other.
+//! and on no other, and for a dma-buf that lists no memory type of its planes
+//! (`SurfaceCopy::MemoryType`).
 //!
 //! The second device stands in for the other API, as in the export tests: a device of another
 //! instance cannot run under the validation layer.
@@ -158,6 +159,22 @@ pub(crate) mod on_device {
             let rows = planes[0].height.next_multiple_of(16);
             [rows - planes[0].height, rows / 2 - planes[1].height]
         }
+    }
+
+    /// The specs of picture `planes` in `row`, rendered and read by shaders, each reached through
+    /// its texture alone.
+    fn specs(row: &Row, planes: &[Plane; 2]) -> [PlaneSpec; 2] {
+        [0, 1].map(|i| {
+            let p = planes[i];
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+            descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            PlaneSpec {
+                descriptor,
+                index: None,
+                rows_below: row.rows_below(planes)[i],
+            }
+        })
     }
 
     /// The opaque handle of this host.
@@ -1436,18 +1453,7 @@ pub(crate) mod on_device {
                 println!("surface-no-modifier: {name}: no dma-buf export");
                 return;
             }
-            let planes = &PICTURES[0].1;
-            let specs = [0, 1].map(|i| {
-                let p = planes[i];
-                let mut descriptor =
-                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                PlaneSpec {
-                    descriptor,
-                    index: None,
-                    rows_below: row.rows_below(planes)[i],
-                }
-            });
+            let specs = specs(row, &PICTURES[0].1);
             let spec = SurfaceSpec {
                 handle: row.handle,
                 pitch_multiple: row.pitch_multiple,
@@ -1481,6 +1487,52 @@ pub(crate) mod on_device {
                  {modifiers}; a dma-buf surface's form {form:?}"
             );
             drop(surface);
+        });
+    }
+
+    /// A dma-buf surface whose dma-buf's fd lists no memory type a plane's image takes
+    /// (`Stands::surface_types_none`) is the copy form for that cause ([`SurfaceCopy::MemoryType`])
+    /// and no refusal, with no plane import and no allocation of the form in place left. The
+    /// VA-API row's 1080p surface, on a device that makes it in place without the stand-in.
+    #[cfg(unix)]
+    #[test]
+    fn every_device_copies_a_dma_buf_surface_whose_dma_buf_lists_no_type_of_its_planes() {
+        each_device(Label::SurfaceNoType, |name, _, device| {
+            let (exports, row) = (&device.core().exports, &ROWS[0]);
+            if !exports.offers(row.handle) || !exports.foreign {
+                println!("SKIPPED: surface-no-type: {name}: no dma-buf export");
+                return;
+            }
+            let specs = specs(row, &PICTURES[0].1);
+            let mut spec = SurfaceSpec::new(row.handle, &specs);
+            spec.pitch_multiple = row.pitch_multiple;
+            spec.start_multiple = row.start_multiple;
+            let form = |what: &str| {
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                let gauges = device.counters().gauges();
+                drop(surface);
+                (export.form, gauges.surface_imports, gauges.exports)
+            };
+            let in_place = form("as the fd answers");
+            if in_place.0 != SurfaceForm::InPlace {
+                println!("SKIPPED: surface-no-type: {name}: not in place: {in_place:?}");
+                return;
+            }
+            within("the surface in place freed", || {
+                device.counters().gauges().surface_imports == 0
+            });
+            let stand = &device.core().stands.surface_types_none;
+            stand.store(true, std::sync::atomic::Ordering::Relaxed);
+            let copied = form("with no type listed");
+            stand.store(false, std::sync::atomic::Ordering::Relaxed);
+            let form = SurfaceForm::Copy(SurfaceCopy::MemoryType);
+            assert_eq!(
+                copied,
+                (form, 0, 1),
+                "{name}: the form, imports and exports"
+            );
+            println!("surface-no-type: {name}: in place {in_place:?}, then {copied:?}");
         });
     }
 

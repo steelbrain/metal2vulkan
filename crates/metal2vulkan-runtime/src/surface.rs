@@ -1605,6 +1605,12 @@ impl Device {
             let image = m.image.raw;
             let fd = exported()?;
             let types = fd_types(fds, &fd)?;
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            let types =
+                match (core.stands.surface_types_none).load(std::sync::atomic::Ordering::Relaxed) {
+                    true => 0,
+                    false => types,
+                };
             let bits = types & m.needs.memory_type_bits;
             let import_type = match bits & (1 << index) {
                 0 if bits == 0 => {
