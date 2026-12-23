@@ -23,7 +23,8 @@
 //!   device with room the sink lies past the arena and no word of it changes.
 //! - **Structure.** Every access chain into a zero-initialized `Workgroup` variable (the
 //!   program's threadgroup memory) indexes with a constant or with an index taken from a `UMin`
-//!   through constant shifts and additions ([`unbounded_chains`]).
+//!   through constant shifts and additions ([`unbounded_chains`]), but for one the IR bounds
+//!   (`engine_threadgroup_extent`).
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -38,14 +39,14 @@ use super::engine_threadgroup_floats::{
 };
 
 /// A `[[threadgroup(n)]]` argument of `ty`, parameter `ix`.
-fn region_md(ix: u32, n: u32, ty: &str, name: &str) -> String {
+pub(super) fn region_md(ix: u32, n: u32, ty: &str, name: &str) -> String {
     format!(
         r#"!{{i32 {ix}, !"air.buffer", !"air.location_index", i32 {n}, i32 1, !"air.read_write", !"air.address_space", i32 3, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"{ty}", !"air.arg_name", !"{name}"}}"#
     )
 }
 
 /// `body` as kernel `name` over one `[[threadgroup(0)]]` region `%a` of `ty`, with `declares`.
-fn one_region(name: &str, ty: &str, body: &str, declares: &str) -> String {
+pub(super) fn one_region(name: &str, ty: &str, body: &str, declares: &str) -> String {
     format!(
         "define void @{name}(ptr addrspace(3) %a, ptr addrspace(1) %out, i32 %t) {{\n{body}}}\n\
 {declares}{}!2 = !{{!3, !4, !5}}\n!3 = {}\n!4 = {}\n!5 = {}\n",
@@ -160,6 +161,7 @@ mod op {
     pub const EXT_INST: u32 = 12;
     pub const CONSTANT: u32 = 43;
     pub const CONSTANT_NULL: u32 = 46;
+    pub const SPEC_CONSTANT_OP: u32 = 52;
     pub const VARIABLE: u32 = 59;
     pub const LOAD: u32 = 61;
     pub const U_CONVERT: u32 = 113;
@@ -187,8 +189,10 @@ mod op {
 /// The access chains of `words` into a zero-initialized `Workgroup` variable (the program's
 /// threadgroup memory: the arena and its typed objects; the translator's own exchange and vote
 /// words have no initializer) with an index that is neither a constant nor bounded: an index is
-/// bounded where it is a GLSL `UMin`, or a constant shift right or a sum with a constant of a
-/// bounded index. Each entry is the chain's result id and the index's.
+/// bounded where it is a GLSL `UMin`, a choice between one and the bare offset by a condition fixed
+/// when the pipeline is made (`access::extent`: the driver takes the bare one where every value
+/// the offset has is in range), or a constant shift right or a sum with a constant of a bounded
+/// index. Each entry is the chain's result id and the index's.
 pub(super) fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
     let mut defs: BTreeMap<u32, (u32, Vec<u32>)> = BTreeMap::new();
     let mut glsl = BTreeSet::new();
@@ -216,7 +220,13 @@ pub(super) fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
         // The definitions the walk reads, each `type, result, operands`.
         if matches!(
             code,
-            op::CONSTANT | op::CONSTANT_NULL | op::EXT_INST | op::IADD | op::SHIFT_RIGHT_LOGICAL
+            op::CONSTANT
+                | op::CONSTANT_NULL
+                | op::SPEC_CONSTANT_OP
+                | op::EXT_INST
+                | op::IADD
+                | op::SHIFT_RIGHT_LOGICAL
+                | op::SELECT
         ) && w.len() >= 3
         {
             defs.insert(w[2], (code, w[3..].to_vec()));
@@ -239,6 +249,10 @@ pub(super) fn unbounded_chains(words: &[u32]) -> Vec<(u32, u32)> {
         };
         match (*code, ops.as_slice()) {
             (op::EXT_INST, [set, inst, ..]) => glsl.contains(set) && *inst == op::GLSL_UMIN,
+            (op::SELECT, [fixed, _, clamped]) if depth < 8 => {
+                (defs.get(fixed)).is_some_and(|(c, _)| *c == op::SPEC_CONSTANT_OP)
+                    && bounded(*clamped, defs, glsl, is_const, depth + 1)
+            }
             (op::SHIFT_RIGHT_LOGICAL, [a, s]) if is_const(*s) && depth < 8 => {
                 bounded(*a, defs, glsl, is_const, depth + 1)
             }
@@ -684,7 +698,7 @@ copy:
 "#;
 
 /// [`LOCALS`] at the indices `(I0, I1, I2, I3)`, as kernel `tg_locals`.
-fn locals_kernel(ix: [u32; 4]) -> String {
+pub(super) fn locals_kernel(ix: [u32; 4]) -> String {
     let mut body = LOCALS.to_owned();
     for (k, i) in ix.iter().enumerate() {
         body = body.replace(&format!("I{k}\n"), &format!("{i}\n"));
@@ -1044,8 +1058,9 @@ fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
         let a = compile(&bc, "tg_tile", &prof).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
         flat_accesses(&a.module.words).assert_flat(&[1057], &what);
+        // `tile[t / 32][t % 32]`'s store and load, in the tile at any threadgroup size.
         let open = unbounded_chains(&a.module.words);
-        assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
+        assert!(open.len() <= 2, "{what}: unbounded chains {open:?}");
         let (plan, m) = typed_module(&bc, "tg_tile", &prof).expect("module");
         let got = run_checked(&m, &resources_of(&plan, &[], 256))
             .unwrap_or_else(|trap| panic!("{what}: {trap}"));

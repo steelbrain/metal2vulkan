@@ -12,7 +12,8 @@
 //!   at constant offsets is typed in its own type.
 //! - **Its memory.** Each kernel runs in the interpreter at 32 lanes in both scheduling orders
 //!   without a trap, and every access chain into its threadgroup memory takes a constant or a
-//!   bounded index ([`unbounded_chains`]); a store past the array changes no word of it.
+//!   clamped index ([`unbounded_chains`]), but for the ones whose masks the IR bounds inside the
+//!   array (`access::extent`); a store past the array changes no word of it.
 //! - **Its words.** Every word the kernels write is the one the program stores there.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
@@ -285,9 +286,9 @@ enum Form {
     Typed { count: u32 },
 }
 
-/// Kernel `name` translates and validates on every profile, takes `form`, stays in its memory,
-/// and writes `want` in the interpreter.
-fn check(name: &str, source: &str, form: Form, want: &[Option<u32>]) {
+/// Kernel `name` translates and validates on every profile, takes `form`, stays in its memory with
+/// `bare` accesses at a run-time index its masks bound, and writes `want` in the interpreter.
+fn check(name: &str, source: &str, (form, bare): (Form, usize), want: &[Option<u32>]) {
     let Some(bc) = assemble(name, source) else {
         return;
     };
@@ -310,7 +311,7 @@ fn check(name: &str, source: &str, form: Form, want: &[Option<u32>]) {
             }
         }
         let open = unbounded_chains(&a.module.words);
-        assert!(open.is_empty(), "{what}: unbounded chains {open:?}");
+        assert_eq!(open.len(), bare, "{what}: chains with no clamp {open:?}");
         let got = run_checked(&m, &resources_of(&plan, &[], 512))
             .unwrap_or_else(|trap| panic!("{what}: {trap}"));
         assert!(holds(&got, want), "{what}: got {got:?}, want {want:?}");
@@ -329,7 +330,7 @@ fn a_run_time_lane_of_a_run_time_vector_through_a_gep_stays_in_the_arena() {
         &["WRITE", "PAST", "READ", "PASTREAD"],
         &RUN_TIME_VECTOR_GEP,
     );
-    check(name, &source, Form::Arena, &run_time_vector_words());
+    check(name, &source, (Form::Arena, 1), &run_time_vector_words());
 }
 
 /// A run-time component of a run-time vector through the vector: every access is the leaf, so
@@ -347,7 +348,7 @@ fn a_run_time_lane_of_a_run_time_vector_through_the_vector_is_flat() {
     check(
         name,
         &source,
-        Form::Typed { count: 65 },
+        (Form::Typed { count: 65 }, 1),
         &run_time_vector_words(),
     );
 }
@@ -363,7 +364,7 @@ fn a_run_time_lane_of_a_constant_vector_through_a_gep_stays_in_the_arena() {
         &["WRITE", "READ"],
         &CONSTANT_VECTOR_GEP,
     );
-    check(name, &source, Form::Arena, &constant_vector_words());
+    check(name, &source, (Form::Arena, 3), &constant_vector_words());
 }
 
 /// A run-time component of a constant vector through the vector: every access is at a constant
@@ -380,7 +381,7 @@ fn a_run_time_lane_of_a_constant_vector_through_the_vector_stays_typed() {
     check(
         name,
         &source,
-        Form::Typed { count: 1 },
+        (Form::Typed { count: 1 }, 0),
         &constant_vector_words(),
     );
 }

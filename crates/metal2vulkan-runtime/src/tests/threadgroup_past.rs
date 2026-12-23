@@ -8,7 +8,9 @@
 //! Two kernels, one for each way the translator holds threadgroup memory: three arrays in one
 //! arena, the kernel's own and two regions the encoder sizes (`[[threadgroup(0)]]` and
 //! `[[threadgroup(1)]]`), where a load past the end reads 0; and two arrays of the kernel's own,
-//! each a variable of its own type.
+//! each a variable of its own type. The arena's kernel runs a second time with its distance masked,
+//! so the translator knows the most it is, past every length the encoder sets: the clamp the
+//! pipeline's making would drop for a region that long stays.
 //!
 //! An access that escaped would reach memory another threadgroup uses. The nearest distances lie
 //! within one kernel's threadgroup memory of the end, where such a neighbour is.
@@ -163,7 +165,17 @@ declare void @air.wg.barrier(i32, i32)
             }
             Err(error) => panic!("past: {error:?}"),
         };
-        let (Some(arena), Some(typed)) = (descriptor(ARENA), descriptor(TYPED)) else {
+        // A distance of 256 to 8,447 words, for any the encoder gives.
+        let far = "%far = add i32 %end, %p\n";
+        assert!(ARENA.contains(far), "the kernel's distance");
+        let masked = ARENA.replace(
+            far,
+            "%most = and i32 %p, 8191\n  %least = or i32 %most, 256\n  \
+             %far = add i32 %end, %least\n",
+        );
+        let (Some(arena), Some(masked), Some(typed)) =
+            (descriptor(ARENA), descriptor(&masked), descriptor(TYPED))
+        else {
             return;
         };
         each_device(Label::ThreadgroupPast, |name, _, device| {
@@ -174,8 +186,11 @@ declare void @air.wg.barrier(i32, i32)
             };
             // Each kernel, whether the encoder sizes its regions, and the words thread `g` writes.
             type Words = fn(u32) -> [u32; 4];
-            let kernels: [(&str, _, bool, Words); 2] = [
+            let kernels: [(&str, _, bool, Words); 3] = [
                 ("an arena", made(&arena), true, |g| {
+                    [3 * g + 1, 5 * g + 2, 7 * g + 3, 0]
+                }),
+                ("an arena at a masked distance", made(&masked), true, |g| {
                     [3 * g + 1, 5 * g + 2, 7 * g + 3, 0]
                 }),
                 ("typed arrays", made(&typed), false, |g| {
