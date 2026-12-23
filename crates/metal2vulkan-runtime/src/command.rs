@@ -17,6 +17,7 @@ use crate::fault::{Binds, DeviceFault};
 use crate::fence::Fences;
 use crate::handed::{HandedList, Noted, Taken};
 use crate::hazard::{Access, Hazards, Marked};
+use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Overs, Reached};
@@ -454,6 +455,9 @@ pub(crate) struct Building {
     /// From its first execution or copy of commands that set their own pipeline states until its
     /// commit ends the recording (`crate::command_states`).
     uncommitted: Option<Arc<Uncommitted>>,
+    /// The indirect command buffers its commands use, until its commit, whose upload writes what
+    /// the CPU set of their commands (`crate::encoded`).
+    commands: Vec<IndirectCommandBuffer>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -948,6 +952,7 @@ impl CommandBuffer {
                         segment_look: look,
                         number_look: look,
                         uncommitted: None,
+                        commands: Vec::new(),
                     })),
                     ended: None,
                     times: Times::default(),
@@ -3215,6 +3220,16 @@ impl Building {
         // SAFETY: hold, then note: the command buffer's blocks keep `block` now, until it retires
         // or drops.
         unsafe { self.hand_block(block) };
+    }
+
+    /// Keeps `commands`, which its commands use: their records until the command buffer retires,
+    /// and the buffer itself until it commits, so that what the CPU set of its commands goes in
+    /// that commit's upload though the program dropped its last handle (`crate::encoded`).
+    pub(crate) fn keep_commands(&mut self, commands: &IndirectCommandBuffer) {
+        self.keep_block(commands.block());
+        if !(self.commands.last()).is_some_and(|kept| kept.is(commands)) {
+            self.commands.push(commands.clone());
+        }
     }
 
     /// Keeps `block`, which the commands may read and write none of, until the command buffer

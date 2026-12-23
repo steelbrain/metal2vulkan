@@ -40,7 +40,7 @@
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
 use metal2vulkan::metal::{IndexType, TessellationControlPointIndexType};
@@ -383,6 +383,17 @@ impl CommandDraws {
     }
 }
 
+/// A buffer as [`Encoded`] names one whose commands the CPU set: it keeps nothing.
+pub(crate) struct WeakCommands(Weak<IcbInner>);
+
+impl WeakCommands {
+    /// The buffer, while a handle, or a command buffer that uses it and has not committed, keeps it.
+    pub(crate) fn upgrade(&self) -> Option<IndirectCommandBuffer> {
+        let inner = self.0.upgrade()?;
+        Some(IndirectCommandBuffer { inner })
+    }
+}
+
 impl Drop for IcbInner {
     fn drop(&mut self) {
         self.core.counters.fall(Gauge::IndirectCommandBuffers);
@@ -419,6 +430,16 @@ impl IndirectCommandBuffer {
     /// The device it was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.inner.core
+    }
+
+    /// Whether `other` is the same buffer.
+    pub(crate) fn is(&self, other: &IndirectCommandBuffer) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// The buffer, kept by nothing.
+    pub(crate) fn downgrade(&self) -> WeakCommands {
+        WeakCommands(Arc::downgrade(&self.inner))
     }
 
     /// What the CPU set of the device's buffers' commands since the last commit.

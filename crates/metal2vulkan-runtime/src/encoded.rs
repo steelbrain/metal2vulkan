@@ -12,7 +12,7 @@
 use std::collections::btree_map::{BTreeMap, Entry};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::IndirectDrawLayout;
@@ -22,8 +22,7 @@ use crate::command_states::Primitives;
 use crate::device::{lock, Core};
 use crate::encoder::attribute_stride;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
-use crate::indirect::{executes_commands, IndirectCommandBuffer};
-use crate::memory::Block;
+use crate::indirect::{executes_commands, IndirectCommandBuffer, WeakCommands};
 use crate::pipeline::address_word;
 use crate::render::RenderPipelineState;
 use crate::render_encoder::{IndexBuffer, PatchIndexBuffers};
@@ -43,11 +42,10 @@ struct Record {
 
 /// What the CPU set of a buffer's commands since the last commit.
 struct Pending {
-    /// The block the buffer's records lie in, which the buffer and each command buffer that uses
-    /// it keep, and the records' first byte there.
-    block: Weak<Block>,
-    offset: u64,
-    layout: IndirectDrawLayout,
+    /// The buffer, which its handles keep, and each command buffer that uses it until its commit.
+    /// Past the last of them the bytes its records lay in may be another resource's, and nothing
+    /// is written there.
+    buffer: WeakCommands,
     /// By the command's index.
     records: BTreeMap<u32, Record>,
 }
@@ -105,9 +103,7 @@ impl Encoded {
         let pending = (buffers.pending)
             .entry(buffer.gpu_resource_id())
             .or_insert_with(|| Pending {
-                block: Arc::downgrade(buffer.block()),
-                offset: buffer.offset(),
-                layout,
+                buffer: buffer.downgrade(),
                 records: BTreeMap::new(),
             });
         for command in range {
@@ -202,11 +198,12 @@ impl Pending {
         }
     }
 
-    /// The runs of bytes set, in order: each its first byte's offset in the block and its bytes.
-    fn runs(&self) -> Vec<(u64, Vec<u8>)> {
+    /// The runs of bytes set of `buffer`'s commands, in order: each its first byte's offset in the
+    /// block and its bytes.
+    fn runs(&self, buffer: &IndirectCommandBuffer) -> Vec<(u64, Vec<u8>)> {
         let mut runs: Vec<(u64, Vec<u8>)> = Vec::new();
         for (&command, record) in &self.records {
-            let first = self.offset + self.layout.command(command);
+            let first = buffer.offset() + buffer.layout().command(command);
             let words = record.bytes.as_chunks::<4>().0;
             let words = words.iter().zip(&record.set).enumerate();
             for (word, (bytes, _)) in words.filter(|(_, (_, &set))| set) {
@@ -222,27 +219,28 @@ impl Pending {
         runs
     }
 
-    /// Records the runs into the upload, where anything still keeps the records.
+    /// Records the runs into the upload, where anything still keeps the buffer.
     ///
     /// Err: as [`Work::write`](crate::submit::Work::write).
     fn record(&self, core: &Core) -> Result<(), Error> {
-        let Some(block) = self.block.upgrade() else {
+        let Some(buffer) = self.buffer.upgrade() else {
             return Ok(());
         };
-        let runs = self.runs();
+        let runs = self.runs(&buffer);
+        let block = buffer.block();
         let (Some((start, _)), Some((last, run))) = (runs.first(), runs.last()) else {
             return Ok(());
         };
-        let written = (&*block, *start, last + run.len() as u64);
-        let held = [Held::Block(Arc::clone(&block))];
-        let (buffer, base) = block.memory.range(0);
+        let written = (&**block, *start, last + run.len() as u64);
+        let held = [Held::Block(Arc::clone(block))];
+        let (records, base) = block.memory.range(0);
         core.work.write(core, written, held, |device, upload| {
             for (start, run) in &runs {
                 for (n, bytes) in run.chunks(UPDATE_BYTES).enumerate() {
                     let at = base + start + (n * UPDATE_BYTES) as u64;
                     // SAFETY: the upload is recording and keeps the block, which holds the
                     // buffer's records and so every run of them, each of whole 4-byte words.
-                    unsafe { device.cmd_update_buffer(upload, buffer, at, bytes) };
+                    unsafe { device.cmd_update_buffer(upload, records, at, bytes) };
                 }
             }
         })

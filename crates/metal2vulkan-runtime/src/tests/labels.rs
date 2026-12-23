@@ -717,6 +717,8 @@ labels! {
     IcbRecordTokens = "icb_record_tokens",
     IcbRecordTokens128 = "icb_record_tokens_128",
     IcbPlaced = "icb_placed",
+    IcbPlacedAcross = "icb_placed_across",
+    IcbPlacedDropped = "icb_placed_dropped",
     IcbPlainAndIndexed = "icb_plain_and_indexed",
     IcbPool = "icb_pool",
     IcbRefusedTypes = "icb_refused_types",

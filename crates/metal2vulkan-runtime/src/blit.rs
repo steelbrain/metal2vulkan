@@ -1359,7 +1359,7 @@ impl BlitCommandEncoder {
             .expect("a device that made an indirect command buffer enabled the extension");
         let template = indirect.template(core, buffer.layout())?;
         let (source, destination, regions) = reset_regions(&template, buffer, range);
-        building.keep_block(buffer.block());
+        building.keep_commands(buffer);
         building.keep_block(template.block());
         // SAFETY: the command buffer keeps both blocks until it retires; each region lies in the
         // template and in the records (`reset_regions`).
@@ -1450,8 +1450,8 @@ impl BlitCommandEncoder {
         let into = (destination.states(), destination.size());
         let first = CommandStates::copy(by, source.states(), copied, into, destination_index)?;
         destination.keeps(first);
-        building.keep_block(source.block());
-        building.keep_block(destination.block());
+        building.keep_commands(source);
+        building.keep_commands(destination);
         let copies = chunks.regions().map(|region| vec![region]);
         let (from, to) = (source.records().0, destination.records().0);
         // SAFETY: the command buffer keeps both blocks until it retires; each chunk's region lies
@@ -1503,7 +1503,7 @@ impl BlitCommandEncoder {
         let runs = (commands.states()).snapshot(building.uncommitted(), range.clone());
         let read = CommandRecords::new((layout, commands.draws(), commands.nil()), range, runs);
         if let Some(chunks) = chunks {
-            building.keep_block(commands.block());
+            building.keep_commands(commands);
             // SAFETY: each chunk's region lies in the records and in the buffer's device range and
             // its source and destination share no byte (`buffer_to_buffer`).
             unsafe { self.copy_into(None, destination, (records, reached), chunks)? };

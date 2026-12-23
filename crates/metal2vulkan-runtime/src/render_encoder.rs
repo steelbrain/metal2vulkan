@@ -4825,7 +4825,7 @@ impl RenderCommandEncoder {
                 if usage.access().is_some_and(|access| access.writes()) {
                     commands.states().write(building.uncommitted())?;
                 }
-                building.keep_block(commands.block());
+                building.keep_commands(commands);
                 return Ok(());
             }
         };
@@ -6528,7 +6528,7 @@ impl RenderCommandEncoder {
         // layout and region too, which leaves the push bytes and the index buffer undefined.
         // The run's keeps what a command drawn apart uses (`draw_run`).
         if let (false, Call::Commands { buffer, .. }) = (PLAIN, call) {
-            building.keep_block(buffer.block());
+            building.keep_commands(buffer);
             if let Some(execution) = made {
                 execution.kept(building);
             }

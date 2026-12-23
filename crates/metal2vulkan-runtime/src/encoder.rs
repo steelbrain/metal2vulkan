@@ -1222,7 +1222,7 @@ impl ComputeCommandEncoder {
                 if usage.access().is_some_and(|access| access.writes()) {
                     commands.states().write(building.uncommitted())?;
                 }
-                building.keep_block(commands.block());
+                building.keep_commands(commands);
                 return Ok(());
             }
         };

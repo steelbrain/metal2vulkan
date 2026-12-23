@@ -9407,7 +9407,9 @@ of its command buffer reads: a render pass's end orders its writes before every 
   A commit that fails as it makes that upload leaves the bytes waiting, for that command buffer's
   commit again or any other's.
   A command named by an execution encoded before the call and committed after it draws what the
-  call set, as with Metal's writes. A buffer nothing keeps by then takes none.
+  call set, as with Metal's writes. A command buffer that uses the buffer keeps it until it
+  commits. What was set of a buffer that nothing keeps by a commit is never written: the bytes its
+  records had are the block's, and may be another resource's.
 - Commands of a buffer made with `inheritBuffers` draw with the buffers the encoder has bound at the
   execution, each checked as a direct draw's are, and with the strides its binds stated. A buffer
   an encoding binds goes into the command's record, as the bind counts say, and no execution reads

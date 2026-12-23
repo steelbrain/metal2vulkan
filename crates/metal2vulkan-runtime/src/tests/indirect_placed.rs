@@ -25,8 +25,8 @@ use crate::tests::command::on_device::stocked;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::{library, pass, read, run, target, Buffers};
 use crate::tests::indirect::on_device::{
-    descriptor, direct, drawn, each_form, encode, first, flagged, kernel, marks, ok, want, words,
-    Scene, N,
+    descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged, kernel, marks, ok,
+    want, words, Scene, N,
 };
 use crate::tests::labels::Label;
 use crate::{
@@ -279,6 +279,137 @@ fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
             "{name}: {N} commands placed at byte {AT} of a block, three encoded, draw as their \
              draws direct, and again from their bytes put back"
         );
+    });
+}
+
+/// What the CPU set of an indirect command buffer the program dropped is written over nothing placed
+/// at its bytes since. With commands set and no commit after, the buffer goes, and another is made
+/// 256 bytes past its start, before it or at it, whose records are those of one made in a block
+/// nothing else used; or a plain buffer that starts zeroed, which reads zeros.
+#[test]
+fn every_device_writes_no_dropped_command_over_a_buffer_placed_across_it() {
+    each_form(Label::IcbPlacedAcross, |name, _, device| {
+        if device.core().indirect.is_none() {
+            println!("{name}: no form of indirect command buffers");
+            return;
+        }
+        let d = descriptor(3, 1);
+        let size = ok(name, device.indirect_command_buffer_size_and_align(&d, N)).size;
+        /// What is placed after the drop.
+        enum Over {
+            Commands,
+            Zeros,
+        }
+        let records = |dropped: Option<u64>, at: u64, over: Over| {
+            let block = ok(name, device.take_block(MemoryClass::Private, 65536));
+            let place = |at| {
+                ok(
+                    name,
+                    device.new_indirect_command_buffer_in(&d, N, block.id, at),
+                )
+            };
+            if let Some(dropped) = dropped {
+                let earlier = place(dropped);
+                for i in 0..N {
+                    let command = ok(name, earlier.indirect_render_command(i));
+                    ok(
+                        name,
+                        command.draw_primitives(PrimitiveType::Triangle, 1, 2, 3, 4),
+                    );
+                }
+            }
+            let (_placed, zero_from) = match over {
+                Over::Commands => (Some(place(at)), None),
+                Over::Zeros => (None, Some(0)),
+            };
+            let over = ok(name, device.new_buffer(block.id, at, size, zero_from));
+            copied_out(name, &device, &over)
+        };
+        let fresh = records(None, 256, Over::Commands);
+        for (dropped, at) in [(0, 256), (256, 0), (256, 256)] {
+            assert!(
+                records(Some(dropped), at, Over::Commands) == fresh,
+                "{name}: a buffer at {at} holds what was set of one dropped at {dropped}"
+            );
+            assert!(
+                (records(Some(dropped), at, Over::Zeros).iter()).all(|&byte| byte == 0),
+                "{name}: zeros at {at} hold what was set of a buffer dropped at {dropped}"
+            );
+        }
+        println!("{name}: what was set of a dropped buffer is written over nothing placed there");
+    });
+}
+
+/// What the CPU set of a placed indirect command buffer is written for the command buffers that use
+/// it and have not committed, though the program dropped its last handle since: one executes its
+/// commands, and one copies them to another buffer and executes those. A commit of neither comes
+/// between the drop and theirs.
+#[test]
+fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
+    let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
+        return;
+    };
+    each_form(Label::IcbPlacedDropped, |name, _, device| {
+        let d = descriptor(3, 1);
+        if device.core().indirect.is_none() {
+            println!("{name}: no form of indirect command buffers");
+            return;
+        }
+        let state = states(name, &device, &indexed).1;
+        let block = ok(name, device.take_block(MemoryClass::Private, 65536));
+        let place = |at| {
+            ok(
+                name,
+                device.new_indirect_command_buffer_in(&d, N, block.id, at),
+            )
+        };
+        let (dropped, kept) = (place(0), place(32768));
+        let mut buffers = Buffers::new(&device);
+        let s = Scene::new(&device, &mut buffers, &dropped);
+        let queue = ok(name, device.new_command_queue(4));
+        let nothing = || run(name, &ok(name, queue.command_buffer()));
+        // What making the buffers and the scene uploads goes first.
+        nothing();
+        let drawing = |commands: &IndirectCommandBuffer, copied: Option<&IndirectCommandBuffer>| {
+            let command_buffer = ok(name, queue.command_buffer());
+            if let Some(source) = copied {
+                let mut e = ok(name, command_buffer.blit_command_encoder());
+                let copy = e.copy_indirect_command_buffer(source, 0..N, commands, 0);
+                ok(name, copy);
+                e.end_encoding();
+            }
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut e = ok(
+                name,
+                command_buffer.render_command_encoder(&pass(&color, None)),
+            );
+            ok(name, e.set_render_pipeline_state(&state));
+            e.set_cull_mode(CullMode::None);
+            ok(name, e.execute_commands_in_buffer(commands, 0..N));
+            e.end_encoding();
+            (command_buffer, color)
+        };
+        let executes = drawing(&dropped, None);
+        let copies = drawing(&kept, Some(&dropped));
+        for i in 0..N - 1 {
+            encode_on_cpu(name, &dropped, &s, i, true);
+        }
+        drop(dropped);
+        nothing();
+        let direct = drawn(name, &device, &state, |e| {
+            for i in 0..N - 1 {
+                direct(name, e, (&s, &s.xy, 0), i, 4 * i as i32);
+            }
+        });
+        for (what, (command_buffer, color)) in [("executed", executes), ("copied", copies)] {
+            run(name, &command_buffer);
+            assert!(read(&color, 16) == direct, "{name}: {what}");
+        }
+        println!("{name}: a dropped buffer's commands draw what was set of them");
     });
 }
 
