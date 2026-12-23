@@ -21,6 +21,8 @@
 //! `(Symbol, word offset)`; [`relocate`] writes only those literals, so the words of a module with
 //! its relocation slots zeroed are the same for every link.
 
+use std::ffi::CStr;
+
 use crate::spv::{Decoration, Op};
 
 use crate::device::requirements::Requirements;
@@ -49,7 +51,7 @@ pub const SPIRV_VERSION: u32 = 0x0001_0500;
 const _: () = assert!(SPIRV_VERSION >= 0x0001_0400);
 
 /// The entry point's name in every module (modules are compiled per function).
-pub const ENTRY_NAME: &str = "main";
+pub const ENTRY_NAME: &CStr = c"main";
 
 /// A serialized module whose link-assigned literals are still symbolic.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -840,8 +842,8 @@ impl Writer {
 }
 
 /// A literal string: UTF-8, NUL-terminated, padded to a word.
-fn string(s: &str) -> Vec<u32> {
-    let mut bytes = s.as_bytes().to_vec();
+fn string(s: impl AsRef<[u8]>) -> Vec<u32> {
+    let mut bytes = s.as_ref().to_vec();
     bytes.push(0);
     while !bytes.len().is_multiple_of(4) {
         bytes.push(0);
@@ -958,7 +960,7 @@ impl Ser<'_> {
         };
         let f = self.ids.func(e.func)?;
         let mut ops = vec![model as u32, f];
-        ops.extend(string(ENTRY_NAME));
+        ops.extend(string(ENTRY_NAME.to_bytes()));
         for g in &self.m.interface {
             let gv = self
                 .m

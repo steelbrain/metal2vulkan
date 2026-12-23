@@ -139,7 +139,7 @@ use metal2vulkan::pipeline::{
     RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
-use std::ffi::CString;
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 
@@ -1440,7 +1440,7 @@ const CREATE: &str = "vkCreateGraphicsPipelines";
 /// One stage's shader module and what a `VkPipeline` of it takes.
 pub(crate) struct Module {
     pub(crate) module: vk::ShaderModule,
-    pub(crate) entry: CString,
+    pub(crate) entry: &'static CStr,
     pub(crate) stage: vk::ShaderStageFlags,
     pub(crate) flags: vk::PipelineShaderStageCreateFlags,
     /// The subgroup size the translator pins for the stage (`StageModule::required_subgroup_size`:
@@ -1514,7 +1514,7 @@ pub(crate) fn stage_infos<'a>(
                 .flags(stage.flags)
                 .stage(stage.stage)
                 .module(stage.module)
-                .name(&stage.entry);
+                .name(stage.entry);
             match subgroup {
                 Some(subgroup) => info.push_next(subgroup),
                 None => info,
@@ -3962,9 +3962,7 @@ impl RenderCompiled {
 /// specialization, as a kernel's module is.
 ///
 /// Err: [`RenderPipelineKind::Specialization`] for a constant a draw does not set, a
-/// threadgroup memory length of an object or mesh function among them;
-/// [`RenderPipelineKind::SynthesizedStages`] for an entry point a C string cannot name; the
-/// translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
+/// threadgroup memory length of an object or mesh function among them; the translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
 fn stage_module(
     core: &Core,
     stage: &metal2vulkan::pipeline::StageModule,
@@ -3995,12 +3993,6 @@ fn stage_module(
         values.push((constant.id, u64::from(value)));
     }
     let words = specialize(&stage.spirv, &values).map_err(Error::translation)?;
-    // The translator's entry points hold no NUL; one that did would name no entry point.
-    let Ok(entry) = CString::new(stage.entry_point.as_str()) else {
-        return Err(Error::Unsupported(Gap::RenderPipeline {
-            kind: RenderPipelineKind::SynthesizedStages,
-        }));
-    };
     let flags = vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
     let kind = vk::ShaderStageFlags::from_raw(stage.stage.as_raw());
     let info = vk::ShaderModuleCreateInfo::default().code(&words);
@@ -4010,7 +4002,7 @@ fn stage_module(
         .map_err(Error::vulkan("vkCreateShaderModule"))?;
     Ok(Module {
         module,
-        entry,
+        entry: stage.entry_point,
         stage: kind,
         flags,
         subgroup_size: stage.required_subgroup_size,

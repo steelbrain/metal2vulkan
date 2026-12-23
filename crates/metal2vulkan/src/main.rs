@@ -623,7 +623,7 @@ struct Meta<'a> {
 struct StageMeta<'a> {
     stage: &'static str,
     spirv: &'a str,
-    entry_point: &'a str,
+    entry_point: std::borrow::Cow<'static, str>,
     specialization: &'a SpecializationLayout,
     required_subgroup_size: Option<u32>,
     stage_flags: vk::PipelineShaderStageCreateFlags,
@@ -644,7 +644,7 @@ fn write_meta(
         .map(|(stage, spirv)| StageMeta {
             stage: stage_suffix(stage.stage),
             spirv,
-            entry_point: &stage.entry_point,
+            entry_point: stage.entry_point.to_string_lossy(),
             specialization: &stage.specialization,
             required_subgroup_size: stage.required_subgroup_size,
             stage_flags: stage.stage_flags,

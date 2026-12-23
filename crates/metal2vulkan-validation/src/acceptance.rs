@@ -1197,7 +1197,7 @@ mod tests {
         else {
             panic!("a kernel compiles to a compute pipeline");
         };
-        assert_eq!(compute.stage.entry_point, "main");
+        assert_eq!(compute.stage.entry_point, c"main");
         assert!(pipeline.words() > 5);
         // The layout the driver sees is dense set 0.
         let set0 = &compute.layout.sets[0];

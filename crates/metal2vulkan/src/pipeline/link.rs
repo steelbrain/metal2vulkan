@@ -1040,7 +1040,7 @@ fn synthesized(
     Ok((
         StageModule {
             stage,
-            entry_point: ENTRY_NAME.to_owned(),
+            entry_point: ENTRY_NAME,
             spirv: words.into(),
             specialization: SpecializationLayout::default(),
             required_subgroup_size: None,

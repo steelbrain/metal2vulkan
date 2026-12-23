@@ -180,7 +180,8 @@ fn a_kernel_writes_the_pipeline_the_library_compiles() {
     let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
     assert_eq!(meta["kind"], "compute");
     assert_eq!(meta["stages"][0]["stage"], "comp");
-    assert_eq!(meta["stages"][0]["entry_point"], pipeline.stage.entry_point);
+    assert_eq!(meta["stages"][0]["entry_point"], "main");
+    assert_eq!(pipeline.stage.entry_point, c"main");
     assert_eq!(
         meta["layout"],
         serde_json::to_value(&pipeline.layout).unwrap()

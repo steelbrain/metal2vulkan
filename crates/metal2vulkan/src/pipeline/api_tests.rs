@@ -24,7 +24,7 @@ fn keys_and_inputs_start_empty() {
 fn stage_module_bytes_are_little_endian_words() {
     let m = StageModule {
         stage: vk::ShaderStage::COMPUTE,
-        entry_point: "main".into(),
+        entry_point: c"main",
         spirv: Arc::from(vec![0x0723_0203u32, 0x0001_0500]),
         specialization: SpecializationLayout::default(),
         required_subgroup_size: None,

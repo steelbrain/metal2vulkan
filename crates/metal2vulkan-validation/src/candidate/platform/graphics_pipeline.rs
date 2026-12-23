@@ -14,7 +14,6 @@
 use crate::executor_contract::DrawDepthStencil;
 use ash::vk;
 use metal2vulkan::pipeline::{GraphicsState, RenderPipeline, VertexStride};
-use std::ffi::CString;
 use std::time::Duration;
 
 /// Why no graphics pipeline (or render pass) was created.
@@ -334,12 +333,6 @@ pub(super) fn create_graphics_pipeline(
                 .offset(a.offset)
         })
         .collect();
-    let entries = pipeline
-        .stages
-        .iter()
-        .map(|stage| CString::new(stage.entry_point.as_str()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| GraphicsError::Unmodelled("an entry point name contains NUL".into()))?;
     if consumer.modules.len() != pipeline.stages.len()
         || consumer.specializations.len() != pipeline.stages.len()
     {
@@ -366,17 +359,17 @@ pub(super) fn create_graphics_pipeline(
         .collect();
     let mut stages = Vec::with_capacity(pipeline.stages.len());
     let topology = metal2vulkan::vk::PrimitiveTopology::from_raw(consumer.topology.as_raw());
-    for (((stage, module), (entry, spec)), subgroup) in pipeline
+    for (((stage, module), spec), subgroup) in pipeline
         .stages
         .iter()
         .zip(consumer.modules)
-        .zip(entries.iter().zip(&spec_infos))
+        .zip(&spec_infos)
         .zip(subgroups.iter_mut())
     {
         let mut info = vk::PipelineShaderStageCreateInfo::default()
             .stage(stage.stage.into())
             .module(*module)
-            .name(entry)
+            .name(stage.entry_point)
             .flags(stage.stage_flags.into());
         if spec.map_entry_count != 0 {
             info = info.specialization_info(spec);

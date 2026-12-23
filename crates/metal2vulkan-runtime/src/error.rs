@@ -2567,9 +2567,6 @@ pub enum KernelInputKind {
     /// flattens its threadgroup nor runs a deep one as one row. Metal's counterpart is the
     /// dispatch's threadgroup size, which Metal runs in any shape within its limits.
     Workgroup,
-    /// An entry point whose name holds a NUL byte, which names no Vulkan entry point. Metal's
-    /// counterpart is the function's name.
-    EntryPoint,
     /// A constant-space buffer argument, at buffer index `index`, that a kernel the consumer
     /// compiled (`StageSource::Compiled`) reads through a uniform buffer
     /// (`LoweringInputs::uniform_constant_buffers`), refused at the state's make: a dispatch that

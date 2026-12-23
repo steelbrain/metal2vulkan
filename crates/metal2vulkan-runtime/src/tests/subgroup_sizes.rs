@@ -29,14 +29,13 @@
 
 use crate::render::{stage_infos, subgroup_sizes, Module};
 use ash::vk;
-use std::ffi::CString;
 
 /// A pinned stage's create info chains its size, and an unpinned stage's chains nothing.
 #[test]
 fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
     let module = |stage, subgroup_size| Module {
         module: vk::ShaderModule::null(),
-        entry: CString::new("main").expect("an entry point"),
+        entry: c"main",
         stage,
         flags: vk::PipelineShaderStageCreateFlags::empty(),
         subgroup_size,

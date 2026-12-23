@@ -296,7 +296,7 @@ fn a_compute_pipeline_compiles_from_a_function() {
             .compile_compute_pipeline(&d, &Budget::standard())
             .expect(stem);
         assert_eq!(pipe.key, dev.compute_pipeline_key(&d), "{stem}");
-        assert_eq!(pipe.stage.entry_point, "main");
+        assert_eq!(pipe.stage.entry_point, c"main");
         assert_eq!(pipe.stage.stage, crate::vk::ShaderStage::COMPUTE);
         assert_eq!(pipe.layout.sets.len(), 1);
         // The buffer is a set-0 binding where the device binds a kernel's buffers, else reached

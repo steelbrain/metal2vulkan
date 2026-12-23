@@ -1130,7 +1130,7 @@ fn keep_modules(dir: &Path, key: &str, pipeline: &RowPipeline) -> Result<(), Str
             .collect::<Vec<_>>();
         write(format!("{name}.spv"), &words)?;
         let meta = serde_json::json!({
-            "entry_point": stage.entry_point,
+            "entry_point": stage.entry_point.to_string_lossy(),
             "specialization": stage.specialization,
             "strategies": stage.strategies,
         });

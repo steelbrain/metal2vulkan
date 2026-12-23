@@ -19,6 +19,7 @@
 //! value is zero and reordered or inserted variants.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::CStr;
 use std::sync::Arc;
 
 use crate::device::profile::Independence;
@@ -72,7 +73,7 @@ use crate::reflection::{
     PointerType, StageReflection, StructMember, StructType, TextureBinding, TextureReferenceType,
     ThreadgroupBinding, TypeDetail,
 };
-use crate::spirv::serialize::RelocatableModule;
+use crate::spirv::serialize::{RelocatableModule, ENTRY_NAME};
 use crate::vk;
 use crate::vk::ComponentMapping;
 
@@ -343,6 +344,23 @@ impl Codec for String {
         let n = r.count(1)?;
         let bytes = r.take(n)?;
         String::from_utf8(bytes.to_vec()).map_err(|_| Malformed)
+    }
+}
+
+/// An entry point's name, in a string's encoding. Every module's is [`ENTRY_NAME`], so another
+/// name is not an artifact of the translator's.
+impl Codec for &'static CStr {
+    const MIN_BYTES: usize = 4;
+    fn put(&self, w: &mut Writer) {
+        w.count(self.count_bytes());
+        w.raw(self.to_bytes());
+    }
+    fn get(r: &mut Reader<'_>) -> Result<Self, Malformed> {
+        let n = r.count(1)?;
+        match r.take(n)? == ENTRY_NAME.to_bytes() {
+            true => Ok(ENTRY_NAME),
+            false => Err(Malformed),
+        }
     }
 }
 

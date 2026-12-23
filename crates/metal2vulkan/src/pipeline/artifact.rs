@@ -5,6 +5,7 @@
 //! for disk caches is `cache::PipelineArtifact`, not serde.
 
 use std::collections::BTreeMap;
+use std::ffi::CStr;
 use std::sync::Arc;
 
 use crate::cache::{Hash256, PipelineKey};
@@ -73,8 +74,7 @@ fn vector_bytes<T>(capacity: usize) -> u64 {
 /// The bytes `stage` keeps live beside its own storage, which its pipeline's `stages` vector
 /// holds ([`RenderPipeline::footprint`]).
 fn stage_footprint(stage: &StageModule) -> u64 {
-    stage.entry_point.capacity() as u64
-        + vector_bytes::<u32>(stage.spirv.len())
+    vector_bytes::<u32>(stage.spirv.len())
         + stage.constant_data.as_ref().map_or(0, |d| d.len() as u64)
         + vector_bytes::<SpecConstant>(stage.specialization.constants.capacity())
         + vector_bytes::<PrecisionNote>(stage.precision_notes.capacity())
@@ -121,8 +121,8 @@ impl ComputePipeline {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StageModule {
     pub stage: vk::ShaderStage,
-    /// The entry point name (NUL-free by construction).
-    pub entry_point: String,
+    /// The entry point name, one for every module.
+    pub entry_point: &'static CStr,
     /// SPIR-V 1.5 words, relocated for this pipeline.
     pub spirv: Arc<[u32]>,
     /// The specialization constants with their defaults. A kernel's defaults are placeholders (a

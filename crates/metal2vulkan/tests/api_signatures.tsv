@@ -2908,7 +2908,7 @@ field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_function	pub step_
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.step_rate	pub step_rate: u32
 field	metal2vulkan::pipeline::StageInputLayoutDescriptor.stride	pub stride: Option<u32>
 field	metal2vulkan::pipeline::StageModule.constant_data	pub constant_data: Option<Arc<[u8]>>
-field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: String
+field	metal2vulkan::pipeline::StageModule.entry_point	pub entry_point: &'static CStr
 field	metal2vulkan::pipeline::StageModule.in_place_colors	pub in_place_colors: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.in_place_textures	pub in_place_textures: Vec<u32>
 field	metal2vulkan::pipeline::StageModule.own_pixel_textures	pub own_pixel_textures: Vec<u32>
@@ -8931,7 +8931,6 @@ variant	metal2vulkan-runtime::KeptWhole::Visibility	Visibility
 variant	metal2vulkan-runtime::KernelInputKind::ArgumentBlock	ArgumentBlock
 variant	metal2vulkan-runtime::KernelInputKind::ConstexprSampler	ConstexprSampler
 variant	metal2vulkan-runtime::KernelInputKind::DescriptorSet	DescriptorSet
-variant	metal2vulkan-runtime::KernelInputKind::EntryPoint	EntryPoint
 variant	metal2vulkan-runtime::KernelInputKind::PushBytes	PushBytes
 variant	metal2vulkan-runtime::KernelInputKind::PushField	PushField
 variant	metal2vulkan-runtime::KernelInputKind::RuntimeFact	RuntimeFact { fact: &'static str }

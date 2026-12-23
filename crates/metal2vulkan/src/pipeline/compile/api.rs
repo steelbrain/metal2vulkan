@@ -1696,7 +1696,7 @@ fn stage_module(c: &CompiledFunction, linked: &Linked, i: usize) -> Result<Stage
     let (precision_notes, rounded_colors) = stage_notes(a, linked);
     Ok(StageModule {
         stage: a.interface.vk_stage(),
-        entry_point: ENTRY_NAME.to_owned(),
+        entry_point: ENTRY_NAME,
         spirv: words,
         specialization,
         required_subgroup_size: a.subgroup.size,

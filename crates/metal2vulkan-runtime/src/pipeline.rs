@@ -93,7 +93,7 @@ use metal2vulkan::pipeline::{
     INPUT_ATTACHMENT_SET, IN_PLACE_COLORS, SECOND_PLANE_SET,
 };
 use metal2vulkan::Budget;
-use std::ffi::CString;
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -595,7 +595,7 @@ pub(crate) enum Form {
 pub(crate) struct Kernel {
     code: Code,
     /// The module's entry point.
-    entry: CString,
+    entry: &'static CStr,
     pub(crate) interface: Interface,
     /// What it was made from, for the device's slowest pipeline makes
     /// ([`Counters::slow_pipelines`](crate::Counters::slow_pipelines)).
@@ -2929,7 +2929,7 @@ impl ComputePipelineState {
         let core = Arc::clone(device.core());
         let whole = Kernel {
             code: Code::Module(words.into()),
-            entry: c"main".to_owned(),
+            entry: c"main",
             interface,
             origin: crate::counters::OWN,
             variants: Variants::default(),
@@ -3312,15 +3312,13 @@ impl Kernel {
         }
         let stage = pipeline.stage;
         let heavy = Heavy::of(&stage);
-        // The translator's entry points hold no NUL; one that did would name no entry point.
-        let entry = CString::new(stage.entry_point).map_err(|_| KernelInputKind::EntryPoint)?;
         let code = match heavy {
             Some(heavy) => Code::Heavy(heavy),
             None => Code::Module(stage.spirv),
         };
         Ok(Kernel {
             code,
-            entry,
+            entry: stage.entry_point,
             interface,
             origin: Origin::kernel(&descriptor.kernel, began),
             variants: Variants::default(),
@@ -3524,7 +3522,7 @@ impl Kernel {
     /// What the create of a `VkPipeline` specialized by `ids` and `data` gives its stage.
     fn create<'a>(&'a self, ids: &'a [u32], data: &'a [u8]) -> Create<'a> {
         Create {
-            entry: &self.entry,
+            entry: self.entry,
             flags: self.interface.stage_flags,
             subgroup: self.interface.required_subgroup_size,
             planes: self.interface.planes,
@@ -3575,7 +3573,7 @@ impl Kernel {
                     .flags(self.interface.stage_flags)
                     .stage(vk::ShaderStageFlags::COMPUTE)
                     .module(module)
-                    .name(&self.entry);
+                    .name(self.entry);
                 if let Some(required) = &mut required {
                     stage = stage.push_next(required);
                 }

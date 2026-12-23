@@ -16,6 +16,7 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
+use std::ffi::CStr;
 use std::path::Path;
 
 use super::codec::{decode, encode, encode_chunked, Codec, Malformed, CHUNK};
@@ -713,6 +714,11 @@ fn the_codec_is_strict() {
     assert_eq!(decode::<Vec<u64>>(&huge), Err(Malformed));
     assert_eq!(decode::<String>(&huge), Err(Malformed));
     assert_eq!(decode::<bool>(&[2]), Err(Malformed));
+    // An entry point's name is a string's encoding, and one name alone.
+    let name = |name: &str| encode(&name.to_owned());
+    assert_eq!(encode(&c"main"), name("main"));
+    assert_eq!(decode::<&'static CStr>(&name("main")), Ok(c"main"));
+    assert_eq!(decode::<&'static CStr>(&name("mains")), Err(Malformed));
 
     let slot = |index| SlotRef {
         stage: Stage::Kernel,
