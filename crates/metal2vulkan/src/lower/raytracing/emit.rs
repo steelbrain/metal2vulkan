@@ -367,26 +367,23 @@ fn intersect(
     // A multi-level intersector also carries out the hit and its instance's two ids.
     let levels = p.levels.is_some();
     let (no, nought) = (bool_c(fb, false)?, u32c(fb, 0)?);
-    let mut fault = None;
     let merged = fb.if_(
-        &mut fault,
+        cx,
         go,
-        Box::new(
-            move |fb: &mut FunctionBuilder<'_>, fault: &mut Option<ResultField>| {
-                fb.ray_query_initialize(query, ray)?;
-                traverse(fb, query, table)?;
-                let (record, hit) = committed(fb, query, &fields, ccw, record_ty, fault)?;
-                let mut out = vec![record];
-                if levels {
-                    let id = fb.ray_query_get(query, RayQueryValue::InstanceId, true)?;
-                    let user = fb.ray_query_get(query, RayQueryValue::InstanceCustomIndex, true)?;
-                    out.extend([hit, id, user]);
-                }
-                Ok(ArmEnd::FallThrough(out))
-            },
-        ),
+        Box::new(move |fb: &mut FunctionBuilder<'_>, cx: &mut EmitCx<'_>| {
+            fb.ray_query_initialize(query, ray)?;
+            traverse(fb, query, table)?;
+            let (record, hit) = committed(cx, fb, query, &fields, ccw, record_ty)?;
+            let mut out = vec![record];
+            if levels {
+                let id = fb.ray_query_get(query, RayQueryValue::InstanceId, true)?;
+                let user = fb.ray_query_get(query, RayQueryValue::InstanceCustomIndex, true)?;
+                out.extend([hit, id, user]);
+            }
+            Ok(ArmEnd::FallThrough(out))
+        }),
         Some(Box::new(
-            move |_: &mut FunctionBuilder<'_>, _: &mut Option<ResultField>| {
+            move |_: &mut FunctionBuilder<'_>, _: &mut EmitCx<'_>| {
                 let mut out = vec![zero];
                 if levels {
                     out.extend([no, nought, nought]);
@@ -395,11 +392,6 @@ fn intersect(
             },
         )),
     )?;
-    if let Some(f) = fault {
-        return Err(cx.fail(format!(
-            "an intersect record field {f:?} this family refuses"
-        )));
-    }
     match merged.0.first() {
         Some(x) => define(cx, at, *x)?,
         None => return Err(cx.fail("an intersect traversal without a result")),
@@ -545,12 +537,12 @@ fn traverse(
 /// The record of the committed intersection's `fields` (each with its member's lowered type), or
 /// zero when nothing was committed, and whether something was.
 fn committed(
+    cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     query: SValue,
     fields: &[(ResultField, TypeId)],
     ccw: SValue,
     record_ty: TypeId,
-    fault: &mut Option<ResultField>,
 ) -> BResult<(SValue, SValue)> {
     let get = |fb: &mut FunctionBuilder<'_>, v| fb.ray_query_get(query, v, true);
     let mut parts = Vec::with_capacity(fields.len());
@@ -594,20 +586,16 @@ fn committed(
             // zero with every other field.
             ResultField::InstanceCount => fb.scalar_value(*member, 1)?,
             ResultField::PrimitiveData | ResultField::CurveParameter => {
-                *fault = Some(*f);
-                let zero = fb.module().constant(Constant::Null { ty: record_ty })?;
-                let zero = fb.module().const_value(zero)?;
-                let no = bool_c(fb, false)?;
-                return Ok((zero, no));
+                return Err(cx.fail(format!(
+                    "an intersect record field {f:?} this family refuses"
+                )))
             }
         };
         parts.push(x);
     }
     let record = fb.composite_construct(record_ty, &parts)?;
     let Some(kind) = kind else {
-        *fault = Some(ResultField::Type);
-        let no = bool_c(fb, false)?;
-        return Ok((record, no));
+        return Err(cx.fail("an intersect record without its type"));
     };
     let none = u32c(fb, 0)?;
     let hit = fb.binary(BinOp::INotEqual, kind, none)?;

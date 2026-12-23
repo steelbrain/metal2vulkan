@@ -868,23 +868,6 @@ pub fn project(fb: &mut FunctionBuilder<'_>, v: SValue, p: Projection) -> BResul
     })
 }
 
-/// Default values of the kernel's specialization constants. Production modules use
-/// [`SpecDefaults::default`] (local size 1, one region); the planner writes the real values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SpecDefaults {
-    pub local: [u32; 3],
-    pub multi_region: bool,
-}
-
-impl Default for SpecDefaults {
-    fn default() -> SpecDefaults {
-        SpecDefaults {
-            local: [1, 1, 1],
-            multi_region: false,
-        }
-    }
-}
-
 /// The kernel's specialization constants and the Vulkan builtin variables its builtins read.
 #[derive(Clone, Debug)]
 pub struct KernelDecl {
@@ -942,7 +925,7 @@ pub fn declare(
         return Ok(Declared::default());
     };
     Ok(Declared {
-        kernel: Some(KernelDecl::declare(mb, dp, &SpecDefaults::default())?),
+        kernel: Some(KernelDecl::declare(mb, dp)?),
     })
 }
 
@@ -1171,21 +1154,13 @@ impl KernelDecl {
 
     /// Declare the kernel's specialization constants (`sx, sy, sz`, and `sn` or `MultiRegion`
     /// when the plan needs them), its `WorkgroupSize`, and the Vulkan builtins its builtins read.
-    pub fn declare(
-        mb: &mut ModuleBuilder,
-        dp: &DispatchPlan,
-        defaults: &SpecDefaults,
-    ) -> BResult<KernelDecl> {
+    /// The constants' defaults are a local size of 1 and one region; the planner writes the real
+    /// values.
+    pub fn declare(mb: &mut ModuleBuilder, dp: &DispatchPlan) -> BResult<KernelDecl> {
         let u32_ = mb.uint_ty(32)?;
         let uvec3 = mb.ty(Type::Vector { elem: u32_, len: 3 })?;
-        let [dx, dy, dz] = defaults.local;
         let keys = dp.keys;
-        let [sx, sy, sz] = [
-            (keys.local[0], dx),
-            (keys.local[1], dy),
-            (keys.local[2], dz),
-        ]
-        .map(|(k, d)| mb.spec(k, u32_, ConstBits(u64::from(d))));
+        let [sx, sy, sz] = keys.local.map(|k| mb.spec(k, u32_, ConstBits(1)));
         let size = [sx?, sy?, sz?];
         let mut deep = None;
         let workgroup = match dp.local_size {
@@ -1195,16 +1170,14 @@ impl KernelDecl {
                 // The workgroup's sides, which the runtime writes from `threadgroup_constants`
                 // beside `sx, sy, sz` and `one_row`: plain constants, at the threadgroup's
                 // defaults.
-                let [x, y, z] = [(Axis::X, dx), (Axis::Y, dy), (Axis::Z, dz)].map(|(axis, d)| {
-                    mb.spec(SpecKey::WorkgroupSize(axis), u32_, ConstBits(u64::from(d)))
-                });
+                let [x, y, z] = [Axis::X, Axis::Y, Axis::Z]
+                    .map(|axis| mb.spec(SpecKey::WorkgroupSize(axis), u32_, ConstBits(1)));
                 deep = Some(one_row);
                 mb.workgroup_size(x?, y?, z?)?
             }
             LocalSizeForm::Spec => mb.workgroup_size(size[0], size[1], size[2])?,
             LocalSizeForm::Flat => {
-                let n = u64::from(dx) * u64::from(dy) * u64::from(dz);
-                let sn = mb.spec(keys.flat, u32_, ConstBits(n))?;
+                let sn = mb.spec(keys.flat, u32_, ConstBits(1))?;
                 let one = mb.scalar_const(u32_, 1)?;
                 mb.workgroup_size(sn, one, one)?
             }
@@ -1213,11 +1186,7 @@ impl KernelDecl {
             false => None,
             true => {
                 let b = mb.ty(Type::Bool)?;
-                Some(mb.spec(
-                    keys.multi_region,
-                    b,
-                    ConstBits(u64::from(defaults.multi_region)),
-                )?)
+                Some(mb.spec(keys.multi_region, b, ConstBits(0))?)
             }
         };
         let needs = Needs::of(dp);

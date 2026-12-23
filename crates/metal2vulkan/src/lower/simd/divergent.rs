@@ -166,6 +166,26 @@ pub fn is_sync(s: &Strategy) -> bool {
     ) || texture::shared_slice(s)
 }
 
+/// Whether some synchronization of `set` stands outside workgroup-uniform control flow; a shared
+/// slice write does not count.
+pub(super) fn separated(
+    cx: &SelectCx<'_>,
+    strategy: &[Option<Strategy>],
+    u: &Uniformity,
+    set: SyncSet,
+) -> bool {
+    cx.body.blocks.iter().any(|(b, block)| {
+        !u.is_uniform(b)
+            && block.inst_ids().any(|id| {
+                cx.values
+                    .inst(id)
+                    .and_then(|v| strategy.get(v.index()))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|s| set.holds(s) && !texture::shared_slice(s))
+            })
+    })
+}
+
 /// Plan the predicated walk of the kernel of `cx` with synchronizations `set`: the uniform and sync
 /// blocks, the uniform conditions, and the values the guards demote, which the caller adds to the
 /// block-crossing values once it takes the plan ([`demote`]). The vote word is left to the caller.
@@ -302,16 +322,7 @@ pub fn barriers(
         }
     };
     let r = (|| -> Result<Option<(Predication, bool)>, Error> {
-        let divergent = cx.body.blocks.iter().any(|(b, block)| {
-            !u.is_uniform(b)
-                && block.inst_ids().any(|id| {
-                    cx.values
-                        .inst(id)
-                        .and_then(|v| strategy.get(v.index()))
-                        .and_then(Option::as_ref)
-                        .is_some_and(|s| set.holds(s) && !texture::shared_slice(s))
-                })
-        });
+        let divergent = separated(cx, strategy, u, set);
         if !divergent && !partial {
             return Ok(None);
         }

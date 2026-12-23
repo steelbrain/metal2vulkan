@@ -166,14 +166,7 @@ fn exchange_words(s: &Strategy) -> Option<u32> {
 /// source, the first active lane) and a multiply-add's cell reads ([`Emu::read`]). A barrier
 /// publishes nothing.
 fn predicated_words(s: &Strategy) -> Option<u32> {
-    match s {
-        Strategy::Simd(SimdStrategy::Group(g)) => Some(group_words(g) + 1),
-        Strategy::Simd(
-            SimdStrategy::Matrix(MatrixStrategy::Mac(_))
-            | SimdStrategy::Agx(AgxStrategy::MatMad(_)),
-        ) => Some(TILE_WORDS + 1),
-        _ => exchange_words(s),
-    }
+    exchange_words(s).map(|words| words + 1)
 }
 
 /// Whether strategy `s` exchanges values or synchronizes between the lanes of a simdgroup, so
@@ -252,9 +245,10 @@ pub fn check(
         && cx.families.mesh.partial_groups
         && strategy.iter().flatten().any(divergent::is_sync);
     // The guards' demotions join `cross` only once nothing refuses.
-    let planned = match (divergent_site(cx, strategy, u), partial) {
-        (None, false) => Ok(None),
-        _ => divergent::plan(cx, strategy, u, divergent::SyncSet::Emulated, m).map(Some),
+    let set = divergent::SyncSet::Emulated;
+    let planned = match partial || divergent::separated(cx, strategy, u, set) {
+        false => Ok(None),
+        true => divergent::plan(cx, strategy, u, set, m).map(Some),
     };
     if given.is_none() {
         m.release(u.ledger_bytes());
@@ -325,32 +319,6 @@ pub fn check(
         cx.facts.insert(fact);
     }
     Ok(())
-}
-
-/// The first synchronization of the tier (`divergent::is_sync`: an emulated site, or a
-/// threadgroup barrier) outside workgroup-uniform control flow, as `(block, instruction)`.
-fn divergent_site(
-    cx: &SelectCx<'_>,
-    strategy: &[Option<Strategy>],
-    u: &Uniformity,
-) -> Option<(u32, u32)> {
-    for (b, block) in cx.body.blocks.iter() {
-        if u.is_uniform(b) {
-            continue;
-        }
-        for id in block.inst_ids() {
-            let site = cx
-                .values
-                .inst(id)
-                .and_then(|v| strategy.get(v.index()))
-                .and_then(Option::as_ref)
-                .is_some_and(|s| divergent::is_sync(s) && !crate::lower::texture::shared_slice(s));
-            if site {
-                return Some((b.raw(), id.raw()));
-            }
-        }
-    }
-    None
 }
 
 /// The emulated tier's module-scope objects: the threadgroup's thread count, the scratch, and the

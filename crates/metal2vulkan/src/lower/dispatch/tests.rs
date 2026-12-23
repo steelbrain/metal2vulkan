@@ -48,7 +48,7 @@ fn plan(form: LocalSizeForm, multi_region: bool) -> DispatchPlan {
 /// invocation is live ([`KernelDecl::live`]).
 fn module(dp: &DispatchPlan) -> TypedModule {
     let mut mb = ModuleBuilder::new();
-    let decl = KernelDecl::declare(&mut mb, dp, &SpecDefaults::default()).expect("declare");
+    let decl = KernelDecl::declare(&mut mb, dp).expect("declare");
     let u32_ = mb
         .ty(Type::Int {
             width: 32,
