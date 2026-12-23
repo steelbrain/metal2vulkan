@@ -25,12 +25,11 @@
 //!   output, which the function stores rotated as the image's channels are.
 //! - **What no such factor gives is refused:** Metal's destination alpha in a color factor, the
 //!   saturated source alpha, the blend color's red, green or blue, and different color and alpha
-//!   operations (`rotated_blend` refuses them `NotImplemented(Format)`). The fragment function's
-//!   own blend over an ordered read of the texel is not built: link refuses the pipeline
-//!   (`color_writes::rotated_blend_in_shader`, `NotImplemented(FramebufferFetch)`). A factor of
-//!   the second source (Metal's own second output beside one the rotation needs, or any `Source1`
-//!   factor where no Vulkan state gives the blend) stays `NotImplemented(Format)`. A one minus a value the function would compute is not offered
-//!   among Vulkan's factors: it would round apart from the blend's own.
+//!   operations, and Metal's own second output beside one the rotation needs (`rotated_blend`
+//!   refuses them `NotImplemented(Format)`, naming `FormatCause::RotatedBlend`). The fragment
+//!   function's own blend over an ordered read of the texel is not built. A one minus a value the
+//!   function would compute is not offered among Vulkan's factors: it would round apart from the
+//!   blend's own.
 //!
 //! **Rounding.** Apple's blend does not compute every factor pair alike in its color and alpha
 //! arithmetic, and the rotation moves Metal's blue into the image's alpha and Metal's alpha into
@@ -46,7 +45,7 @@
 
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, Unsupported};
+use crate::error::{Capability, Error, Feature, FormatCause, Unsupported};
 use crate::metal::state::{alpha_factor, blend_factors, blend_op};
 use crate::metal::{BlendFactor, BlendOperation};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
@@ -303,7 +302,7 @@ pub(crate) fn rotated_blend(
     let Some(plain) = blend_factors(a, p)? else {
         return Ok(None);
     };
-    let refused = || Error::from(Unsupported::not_implemented(Feature::Format));
+    let refused = || Error::from(Unsupported::format_use(FormatCause::RotatedBlend));
     if a.rgb_blend_operation != a.alpha_blend_operation {
         return Err(refused());
     }

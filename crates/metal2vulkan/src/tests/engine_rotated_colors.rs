@@ -12,9 +12,9 @@
 //!   last shuffle fills) through Vulkan's `SRC1` factors where the device blends dual-source and
 //!   the function writes no more attachments than its dual-source limit, else names the feature
 //!   or the limit; one no Vulkan factor gives is refused on every device
-//!   (`NotImplemented(FramebufferFetch)`: the function's own blend over an ordered read of the
-//!   texel is not built); alpha to coverage over the image is refused `NotImplemented(Format)` at
-//!   the attachment;
+//!   (`FormatCause::RotatedBlend`: the function's own blend over an ordered read of the
+//!   texel is not built); alpha to coverage over the image is refused at the attachment
+//!   (`FormatCause::RotatedCoverage`);
 //! - a blend not exact by construction records `PrecisionNote::RotatedBlendRounding`.
 //!
 //! No GPU is used. `llvm-as` assembles the fixture; a missing tool skips visibly.
@@ -22,7 +22,7 @@
 use crate::budget::Budget;
 use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::{Device, DeviceDescription};
-use crate::error::{Attachment, Capability, Error, Feature, Needs};
+use crate::error::{Attachment, Capability, Cause, Error, Feature, FormatCause, Needs};
 use crate::library::Library;
 use crate::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat, VertexFormat};
 use crate::pipeline::descriptor::{
@@ -296,8 +296,12 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
             match dev.compile_render_pipeline(&d, &Budget::standard()) {
                 Err(Error::Unsupported(u)) => {
                     assert_eq!(
-                        (u.feature, &u.needs),
-                        (Feature::FramebufferFetch, &Needs::NotImplemented),
+                        (u.feature, &u.needs, u.cause),
+                        (
+                            Feature::Format,
+                            &Needs::NotImplemented,
+                            Some(Cause::Format(FormatCause::RotatedBlend))
+                        ),
                         "{stem}: {c:?}"
                     );
                     let at = u.location.as_ref().and_then(|l| l.attachment());
@@ -318,8 +322,12 @@ fn argb8_attachments_take_the_output_mask_and_blend_rotated() {
                 // The refusal names the attachment's pixel format.
                 assert_eq!(u.attachment_format, Some(PixelFormat::ARGB8Unorm), "{stem}");
                 assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::Format, Needs::NotImplemented)
+                    (u.feature, u.needs, u.cause),
+                    (
+                        Feature::Format,
+                        Needs::NotImplemented,
+                        Some(Cause::Format(FormatCause::RotatedCoverage))
+                    )
                 );
                 let at = u.location.as_ref().and_then(|l| l.attachment());
                 assert_eq!(at, Some(Attachment::Color(0)), "{stem}");

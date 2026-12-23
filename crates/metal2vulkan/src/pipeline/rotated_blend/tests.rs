@@ -231,7 +231,7 @@ fn every_admitted_blend_stores_metals_rotated() {
                             Err(e) => {
                                 assert_eq!(
                                     e,
-                                    Unsupported::not_implemented(Feature::Format).into(),
+                                    Unsupported::format_use(FormatCause::RotatedBlend).into(),
                                     "{a:?}"
                                 );
                                 refused += 1;
@@ -374,7 +374,7 @@ fn blends_no_factor_gives_are_refused_typed() {
     ] {
         assert_eq!(
             rotated_blend(&a, &p),
-            Err(Unsupported::not_implemented(Feature::Format).into()),
+            Err(Unsupported::format_use(FormatCause::RotatedBlend).into()),
             "{a:?}"
         );
     }

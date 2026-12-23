@@ -3852,7 +3852,7 @@ same colour with the larger mantissas.
   with its precision and ordering limits (`PrecisionNote::ExtendedRangeFetch`).
   Without ordered reads, overlapping fragments of one draw can miss earlier writes.
   An RGB equation that needs a blend constant or second source is refused
-  (`NotImplemented(Format)`). Minimum and maximum ignore the factors.
+  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). Minimum and maximum ignore the factors.
 - A `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
   (screen: `One` and `OneMinusSourceColor`) reads that factor from a second output, Vulkan's
   dual-source blend (below), on a device with `dualSrcBlend` (Chosen by a query, under Floor). On a
@@ -3886,7 +3886,7 @@ same colour with the larger mantissas.
   extended-range target and a picture differs from Metal's; the exact form, an ordered read of
   the attachment where the device has the pixel interlock, then goes back to the planner.
   A blend that needs the blend colour or a second output of the function's own is refused
-  (`NotImplemented(Format)`). With `dualSrcBlend` a Vulkan blend whose destination factor
+  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`). With `dualSrcBlend` a Vulkan blend whose destination factor
   reads the source's colour, or `BGRA10_XR`'s source alpha, reads it from a second output at
   attachment 0. Such a blend at another attachment, or beside another written one, is refused where
   it passes the device's `maxFragmentDualSrcAttachments` (`DualSourceBlending`, naming the limit),
@@ -3986,7 +3986,7 @@ same colour with the larger mantissas.
     writes some of its channels, or covers by its alpha at attachment 0: the translator's refusal
     of the device's lack of the format (`Error::Translation`, `Unsupported` of `Format`);
   - a fragment function's read (`[[color(n)]]`) of a word attachment: the translator's
-    `NotImplemented(Format)`;
+    `NotImplemented(Format)` naming `FormatCause::WordRead`;
   - a shader write of such a texture where the device does not store its own format:
     `Gap::StorageElement` (below); no storage view is made of the word;
   - an imported, exported or surface plane of such a format that would render through its word,
@@ -7666,7 +7666,7 @@ cache is answered compile-required on both.
     the limit): Vulkan divides the instance index only with that feature and a rate within that
     limit;
   - a format the device's query does not report for `VERTEX_BUFFER`, except the scaled forms
-    above (`Format`, with the format), and `FloatRGB9E5` on every device (`Format`, not implemented:
+    above (`Format`, with the format), and `FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implemented:
     of those profiles only lavapipe's reports the format, and its fetch answers 0 for the fourth
     component, where Metal and Vulkan give 1);
   - more fixed-function attributes or layouts than `maxVertexInputAttributes` or
@@ -9055,12 +9055,14 @@ cache is answered compile-required on both.
   an `Error::Translation` (the conformance ledger's 22 such rows). Each is built on the runtime's
   own fetch form, the attachment's pushed texture (`PushField::FetchedColor`), if a guest meets it:
   - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
-    twins and `RGB10A2Unorm_sRGB`), refused naming `FramebufferFetch`, not implemented;
+    twins and `RGB10A2Unorm_sRGB`), refused naming `FormatCause::ExtendedRangeBlend`, not
+    implemented;
   - a write of some of the codes one word of an extended-range attachment holds (the `_sRGB`
     twins', the two-plane one's colour word among them, under a mask of some of those codes), refused
-    naming `FramebufferFetch`, not implemented;
+    naming `FormatCause::ExtendedRangeMask`, not implemented;
   - a blend no Vulkan state gives on an attachment whose image holds its channels rotated
-    (`ARGB8Unorm` reading destination alpha), refused naming `FramebufferFetch`, not implemented;
+    (`ARGB8Unorm` reading destination alpha), refused naming `FormatCause::RotatedBlend`, not
+    implemented;
   - a word attachment written under a mask of some of its channels, which takes its format's own
     attachment and is refused where the device lacks that format;
   - a logic operation on a device without `logicOp`, refused naming

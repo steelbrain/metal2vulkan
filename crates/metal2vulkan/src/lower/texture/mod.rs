@@ -264,7 +264,9 @@ use crate::air::intrinsics::{
 };
 use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Users, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{invariant, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
+use crate::error::{
+    invariant, Error, Feature, FormatCause, ImageblockCause, LowerFamily, Unsupported,
+};
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::sampler::Sampling;
@@ -1418,7 +1420,7 @@ pub fn select(
         };
         for index in slots {
             if extended_range(cx, ImageRef::Slot(index))?.is_some() {
-                return Err(Unsupported::not_implemented(Feature::Format).into());
+                return Err(Unsupported::format_use(FormatCause::ExtendedRangeTexture).into());
             }
         }
     }
@@ -1906,7 +1908,7 @@ fn select_image(
         let whole = texel
             .is_none_or(|(f, _)| matches!(f.conv, TexelConv::F32 | TexelConv::F16) && f.lanes == 4);
         if !whole || shape.dim == ImageDim::Buffer || matches!(t.op, TexOp::Atomic(_)) {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
+            return Err(Unsupported::format_use(FormatCause::ExtendedRangeTexture).into());
         }
         if matches!(t.op, TexOp::Read | TexOp::Write) {
             cx.families.arith.converts(form);

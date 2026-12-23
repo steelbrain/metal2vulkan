@@ -22,7 +22,7 @@
 //!   or bfloat one's too.
 //! - Refused, typed: a blended attachment the function writes, a fetch of the attachment
 //!   (`NotImplemented(Format)`, on every device), a mask of some of the codes one word holds
-//!   (`NotImplemented(FramebufferFetch)`, on every device: their merge over an ordered read of the
+//!   (`FormatCause::ExtendedRangeMask`, on every device: their merge over an ordered read of the
 //!   attachment is not built, `blended_pipelines`), an
 //!   integer or a `float` output (Metal's pipeline errors, `ColorAttachment`), a fragment compiled
 //!   without the pipeline's attachments (`NeedsInput(ColorWrites)`).
@@ -1133,8 +1133,12 @@ fn unmodelled_extended_range_targets_are_refused() {
                     // Their merge over an ordered read of the attachment is not built.
                     match linked.expect_err(&what) {
                         Error::Unsupported(u) => assert_eq!(
-                            (u.feature, u.needs),
-                            (Feature::FramebufferFetch, Needs::NotImplemented),
+                            (u.feature, u.needs, u.cause),
+                            (
+                                Feature::Format,
+                                Needs::NotImplemented,
+                                Some(Cause::Format(FormatCause::ExtendedRangeMask))
+                            ),
                             "{what} red mask"
                         ),
                         e => panic!("{what} red mask: {e}"),

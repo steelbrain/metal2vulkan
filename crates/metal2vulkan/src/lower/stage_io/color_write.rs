@@ -68,11 +68,13 @@ pub(crate) fn plan(
     }
     if held.blends_float() && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         use crate::device::VkFeature as VF;
-        use crate::error::{Attachment, Capability, Error, Feature, RuntimeInput, Unsupported};
+        use crate::error::{
+            Attachment, Capability, Error, Feature, FormatCause, RuntimeInput, Unsupported,
+        };
         use crate::pipeline::sym::SampledType;
 
         if !rules.iter().flatten().all(|&r| computes(r)) {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
+            return Err(Unsupported::format_use(FormatCause::FloatBlend).into());
         }
         // The device orders the read within a draw through the attachment's coherent tile image, or
         // through its input attachment where the device has no feedback loop.

@@ -728,30 +728,6 @@ pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor, p: &DevicePr
     extended_unorm_blend(c, p).is_some_and(|b| !b.stores_source(c.pixel_format))
 }
 
-/// Whether color attachment `c`, of an extended-range form that holds its three color codes in
-/// one raw component (`BGR10_XR`, the two-plane forms' color word, and their `_sRGB` twins), is
-/// written unblended under a mask of some of those codes ([`merges_extended`]): no mask of the
-/// raw components keeps one code of a word and writes another, and the fragment function's merge
-/// of its codes into the word over an ordered read of the attachment is not built, so link refuses
-/// it (`lower::fragment::fetch::computed_write_refused`).
-pub(crate) fn merged_extended(c: &ColorAttachmentDescriptor) -> bool {
-    merges_extended(c.pixel_format, c.write_mask, c.blending_enabled)
-}
-
-/// [`merged_extended`] of an attachment of `pf` written under `mask`, blended where `blended`.
-pub(crate) fn merges_extended(
-    pf: metal::PixelFormat,
-    mask: metal::ColorWriteMask,
-    blended: bool,
-) -> bool {
-    use metal::format::ExtendedRange as X;
-    use metal::ColorWriteMask as M;
-    let word = matches!(X::of(pf), Some(X::Bgr10 { .. } | X::Planes { .. }));
-    let rgb = M::RED.union(M::GREEN).union(M::BLUE);
-    let color = mask & rgb;
-    word && !blended && !color.is_empty() && color != rgb
-}
-
 /// The word view through which profile `p`'s device renders color attachment `index` of a
 /// render pipeline, described by `c`, that covers by alpha where `alpha_to_coverage`
 /// (`ColorForm::Word`): `metal::format::WordAttachment::of` the attachment's format,
@@ -822,37 +798,6 @@ pub(crate) fn add_plane_inputs(inputs: &mut crate::pipeline::LoweringInputs) {
             inputs.input_attachments.insert(plane, SampledType::Float);
         }
     }
-}
-
-/// Whether the blend into color attachment `c` of a render pipeline on `p` is one the fragment
-/// function would compute itself over an ordered read of the attachment, which is not built (link
-/// refuses it, `lower::fragment::fetch::computed_write_refused`): an attachment held with its
-/// channels rotated (`ARGB8Unorm` in `R8G8B8A8_UNORM`, `metal::format::rotated_channels`) whose
-/// blend no Vulkan state on the rotated image gives (`rotated_blend` refuses it
-/// `NotImplemented(Format)`: Metal's destination alpha in a color factor, the saturated source
-/// alpha, the blend color's red, green or blue, different color and alpha operations), whose
-/// factors read no second source. One whose factors read a second source stays
-/// `NotImplemented(Format)`.
-pub(crate) fn rotated_blend_in_shader(c: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {
-    if !metal::format::rotated_channels(c.pixel_format) || !c.blending_enabled {
-        return false;
-    }
-    let refused = Error::from(crate::error::Unsupported::not_implemented(
-        crate::error::Feature::Format,
-    ));
-    if rotated_blend(c, p).err() != Some(refused) {
-        return false;
-    }
-    let c = c.specialized();
-    let second = [
-        c.source_rgb_blend_factor,
-        c.destination_rgb_blend_factor,
-        c.source_alpha_blend_factor,
-        c.destination_alpha_blend_factor,
-    ]
-    .into_iter()
-    .any(reads_second_output);
-    !second
 }
 
 /// The second output's lanes of color attachment `c` on `p` ([`HeldColor::factors`]): those of an

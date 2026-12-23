@@ -7,7 +7,7 @@
 //!
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
-use crate::error::{Attachment, Error, Feature, Needs};
+use crate::error::{Attachment, Cause, Error, Feature, FormatCause};
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::link::RenderLinkInputs;
@@ -59,8 +59,11 @@ fn a_color_input_of_a_rotated_attachment_is_refused() {
         match compile_with(&fast, "fbl8_over_loaded", p, &inputs) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::Format, Needs::NotImplemented),
+                    (u.feature, u.cause),
+                    (
+                        Feature::Format,
+                        Some(Cause::Format(FormatCause::RotatedRead))
+                    ),
                     "{stem}"
                 );
                 let at = u.location.as_ref().and_then(|l| l.attachment());

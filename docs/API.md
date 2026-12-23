@@ -1143,7 +1143,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   stores and `graphics` gives the attachment that format; a pass clears it to the word of Metal's
   clear. Exact, for a write unblended (or blended one and zero). Another blend and a mask of some
   of its channels are refused as the device lacking the format; a color input of one is
-  `NotImplemented(Format)`.
+  `NotImplemented(Format)` naming `FormatCause::WordRead`.
 - An 8-bit sRGB attachment of one or two channels (`R8Unorm_sRGB`, `RG8Unorm_sRGB`) the device
   does not render renders through an `R8_UINT` or `R16_UINT` view of its texture the same way,
   where the device samples the format's own image (the RTX 5080 samples `R8_SRGB` and does not
@@ -1155,7 +1155,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   own image (the RTX 5080's `R8G8_SRGB`, lavapipe's `R8_SRGB` and `R8G8_SRGB`), no word serves it:
   the runtime makes no texture of the format (`Gap::TextureFormat`), and a pipeline into such an
   attachment is refused as the device lacking the format. A partial mask, and a blend of one other than one and zero, are refused as the device lacking the
-  format; a color input of one is `NotImplemented(Format)`.
+  format; a color input of one is `NotImplemented(Format)` naming `FormatCause::WordRead`.
 - An `RGB9E5Float` attachment the device does not render (the RTX 5080) renders through an
   `R32_UINT` view of its texture: the fragment function writes Metal's word of a `float` output
   (each channel clamped to `[0, 65408]`, a NaN 0, the exponent of the largest, every mantissa
@@ -1166,7 +1166,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   `half` otherwise: exact, but where the `half` reaches a conversion through a phi, a select, a
   lane's move, or a conversion read elsewhere too (`half-output-precision`). A blend, or a mask of
   some of its channels, is refused as the device lacking the format; a color input of one is
-  `NotImplemented(Format)`.
+  `NotImplemented(Format)` naming `FormatCause::WordRead`.
 - A multisampled texture of one of these formats, on a device that samples the format but
   renders it at no count (the RTX 5080), is the runtime's `Gap::TextureFormat`: the device's image
   of a format without the colour attachment feature takes one sample alone, and the runtime holds
@@ -1213,14 +1213,16 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   fetching draw after the earlier draws of its pass. Linking refuses an attachment the read
   cannot take: none attached, or one of another numeric class than the read's
   (`InvalidDescriptor` at the color attachment), or one of a rotated or Y'CbCr format, or an
-  extended-range one held raw (`Unsupported{Format}`). Metal's tile holds an attachment of
+  extended-range one held raw (`Unsupported{Format}` naming `FormatCause::RotatedRead`,
+  `VideoRead` or `ExtendedRangeRead`). Metal's tile holds an attachment of
   Apple's extended-range formats (`BGR10_XR`, `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB`
   twins) as `half` through the render pass and rounds it to the codes only at the store, so a
   read or a blend after an earlier draw's write sees that draw's `half`, which the stored codes do
   not keep. A read of a `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or `RGB10A8_2P_XR10` attachment
   decodes the stored code and records `PrecisionNote::ExtendedRangeFetch`. Reads and blends
   of `BGRA10_XR_sRGB` and `RGB10A8_2P_XR10_sRGB` are refused on every device
-  (`Unsupported{Format}` at the color attachment, a read naming its cause `FormatCause::ExtendedRangeRead`). A read of an
+  (`Unsupported{Format}` at the color attachment, naming `FormatCause::ExtendedRangeRead` or
+  `FormatCause::ExtendedRangeBlend`). A read of an
   `RGB10A8_2P_XR10` attachment whose function may use the input's alpha lane takes that lane from
   the attachment's alpha plane at the fragment's pixel, its byte's value rounded to `half`.
   With the attachment feedback loop the consumer pushes the second-plane array's element
@@ -1259,7 +1261,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   It fetches the destination at the current pixel and sample only when the equation uses
   its color, sharing the fetch plan with any explicit color input. A mask of alpha alone
   or none adds no blend or destination read. Minimum and maximum ignore the factors. A weighted RGB term that needs a blend constant or a second source
-  returns `NotImplemented(Format)`. The runtime refuses resolves that would average
+  returns `NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`. The runtime refuses resolves that would average
   nonlinear codes.
   A linear `BGR10_XR` or `BGRA10_XR` attachment is the UNORM image of its bits: the function writes each
   channel as the code Metal stores (its `float` output rounded to `half`, nearest even, then a
@@ -1317,7 +1319,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
   `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A blend
   needing a blend constant or a second output of the function's own is refused
-  (`NotImplemented(Format)`).
+  (`NotImplemented(Format)` naming `FormatCause::ExtendedRangeBlend`).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
   of set 2's array at the texture's index. A function lowered for it
@@ -2630,10 +2632,7 @@ category, and says what makes an operation carry the note and what may differ. E
   default mode, with the same bound (a `half` texel's `RG11B10Float` channel too; measured on an
   Apple M3 Max, macOS 27.0.1, by the conformance crate's probe `texture_write_rounding_storage`:
   262,112 half-float channels and 196,583 `RG11B10Float` channels of each texel type, each within
-  one code of the default's); and a fragment function's
-  blend into an `ARGB8Unorm` attachment over its input attachment where no Vulkan blend state on its rotated
-  image gives Metal's (a destination alpha in a color factor, say), whose result the attachment's
-  write converts; and a render pipeline's private logic operation that the fragment function
+  one code of the default's); and a render pipeline's private logic operation that the fragment function
   computes on a device without `logicOp` into an 8- or 16-bit unorm or snorm attachment, which
   converts the output to the codes it operates on by the device's `float` product rounded to
   nearest even where Metal rounds the exact product (the two differ only near a half-code tie).

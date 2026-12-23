@@ -6639,14 +6639,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
 | `point-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws and index buffers): Metal states no clipping rule for a point (`MTLPrimitiveType.point`; the MSL specifica… |
-| `vertex-format-constant-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-constant-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-float4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-float4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-half4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-half4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
-| `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
+| `vertex-format-constant-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-constant-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-float4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-float4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-half4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-half4` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
+| `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`FormatCause::SharedExponentVertex`, not implement… |
 | `host-page-writes-kernel-store-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
 | `host-page-writes-visibility-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
 | `discard-quad-sum-placement` | The device lacks shaderQuadControl (vulkaninfo: KosmicKrisp on the Apple M3 Max, m3-max-61179; the UHD Graphics 630's Windows driver 101.2145, m3-max-61190; eve… |

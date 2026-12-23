@@ -95,7 +95,7 @@
 //!   documented padding, where Metal's measured store writes ones.
 
 use crate::device::DeviceProfile;
-use crate::error::{Error, Feature, FormatCause, Unsupported};
+use crate::error::{Error, FormatCause, Unsupported};
 use crate::metal::state::{blend_factors, reads_second_output};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
@@ -498,7 +498,8 @@ pub(crate) fn notes(pf: PixelFormat, b: &ExtendedUnormBlend) -> Vec<PrecisionNot
 /// Vulkan's blend of attachment `a`, of `BGR10_XR` or `BGRA10_XR`, or of `RGB10A8_2P_XR10`'s color
 /// plane, on `p` (the module docs): `None` without blending or for a shader blend,
 /// `NotImplemented(Format)` where neither covers the blend (naming `FormatCause::TwoPlaneBlend`
-/// for `RGB10A8_2P_XR10`), and the descriptor's own errors. A blend of Metal's own second
+/// for `RGB10A8_2P_XR10`, `FormatCause::ExtendedRangeBlend` for the others), and the descriptor's
+/// own errors. A blend of Metal's own second
 /// output still goes through the dual-source feature check.
 pub(crate) fn extended_blend(
     a: &ColorAttachmentDescriptor,
@@ -517,9 +518,12 @@ pub(crate) fn extended_blend(
     let Some(plain) = blend_factors(a, p)? else {
         return Ok(None);
     };
-    let refused = || match planes(pf) {
-        true => Error::from(Unsupported::format_use(FormatCause::TwoPlaneBlend)),
-        false => Error::from(Unsupported::not_implemented(Feature::Format)),
+    let refused = || {
+        let cause = match planes(pf) {
+            true => FormatCause::TwoPlaneBlend,
+            false => FormatCause::ExtendedRangeBlend,
+        };
+        Error::from(Unsupported::format_use(cause))
     };
     // A factor of Metal's own second output, folded or read, is not covered.
     if plain.reads_second_output() {

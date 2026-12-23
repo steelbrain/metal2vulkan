@@ -26,16 +26,16 @@
 //! writes there (`InvalidDescriptor(ColorAttachment)`: Metal's pipeline validation asserts that
 //! the format is not blendable). A `bfloat` output is refused before, as Metal's compiler rejects
 //! it. A blend into a raw `BGRA10_XR_sRGB` or `RGB10A8_2P_XR10_sRGB` attachment is not
-//! implemented on any device (`Feature::Format`, `fetch::codes_round_the_tile`).
+//! implemented on any device (`FormatCause::ExtendedRangeBlend`, `fetch::codes_round_the_tile`).
 //! `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and
 //! `RGB10A8_2P_XR10`, held as the UNORM codes of their bits, are not attachments of this module,
-//! and blend as `pipeline::extended_blend` says (`stage_io::extended_unorm_color`). A padded form's blend would be the function's own, over an
-//! ordered read of the attachment, which is not built: it is refused on every device
-//! (`fetch::computed_write_refused`). A dual-source second output to such an attachment is stored
-//! nowhere, as an unblended write reads none.
+//! and blend as `pipeline::extended_blend` says (`stage_io::extended_unorm_color`). A padded form's
+//! blend would be the function's own, over an ordered read of the attachment, which is not built: it
+//! is refused on every device by the same cause. A dual-source second output to such an attachment
+//! is stored nowhere, as an unblended write reads none.
 
 use super::word_color::lane_or;
-use crate::error::{DescriptorError, Error, Feature, MetalAnswer, Unsupported};
+use crate::error::{DescriptorError, Error, Feature, FormatCause, MetalAnswer, Unsupported};
 use crate::lower::arith::extended_range;
 use crate::lower::arith::texel_round::{self, HalfRounding};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -84,15 +84,10 @@ pub(super) fn plan(
         };
         return Err(Error::InvalidDescriptor(invalid));
     }
-    // A blend into an `_sRGB` twin of Apple's extended-range forms, held raw, whatever the device
-    // orders.
-    if e.blended && crate::lower::fragment::fetch::codes_round_the_tile(e.form) {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
-    }
-    // A padded form's blend, which the function would compute over an ordered read of the
-    // attachment.
+    // A blend into an `_sRGB` twin of Apple's extended-range forms, held raw, and a padded form's,
+    // which the function would compute over an ordered read of the attachment.
     if e.blended {
-        return Err(crate::lower::fragment::fetch::computed_write_refused().into());
+        return Err(Unsupported::format_use(FormatCause::ExtendedRangeBlend).into());
     }
     if !matches!(fmt, FloatFmt::F32 | FloatFmt::Half) {
         return Err(Unsupported::not_implemented(Feature::Format).into());

@@ -17,11 +17,10 @@
 //!
 //! **Writes over the texel.** A write no Vulkan blend or write mask gives would be computed by the
 //! function over an ordered read of the attachment, which is not built: a padded extended-range
-//! attachment's blend, a write of some of the codes one word of such an attachment holds
-//! (`color_writes::merged_extended`), and a blend no Vulkan state gives on an attachment held with
-//! its channels rotated (`color_writes::rotated_blend_in_shader`) are refused on every device
-//! ([`computed_write_refused`]); so is a private logic operation the device lacks
-//! (`pipeline::private_state`).
+//! attachment's blend (`FormatCause::ExtendedRangeBlend`), a write of some of the codes one word of
+//! such an attachment holds (`FormatCause::ExtendedRangeMask`), and a blend no Vulkan state gives on
+//! an attachment held with its channels rotated (`FormatCause::RotatedBlend`) are refused on every
+//! device; so is a private logic operation the device lacks (`pipeline::private_state`).
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample, in draw order per sample, with `[[position]]`'s x
@@ -60,15 +59,6 @@ use crate::spirv::ir::{Constant, ConvOp, MemAccess, Type as SType};
 /// attachment, and a blend into one, are not implemented (`Feature::Format`, module docs).
 pub(crate) fn codes_round_the_tile(form: ExtendedRange) -> bool {
     !form.padded() && !form.bfloat()
-}
-
-/// The refusal of a write the fragment function would compute over its own ordered read of the
-/// attachment, on every device (module docs): a padded extended-range attachment's blend, a write
-/// of some of the codes one word of such an attachment holds, and a blend no Vulkan state gives on
-/// an attachment held with its channels rotated. No device's blend unit or write mask gives them,
-/// and their form over the read is not built.
-pub(crate) fn computed_write_refused() -> Unsupported {
-    Unsupported::not_implemented(Feature::FramebufferFetch)
 }
 
 /// Whether `pf` is a 16-bit float color format, whose blend of a `half` output of a module

@@ -6,7 +6,7 @@
 //! The function's own blend over an ordered read of the attachment is not built, so on every
 //! committed profile `rt6_samples`' `half4` and `float4` fills under premultiplied source-over and
 //! one plus one, `xrb_dual`'s second-source blends and a write mask of some of the channels are
-//! refused `NotImplemented(FramebufferFetch)`; a blend into an `_sRGB` twin of Apple's
+//! refused `NotImplemented(Format)`, naming `FormatCause::ExtendedRangeBlend`; a blend into an `_sRGB` twin of Apple's
 //! extended-range forms, which Metal's tile holds as `half`, is refused (`blended_pipelines`). No
 //! GPU is used.
 //!
@@ -16,7 +16,7 @@ use std::path::Path;
 
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription, DeviceProfile};
-use crate::error::{DescriptorError, Error, Feature, MetalAnswer, Needs};
+use crate::error::{Cause, DescriptorError, Error, Feature, FormatCause, MetalAnswer, Needs};
 use crate::library::Library;
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
 use crate::pipeline::artifact::RenderPipeline;
@@ -144,7 +144,7 @@ fn pipeline(
     dev.compile_render_pipeline(&d, &Budget::standard())
 }
 
-/// A blend into a padded attachment is refused `NotImplemented(FramebufferFetch)` on every
+/// A blend into a padded attachment is refused by `FormatCause::ExtendedRangeBlend` on every
 /// committed profile, under every blend and mask here (the module docs).
 #[test]
 fn a_blend_into_a_padded_attachment_is_refused_on_every_device() {
@@ -184,8 +184,12 @@ fn a_blend_into_a_padded_attachment_is_refused_on_every_device() {
                             pipeline(&dev, (bc, vertex, fragment), attachment(pf, factors, mask));
                         match made.map(drop) {
                             Err(Error::Unsupported(u)) => assert_eq!(
-                                (u.feature, u.needs),
-                                (Feature::FramebufferFetch, Needs::NotImplemented),
+                                (u.feature, u.needs, u.cause),
+                                (
+                                    Feature::Format,
+                                    Needs::NotImplemented,
+                                    Some(Cause::Format(FormatCause::ExtendedRangeBlend))
+                                ),
                                 "{what}"
                             ),
                             other => panic!("{what}: {other:?}"),

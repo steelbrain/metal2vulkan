@@ -498,8 +498,8 @@ impl Unsupported {
         }
     }
 
-    /// The refusal of the use `cause` names of an extended-range colour attachment
-    /// (`Feature::Format`, not implemented); the caller names the attachment.
+    /// The refusal of the use `cause` names of a format (`Feature::Format`, not implemented); the
+    /// caller names the attachment.
     pub(crate) fn format_use(cause: FormatCause) -> Unsupported {
         Unsupported {
             cause: Some(Cause::Format(cause)),
@@ -613,8 +613,8 @@ pub enum Cause {
     Identity(IdentityCause),
     /// A kernel's partial-threadgroups variant's refusal (`Feature::PartialThreadgroups`).
     PartialThreadgroups(PartialThreadgroupsCause),
-    /// A colour attachment's format refused for a use the format alone does not name
-    /// (`Feature::Format`, [`Needs::NotImplemented`], at the attachment).
+    /// A format refused for a use the format alone does not name (`Feature::Format`,
+    /// [`Needs::NotImplemented`], at the attachment where it is a colour attachment's).
     Format(FormatCause),
     /// The stage interface's refusal (`Feature::Lowering(LowerFamily::StageIo)`,
     /// [`Needs::NotImplemented`]).
@@ -1009,10 +1009,11 @@ pub enum ImageblockCause {
     TwoImageblocks,
 }
 
-/// The use of a colour attachment of one of the extended-range forms (`metal::format::ExtendedRange`
-/// and `BGR10_XR`, `BGRA10_XR`) that is refused `Feature::Format` ([`Needs::NotImplemented`]) at
-/// the attachment, on every device, where the format serves the pipeline's other uses of it.
-/// Refusals that meet the same use name the same cause, wherever the translator meets it.
+/// The use of a format that is refused `Feature::Format` ([`Needs::NotImplemented`]), at the colour
+/// attachment where the format is one's: a use the translator does not build, where the format
+/// serves other uses. An `ExtendedRange` cause is of an extended-range format
+/// (`metal::format::ExtendedRange`, `BGR10_XR` and `BGRA10_XR` among them). Refusals that meet the
+/// same use name the same cause, wherever the translator meets it.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FormatCause {
@@ -1025,6 +1026,20 @@ pub enum FormatCause {
     /// Alpha to coverage over such an attachment 0: the function writes raw texels or codes there,
     /// whose alpha the device's coverage cannot read, and Metal's coverage there is unmeasured.
     ExtendedRangeCoverage,
+    /// A blend into such an attachment that neither Vulkan's blend of its codes nor the fragment
+    /// function's own gives: any blend of one held raw (a padded form's, which the function would
+    /// compute over an ordered read of the attachment, and that of an `_sRGB` twin whose `half`
+    /// Metal's tile holds through the pass), and one of `BGR10_XR`, its twin or `BGRA10_XR` that
+    /// needs the blend colour or a second output of the function's own.
+    ExtendedRangeBlend,
+    /// A write mask of some of the channels one component of such an attachment's raw texel holds,
+    /// or of some of a bfloat form's: no mask of the raw components keeps one code of a word and
+    /// writes another.
+    ExtendedRangeMask,
+    /// An access of a texture bound in such a form past the ones the translator emulates over the
+    /// raw texels: an imageblock slice's write, an atomic, a texture buffer's access, or a sampling
+    /// the emulated filter does not build.
+    ExtendedRangeTexture,
     /// A blend of an `RGB10A8_2P_XR10` attachment whose color terms read what its color plane's
     /// Vulkan blend cannot: the destination alpha, which its alpha plane holds (a source or
     /// destination factor of it, or the saturated source alpha); the source color as a destination
@@ -1044,6 +1059,39 @@ pub enum FormatCause {
     /// makes the pipeline, but no texture of the format with more than one sample, so none could
     /// draw into one.
     TwoPlaneSamples,
+    /// A blend no Vulkan state gives on an attachment whose image holds Metal's channels rotated
+    /// (`ARGB8Unorm`): Metal's destination alpha in a color factor, the saturated source alpha, the
+    /// blend color's red, green or blue, different color and alpha operations, or a factor of the
+    /// function's own second output beside one the rotation needs.
+    RotatedBlend,
+    /// Alpha to coverage over such an attachment 0: Vulkan's coverage reads the output's alpha,
+    /// which holds Metal's blue.
+    RotatedCoverage,
+    /// A fragment output of fewer than four channels to such an attachment, or to one that holds
+    /// Metal's alpha in red (`A8Unorm`).
+    RotatedOutput,
+    /// A fragment function reads (`[[color(n)]]`) such an attachment, whose texels its view gives
+    /// in the image's order.
+    RotatedRead,
+    /// A fragment function reads (`[[color(n)]]`) an attachment held as the unsigned integer words
+    /// of its texels (`metal::format::WordAttachment`), of which the read decodes none.
+    WordRead,
+    /// A fragment function reads (`[[color(n)]]`) an attachment of a YCbCr format or of a packed
+    /// 10-bit one (`R10Unorm_PACKED`, `RG10Unorm_PACKED`).
+    VideoRead,
+    /// A blend into a two-plane YCbCr `_sRGB` format: whether Metal's tile blends the texels'
+    /// linear values or their encoding is unmeasured.
+    YCbCrBlend,
+    /// A blend into an `A8Unorm` attachment on a device that renders the format's own image and
+    /// blends only the `R8_UNORM` one that holds the alpha in red, for which the function did not
+    /// write it.
+    AlphaInRedBlend,
+    /// A blend of a 32-bit float attachment without native blending that the fragment function
+    /// does not compute: a factor of the blend colour or of a second output.
+    FloatBlend,
+    /// A vertex attribute of `FloatRGB9E5`, whose fixed-function fetch Vulkan requires of no
+    /// device.
+    SharedExponentVertex,
 }
 
 /// The structure a kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`)

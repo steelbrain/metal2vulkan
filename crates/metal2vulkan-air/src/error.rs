@@ -769,8 +769,8 @@ pub enum Feature {
     Float64Arithmetic,
 
     // ---- Textures and samplers (lowering B2, B3) ----
-    /// A pixel or vertex format not supported for the required use; a read of an extended-range
-    /// colour attachment and alpha to coverage over one name their cause (`FormatCause`).
+    /// A pixel or vertex format not supported for the required use; a use the format alone does not
+    /// name, such as a blend or a read of a colour attachment, names its cause (`FormatCause`).
     Format,
     /// Divergent implicit-LOD sampling or LOD query through a multi-candidate handle.
     DivergentImplicitLod,
@@ -809,10 +809,9 @@ pub enum Feature {
     // ---- Stages and fragment (lowering B7, B9) ----
     /// Raster order groups without fragment shader interlock.
     RasterOrderGroups,
-    /// Framebuffer fetch in a shape not implemented (a write the function would compute over its
-    /// own read of the attachment), or that needs a feature the device lacks (sample-rate shading
-    /// for a multisampled pass's read, or an attachment feedback loop or rasterization-order
-    /// colour reads for a `BGR10_XR` or `BGRA10_XR` shader blend that needs the destination).
+    /// Framebuffer fetch that needs a feature the device lacks (sample-rate shading for a
+    /// multisampled pass's read, or an attachment feedback loop or rasterization-order colour reads
+    /// for a `BGR10_XR` or `BGRA10_XR` shader blend that needs the destination).
     FramebufferFetch,
     /// `[[primitive_id]]` in a fragment function on a device without geometry or tessellation
     /// shaders, whose fragment stage reads it from a varying: behind a mesh function or a plain

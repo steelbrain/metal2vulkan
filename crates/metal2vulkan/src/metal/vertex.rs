@@ -7,7 +7,9 @@
 
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, DescriptorError, Error, Feature, TessellationCause, Unsupported};
+use crate::error::{
+    Capability, DescriptorError, Error, Feature, FormatCause, TessellationCause, Unsupported,
+};
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::vk;
 
@@ -175,7 +177,7 @@ pub enum AttributeFetch {
 /// draw through it at a base instance other than 0), a format
 /// the profile cannot fetch as `VERTEX_BUFFER` ([`Feature::Format`], with that format usage), and
 /// `FloatRGB9E5`, whose fixed-function fetch a conformant device's answer differs from
-/// (`Feature::Format`, not implemented).
+/// (`FormatCause::SharedExponentVertex`).
 pub(crate) fn fetch_as(
     vk_format: vk::Format,
     step: VertexStepFunction,
@@ -216,7 +218,7 @@ pub(crate) fn fetch_as(
     // No buffer robustness is enabled, so nothing bounds fixed-function input
     // (VUID-vkCmdDraw-None-02721): the device's own bounds stand.
     if !fixed_function_format(vk_format) {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
+        return Err(Unsupported::format_use(FormatCause::SharedExponentVertex).into());
     }
     if !profile.supports_format(vk_format, FormatUsage::VertexBuffer) {
         // Each integer component of a scaled input fits exactly in f32. The pulled fetch
@@ -585,7 +587,7 @@ pub(crate) mod tests {
         for (step, rate) in [(S::PerVertex, 1), (S::PerInstance, 1)] {
             assert_eq!(
                 attribute_fetch(VertexFormat::FloatRGB9E5, step, rate, dev.profile()),
-                Err(Unsupported::not_implemented(Feature::Format).into()),
+                Err(Unsupported::format_use(FormatCause::SharedExponentVertex).into()),
                 "{step:?}"
             );
             assert!(matches!(

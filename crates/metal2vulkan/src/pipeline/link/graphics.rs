@@ -239,12 +239,18 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
             let refused = Unsupported::format_use(FormatCause::ExtendedRangeRead);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
-        if metal::format::rotated_channels(pf)
-            || metal::format::ycbcr_renders(pf)
+        let cause = if metal::format::rotated_channels(pf) {
+            Some(FormatCause::RotatedRead)
+        } else if metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
             || metal::format::packed_codes(pf)
         {
-            let refused = Unsupported::not_implemented(Feature::Format);
+            Some(FormatCause::VideoRead)
+        } else {
+            None
+        };
+        if let Some(cause) = cause {
+            let refused = Unsupported::format_use(cause);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
         }
         if sampled_type(pf).unwrap_or(SampledType::Float) != texels {
@@ -532,7 +538,7 @@ pub fn graphics_state(
                         && metal::format::ycbcr_format(a.pixel_format)
                             .is_some_and(|f| f.reads == metal::format::YCbCrReads::Srgb);
                     if blended && srgb_twin {
-                        return Err(Unsupported::not_implemented(Feature::Format).into());
+                        return Err(Unsupported::format_use(FormatCause::YCbCrBlend).into());
                     }
                     let descriptor_mask = color_write_mask(a.write_mask)?;
                     let descriptor_mask = match (alpha_red, rotated) {
@@ -545,29 +551,13 @@ pub fn graphics_state(
                     // is empty whatever the descriptor's.
                     let mut write_mask = match extended {
                         _ if !written_here => vk::ColorComponentFlags::empty(),
-                        // A mask of some of the codes one word holds, which the function would
-                        // merge into the word over an ordered read of the attachment: not built.
-                        Some(form) => extended_write_mask(form, descriptor_mask).map_err(|e| {
-                            match color_writes::merged_extended(a) {
-                                true => {
-                                    crate::lower::fragment::fetch::computed_write_refused().into()
-                                }
-                                false => e,
-                            }
-                        })?,
+                        Some(form) => extended_write_mask(form, descriptor_mask)?,
                         None => descriptor_mask,
                     };
                     let blend = match (replaced || unwritten_extended, rotated) {
                         (true, _) => None,
                         (false, false) => blend_factors(a, p)?,
                         (false, true) if alpha_red => alpha_in_red_blend(a, p)?,
-                        // A blend no Vulkan state on the rotated image gives, which the function
-                        // would compute over an ordered read of the attachment: not built.
-                        (false, true) if color_writes::rotated_blend_in_shader(a, p) => {
-                            return Err(
-                                crate::lower::fragment::fetch::computed_write_refused().into()
-                            );
-                        }
                         // The second output the rotation needs is the function's only beside
                         // a first output to the attachment; without one the draw writes nothing
                         // there whatever the blend (its mask is empty).
@@ -609,7 +599,7 @@ pub fn graphics_state(
                     // The format holds Metal's alpha in red for these usages exactly where the
                     // function wrote it there (`alpha_in_red`, of the attachment usage alone).
                     if (mapping.emulation == FormatEmulation::AlphaInRed) != alpha_red {
-                        return Err(Unsupported::not_implemented(Feature::Format).into());
+                        return Err(Unsupported::format_use(FormatCause::AlphaInRedBlend).into());
                     }
                     let format = mapping.format;
                     Ok(ColorAttachmentState {
@@ -1035,7 +1025,7 @@ fn reads_alpha_to_coverage(
     if reads
         && r.color_attachments[0].is_some_and(|a| metal::format::rotated_channels(a.pixel_format))
     {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::RotatedCoverage);
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }
     Ok(reads)
@@ -1126,10 +1116,9 @@ fn uniform_blend(
 /// code and zeroes its word's low six bits, every word of each tile it stores alike: an Apple M3
 /// Max and an M4, byte-identical). A mask of some of the channels one component holds
 /// (`BGR10_XR`'s word, `RGB10A2Unorm_sRGB`'s, the two-plane forms' color word) is
-/// `NotImplemented(Format)` here: no mask of the raw components keeps one code of a word and
-/// writes another. The merge of such a mask's codes into the word over an ordered read of the
-/// attachment (`color_writes::merged_extended`) is not built: the caller refuses it
-/// (`fetch::computed_write_refused`). A bfloat form's channels
+/// `NotImplemented(Format)`, naming `FormatCause::ExtendedRangeMask`: no mask of the raw components
+/// keeps one code of a word and writes another, and the function's merge of such a mask's codes
+/// into the word over an ordered read of the attachment is not built. A bfloat form's channels
 /// are its own (red; red and green; all four), each a raw component; a mask of some of them is
 /// unmeasured and refused as above.
 fn extended_write_mask(
@@ -1153,7 +1142,7 @@ fn extended_write_mask(
     if let ExtendedRange::Planes { .. } = form {
         let color = kept & (C::R | C::G | C::B);
         if !color.is_empty() && color != C::R | C::G | C::B {
-            return Err(Unsupported::not_implemented(Feature::Format).into());
+            return Err(Unsupported::format_use(FormatCause::ExtendedRangeMask).into());
         }
         let word = if color.is_empty() { C::empty() } else { C::R };
         let alpha = if kept.contains(C::A) {
@@ -1168,7 +1157,7 @@ fn extended_write_mask(
         return Ok(swap_red_blue(kept));
     }
     if kept != channels {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
+        return Err(Unsupported::format_use(FormatCause::ExtendedRangeMask).into());
     }
     Ok(match form.raw_components() {
         1 => C::R,

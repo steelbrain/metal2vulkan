@@ -167,7 +167,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
     let extended = held.raw();
     // A word attachment's element holds the word, which the read decodes none of.
     if held.word().is_some() {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::WordRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     let (codes, plane) = match held.unorm() {
@@ -217,7 +217,7 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
             ..
         }
     ) {
-        let refused = Unsupported::not_implemented(Feature::Format);
+        let refused = Unsupported::format_use(FormatCause::RotatedRead);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
     // Two reads of one attachment must agree on its numeric class (one element class).

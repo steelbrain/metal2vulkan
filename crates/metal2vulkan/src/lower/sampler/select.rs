@@ -6,7 +6,7 @@ use crate::air::intrinsics::{ImageDim, ImageShape, LodMode, TexOp, TexRole, Text
 use crate::air::ir::{BinOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::requirements::{VkFeature, VkLimit};
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Capability, Error, Feature, FormatCause, LowerFamily, Unsupported};
 use crate::lower::access::handle::HandleTarget;
 use crate::lower::select::SelectCx;
 use crate::lower::texture::{
@@ -1155,7 +1155,7 @@ fn select_extended(
     let Call { at, inst, t, args } = call;
     let ops = Operands { t, args };
     let shape = t.image;
-    let refused = || -> Error { Unsupported::not_implemented(Feature::Format).into() };
+    let refused = || -> Error { Unsupported::format_use(FormatCause::ExtendedRangeTexture).into() };
     let access = cx
         .families
         .texture

@@ -180,7 +180,7 @@ pub enum FormatEmulation {
     /// rotates too; Metal stores, clears, masks, resolves and blends the format as `RGBA8Unorm`
     /// with its channels rotated. Admitted for those usages, and for blending
     /// through the factors `pipeline::rotated_blend` finds Metal's blend in; a blend no such
-    /// factor gives is refused (`pipeline::color_writes::rotated_blend_in_shader`).
+    /// factor gives is refused (`pipeline::rotated_blend`).
     RotatedView,
     /// A render pass's color attachment of a two-plane YCbCr format Metal renders into
     /// ([`ycbcr_renders`]): `R16G16B16A16_SFLOAT` of the values the pass leaves in each texel (the

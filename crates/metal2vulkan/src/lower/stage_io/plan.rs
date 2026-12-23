@@ -11,8 +11,8 @@ use crate::air::intrinsics::{AirIntrinsic, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
 use crate::error::{
-    Attachment, Capability, Error, Feature, ImageblockCause, LowerFamily, StageIoCause,
-    TessellationCause, Unsupported,
+    Attachment, Capability, Error, Feature, FormatCause, ImageblockCause, LowerFamily,
+    StageIoCause, TessellationCause, Unsupported,
 };
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -1868,7 +1868,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             ) = (float, held.form)
             {
                 if link.form.lanes != 4 {
-                    let refused = Unsupported::not_implemented(Feature::Format);
+                    let refused = Unsupported::format_use(FormatCause::RotatedOutput);
                     return Err(refused.at_attachment(Attachment::Color(attachment)).into());
                 }
                 (rotated, alpha_red) = (true, alpha_in_red);

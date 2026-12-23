@@ -2608,7 +2608,7 @@ fn packed_ten_bit_attachments_link_render_pipelines() {
             assert_eq!(
                 link(&[&va, &read], &inputs, &p).map(|_| ()),
                 Err(tied(
-                    Unsupported::not_implemented(Feature::Format),
+                    Unsupported::format_use(crate::error::FormatCause::VideoRead),
                     Attachment::Color(0)
                 ))
             );

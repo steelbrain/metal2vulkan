@@ -122,11 +122,11 @@ pub(super) fn plan(
         } else if covered(e.pixel_format, &b) {
             cx.precision.extend(notes(e.pixel_format, &b));
         } else {
-            return Err(match e.plane {
-                Some(_) => Unsupported::format_use(FormatCause::TwoPlaneBlend),
-                None => Unsupported::not_implemented(Feature::Format),
-            }
-            .into());
+            let cause = match e.plane {
+                Some(_) => FormatCause::TwoPlaneBlend,
+                None => FormatCause::ExtendedRangeBlend,
+            };
+            return Err(Unsupported::format_use(cause).into());
         }
     }
     let sp = &mut cx.families.stage_io;
