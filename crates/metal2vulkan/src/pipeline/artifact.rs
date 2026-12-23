@@ -1770,15 +1770,13 @@ pub enum PrecisionNote {
     /// and on no grid (the Apple M3 Max, macOS 27.0.1: an offset of 0.999 read at 0.999, one of
     /// `1e9` extrapolated to `1e9`, every step of a 1/512-pixel sweep a step of its own, a NaN or
     /// infinite offset NaN). The module reads `GLSL.std.450 InterpolateAtOffset` at the offset
-    /// moved to the device's origin (the pixel center, less a half; on MoltenVK, whose
-    /// SPIRV-Cross hands the offset to Metal plus 7/16, less 7/16), clamped to the device's
+    /// less a half, as GLSL.std.450 measures it from the pixel center, clamped to the device's
     /// `[minInterpolationOffset, maxInterpolationOffset]`, which Vulkan requires
     /// (`VUID-RuntimeSpirv-Offset-06344` to `-06347`), a NaN to the minimum. The device then
-    /// rounds the offset to its `subPixelInterpolationOffsetBits` (at least 4: sixteenths), so the
-    /// read lies within half a step of Metal's where the offset is in range, and at the range's
-    /// nearer end where it is not (Metal: past the pixel, or NaN). On MoltenVK, where Metal reads
-    /// the offset itself, the read is Metal's within the range (`[-1/16, 15/16]` from the corner
-    /// on the M3 Max, whose limits are `[-0.5, 0.5]`).
+    /// rounds the offset to its `subPixelInterpolationOffsetBits` (at least 4: sixteenths), so on a
+    /// device that reads from the center as GLSL.std.450 states the read lies within half a step of
+    /// Metal's where the offset is in range, and at the range's nearer end where it is not (Metal:
+    /// past the pixel, or NaN).
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
