@@ -816,9 +816,10 @@ enum Offsets {
 
 /// The member a load through `ptr` reads ([`Located`]) in each argument buffer it may read
 /// ([`within`]), `depth` argument buffers inside the parameter's. The member is known when every
-/// offset the load may read lies in it, when the offset is one dynamic element index over an array
-/// the member lies in (`strided_member`), or when the offsets span a run of adjacent single-handle
-/// members of one access that the load's alignment keeps it at the start of (`member_run`).
+/// offset the load may read lies in it, in the one element they reach of an array of argument
+/// buffers, when the offset is one dynamic element index over an array the member lies in
+/// (`strided_member`), or when the offsets span a run of adjacent single-handle members of one
+/// access that the load's alignment keeps it at the start of (`member_run`).
 fn located<'e>(
     e: &'e Entry,
     mp: &MemoryPlan,
@@ -848,6 +849,14 @@ fn located_in<'e>(
     } = within;
     let member = match offsets {
         Offsets::Span { lo, hi } => {
+            // Offsets in one element of an array of argument buffers name the member at the same
+            // place of the first, as a run-time element index does (`strided_member`).
+            let (lo, hi) = match element.map(i64::from) {
+                Some(size) if size > 0 && lo.div_euclid(size) == hi.div_euclid(size) => {
+                    (lo.rem_euclid(size), hi.rem_euclid(size))
+                }
+                _ => (lo, hi),
+            };
             let (Ok(lo), Ok(hi)) = (u64::try_from(lo), u64::try_from(hi)) else {
                 return Err(refused(Abc::MemberOffset));
             };
