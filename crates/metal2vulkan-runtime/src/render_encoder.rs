@@ -4674,21 +4674,32 @@ impl RenderCommandEncoder {
             access.reads() && (self.pass.held()).any(|attachment| attachment.hazard_id() == id[0]);
         let declared = &mut self.declared;
         declared.held |= held;
-        declared.host_write |= access.writes() && host;
-        if access.writes() && declared.unstored_write.is_none() {
-            declared.unstored_write = unstored;
+        // The facts a draw holds take the declared writes alone (`Facts::find`, `overs_after`), and
+        // one that adds nothing to those made leaves them as they are; each draw looks at the
+        // declared reads itself.
+        let mut changed = false;
+        if access.writes() {
+            changed |= host && !declared.host_write;
+            declared.host_write |= host;
+            if declared.unstored_write.is_none() {
+                changed |= unstored.is_some();
+                declared.unstored_write = unstored;
+            }
         }
         match (declared.each.iter_mut()).find(|(each, ..)| *each == id) {
-            Some((_, each, ..)) => *each = merge(*each, access),
+            Some((_, each, ..)) => {
+                let merged = merge(*each, access);
+                changed |= access.writes() && *each != merged;
+                *each = merged;
+            }
             None => {
+                changed |= access.writes();
                 declared.copied += over::copied(texture.as_deref());
                 declared.samples_away += away::moves(texture.as_deref());
                 declared.each.push((id, access, texture, span, place));
             }
         }
-        // The facts a draw holds take the declared writes alone (`Facts::find`, `overs_after`);
-        // each draw looks at the declared reads itself.
-        if access.writes() {
+        if changed {
             self.changed();
         }
         Ok(())
