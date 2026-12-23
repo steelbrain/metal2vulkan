@@ -22,8 +22,8 @@ use crate::pipeline::sym::{AirUserKey, HandleClass, ImageAccess, ImageDim, PushF
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::ids::{GlobalId, TypeId};
 use crate::spirv::ir::{
-    natural_layout, ConstBits, Constant, Dim, ExecModel, ImageType, ImageUsage, IoDecor, IoDir,
-    LayoutRule, StorageClass, Type, TypedModule,
+    natural_layout, ConstBits, Constant, Dim, ExecMode, ExecModel, ImageType, ImageUsage, IoDecor,
+    IoDir, LayoutRule, StorageClass, Type, TypedModule,
 };
 use crate::spirv::serialize::serialize;
 
@@ -314,7 +314,16 @@ pub(super) fn finish(mut b: ModuleBuilder, model: ExecModel) -> TypedModule {
     let mut f = b.function(void).expect("function");
     f.ret(None).expect("ret");
     let main = f.finish().expect("finish");
-    b.entry(model, main, Vec::new()).expect("entry");
+    let modes = match model {
+        ExecModel::MeshEXT => vec![
+            ExecMode::LocalSize { x: 1, y: 1, z: 1 },
+            ExecMode::OutputVertices { n: 3 },
+            ExecMode::OutputPrimitives { n: 1 },
+            ExecMode::OutputTriangles,
+        ],
+        _ => Vec::new(),
+    };
+    b.entry(model, main, modes).expect("entry");
     b.finalize().expect("finalize")
 }
 
@@ -1667,6 +1676,69 @@ fn an_evaluation_stage_s_outputs_fit_the_evaluation_output_limit() {
                     limit: VkLimit::MaxTessellationEvaluationOutputComponents,
                     required: 12,
                     available: 8
+                }]])
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A mesh function's outputs share locations as a vertex function's do, its per-vertex and its
+/// per-primitive ones never one: Vulkan decorates a whole location `PerPrimitiveEXT` or not.
+/// Beyond what packing fits, the pipeline is refused naming the limit.
+#[test]
+fn a_mesh_functions_outputs_share_locations_by_vertex_and_by_primitive() {
+    let mut p = profile("lavapipe");
+    let f = |n| io_ty(IoNumeric::Float, n);
+    let flat = Some(Interpolation::Flat);
+    let outputs = vec![
+        varying("a", f(1), None),
+        varying("b", f(1), None),
+        varying("c", f(2), None),
+        primitive_varying("d", f(1)),
+        primitive_varying("e", f(3)),
+        primitive_varying("g", f(1)),
+        varying("h", f(1), None),
+    ];
+    let ms = io_stage(Stage::Mesh, stage_io(vec![], outputs));
+    let mut io = stage_io(
+        ["a", "c", "d", "e"]
+            .into_iter()
+            .zip([f(1), f(2), f(1), f(3)])
+            .map(|(name, ty)| varying(name, ty, flat))
+            .collect(),
+        vec![],
+    );
+    io.primitive_inputs = vec![key("d"), key("e")];
+    let fs = io_stage(Stage::Fragment, io);
+    let mesh = LinkInputs::Mesh(Box::default());
+    // Reads first by decreasing width: e(3) d(1) per primitive, c(2) a(1) per vertex; then the
+    // unread b and h per vertex, and g per primitive.
+    let packed = BTreeMap::from([
+        (key("e"), (0, 0)),
+        (key("d"), (0, 3)),
+        (key("c"), (1, 0)),
+        (key("a"), (1, 2)),
+        (key("b"), (2, 0)),
+        (key("h"), (2, 1)),
+        (key("g"), (3, 0)),
+    ]);
+    p.edit(|x| {
+        x.limits.mesh.max_mesh_output_components = 4 * 4;
+        x.limits.max_fragment_input_components = 2 * 4;
+    });
+    let l = link(&[&ms, &fs], &mesh, &p).expect("packed");
+    assert_eq!(l.table.locations, packed);
+    p.edit(|x| x.limits.mesh.max_mesh_output_components = 3 * 4);
+    match link(&[&ms, &fs], &mesh, &p) {
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(u.feature, Feature::InterfaceComponents);
+            assert_eq!(
+                u.needs,
+                Needs::AnyOf(vec![vec![Capability::Limit {
+                    limit: VkLimit::MaxMeshOutputComponents,
+                    required: 16,
+                    available: 12,
                 }]])
             );
         }
