@@ -16,23 +16,37 @@ use crate::spirv::ir::{
     ImageType, ImageUsage, IoDir, MemAccess, StorageClass, Type, TypedModule,
 };
 
-/// How [`saturating`] differs from the translator's form ([`METAL`]).
+/// What [`saturating`] is made of: the translator's forms ([`METAL`], [`METAL_SHORT`]), or one of
+/// them changed in one step.
 #[derive(Clone, Copy, Debug)]
 struct Saturation {
     /// The NaN test: `(bits(x) & nan_mask) > 0x7f800000`.
     nan_mask: u64,
     lo: f32,
     hi: f32,
-    limit: f32,
+    /// The limit at or above which the maximum is selected, where it is.
+    limit: Option<f32>,
     swapped: bool,
+    /// The mask the converted integer passes through, where it does, a scalar for each lane.
+    mask: Option<[u64; 2]>,
 }
 
+/// The conversion to 32 bits.
 const METAL: Saturation = Saturation {
     nan_mask: 0x7fff_ffff,
     lo: 0.0,
     hi: 4_294_967_040.0,
-    limit: 4_294_967_296.0,
+    limit: Some(4_294_967_296.0),
     swapped: false,
+    mask: None,
+};
+
+/// The conversion to 16 bits, held in 32: the clamp gives the maximum, 65535, itself.
+const METAL_SHORT: Saturation = Saturation {
+    hi: 65_535.996,
+    limit: None,
+    mask: Some([0xffff; 2]),
+    ..METAL
 };
 
 /// The types [`saturating`] converts between: a float of `lanes` lanes, and an unsigned one.
@@ -83,8 +97,8 @@ fn splat(f: &mut FunctionBuilder<'_>, ty: TypeId, elem: TypeId, bits: &[u64]) ->
 }
 
 /// Metal's saturating conversion of the float `x` to unsigned as `lower::arith::math` lowers it,
-/// but as `how` differs: `NClamp` into `[0, largest float below 2^32]`, `OpConvertFToU`, the
-/// maximum where `x >= 2^32`, and 0 where `x` is a NaN.
+/// of the parts `how` states: `NClamp` into `[0, largest float below 2^32]`, `OpConvertFToU`, the
+/// maximum where `x >= 2^32`, and 0 where `x` is a NaN; then the mask of a narrower result.
 fn saturating(f: &mut FunctionBuilder<'_>, x: Value, t: Types, how: Saturation) -> Value {
     let floats = |f: &mut FunctionBuilder<'_>, v: f32| {
         splat(f, t.float, t.f32_, &vec![u64::from(v.to_bits()); t.lanes])
@@ -96,21 +110,38 @@ fn saturating(f: &mut FunctionBuilder<'_>, x: Value, t: Types, how: Saturation) 
     let r = f
         .convert(ConvOp::ConvertFToU, clamped, t.uint)
         .expect("convert");
-    let limit = floats(f, how.limit);
-    let over = f
-        .binary(BinOp::FOrdGreaterThanEqual, x, limit)
-        .expect("over");
-    let max = uints(f, 0xffff_ffff);
-    let r = f.select(over, max, r).expect("saturate");
+    let r = match how.limit {
+        Some(limit) => {
+            let limit = floats(f, limit);
+            let over = f
+                .binary(BinOp::FOrdGreaterThanEqual, x, limit)
+                .expect("over");
+            let max = uints(f, 0xffff_ffff);
+            f.select(over, max, r).expect("saturate")
+        }
+        None => r,
+    };
     let b = f.convert(ConvOp::Bitcast, x, t.uint).expect("bits");
     let mask = uints(f, how.nan_mask);
     let infinity = uints(f, 0x7f80_0000);
     let m = f.binary(BinOp::BitwiseAnd, b, mask).expect("magnitude");
     let nan = f.binary(BinOp::UGreaterThan, m, infinity).expect("nan");
     let zeros = uints(f, 0);
-    match how.swapped {
+    let r = match how.swapped {
         false => f.select(nan, zeros, r).expect("nan select"),
         true => f.select(nan, r, zeros).expect("nan select"),
+    };
+    match how.mask {
+        Some(mask) => {
+            let mask = splat(
+                f,
+                t.uint,
+                t.u32_,
+                mask.get(..t.lanes).expect("a lane's mask"),
+            );
+            f.binary(BinOp::BitwiseAnd, r, mask).expect("mask")
+        }
+        None => r,
     }
 }
 
@@ -155,10 +186,11 @@ fn texture_slot(index: u32) -> SlotRef {
 }
 
 /// A fragment that, as the identity domains lower it, fetches texture slot 0 at the fragment's own
-/// pixel (Metal's saturating `uint2(FragCoord.xy)`) through its element of a set-1 image array, at
+/// pixel (Metal's saturating `uint2(FragCoord.xy)`, [`METAL`], or as `conversion` states it) through
+/// its element of a set-1 image array, at
 /// the low word of the resource ID its push member (`PushField::SlotGuestBase`) holds, and only
 /// queries the size of slot 1's element; slot 0's ID used as `how` says.
-fn identity_module(how: Identity) -> TypedModule {
+fn identity_module(how: Identity, conversion: Saturation) -> TypedModule {
     let mut b = ModuleBuilder::new();
     let u32_ = b
         .ty(Type::Int {
@@ -298,7 +330,7 @@ fn identity_module(how: Identity) -> TypedModule {
         uint: uvec2,
         lanes: 2,
     };
-    let mut coord = saturating(&mut f, xy, pair, METAL);
+    let mut coord = saturating(&mut f, xy, pair, conversion);
     if how == Identity::TailInCoordinate {
         let zeros = splat(&mut f, uvec2, u32_, &[0, 0]);
         coord = f.select(never, zeros, coord).expect("coordinate select");
@@ -372,8 +404,117 @@ fn under_the_identity_domains_a_slots_element_is_its_binding() {
     ] {
         let mut meter = Meter::new(&Budget::default());
         let slots =
-            own_pixel_textures(&identity_module(how), placed, &mut meter).expect("analysis");
+            own_pixel_textures(&identity_module(how, METAL), placed, &mut meter).expect("analysis");
         assert_eq!(meter.ledger(), 0, "{how:?}: every charge released");
         assert_eq!(slots, want, "{how:?} {placed:?}");
+    }
+}
+
+/// A coordinate converted to 16 bits (`ushort2(FragCoord.xy)`) is the fragment's own pixel as one
+/// converted to 32 bits is: the clamp below `2^16` changes no pixel's coordinate, nor does a mask
+/// whose low 16 bits are ones, whatever else it holds, after either conversion. A clamp at 255 or
+/// at 65534, a mask that drops one of the low 16 bits on either axis, a lower bound of 1, a
+/// maximum selected from 255 up, a NaN test that takes a negative number for one, and its select's
+/// arms the other way round each leave the slot out.
+#[test]
+fn a_coordinate_of_sixteen_bits_or_more_is_the_fragments_own_pixel() {
+    let short = METAL_SHORT;
+    for (conversion, own) in [
+        (METAL, true),
+        (short, true),
+        (
+            Saturation {
+                mask: None,
+                ..short
+            },
+            true,
+        ),
+        (
+            Saturation {
+                mask: Some([0xffff; 2]),
+                ..METAL
+            },
+            true,
+        ),
+        (
+            Saturation {
+                mask: Some([0xffff_ffff, 0x1_ffff]),
+                ..METAL
+            },
+            true,
+        ),
+        (
+            Saturation {
+                hi: 65_535.0,
+                ..short
+            },
+            true,
+        ),
+        (
+            Saturation {
+                hi: 65_534.0,
+                ..short
+            },
+            false,
+        ),
+        (Saturation { hi: 255.0, ..short }, false),
+        (
+            Saturation {
+                hi: 255.0,
+                mask: Some([0xff; 2]),
+                ..short
+            },
+            false,
+        ),
+        (
+            Saturation {
+                mask: Some([0xff; 2]),
+                ..short
+            },
+            false,
+        ),
+        (
+            Saturation {
+                mask: Some([0xffff, 0x7fff]),
+                ..short
+            },
+            false,
+        ),
+        (
+            Saturation {
+                mask: Some([0xffff_fffe, 0xffff]),
+                ..METAL
+            },
+            false,
+        ),
+        (Saturation { lo: 1.0, ..short }, false),
+        (
+            Saturation {
+                limit: Some(255.0),
+                ..METAL
+            },
+            false,
+        ),
+        (
+            Saturation {
+                nan_mask: 0xffff_ffff,
+                ..short
+            },
+            false,
+        ),
+        (
+            Saturation {
+                swapped: true,
+                ..short
+            },
+            false,
+        ),
+    ] {
+        let mut meter = Meter::new(&Budget::default());
+        let module = identity_module(Identity::Fetch, conversion);
+        let slots = own_pixel_textures(&module, &[], &mut meter).expect("analysis");
+        assert_eq!(meter.ledger(), 0, "{conversion:?}: every charge released");
+        let want = if own { &[0, 1][..] } else { &[1][..] };
+        assert_eq!(slots, want, "{conversion:?}");
     }
 }

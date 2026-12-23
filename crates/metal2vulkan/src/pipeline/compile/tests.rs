@@ -2727,21 +2727,29 @@ fn a_render_pipeline_requires_its_framebuffer_sample_counts() {
 /// tail's fold of its member (`lower::push::fold_never_pushed`): owned fixture `own_pixel_tail`'s
 /// `opt_read_tinted` (the read beside a constant buffer) and `opt_read_two` (two textures read
 /// so) on every profile, and of `opt_read_and_first` only the texture it reads at its own pixel,
-/// not the one it reads at its first texel.
+/// not the one it reads at its first texel. The same where the coordinates are 16 bits wide: owned
+/// fixture `own_pixel_short`'s `ops_read_short` (`t.read(ushort2(in.position.xy))`) and
+/// `ops_read_narrowed` (converted to 32 bits first), but neither `ops_read_byte`, whose
+/// coordinates end at 255, nor `ops_read_low_byte`, which reads at their low 8 bits.
 #[test]
 fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
     use crate::device::requirements::VkFeature;
     let Some(bc) = fixture("tob_renders") else {
         return;
     };
-    let tail = crate::pipeline::testing::fixtures_dir().join("own_pixel_tail/own_pixel_tail.ll");
-    let tail = match llvm_assemble(&tail) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
+    let owned = |stem: &str| {
+        let ll = format!("own_pixel_tail/{stem}.ll");
+        match llvm_assemble(&crate::pipeline::testing::fixtures_dir().join(ll)) {
+            Ok(b) => Some(b),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                None
+            }
+            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
         }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected own_pixel_tail.ll: {why}"),
+    };
+    let (Some(tail), Some(short)) = (owned("own_pixel_tail"), owned("own_pixel_short")) else {
+        return;
     };
     let mut checks = std::collections::BTreeSet::new();
     let mut profiles: Vec<(&str, crate::device::profile::DeviceProfile)> = [
@@ -2773,6 +2781,10 @@ fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
             (&tail, "opt_read_tinted", &[0]),
             (&tail, "opt_read_two", &[0, 1]),
             (&tail, "opt_read_and_first", &[0]),
+            (&short, "ops_read_short", &[0]),
+            (&short, "ops_read_narrowed", &[0]),
+            (&short, "ops_read_byte", &[]),
+            (&short, "ops_read_low_byte", &[]),
         ] {
             let a = crate::pipeline::testing::compile(module, entry, &p)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));

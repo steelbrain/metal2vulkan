@@ -10,23 +10,27 @@
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own
 //! pixel, `first_texel_fragment` at the first texel, and `colored_fragment` writes the vertices'
-//! colour. `llvm-as` assembles them; without it the test skips visibly.
+//! colour; `own_pixel_tail/own_pixel_short`'s `ops_read_short` reads at the fragment's own pixel
+//! through 16-bit coordinates. `llvm-as` assembles them; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, read, readable, run, state, two_slices, Buffers, BLUE, SIDE,
+        descriptor, examples, floats, library, read, readable, run, state, two_slices, Buffers,
+        BLUE, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        ColorAttachmentDescriptor, Device, Error, HostBytes, IndexClass, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, Region, RenderPassDescriptor, StorageMode, StoreAction,
-        TextureDescriptor, TextureType, TextureUsage,
+        ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes, IndexClass,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
+    use metal2vulkan_devtools::fixtures_dir;
 
     /// Whether a read in place on `device`, without the feedback loop, needs no barrier after the
     /// draws before it, whatever their pipelines (`floor::Capabilities::raster_order`, on a driver
@@ -167,9 +171,9 @@ mod on_device {
     }
 
     /// A pass over a shader-read `RGBA8Unorm` render target, cleared to black, draws reading the
-    /// target through a texture (at the fragment's own pixel, or at its first texel), then blue
-    /// over it, then, after a memory barrier, each pixel read plus green: every texel is then blue
-    /// plus green, on every device. With the loop both reading draws read through it: the first
+    /// target through a texture (at the fragment's own pixel, through coordinates of 32 bits or of
+    /// 16, or at its first texel), then blue over it, then, after a memory barrier, each pixel read
+    /// plus green: every texel is then blue plus green, on every device. With the loop both reading draws read through it: the first
     /// moves the image to the feedback layout, the rendering ended and begun again around the move,
     /// as the move orders the pass's clear before the read; the read after the barrier, at the
     /// fragment's own pixel, waits on one by-region barrier inside the rendering
@@ -195,9 +199,21 @@ mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
+        let Some(short) = self::library(&fixtures_dir().join("own_pixel_tail/own_pixel_short.ll"))
+        else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                short.function(name).expect("the function"),
+            ))
+        };
+        let mut narrow = RenderPipelineDescriptor::new(function("ops_vertex"));
+        narrow.fragment = Some(function("ops_read_short"));
+        narrow.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device(Label::InPlaceReads, |name, _, device| {
             let looped = device.core().feedback_loop;
-            (device.grant_indices(IndexClass::Texture, 4096, 2))
+            (device.grant_indices(IndexClass::Texture, 4096, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
@@ -212,7 +228,8 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             for (case, (reading, index, own_pixel)) in [
                 ("own pixel", (&own, 4096, true)),
-                ("first texel", (&first, 4097, false)),
+                ("own pixel at 16 bits", (&narrow, 4097, true)),
+                ("first texel", (&first, 4098, false)),
             ] {
                 let reading = state(name, &device, reading);
                 let color = readable(&device, PixelFormat::RGBA8Unorm, 1, index);
