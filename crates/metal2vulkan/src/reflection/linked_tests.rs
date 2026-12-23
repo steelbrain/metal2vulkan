@@ -832,6 +832,34 @@ fn one_creation_specializes_each_stage_once() {
     keys.expect("the keys");
 }
 
+/// A pipeline whose private sample mask drops a sample has its fragment function lowered for its
+/// key, from the entry the creation's `StageEntries` holds: one more read of it, no decode apart.
+#[test]
+fn a_private_sample_mask_s_lowering_reads_the_shared_entry() {
+    use crate::cache::VariantKey;
+    use crate::device::Device;
+    let Some(library) = library() else {
+        return;
+    };
+    let description = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
+    let device = Device::from_queries(description).expect("lavapipe");
+    let mut descriptor = RenderPipelineDescriptor::new(source(&library, "varying_vertex"));
+    descriptor.fragment = Some(source(&library, "depth_writing_fragment"));
+    descriptor.color_attachments[0] = color();
+    descriptor.depth_format = Some(crate::metal::PixelFormat::Depth32Float);
+    descriptor.raster_sample_count = 4;
+    let counts = |descriptor: &RenderPipelineDescriptor| {
+        let shared = StageEntries::new();
+        (device.render_variant_key(descriptor, &VariantKey::new(), &Budget::standard(), &shared))
+            .expect("the keys");
+        shared.counts()
+    };
+    let (made, found) = counts(&descriptor);
+    descriptor.private.sample_mask = 0b0101;
+    assert!(crate::pipeline::private_state::applied_masks(&descriptor).is_some());
+    assert_eq!(counts(&descriptor), (made, found + 1));
+}
+
 /// Whether a stage uses a direct texture or sampler is decided from its arguments' roles and use
 /// alone: the owned fixture `examples/icb_direct_arguments.ll` with the kernels' output buffer and
 /// the fragment functions' texture of types the reflection refuses (a `quaternion` buffer, a

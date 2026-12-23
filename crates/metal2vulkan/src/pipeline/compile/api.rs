@@ -457,7 +457,8 @@ impl Device {
                             Some(&varyings),
                             &uniform,
                         );
-                        let compiled = self.stage(source, inputs, &mut Meter::new(b))?;
+                        let compiled =
+                            self.fragment_stage(source, inputs, Some(entries), &mut Meter::new(b))?;
                         pass.sample_mask = crate::pipeline::private_state::shader_sample_mask(
                             d,
                             compiled.artifact(),
@@ -677,8 +678,6 @@ impl Device {
         })
     }
 
-    /// A stage from its source: compiled now under `inputs`, or taken as compiled (link and
-    /// relocate only) when it was compiled for this device's profile.
     /// [`Device::stage`] of a render pipeline's fragment stage `src`, reading a `Function`
     /// stage's specialized entry from `entries` where the pipeline made one there
     /// (`reads_primitive_id_varying`).
@@ -697,6 +696,8 @@ impl Device {
         }
     }
 
+    /// A stage from its source: compiled now under `inputs`, or taken as compiled (link and
+    /// relocate only) when it was compiled for this device's profile.
     fn stage(
         &self,
         src: &StageSource,
