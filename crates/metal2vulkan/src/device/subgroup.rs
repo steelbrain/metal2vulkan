@@ -466,7 +466,8 @@ pub fn requirement(t: Tier, stage: Stage, model: &SubgroupModel) -> SubgroupRequ
 /// (`lower::simd::quad_only`) takes its quads from the subgroup at the size the device gives
 /// (`Tier::Direct` under [`quad_requirement`]): the 32 lanes are needed only by operations that
 /// read outside a quad, so the pin to 32 stays only where 32 is the stage's narrowest size. The
-/// stage runs the class's operations with full subgroups, its narrowest size is below 32, and
+/// stage runs the class's operations with full subgroups, its narrowest size is below 32, its
+/// widest is at most 32 (a quad's vote reads the first word of the subgroup's mask, 32 lanes), and
 /// every size it runs is a multiple of 4, so a quad is four aligned lanes of one subgroup (Vulkan
 /// 9.27.9). Read from the size range and the operation classes alone.
 pub fn quad_free(class: &SimdClass, stage: Stage, model: &SubgroupModel) -> bool {
@@ -485,6 +486,7 @@ pub fn quad_free(class: &SimdClass, stage: Stage, model: &SubgroupModel) -> bool
         && st.full_subgroups
         && st.sizes.min >= 4
         && st.sizes.min < 32
+        && st.sizes.max <= 32
 }
 
 /// The subgroup requirement of a [`quad_free`] function: full subgroups, no pinned size, the size
