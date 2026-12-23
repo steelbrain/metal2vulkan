@@ -2062,7 +2062,7 @@ impl Pool {
         }
         // Noted under the lock, or placed by the commits it was noted at, the marks rise along
         // the queue, and a later mark waits for no less: the entries whose waits are over are its
-        // first, which the block-maker thread hands on in one round.
+        // first, which the block-maker thread hands on in one pass.
         let mark = marked.unwrap_or_else(|| self.mark());
         let at = (state.held).partition_point(|&((_, commits), _)| commits <= mark.commits);
         state.held.insert(at, ((object, mark.commits), mark.wait));
@@ -3311,6 +3311,14 @@ impl State {
         counters.set(Gauge::FreesInFlight, self.freeing.len() as u64);
     }
 
+    /// The next internal asked of the block-maker thread that it makes now: a parameter ring's
+    /// block has a device address, so none while the consumer is `replaying`
+    /// ([`replaying`](Self::replaying)).
+    fn asked_now(&self, replaying: bool) -> Option<Internal> {
+        (Internal::ALL.into_iter())
+            .find(|&i| self.asked[i.index()] && !(replaying && i == Internal::RingBlock))
+    }
+
     /// Whether `internal` is asked of the block-maker thread or being made there.
     fn pending(&self, internal: Internal) -> bool {
         self.asked[internal.index()] || self.making == Some(internal)
@@ -3634,16 +3642,18 @@ pub(crate) fn stock(core: &Core) {
 /// The block-maker thread, until the device's teardown or a quiesce stops it. Off every caller's
 /// path, in order: it makes the unit a take waits for ([`Pool::await_unit`]); it takes up each
 /// internal asked of it and makes it ([`Internal`]), the device's fixed-size ones ahead of the
-/// frees and the makes ahead of need, so an ask made during a make is made after it; it frees one
-/// thing given back whose wait is over, an imported or exported block (then it runs an import's
-/// release), other memory of the device's own, or an object held for work; it makes an allocation
+/// frees and the makes ahead of need, so an ask made during a make is made after it; it hands on
+/// the objects held for work whose wait is over, all of those there, and only then, or where there
+/// is none, makes or frees memory: it frees one thing given back whose wait is over, an imported or
+/// exported block (then it runs an import's release) or other memory of the device's own, in a
+/// pass that handed no object on; it makes an allocation
 /// of a class that holds no wholly free unit ([`State::whole`]), having the consumer map it before
 /// it joins the pool; and it frees an idle allocation that is due ([`idle_due`]), after the
 /// consumer's unmap of it, or a preprocess region or parameter ring block the idle rules of their
 /// own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a further
-/// staging region that is due ([`crate::submit::Work::idle_region`]). Each pass frees at most one
-/// thing given back and then weighs the idle rule, so what is idle goes while releases keep coming,
-/// one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything idle,
+/// staging region that is due ([`crate::submit::Work::idle_region`]). Each pass hands on the
+/// objects or frees at most one thing given back, and then weighs the idle rule, so what is idle
+/// goes while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything idle,
 /// the further staging regions and the ring's idle blocks past the first included, but the reserve
 /// of a class that holds a block, and the first staging region while the device holds a block of
 /// the pool, and the idle recorders' command buffers over their bound
@@ -3673,7 +3683,7 @@ pub(crate) fn run(core: Arc<Core>) {
     // [`Metrics::sparse_bind_pending_max_nanos`](crate::Metrics::sparse_bind_pending_max_nanos)
     // as it is freed.
     let mut bind_since = None;
-    loop {
+    'pass: loop {
         // A free whose wait is not over holds, and a retirement round wakes it then.
         let mut held = false;
         if state.stop {
@@ -3734,9 +3744,7 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             pool.tell(&state);
         }
-        if let Some(internal) = (Internal::ALL.into_iter())
-            .find(|&i| state.asked[i.index()] && !(replaying && i == Internal::RingBlock))
-        {
+        if let Some(internal) = state.asked_now(replaying) {
             // Taken up before the make: an ask made while it runs (the ring asks again once it has
             // this make's block) is a new one, made next.
             state.asked[internal.index()] = false;
@@ -3753,11 +3761,12 @@ pub(crate) fn run(core: Arc<Core>) {
         // follow: the thread looks again within [`BIND_POLL_NANOS`].
         let mut binding = false;
         let mut settling = false;
-        // One thing given back a pass, at most: the objects held for work first, which go to the
-        // reaper with no free here, so no free of memory holds them; then the owned blocks, then
-        // the loose memory. The idle rule takes its turn in the same pass, so idle memory goes
-        // while releases keep coming.
-        let gave = 'given: {
+        // The objects held for work first, every one whose wait is over: they go to the reaper with
+        // no free here, so no make and no free of memory holds them. No more than were there as the
+        // pass came to them, and the look that finds the next one waiting, so the pass goes on to
+        // its other work while releases keep coming.
+        let mut handed = false;
+        for _ in 0..=state.held.len() {
             let object;
             (state, object) = ripe(
                 &core,
@@ -3768,20 +3777,37 @@ pub(crate) fn run(core: Arc<Core>) {
                 |a, b| a.1 < b.1,
                 |_| true,
             );
-            if let Some(((object, _), _)) = object {
-                drop(state);
-                // An index goes here, before the gauge falls, so every released index is vacated
-                // once nothing waits; an object goes to the reaper.
-                match object {
-                    Free::TextureIndex(..)
-                    | Free::TexelIndex(..)
-                    | Free::SamplerIndex(..)
-                    | Free::LevelElements(_) => crate::reaper::free(&core, object),
-                    _ => core.reaper.give(Job::Free(object)),
+            let Some(((object, _), _)) = object else {
+                // The oldest still waits, or none is left; else an earlier one came meanwhile.
+                if held || state.held.is_empty() {
+                    break;
                 }
-                core.counters.fall(Gauge::ReleasesWaiting);
-                state = pool.lock();
-                state.handing_off_release = false;
+                continue;
+            };
+            drop(state);
+            // An index goes here, before the gauge falls, so every released index is vacated
+            // once nothing waits; an object goes to the reaper.
+            match object {
+                Free::TextureIndex(..)
+                | Free::TexelIndex(..)
+                | Free::SamplerIndex(..)
+                | Free::LevelElements(_) => crate::reaper::free(&core, object),
+                _ => core.reaper.give(Job::Free(object)),
+            }
+            core.counters.fall(Gauge::ReleasesWaiting);
+            state = pool.lock();
+            state.handing_off_release = false;
+            handed = true;
+            // What a call waits for goes ahead of the rest.
+            if state.stop || state.awaited != [0, 0] || state.asked_now(replaying).is_some() {
+                continue 'pass;
+            }
+        }
+        // One piece of memory given back a pass, at most, and none in a pass that handed objects
+        // on: the owned blocks first, then the loose memory. The idle rule takes its turn in the
+        // same pass, so idle memory goes while releases keep coming.
+        let gave = 'given: {
+            if handed {
                 break 'given true;
             }
             let own;
@@ -3999,7 +4025,7 @@ const OWNED: usize = 1;
 /// an entry still waiting stays first and sets `held`. Only releases can come before it
 /// (`earlier`): blocks join at the back. The waits rise by their marks' commits for releases
 /// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
-/// thread, taking one after another, hands on each that is in one round. Where the oldest still
+/// thread, taking one after another, hands on each that is in one pass ([`run`]). Where the oldest still
 /// waits for a command buffer to be submitted ([`Wait::Commits`]), every entry of the queue waits
 /// behind it: their count goes to [`State::behind`] at `slot`, and 0 where the queue is empty or
 /// its oldest waits for no submission. For the queue of memory to free ([`OWNED`]), the
