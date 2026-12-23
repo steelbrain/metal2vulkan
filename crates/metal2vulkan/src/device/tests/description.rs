@@ -453,36 +453,30 @@ fn doc(api: &str, caps: &str, blocks: &str) -> String {
 
 #[test]
 fn extension_structures_need_their_extension_or_promotion() {
-    let atomic_float = r#""VkPhysicalDeviceShaderAtomicFloatFeaturesEXT": {"shaderBufferFloat32Atomics": true},
+    let features = r#""VkPhysicalDeviceShaderAtomicFloatFeaturesEXT": {"shaderBufferFloat32Atomics": true},
+        "VkPhysicalDeviceImageRobustnessFeaturesEXT": {"robustImageAccess": true},
         "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {"scalarBlockLayout": true}"#;
     let without = doc(
-        "1.1.0",
+        "1.2.0",
         r#""a""#,
-        &format!(r#""a": {{"features": {{{atomic_float}}}}}"#),
+        &format!(r#""a": {{"features": {{{features}}}}}"#),
     );
     let d = DeviceDescription::from_khronos_json(&without, None).unwrap();
     assert!(!d.has(VkFeature::ShaderBufferFloat32Atomics));
-    assert!(!d.has(VkFeature::ScalarBlockLayout));
+    assert!(!d.has(VkFeature::RobustImageAccess));
+    // Promoted to 1.2: the extension structure counts without the extension.
+    assert!(d.has(VkFeature::ScalarBlockLayout));
     let with = doc(
-        "1.1.0",
+        "1.2.0",
         r#""a""#,
         &format!(
-            r#""a": {{"extensions": {{"VK_EXT_shader_atomic_float": 1, "VK_EXT_scalar_block_layout": 1}},
-                       "features": {{{atomic_float}}}}}"#
+            r#""a": {{"extensions": {{"VK_EXT_shader_atomic_float": 1, "VK_EXT_image_robustness": 1}},
+                       "features": {{{features}}}}}"#
         ),
     );
     let d = DeviceDescription::from_khronos_json(&with, None).unwrap();
     assert!(d.has(VkFeature::ShaderBufferFloat32Atomics));
-    assert!(d.has(VkFeature::ScalarBlockLayout));
-    // Promoted to 1.2: the extension structure counts on a 1.2 device without the extension.
-    let promoted = doc(
-        "1.2.0",
-        r#""a""#,
-        &format!(r#""a": {{"features": {{{atomic_float}}}}}"#),
-    );
-    let d = DeviceDescription::from_khronos_json(&promoted, None).unwrap();
-    assert!(d.has(VkFeature::ScalarBlockLayout));
-    assert!(!d.has(VkFeature::ShaderBufferFloat32Atomics));
+    assert!(d.has(VkFeature::RobustImageAccess));
     // A 1.3 structure on a 1.2 device is not exposed.
     let early = doc(
         "1.2.0",
@@ -491,6 +485,68 @@ fn extension_structures_need_their_extension_or_promotion() {
     );
     let d = DeviceDescription::from_khronos_json(&early, None).unwrap();
     assert!(!d.has(VkFeature::ComputeFullSubgroups));
+}
+
+/// A structure of an extension the reader does not take supplies no feature, though its member has
+/// the name of one that does.
+#[test]
+fn another_extensions_member_of_the_same_name_does_not_count() {
+    let read = |features: &str| {
+        let block = format!(
+            r#""a": {{"extensions": {{"VK_EXT_mesh_shader": 1}}, "features": {{{features}}}}}"#
+        );
+        DeviceDescription::from_khronos_json(&doc("1.2.0", r#""a""#, &block), None).unwrap()
+    };
+    let d = read(
+        r#""VkPhysicalDeviceBufferDeviceAddressFeaturesEXT": {"bufferDeviceAddress": true},
+           "VkPhysicalDeviceMeshShaderFeaturesNV": {"meshShader": true}"#,
+    );
+    assert!(!d.has(VkFeature::BufferDeviceAddress));
+    assert!(!d.has(VkFeature::MeshShader));
+    let d = read(
+        r#""VkPhysicalDeviceBufferDeviceAddressFeaturesKHR": {"bufferDeviceAddress": true},
+           "VkPhysicalDeviceMeshShaderFeaturesEXT": {"meshShader": true}"#,
+    );
+    assert!(d.has(VkFeature::BufferDeviceAddress));
+    assert!(d.has(VkFeature::MeshShader));
+}
+
+/// What the reader makes of the features of each committed profile, by their number and the FNV-1a
+/// hash of their names in the vocabulary's order. Golden: a change is deliberate.
+#[test]
+fn the_committed_profiles_state_these_features() {
+    const READ: &[(&str, usize, u64)] = &[
+        ("amd-780m-hawkpoint-radv", 111, 0x41e0_1981_a0a0_89e2),
+        ("amd-780m-radv", 111, 0x41e0_1981_a0a0_89e2),
+        ("amd-rdna2-apu-radv", 111, 0x41e0_1981_a0a0_89e2),
+        ("gate-lavapipe", 107, 0xff51_be11_f973_43ed),
+        ("gate-lavapipe-x86_64", 107, 0xff51_be11_f973_43ed),
+        ("intel-arl-anv", 108, 0x5060_afef_4b2d_cbe0),
+        ("intel-irisxe-anv", 99, 0x128c_673a_4ec7_8a67),
+        ("intel-irisxe-rplp-anv", 99, 0x128c_673a_4ec7_8a67),
+        ("intel-uhd770-rpls-anv", 99, 0x128c_673a_4ec7_8a67),
+        ("lavapipe", 107, 0xff51_be11_f973_43ed),
+        ("moltenvk-m3", 96, 0x15f8_36f2_5944_d3fd),
+        ("nvidia-pascal-linux", 100, 0x8069_f953_4ed9_2027),
+        ("nvidia-rtx50-linux", 109, 0x4f13_2fad_8b56_e9bd),
+        ("nvidia-rtx5080-laptop", 109, 0x4f13_2fad_8b56_e9bd),
+        ("runtime-floor", 63, 0x9c83_a141_18ab_d3e6),
+    ];
+    let read: Vec<(String, usize, u64)> = crate::metal::format::tests::committed_descriptions()
+        .into_iter()
+        .map(|(stem, desc)| {
+            let names = VkFeature::ALL.iter().filter(|f| desc.has(**f));
+            let hash = (names.clone())
+                .flat_map(|f| format!("{f:?};").into_bytes())
+                .fold(0xcbf2_9ce4_8422_2325, |hash: u64, byte| {
+                    (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+                });
+            (stem, names.count(), hash)
+        })
+        .collect();
+    let rows = |rows: &[(&str, usize, u64)]| format!("{rows:#x?}");
+    let read: Vec<_> = read.iter().map(|(s, n, h)| (s.as_str(), *n, *h)).collect();
+    assert_eq!(rows(&read), rows(READ));
 }
 
 /// `maintenance8` is read from its extension structure only when `VK_KHR_maintenance8` is listed
