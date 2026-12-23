@@ -4247,16 +4247,6 @@ fn submit(
             complete::lose(core, fault::report(core, loss), timed);
         }
     }
-    core.done.submitted(
-        core,
-        complete::Sent { value, held },
-        uploads,
-        copy_ins,
-        finished,
-        watch,
-    );
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    crate::encoded::at(&core.work.handed_over);
     // Device work of the submission wrote these Managed buffers: their textures over their device
     // copies owe their copies in from the next submission (`crate::over::ManagedOvers`). A command
     // buffer withdrawn wrote nothing.
@@ -4267,7 +4257,9 @@ fn submit(
     }
     // Its writes of textures over a Managed buffer's device copy are submitted: the upload that
     // leads a later submission may take their copies back. A withdrawn command buffer's owe
-    // nothing.
+    // nothing. Settled before the completion thread learns of the submission, so what an idle
+    // device owes is noted once `Device::wait_idle` says it is idle
+    // (`Device::settle_managed_copies`).
     for (texture, owes, seq) in wrote {
         if let Some(buffer) = texture.managed_over() {
             match withdrawn.contains(&seq) {
@@ -4276,6 +4268,16 @@ fn submit(
             }
         }
     }
+    core.done.submitted(
+        core,
+        complete::Sent { value, held },
+        uploads,
+        copy_ins,
+        finished,
+        watch,
+    );
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    crate::encoded::at(&core.work.handed_over);
     withdrawn
 }
 

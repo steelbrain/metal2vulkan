@@ -336,7 +336,15 @@ fn a_settle_after_the_idle_wait_makes_the_last_writes_copy_back() {
         let (handed, reached) = mpsc::channel();
         let (go, held) = mpsc::channel::<()>();
         let held = Mutex::new(held);
+        // An earlier submission's hand-over may only now return, its completion already seen.
+        let (core, earlier) = (Arc::downgrade(device.core()), work.progress());
         *lock(&work.handed_over) = Some(Arc::new(move || {
+            if core
+                .upgrade()
+                .is_none_or(|core| core.work.progress() == earlier)
+            {
+                return;
+            }
             let _ = handed.send(());
             // Let go by the test, or as it unwinds.
             let _ = lock(&held).recv();
