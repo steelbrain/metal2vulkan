@@ -6,7 +6,9 @@
 //! teardown; the pool's allocations are 16 MiB of either class, a take is a range of one rounded
 //! up to 64 KiB, a longer take an allocation of its own, and a texture of 32 MiB takes a texture
 //! block of its own length; and the gauges count the texture blocks and the consumer's Private
-//! allocations apart, each held whole, what is placed in them, and the sparse ones.
+//! allocations apart, each held whole, what is placed in them, and the sparse ones. A block taken
+//! while another came to serve its place, by a place freed there or by another thread's take, goes
+//! back to the pool, so no block is held once every place is freed.
 
 use crate::places::Ranges;
 
@@ -90,6 +92,7 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::counters::Site;
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::tests::command::on_device::{pass_events, stocked, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
@@ -98,6 +101,7 @@ mod on_device {
         Device, DeviceOptions, Gauges, IndexClass, MemoryClass, PixelFormat, TextureDescriptor,
         TextureType,
     };
+    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -528,6 +532,102 @@ mod on_device {
             drop(clock);
             drop(device);
             wait_until("the teardown", || counters.gauges() == Gauges::default());
+        }
+    }
+
+    /// A place freed in an earlier texture block while a thread takes a new one serves that
+    /// thread's place, and the block it took goes back to the pool: two places of half a block fill
+    /// one, a third finds no room and its take is held before it makes its allocation, one of the
+    /// two is freed, and the take goes on. Every place freed, no texture block is held.
+    #[test]
+    fn every_device_gives_back_a_texture_block_a_freed_place_made_needless() {
+        let unit = MemoryClass::Private.block_len();
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let _stocked = stocked(core);
+            let half = || {
+                (core.places.place(core, unit / 2, 1 << 16))
+                    .unwrap_or_else(|error| panic!("{name}: a place of half a block: {error}"))
+                    .0
+            };
+            let (first, second) = (half(), half());
+            assert_eq!(first.block(), second.block(), "{name}: one block");
+            let (arrived, at_gate) = mpsc::channel();
+            let (go, gate) = mpsc::channel();
+            core.pool.gate_miss((arrived, gate));
+            let third = thread::scope(|scope| {
+                let third = scope.spawn(half);
+                (at_gate.recv_timeout(PATIENCE)).expect("the third place's take, with no unit");
+                core.places.release(core, first);
+                drop(go);
+                third.join().expect("the third place")
+            });
+            assert_eq!(third.block(), second.block(), "{name}: the place freed");
+            for place in [second, third] {
+                core.places.release(core, place);
+            }
+            let held = (
+                core.places.blocks(),
+                device.counters().gauges().texture_block_held_bytes,
+            );
+            println!("places: {name}: every place freed, texture blocks and bytes held {held:?}");
+            assert_eq!(held, (0, 0), "{name}: held with no place");
+        }
+    }
+
+    /// Two threads that each find no room and each take a texture block place both in the block the
+    /// first of them brings, and the second's goes back to the pool: both takes are held before they
+    /// make their allocations, then go on one after the other. Both places freed, no texture block is
+    /// held.
+    #[test]
+    fn every_device_gives_back_a_texture_block_another_thread_s_made_needless() {
+        let unit = MemoryClass::Private.block_len();
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let device = Device::new(physical, DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let core = device.core();
+            let _stocked = stocked(core);
+            // The one wholly free unit, so that each thread's take makes an allocation.
+            let taken = (core.take_memory(MemoryClass::Private, unit, Site::PrivateTake))
+                .unwrap_or_else(|error| panic!("{name}: the free unit: {error}"));
+            let place = || {
+                (core.places.place(core, unit / 16, 1 << 16))
+                    .unwrap_or_else(|error| panic!("{name}: a place: {error}"))
+                    .0
+            };
+            let places = thread::scope(|scope| {
+                let held = [(); 2].map(|()| {
+                    let (arrived, at_gate) = mpsc::channel();
+                    let (go, gate) = mpsc::channel();
+                    core.pool.gate_miss((arrived, gate));
+                    let thread = scope.spawn(place);
+                    (at_gate.recv_timeout(PATIENCE)).expect("a thread's take, with no unit");
+                    (go, thread)
+                });
+                held.map(|(go, thread)| {
+                    drop(go);
+                    thread.join().expect("a thread's place")
+                })
+            });
+            assert_eq!(places[0].block(), places[1].block(), "{name}: one block");
+            for place in places {
+                core.places.release(core, place);
+            }
+            core.pool.give_back(taken);
+            let held = (
+                core.places.blocks(),
+                device.counters().gauges().texture_block_held_bytes,
+            );
+            println!("places: {name}: both places freed, texture blocks and bytes held {held:?}");
+            assert_eq!(held, (0, 0), "{name}: held with no place");
         }
     }
 
