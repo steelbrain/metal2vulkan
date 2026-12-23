@@ -28,7 +28,7 @@
 
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::narrow;
-use crate::lower::arith::ops::{fsplat, splat};
+use crate::lower::arith::ops::{elem_ty, fsplat, splat};
 use crate::lower::arith::pack::{srgb_decode, srgb_encode};
 use crate::metal::format::ExtendedRange;
 use crate::spirv::builder::FunctionBuilder;
@@ -154,11 +154,13 @@ fn padded_lanes(form: ExtendedRange) -> &'static [u32] {
 
 /// A `uvec4` constant of the four lanes `v`.
 fn per_lane(fb: &mut FunctionBuilder<'_>, v: [u32; 4]) -> BResult<Value> {
-    let ut = crate::lower::arith::ops::ty(fb, words())?;
-    let e = fb.module().ty(Type::Int {
-        width: 32,
-        signed: false,
-    })?;
+    four_lanes(fb, words(), v)
+}
+
+/// A constant of the four-lane form `f` whose lanes' bits are `v`.
+fn four_lanes(fb: &mut FunctionBuilder<'_>, f: Form, v: [u32; 4]) -> BResult<Value> {
+    let t = crate::lower::arith::ops::ty(fb, f)?;
+    let e = elem_ty(fb, f.held)?;
     let mut parts = Vec::with_capacity(4);
     for x in v {
         parts.push(fb.module().constant(Constant::Scalar {
@@ -167,7 +169,7 @@ fn per_lane(fb: &mut FunctionBuilder<'_>, v: [u32; 4]) -> BResult<Value> {
         })?);
     }
     let c = fb.module().constant(Constant::Composite {
-        ty: ut,
+        ty: t,
         parts: parts.into(),
     })?;
     fb.module().const_value(c)
@@ -667,20 +669,7 @@ pub(crate) fn pack(
 
 /// A `vec4` constant of the four `f32` lanes `v`.
 pub(crate) fn per_lane_f(fb: &mut FunctionBuilder<'_>, v: [f32; 4]) -> BResult<Value> {
-    let ft = crate::lower::arith::ops::ty(fb, floats())?;
-    let e = fb.module().ty(Type::Float { width: 32 })?;
-    let mut parts = Vec::with_capacity(4);
-    for x in v {
-        parts.push(fb.module().constant(Constant::Scalar {
-            ty: e,
-            bits: ConstBits(u64::from(x.to_bits())),
-        })?);
-    }
-    let c = fb.module().constant(Constant::Composite {
-        ty: ft,
-        parts: parts.into(),
-    })?;
-    fb.module().const_value(c)
+    four_lanes(fb, floats(), v.map(f32::to_bits))
 }
 
 #[cfg(test)]

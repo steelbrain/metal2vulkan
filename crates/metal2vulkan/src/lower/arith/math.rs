@@ -28,7 +28,7 @@ use crate::air::ir::IntPredicate;
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::libm::{self, Lib};
 use crate::lower::arith::nan::{self, NanTest};
-use crate::lower::arith::narrow;
+use crate::lower::arith::narrow::{self, u32_form};
 use crate::lower::arith::ops::{float_ty, fsplat, mask, ones, sext, splat, ty, CastKind};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, TypeRule};
@@ -131,14 +131,6 @@ fn arg(args: &[Value], i: usize) -> BResult<Value> {
             op: crate::spv::Op::ExtInst,
             rule: crate::spirv::error::OperandRule::Arity,
         })
-}
-
-/// The unsigned 32-bit form with `f`'s lanes.
-fn u32_form(f: Form) -> Form {
-    f.with(Held::Int {
-        bits: 32,
-        container: 32,
-    })
 }
 
 /// `ldexp(x, k)` (`x` of form `f`, `k` a held `i32` of its lanes) for every exponent, as Metal
@@ -1663,7 +1655,7 @@ fn float_fn_core(
 /// whatever the device's float arithmetic does with them. A narrow value's container is the
 /// widened value, whose sign bit is the format's.
 fn copysign(fb: &mut FunctionBuilder<'_>, f: Form, a: Value, b: Value) -> BResult<Value> {
-    let u = narrow::u32_form(f);
+    let u = u32_form(f);
     let ut = ty(fb, u)?;
     let ab = fb.convert(ConvOp::Bitcast, a, ut)?;
     let bb = fb.convert(ConvOp::Bitcast, b, ut)?;
@@ -2035,7 +2027,7 @@ pub(super) fn pi_scaled(
         }
     };
     // Finite: the exponent field is not all ones.
-    let u = narrow::u32_form(f);
+    let u = u32_form(f);
     let ut = ty(fb, u)?;
     let bits = fb.convert(ConvOp::Bitcast, x, ut)?;
     let exp = splat(fb, u, 0x7F80_0000)?;
@@ -2247,7 +2239,7 @@ fn device_nan(fb: &mut FunctionBuilder<'_>, a: Value, b: Value) -> BResult<Value
 /// Whether the sign bit of `v` (floats of form `f`, held in an `f32` container) is set, so `-0`
 /// and `-inf` count: the sign of a zero, which no comparison tells.
 fn sign_set(fb: &mut FunctionBuilder<'_>, f: Form, v: Value) -> BResult<Value> {
-    let u = narrow::u32_form(f);
+    let u = u32_form(f);
     let ut = ty(fb, u)?;
     let bits = fb.convert(ConvOp::Bitcast, v, ut)?;
     let k31 = splat(fb, u, 31)?;
@@ -2385,7 +2377,7 @@ pub(super) fn fast_atan2(
         (divide(fb, ys, xs)?, None)
     };
     // The quotient's sign: the exclusive or of the operands' sign bits.
-    let u = narrow::u32_form(f);
+    let u = u32_form(f);
     let ut = ty(fb, u)?;
     let yb = fb.convert(ConvOp::Bitcast, y, ut)?;
     let xb = fb.convert(ConvOp::Bitcast, x, ut)?;
@@ -2534,7 +2526,7 @@ pub fn convert(
     use crate::lower::arith::ops::cast;
     match k {
         ConvertKind::FromFp8(l) => {
-            let u = narrow::u32_form(from);
+            let u = u32_form(from);
             let v = narrow::fp8_to_f32(fb, l, u, to, x)?;
             // Every 8-bit float value is a value of every wider format: no rounding.
             if to.float_fmt() == Some(FloatFmt::F64) {
@@ -2546,7 +2538,7 @@ pub fn convert(
         }
         ConvertKind::Fp8ToInt { fp8, signed } => {
             let f = from.with(Held::Float(FloatFmt::F32));
-            let v = narrow::fp8_to_f32(fb, fp8, narrow::u32_form(from), f, x)?;
+            let v = narrow::fp8_to_f32(fb, fp8, u32_form(from), f, x)?;
             let kind = ConvertKind::ToInt {
                 signed,
                 round: None,
@@ -2561,7 +2553,7 @@ pub fn convert(
             bin(fb, BinOp::INotEqual, x, zero)
         }
         ConvertKind::ToBool => {
-            let u = narrow::u32_form(from);
+            let u = u32_form(from);
             let ut = ty(fb, u)?;
             let bits = fb.convert(ConvOp::Bitcast, x, ut)?;
             let exp = splat(fb, u, 0x7F80_0000)?;
@@ -2904,7 +2896,7 @@ pub fn unpack_float(
     w: Value,
 ) -> BResult<Value> {
     let s = f.scalar_form().with(Held::Float(FloatFmt::F32));
-    let u = narrow::u32_form(s);
+    let u = u32_form(s);
     let c = |fb: &mut FunctionBuilder<'_>, k: u64| splat(fb, u, k);
     let mut lanes = Vec::with_capacity(3);
     if format == PackFormat::UnormRgb9e5 {

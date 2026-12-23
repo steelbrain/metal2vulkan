@@ -19,10 +19,11 @@
 use crate::device::DeviceProfile;
 use crate::lower::arith::legal::{FloatFmt, Form};
 use crate::lower::arith::narrow;
+use crate::lower::arith::ops::float_ty;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, TypeRule};
 use crate::spirv::ids::Value;
-use crate::spirv::ir::{ConvOp, GlslOp, Type};
+use crate::spirv::ir::{ConvOp, GlslOp};
 
 /// How a fused multiply-add computes its result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -135,14 +136,7 @@ pub fn emit(fb: &mut FunctionBuilder<'_>, fma: Fma, args: &[Value]) -> BResult<V
 /// converted to 16 bits, exactly since it is a `half`, the instruction, and its result widened,
 /// exactly, within Vulkan's precision for `Fma`, noted.
 fn f16(fb: &mut FunctionBuilder<'_>, lanes: u8, [a, b, c]: [Value; 3]) -> BResult<Value> {
-    let lanes_of = |fb: &mut FunctionBuilder<'_>, width: u8| -> BResult<_> {
-        let e = fb.module().ty(Type::Float { width })?;
-        match lanes {
-            1 => Ok(e),
-            len => fb.module().ty(Type::Vector { elem: e, len }),
-        }
-    };
-    let (h, w) = (lanes_of(fb, 16)?, lanes_of(fb, 32)?);
+    let (h, w) = (float_ty(fb, lanes, 16)?, float_ty(fb, lanes, 32)?);
     let narrow = |fb: &mut FunctionBuilder<'_>, x: Value| fb.convert(ConvOp::FConvert, x, h);
     let (a, b, c) = (narrow(fb, a)?, narrow(fb, b)?, narrow(fb, c)?);
     let r = fb.glsl(GlslOp::Fma, &[a, b, c])?;
