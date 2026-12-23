@@ -2342,9 +2342,13 @@ impl Building {
                 self.tally.count(cause);
             }
         }
+        let arguments = reach.reaches_indirect();
+        if self.owed.is_some() && !arguments {
+            self.hazards().paid();
+        }
         self.owed = None;
         self.owed_all = false;
-        reach.reaches_indirect()
+        arguments
     }
 
     /// Orders every earlier command before every later one, their writes visible to them, and

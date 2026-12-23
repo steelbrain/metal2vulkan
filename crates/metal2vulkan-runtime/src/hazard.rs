@@ -66,8 +66,12 @@ pub(crate) struct Hazards {
     arguments_from: u32,
     /// Since the last barrier that reached indirect argument reads: something was written through
     /// an address outside every resource, or the generations started over, so any buffer may hold
-    /// arguments written since.
+    /// arguments written since; or a barrier owed to everything written was recorded without
+    /// reaching them ([`paid`](Self::paid)).
     arguments_wild: bool,
+    /// Something was written before a barrier recorded since the last one that reached indirect
+    /// argument reads.
+    arguments_behind: bool,
     /// Since the last barrier: something was written, through a resource or through an address
     /// outside every resource.
     wrote: bool,
@@ -117,6 +121,7 @@ impl Default for Hazards {
             generation: 1,
             arguments_from: 1,
             arguments_wild: false,
+            arguments_behind: false,
             wrote: false,
             touched: false,
             read_wild: false,
@@ -266,11 +271,22 @@ impl Hazards {
     /// [`clear`](Self::clear) at a barrier recorded just now, which ordered every write before
     /// indirect argument reads too where `arguments`.
     pub(crate) fn restart(&mut self, arguments: bool) {
+        self.arguments_behind |= self.wrote;
         self.clear();
         if arguments {
             self.arguments_from = self.generation;
             self.arguments_wild = false;
+            self.arguments_behind = false;
         }
+    }
+
+    /// A barrier owed to the commands after it, whatever they name (a memory barrier, an
+    /// encoder's end), was paid by one that did not reach indirect argument reads, before the sets
+    /// start again at it. It orders the bytes written, not the resources they were written
+    /// through, and two buffers over the same bytes have an id each: any buffer may hold arguments
+    /// written since the last barrier that reached such reads.
+    pub(crate) fn paid(&mut self) {
+        self.arguments_wild |= self.wrote || self.arguments_behind;
     }
 }
 

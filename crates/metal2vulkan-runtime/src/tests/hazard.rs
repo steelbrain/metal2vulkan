@@ -118,6 +118,28 @@ fn arguments_stay_unordered_until_a_barrier_reaches_their_read() {
     assert!(!sets.arguments_unordered(6) && !sets.arguments_unordered(5));
 }
 
+/// A barrier owed to every write before it, paid without reaching argument reads, leaves any
+/// arguments unordered, whatever resource the write named and however many barriers since; one
+/// owed with nothing written since the last that reached them leaves none.
+#[test]
+fn any_arguments_are_unordered_past_a_paid_barrier_that_does_not_reach_their_read() {
+    let mut sets = Hazards::default();
+    sets.mark(4, Access::Read);
+    sets.paid();
+    sets.restart(false);
+    assert!(!sets.arguments_unordered(3), "nothing was written");
+    sets.mark(4, Access::Write);
+    sets.restart(false);
+    assert!(!sets.arguments_unordered(3), "a barrier the sets placed");
+    sets.paid();
+    sets.restart(false);
+    assert!(sets.arguments_unordered(3) && sets.arguments_unordered(4));
+    sets.restart(true);
+    sets.paid();
+    sets.restart(false);
+    assert!(!sets.arguments_unordered(3) && !sets.arguments_unordered(4));
+}
+
 /// Where the generations start over the marks are gone, so any arguments may have been written,
 /// until a barrier reaches their read.
 #[test]

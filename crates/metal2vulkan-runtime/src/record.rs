@@ -482,7 +482,8 @@ impl Recorders {
             }
         }
         match warm {
-            true => recorder.hazards.clear(),
+            // No write of the command buffers before is one of the next's.
+            true => recorder.hazards.restart(true),
             false => recorder.hazards = Hazards::default(),
         }
         let mut idle = lock(&self.idle);

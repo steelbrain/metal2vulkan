@@ -5724,7 +5724,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   only where the dispatch after it is indirect. An indirect dispatch whose arguments buffer, or
   another resource of its heap, was written, or after a write through an address outside every
   resource, that no barrier since has ordered before indirect argument reads gets one that does, in
-  either kind of encoder; a write of anything else orders no indirect dispatch after it. The
+  either kind of encoder. So does one after a barrier owed to every write before it (a
+  `memory_barrier`, an encoder's end) that a direct dispatch paid, whatever buffer the write
+  named: two buffers may lie over the same bytes. A write of anything else orders no indirect
+  dispatch after it. The
   other commands a segment records that touch memory, blit copies, order themselves against everything
   before and after them; the barrier at a segment's end takes every command and the host.
 - A dispatch whose kernel reaches a buffer bound where its address, its `gpuAddress` plus the

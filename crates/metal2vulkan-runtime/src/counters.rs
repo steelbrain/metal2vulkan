@@ -3786,7 +3786,9 @@ pub struct Metrics {
     pub dispatch_pass_end_barriers: u64,
     /// Of those, the ones before an indirect dispatch whose arguments buffer, or its heap, a
     /// dispatch wrote since the last barrier that reached indirect argument reads, or may have
-    /// through an address outside every resource.
+    /// through an address outside every resource or, before a barrier owed to every write
+    /// ([`ComputeCommandEncoder::memory_barrier`](crate::ComputeCommandEncoder::memory_barrier), an
+    /// encoder's end) that a direct dispatch paid, through another buffer over the same bytes.
     pub dispatch_indirect_barriers: u64,
     /// Of those, the ones for an access through an address outside every resource: a read after
     /// a write, a write after any access, a write of a resource after such a read, or the barrier
