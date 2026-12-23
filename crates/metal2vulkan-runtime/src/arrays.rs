@@ -988,9 +988,19 @@ impl Arrays {
         if !displaced {
             counters.rise(Gauge::DescriptorSlots);
         }
-        let all = InlineSamplers::placement(elements, displaced);
+        // Where it displaced another object, the arrays it does not name take their defaults.
+        let mut every = DEFAULTS;
+        let elements: &[_] = match displaced {
+            true => {
+                for &(array, sampler) in elements {
+                    every[array].1 = sampler;
+                }
+                &every
+            }
+            false => elements,
+        };
         // SAFETY: the caller's contract; the object owns the index, and the lock is held.
-        unsafe { self.write_samplers(device, counters, index, all.as_slice()) };
+        unsafe { self.write_samplers(device, counters, index, elements) };
         Ok(owner)
     }
 
@@ -1268,11 +1278,12 @@ impl Arrays {
         unsafe { self.update(device, &[write]) };
     }
 
-    /// Writes elements at `index` of the sampler arrays, each `(array, sampler)`, the array 0
-    /// plain, 1 comparison and 2 integer texture: the array's default where the sampler is `None`.
-    /// An element that holds that sampler already is not written: an equal sampler state, whose
-    /// create infos share the device's `VkSampler`s, placed at the index of one that pending work
-    /// still reads writes nothing. The elements not listed are left as they are.
+    /// Writes elements at `index` of the sampler arrays, each `(array, sampler)`, an array listed
+    /// once at most, the array 0 plain, 1 comparison and 2 integer texture: the array's default
+    /// where the sampler is `None`. An element that holds that sampler already is not written: an
+    /// equal sampler state, whose create infos share the device's `VkSampler`s, placed at the index
+    /// of one that pending work still reads writes nothing. The elements not listed are left as
+    /// they are.
     ///
     /// # Safety
     ///
@@ -1289,60 +1300,36 @@ impl Arrays {
         let defaults = [self.plain, self.compare, self.plain];
         let mut all = lock(&self.samplers);
         let held = &mut all[index as usize];
-        let mut changed = InlineChanged::new();
+        let mut infos = [[vk::DescriptorImageInfo::default(); 1]; SAMPLER_ARRAYS as usize];
+        let mut arrays = [0; SAMPLER_ARRAYS as usize];
+        let mut changed = 0;
         for &(array, sampler) in elements {
             let resolved = sampler.unwrap_or(defaults[array]);
-            if held[array] != resolved {
-                changed.push((array, resolved));
+            if held[array] == resolved {
+                continue;
             }
-        }
-        if changed.is_empty() {
-            return;
-        }
-        let changed = changed.as_slice();
-        for &(array, sampler) in changed {
-            held[array] = sampler;
+            held[array] = resolved;
             counters.count(Metric::SamplerElementWrites);
+            infos[changed] = [vk::DescriptorImageInfo::default().sampler(resolved)];
+            arrays[changed] = array as u32;
+            changed += 1;
         }
-        if changed.len() <= SAMPLER_ARRAYS as usize {
-            let mut infos = [[vk::DescriptorImageInfo::default(); 1]; SAMPLER_ARRAYS as usize];
-            for (slot, &(_, sampler)) in infos.iter_mut().zip(changed) {
-                slot[0] = vk::DescriptorImageInfo::default().sampler(sampler);
-            }
-            let mut writes = [vk::WriteDescriptorSet::default(); SAMPLER_ARRAYS as usize];
-            for (idx, (&(array, _), info)) in changed.iter().zip(&infos).enumerate() {
-                writes[idx] = write(
-                    self.set,
-                    FIRST_SAMPLER_BINDING + array as u32,
-                    vk::DescriptorType::SAMPLER,
-                    info,
-                )
-                .dst_array_element(index);
-            }
-            // SAFETY: the caller's contract; the bindings are update-after-bind and
-            // update-unused-while-pending, so elements of other owners may be written meanwhile.
-            unsafe { self.update(device, &writes[..changed.len()]) };
+        if changed == 0 {
             return;
         }
-        let infos: Vec<[vk::DescriptorImageInfo; 1]> = (changed.iter())
-            .map(|&(_, sampler)| [vk::DescriptorImageInfo::default().sampler(sampler)])
-            .collect();
-        let writes: Vec<vk::WriteDescriptorSet> = changed
-            .iter()
-            .zip(&infos)
-            .map(|(&(array, _), info)| {
-                write(
-                    self.set,
-                    FIRST_SAMPLER_BINDING + array as u32,
-                    vk::DescriptorType::SAMPLER,
-                    info,
-                )
-                .dst_array_element(index)
-            })
-            .collect();
+        let mut writes = [vk::WriteDescriptorSet::default(); SAMPLER_ARRAYS as usize];
+        for ((slot, array), info) in writes.iter_mut().zip(arrays).zip(&infos) {
+            *slot = write(
+                self.set,
+                FIRST_SAMPLER_BINDING + array,
+                vk::DescriptorType::SAMPLER,
+                info,
+            )
+            .dst_array_element(index);
+        }
         // SAFETY: the caller's contract; the bindings are update-after-bind and
         // update-unused-while-pending, so elements of other owners may be written meanwhile.
-        unsafe { self.update(device, &writes) };
+        unsafe { self.update(device, &writes[..changed]) };
     }
 
     /// Destroys set 1.
@@ -1863,97 +1850,6 @@ fn texel_write(
         .dst_binding(binding)
         .descriptor_type(ty)
         .texel_buffer_view(views)
-}
-
-/// Stack-first list of `(array, sampler)` entries for sampler placement, spilling only past
-/// [`SAMPLER_ARRAYS`].
-pub(crate) struct InlineSamplers {
-    stack: [(usize, Option<vk::Sampler>); SAMPLER_ARRAYS as usize],
-    len: usize,
-    pub(crate) spilled: Option<Vec<(usize, Option<vk::Sampler>)>>,
-}
-
-impl InlineSamplers {
-    pub(crate) fn placement(elements: &[(usize, Option<vk::Sampler>)], displaced: bool) -> Self {
-        let mut out = Self {
-            stack: [(0, None); SAMPLER_ARRAYS as usize],
-            len: 0,
-            spilled: None,
-        };
-        for &item in elements {
-            out.push(item);
-        }
-        if displaced {
-            for array in 0..SAMPLER_ARRAYS as usize {
-                if !elements.iter().any(|&(at, _)| at == array) {
-                    out.push((array, None));
-                }
-            }
-        }
-        out
-    }
-
-    fn push(&mut self, item: (usize, Option<vk::Sampler>)) {
-        if let Some(vec) = &mut self.spilled {
-            vec.push(item);
-            return;
-        }
-        if self.len < SAMPLER_ARRAYS as usize {
-            self.stack[self.len] = item;
-            self.len += 1;
-            return;
-        }
-        let mut vec = Vec::with_capacity(SAMPLER_ARRAYS as usize + 1);
-        vec.extend_from_slice(&self.stack[..self.len]);
-        vec.push(item);
-        self.spilled = Some(vec);
-    }
-
-    pub(crate) fn as_slice(&self) -> &[(usize, Option<vk::Sampler>)] {
-        self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
-    }
-}
-
-/// Stack-first list of changed `(array, vk::Sampler)` entries, spilling only past
-/// [`SAMPLER_ARRAYS`].
-pub(crate) struct InlineChanged {
-    stack: [(usize, vk::Sampler); SAMPLER_ARRAYS as usize],
-    len: usize,
-    pub(crate) spilled: Option<Vec<(usize, vk::Sampler)>>,
-}
-
-impl InlineChanged {
-    pub(crate) fn new() -> Self {
-        Self {
-            stack: [(0, vk::Sampler::null()); SAMPLER_ARRAYS as usize],
-            len: 0,
-            spilled: None,
-        }
-    }
-
-    pub(crate) fn push(&mut self, item: (usize, vk::Sampler)) {
-        if let Some(vec) = &mut self.spilled {
-            vec.push(item);
-            return;
-        }
-        if self.len < SAMPLER_ARRAYS as usize {
-            self.stack[self.len] = item;
-            self.len += 1;
-            return;
-        }
-        let mut vec = Vec::with_capacity(SAMPLER_ARRAYS as usize + 1);
-        vec.extend_from_slice(&self.stack[..self.len]);
-        vec.push(item);
-        self.spilled = Some(vec);
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.spilled.as_ref().map_or(self.len == 0, Vec::is_empty)
-    }
-
-    pub(crate) fn as_slice(&self) -> &[(usize, vk::Sampler)] {
-        self.spilled.as_deref().unwrap_or(&self.stack[..self.len])
-    }
 }
 
 /// The write of `infos` into `binding` of `set`, from its first element.

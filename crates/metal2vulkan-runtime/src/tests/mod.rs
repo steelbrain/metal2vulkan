@@ -236,7 +236,6 @@ mod rows_attend;
 mod sample_interpolation;
 mod sample_positions;
 mod sampler;
-mod sampler_writes;
 mod sampling;
 mod set_pools;
 mod set_reuse;
