@@ -3971,7 +3971,6 @@ fn idle_step<'a>(
         };
     };
     let free = Freeing::begin(pool, &mut state);
-    pool.changed.notify_all();
     drop(state);
     let (class, len) = (allocation.class, allocation.len);
     free_idle(core, allocation, cause);
