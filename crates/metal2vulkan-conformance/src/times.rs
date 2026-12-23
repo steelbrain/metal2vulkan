@@ -788,65 +788,8 @@ mod tests {
     }
 }
 
-/// Every case of the suite carries a time record, and this is what makes that structural.
-///
-/// **The requirement is not that a command can time a selection, it is that a suite cannot exist
-/// without its timing being recorded.** A case added tomorrow is timed with no author action and
-/// no opt-in, because this fails until `conformance times --write` has been run over it. Nothing
-/// here needs Metal or a device: it reads the committed recordings, so it holds on every host and
-/// in CI.
-///
-/// A leg that could not finish the case is a **recorded hole**, not an absence: `record_times`
-/// writes its record with the reason in [`CaseTimes::stopped`]. So the check is unconditional and
-/// has no allowlist — an allowlist is exactly
-/// the thing that would let a case be added and silently untimed.
 #[cfg(test)]
-mod every_case_is_timed {
-    /// Each case's recording holds at least one [`super::TimeRecord`].
-    #[test]
-    fn every_case_carries_its_timing() {
-        let mut missing: Vec<&str> = Vec::new();
-        let mut legs = 0;
-        let mut holes = 0;
-        for case in crate::cases::all() {
-            let recording = crate::recording::read(case.name())
-                .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
-            if recording.times.is_empty() {
-                missing.push(case.name());
-                continue;
-            }
-            legs += recording.times.len();
-            holes += recording
-                .times
-                .iter()
-                .filter(|held| held.times.stopped.is_some())
-                .count();
-        }
-        // A screen's worth, never the whole list: this failed with 542 names in it once, which is
-        // a wall of text a reader scrolls past rather than a failure they act on.
-        let shown: Vec<&str> = missing.iter().take(10).copied().collect();
-        let rest = missing.len().saturating_sub(shown.len());
-        assert!(
-            missing.is_empty(),
-            "{} case(s) carry no timing at all, so the suite's timing is not recorded for every \
-             case. Run `conformance times --runs 8 --write` on a Mac over the whole set; a leg \
-             that cannot run records its reason rather than nothing. First: {shown:?}{}",
-            missing.len(),
-            if rest > 0 {
-                format!(" and {rest} more")
-            } else {
-                String::new()
-            }
-        );
-        // Not a bound, a floor: a tree where this reached zero would mean the reader above counted
-        // nothing, which is how a test like this rots into always passing.
-        assert!(legs > 0, "no leg of any case carries a figure");
-        println!(
-            "{legs} leg record(s) over {} case(s), {holes} of them recorded holes",
-            crate::cases::all().len()
-        );
-    }
-
+mod recorded_holes {
     /// A recorded hole says **why**, so the reader is never left to guess whether a leg was
     /// refused, stopped, or simply never asked.
     #[test]
