@@ -354,13 +354,15 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use ash::vk;
+
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, readable, run, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
-    use crate::tests::layouts::{global_barriers, Recording};
+    use crate::tests::layouts::{global_barriers, image_barriers, Recording};
     use crate::{
         ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, FunctionDescriptor, HeapRange,
         IndexBuffer, IndexClass, IndexType, Library, LoadAction, MemoryClass, PixelFormat,
@@ -399,8 +401,8 @@ mod on_device {
     }
 
     /// One command buffer of two passes, the second sampling what the first cleared green: the
-    /// barriers between them name images alone, on every device, whether they move them or not. So
-    /// its only global barrier is its end's. The texel read is the first pass's.
+    /// barriers between them name images alone, on every device, whether they move them or not, and
+    /// so does its end's: it has no global barrier. The texel read is the first pass's.
     #[test]
     fn every_device_names_the_images_a_pass_wrote_in_the_barrier_after_it() {
         let Some(examples) = examples() else {
@@ -441,7 +443,60 @@ mod on_device {
                 texels(|_, _| [0.0, 1.0, 1.0, 1.0]),
                 "{name}: the first pass's green plus the draw's blue"
             );
-            assert_eq!(globals, 1, "{name}: global barriers, the end's alone");
+            assert_eq!(globals, 0, "{name}: global barriers");
+        });
+    }
+
+    /// The barrier that ends a command buffer of one pass names the image the pass wrote, whose
+    /// texels a later command buffer's copy reads. With a buffer filled behind the pass, or with a
+    /// Shared buffer filled, which the host reads, the end's is a global one.
+    #[test]
+    fn every_device_ends_a_command_buffer_of_a_pass_with_its_image() {
+        let format = PixelFormat::RGBA8Unorm;
+        let _recording = Recording::start();
+        each_device(Label::PassBarrierEnd, |name, _, device| {
+            let handle = device.core().device.handle();
+            let color = target(&device, format, TextureUsage::RENDER_TARGET);
+            let mut buffers = Buffers::new(&device);
+            let shared = buffers.of(&device, &[0; 256]);
+            let len = MemoryClass::Private.block_len();
+            let block = (device.take_block(MemoryClass::Private, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let private = (device.new_buffer(block.id, 0, 256, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut globals = Vec::new();
+            for (filled, to) in [
+                (None, GREEN),
+                (Some(&private), BLUE),
+                (Some(&shared), GREEN),
+            ] {
+                let (before, images) = (global_barriers(handle), image_barriers(handle).len());
+                let cb = queue.command_buffer().expect("a command buffer");
+                cleared(name, &cb, &color, to);
+                if let Some(buffer) = filled {
+                    let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                    done(name, blit.fill_buffer(buffer, 0..256, 0x5a));
+                    blit.end_encoding();
+                }
+                run(name, &cb);
+                globals.push(global_barriers(handle) - before);
+                // Among them the zeroing of a new texture, which the commit may record.
+                let named: Vec<_> = (image_barriers(handle)[images..].iter())
+                    .map(|b| b.writes)
+                    .collect();
+                assert_eq!(read(&color, 4), texels(|_, _| to), "{name}: the clear's");
+                assert!(
+                    filled.is_some() || named.contains(&vk::AccessFlags2::COLOR_ATTACHMENT_WRITE),
+                    "{name}: the image's barrier at the end: {:x?}",
+                    named.iter().map(|w| w.as_raw()).collect::<Vec<_>>()
+                );
+            }
+            println!(
+                "pass barriers: {name}: with no fill, a private, a Shared: {globals:?} globals"
+            );
+            // A fill records one between the pass and it, and the end's follows it.
+            assert_eq!(globals, [0, 2, 2], "{name}: global barriers");
         });
     }
 
@@ -562,7 +617,7 @@ mod on_device {
                     texels(|_, _| want),
                     "{name}: behind a draw {later}: what the vertex function read"
                 );
-                assert_eq!(globals, 1, "{name}: behind a draw {later}: global barriers");
+                assert_eq!(globals, 0, "{name}: behind a draw {later}: global barriers");
             }
         });
     }

@@ -2885,6 +2885,7 @@ mod on_device {
     /// subresource then reads back its own colour. The last pass's first move of the image, where
     /// it makes one (a device without unified image layouts, whose texture's home is not the
     /// layout the pass renders in), is from the undefined layout; whether it made one is printed.
+    /// A barrier of the image between equal layouts moves nothing.
     #[test]
     fn a_whole_level_clear_keeps_every_other_level_and_slice() {
         let _recording = Recording::start();
@@ -2927,9 +2928,11 @@ mod on_device {
                 assert_eq!(command_buffer.error(), None, "{name}");
             };
             let olds = || {
-                (named(handle, texture.image()).into_iter())
-                    .filter(|n| n.what == "a barrier's old layout")
-                    .map(|n| n.layout)
+                (named(handle, texture.image()).windows(2))
+                    .filter(|pair| {
+                        pair[0].what == "a barrier's old layout" && pair[0].layout != pair[1].layout
+                    })
+                    .map(|pair| pair[0].layout)
                     .collect::<Vec<_>>()
             };
             let reds = [(0, 0, 51), (0, 1, 102), (1, 0, 153), (1, 1, 204)];

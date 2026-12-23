@@ -1045,6 +1045,7 @@ labels! {
     EarlyStagesStates = "early_stages_states",
     EarlyStagesWrites = "early_stages_writes",
     PassBarrierCopies = "pass_barrier_copies",
+    PassBarrierEnd = "pass_barrier_end",
     PassBarrierHeap = "pass_barrier_heap",
     PassBarrierImages = "pass_barrier_images",
     PassBarrierMemory = "pass_barrier_memory",
