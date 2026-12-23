@@ -17,6 +17,8 @@
 //!
 //! - A table of structs that hold a pointer to another table beside a number reads both at a
 //!   run-time index, through one address or an address of the element first.
+//! - A table's address kept in a thread's array beside a pointer loaded from a buffer reads the
+//!   table, and the loaded one its memory.
 //!
 //! `llvm-as` assembles the functions; without it the tests skip visibly.
 
@@ -109,6 +111,16 @@ define <4 x float> @flook(<4 x float> %pos) {{
 /// What a kernel of `threads` threads leaves in its output `b0`, one word a thread, with `input`
 /// bound at `b1`.
 fn output(plan: &Plan, m: &TypedModule, threads: u32, input: &[u32]) -> Vec<u32> {
+    output_beside(plan, m, (threads, input), None)
+}
+
+/// [`output`] with a buffer no slot binds, at its address.
+fn output_beside(
+    plan: &Plan,
+    m: &TypedModule,
+    (threads, input): (u32, &[u32]),
+    other: Option<Buffer>,
+) -> Vec<u32> {
     let buffer = |index: u32, bytes: Vec<u8>| Buffer {
         slot: Some(ResourceSlot {
             stage: Stage::Kernel,
@@ -118,11 +130,13 @@ fn output(plan: &Plan, m: &TypedModule, threads: u32, input: &[u32]) -> Vec<u32>
         address: None,
         bytes,
     };
+    let mut buffers = vec![
+        buffer(0, vec![0xEE; 4 * threads as usize]),
+        buffer(1, input.iter().flat_map(|w| w.to_le_bytes()).collect()),
+    ];
+    buffers.extend(other);
     let res = Resources {
-        buffers: vec![
-            buffer(0, vec![0xEE; 4 * threads as usize]),
-            buffer(1, input.iter().flat_map(|w| w.to_le_bytes()).collect()),
-        ],
+        buffers,
         spec: crate::pipeline::threadgroup_constants([threads, 1, 1])
             .into_iter()
             .collect(),
@@ -423,6 +437,60 @@ fn a_table_of_pointers_and_counts_reads_both_at_a_run_time_index() {
                 compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             assert_eq!(output(&plan, &m, 6, &input), want, "{what}");
+        }
+    }
+}
+
+/// `constant uint *t[2] = { table, args.p }; b0[t] = t[i & 1][i >> 1];` for `i = b1[2 + t]`, `args.p`
+/// the pointer `b1` starts with: a small table and one past the floor, which are the pipeline's
+/// data both, as the array's pointers are addresses.
+#[test]
+fn a_table_kept_beside_a_loaded_pointer_is_its_address() {
+    const FAR: u64 = 0x5_0000_0000;
+    let body = "  %q = load ptr addrspace(2), ptr addrspace(1) %b1, align 8
+  %both = alloca [2 x ptr addrspace(2)], align 8
+  store ptr addrspace(2) @table, ptr %both, align 8
+  %s1 = getelementptr inbounds [2 x ptr addrspace(2)], ptr %both, i64 0, i64 1
+  store ptr addrspace(2) %q, ptr %s1, align 8
+  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds [2 x i32], ptr addrspace(1) %b1, i64 1, i64 %g
+  %i = load i32, ptr addrspace(1) %ip, align 4
+  %w = and i32 %i, 1
+  %wx = zext i32 %w to i64
+  %sp = getelementptr inbounds [2 x ptr addrspace(2)], ptr %both, i64 0, i64 %wx
+  %p = load ptr addrspace(2), ptr %sp, align 8
+  %e = lshr i32 %i, 1
+  %ex = zext i32 %e to i64
+  %xp = getelementptr inbounds i32, ptr addrspace(2) %p, i64 %ex
+  %x = load i32, ptr addrspace(2) %xp, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %x, ptr addrspace(1) %o, align 4
+";
+    let far: Vec<u32> = (0..8).map(|i| element(9000 + i)).collect();
+    let at = [6u32, 7, 0, 1, 15, 14, 3];
+    let mut input = vec![FAR as u32, (FAR >> 32) as u32];
+    input.extend(at);
+    let want: Vec<u32> = (at.iter())
+        .map(|&i| element((i & 1) * 9000 + (i >> 1)))
+        .collect();
+    for n in [16, 5000] {
+        let Some(bc) = assemble("kept", &kernel("kept", 2, body, &table("table", 0, n))) else {
+            return;
+        };
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            let what = format!("{stem}: {n} words");
+            let (a, plan, m) =
+                compile_kept(&bc, "kept", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert!(pushed(&plan), "{what}");
+            let other = Buffer {
+                slot: None,
+                address: Some(FAR),
+                bytes: far.iter().flat_map(|w| w.to_le_bytes()).collect(),
+            };
+            let left = output_beside(&plan, &m, (at.len() as u32, &input), Some(other));
+            assert_eq!(left, want, "{what}");
         }
     }
 }

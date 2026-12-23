@@ -19,7 +19,8 @@
 //! pointer keeps its 8-byte guest address (`access::dynamic`): a stored pointer is wide exactly
 //! when its load is, since both root sets are in one component. A null or undefined pointer stored
 //! writes zeros to the slot's eight bytes, which read back as null in every encoding (and as guest
-//! address 0). A slot never written reads as whatever the arena holds; every encoding's uses are
+//! address 0). A constant table's address stored where loads read guest addresses is the one the
+//! pipeline's constant data has (`access::dynamic`). A slot never written reads as whatever the arena holds; every encoding's uses are
 //! safe on any bits (the null arm of a handle or fat-pointer switch, the arena's containment).
 //!
 //! A volatile cell access is the same slot access whose words carry `Volatile`: the slot is the
@@ -48,9 +49,8 @@
 //! constexpr sampler or of an argument buffer's sampler writes that ID ([`data_store`]).
 //!
 //! Not implemented (`Unsupported{Lowering(Access), NotImplemented}`), where a load reads the slot:
-//! a constant pointer other than null (a constexpr sampler among them), a threadgroup global's
-//! address, or a blob-form constant global's address; a store whose slot group's loads read two
-//! encodings; a store of an argument buffer's texture beside data; and atomic cell accesses.
+//! a constant pointer that is neither null, a threadgroup global's address nor a constant table's
+//! (a constexpr sampler among them); a store whose slot group's loads read two encodings; a store of an argument buffer's texture beside data; and atomic cell accesses.
 
 use std::collections::BTreeMap;
 
@@ -67,6 +67,7 @@ use crate::memory::provenance::{HandleClass, PrivForm, Repr, Root};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 
+use super::dynamic::is_wide;
 use super::emit::side;
 use super::local::{self, Home, LocalAccess, LocalPtr};
 use super::{blob, handle, is_ptr_ty, operand, refuse, PtrSide};
@@ -515,6 +516,12 @@ pub fn select(
                     if group_reads(cx, at)?.is_none() =>
                 {
                     return Ok(Some(CellStrategy::Unread));
+                }
+                // A constant table's address beside loaded pointers is a guest address like them.
+                Err(Error::Unsupported(_))
+                    if matches!(val, Value::Const(_)) && is_wide(cx, val) =>
+                {
+                    return Ok(None);
                 }
                 own => own?,
             };
