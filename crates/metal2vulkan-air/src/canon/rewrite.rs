@@ -5,7 +5,8 @@
 //! none that survives, dropped blocks disappear with the branch edges into them, and every PHI
 //! keeps exactly one entry per remaining predecessor edge. The old body is only borrowed; the
 //! result is a fresh arena with dense block and instruction ids in the old layout order, ready for
-//! [`Module::new`] to verify.
+//! [`Module::new`] to verify. A pass that replaces an instruction by several builds its body with
+//! [`expand`].
 //!
 //! [`Module::new`]: crate::ir::Module::new
 
@@ -267,6 +268,115 @@ fn apply_in(
         )?;
     }
     fix_phis(&mut out, m, held)?;
+    Ok(out)
+}
+
+/// What an instruction of a body becomes in the body [`expand`] builds from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Becomes {
+    /// Itself, with its operands renamed.
+    Itself,
+    /// This many instructions in its place, at least one, the last of which is its value.
+    Insts(u64),
+    /// No instruction: its uses read this constant.
+    Constant(Value),
+    /// No instruction, and none that stays uses it.
+    Nothing,
+}
+
+/// The value each instruction of the old body has in the new one.
+pub(super) struct Renamed(Vec<Option<Value>>);
+
+impl Renamed {
+    /// Old operand `v` in the new body.
+    pub fn value(&self, v: Value) -> Result<Value, Error> {
+        match v {
+            Value::Inst(i) => (self.0.get(i.index()).copied().flatten())
+                .ok_or_else(|| invariant("an operand out of range")),
+            other => Ok(other),
+        }
+    }
+
+    /// A copy of `kind` with its operands renamed.
+    pub fn kind(&self, kind: &InstKind) -> Result<InstKind, Error> {
+        let mut kind = kind.clone();
+        let mut failed = None;
+        kind.for_each_value_mut(|v| match self.value(*v) {
+            Ok(n) => *v = n,
+            Err(e) => {
+                failed.get_or_insert(e);
+            }
+        });
+        failed.map_or(Ok(kind), Err)
+    }
+}
+
+/// `body` with instructions replaced, each in its place, by several others, a constant or nothing.
+///
+/// `becomes` says what each instruction becomes, in order, before any is built. `emit` then builds
+/// the replacement of the instruction it is given from its renamed operands, and answers `false`,
+/// having built nothing, for one that stays itself. `cx` is what both change.
+pub(super) fn expand<C: ?Sized>(
+    body: &Body,
+    cx: &mut C,
+    becomes: impl Fn(&mut C, InstId, &Inst, &mut Meter) -> Result<Becomes, Error>,
+    emit: impl Fn(&mut C, &mut Body, (InstId, &Inst), &Renamed, &mut Meter) -> Result<bool, Error>,
+    m: &mut Meter,
+) -> Result<Body, Error> {
+    let ids = || invariant("instruction ids");
+    let mut renamed = Vec::new();
+    m.reserve(&mut renamed, body.insts.len())?;
+    let mut next = 0u64;
+    for (i, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let n = match becomes(cx, i, inst, m)? {
+            Becomes::Itself => 1,
+            Becomes::Insts(0) => return Err(invariant("an instruction replaced by none")),
+            Becomes::Insts(n) => n,
+            Becomes::Constant(c) => {
+                renamed.push(Some(c));
+                continue;
+            }
+            Becomes::Nothing => {
+                renamed.push(None);
+                continue;
+            }
+        };
+        next = next.checked_add(n).ok_or_else(ids)?;
+        let last = u32::try_from(next - 1).map_err(|_| ids())?;
+        renamed.push(Some(Value::Inst(InstId::new(last))));
+    }
+    let renamed = Renamed(renamed);
+    let mut out = Body::default();
+    for (_, block) in body.blocks.iter() {
+        m.tick(1)?;
+        let start = InstId::from_index(out.insts.len()).ok_or_else(ids)?;
+        for i in block.inst_ids() {
+            let inst = body
+                .insts
+                .get(i)
+                .ok_or_else(|| invariant("instruction out of range"))?;
+            if !emit(cx, &mut out, (i, inst), &renamed, m)? {
+                let kind = renamed.kind(&inst.kind)?;
+                out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+            }
+            if let Some(Some(Value::Inst(last))) = renamed.0.get(i.index()) {
+                if last.index() + 1 != out.insts.len() {
+                    return Err(invariant("a replacement's length differs from its measure"));
+                }
+            }
+        }
+        let end = InstId::from_index(out.insts.len()).ok_or_else(ids)?;
+        out.blocks.push(
+            Block {
+                start,
+                end,
+                name: block.name,
+            },
+            m,
+        )?;
+    }
+    m.release(renamed.0.len() * std::mem::size_of::<Option<Value>>());
     Ok(out)
 }
 

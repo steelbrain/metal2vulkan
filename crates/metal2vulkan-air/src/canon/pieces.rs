@@ -8,10 +8,10 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::gep::{self, Step};
-use crate::ir::{AddrSpace, Align, Block, Body, CastOp, Const, ConstId, Constant, FuncId};
-use crate::ir::{Idx, Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeLayouts, Value};
+use crate::ir::{AddrSpace, Align, Body, CastOp, Const, ConstId, Constant, FuncId};
+use crate::ir::{Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeLayouts, Value};
 
-use super::rewrite::invariant;
+use super::rewrite::{expand, invariant, Becomes};
 
 /// One typed move replacing part of a copy: a load of `ty` from the source at byte distance
 /// `at`, stored into the destination at `at`.
@@ -74,79 +74,27 @@ fn rebuild(
             .and_then(|k| replaced.get(k))
             .map(|(_, r)| r)
     };
-    // Each old instruction's id in the output: a replaced call's is its last piece's.
-    let mut result = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u64;
-    for (i, _) in body.insts.iter() {
-        m.tick(1)?;
-        let n = replacement(i).map_or(1, Replacement::emitted);
-        if n == 0 {
-            return Err(invariant("a replacement without pieces"));
-        }
-        next = next
-            .checked_add(n)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        let last = u32::try_from(next - 1).map_err(|_| invariant("instruction ids"))?;
-        result.push(InstId::new(last));
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            if let Some(r) = replacement(i) {
-                if !matches!(inst.kind, InstKind::Call(_)) {
-                    return Err(invariant("a replaced instruction that is no call"));
-                }
-                let ends = (map(r.src)?, map(r.dst)?);
-                for p in &r.pieces {
-                    m.tick(1)?;
-                    emit(&mut out, inst.ty, p, ends, v, m)?;
-                }
-            } else {
-                let mut kind = inst.kind.clone();
-                let mut failed = None;
-                kind.for_each_value_mut(|val| match map(*val) {
-                    Ok(n) => *val = n,
-                    Err(e) => {
-                        failed.get_or_insert(e);
-                    }
-                });
-                if let Some(e) = failed {
-                    return Err(e);
-                }
-                out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+    let becomes = |i| replacement(i).map_or(Becomes::Itself, |r| Becomes::Insts(r.emitted()));
+    expand(
+        body,
+        &mut (),
+        |_, i, _, _| Ok(becomes(i)),
+        |_, out, (i, inst), renamed, m| {
+            let Some(r) = replacement(i) else {
+                return Ok(false);
+            };
+            if !matches!(inst.kind, InstKind::Call(_)) {
+                return Err(invariant("a replaced instruction that is no call"));
             }
-            if result.get(i.index()).map(|r| r.index() + 1) != Some(out.insts.len()) {
-                return Err(invariant("a replacement's length differs from its measure"));
+            let ends = (renamed.value(r.src)?, renamed.value(r.dst)?);
+            for p in &r.pieces {
+                m.tick(1)?;
+                emit(out, inst.ty, p, ends, v, m)?;
             }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
-    Ok(out)
+            Ok(true)
+        },
+        m,
+    )
 }
 
 /// Emit piece `p` of a copy into `out`, `(src, dst)` its pointer operands in the output and

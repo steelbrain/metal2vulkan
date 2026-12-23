@@ -27,11 +27,11 @@ use std::collections::BTreeSet;
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::ir::{Block, Body, Const, ConstId, Constant, FastMath, FuncId, GlobalId, Idx, Inst};
-use crate::ir::{InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
+use crate::ir::{Body, Const, ConstId, Constant, FastMath, FuncId, GlobalId, Inst, InstId};
+use crate::ir::{InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
 use super::const_loads::{field_address, field_value, index, member_type, numbers_only};
-use super::rewrite::invariant;
+use super::rewrite::{expand, invariant, Becomes};
 
 /// The most elements of a table this pass reads a load of: a longer table's load stays, refused
 /// by the memory plan as before. Each element costs the load a compare and a `select`.
@@ -50,8 +50,8 @@ struct Chain {
 
 impl Chain {
     /// The instructions the chain emits: a compare and a `select` per element below the last.
-    fn emitted(&self) -> usize {
-        2 * self.elems.len().saturating_sub(1)
+    fn emitted(&self) -> u64 {
+        2 * self.elems.len().saturating_sub(1) as u64
     }
 }
 
@@ -288,130 +288,79 @@ fn rebuild(
         }
         inst.kind.for_each_value(|v| keep(body, &mut dropped, v));
     }
-    // Each old instruction's value in the output: a chain's is its last `select`, or the
-    // element's constant for a table of one; a dropped address has none.
-    let mut result: Vec<Option<Value>> = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0usize;
-    for (i, _) in body.insts.iter() {
-        m.tick(1)?;
-        match chain(i) {
-            Some(c) => match c.elems.as_slice() {
-                [only] => result.push(Some(Value::Const(*only))),
-                _ => {
-                    next += c.emitted();
-                    result.push(Some(Value::Inst(id(next - 1)?)));
-                }
-            },
-            None if dropped.contains(&i) => result.push(None),
-            None => {
-                next += 1;
-                result.push(Some(Value::Inst(id(next - 1)?)));
+    let out = expand(
+        body,
+        parts,
+        |_, i, _, _| {
+            Ok(match chain(i) {
+                Some(c) => match c.elems.as_slice() {
+                    [only] => Becomes::Constant(Value::Const(*only)),
+                    _ => Becomes::Insts(c.emitted()),
+                },
+                None if dropped.contains(&i) => Becomes::Nothing,
+                None => Becomes::Itself,
+            })
+        },
+        |parts, out, (i, inst), renamed, m| {
+            let Some(c) = chain(i) else {
+                return Ok(dropped.contains(&i));
+            };
+            if c.elems.len() == 1 {
+                return Ok(true);
             }
-        }
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .copied()
-                .flatten()
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = id(out.insts.len())?;
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            match chain(i) {
-                Some(c) if c.elems.len() == 1 => {}
-                None if dropped.contains(&i) => {}
-                Some(c) => {
-                    let index = map(c.index)?;
-                    let ty = body
-                        .value_ty(
-                            &parts.consts,
-                            parts.params(func).unwrap_or_default(),
-                            c.index,
-                        )
-                        .ok_or_else(|| invariant("a table index without a type"))?;
-                    let Some((&last, rest)) = c.elems.split_last() else {
-                        return Err(invariant("a table without elements"));
-                    };
-                    let mut compares = Vec::new();
-                    m.reserve(&mut compares, rest.len())?;
-                    for k in 0..rest.len() {
-                        let at = parts.consts.intern(
-                            Constant {
-                                ty,
-                                value: Const::Int(k as u64),
-                            },
-                            m,
-                        )?;
-                        let cmp = out.push_inst(
-                            Inst {
-                                ty: i1,
-                                kind: InstKind::ICmp {
-                                    pred: IntPredicate::Eq,
-                                    a: index,
-                                    b: Value::Const(at),
-                                },
-                            },
-                            m,
-                        )?;
-                        compares.push(cmp);
-                    }
-                    let mut chosen = Value::Const(last);
-                    for (&cmp, &elem) in compares.iter().zip(rest).rev() {
-                        let s = out.push_inst(
-                            Inst {
-                                ty: inst.ty,
-                                kind: InstKind::Select {
-                                    c: Value::Inst(cmp),
-                                    t: Value::Const(elem),
-                                    f: chosen,
-                                    fmf: FastMath::default(),
-                                },
-                            },
-                            m,
-                        )?;
-                        chosen = Value::Inst(s);
-                    }
-                    m.release(compares.capacity() * std::mem::size_of::<InstId>());
-                }
-                None => {
-                    let mut kind = inst.kind.clone();
-                    let mut failed = None;
-                    kind.for_each_value_mut(|val| match map(*val) {
-                        Ok(n) => *val = n,
-                        Err(e) => {
-                            failed.get_or_insert(e);
-                        }
-                    });
-                    if let Some(e) = failed {
-                        return Err(e);
-                    }
-                    out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-                }
+            let index = renamed.value(c.index)?;
+            let params = parts.params(func).unwrap_or_default();
+            let ty = body
+                .value_ty(&parts.consts, params, c.index)
+                .ok_or_else(|| invariant("a table index without a type"))?;
+            let Some((&last, rest)) = c.elems.split_last() else {
+                return Err(invariant("a table without elements"));
+            };
+            let mut compares = Vec::new();
+            m.reserve(&mut compares, rest.len())?;
+            for k in 0..rest.len() {
+                let at = parts.consts.intern(
+                    Constant {
+                        ty,
+                        value: Const::Int(k as u64),
+                    },
+                    m,
+                )?;
+                let cmp = out.push_inst(
+                    Inst {
+                        ty: i1,
+                        kind: InstKind::ICmp {
+                            pred: IntPredicate::Eq,
+                            a: index,
+                            b: Value::Const(at),
+                        },
+                    },
+                    m,
+                )?;
+                compares.push(cmp);
             }
-        }
-        let end = id(out.insts.len())?;
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.capacity() * std::mem::size_of::<Option<Value>>() + held);
+            let mut chosen = Value::Const(last);
+            for (&cmp, &elem) in compares.iter().zip(rest).rev() {
+                let s = out.push_inst(
+                    Inst {
+                        ty: inst.ty,
+                        kind: InstKind::Select {
+                            c: Value::Inst(cmp),
+                            t: Value::Const(elem),
+                            f: chosen,
+                            fmf: FastMath::default(),
+                        },
+                    },
+                    m,
+                )?;
+                chosen = Value::Inst(s);
+            }
+            m.release(compares.capacity() * std::mem::size_of::<InstId>());
+            Ok(true)
+        },
+        m,
+    )?;
+    m.release(held);
     Ok(out)
 }
 
@@ -430,9 +379,3 @@ fn keep(body: &Body, dropped: &mut BTreeSet<InstId>, mut v: Value) {
 
 /// The bytes the ledger holds for each entry of a set of instruction ids.
 const SET_ENTRY: usize = 4 * std::mem::size_of::<InstId>();
-
-fn id(n: usize) -> Result<InstId, Error> {
-    u32::try_from(n)
-        .map(InstId::new)
-        .map_err(|_| invariant("instruction ids"))
-}

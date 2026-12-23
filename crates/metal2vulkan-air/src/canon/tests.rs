@@ -24,6 +24,7 @@ mod constant_fields;
 mod constant_hoist;
 mod constant_sets;
 mod conversions;
+mod expansions;
 mod float_compares;
 mod float_folds;
 mod forwarding;
