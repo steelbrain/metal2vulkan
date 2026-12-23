@@ -4381,8 +4381,9 @@ pub struct Metrics {
     /// The nanoseconds of [`host_time`](crate::host_time) threads that made states spent looking
     /// for lowerings, refusals and render contents' records in the cache directory
     /// ([`DeviceOptions::pipeline_cache_dir`](crate::DeviceOptions::pipeline_cache_dir)), in
-    /// total, each lookup from its start to its answer: a miss's opens of absent files, and a
-    /// hit's read, its decoding and its move into the young generation. Not in
+    /// total, each lookup from its start to its answer: a miss's, which asks the disk only until
+    /// the device has read the directory's file names, and a hit's, with its read, its decoding and
+    /// its move into the young generation. Not in
     /// [`translation_nanos`](Self::translation_nanos). Metal has no counterpart: Metal's compiler
     /// service keeps its own cache.
     pub cache_lookup_nanos: u64,

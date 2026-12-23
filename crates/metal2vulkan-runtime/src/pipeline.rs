@@ -1516,7 +1516,7 @@ impl Compiled {
                 } else if let Some(kept) = kept(&core, function, &inputs) {
                     Found::Lowered(kept)
                 } else if core.caches.observed(&variant_key) {
-                    Found::Unlowered
+                    Found::Observing
                 } else {
                     let observes = translating(&core, TranslatorCall::Kernel, || {
                         translator.kernel_observes_partition(function, &inputs, &budget, entries)
@@ -1525,7 +1525,7 @@ impl Compiled {
                     core.note_entries();
                     if observes? {
                         cache::keep_observer(&core, &variant_key);
-                        Found::Unlowered
+                        Found::Observing
                     } else {
                         match lower(&inputs) {
                             Ok(variant) => Found::Lowered(variant),
@@ -1802,10 +1802,13 @@ enum Found {
     Lowered(CompiledFunction),
     /// The translator refused it, at this make or on a device on the cache directory before.
     Refused(VariantRefusal),
-    /// Not lowered yet: the emulated-SIMD-group variant, which is lowered once the content's
-    /// module is, or an observing kernel's partial-threadgroups one, lowered before the plain
-    /// module its state keeps beside it.
+    /// Not lowered yet, and not asked of the cache directory: the emulated-SIMD-group variant,
+    /// which is lowered once the content's module is.
     Unlowered,
+    /// An observing kernel's partial-threadgroups variant, of which the cache directory holds
+    /// neither lowering nor refusal: lowered before the plain module its state keeps beside it,
+    /// with no second lookup, whose file the reaper may be writing the observer's answer to.
+    Observing,
 }
 
 /// The variant of the kernel `function` under `inputs` (the emulated-SIMD-group or the
@@ -1842,12 +1845,14 @@ fn link_variant(
     let compiled = match found {
         Found::Lowered(compiled) => compiled,
         Found::Refused(why) => return Err(Lowered::Refused(why)),
-        Found::Unlowered => {
+        found @ (Found::Unlowered | Found::Observing) => {
             let key = *translator.function_compile_key(function, inputs).digest();
-            if let Some(why) = core.caches.refused(&key) {
+            let asked = matches!(found, Found::Observing);
+            if let Some(why) = (!asked).then(|| core.caches.refused(&key)).flatten() {
                 core.counters.count(Metric::TranslationsLoaded);
                 return Err(Lowered::Refused(why));
             }
+            let lower = if asked { lower_anew } else { lower };
             match lower(
                 core,
                 function,
@@ -1932,9 +1937,21 @@ pub(crate) fn lower(
     entries: &StageEntries,
     of: TranslatorCall,
 ) -> Result<CompiledFunction, TranslationError> {
-    if let Some(kept) = kept(core, function, inputs) {
-        return Ok(kept);
+    match kept(core, function, inputs) {
+        Some(kept) => Ok(kept),
+        None => lower_anew(core, function, inputs, budget, entries, of),
     }
+}
+
+/// [`lower`], the cache directory asked before: the kernel lowered now, and kept.
+fn lower_anew(
+    core: &Core,
+    function: &FunctionDescriptor,
+    inputs: &LoweringInputs,
+    budget: &Budget,
+    entries: &StageEntries,
+    of: TranslatorCall,
+) -> Result<CompiledFunction, TranslationError> {
     let translator = &core.translator;
     let key = translator.function_compile_key(function, inputs);
     core.counters.count(Metric::Translations);

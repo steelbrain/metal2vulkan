@@ -1,6 +1,7 @@
 //! The cache directory on the host: two generations under one cap, lowerings and render contents'
 //! records alike, a record read only as its own content's, a hit in old moved into young,
-//! a lookup that reads no state, the state file read at open with no listing and rebuilt where it
+//! a lookup that reads no state, a lookup that asks the disk for no file the store's names lack, the
+//! names read once and bounded, the state file read at open with no listing and rebuilt where it
 //! is torn or missing, a settled store's removal thread ended with its last look, a removal cut
 //! short (a process's exit in it included) finished by the next open, the dead generations removed
 //! lowest first, a newer translator's open retiring both generations once and an older one's
@@ -13,7 +14,8 @@
 
 use crate::cache::{
     blob_name, checksum, frame, prune_blobs, read_record, record_bytes, unframe, usable_header,
-    Caches, Lowerings, Pending, State, Store, Versions, BLOBS_KEPT, RECORD_LEN, REFUSALS,
+    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, NAMES_KEPT, RECORD_LEN,
+    REFUSALS,
 };
 use crate::counters::Counters;
 use std::fs;
@@ -307,6 +309,9 @@ fn a_lookups_time_is_counted_and_a_writes_is_not() {
     };
     assert!(store.put(&name(0), &[0; 100]));
     assert_eq!(read(), (0, 0), "a write is no lookup");
+    drop(store);
+    // A store on a directory it did not make asks the disk until it has the names.
+    let store = Store::open(scratch.0.clone(), 1000, counters.clone(), Versions::BUILT);
     assert_eq!(store.get(&name(1), whole), None);
     let (missed, longest) = read();
     assert!(missed > 0, "the miss counted");
@@ -324,6 +329,106 @@ fn a_lookups_time_is_counted_and_a_writes_is_not() {
     let (after, still) = read();
     assert!(after > total, "a marker's lookup counted");
     assert!(still >= longest, "the longest stays");
+}
+
+/// A store on a new directory, and a newer translator's on one that holds files, knows both
+/// generations empty: a lookup of a file it did not write opens none, before any read of names
+/// and with none ever made, across its own moves to later generations too.
+#[test]
+fn a_store_asks_the_disk_for_no_file_of_a_generation_it_started() {
+    for older in [false, true] {
+        let scratch = Scratch::new(&format!("store-absent-{older}"));
+        let newer = Versions {
+            semantics: OLDER.semantics + 1,
+            ..OLDER
+        };
+        if older {
+            filled(&scratch, OLDER);
+        }
+        let store = Store::open(scratch.0.clone(), 1000, Counters::new(), newer);
+        let opens = || store.file_opens.load(Relaxed);
+        for n in 0..13 {
+            assert_eq!(store.get(&name(n), whole), None, "file {n}, absent");
+            assert_eq!(opens(), 0, "file {n}: a miss asked the disk");
+            assert!(store.put(&name(n), &[n as u8; 100]));
+            store.list();
+        }
+        assert_eq!(store.name_lists.load(Relaxed), 0, "no names read");
+        // Files 10 to 12 are in young, 5 to 9 in old, 0 to 4 in neither.
+        assert_eq!(store.get(&name(4), whole), None);
+        assert_eq!(opens(), 0, "a file of a dead generation");
+        assert_eq!(store.get(&name(12), whole), Some(vec![12; 100]));
+        assert_eq!(opens(), 1, "a file of young: one open");
+        assert_eq!(store.get(&name(9), whole), Some(vec![9; 100]));
+        assert_eq!(opens(), 2, "a file of old: old's open alone");
+        assert_eq!(store.get(&name(9), whole), Some(vec![9; 100]));
+        assert_eq!(opens(), 3, "moved into young: one open");
+    }
+}
+
+/// A store on a directory that holds files asks the disk until the names are read, once; then a
+/// miss opens nothing and a hit one file. A name whose file is gone is a miss, and a file another
+/// store writes after the read is one until the next open: never a wrong answer.
+#[test]
+fn a_store_that_read_the_names_asks_the_disk_for_no_other_file() {
+    let scratch = Scratch::new("store-names");
+    filled(&scratch, Versions::BUILT);
+    let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    let opens = || store.file_opens.load(Relaxed);
+    assert_eq!(store.get(&name(40), whole), None);
+    assert_eq!(
+        opens(),
+        2,
+        "each generation asked before the names are read"
+    );
+    store.list();
+    store.list();
+    assert!(store.is_listed());
+    assert_eq!(store.name_lists.load(Relaxed), 2, "young and old read once");
+    assert_eq!(store.get(&name(40), whole), None);
+    assert!(!store.holds(&name(41), b"refused"));
+    assert_eq!(opens(), 2, "a miss asked the disk");
+    assert_eq!(store.get(&name(11), whole), Some(vec![11; 100]));
+    assert_eq!(store.get(&name(6), whole), Some(vec![6; 100]));
+    assert_eq!(opens(), 4, "a hit opens its one file");
+    fs::remove_file(store.generation(3).join(name(11))).expect("removed");
+    assert_eq!(
+        store.get(&name(11), whole),
+        None,
+        "a name whose file is gone"
+    );
+    let other = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    assert!(other.put(&name(50), &[50; 100]));
+    assert_eq!(
+        store.get(&name(50), whole),
+        None,
+        "another store's later file"
+    );
+    let reopened = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    reopened.list();
+    assert_eq!(reopened.get(&name(50), whole), Some(vec![50; 100]));
+}
+
+/// A generation's names are bounded: past the bound, or where the directory could not be read, it
+/// holds none and every file may be there.
+#[test]
+fn a_generations_names_are_bounded() {
+    let files = |count: usize| Some((0..count as u64).collect());
+    let mut names = Names::new(1, true);
+    assert!(names.lacks(&name(1)));
+    names.add(files(NAMES_KEPT));
+    assert!(names.lacks(&name(1)), "at the bound");
+    names.add(files(NAMES_KEPT + 1));
+    assert!(!names.lacks(&name(1)), "past the bound");
+    names.add(files(1));
+    assert!(!names.lacks(&name(1)), "past it for good");
+    let mut unread = Names::new(1, true);
+    unread.add(None);
+    assert!(
+        !unread.lacks(&name(1)),
+        "a directory that could not be read"
+    );
+    assert!(!Names::new(1, false).lacks(&name(1)), "not read yet");
 }
 
 #[test]
@@ -621,10 +726,11 @@ fn a_newer_translators_open_retires_both_generations_once() {
             );
         }
         assert!(stores[2].put(&name(13), &[13; 100]));
-        assert_eq!(stores[3].get(&name(13), whole), Some(vec![13; 100]));
+        assert_eq!(stores[2].get(&name(13), whole), Some(vec![13; 100]));
         drop(stores);
         let reopened = Store::open(scratch.0.clone(), 1000, Counters::new(), newer);
         reopened.settle();
+        assert_eq!(reopened.get(&name(13), whole), Some(vec![13; 100]));
         assert_eq!(
             state(&reopened),
             State {
@@ -799,8 +905,9 @@ fn a_torn_file_is_a_miss_and_is_removed() {
 #[test]
 fn a_variant_refusal_is_read_back_in_one_lookup_of_its_file() {
     let scratch = Scratch::new("store-refused");
-    let caches = Caches::new(Some(&scratch.0), 1000, &Counters::new());
+    // The writer makes the directory, so the caches' store has no names of it and asks the disk.
     let writer = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    let caches = Caches::new(Some(&scratch.0), 1000, &Counters::new());
     let store = caches.store_for_test().expect("a store");
     let opens = || store.file_opens.load(Relaxed);
     for (n, &(why, marker)) in (0u8..).zip(REFUSALS.iter()) {

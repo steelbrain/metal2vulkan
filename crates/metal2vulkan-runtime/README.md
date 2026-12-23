@@ -6373,10 +6373,18 @@ older than every translator: its first open retires both generations once. An ea
 writes only those 24 bytes and leaves the recorded versions as they are.
 Opening the directory reads `state` and checks for a generation a removal left unfinished, and for
 the `pipelines/` directories under young and old in which an earlier version kept one file of
-pipeline data per `VkPipeline`, which the store's thread then removes; it lists no directory and
-keeps nothing per file in memory.
+pipeline data per `VkPipeline`, which the store's thread then removes; it lists no directory.
+The reaper then reads the names of the files under young and old once, off every guest thread, and
+the device keeps them in memory: eight bytes a file and the room of a hash set, for at most 65,536
+files a generation. So a state of a kernel no device lowered before learns that without a system
+call, where a lookup of an absent file could wait in the kernel for the reaper's writes to the same
+directory. A generation the device itself starts, as both are in a new directory and at a newer
+translator's first open, begins empty and is not read. Until the names are there, and in a
+generation of more files, a lookup asks the disk. A file another device on the directory writes
+after this one read the names is a miss for this one until it is made again: a lowering made
+twice, never a wrong one.
 
-The costs do not grow with the number of files. Measured with 100,000 and 1,000,000 files of 100
+The costs a guest thread meets do not grow with the number of files. Measured with 100,000 and 1,000,000 files of 100
 bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 10-11 µs / 106-129
 µs, with no resident growth on Linux; a hit in young 1.8-2.0 µs / 49-50 µs; a miss 3.6-4.4 µs /
 30-35 µs; a hit in old, which renames the file into young, 15-21 µs / 244-249 µs; a write 15-17

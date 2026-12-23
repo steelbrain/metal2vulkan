@@ -2766,6 +2766,45 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
+    /// A state's creation asks the disk for no lowering that is not there: on a new cache directory
+    /// it opens no file under a generation, and on one a device before it filled, once the reaper
+    /// has read the names, none but the lowerings it finds.
+    #[test]
+    fn every_device_makes_a_new_state_without_asking_the_disk_for_its_lowering() {
+        let (Some(tiled), Some(observing)) = (
+            descriptor("a1_bool_from_float"),
+            descriptor("icb_replay_grid_template"),
+        ) else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-names-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            for (round, new) in [&tiled, &observing].into_iter().enumerate() {
+                let device = on_directory(name, physical, &dir);
+                let store = device.core().caches.store_for_test().expect("a store");
+                within("the names", || store.is_listed());
+                let opens = || store.file_opens.load(std::sync::atomic::Ordering::Relaxed);
+                let counters = device.counters();
+                let made = state(name, &device, new);
+                assert!(counters.metrics().translations > 0, "{name}: lowered");
+                assert_eq!(opens(), 0, "{name}: round {round}: a miss asked the disk");
+                if round == 1 {
+                    drop(state(name, &device, &tiled));
+                    assert!(counters.metrics().translations_loaded > 0, "{name}: read");
+                    assert!(opens() > 0, "{name}: a hit reads its file");
+                }
+                drop(made);
+                drop(device);
+                within("the teardown", || counters.gauges() == Gauges::default());
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
     /// `scan_static` ([`scan_kernel`]) over declared threadgroup memory of the device's
     /// `maxComputeSharedMemorySize`, whose partial-threadgroups variant the translator refuses for
     /// its vote word: a device on a cache directory keeps the refusal with its reason (the
