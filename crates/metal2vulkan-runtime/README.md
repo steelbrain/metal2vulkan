@@ -1099,6 +1099,19 @@ consumer's.
 Each call returns the block and the index of the memory type it imported into, and refuses before
 any allocation is attempted.
 
+On Windows, nothing may store to the pages while `import_host_memory` runs: no CPU store, through
+any mapping of them, and no write by a command buffer that reaches them through an earlier import.
+The import rewrites byte 0 of each 4 KiB page it covers with the value it read there a moment
+before, so a write to that byte in between is lost, and no error says so. The consumer holds its
+writers, a guest's CPUs among them, from before the call until it returns, at a second import of the
+same pages too. Writes before the call, and from its return on, are kept. The runtime adds no
+write of its own to pages it is importing; what it writes through an earlier import of them is what
+the consumer's calls and command buffers ask for (a zeroed `Device::new_buffer`,
+`Texture::replace_region` of a texture over a buffer), and is held with them. Measured with Vulkan
+alone on a UHD 630 (Intel's Windows driver 101.2140): CPU and GPU writes to byte 0 were lost during
+the import, and no CPU write was lost at the pointer's query, while the import lived, used and
+idle, or at its free. The same program lost none on a Radeon 780M (RADV, Linux).
+
 Padding: the memory a guest names seldom ends at a multiple of the granule, so the calls for
 dma-bufs take the block's own `length` apart from the dma-bufs' bytes. The bytes past it, fewer than
 a granule, are the consumer's, which backs them with pages the guest does not own. The block's
