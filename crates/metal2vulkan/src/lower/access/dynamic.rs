@@ -688,6 +688,8 @@ pub fn select(
                 Some(Repr::BufPtr { wide: true, .. }) => {
                     Source::Wide(WideAccess::of(cx, *ptr, leaf)?)
                 }
+                // An element of a buffer table is its slot's address (`buffer_table`).
+                Some(Repr::BufferTable { .. }) => return Ok(None),
                 // A pointer cell in threadgroup or private memory.
                 _ => Source::Arena(cell(cx, *ptr, leaf, false)?),
             };

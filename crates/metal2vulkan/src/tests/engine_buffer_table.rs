@@ -9,7 +9,9 @@
 //! - a dynamic element index (a loaded `uint`, extended to `i64`) selects the element by its
 //!   clamped index (`access.buffer_table.load.clamped`): in-range indices are exact, and an
 //!   out-of-range or negative index is clamped into the table (contained: it reaches the last
-//!   element and nothing else changes).
+//!   element and nothing else changes);
+//! - an element chosen beside a pointer loaded from memory is its slot's address
+//!   (`access.buffer_table.load.address`), and the access reaches the one chosen.
 //!
 //! Every case compiles on `runtime-floor` and `moltenvk-m3`, passes L3, and runs byte-exact on the
 //! CPU interpreter. `llvm-as` assembles the kernels; without it the tests skip visibly.
@@ -234,6 +236,92 @@ fn a_dynamic_table_index_is_exact_and_clamped_into_the_table() {
                         out.buffers[1 + k as usize],
                         want,
                         "{what} {input}: element {k}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// `p = out[1] == 0 ? tab[k] : q`, `q` a pointer `out` holds: `out[6] = p[1]` and `p[2] = 77`, at a
+/// constant `k` and at `k = out[0]`; chosen by a `select`, by a branch, and from a thread's array
+/// of the two. The one chosen is read and written, and no other.
+#[test]
+fn an_element_chosen_beside_a_loaded_pointer_is_its_address() {
+    const FAR: u64 = 0x5_0000_0000;
+    let far: Vec<u8> = (0..16u8).map(|i| 0xF0 ^ i.wrapping_mul(29)).collect();
+    let select = "  %p = select i1 %c, ptr addrspace(1) %el, ptr addrspace(1) %q\n";
+    let branch = "  br i1 %c, label %one, label %two\none:\n  br label %join\ntwo:\n  br label %join\njoin:\n  \
+                  %p = phi ptr addrspace(1) [ %el, %one ], [ %q, %two ]\n";
+    let array = "  %both = alloca [2 x ptr addrspace(1)], align 8\n  store ptr addrspace(1) %el, ptr %both, align 8\n  \
+                 %s1 = getelementptr inbounds [2 x ptr addrspace(1)], ptr %both, i64 0, i64 1\n  store ptr addrspace(1) %q, ptr %s1, align 8\n  \
+                 %n = icmp ne i32 %w, 0\n  %nx = zext i1 %n to i64\n  \
+                 %sp = getelementptr inbounds [2 x ptr addrspace(1)], ptr %both, i64 0, i64 %nx\n  %p = load ptr addrspace(1), ptr %sp, align 8\n";
+    for (name, index, choice) in [
+        ("table_mixed_const", "2", select),
+        ("table_mixed", "%x", select),
+        ("table_mixed_branch", "%x", branch),
+        ("table_mixed_array", "%x", array),
+    ] {
+        let body = format!(
+            "  %k = load i32, ptr addrspace(1) %0, align 4\n  %x = zext i32 %k to i64\n  \
+             %tp = getelementptr inbounds ptr addrspace(1), ptr %1, i64 {index}\n  %el = load ptr addrspace(1), ptr %tp, align 8\n  \
+             %pw = getelementptr inbounds i32, ptr addrspace(1) %0, i64 1\n  %w = load i32, ptr addrspace(1) %pw, align 4\n  %c = icmp eq i32 %w, 0\n  \
+             %pq = getelementptr inbounds i64, ptr addrspace(1) %0, i64 1\n  %q = load ptr addrspace(1), ptr addrspace(1) %pq, align 8\n\
+             {choice}  \
+             %a = getelementptr inbounds i32, ptr addrspace(1) %p, i64 1\n  %v = load i32, ptr addrspace(1) %a, align 4\n  \
+             %o = getelementptr inbounds i32, ptr addrspace(1) %0, i64 6\n  store i32 %v, ptr addrspace(1) %o, align 4\n  \
+             %b = getelementptr inbounds i32, ptr addrspace(1) %p, i64 2\n  store i32 77, ptr addrspace(1) %b, align 4\n"
+        );
+        let Some(bc) = assemble_text(name, &kernel(name, &body)) else {
+            return;
+        };
+        for (what, p) in profiles() {
+            let what = format!("{what} {name}");
+            let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert!(
+                (a.strategies.entries.keys()).any(|n| *n == "access.buffer_table.load.address"),
+                "{what}: {:?}",
+                a.strategies.entries.keys()
+            );
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (plan, m) = typed_module(&bc, name, &p).expect("module");
+            for (k, loaded) in [(0u32, 0u32), (2, 0), (9, 0), (1, 1)] {
+                let element = if index == "2" { 2 } else { k.min(COUNT - 1) };
+                let mut held = buffers(k);
+                let out = &mut held[0].bytes;
+                out.resize(32, 0);
+                out[4..8].copy_from_slice(&loaded.to_le_bytes());
+                out[8..16].copy_from_slice(&FAR.to_le_bytes());
+                held.push(Buffer {
+                    slot: None,
+                    address: Some(FAR),
+                    bytes: far.clone(),
+                });
+                let res = Resources {
+                    buffers: held,
+                    push: push_bytes(&plan),
+                    spec: Default::default(),
+                };
+                let res = super::identity_harness::bind(&m, res, &Default::default());
+                let out = run(&m, &Config::default(), res)
+                    .unwrap_or_else(|e| panic!("{what} {k}: {e:?}"));
+                // The table's elements, then the buffer `q` points at.
+                let chosen = if loaded == 0 { element } else { COUNT };
+                for i in 0..=COUNT {
+                    let mut want = match i {
+                        COUNT => far.clone(),
+                        _ => element_bytes(i),
+                    };
+                    if i == chosen {
+                        let read = word(&out.buffers[0], 24);
+                        assert_eq!(read, word(&want, 4), "{what} {k} {loaded}");
+                        want[8..12].copy_from_slice(&77u32.to_le_bytes());
+                    }
+                    assert_eq!(
+                        out.buffers[1 + i as usize],
+                        want,
+                        "{what} {k} {loaded}: {i}"
                     );
                 }
             }
