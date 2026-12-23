@@ -6067,7 +6067,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`), a view in
   another format than its image's, and a render target held through a word view, whose image is
   of the word's unsigned integer format (`WordAttachment::of`). A `BGR10_XR` or `BGRA10_XR`
-  texture's levels are averages of its codes, which are linear in its values.
+  texture's levels are the device's filter of its codes, which are linear in its values; Metal's
+  differ (Known gaps of blit encoders).
 - `synchronizeTexture:slice:level:` (no recorded stream calls it) and the other blit commands
   are not built yet.
 
@@ -6078,10 +6079,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a
   program uploads hold such an alpha: a pass and a function's write clamp it.
 - The levels `generate_mipmaps` makes of a `BGRA10_XR` texture keep the average's fraction of a
-  code in each field's six low bits, where Metal rounds to a code and leaves them zero. A sample
-  then answers the unrounded average, within half a code of Metal's; a read drops the bits, so it
-  answers the code below Metal's where the fraction is a half or more. A program that copies a
+  code in each field's six low bits, where Metal rounds to a code and leaves them zero. Metal also drops the level above's low bits before it averages, and the
+  blit averages them. A sample then answers the unrounded average; a read drops the bits, so it
+  can answer the code below Metal's. Each level is made from the one above, so the difference
+  carries down, and a colour can lie more than a code from Metal's. A program that copies a
   level's bytes out sees the bits.
+- Each level `generate_mipmaps` makes of a `BGR10_XR` texture is within one code of the average of
+  the level above it, by the device's own filter and rounding, and Metal's is that average rounded.
+  Each level is made from the one above, so the difference carries down: at the sixth level of a 64
+  by 64 texture a colour is two codes from Metal's on an RX 7900 XTX, a Radeon 780M and an RTX 5080
+  (`blit-generated-mipmaps-bgr10xr`).
 - The levels `generate_mipmaps` makes of a `BGR10_XR` texture hold in each word's two top bits the
   average of the level above's, where an M3 Max writes ones (`blit-generated-mipmaps-bgr10xr`).
   No shader reads them: a program sees them only in a level's bytes it copies out.

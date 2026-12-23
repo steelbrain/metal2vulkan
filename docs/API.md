@@ -2066,7 +2066,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `Gap::MipmapFilter`. The device's filter is not Apple's datapath, whose answers also differ
   between Apple's GPUs (an M3 Max's and an M4's by up to a unit in the last place). No bound
   against Metal's answer is measured. Cost: a channel can differ from Metal's where the filtered
-  value lies near a rounding boundary, and wholly where a box averages infinities, NaNs or a float
+  value lies near a rounding boundary, by more at each further level, as each is made from the one
+  above, and wholly where a box averages infinities, NaNs or a float
   format's extremes, or `BGRA10_XR` alphas beyond 0 or 1 beside others: Metal clamps each to 0 and
   1 before it averages them, and the blit averages the codes.
 - `metal2vulkan-degrade-gpu-defined-tiled-levels` (precision). `GpuDefinedTiledLevels`: A tiled

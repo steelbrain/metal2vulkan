@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1694 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9804 |
+| ledger rows (a case whose gap is recorded) | 9877 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -5967,6 +5967,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
+| `xr-blend-bgr10xr-exclusion` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by one minus the destination's color, the destination by one mi… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): modulate, zero and the source'… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
@@ -5974,6 +5975,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-modulate` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
 | `xr-blend-bgr10xr-multiply` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the source by the destination's color, the destination by zero: it blends … |
@@ -5994,6 +5996,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
 | `xr-blend-bgr10xr-reverse` | The fragment function's own blend (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), the destination less the source: it blends in `float` on the values the de… |
@@ -8589,8 +8592,78 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
 | `blit-copy-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `blit-generated-mipmaps-bgr10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
-| `blit-generated-mipmaps-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgr10xr` | `generateMipmapsForTexture:` of a 64x64 `BGR10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBlit… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
+| `blit-generated-mipmaps-bgra10xr` | `generateMipmapsForTexture:` of a 64x64 `BGRA10_XR` texture of seven levels is the device's own filter over the codes its image holds: its blit chain (`vkCmdBli… |
 | `blit-optimize-indirect-command-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `blit-optimized-contents` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no optimizeContents call). The rt side of the su… |
 | `blit-reset-commands-in-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
