@@ -429,6 +429,12 @@ engine/alv_levels.ll	alv_level2	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/alv_levels.ll	alv_implicit	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ani_cube_grad.air.ll	ani_cube_grad	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ani_cube_grad.ll	ani_cube_grad	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.air.ll	ab_second_element	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.air.ll	ab_second_and_picked	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.air.ll	ab_nested_second_element	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.ll	ab_second_element	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.ll	ab_second_and_picked	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/argument_buffer_elements.ll	ab_nested_second_element	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/attached_depth_reads.air.ll	adr_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/attached_depth_reads.air.ll	adr_depth_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/attached_depth_reads.air.ll	adr_solid	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -487,6 +493,10 @@ engine/buffer_end_byte_store.air.ll	buffer_end_byte_store	ok	ok	ok	ok	ok	ok	ok	o
 engine/buffer_end_byte_store.ll	buffer_end_byte_store	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/buffer_end_half_load.air.ll	buffer_end_half_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/buffer_end_half_load.ll	buffer_end_half_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/byte_buffer_pointers.air.ll	byte_buffer_pointer_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/byte_buffer_pointers.air.ll	byte_buffer_pointer_store	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/byte_buffer_pointers.ll	byte_buffer_pointer_load	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/byte_buffer_pointers.ll	byte_buffer_pointer_store	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ccb_conv_array.air.ll	ccb_conv_array	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/ccb_conv_array.ll	ccb_conv_array	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/cfb_depth_never.air.ll	cfb_dn_full	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -1513,6 +1523,12 @@ engine/icb_encoder_tail.air.ll	tail_count	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_encoder_tail.air.ll	tail_bind	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_encoder_tail.ll	tail_count	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_encoder_tail.ll	tail_bind	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.air.ll	icb_reads_drawn_buffers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.air.ll	icb_reads_drawn_indices	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.air.ll	icb_reads_drawn_patches	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.ll	icb_reads_drawn_buffers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.ll	icb_reads_drawn_indices	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/icb_encodes_read_buffers.ll	icb_reads_drawn_patches	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/icb_imageblock_encode.air.ll	icb_imageblock_encode	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}
 engine/icb_imageblock_encode.ll	icb_imageblock_encode	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}	Unsupported{GpuEncodedIndirectCommands; NotImplemented}
 engine/icb_imageblock_template.air.ll	icb_imageblock_template	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -1771,6 +1787,12 @@ engine/kernel_convert_rounding_modes.ll	kernel_convert_rounding_float_to_float	o
 engine/kernel_convert_rounding_modes.ll	kernel_convert_rounding_apple_gpu	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_copy_runtime_ulong_length.air.ll	kernel_copy_runtime_ulong_length	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_copy_runtime_ulong_length.ll	kernel_copy_runtime_ulong_length	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.air.ll	dispatch_quadgroups_parameter	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.air.ll	dispatch_quadgroups_global	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.air.ll	stage_in_region_global	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.ll	dispatch_quadgroups_parameter	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.ll	dispatch_quadgroups_global	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_dispatch_quadgroups.ll	stage_in_region_global	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_frexp_ilogb.air.ll	frexp_ilogb_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_frexp_ilogb.air.ll	frexp_ilogb_half	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_frexp_ilogb.ll	frexp_ilogb_float	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -1797,6 +1819,10 @@ engine/kernel_integer_median3.air.ll	median3_ops	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/kernel_integer_median3.ll	median3_ops	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_nested_loop_constant_weight_walk.air.ll	nested_loop_constant_weight_walk	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_nested_loop_constant_weight_walk.ll	nested_loop_constant_weight_walk	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_pixel_types_narrow_wide.air.ll	pixel_types_unorm	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_pixel_types_narrow_wide.air.ll	pixel_types_snorm	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_pixel_types_narrow_wide.ll	pixel_types_unorm	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/kernel_pixel_types_narrow_wide.ll	pixel_types_snorm	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_program_scope_buffers.air.ll	program_scope_buffers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_program_scope_buffers.ll	program_scope_buffers	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/kernel_read_through.air.ll	rt_repeat	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
