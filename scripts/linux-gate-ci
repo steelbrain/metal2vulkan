@@ -49,6 +49,7 @@ step() {
 }
 
 tools_probe() {
+    command -v llvm-as
     command -v llvm-dis
     command -v spirv-val
     command -v spirv-as

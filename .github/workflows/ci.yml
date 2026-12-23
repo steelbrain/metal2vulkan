@@ -47,15 +47,18 @@ jobs:
           test -f "$ubuntu" || { echo "$ubuntu: not on this image" >&2; exit 1; }
           sudo apt-get update -o Dir::Etc::SourceList="$ubuntu" -o Dir::Etc::SourceParts=- \
             -o APT::Get::List-Cleanup=0
-          # llvm: llvm-dis; spirv-tools: spirv-val + the product passthrough path's spirv-as.
+          # llvm: llvm-as and llvm-dis; spirv-tools: spirv-val + the product passthrough path's
+          # spirv-as.
           # libvulkan1 is the loader alone: this host has no Vulkan driver, and the steps that run
           # on one (lavapipe) run in the lavapipe image below.
           sudo apt-get install -y llvm spirv-tools libvulkan1
+          command -v llvm-as
           command -v llvm-dis
           command -v spirv-val
           command -v spirv-as
           # Ubuntu's llvm is the oldest LLVM the committed `.ll` fixtures are written for:
-          # here the validation test that each assembles with it must run, not skip.
+          # here the validation test that each assembles with it must run, not skip, and so must
+          # every test that assembles its input (metal2vulkan-devtools' REQUIRE_LLVM_AS).
           echo "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1" >> "$GITHUB_ENV"
 
       - name: Install LLVM + SPIR-V tools (macOS)

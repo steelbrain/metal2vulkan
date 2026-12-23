@@ -101,11 +101,17 @@ pub fn engine_dir() -> PathBuf {
 /// Why an external tool could not assemble a fixture or compile a module.
 #[derive(Debug)]
 pub enum AssembleError {
-    /// The tool is not installed (a test skips visibly).
+    /// The tool is not installed (a test skips visibly). Never `llvm-as` where the run requires it
+    /// ([`REQUIRE_LLVM_AS`]): assembling then panics, so the test fails.
     Missing(String),
     /// The tool ran and rejected the input (a test fails).
     Rejected(String),
 }
+
+/// Under this variable at `1` a run requires `llvm-as`: assembling without it panics rather than
+/// return [`AssembleError::Missing`], on which a test skips and passes having tested nothing. CI's
+/// Linux job, `scripts/linux-gate-ci` and `scripts/device-lane/device-lane` set it.
+pub const REQUIRE_LLVM_AS: &str = "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM";
 
 /// The bitcode `cmd` (after `pre`) assembles from the text on `input`: a function of the text and
 /// the tool alone, wherever the text lies.
@@ -122,10 +128,14 @@ fn assemble(cmd: &str, pre: &[&OsStr], input: Stdio) -> Result<Vec<u8>, Assemble
     args.extend(["-", "-o", "-"].map(OsStr::new));
     match tools::run_with_stdin(cmd, &args, input) {
         Ok((bitcode, _)) => Ok(bitcode),
-        Err(tools::ToolError::Launch { executable, .. }) => Err(AssembleError::Missing(format!(
-            "{cmd} not found ({})",
-            executable.display()
-        ))),
+        Err(tools::ToolError::Launch { executable, .. }) => {
+            let why = format!("{cmd} not found ({})", executable.display());
+            assert!(
+                cmd != "llvm-as" || std::env::var_os(REQUIRE_LLVM_AS).is_none_or(|v| v != "1"),
+                "{REQUIRE_LLVM_AS}=1: {why}"
+            );
+            Err(AssembleError::Missing(why))
+        }
         Err(e) => Err(AssembleError::Rejected(e.to_string())),
     }
 }

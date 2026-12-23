@@ -287,6 +287,9 @@ scripts/device-lane/device-lane --profile release \
   to compile and its time is the tests' alone; a sibling cargo on the same target directory can
   invalidate a build between two shards. The lane assumes the GPU is its own for the run: on a
   shared host, run it under the host's exclusive GPU hold.
+- Each run sets `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1`, under which a test that assembles its
+  input fails where `llvm-as` is missing. Without the variable such a test prints `SKIPPED` and
+  passes, which the lane, showing no passing test's output, would count as a test run.
 - The cfg and plain legs keep separate target directories (`--cfg-target`, `--plain-target`),
   since `RUSTFLAGS` is part of a build's fingerprint. `--help` lists every option.
 

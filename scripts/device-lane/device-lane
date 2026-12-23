@@ -24,8 +24,10 @@
 #                            share one directory without rebuilding the workspace each time
 #
 # It exits 0 only when the coverage proof holds, every selected test ran or is `#[ignore]`d, and
-# every shard passed. The lane is derived, never stored: a committed shard set would not grow a
-# term for a test added under a new module, and would skip it in silence.
+# every shard passed. A test whose `llvm-as` is missing fails instead of skipping: the run sets
+# METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1, since a skip passes and its line is not shown. The lane
+# is derived, never stored: a committed shard set would not grow a term for a test added under a
+# new module, and would skip it in silence.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -197,6 +199,7 @@ while IFS="$(printf '\t')" read -r name binary terms; do
   ( cd "$repo" \
     && CARGO_TARGET_DIR="$cfg_target" \
        RUSTFLAGS="--cfg m2v_gpu" \
+       METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1 \
        cargo nextest run --workspace --all-features $profile_args \
          --no-fail-fast --hide-progress-bar --failure-output immediate-final \
          --success-output never -j "$jobs" -E "$expression" ) >> "$log" 2>&1 || status=$?

@@ -102,7 +102,7 @@ fn missing_assembler_child() {
 /// a run that sets it cannot pass having tested nothing.
 #[test]
 fn a_missing_assembler_fails_a_test_where_the_run_requires_it() {
-    const REQUIRE: &str = "METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM";
+    const REQUIRE: &str = crate::REQUIRE_LLVM_AS;
     let executable = std::env::current_exe().unwrap();
     let missing = executable.with_file_name("no-such-llvm-as");
     assert!(!missing.exists(), "{}", missing.display());
