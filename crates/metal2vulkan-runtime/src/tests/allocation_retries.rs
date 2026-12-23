@@ -52,10 +52,14 @@
 //!   true, with no wake after it.
 //! - (m) An ask for an internal, as the parameter ring's take makes it: the next pass makes it.
 //! - (n) A quiet device's thread sleeps: the count turns no pass into a busy loop.
+//! - (o) The end of the last command buffer in flight wakes no thread that sleeps to the quiet time
+//!   already (`Pool::ended`), and the device is quiet at the quiet time from the last end.
 
-use crate::memory::{GateAt, Internal, Pool, IDLE_AGE_NANOS};
+use crate::memory::{GateAt, Internal, Pool, IDLE_AGE_NANOS, QUIET_NANOS};
 use crate::submit_calls::SubmitCalls;
-use crate::tests::command::on_device::{each_device, finished, stocked, within, PATIENCE};
+use crate::tests::command::on_device::{
+    each_device, fill, finished, stocked, within, Arena, PATIENCE,
+};
 use crate::tests::labels::Label;
 use crate::{
     AllocationId, Block, CommandBuffer, CommandBufferStatus, Device, Error, Limit, MemoryClass,
@@ -999,6 +1003,52 @@ fn a_quiet_device_s_block_maker_thread_sleeps() {
         assert!(
             passes <= 1,
             "{name}: quiet, the block-maker thread began {passes} passes in 500 ms"
+        );
+    });
+}
+
+/// (o) A program that commits a command buffer and waits for it, 100 times, while the block-maker
+/// thread has nothing to do: every end leaves nothing in flight, and the thread begins at most 5
+/// passes in all. On the idle clock, held through them, the device is then not quiet a
+/// millisecond short of the quiet time from the last end, and quiet at it.
+#[test]
+fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_buffers() {
+    each_device(Label::MakerSleepsThroughEnds, |name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        let mut arena = Arena::new(&device);
+        let buffer = arena.buffer();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let round = |word: u32| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &buffer, word);
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+        };
+        let held = stocked(core);
+        round(1);
+        pool.await_pass();
+        let before = pool.passes_begun();
+        let began = Instant::now();
+        for word in 0..100 {
+            round(word);
+        }
+        let passes = pool.passes_begun() - before;
+        println!(
+            "maker wakes: {name}: 100 command buffers committed and waited for in {:?}: {passes} \
+             passes begun",
+            began.elapsed()
+        );
+        assert!(
+            passes <= 5,
+            "{name}: the block-maker thread began {passes} passes with nothing to do"
+        );
+        held.clock.advance(QUIET_NANOS - 1_000_000);
+        assert!(!pool.is_quiet(), "{name}: quiet a millisecond short");
+        held.clock.advance(1_000_000);
+        assert!(
+            pool.is_quiet(),
+            "{name}: quiet at the quiet time from the last end"
         );
     });
 }

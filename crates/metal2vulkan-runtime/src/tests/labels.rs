@@ -878,6 +878,7 @@ labels! {
     MakePartsTexture = "make_parts_texture",
     MakerAskInWindow = "maker_ask_in_window",
     MakerSleepsQuiet = "maker_sleeps_quiet",
+    MakerSleepsThroughEnds = "maker_sleeps_through_ends",
     MakerStopInWindow = "maker_stop_in_window",
     MakerYield = "maker_yield",
     Managed = "managed",
