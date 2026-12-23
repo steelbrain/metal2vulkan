@@ -1680,6 +1680,19 @@ impl ComputeCommandEncoder {
             ..
         } = choice;
         let ragged = direct.is_some_and(|(_, _, ragged)| ragged);
+        // A count past the device's limit on an axis is split, and so is one whose slots of the
+        // private arena pass its budget (`crate::arena`): each piece starts at its first
+        // threadgroup in Metal's grid, which its region carries. Counted before anything is marked.
+        let invocations = || local.iter().map(|&n| u64::from(n)).product::<u64>();
+        let mut limit = limits.max_group_count;
+        let mut split = false;
+        if let Some((_, groups, _)) = direct {
+            if let Some(slot_bytes) = kernel.interface.private_arena {
+                let budget = core.arena_budget();
+                limit = arena::piece((groups, limit), invocations(), slot_bytes, budget);
+            }
+            split = pieces(groups, limit)? > 1;
+        }
         // The module's words twin where a texture buffer held as words is bound where it reaches
         // one, and both where only a heap may come to hold one and the grid is stated.
         let run = kernel.binds_words(core, self.heaps, |slot| {
@@ -1893,23 +1906,16 @@ impl ComputeCommandEncoder {
         let align = core.bases;
         let recorded = match (direct, grid) {
             (Some((threads, groups, ragged)), _) => {
-                // A count past the device's limit on an axis is split, and so is one whose slots
-                // of the private arena pass its budget (`crate::arena`): each piece starts at its
-                // first threadgroup in Metal's grid, which its region carries.
-                let (limit, arena) = match interface.private_arena {
-                    None => (limits.max_group_count, None),
+                let arena = match interface.private_arena {
+                    None => None,
                     Some(slot_bytes) => {
-                        let budget = core.arena_budget();
-                        let invocations = local.iter().map(|&n| u64::from(n)).product::<u64>();
-                        let pair = (groups, limits.max_group_count);
-                        let limit = arena::piece(pair, invocations, slot_bytes, budget);
                         let piece = limit.iter().map(|&n| u64::from(n)).product::<u64>();
-                        let need = piece * invocations * u64::from(slot_bytes);
-                        let (block, fresh) = arena::take(&self.core, need, budget)?;
+                        let need = piece * invocations() * u64::from(slot_bytes);
+                        let (block, fresh) = arena::take(&self.core, need, core.arena_budget())?;
                         let building = recording(&mut self.building);
                         building.keep_block(&block);
                         building.count(Metric::PrivateArenaDispatches);
-                        (limit, Some((block.memory.address, fresh)))
+                        Some((block.memory.address, fresh))
                     }
                 };
                 let mut first = true;
@@ -1954,7 +1960,10 @@ impl ComputeCommandEncoder {
                             count,
                         )?,
                     }
-                    at = next_piece(base, limit, groups);
+                    at = match split {
+                        true => next_piece(base, limit, groups),
+                        false => None,
+                    };
                 }
                 // The barriers before its pieces started the hazard sets again, and its later
                 // pieces come after them: what the dispatch touches goes back in the sets.
@@ -2368,6 +2377,17 @@ pub(crate) fn bounds(length: u64, offset: u64) -> [u8; 8] {
     bytes[..4].copy_from_slice(&word(offset));
     bytes[4..].copy_from_slice(&word(length));
     bytes
+}
+
+/// How many pieces of at most `limit` threadgroups along each axis a grid of `groups` runs in, each
+/// a `vkCmdDispatch` its call records.
+pub(crate) fn pieces(groups: [u32; 3], limit: [u32; 3]) -> Result<u64, Error> {
+    if (0..3).all(|axis| groups[axis] <= limit[axis]) {
+        return Ok(1);
+    }
+    let [x, y, z] = [0, 1, 2].map(|axis| u64::from(groups[axis].div_ceil(limit[axis])));
+    // Two 32-bit counts never pass 64 bits.
+    Ok((x * y).saturating_mul(z))
 }
 
 /// The first threadgroup of the piece after the one at `base` of a grid of `groups` split into
