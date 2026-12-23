@@ -421,6 +421,7 @@ ir TypeLayouts use(layout::TypeLayouts)
 ir TypeTable use(types::TypeTable)
 ir UnnamedAddr use(module::UnnamedAddr)
 ir Unroll use(inst::Unroll)
+ir Users use(users::Users)
 ir Value use(inst::Value)
 ir ValueId use(value::ValueId)
 ir ValueIndex use(value::ValueIndex)
@@ -438,6 +439,7 @@ ir module mod
 ir print mod
 ir symbols mod
 ir types mod
+ir users mod
 ir value mod
 ir verify mod
 ir::attrs CallAttrs struct(E)
@@ -512,6 +514,7 @@ ir::symbols Symbols struct(O)
 ir::types AddrSpace enum(E)
 ir::types Type enum(E)
 ir::types TypeTable struct(O)
+ir::users Users struct(O)
 ir::value ValueId struct(O)
 ir::value ValueIndex struct(O)
 ir::verify Module struct(O)

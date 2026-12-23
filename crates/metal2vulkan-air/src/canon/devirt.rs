@@ -53,7 +53,7 @@ use crate::error::{DiagName, Error, Feature, MissingInput, Unsupported};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::TailKind;
 use crate::ir::{AddrSpace, Align, Block, BlockId, Body, Call, Callee, CastOp, Const};
-use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value};
+use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Users, Value};
 use crate::ir::{ConstExpr, ConstId, GlobalId};
 use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKind};
 
@@ -344,59 +344,6 @@ struct Escapes {
     missing: BTreeMap<FuncId, FuncId>,
     /// `poison` of each pointer type a word had.
     poison: BTreeMap<TypeId, ConstId>,
-}
-
-/// Who uses each instruction's result: a compressed table over the body.
-struct Users {
-    start: Vec<u32>,
-    list: Vec<InstId>,
-}
-
-impl Users {
-    fn build(body: &Body, m: &mut Meter, held: &mut usize) -> Result<Users, Error> {
-        let n = body.insts.len();
-        let mut start = filled(m, held, n + 1, 0u32)?;
-        for inst in body.insts.values() {
-            m.tick(1)?;
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(i) = v {
-                    if let Some(s) = start.get_mut(i.index() + 1) {
-                        *s += 1;
-                    }
-                }
-            });
-        }
-        for k in 1..start.len() {
-            let prev = start.get(k - 1).copied().unwrap_or(0);
-            if let Some(s) = start.get_mut(k) {
-                *s += prev;
-            }
-        }
-        let total = start.last().copied().unwrap_or(0) as usize;
-        // A user is listed once per operand naming the value; every consumer is idempotent.
-        let mut list = filled(m, held, total, InstId::new(0))?;
-        let mut next = filled(m, held, n, 0u32)?;
-        next.copy_from_slice(start.get(..n).unwrap_or(&[]));
-        for (u, inst) in body.insts.iter() {
-            m.tick(1)?;
-            inst.kind.for_each_value(|v| {
-                let Value::Inst(i) = v else { return };
-                if let Some(slot) = next.get_mut(i.index()) {
-                    if let Some(l) = list.get_mut(*slot as usize) {
-                        *l = u;
-                    }
-                    *slot += 1;
-                }
-            });
-        }
-        Ok(Users { start, list })
-    }
-
-    fn of(&self, i: InstId) -> &[InstId] {
-        let s = self.start.get(i.index()).copied().unwrap_or(0) as usize;
-        let e = self.start.get(i.index() + 1).copied().unwrap_or(0) as usize;
-        self.list.get(s..e).unwrap_or(&[])
-    }
 }
 
 impl Escapes {
@@ -754,7 +701,7 @@ fn ids(
                 }
             }
         }
-        for &u in users.of(v) {
+        for &u in users.get(v) {
             if seen.contains(&u) {
                 continue;
             }
@@ -795,7 +742,7 @@ fn ids(
         });
         if !fine {
             members.remove(&v);
-            for &u in users.of(v) {
+            for &u in users.get(v) {
                 if members.contains_key(&u) {
                     hold(m, held, std::mem::size_of::<InstId>())?;
                     check.push(u);
@@ -1187,7 +1134,11 @@ fn analyze(
     }
     let users = match seeds.is_empty() && id_ops.is_empty() && demand.is_empty() {
         true => None,
-        false => Some(Users::build(body, m, held)?),
+        false => {
+            let users = Users::of(body, m)?;
+            *held = held.saturating_add(users.ledger_bytes());
+            Some(users)
+        }
     };
     // The tables loaded from memory: each operation on one carried as its resource id reads its
     // words by that id.
@@ -1307,7 +1258,7 @@ fn analyze(
             if !member {
                 continue;
             }
-            for &u in users.of(v) {
+            for &u in users.get(v) {
                 let user = body
                     .insts
                     .get(u)
@@ -1369,7 +1320,7 @@ fn analyze(
             });
             if !fine {
                 web.remove(&v);
-                for &u in users.of(v) {
+                for &u in users.get(v) {
                     if web.contains(&u) {
                         hold(m, held, std::mem::size_of::<InstId>())?;
                         check.push(u);
@@ -1397,7 +1348,7 @@ fn analyze(
                 slot.insert(plan);
             }
             let word = Value::Inst(v);
-            for &u in users.of(v) {
+            for &u in users.get(v) {
                 m.tick(1)?;
                 if web.contains(&u) {
                     continue;
@@ -1524,7 +1475,7 @@ fn analyze(
     if let Some(users) = &users {
         let mut carried = Vec::new();
         for &v in idweb.keys() {
-            for &u in users.of(v) {
+            for &u in users.get(v) {
                 m.tick(1)?;
                 let user = body
                     .insts

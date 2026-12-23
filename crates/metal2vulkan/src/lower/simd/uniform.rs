@@ -71,7 +71,7 @@ use crate::air::abi::{Builtin, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, LlvmIntrinsic, Sync, ThreadScope};
 use crate::air::ir::{
     AddrSpace, BlockId, Body, Callee, Const, ConstId, Idx, Inst, InstId, InstKind, Type, TypeId,
-    Value,
+    Users, Value,
 };
 use crate::air::Entry;
 use crate::budget::Meter;
@@ -246,9 +246,7 @@ struct State<'a> {
     pinned: Vec<bool>,
     /// The block of each instruction.
     home: Vec<u32>,
-    /// The users of each instruction, as a CSR table: `users[start[i]..start[i + 1]]`.
-    start: Vec<u32>,
-    users: Vec<InstId>,
+    users: Users,
     /// Blocks whose branch region was already marked.
     marked: Vec<bool>,
     work: Vec<Item>,
@@ -471,12 +469,6 @@ impl State<'_> {
         }
         Ok(())
     }
-
-    fn users(&self, i: InstId) -> &[InstId] {
-        let at = |k: usize| self.start.get(k).copied().unwrap_or(0) as usize;
-        let (lo, hi) = (at(i.index()), at(i.index() + 1));
-        self.users.get(lo..hi).unwrap_or(&[])
-    }
 }
 
 #[cfg(test)]
@@ -530,28 +522,23 @@ impl Uniformity {
     ) -> Result<Uniformity, Error> {
         let n = body.insts.len();
         let nb = body.blocks.len();
-        // The users table, the per-instruction flags, homes, and worklist items, and the
-        // per-block flags and worklist items (each instruction and block turns divergent once; the
-        // users of a tracked vector are queued once more per lane it turns divergent in after its
-        // first).
+        let users = Users::of(body, m)?;
+        let table = users.ledger_bytes();
+        // The per-instruction homes and worklist items, and the per-block flags and worklist items
+        // (each instruction and block turns divergent once; the users of a tracked vector are
+        // queued once more per lane it turns divergent in after its first).
         let types = e.module.types();
         let vector = |d: InstId| {
             body.insts.get(d).is_some_and(|inst| {
                 matches!(types.get(inst.ty), Some(Type::Vector { len, .. }) if *len <= LANES)
             })
         };
-        let (mut uses, mut vector_uses) = (0usize, 0usize);
-        for inst in body.insts.values() {
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(d) = v {
-                    uses += 1;
-                    vector_uses += usize::from(vector(d));
-                }
-            });
-        }
+        let vector_uses: usize = (body.insts.iter())
+            .filter(|&(d, _)| vector(d))
+            .map(|(d, _)| users.get(d).len())
+            .sum();
         let scratch = n
-            .saturating_mul(4 + 4 + 3 * 16)
-            .saturating_add(uses.saturating_mul(4))
+            .saturating_mul(4 + 3 * 16)
             .saturating_add(vector_uses.saturating_mul(16 * (LANES as usize - 1)))
             .saturating_add(nb.saturating_mul(2 + 16));
         // What the result keeps: the block, instruction, and argument flags.
@@ -560,16 +547,16 @@ impl Uniformity {
         let result = PostDomTree::compute(&e.cfg, m)
             .map_err(Error::from)
             .and_then(|pdom| {
-                let r = State::new(e, body, among, uniform, m)
-                    .and_then(|st| match contract {
-                        Some(loops) => st.pin(&pdom, loops, m),
-                        None => Ok(st),
-                    })
-                    .and_then(|st| st.run(&pdom, m));
+                let state = State::new((e, body, users), among, uniform);
+                let r = match contract {
+                    Some(loops) => state.pin(&pdom, loops, m),
+                    None => Ok(state),
+                }
+                .and_then(|st| st.run(&pdom, m));
                 m.release(pdom.ledger_bytes());
                 r
             });
-        m.release(scratch);
+        m.release(scratch.saturating_add(table));
         match result {
             Ok(u) => {
                 // The argument flags are by parameter, which may differ from the bound count.
@@ -587,12 +574,10 @@ impl Uniformity {
 
 impl<'a> State<'a> {
     fn new(
-        e: &'a Entry,
-        body: &'a Body,
+        (e, body, users): (&'a Entry, &'a Body, Users),
         among: Among,
         uniform: &[u32],
-        m: &mut Meter,
-    ) -> Result<State<'a>, Error> {
+    ) -> State<'a> {
         let n = body.insts.len();
         let nb = body.blocks.len();
         let params: Vec<TypeId> = e
@@ -629,39 +614,7 @@ impl<'a> State<'a> {
                 }
             }
         }
-        // Users, counted then placed.
-        let mut start = vec![0u32; n + 1];
-        for inst in body.insts.values() {
-            m.tick(1)?;
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(d) = v {
-                    if let Some(c) = start.get_mut(d.index() + 1) {
-                        *c += 1;
-                    }
-                }
-            });
-        }
-        for k in 1..start.len() {
-            let prev = start.get(k - 1).copied().unwrap_or(0);
-            if let Some(c) = start.get_mut(k) {
-                *c += prev;
-            }
-        }
-        let mut fill = start.clone();
-        let mut users = vec![InstId::new(0); start.last().copied().unwrap_or(0) as usize];
-        for (id, inst) in body.insts.iter() {
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(d) = v {
-                    if let Some(at) = fill.get_mut(d.index()) {
-                        if let Some(slot) = users.get_mut(*at as usize) {
-                            *slot = id;
-                        }
-                        *at += 1;
-                    }
-                }
-            });
-        }
-        Ok(State {
+        State {
             e,
             body,
             args,
@@ -669,11 +622,10 @@ impl<'a> State<'a> {
             blocks: vec![false; nb],
             pinned: Vec::new(),
             home,
-            start,
             users,
             marked: vec![false; nb],
             work: Vec::new(),
-        })
+        }
     }
 
     /// Pin the blocks the barrier contract makes uniform (see the module documentation).
@@ -770,8 +722,8 @@ impl<'a> State<'a> {
                         let a = BlockId::new(self.home.get(i.index()).copied().unwrap_or(0));
                         self.mark_region(a, pdom, m)?;
                     }
-                    let us: Vec<InstId> = self.users(i).to_vec();
-                    self.work.extend(us.into_iter().map(Item::Inst));
+                    let users = self.users.get(i);
+                    self.work.extend(users.iter().copied().map(Item::Inst));
                 }
                 Item::Block(b) => {
                     // Its branch is divergent wherever it leads, and its successors' phis are

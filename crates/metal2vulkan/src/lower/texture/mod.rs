@@ -262,7 +262,7 @@ use crate::air::intrinsics::{
     AirIntrinsic, AtomicOp, Elem, ImageDim, ImageShape, Layout, Query, SamplerOp, Sign, TexOp,
     TexRole,
 };
-use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Users, Value, ValueId};
 use crate::budget::Meter;
 use crate::error::{invariant, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -1206,16 +1206,19 @@ pub fn param_value(
 
 /// How the `{T, i8}` status word of texture call `at` is observed ([`status::observed`]); `None`
 /// where it is not.
-fn status_use(cx: &mut SelectCx<'_>, at: InstId) -> Option<StatusUse> {
+fn status_use(
+    cx: &mut SelectCx<'_>,
+    at: InstId,
+    m: &mut Meter,
+) -> Result<Option<StatusUse>, Error> {
     if cx.families.texture.status_read.is_none() {
-        let observed = status::observed(cx, cx.body);
+        let users = Users::of(cx.body, m)?;
+        let observed = status::observed(cx, (cx.body, &users));
+        m.release(users.ledger_bytes());
         cx.families.texture.status_read = Some(observed);
     }
-    cx.families
-        .texture
-        .status_read
-        .as_ref()
-        .and_then(|s| s.get(&at).copied())
+    let observed = cx.families.texture.status_read.as_ref();
+    Ok(observed.and_then(|s| s.get(&at).copied()))
 }
 
 /// Record what a read, gather, or sample of `image`, of shape `shape`, with a `float` result that
@@ -1383,7 +1386,7 @@ pub fn select(
     // exposed, is not established, whatever the texture. One observed for its residency alone is
     // 0, resident (the module docs). The null texture's word is 0, as its texel is (the null arm,
     // Q7).
-    if status_use(cx, at) == Some(StatusUse::Other) {
+    if status_use(cx, at, m)? == Some(StatusUse::Other) {
         return Err(refuse());
     }
     let slice = t.op == TexOp::WriteImageblockSlice;
@@ -2140,7 +2143,7 @@ fn select_read(
     let observed = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
-        && alpha_read(cx, at);
+        && alpha_read(cx, at, m)?;
     let alpha = match image {
         ImageRef::Slot(index) if observed => {
             if let Some(s) = cx.families.texture.slots.get_mut(&index) {
@@ -2335,16 +2338,15 @@ fn read_sampler(cx: &SelectCx<'_>, v: Value) -> bool {
 }
 
 /// Whether the alpha of four-lane read `at` is observed ([`alpha::observed`]).
-fn alpha_read(cx: &mut SelectCx<'_>, at: InstId) -> bool {
+fn alpha_read(cx: &mut SelectCx<'_>, at: InstId, m: &mut Meter) -> Result<bool, Error> {
     if cx.families.texture.alpha_read.is_none() {
-        let observed = alpha::observed(cx, cx.body);
+        let users = Users::of(cx.body, m)?;
+        let observed = alpha::observed(cx, (cx.body, &users));
+        m.release(users.ledger_bytes());
         cx.families.texture.alpha_read = Some(observed);
     }
-    cx.families
-        .texture
-        .alpha_read
-        .as_ref()
-        .is_some_and(|s| s.contains(&at))
+    let observed = cx.families.texture.alpha_read.as_ref();
+    Ok(observed.is_some_and(|s| s.contains(&at)))
 }
 
 fn slot_of<'a>(cx: &'a SelectCx<'_>, index: u32) -> Result<&'a SlotPlan, Error> {

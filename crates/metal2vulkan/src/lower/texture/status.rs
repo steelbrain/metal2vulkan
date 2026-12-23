@@ -36,9 +36,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::intrinsics::{AirIntrinsic, TexOp};
-use crate::air::ir::{BinOp, Body, Callee, CastOp, InstId, InstKind, Type, Value};
+use crate::air::ir::{BinOp, Body, Callee, CastOp, InstId, InstKind, Type, Users, Value};
 use crate::lower::select::SelectCx;
-use crate::lower::users::Users;
 
 /// How a texel call's status word is observed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,9 +207,10 @@ fn transfer(
 }
 
 /// The texel calls of `body` whose status word is observed, by how.
-pub(super) fn observed(cx: &SelectCx<'_>, body: &Body) -> BTreeMap<InstId, StatusUse> {
-    // Every instruction that uses each instruction.
-    let users = Users::of(body);
+pub(super) fn observed(
+    cx: &SelectCx<'_>,
+    (body, users): (&Body, &Users),
+) -> BTreeMap<InstId, StatusUse> {
     // The carriers, each with the calls whose word it holds there: the texel calls (the word at
     // member 1) and every value a carrier's use carries one into.
     let mut carries: BTreeMap<Place, BTreeSet<InstId>> = body

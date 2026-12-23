@@ -21,6 +21,7 @@ pub mod module;
 pub mod print;
 pub mod symbols;
 pub mod types;
+pub mod users;
 pub mod value;
 pub mod verify;
 
@@ -41,6 +42,7 @@ pub use module::{
 };
 pub use symbols::Symbols;
 pub use types::{AddrSpace, Type, TypeTable};
+pub use users::Users;
 pub use value::{ValueId, ValueIndex};
 pub use verify::Module;
 

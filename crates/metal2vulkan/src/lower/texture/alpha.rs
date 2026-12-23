@@ -21,9 +21,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::intrinsics::{AirIntrinsic, TexOp};
-use crate::air::ir::{Body, Callee, InstId, InstKind, Value};
+use crate::air::ir::{Body, Callee, InstId, InstKind, Users, Value};
 use crate::lower::select::SelectCx;
-use crate::lower::users::Users;
 
 /// The lane of the texel's alpha.
 const ALPHA: u64 = 3;
@@ -69,9 +68,7 @@ fn copied(kind: &InstKind) -> Option<Vec<Value>> {
 }
 
 /// The four-lane texture reads of `body` whose texel's alpha is observed.
-pub(super) fn observed(cx: &SelectCx<'_>, body: &Body) -> BTreeSet<InstId> {
-    // Every instruction that uses each instruction.
-    let users = Users::of(body);
+pub(super) fn observed(cx: &SelectCx<'_>, (body, users): (&Body, &Users)) -> BTreeSet<InstId> {
     // The carriers, from the reads through `extractvalue 0` and copies, each with the carriers
     // it was derived from.
     let reads: Vec<(InstId, Carried)> = body

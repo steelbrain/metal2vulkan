@@ -6146,6 +6146,9 @@ method	metal2vulkan-air::ir::TypeTable::new	pub fn new() -> TypeTable
 method	metal2vulkan-air::ir::TypeTable::ptr_space	pub fn ptr_space(&self, id: TypeId) -> Option<AddrSpace>
 method	metal2vulkan-air::ir::TypeTable::scalar	pub fn scalar(&self, id: TypeId) -> TypeId
 method	metal2vulkan-air::ir::UnnamedAddr::keyword	pub fn keyword(self) -> &'static str
+method	metal2vulkan-air::ir::Users::get	pub fn get(&self, id: InstId) -> &[InstId]
+method	metal2vulkan-air::ir::Users::ledger_bytes	pub fn ledger_bytes(&self) -> usize
+method	metal2vulkan-air::ir::Users::of	pub fn of(body: &Body, m: &mut Meter) -> Result<Users, Error>
 method	metal2vulkan-air::ir::ValueId::from_index	pub fn from_index(index: usize) -> Option<ValueId>
 method	metal2vulkan-air::ir::ValueId::index	pub const fn index(self) -> usize
 method	metal2vulkan-air::ir::ValueId::new	pub const fn new(index: u32) -> ValueId
@@ -7184,6 +7187,7 @@ struct	metal2vulkan-air::ir::RangeMd	#[derive(Clone, Debug, PartialEq, Eq, Hash)
 struct	metal2vulkan-air::ir::Symbols	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct Symbols
 struct	metal2vulkan-air::ir::TypeLayouts	#[derive(Clone, Debug, PartialEq, Eq)] pub struct TypeLayouts
 struct	metal2vulkan-air::ir::TypeTable	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct TypeTable
+struct	metal2vulkan-air::ir::Users	#[derive(Debug, Default)] pub struct Users
 struct	metal2vulkan-air::ir::ValueId	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct ValueId(u32)
 struct	metal2vulkan-air::ir::ValueIndex	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct ValueIndex
 struct	metal2vulkan-air::tensor_ops::Descriptor	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct Descriptor

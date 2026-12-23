@@ -67,7 +67,8 @@ use crate::intrinsics::MathFn;
 use crate::intrinsics::{AirIntrinsic, Bound, FunctionConstant, LlvmIntOp, LlvmIntrinsic, Math};
 use crate::ir::{Arena, BlockId, Body, Call, Callee, Const, ConstId, ConstTable, Constant, Global};
 use crate::ir::{
-    ArgIdx, BinOp, FastMath, FuncId, Function, GlobalId, Idx, InstId, InstKind, Type, TypeId, Value,
+    ArgIdx, BinOp, FastMath, FuncId, Function, GlobalId, Idx, InstId, InstKind, Type, TypeId,
+    Users, Value,
 };
 
 use super::const_loads;
@@ -433,8 +434,7 @@ impl<'b> Demand<'b> {
         let solver = Solver {
             body,
             block_of: Vec::new(),
-            user_start: Vec::new(),
-            users: Vec::new(),
+            users: Users::default(),
             args,
             taint: Cow::Borrowed(taint),
             part: Vec::new(),
@@ -1090,9 +1090,7 @@ impl Phis {
 struct Solver<'b> {
     body: &'b Body,
     block_of: Vec<BlockId>,
-    /// Users of each instruction (CSR: `user_start[i]..user_start[i+1]` in `users`).
-    user_start: Vec<u32>,
-    users: Vec<InstId>,
+    users: Users,
     /// What the first arguments hold; every other one varies.
     args: &'b [Lat],
     /// Per constant present when SCCP started: the unsupplied function constant it depends on.
@@ -1155,41 +1153,8 @@ impl<'b> Solver<'b> {
         if let Some(slot) = first.last_mut() {
             *slot = phis;
         }
-        let mut user_start = filled(m, held, n + 1, 0u32)?;
-        let mut total = 0usize;
-        for inst in body.insts.values() {
-            m.tick(1)?;
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(d) = v {
-                    if let Some(c) = user_start.get_mut(d.index() + 1) {
-                        *c += 1;
-                        total += 1;
-                    }
-                }
-            });
-        }
-        for i in 1..=n {
-            let prev = user_start.get(i - 1).copied().unwrap_or(0);
-            if let Some(c) = user_start.get_mut(i) {
-                *c += prev;
-            }
-        }
-        let mut users = filled(m, held, total, InstId::new(0))?;
-        let mut next = user_start.clone();
-        *held = held.saturating_add(next.len() * std::mem::size_of::<u32>());
-        m.charge(next.len() * std::mem::size_of::<u32>())?;
-        for (i, inst) in body.insts.iter() {
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(d) = v {
-                    if let Some(at) = next.get_mut(d.index()) {
-                        if let Some(slot) = users.get_mut(*at as usize) {
-                            *slot = i;
-                        }
-                        *at += 1;
-                    }
-                }
-            });
-        }
+        let users = Users::of(body, m)?;
+        *held = held.saturating_add(users.ledger_bytes());
         let consts = &*cx.folder.consts;
         let taint = const_taints(consts, cx.fcs, FcState::undefined, m, held)?;
         let part = match cx.fcs.values().any(|f| f.partial) {
@@ -1199,7 +1164,6 @@ impl<'b> Solver<'b> {
         Ok(Solver {
             body,
             block_of,
-            user_start,
             users,
             args: &[],
             taint: Cow::Owned(taint),
@@ -1336,10 +1300,9 @@ impl<'b> Solver<'b> {
         if let Some(slot) = self.val.get_mut(i.index()) {
             *slot = merged;
         }
-        if let Some(us) = self.users.get(span(&self.user_start, i.index())) {
-            room(&mut self.ssa, us.len(), m, held)?;
-            self.ssa.extend_from_slice(us);
-        }
+        let users = self.users.get(i);
+        room(&mut self.ssa, users.len(), m, held)?;
+        self.ssa.extend_from_slice(users);
         self.phis.changed(i, merged, m)
     }
 
