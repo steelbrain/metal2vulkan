@@ -3,6 +3,7 @@
 //! pipeline's tessellation factors are multiplied by ([`tessellation_factor_scale`]). How a draw
 //! becomes Vulkan draws, after the pipeline's interface and push fields, is the consumer's.
 
+use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::vk;
 
 /// A consumer-owned index buffer.
@@ -93,14 +94,10 @@ pub fn tessellation_factor_scale(scale: f32) -> Option<f32> {
     if scale.is_nan() || scale <= 0.0 {
         return None;
     }
-    // A `half`'s step at the scale: 2^(e - 10) of its exponent `e`, 2^-24 below 2^-14.
-    let exponent = (((scale.to_bits() >> 23) & 0xff) as i32 - 127).max(-14);
-    let step = f64::from_bits(((1023 + exponent - 10) as u64) << 52);
-    let half = (f64::from(scale) / step).round_ties_even() * step;
-    match half {
+    match f16_bits_to_f32(f32_to_f16_bits(scale)) {
         0.0 => None,
-        half if half >= 65_536.0 => Some(4_294_967_296.0),
-        half => Some(half as f32),
+        f32::INFINITY => Some(4_294_967_296.0),
+        half => Some(half),
     }
 }
 

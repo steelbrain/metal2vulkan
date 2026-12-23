@@ -8,7 +8,18 @@
 //! half).
 
 use super::*;
+use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::spirv::ir::UnOp;
+
+/// The `f32` bits of the value of the half with bits `h` (its low 16 bits).
+fn f32_of_half_bits(h: u32) -> u32 {
+    f16_bits_to_f32(h as u16).to_bits()
+}
+
+/// The bits of the half nearest the `f32` with bits `b`.
+fn half_bits_of_f32(b: u32) -> u32 {
+    u32::from(f32_to_f16_bits(f32::from_bits(b)))
+}
 
 fn half() -> Form {
     float(16)
@@ -305,7 +316,6 @@ fn a_half_round_trip_through_its_bits_is_compact() {
 /// the same instructions whether the module's rounding is native or not.
 #[test]
 fn an_unrounded_half_is_the_devices_narrowing_at_its_store() {
-    use super::super::narrow::f32_of_half_bits;
     use crate::spirv::builder::QuantizeForm;
     let mut bits: Vec<u32> = vec![
         0x7F7F_FFFF,
@@ -379,7 +389,7 @@ fn an_unrounded_half_is_the_devices_narrowing_at_its_store() {
 /// and `narrow::encodes_bits` finds the narrowing.
 #[test]
 fn a_half_encode_is_the_devices_narrowing_in_every_form() {
-    use super::super::narrow::{encodes_bits, f32_of_half_bits, half_bits_of_f32, to_bits};
+    use super::super::narrow::{encodes_bits, to_bits};
     use crate::spirv::builder::QuantizeForm;
     use crate::spirv::ir::Contraction;
     let lanes_of = |n: u32| -> Vec<Case> {
@@ -484,7 +494,6 @@ fn a_half_encode_is_the_devices_narrowing_in_every_form() {
 /// two halves) is not folded.
 #[test]
 fn narrow_constant_bits_fold_exactly() {
-    use super::super::narrow::{f32_of_half_bits, half_bits_of_f32};
     for h in 0..=0xFFFFu32 {
         let x = f32_of_half_bits(h);
         let want = nval(half(), u64::from(h)) as f32;
@@ -773,7 +782,7 @@ fn narrow_vector_decodes_and_encodes_are_offered() {
         let widened = |h: u64| {
             let h = h as u32;
             u64::from(if f == half() {
-                super::super::narrow::f32_of_half_bits(h)
+                f32_of_half_bits(h)
             } else {
                 h << 16
             })
@@ -2365,7 +2374,7 @@ fn half_arithmetic_on_the_device_is_one_16_bit_instruction() {
 /// `narrow::widens_bits` finds the widening.
 #[test]
 fn a_half_decode_is_the_devices_widening_in_every_form() {
-    use super::super::narrow::{f32_of_half_bits, from_bits, widens_bits};
+    use super::super::narrow::{from_bits, widens_bits};
     use crate::spirv::builder::QuantizeForm;
     let junk = |h: u32| u64::from(h | NARROW_JUNK);
     let lanes_of = |n: u32| -> Vec<Case> {

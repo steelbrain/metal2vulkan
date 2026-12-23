@@ -198,17 +198,7 @@ pub fn f64_to_f16(x: f64) -> u16 {
 
 /// The value of IEEE half bits `h` (NaNs keep their payload's top bits).
 pub fn f16_to_f64(h: u16) -> f64 {
-    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
-    let e = i32::from((h >> 10) & 0x1F);
-    let m = f64::from(h & 0x3FF);
-    match e {
-        0 => sign * m * 2f64.powi(-24),
-        31 if m == 0.0 => sign * f64::INFINITY,
-        31 => f64::from(f32::from_bits(
-            (u32::from(h & 0x8000) << 16) | 0x7F80_0000 | (u32::from(h & 0x3FF) << 13),
-        )),
-        _ => sign * (1.0 + m / 1024.0) * 2f64.powi(e - 15),
-    }
+    f64::from(crate::float16::f16_bits_to_f32(h))
 }
 
 /// How one AIR scalar or vector is held: its element and lane count (1 for a scalar).

@@ -66,6 +66,7 @@ use crate::budget::Meter;
 use crate::device::profile::Independence;
 use crate::device::DeviceProfile;
 use crate::error::Error;
+use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::ops::{float_ty, fsplat, splat, ty};
 use crate::pipeline::artifact::PrecisionNote;
@@ -1100,8 +1101,8 @@ pub fn encodes_bits(m: &TypedModule, meter: &mut Meter) -> Result<bool, Error> {
 }
 
 /// The format bits of `x` (form `f`) when `x` is a plain constant every lane of which is a
-/// value of the format, computed at translation time by [`half_bits_of_f32`] and checked by
-/// [`f32_of_half_bits`]: `None` for anything else (the device's narrowing then runs, [`encode`]).
+/// value of the format, computed at translation time by [`f32_to_f16_bits`] and checked by
+/// [`f16_bits_to_f32`]: `None` for anything else (the device's narrowing then runs, [`encode`]).
 /// A `null` is zero bits.
 pub fn constant_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Option<Value>> {
     match constant_lanes(fb, f, x)? {
@@ -1119,8 +1120,8 @@ fn constant_lanes(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Op
         let b = u32::try_from(bits).ok()?;
         match f.held {
             Held::Float(FloatFmt::Half) => {
-                let h = half_bits_of_f32(b);
-                (f32_of_half_bits(h) == b).then_some(u64::from(h))
+                let h = f32_to_f16_bits(f32::from_bits(b));
+                (f16_bits_to_f32(h).to_bits() == b).then_some(u64::from(h))
             }
             Held::Float(FloatFmt::BFloat) => (b & 0xFFFF == 0).then_some(u64::from(b >> 16)),
             _ => None,
@@ -1164,46 +1165,6 @@ fn materialize(fb: &mut FunctionBuilder<'_>, f: Form, lanes: &[u64]) -> BResult<
         parts: parts.into(),
     })?;
     fb.module().const_value(k)
-}
-
-/// The half bits of the `f32` with bits `b`, on the host, exact when `b` is a half value (a NaN's
-/// payload moved down under the all-ones exponent, quieted where its top bits are all zero): the
-/// bits [`constant_bits`] folds a constant to.
-pub fn half_bits_of_f32(b: u32) -> u32 {
-    let a = b & 0x7FFF_FFFF;
-    let sign = (b >> 16) & 0x8000;
-    let t = a >> 13;
-    let bias = if a >= 0x7F80_0000 {
-        224 << 10
-    } else {
-        112 << 10
-    };
-    let normal = if a.wrapping_sub(0x7F80_0001) < 0x1FFF {
-        0x7E00
-    } else {
-        t.wrapping_sub(bias)
-    };
-    let r = if a < 0x3880_0000 {
-        // `|x| · 2^24`, an integer below 2^10 for a half denormal or zero.
-        (f32::from_bits(a) * 16_777_216.0) as u32
-    } else {
-        normal
-    };
-    sign | r
-}
-
-/// The `f32` bits of the exact value of the half with bits `h` (its low 16 bits), on the host: a
-/// half's exponent and fraction moved up and rebiased, a denormal's integer times `2^-24`, an
-/// infinity's or NaN's payload moved up under the all-ones exponent.
-pub fn f32_of_half_bits(h: u32) -> u32 {
-    let em = h & 0x7FFF;
-    let bias = if em >= 0x7C00 { 224 << 23 } else { 112 << 23 };
-    let r = if em < 0x0400 {
-        (em as f32 * (1.0 / 16_777_216.0)).to_bits()
-    } else {
-        (em << 13).wrapping_add(bias)
-    };
-    ((h & 0x8000) << 16) | r
 }
 
 /// The narrow value (an `f32` of form `f`) of format bits `h`, the low 16 bits of each `u32`

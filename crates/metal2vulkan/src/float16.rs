@@ -16,7 +16,7 @@
 /// Out-of-range magnitudes become the signed infinity, matching what a `float` -> `half`
 /// conversion does on the device. A NaN keeps its sign and the high bits of its payload, and is
 /// forced non-zero so it cannot silently become an infinity.
-pub(crate) fn f32_to_f16_bits(value: f32) -> u16 {
+pub fn f32_to_f16_bits(value: f32) -> u16 {
     let bits = value.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
     let exponent = ((bits >> 23) & 0xff) as i32;
@@ -57,7 +57,7 @@ pub(crate) fn f32_to_f16_bits(value: f32) -> u16 {
 ///
 /// Every finite `half` is exactly representable as an `f32`, so this is a widening with no
 /// rounding of its own; the infinities and NaNs widen to their `f32` counterparts.
-pub(crate) fn f16_bits_to_f32(bits: u16) -> f32 {
+pub fn f16_bits_to_f32(bits: u16) -> f32 {
     let negative = bits & 0x8000 != 0;
     let exponent = ((bits >> 10) & 0x1f) as u32;
     let significand = (bits & 0x03ff) as u32;

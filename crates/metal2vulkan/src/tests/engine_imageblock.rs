@@ -1059,7 +1059,7 @@ const HALF_PATTERNS: [u16; 20] = [
 /// NaN for each NaN, whose stored bits are the device's conversion's.
 #[test]
 fn a_half_slice_hands_the_device_the_cells_halves() {
-    use crate::lower::arith::narrow::f32_of_half_bits;
+    use crate::float16::f16_bits_to_f32;
     let lane = |i: usize, l: usize| HALF_PATTERNS[(i * 4 + l) % HALF_PATTERNS.len()];
     let mut src = Vec::new();
     for i in 0..16 {
@@ -1108,7 +1108,7 @@ fn a_half_slice_hands_the_device_the_cells_halves() {
                         if h & 0x7C00 == 0x7C00 && h & 0x3FF != 0 {
                             assert!(f32::from_bits(t).is_nan(), "{what}");
                         } else {
-                            assert_eq!(t, f32_of_half_bits(u32::from(h)), "{what}");
+                            assert_eq!(t, f16_bits_to_f32(h).to_bits(), "{what}");
                         }
                     }
                 }
