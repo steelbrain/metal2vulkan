@@ -1404,6 +1404,9 @@ impl Working {
                 self.index.insert(id, i);
             }
         }
+        if self.index.is_empty() {
+            return Ok(HeapGroups::default());
+        }
         // What each texture operation on a heap handle states of its access.
         for (_, inst) in body.insts.iter() {
             m.tick(1)?;

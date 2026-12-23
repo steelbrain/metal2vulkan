@@ -622,8 +622,14 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
             if is_ptr_ty(cx, inst.ty) {
                 continue;
             }
+            // A resource id is an integer as wide as a pointer (`provenance::round_trip`).
+            let id_wide = matches!(
+                cx.entry.module.types().get(inst.ty),
+                Some(crate::air::ir::Type::Int(_))
+            ) && cx.memory.layouts.store_size(inst.ty) == Some(8);
             let word = match (array_class(cx, *ptr), cx.memory.repr(*ptr)) {
                 (Some(class), _) => Some(HandleWord::Element(class)),
+                (None, _) if !id_wide => continue,
                 (None, Some(Repr::BufPtr { wide: false, .. })) => None,
                 (None, Some(Repr::PrivPtr(_))) if !cx.memory.cells.words.contains_key(&id) => None,
                 _ => continue,
