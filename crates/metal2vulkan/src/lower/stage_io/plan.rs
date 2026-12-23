@@ -2510,8 +2510,8 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     }
     let l = cx.profile.fields().limits;
     let io = &cx.families.stage_io.interface;
-    // Link numbers attributes densely and packs varyings into four-component locations when
-    // needed: a stage whose varyings exceed the component limits can never link.
+    // Link numbers attributes densely and packs varyings into four-component locations: a stage
+    // whose varyings exceed the component limits can never link.
     let ins = io.inputs.len() as u64;
     let components = |vars: &[crate::pipeline::stage_io::IoVariable]| -> u64 {
         vars.iter()

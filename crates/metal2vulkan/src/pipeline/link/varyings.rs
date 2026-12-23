@@ -5,8 +5,8 @@
 //! - **Colors** (fragment outputs) sit at their attachment index (Vulkan's fragment output
 //!   location is the color attachment); the module carries the dual-source `Index`.
 //! - **Varyings** match across the stages by user key, never by ordinal. The vertex function's
-//!   outputs are numbered densely in output order, one location each at component 0, and each
-//!   fragment input takes the number of its key; a fragment input without a vertex output of its
+//!   outputs are placed as **Packing** below says, and each fragment input takes the place of its
+//!   key; a fragment input without a vertex output of its
 //!   key and type is a Metal link error (`UnmatchedVarying`, `NotRepresentable`). Each such
 //!   refusal names how the input differs (`VaryingCause`): no output writes its key
 //!   (`KeyUnwritten`), or the output of its key differs first in numeric class (`NumericClass`),
@@ -29,8 +29,8 @@
 //!   at the input's count, 0 in the lanes past its own (`LoweringInputs::widened_varyings`);
 //!   behind a vertex function compiled without that, and any behind a mesh function, it is that
 //!   gap too.
-//!   Unmatched vertex outputs stay (legal in both APIs). A fragment function alone numbers its
-//!   inputs densely in declaration order.
+//!   Unmatched vertex outputs stay (legal in both APIs). A fragment function alone has its inputs
+//!   placed the same way.
 //!   The raw viewport index (`IoRole::ViewportIndex`) is such a varying, of its own key, which the
 //!   fragment stage reads flat: one more flat input component under the limits below. A fragment
 //!   function reads it exactly when compiled for a vertex function that writes
@@ -65,20 +65,18 @@
 //!   post-tessellation vertex function's, an evaluation shader's outputs,
 //!   `maxTessellationEvaluationOutputComponents / 4` (the Vulkan specification's table of shader
 //!   input and output locations), and every fragment input location must be below
-//!   `maxFragmentInputComponents / 4`. When the dense
-//!   numbering does not fit, link packs as little as the limits need:
-//!   1. **unread outputs only**: the varyings the fragment stage reads keep one whole location
-//!      each, densely in output order, and the unmatched vertex outputs follow, first-fit by
-//!      decreasing width into four-component locations shared only by outputs of one numeric
-//!      class. Only the vertex module's unread outputs move to a `Component` other than 0, so
-//!      this needs a relocatable `Component` on those alone, and no interpolated input shares a
-//!      location;
-//!   2. **everything**: when that does not fit either and every varying carries a relocatable
-//!      `Component`, the read varyings are packed too, first-fit by decreasing width into
-//!      locations shared only by varyings of one numeric class and one interpolation (Vulkan
-//!      requires both to agree within a location), then the unread outputs as in 1.
+//!   `maxFragmentInputComponents / 4`.
+//! - **Packing.** The varyings of a render pipeline share locations, so that a vertex function
+//!   writes and a fragment function interpolates no more of them than the values need: a driver
+//!   that compiles the two stages apart (the runtime's pipeline libraries) keeps every location
+//!   the modules name. The varyings the fragment stage reads are placed first, first-fit by
+//!   decreasing width into four-component locations shared only by varyings of one numeric class
+//!   and one interpolation (Vulkan requires both to agree within a location), then the unmatched
+//!   vertex outputs in the same way, in locations of their own. A stage whose module carries no
+//!   relocatable `Component` for one of its varyings keeps every varying of the pipeline at a
+//!   location of its own, numbered densely in output order.
 //!
-//!   A pipeline that does not fit packed either is refused naming the limit.
+//!   A pipeline whose varyings do not fit is refused naming the limit.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -487,26 +485,12 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
         }
     }
     let varyings = varyings(vertex, fragment, p)?;
-    let output = output_limit(stages, p);
-    let dense: Vec<(u32, u32)> = (0..varyings.len()).map(|i| (i as u32, 0)).collect();
-    let placed = match check_limits(&varyings, &dense, output, p) {
-        Ok(()) => dense,
-        Err(e) => {
-            let unread = varyings.iter().filter(|v| v.read.is_none());
-            let outputs_only = pack(&varyings, Pack::UnreadOnly);
-            if packable(stages, unread.map(|v| v.key))
-                && check_limits(&varyings, &outputs_only, output, p).is_ok()
-            {
-                outputs_only
-            } else if packable(stages, varyings.iter().map(|v| v.key)) {
-                let packed = pack(&varyings, Pack::Everything);
-                check_limits(&varyings, &packed, output, p)?;
-                packed
-            } else {
-                return Err(e);
-            }
-        }
+    let placed = if packable(stages) {
+        pack(&varyings)
+    } else {
+        (0..varyings.len()).map(|i| (i as u32, 0)).collect()
     };
+    check_limits(&varyings, &placed, output_limit(stages, p), p)?;
     for (v, at) in varyings.iter().zip(placed) {
         table.insert(v.key.clone(), at);
     }
@@ -581,17 +565,10 @@ fn varyings<'a>(
     Ok(out)
 }
 
-/// Every varying of `keys` carries a relocatable `Component` in every stage that declares it, so
+/// Every varying of `stages` carries a relocatable `Component` in every stage that declares it, so
 /// link may place it at a component other than 0.
-fn packable<'k>(stages: &[&FunctionArtifact], keys: impl Iterator<Item = &'k VaryingKey>) -> bool {
-    let keys: BTreeSet<&VaryingKey> = keys.collect();
+fn packable(stages: &[&FunctionArtifact]) -> bool {
     stages.iter().all(|a| {
-        let io = &a.interface.io;
-        let declared: BTreeSet<&VaryingKey> = io
-            .variables()
-            .filter(|x| x.role.is_varying())
-            .map(|x| &x.key)
-            .collect();
         let with_component: BTreeSet<&VaryingKey> = a
             .module
             .relocs
@@ -601,9 +578,11 @@ fn packable<'k>(stages: &[&FunctionArtifact], keys: impl Iterator<Item = &'k Var
                 _ => None,
             })
             .collect();
-        declared
-            .iter()
-            .all(|k| !keys.contains(k) || with_component.contains(k))
+        a.interface
+            .io
+            .variables()
+            .filter(|x| x.role.is_varying())
+            .all(|x| with_component.contains(&x.key))
     })
 }
 
@@ -664,33 +643,12 @@ fn check_limits(
     Ok(())
 }
 
-/// How much [`pack`] packs (see the module docs).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pack {
-    /// The read varyings keep one whole location each; only the unread outputs share.
-    UnreadOnly,
-    /// Every varying shares locations with its numeric class and interpolation.
-    Everything,
-}
-
 /// The packed placement of `varyings` (see the module docs), one `(location, component)` each.
-fn pack(varyings: &[Varying<'_>], how: Pack) -> Vec<(u32, u32)> {
+fn pack(varyings: &[Varying<'_>]) -> Vec<(u32, u32)> {
     // (numeric, interpolation, next free component) of each location, by location.
     let mut bins: Vec<(IoNumeric, Option<Interpolation>, u32)> = Vec::new();
     let mut placed = vec![(0, 0); varyings.len()];
-    if how == Pack::UnreadOnly {
-        // Whole locations: nothing else fits in a bin whose next free component is 4.
-        for (i, v) in varyings.iter().enumerate() {
-            if v.read.is_some() {
-                placed[i] = (bins.len() as u32, 0);
-                bins.push((v.numeric, v.read, 4));
-            }
-        }
-    }
     for read in [true, false] {
-        if read && how == Pack::UnreadOnly {
-            continue;
-        }
         let mut group: Vec<usize> = (0..varyings.len())
             .filter(|&i| varyings[i].read.is_some() == read)
             .collect();
