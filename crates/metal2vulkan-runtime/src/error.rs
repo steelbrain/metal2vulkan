@@ -3300,6 +3300,19 @@ pub enum Limit {
         /// That limit's value on this device.
         device: u32,
     },
+    /// A mesh draw whose mesh function writes `[[render_target_array_index]]`, in a pass of more
+    /// layers (`renderTargetArrayLength`) than a mesh function may choose among on this device:
+    /// Vulkan leaves every layer of the framebuffer undefined where one chooses a layer at or past
+    /// the limit, and the index is the GPU's. Metal draws it. A function that only chooses layers
+    /// below the limit is refused in such a pass too.
+    ///
+    /// Basis: device (the device's `maxMeshOutputLayers`).
+    MeshOutputLayers {
+        /// The pass's layers.
+        layers: u32,
+        /// The device's `maxMeshOutputLayers`.
+        max: u32,
+    },
     /// A mesh draw of an object function over more object threadgroups than one draw launches on
     /// this device: a grid past the device's task limits (`maxTaskWorkGroupCount`,
     /// `maxTaskWorkGroupTotalCount`) runs in pieces of one multi-draw, whose records lie in one
@@ -4667,6 +4680,11 @@ impl fmt::Display for Limit {
                 "a mesh draw's {stage:?} threadgroup of {size:?} threads is within Metal's limit \
                  and past this device's {max}, which its {} of {device} holds",
                 limit.vulkan_name(*stage)
+            ),
+            Limit::MeshOutputLayers { layers, max } => write!(
+                f,
+                "a mesh function that chooses its layer draws in a pass of {layers} layers, past \
+                 this device's maxMeshOutputLayers of {max}"
             ),
             Limit::ObjectThreadgroups { groups, max } => write!(
                 f,

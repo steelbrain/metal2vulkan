@@ -5026,6 +5026,8 @@ impl RenderCommandEncoder {
     /// stage; [`Limit::MeshThreadgroupThreads`] for one within it and past the state's on this
     /// device, counted in
     /// [`Metrics::mesh_threadgroups_past_device`](crate::Metrics::mesh_threadgroups_past_device);
+    /// [`Limit::MeshOutputLayers`] for a mesh function that writes `[[render_target_array_index]]`
+    /// in a pass of more layers than the device's mesh stage chooses among;
     /// [`Limit::ObjectThreadgroups`] for an object grid past the pieces one draw launches; as
     /// [`draw_primitives`](Self::draw_primitives) for the rest.
     pub fn draw_mesh_threadgroups(
@@ -5111,6 +5113,10 @@ impl RenderCommandEncoder {
                 return Err(error);
             }
         };
+        let layers = self.pass.layers;
+        if let Some(max) = threads.layers.filter(|&max| layers > max && !call.empty) {
+            return Err(Error::Limit(Limit::MeshOutputLayers { layers, max }));
+        }
         if let Some((buffer, offset)) = arguments {
             check_arguments(&self.core, buffer, offset, u64::from(mesh_draw::RECORD))?;
         }

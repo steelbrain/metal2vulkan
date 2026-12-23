@@ -866,6 +866,9 @@ pub(crate) struct MeshThreads {
     /// The device's task grid: `maxTaskWorkGroupCount` and `maxTaskWorkGroupTotalCount`, within
     /// which an object grid runs whole and past which it runs in pieces.
     pub(crate) task_grid: ([u32; 3], u32),
+    /// `maxMeshOutputLayers`, where the mesh function writes `[[render_target_array_index]]`: the
+    /// most layers of a pass it draws in (`Limit::MeshOutputLayers`).
+    pub(crate) layers: Option<u32>,
 }
 
 impl MeshThreads {
@@ -948,6 +951,9 @@ impl MeshThreads {
                 limits.max_task_work_group_count,
                 limits.max_task_work_group_total_count,
             ),
+            layers: (pipeline.dependencies.iter())
+                .any(|d| matches!(d.fact, RuntimeFact::RenderTargetArrayLength))
+                .then_some(limits.max_mesh_output_layers),
         })
     }
 }

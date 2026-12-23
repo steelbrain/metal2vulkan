@@ -48,6 +48,7 @@ fn threads(metal: [u32; 2], held: [u32; 2]) -> MeshThreads {
             (WorkGroupLimit::Invocations, held[1]),
         ],
         task_grid: RADV,
+        layers: None,
     }
 }
 

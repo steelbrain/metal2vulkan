@@ -18,7 +18,9 @@
 //! threadgroup's mesh grid, a draw of threads running its last object threadgroup with the threads
 //! left, and an object grid past the device's task limits drawn in pieces. A grid with an empty
 //! axis draws nothing; a threadgroup of no threads or past Metal's maximum, and a mesh draw of a
-//! vertex function's state, are refused.
+//! vertex function's state, are refused. So is a mesh function that writes
+//! `[[render_target_array_index]]`, in a pass of more layers than the device's
+//! `maxMeshOutputLayers`.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
@@ -31,9 +33,9 @@ mod on_device {
     use crate::tests::labels::Label;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
-        LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
+        Limit, LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal, Region,
         RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        StageSource, Texture, TextureUsage, Viewport,
+        StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
@@ -769,6 +771,115 @@ mod on_device {
             );
             encoder.end_encoding();
             run(name, &command_buffer);
+        });
+    }
+
+    /// A mesh function that writes `[[render_target_array_index]]` (`mesh_layered`) draws in a pass
+    /// of as many layers as the device's `maxMeshOutputLayers`, 16 at most here, into the last of
+    /// them, the others keeping the clear; in a pass of one layer more than the limit its draw is
+    /// `Limit::MeshOutputLayers`, whatever layer it would choose, and one of an empty grid is not
+    /// refused. A device whose limit is past 16 draws alone.
+    #[test]
+    fn a_mesh_function_that_writes_its_layer_draws_in_a_pass_the_device_takes() {
+        let (Some(layered), Some(white)) = (
+            library(&engine_dir().join("mesh_amplified.ll")),
+            library(&engine_dir().join("rt6_viewports.ll")),
+        ) else {
+            return;
+        };
+        const MOST: u32 = 16;
+        each_device(Label::MeshLayers, |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&layered, "mesh_layered"));
+            d.fragment = Some(function(&white, "rt6_white"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+            let Some(state) = made(name, &device, &d, listed) else {
+                println!("mesh_layers: {name}: no mesh set; the state is refused");
+                return;
+            };
+            let max = (device.core().translator.profile().limits().mesh).max_mesh_output_layers;
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device);
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            // The slices of a cleared pass of `layers` whose one triangle chooses the last, and
+            // what its draw answered.
+            let mut draw = |layers: u32| {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2DArray,
+                    PixelFormat::RGBA8Unorm,
+                    SIDE,
+                    SIDE,
+                );
+                d.array_length = layers;
+                d.usage = TextureUsage::RENDER_TARGET;
+                d.storage_mode = StorageMode::Shared;
+                let texture = (device.new_texture_for_views(&d)).expect("a target");
+                let mut pass = RenderPassDescriptor {
+                    render_target_array_length: layers,
+                    ..RenderPassDescriptor::default()
+                };
+                pass.color_attachments[0].texture = Some(texture.clone());
+                pass.color_attachments[0].load_action = LoadAction::Clear;
+                pass.color_attachments[0].clear_color = ClearColor {
+                    red: 0.0,
+                    green: 0.0,
+                    blue: 0.0,
+                    alpha: 0.0,
+                };
+                let chosen: Vec<u8> = [layers - 1, 0]
+                    .iter()
+                    .flat_map(|w| w.to_le_bytes())
+                    .collect();
+                let chosen = buffers.of(&device, &chosen);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.set_mesh_buffer(Some(&chosen), 0, 0));
+                ok(encoder.draw_mesh_threadgroups([0, 1, 1], [1; 3], [3, 1, 1]));
+                let drawn = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [3, 1, 1]);
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let row = u64::from(SIDE) * 4;
+                let whole = Region {
+                    origin: [0; 3],
+                    size: [SIDE, SIDE, 1],
+                };
+                let slices: Vec<bool> = (0..layers)
+                    .map(|slice| {
+                        let mut bytes = vec![0; (row * u64::from(SIDE)) as usize];
+                        (texture.get_bytes(&mut bytes, row, 0, whole, 0, slice))
+                            .expect("get_bytes");
+                        bytes.contains(&0xFF)
+                    })
+                    .collect();
+                (drawn, slices)
+            };
+            let layers = max.min(MOST);
+            let (drawn, slices) = draw(layers);
+            println!(
+                "mesh_layers: {name}: {layers} layers of at most {max}: drawn into {slices:?}"
+            );
+            ok(drawn);
+            let last: Vec<bool> = (1..=layers).map(|layer| layer == layers).collect();
+            assert_eq!(slices, last, "{name}: the last of {layers} layers alone");
+            if max > MOST {
+                return;
+            }
+            let (refused, slices) = draw(max + 1);
+            println!("mesh_layers: {name}: {} layers: {refused:?}", max + 1);
+            let limit = Limit::MeshOutputLayers {
+                layers: max + 1,
+                max,
+            };
+            assert!(
+                matches!(refused, Err(Error::Limit(got)) if got == limit),
+                "{name}: {refused:?}"
+            );
+            assert!(!slices.contains(&true), "{name}: nothing drawn: {slices:?}");
         });
     }
 

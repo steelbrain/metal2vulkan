@@ -143,6 +143,7 @@ impl Limit {
             Limit::ThreadgroupMemory { .. } => RefusalBasis::Device,
             Limit::ThreadgroupThreads { .. } => RefusalBasis::Device,
             Limit::MeshThreadgroupThreads { .. } => RefusalBasis::Device,
+            Limit::MeshOutputLayers { .. } => RefusalBasis::Device,
             Limit::ObjectThreadgroups { .. } => RefusalBasis::Ours,
             Limit::IndexRange { .. } => RefusalBasis::Ours,
             Limit::TextureSize { .. } => RefusalBasis::Device,

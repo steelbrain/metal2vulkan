@@ -945,6 +945,7 @@ labels! {
     MeshDrawUnaligned = "mesh_draw_unaligned",
     MeshLines = "mesh_lines",
     MeshPieces = "mesh_pieces",
+    MeshLayers = "mesh_layers",
     MeshState = "mesh_state",
     MeshStateDrawn = "mesh_state_drawn",
     MinLod = "min_lod",

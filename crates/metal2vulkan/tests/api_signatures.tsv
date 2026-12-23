@@ -9018,6 +9018,7 @@ variant	metal2vulkan-runtime::Limit::IndexRange	IndexRange { class: IndexClass, 
 variant	metal2vulkan-runtime::Limit::LevelElements	LevelElements { max: u32 }
 variant	metal2vulkan-runtime::Limit::LodClampVariants	LodClampVariants { max: u32 }
 variant	metal2vulkan-runtime::Limit::MemoryAllocations	MemoryAllocations { max: u32 }
+variant	metal2vulkan-runtime::Limit::MeshOutputLayers	MeshOutputLayers { layers: u32, max: u32 }
 variant	metal2vulkan-runtime::Limit::MeshThreadgroupThreads	MeshThreadgroupThreads { stage: Stage, size: [u32; 3], max: u32, limit: WorkGroupLimit, device: u32 }
 variant	metal2vulkan-runtime::Limit::NoCaptureReplay	NoCaptureReplay { gap: ReplayGap }
 variant	metal2vulkan-runtime::Limit::NoExport	NoExport { handle: ExportHandle }

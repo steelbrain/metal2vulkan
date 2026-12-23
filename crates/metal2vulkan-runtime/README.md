@@ -7942,14 +7942,21 @@ cache is answered compile-required on both.
   grid past the device's task limits runs in pieces of one multi-draw, whose records lie in one ring
   chunk, so a grid of more than 5,461 pieces (about 2.29 × 10^10 object threadgroups: a piece holds
   4,194,240 or 4,194,304 on the committed profiles with mesh shading) is
-  `Limit::ObjectThreadgroups`; Metal states no limit there. An indirect mesh draw of a state with an
-  object function is refused at the draw (`Gap::Draw` of `DrawKind::IndirectObjectGrid`), where
-  Metal draws it: its object grid is the GPU's, and one past the device's task limits runs in pieces
-  whose number only the counts decide, which the runtime never reads on the host and no command
-  inside the pass can write. An indirect draw of a state without an object function is drawn through
-  the launcher. Each recorded draw is counted by its form (`Metrics::mesh_draws_launched`,
-  `Metrics::mesh_object_grids_whole`, `Metrics::mesh_object_grids_in_pieces`). No guest has met
-  either refusal: no replay stream or live session has used a mesh
+  `Limit::ObjectThreadgroups`; Metal states no limit there. A mesh function that writes
+  `[[render_target_array_index]]` draws only in a pass of at most the device's `maxMeshOutputLayers`
+  layers (8 on RADV, 9 on lavapipe, 2,048 on ANV and NVIDIA); in a longer one its draw is
+  `Limit::MeshOutputLayers`, though the function may choose only layers below it, as the index is
+  the GPU's and Vulkan leaves every layer undefined past the limit. Metal draws it. By their sources
+  (Mesa 26.3.1), RADV on RDNA2 packs the layer into three bits below the viewport's, so layer 8
+  would render layer 0 through viewport 1, while RADV on RDNA3 and lavapipe would take it. An
+  indirect mesh draw of a state with an object function is refused at the draw (`Gap::Draw` of
+  `DrawKind::IndirectObjectGrid`), where Metal draws it: its object grid is the GPU's, and one past
+  the device's task limits runs in pieces whose number only the counts decide, which the runtime
+  never reads on the host and no command inside the pass can write. An indirect draw of a state
+  without an object function is drawn through the launcher. Each recorded draw is counted by its
+  form (`Metrics::mesh_draws_launched`, `Metrics::mesh_object_grids_whole`,
+  `Metrics::mesh_object_grids_in_pieces`). No guest has met any of these refusals: no replay stream
+  or live session has used a mesh
   state. Each creation compiles its content: the translator gives no key of a mesh descriptor before
   its compile, so neither the device's map of contents nor the cache directory holds one, and a
   guest that makes one state many times compiles it each time. An object or mesh function with a
