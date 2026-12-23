@@ -10,7 +10,7 @@ use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::kept::Lent;
 use crate::pipeline::Compiled;
-use crate::render::RenderCompiled;
+use crate::render::{Fold, RenderCompiled};
 use crate::sampler::SamplerState;
 use crate::texture::{AliasForm, TextureInner, TextureObject};
 use metal2vulkan::cache::PipelineKey;
@@ -48,7 +48,9 @@ pub(crate) const KERNEL_ENTRIES: usize = 2048;
 /// function's, and the texture slots bound to a texture written through its storage alias
 /// (`aliases`' first the vertex function's, its second the fragment function's)
 /// (`RenderPipelineState::for_draws`); for either state's content for the textures only a function
-/// lowered for them reads, where its draws or dispatches reach one ([`Chroma`]); and for a compute state's variant lowered under
+/// lowered for them reads, where its draws or dispatches reach one ([`Chroma`]); for a render
+/// state's twin, what its vertex function folds of the viewport or fetches ([`Fold`],
+/// `RenderPipelineState::folded`); and for a compute state's variant lowered under
 /// `LoweringInputs::texture_rows` (`rows`), where a dispatch binds a texture held as rows of its
 /// buffer at a slot that may take them. Each is 0 (or false) for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -59,6 +61,7 @@ pub(crate) struct KernelKey {
     pub(crate) words: u64,
     pub(crate) arrays: u8,
     pub(crate) chroma: Chroma,
+    pub(crate) fold: Fold,
     pub(crate) rows: bool,
     /// The runtime's ask of a kernel it lowers itself, its constant-space arguments through
     /// uniform buffers (`Core::constant_views`, `LoweringInputs::uniform_constant_buffers`), which
@@ -81,6 +84,7 @@ impl KernelKey {
             chroma: Chroma::own(
                 core.extended(matches!(descriptor.kernel, crate::StageSource::Function(_))),
             ),
+            fold: Fold::default(),
             rows: false,
             constant_views: core.constant_views
                 && matches!(descriptor.kernel, crate::StageSource::Function(_)),

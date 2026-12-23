@@ -7316,7 +7316,7 @@ cache is answered compile-required on both.
   array); a compute or render state's content for the 4:2:2 textures, those held in two planes,
   those of `BGR10_XR_sRGB` or the padded 10-bit planes a dispatch or draw reaches; a compute or
   render state's second content, for a texture whose codes need a map (Known gaps of textures);
-  and a render content's depth range twin. Each is made once and kept, with its content or in the
+  and a render content's twin for a viewport or a vertex stride. Each is made once and kept in the
   device's map of contents, so a reuse makes nothing; a content the map forgot is made again where
   its state does not keep it. Each state keeps the last two contents it took for its passes, draws
   or dispatches (a 4:2:2 texture alive and none, say), so taking one of them again neither keys
@@ -8421,8 +8421,8 @@ cache is answered compile-required on both.
   (`RenderCommandEncoder::DEPTH_RANGE_NOTE`). The twin folds the first viewport's range: a vertex
   function that writes `[[viewport_array_index]]` draws through it where every viewport set has
   that range. A twin is made by the first draw of its content that needs it, on the encoding
-  thread (`Metrics::depth_range_twins`, timed as a make at encode), and is held with that
-  content for the content's life; no map of its own keeps it. Whether a range is past `[0, 1]`
+  thread (`Metrics::depth_range_twins`, timed as a make at encode), and is kept in the device's
+  map of contents, as any content, and by each state that drew through it. Whether a range is past `[0, 1]`
   is found when the viewports are set, and whether a draw is refused or goes through the twin
   when they, the pipeline state or the depth clip mode are set, so a draw reads one field for
   it.
@@ -8847,13 +8847,14 @@ cache is answered compile-required on both.
   1.4 ms of it. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
   triangle class's 4, the line and the point class's 2 each, as the `Clamp` mode never reaches
   it), and as many again for its words twin where the content has one, so a content and its twin
-  hold at most 48 where the content alone holds 32, for the content's life, and on a device
-  without the attachment feedback loop twice as many, one of each render pass object form. Its two clip
-  distances need the device's `maxClipDistances` and `maxCombinedClipAndCullDistances` to take
-  the vertex function's own and 2 more: a draw of a function past them is refused with the
-  translator's limit refusal (`Error::Translation`), kept with the content so a later draw
-  answers it without lowering again. Under the `Clamp` depth clip mode, which stores the depth
-  clamped to the range's part in `[0, 1]` (the probe above), such a draw is refused
+  hold at most 48 where the content alone holds 32, while a state or the device's map of contents
+  holds them, and on a device without the attachment feedback loop twice as many, one of each
+  render pass object form. Its two clip distances need the device's `maxClipDistances` and
+  `maxCombinedClipAndCullDistances` to take the vertex function's own and 2 more: a draw of a
+  function past them is refused with the translator's limit refusal (`Error::Translation`), kept
+  with the state so its later draws answer it without lowering again. Under the `Clamp` depth clip
+  mode, which stores the depth clamped to the range's part in `[0, 1]` (the probe above), such a
+  draw is refused
   (`DrawKind::Viewport`), as is a draw of a vertex function that writes `[[viewport_array_index]]`
   while the viewports set have different ranges, one of them past `[0, 1]` (the twin folds one
   range, as a viewport twin folds one map), a draw of a vertex function the consumer compiled,

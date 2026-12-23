@@ -202,9 +202,10 @@ pub(crate) struct RenderInner {
     /// their handles ([`RenderPipelineState::function_handle`]); none for any other state, whose
     /// descriptor holds them.
     mesh_linked: Option<Box<[LinkedFunctions; 3]>>,
-    /// The state of the content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), made at the
-    /// state's first draw that needs it.
-    folded: [OnceLock<RenderPipelineState>; Fold::KINDS],
+    /// The state of the content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), taken at
+    /// the state's first draw that needs it, or the translator's refusal of it, which every later
+    /// such draw of the state answers without lowering again.
+    folded: [OnceLock<Result<RenderPipelineState, metal2vulkan::error::Error>>; Fold::KINDS],
     /// The states of this state's contents for a pass or for its draws
     /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
     /// was made for: the last [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a state
@@ -800,25 +801,18 @@ pub(crate) struct RenderCompiled {
     /// order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) passes: Mutex<Vec<PipelineCall>>,
-    /// What the content was made for beside its descriptor: the colours its fragment function
-    /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
-    /// declares as their bound textures' storage aliases, as
-    /// [`render_pipeline_state`] takes them, which
-    /// its depth range twin is made for too.
+    /// What the content was made for beside its descriptor, as [`render_pipeline_state`] takes it.
     content: MadeFor,
-    /// The content's twin of each [`Fold`] ([`RenderPipelineState::folded`]), made at the first draw
-    /// that needs it and held as long as the content: no map of its own keeps it. Or the
-    /// translator's refusal of it, which every later such draw answers without lowering again.
-    twins: [OnceLock<Result<Arc<RenderCompiled>, metal2vulkan::error::Error>>; Fold::KINDS],
 }
 
 /// What a render content is made for beside its descriptor ([`RenderCompiled`]'s `content`): the
 /// colours its fragment function fetches through elements holding 2D array views (bit `i`
 /// colour `i`), the buffer slots it holds to what their accesses need (bit `i` the vertex
 /// function's slot `i`, bit `32 + i` the fragment function's), the texture slots it declares as
-/// their bound textures' storage aliases, and the 4:2:2 textures and those held in two planes it
-/// reads.
-pub(crate) type MadeFor = (u8, u64, Aliases, Chroma);
+/// their bound textures' storage aliases, the 4:2:2 textures and those held in two planes it
+/// reads, and what its vertex function folds of the viewport or fetches for its draws, which only
+/// a twin's does ([`RenderPipelineState::folded`]).
+pub(crate) type MadeFor = (u8, u64, Aliases, Chroma, Fold);
 
 /// Metal's `maxTotalThreadgroupsPerMeshGrid` of a mesh descriptor that states 0, as an M3 Max
 /// answers it (macOS 27.0.1, the conformance probe `mesh_pipeline_limits.m`, `plain`).
@@ -1543,7 +1537,7 @@ struct Fixed {
 /// What a twin's vertex function folds of the viewport into its position, and whether it fetches
 /// its own attributes ([`RenderPipelineState::folded`]): one bit each, in one byte, as an encoder
 /// holds two.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Fold(u8);
 
 impl Fold {
@@ -1646,8 +1640,9 @@ impl crate::Device {
         let made_for = (
             0,
             0,
-            &Aliases::default(),
+            Aliases::default(),
             Chroma::own(core.extended(lowers)),
+            Fold::default(),
         );
         render_pipeline_state(core, descriptor, made_for, Asked::default(), sampler_ids)
             .map_err(|error| error.of_stages(stages()))
@@ -1766,8 +1761,12 @@ impl crate::Device {
 /// (`LoweringInputs::two_plane_slots`, `LoweringInputs::two_plane_handles`) and decodes those of
 /// `BGR10_XR_sRGB` (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`), its other
 /// slots and handles without the map of extended-range textures where `chroma` leaves it out
-/// (`LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`). The device's map
-/// of contents keeps each under the descriptor's key with them, and the cache directory neither
+/// (`LoweringInputs::no_extended_slots`, `LoweringInputs::no_extended_handles`), and with `fold`,
+/// the twin whose vertex function folds what it names of the viewport into its position or fetches
+/// its attributes itself ([`RenderPipelineState::folded`]), counted
+/// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins),
+/// [`Metrics::viewport_twins`](crate::Metrics::viewport_twins),
+/// [`Metrics::pulled_twins`](crate::Metrics::pulled_twins)). The device's map of contents keeps each under the descriptor's key with them, and the cache directory neither
 /// reads nor keeps such a content's record: a record is a state's own content's, one with that map
 /// and one without. Where `asked` is an encoder's, the lookup counts in
 /// [`Metrics::content_lookups_at_encode`](crate::Metrics), and a content made here counts in
@@ -1777,7 +1776,7 @@ impl crate::Device {
 fn render_pipeline_state(
     core: &Arc<Core>,
     descriptor: &RenderPipelineDescriptor,
-    (arrays, words, aliases, chroma): (u8, u64, &Aliases, Chroma),
+    made_for: MadeFor,
     asked: Asked,
     sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
 ) -> Result<RenderPipelineState, Error> {
@@ -1785,13 +1784,15 @@ fn render_pipeline_state(
     if asked.encode {
         core.counters.count(Metric::ContentLookupsAtEncode);
     }
+    let (arrays, words, aliases, chroma, fold) = made_for.clone();
     let key = KernelKey {
         pipeline: core.translator.queried_render_descriptor_key(descriptor),
         required: None,
-        aliases: aliases.clone(),
+        aliases,
         words,
         arrays,
         chroma,
+        fold,
         rows: false,
         constant_views: false,
     };
@@ -1807,17 +1808,17 @@ fn render_pipeline_state(
             }
             let made = (|| -> Result<Arc<RenderCompiled>, Error> {
                 let content = key.pipeline.digest();
-                // A content for a pass's 2D arrays or for its draws' bindings has no record of
-                // its own, nor has one that reads its commands' records, whose name would be that
-                // of the state's content under the device's other form of executions.
-                let own = (arrays, words, aliases.any(), chroma.any()) == (0, 0, false, false)
+                // A content for a pass's 2D arrays or for its draws' bindings or viewport has no
+                // record of its own, nor has one that reads its commands' records, whose name
+                // would be that of the state's content under the device's other form of executions.
+                let own = (arrays, words, key.aliases.any(), chroma.any(), fold.any())
+                    == (0, 0, false, false, false)
                     && !reads_records(core, descriptor);
                 let content = (content, chroma.kinds.maps());
                 let record = match own {
                     true => recorded(core, descriptor, content),
                     false => None,
                 };
-                let made_for: MadeFor = (arrays, words, aliases.clone(), chroma);
                 // The lowerings a record names, or those made now, which a content of its own
                 // keeps in its record, its no inputs form's fragment lowering with them where
                 // it needs one ([`RenderCompiled::bare`]).
@@ -1825,7 +1826,7 @@ fn render_pipeline_state(
                     Some((lowered, bare, lowerings)) => (lowered, bare, lowerings, true),
                     None => {
                         let (lowered, lowerings) =
-                            lowered_content(core, descriptor, &made_for, (Fold::default(), true))?;
+                            lowered_content(core, descriptor, &made_for, true)?;
                         (lowered, None, lowerings, false)
                     }
                 };
@@ -1834,9 +1835,8 @@ fn render_pipeline_state(
                     if let Some(bare) = bare {
                         return Ok(bare);
                     }
-                    let fold = Fold::default();
                     let (bare, made) =
-                        lowered_without_inputs(core, descriptor, &lowered, &made_for, fold)?;
+                        lowered_without_inputs(core, descriptor, &lowered, &made_for)?;
                     (lowerings.bare, bared) = (made.fragment, true);
                     Ok(bare)
                 })?;
@@ -1844,6 +1844,14 @@ fn render_pipeline_state(
                     cache::keep_record(core, content, &lowerings);
                 }
                 compiled.origin = Origin::render(descriptor, began);
+                let twins = [
+                    (fold.depth(), Metric::DepthRangeTwins),
+                    (fold.viewport(), Metric::ViewportTwins),
+                    (fold.pulled(), Metric::PulledTwins),
+                ];
+                for (_, twin) in twins.into_iter().filter(|&(folds, _)| folds) {
+                    core.counters.count(twin);
+                }
                 Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
             })();
             let nanos = host_time().saturating_sub(began);
@@ -2711,8 +2719,8 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
 pub(crate) fn lowered_content(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
-    (arrays, words, aliases, chroma): &MadeFor,
-    (fold, inputs): (Fold, bool),
+    (arrays, words, aliases, chroma, fold): &MadeFor,
+    inputs: bool,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let entries = &core.entries;
     let mut variant = VariantKey::new();
@@ -2741,19 +2749,18 @@ pub(crate) fn lowered_content(
 }
 
 /// The no inputs form ([`RenderCompiled::bare`]) of a content of `descriptor`, whose own form
-/// [`lowered_content`] lowered as `lowered` under `made_for` and `fold`: its fragment function lowered again without
-/// the input attachments, behind the vertex function already lowered, which reads none
+/// [`lowered_content`] lowered as `lowered` under `made_for`: its fragment function lowered again
+/// without the input attachments, behind the vertex function already lowered, which reads none
 /// (`VariantKey::input_attachments` is the fragment stage's alone).
 fn lowered_without_inputs(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
     lowered: &RenderPipelineDescriptor,
     made_for: &MadeFor,
-    fold: Fold,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
     let mut descriptor = descriptor.clone();
     descriptor.vertex = lowered.vertex.clone();
-    lowered_content(core, &descriptor, made_for, (fold, false))
+    lowered_content(core, &descriptor, made_for, false)
 }
 
 /// `descriptor` with each `Function` stage the lowering its content's record names, where the
@@ -2927,7 +2934,7 @@ impl RenderCompiled {
             colors: (d.color_attachments).map(|color| color.map(|c| c.pixel_format)),
             class: PrimitiveTopologyClass::Unspecified,
             indirect: d.support_indirect_command_buffers,
-            made_for: (0, 0, Aliases::default(), Chroma::EXTENDED),
+            made_for: (0, 0, Aliases::default(), Chroma::EXTENDED, Fold::default()),
             // A mesh state lowers no function apart from its compile, so a fragment function of
             // its AIR is taken to read it.
             reads_position_depth: match &d.fragment {
@@ -3093,7 +3100,6 @@ impl RenderCompiled {
             mesh,
             id: CONTENT_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             content: content.made_for,
-            twins: Default::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             meeting: Meeting::default(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3139,66 +3145,6 @@ impl RenderCompiled {
             (false, T::POINT_LIST) => T::POINT_LIST,
             (false, _) => T::TRIANGLE_LIST,
         }
-    }
-
-    /// The content's twin of `fold` ([`twins`](Self::twins)): `descriptor`, the content's own,
-    /// lowered again for what the content is made for ([`content`](Self::content)) with its
-    /// vertex function folding what `fold` names of the viewport into its position
-    /// (`VariantKey::depth_range_fold`, `VariantKey::viewport_fold`), made by the calling thread
-    /// where the content holds none, counted
-    /// ([`Metrics::depth_range_twins`](crate::Metrics::depth_range_twins),
-    /// [`Metrics::viewport_twins`](crate::Metrics::viewport_twins)) and timed as a make at encode ([`Metrics::translations_at_encode`](crate::Metrics)).
-    ///
-    /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state); the
-    /// translator's refusal ([`Error::Translation`]) where the function's clip distances and the
-    /// fold's two pass the device's `maxClipDistances` or `maxCombinedClipAndCullDistances`, kept
-    /// with the content, so a later draw answers it again with no lowering. An error that passes
-    /// (`pipeline::passes`: the translator's deadline, an allocation the host refused) is not
-    /// kept: the next draw makes the twin.
-    fn twin(
-        &self,
-        descriptor: &RenderPipelineDescriptor,
-        fold: Fold,
-    ) -> Result<Arc<RenderCompiled>, Error> {
-        let answer = |twin: &Result<Arc<RenderCompiled>, metal2vulkan::error::Error>| match twin {
-            Ok(twin) => Ok(Arc::clone(twin)),
-            Err(error) => Err(Error::translation(error.clone())),
-        };
-        if let Some(twin) = self.twins[fold.at()].get() {
-            return answer(twin);
-        }
-        let core = &self.core;
-        let began = host_time();
-        let made = (|| {
-            let lower = |inputs| lowered_content(core, descriptor, &self.content, (fold, inputs));
-            let (lowered, _) = lower(true)?;
-            RenderCompiled::of(core, &lowered, self.content.clone(), || {
-                Ok(lowered_without_inputs(core, descriptor, &lowered, &self.content, fold)?.0)
-            })
-        })();
-        let nanos = host_time().saturating_sub(began);
-        core.counters.render_content_made(nanos);
-        (core.counters).translation_at_encode(nanos);
-        // The translator's refusal is kept; one that passes, and the device's errors, are not.
-        let made = match made {
-            Ok(mut made) => {
-                made.origin = Origin::render(descriptor, began);
-                if fold.depth() {
-                    core.counters.count(Metric::DepthRangeTwins);
-                }
-                if fold.viewport() {
-                    core.counters.count(Metric::ViewportTwins);
-                }
-                if fold.pulled() {
-                    core.counters.count(Metric::PulledTwins);
-                }
-                Ok(Arc::new(made))
-            }
-            Err(Error::Translation { error, .. }) if !passes(&error) => Err(error),
-            Err(error) => return Err(error),
-        };
-        // A twin another thread made first stands, and this one is dropped.
-        answer(self.twins[fold.at()].get_or_init(|| made))
     }
 
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
@@ -4082,7 +4028,13 @@ impl RenderPipelineState {
         let state = render_pipeline_state(
             &self.inner.compiled.core,
             &descriptor,
-            (0, 0, &Aliases::default(), Chroma::own(self.extended())),
+            (
+                0,
+                0,
+                Aliases::default(),
+                Chroma::own(self.extended()),
+                Fold::default(),
+            ),
             asked,
             |samplers| {
                 (samplers.iter())
@@ -4153,7 +4105,7 @@ impl RenderPipelineState {
                 let state = render_pipeline_state(
                     &self.inner.compiled.core,
                     &descriptor,
-                    (arrays, 0, &Aliases::default(), chroma),
+                    (arrays, 0, Aliases::default(), chroma, Fold::default()),
                     asked,
                     |samplers| match samplers == numbered.0.as_slice() {
                         true => Ok(numbered.1.clone()),
@@ -4171,7 +4123,8 @@ impl RenderPipelineState {
     }
 
     /// The state of this state's content for draws that need `fold`
-    /// (`RenderCommandEncoder::route`), its content's twin of it (`RenderCompiled::twin`).
+    /// (`RenderCommandEncoder::route`), its content's twin of it: the content lowered again for what
+    /// it is made for, with its vertex function folding what `fold` names.
     ///
     /// Under a viewport depth range past `[0, 1]` that reads the depth, a depth attachment's or
     /// the fragment function's `[[position]]`, the twin's vertex function stores Metal's depth for
@@ -4184,18 +4137,28 @@ impl RenderPipelineState {
     /// that Vulkan's vertex input does not fetch at, it fetches every attribute in the shader, at
     /// the stride the draw pushes (`PushField::VertexBufferStride`).
     ///
-    /// Made at the state's first such draw, the twin's lowering and its `VkPipeline`'s compile a
-    /// stall of that draw, and held as long as the state and its content. Its samplers are
-    /// numbered at this state's indices.
+    /// The state takes it at its first such draw and holds it from then on: from the device's map
+    /// of contents, which every state of the content shares, or made there, its lowering and its
+    /// `VkPipeline`'s compile a stall of that draw. Its samplers are numbered at this state's
+    /// indices.
     ///
     /// Err: [`DrawKind::Viewport`](crate::DrawKind::Viewport), or
     /// [`DrawKind::VertexStride`](crate::DrawKind::VertexStride) for one that fetches its
     /// attributes, for a mesh state or a vertex function the consumer compiled, which have no
     /// vertex function to lower again, or a twin that stores no fold or numbers other samplers; as
-    /// [`RenderCompiled::twin`].
+    /// [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state), the translator's
+    /// refusal ([`Error::Translation`]) where the function's clip distances and the fold's two pass
+    /// the device's `maxClipDistances` or `maxCombinedClipAndCullDistances`, kept with the state,
+    /// so its later draws answer it again with no lowering. An error that passes
+    /// (`pipeline::passes`: the translator's deadline, an allocation the host refused) is not kept:
+    /// the next draw makes the twin.
     pub(crate) fn folded(&self, fold: Fold) -> Result<RenderPipelineState, Error> {
-        if let Some(state) = self.inner.folded[fold.at()].get() {
-            return Ok(state.clone());
+        let kept = |state: &Result<RenderPipelineState, metal2vulkan::error::Error>| {
+            (state.clone()).map_err(Error::translation)
+        };
+        let folded = &self.inner.folded[fold.at()];
+        if let Some(state) = folded.get() {
+            return kept(state);
         }
         let refused = || {
             let kind = match fold.pulled() {
@@ -4211,37 +4174,35 @@ impl RenderPipelineState {
             return Err(refused());
         }
         let compiled = &self.inner.compiled;
-        let twin = compiled.twin(descriptor, fold)?;
+        let (arrays, words, aliases, chroma, _) = compiled.content.clone();
+        let asked = Asked {
+            encode: true,
+            ..Asked::default()
+        };
+        let state = match render_pipeline_state(
+            &compiled.core,
+            descriptor,
+            (arrays, words, aliases, chroma, fold),
+            asked,
+            |samplers| match samplers == compiled.numbered.as_slice() {
+                true => Ok(self.inner.numbered.ids.clone()),
+                false => Err(refused()),
+            },
+        ) {
+            Ok(state) => state,
+            Err(Error::Translation { error, .. }) if !passes(&error) => {
+                return kept(folded.get_or_init(|| Err(error)));
+            }
+            Err(error) => return Err(error),
+        };
+        let twin = &state.inner.compiled;
         let mapped = (twin.draws.fields.iter())
             .any(|(_, _, value)| matches!(value, FieldValue::ViewportFold));
         // A function that stores no position rasterizes nothing: it has nothing to fold.
         if (twin.fixed.fold, mapped) != (fold.depth(), fold.viewport()) && !twin.fixed.discard {
             return Err(refused());
         }
-        let ids = &self.inner.numbered.ids;
-        let numbered = number_samplers(
-            &compiled.core,
-            twin.numbered.clone(),
-            &twin.constexprs,
-            |samplers| match samplers == compiled.numbered.as_slice() {
-                true => Ok(ids.clone()),
-                false => Err(refused()),
-            },
-            constexpr_unstated,
-        )?;
-        let state = RenderPipelineState {
-            inner: RenderInner::counted(RenderInner {
-                compiled: twin,
-                tag: AtomicU64::new(0),
-                numbered,
-                descriptor: Some(descriptor.clone()),
-                mesh_linked: None,
-                folded: Default::default(),
-                taken: Mutex::default(),
-                extended: Mutex::default(),
-            }),
-        };
-        Ok(self.inner.folded[fold.at()].get_or_init(|| state).clone())
+        kept(folded.get_or_init(|| Ok(state)))
     }
 
     /// Whether the state lowers every function it has from its AIR again for a content of its
@@ -4305,14 +4266,16 @@ impl RenderPipelineState {
         }
         let arrays = self.inner.compiled.arrays();
         let found = lock(&self.inner.taken).find(|taken| match taken {
-            Taken::Draws((a, w, al, c)) => (*a, *w, *c) == (arrays, words, chroma) && al == aliases,
+            Taken::Draws((a, w, al, c, _)) => {
+                (*a, *w, *c) == (arrays, words, chroma) && al == aliases
+            }
             Taken::Pass(..) | Taken::Unrasterized(_) => false,
         });
         if let Some(state) = found {
             return Ok(state);
         }
         let state = self.content((words, aliases, chroma), true)?;
-        let taken = Taken::Draws((arrays, words, aliases.clone(), chroma));
+        let taken = Taken::Draws((arrays, words, aliases.clone(), chroma, Fold::default()));
         let (state, _gone) = lock(&self.inner.taken).keep(taken, state);
         Ok(state)
     }
@@ -4360,7 +4323,13 @@ impl RenderPipelineState {
         render_pipeline_state(
             &compiled.core,
             descriptor,
-            (compiled.arrays(), words, aliases, chroma),
+            (
+                compiled.arrays(),
+                words,
+                aliases.clone(),
+                chroma,
+                Fold::default(),
+            ),
             asked,
             |samplers| match samplers == compiled.numbered.as_slice() {
                 true => Ok(self.inner.numbered.ids.clone()),
@@ -4490,8 +4459,7 @@ impl RenderPipelineState {
         let compiled = &self.inner.compiled;
         if let (None, Some(descriptor)) = (compiled.digest.get(), &self.inner.descriptor) {
             let core = &compiled.core;
-            let own = (Fold::default(), true);
-            let (lowered, _) = lowered_content(core, descriptor, &compiled.content, own)?;
+            let (lowered, _) = lowered_content(core, descriptor, &compiled.content, true)?;
             let pipeline = translating(core, TranslatorCall::Render, |budget| {
                 (core.translator).compile_render_pipeline(&lowered, budget)
             })

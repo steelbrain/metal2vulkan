@@ -1497,6 +1497,7 @@ labels! {
     ViewStorage = "view_storage",
     ViewStorageInPlace = "view_storage_in_place",
     ViewStorageKept = "view_storage_kept",
+    ViewportClipsRefused = "viewport_clips_refused",
     ViewportDepths = "viewport_depths",
     ViewportMaps = "viewport_maps",
     ViewportPastBounds = "viewport_past_bounds",

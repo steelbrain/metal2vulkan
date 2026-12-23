@@ -212,6 +212,83 @@ mod on_device {
         });
     }
 
+    /// A vertex function of seven clip distances behind a fragment function that reads its
+    /// position, under a depth range past `[0, 1]`: the depth range twin's two more pass a device's
+    /// `maxClipDistances` of 8, so the translator refuses the twin at its vertex function, at the
+    /// state's first such draw. The state keeps the refusal: its second such draw answers the same
+    /// and lowers nothing.
+    #[test]
+    fn every_device_keeps_a_twins_refusal_for_the_states_later_draws() {
+        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+
+        let path = engine_dir().join("fan_clip_distances.ll");
+        let six = std::fs::read_to_string(&path).expect("the vertex function");
+        let seven = (six.replace("[6 x float]", "[7 x float]"))
+            .replace("[7 x float] poison", "[7 x float] zeroinitializer")
+            .replace(
+                "clip_distance_array_size\", i32 6",
+                "clip_distance_array_size\", i32 7",
+            );
+        let clips = match llvm_assemble_text(&seven) {
+            Ok(bitcode) => metal2vulkan::library::Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("seven clip distances: {error:?}"),
+        };
+        let Some(maps) = library(&engine_dir().join("rfb_viewports.ll")) else {
+            return;
+        };
+        let function = |library: &metal2vulkan::library::Library, name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function(&clips, "fan_clip_triangle"));
+        d.fragment = Some(function(&maps, "rfb_position"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+        each_device(Label::ViewportClipsRefused, |name, _, device| {
+            let limits = device.core().translator.profile().limits();
+            if limits.max_clip_distances > 8 {
+                println!(
+                    "{name}: SKIPPED: {} clip distances",
+                    limits.max_clip_distances
+                );
+                return;
+            }
+            let state = state(name, &device, &d);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Float,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            let positions = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
+            draw(encoder.set_vertex_bytes(&positions, 0));
+            draw(encoder.set_viewport(Viewport {
+                znear: -1.0,
+                ..columns(0, SIDE)
+            }));
+            let [first, second] = [(); 2].map(|()| {
+                let before = device.counters().metrics().translations;
+                match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0) {
+                    Err(Error::Translation { error, .. }) if !crate::pipeline::passes(&error) => {}
+                    other => panic!("{name}: a twin of nine clip distances: {other:?}"),
+                }
+                device.counters().metrics().translations - before
+            });
+            encoder.end_encoding();
+            assert_eq!((first, second), (1, 0), "{name}: functions lowered");
+            println!("{name}: a refused twin lowered {first} function, then {second}");
+        });
+    }
+
     /// Draws through viewports Vulkan takes no form of (`RenderCommandEncoder::set_viewport`),
     /// each fragment storing its position and facing (`rfb_position`):
     ///

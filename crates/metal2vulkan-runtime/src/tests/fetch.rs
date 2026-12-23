@@ -633,7 +633,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_without_the_loop_lowers_one_vertex_function_for_both_forms() {
         use crate::kernel_map::{Aliases, Chroma, Kinds};
-        use crate::render::{lowered_content, Fold, MadeFor};
+        use crate::render::{lowered_content, Fold};
         use crate::texture::AliasForm;
         use metal2vulkan::metal::format::ExtendedRange;
 
@@ -667,7 +667,8 @@ pub(crate) mod on_device {
         };
         let mut alias = Aliases::default();
         alias.slots[0] = vec![(0, AliasForm::Codes(ExtendedRange::Rg10X12))];
-        let cases: [(&str, &RenderPipelineDescriptor, MadeFor); 10] = [
+        type Made = (u8, u64, Aliases, Chroma);
+        let cases: [(&str, &RenderPipelineDescriptor, Made); 10] = [
             ("its own", &d, plain()),
             (
                 "words",
@@ -718,11 +719,12 @@ pub(crate) mod on_device {
                 StageSource::Compiled(function) => *function.key().digest(),
                 other => panic!("{name}: a stage not lowered: {other:?}"),
             };
-            for (what, d, made_for) in &cases {
+            for (what, d, (arrays, words, aliases, chroma)) in &cases {
                 for bits in 0..4u8 {
                     let fold = Fold::new(bits & 1 != 0, bits & 2 != 0, false);
+                    let made_for = (*arrays, *words, aliases.clone(), *chroma, fold);
                     let [own, bare] = [true, false].map(|inputs| {
-                        let (lowered, _) = lowered_content(core, d, made_for, (fold, inputs))
+                        let (lowered, _) = lowered_content(core, d, &made_for, inputs)
                             .unwrap_or_else(|error| panic!("{name}: {what}, {fold:?}: {error}"));
                         let fragment = lowered.fragment.as_ref().expect("a fragment function");
                         (key(&lowered.vertex), key(fragment))

@@ -4439,7 +4439,7 @@ pub struct Metrics {
     /// depth ([`depth_range_twins`](Self::depth_range_twins)), through a viewport Vulkan takes
     /// no form of ([`viewport_twins`](Self::viewport_twins)), or at a stride Vulkan's vertex input
     /// does not fetch at ([`pulled_twins`](Self::pulled_twins)). Each is made once and kept in the
-    /// device's map of contents, or with its content, so a reuse counts nothing; a content the map
+    /// device's map of contents, so a reuse counts nothing; a content the map
     /// forgot counts again when it is made again. A consumer whose pre-pass prepares every
     /// dispatch reads none of the first kind; the other five have no pre-pass.
     /// No Metal counterpart: Metal compiles a state whole when it is made.
@@ -4459,8 +4459,9 @@ pub struct Metrics {
     /// draw's or a dispatch's bindings, or the textures alive on the device ask of the state set:
     /// a render state's content for a pass it does not render into as made, or that fetches a 2D
     /// array attachment, and for its draws' buffers bound below their alignment, its textures
-    /// written through their storage aliases, and the 4:2:2 textures and those held in two planes
-    /// its draws reach; and a compute state's content for its dispatches' likewise. Each takes
+    /// written through their storage aliases, the 4:2:2 textures and those held in two planes
+    /// its draws reach, and a viewport or a vertex stride its draws take through a twin
+    /// ([`viewport_twins`](Self::viewport_twins)); and a compute state's content for its dispatches' likewise. Each takes
     /// the map's lock, and a render state's a key of its descriptor too, found or made (a make
     /// counts in [`translations_at_encode`](Self::translations_at_encode) as well). A state keeps
     /// the last two such contents it took, and a render state's content for a pass the last two it
