@@ -288,6 +288,48 @@ done:\n\
         .to_owned()
 }
 
+/// A stored pointer is written and never read, so a function that only stores one at a run-time
+/// offset is pushed that slot's bounds and no zero range: on every committed profile under the
+/// identity domains, `&src[t]` stored at `dst + 8t`.
+#[test]
+fn a_function_that_only_stores_a_pointer_is_pushed_no_zero_range() {
+    let text = carries_kernel();
+    let (head, rest) = text.split_once("entry:\n").expect("the body's start");
+    let (_, tail) = rest.split_once("ret void\n").expect("the body's end");
+    let body = "entry:\n\
+  %z = zext i32 %t to i64\n\
+  %p = getelementptr inbounds i32, ptr addrspace(1) %src, i64 %z\n\
+  %q = getelementptr inbounds i64, ptr addrspace(1) %dst, i64 %z\n\
+  store ptr addrspace(1) %p, ptr addrspace(1) %q, align 8\n\
+  ret void\n";
+    let bc = match llvm_assemble_text(&format!("{head}{body}{tail}")) {
+        Ok(bc) => bc,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(e) => panic!("a stored pointer: {e:?}"),
+    };
+    let profiles = identity_profiles();
+    assert!(!profiles.is_empty());
+    for (stem, p) in &profiles {
+        let (a, plan, _) =
+            compile_kept(&bc, "carries", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
+        let pushed = [
+            PushField::SlotGuestBase(slot(0)),
+            PushField::SlotBounds(slot(1)),
+            PushField::ZeroAddress,
+        ];
+        assert_eq!(
+            pushed.map(|field| fields.contains(&field)),
+            [true, true, false],
+            "{stem}: the stored slot's address, its destination's bounds, a zero range: {fields:?}"
+        );
+    }
+}
+
 /// The carries of serialized module `words` (`psb::add_slot_offset`'s `OpIAddCarry`) made outside
 /// a function's first block, and each low word the module's carries add to, with whether a
 /// function's first block makes it.

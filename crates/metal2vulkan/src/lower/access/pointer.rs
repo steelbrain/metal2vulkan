@@ -674,12 +674,13 @@ fn store_pointer(
             if in_blob {
                 return Err(refuse(AccessCause::ConstantAddress));
             }
+            let roots = (targets, null, false);
             Source::Static(super::access_with_leaf(
                 cx,
-                (ptr, None),
+                ptr,
                 leaf,
-                targets,
-                (null, false, false),
+                roots,
+                (true, false),
             )?)
         }
         _ => dynamic::store_destination(cx, ptr, leaf)?,

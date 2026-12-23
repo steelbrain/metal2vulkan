@@ -1505,16 +1505,14 @@ fn lookup(
         Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess::of(cx, ptr, leaf)?),
         Some(Repr::PrivPtr(_)) => IdLoad::Thread(super::cell::id_access(cx, ptr, align)?),
         _ => {
-            let (targets, null, in_blob) = super::buffer_roots(cx, ptr, m)?;
-            if in_blob {
-                return Err(refuse(AccessCause::ConstantAddress));
-            }
+            let (targets, null) = super::static_roots(cx, ptr, m)?;
+            let roots = (targets, null, false);
             IdLoad::Static(super::access_with_leaf(
                 cx,
-                (ptr, None),
+                ptr,
                 leaf,
-                targets,
-                (null, false, false),
+                roots,
+                (false, false),
             )?)
         }
     };

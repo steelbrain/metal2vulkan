@@ -557,7 +557,7 @@ pub(super) fn pointer_leaf(
 
 /// A static-root load (or, `write`, store) of `leaf` through `ptr` (the access family's
 /// `Access`), a speculative load where `speculative`: placed as every static-root access is
-/// (`access::place_targets`).
+/// (`access::access_with_leaf`).
 fn static_access(
     cx: &mut SelectCx<'_>,
     ptr: Value,
@@ -566,20 +566,7 @@ fn static_access(
     m: &mut Meter,
 ) -> Result<Access, Error> {
     let (targets, null) = static_roots(cx, ptr, m)?;
-    let at = super::constant_offset(cx, ptr);
-    let reach = super::leaf_reach(cx.profile, &leaf);
-    super::place_targets(cx, &targets, (write, at, speculative), reach)?;
-    Ok(Access {
-        ptr: operand(cx, ptr)?,
-        value: None,
-        leaf,
-        targets,
-        null,
-        coherence: None,
-        volatile: false,
-        blob: false,
-        speculative,
-    })
+    super::access_with_leaf(cx, ptr, leaf, (targets, null, false), (write, speculative))
 }
 
 /// A stored value operand: an instruction or parameter value, or a constant the arith family
@@ -846,7 +833,8 @@ fn speculative_load(
             cx.invariant("a speculative load through a wide pointer at an offset not fixed")
         );
     };
-    let access = super::access_with_leaf(cx, (*ptr, None), leaf, targets, (false, false, true))?;
+    let roots = (targets, false, false);
+    let access = super::access_with_leaf(cx, *ptr, leaf, roots, (false, true))?;
     Ok(Some(DynStrategy::SpeculativeLoad {
         access,
         at: at.cast_unsigned(),

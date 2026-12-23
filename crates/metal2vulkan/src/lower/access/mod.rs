@@ -1789,11 +1789,15 @@ fn select_access(
     speculative: bool,
     m: &mut Meter,
 ) -> Result<Access, Error> {
-    let (targets, null, blob) = blob_roots(cx, ptr, value.is_some(), m)?;
+    let roots = blob_roots(cx, ptr, value.is_some(), m)?;
     let align = align.map_or(1, |a| a.bytes());
     let proven = cx.memory.proven_align(cx.entry, ptr);
     let leaf = leaf::leaf_of(cx.entry, cx.profile, &cx.memory.layouts, ty, align, proven)?;
-    access_with_leaf(cx, (ptr, value), leaf, targets, (null, blob, speculative))
+    let access = access_with_leaf(cx, ptr, leaf, roots, (value.is_some(), speculative))?;
+    Ok(Access {
+        value: value.map(|v| dynamic::stored_value(cx, v)).transpose()?,
+        ..access
+    })
 }
 
 /// The candidate targets of static-root pointer `ptr` ([`buffer_roots`]), accessed as a write
@@ -1892,47 +1896,24 @@ fn note_units(
     Ok(())
 }
 
-/// The leaf access `leaf` through static-root pointer `ptr` with candidate `targets` (from
-/// [`buffer_roots`]), placed by [`place_targets`]: a speculative load's checked as one at an
-/// offset that is not a translation-time constant, though it is emitted at its own.
+/// The access of `leaf` through static-root pointer `ptr`, a store where `write`, with the
+/// candidates, null-ness and blob-ness [`buffer_roots`] read, placed by [`place_targets`]: a
+/// speculative load's checked as one at an offset that is not a translation-time constant, though
+/// it is emitted at its own. A stored value is the caller's.
 fn access_with_leaf(
     cx: &mut SelectCx<'_>,
-    (ptr, value): (Value, Option<Value>),
+    ptr: Value,
     leaf: Leaf,
-    targets: Vec<Target>,
-    (null, blob, speculative): (bool, bool, bool),
+    (targets, null, blob): (Vec<Target>, bool, bool),
+    (write, speculative): (bool, bool),
 ) -> Result<Access, Error> {
     let at = constant_offset(cx, ptr);
-    place_targets(
-        cx,
-        &targets,
-        (value.is_some(), at, speculative),
-        leaf_reach(cx.profile, &leaf),
-    )?;
-    note_units(cx, &targets, &leaf, value.is_some())?;
-    let ptr = operand(cx, ptr)?;
-    let value = match value {
-        None => None,
-        Some(v) => {
-            // A stored constant must be one the arith family materializes; any other value is
-            // an instruction result or parameter its own family selected.
-            if matches!(v, Value::Const(_)) {
-                if cx.constant(v).is_none() {
-                    return Err(not_lowered(LowerFamily::Arith));
-                }
-                Some(
-                    cx.values
-                        .id(v)
-                        .ok_or_else(|| cx.invariant("a stored value out of range"))?,
-                )
-            } else {
-                Some(operand(cx, v)?)
-            }
-        }
-    };
+    let reach = leaf_reach(cx.profile, &leaf);
+    place_targets(cx, &targets, (write, at, speculative), reach)?;
+    note_units(cx, &targets, &leaf, write)?;
     Ok(Access {
-        ptr,
-        value,
+        ptr: operand(cx, ptr)?,
+        value: None,
         leaf,
         targets,
         null,
