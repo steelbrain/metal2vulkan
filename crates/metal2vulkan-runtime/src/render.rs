@@ -4362,7 +4362,7 @@ impl RenderPipelineState {
     }
 
     /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
-    /// was made after the device's first such texture, or cannot be lowered again for one
+    /// was made while such a texture lived, or cannot be lowered again for one
     /// ([`Core::extended`]).
     pub(crate) fn extended(&self) -> bool {
         self.inner.compiled.content.3.kinds.maps()
@@ -4439,19 +4439,18 @@ impl RenderPipelineState {
     /// is made where it is neither made nor being made, so a second call makes none of them again.
     ///
     /// A later call has one thing more to make. A state's content does not read a texture of
-    /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, until
-    /// the device's first such texture or view that shaders may read is made: every state made
-    /// after it has a content that does, while a state made before it gets a second one, once, at
-    /// its first draw that binds one, or, where its functions may reach a `float` colour texture
-    /// through a handle, at its first draw while one lives; that draw's thread waits for the
-    /// translation and the driver. A call made after that first texture makes the second content
-    /// and its main pipelines ahead of that draw, of a state made before the texture whose
-    /// functions sample or read a `float` texture at a slot or through a handle, and returns at
-    /// once for every other state and for one that has it. So a consumer that calls this again for
-    /// its live states when it makes the first such texture spares their draws the wait. It may be
-    /// called from any thread while draws use the state: they keep the content they have, a draw
-    /// that needs the second one while this makes it waits for it, and a call that finds a draw or
-    /// another call making it waits for that one. Counted as
+    /// `BGRA10_XR` or `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, unless
+    /// such a texture or view that shaders may read lives as the state is made. A state made while
+    /// none lives gets a second content that does, once, at its first draw that binds one, or,
+    /// where its functions may reach a `float` colour texture through a handle, at its first draw
+    /// while one lives; that draw's thread waits for the translation and the driver. A call made
+    /// while one lives makes that content and its main pipelines ahead of that draw, of a state
+    /// whose functions sample or read a `float` texture at a slot or through a handle, and returns
+    /// at once for every other state and for one that has it. So a consumer that calls this again
+    /// for its live states when it makes such a texture where none lived spares their draws the
+    /// wait. It may be called from any thread while draws use the state: they keep the content they
+    /// have, a draw that needs the second one while this makes it waits for it, and a call that
+    /// finds a draw or another call making it waits for that one. Counted as
     /// [`Metrics::extended_contents`](crate::Metrics::extended_contents), with its time.
     ///
     /// A draw that needs a main pipeline first waits for the make in flight, or makes it itself

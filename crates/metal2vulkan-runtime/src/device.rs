@@ -456,10 +456,6 @@ pub(crate) struct Core {
     pub(crate) unwritten: crate::stage::Unwritten,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
-    /// Whether a texture or view was made on the device that a function reads right only under the
-    /// map of extended-range textures (`TextureInner::holds_codes`): set at the making, never
-    /// cleared ([`Core::extended`]).
-    pub(crate) extended_textures: AtomicBool,
     /// The runtime's own kernels made so far (`crate::own`).
     pub(crate) own: crate::own::OwnKernels,
     /// The translator's decodes and specialized entries of the functions the device's pipeline
@@ -1082,7 +1078,6 @@ impl Device {
             stage_life: crate::stage::life(),
             unwritten: crate::stage::Unwritten::default(),
             kernels: KernelMap::new(),
-            extended_textures: AtomicBool::new(false),
             own: crate::own::OwnKernels::default(),
             entries: metal2vulkan::pipeline::StageEntries::new(),
             closed: AtomicBool::new(false),
@@ -2145,11 +2140,11 @@ impl Core {
     }
 
     /// Whether the content of a state made now holds the map of extended-range textures
-    /// ([`Kinds::maps`](crate::kernel_map::Chroma)): from the device's first texture that needs it
-    /// on, and always where the state cannot be lowered again for a draw or dispatch that may read
-    /// one (not `lowers`).
+    /// ([`Kinds::maps`](crate::kernel_map::Chroma)): while a texture that needs it lives
+    /// ([`Gauge::CodedTextures`]), and always where the state cannot be lowered again for a draw or
+    /// dispatch that may read one (not `lowers`).
     pub(crate) fn extended(&self, lowers: bool) -> bool {
-        !lowers || self.extended_textures.load(Ordering::Relaxed)
+        !lowers || self.counters.live(Gauge::CodedTextures) != 0
     }
 
     /// The home layout of an image whose use's own layout is `wanted`: the general layout where

@@ -4491,14 +4491,14 @@ pub struct Metrics {
     /// Dispatches and draws that ran a content lowered for a texture held in two planes
     /// ([`two_plane_contents`](Self::two_plane_contents)). No Metal counterpart.
     pub two_plane_launches: u64,
-    /// Contents made a second time for a state made before the device's first texture or view of
-    /// `BGRA10_XR` or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that
-    /// shaders may read: the state's own content reads no such texture, so its first draw or
+    /// Contents made a second time for a state made while no texture or view of `BGRA10_XR` or
+    /// `BGR10_XR`, and no view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
+    /// lived: the state's own content reads no such texture, so its first draw or
     /// dispatch that binds one at a slot its functions sample or read as `float`, or, where they
     /// may reach a `float` colour texture through a handle, its first while one lives, or an
     /// earlier `finish_pipeline` of it, makes one that does. Those made at a draw or dispatch are
-    /// counted also in [`translations_at_encode`](Self::translations_at_encode). A state made after
-    /// that texture is made with it at once and counts nothing here. No Metal counterpart: Metal's
+    /// counted also in [`translations_at_encode`](Self::translations_at_encode). A state made while
+    /// one lives is made with it at once and counts nothing here. No Metal counterpart: Metal's
     /// functions read the formats directly.
     pub extended_contents: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the

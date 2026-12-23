@@ -185,9 +185,9 @@ pub(crate) struct Chroma {
 /// `RGB10A8_2P_XR10`'s first plane at their other `float` texture slots and through their handles
 /// to Metal's values (`LoweringInputs::no_extended_slots` and
 /// `LoweringInputs::no_extended_handles`, where they do not): a state's own content holds the map
-/// from the device's first such texture on ([`Core::extended`]), and a draw or dispatch that binds
-/// one, or that may reach one through a handle while one lives, runs a content that does. In one
-/// word, which every bind compares and every lookup of a content hashes.
+/// where such a texture lives as the state is made ([`Core::extended`]), and a draw or dispatch
+/// that binds one, or that may reach one through a handle while one lives, runs a content that
+/// does. In one word, which every bind compares and every lookup of a content hashes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Kinds(u16);
 

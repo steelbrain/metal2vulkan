@@ -8009,8 +8009,8 @@ impl TextureInner {
     /// texture: counts it live while it lives, its drop ending the count, where a handle may name
     /// it as a padded 10-bit plane ([`padded_gauge`](Self::padded_gauge)), where it is of
     /// `BGR10_XR_sRGB` ([`Gauge::XrSrgbTextures`]) and where its codes need the map
-    /// ([`Gauge::CodedTextures`]), and there has the device make its states' contents with that map
-    /// from here on (`Core::extended`).
+    /// ([`Gauge::CodedTextures`]): the device makes a state's content with that map while one lives
+    /// (`Core::extended`).
     fn note_extended(&self) {
         if let Some(gauge) = self.padded_gauge() {
             self.core.counters.rise(gauge);
@@ -8018,7 +8018,7 @@ impl TextureInner {
         for gauge in self.counted_kinds() {
             // Its making counted its second plane.
             if gauge != Gauge::TwoPlaneTextures {
-                self.note(gauge);
+                self.core.counters.rise(gauge);
             }
         }
     }
@@ -8028,15 +8028,8 @@ impl TextureInner {
     fn note_declared_read(&self) {
         if let Some(gauge) = self.unasked_kind() {
             if !self.declared.swap(true, Ordering::Relaxed) {
-                self.note(gauge);
+                self.core.counters.rise(gauge);
             }
-        }
-    }
-
-    fn note(&self, gauge: Gauge) {
-        self.core.counters.rise(gauge);
-        if gauge == Gauge::CodedTextures {
-            (self.core.extended_textures).store(true, Ordering::Relaxed);
         }
     }
 

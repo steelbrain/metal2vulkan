@@ -2641,10 +2641,10 @@ impl ComputePipelineState {
     /// creation, so that the stage bound's refusal is the creation's, and makes nothing here.
     ///
     /// It returns at once where the pipeline is made, or another thread is making it, so a
-    /// second call does not make it again. A call after the device's first texture of `BGRA10_XR`
-    /// or `BGR10_XR`, or view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
-    /// makes also the second content of a state made before it whose kernel samples or reads a
-    /// `float` texture at a slot or through a handle, and its main pipeline, as
+    /// second call does not make it again. A call while a texture of `BGRA10_XR` or
+    /// `BGR10_XR`, or a view of `RGB10A8_2P_XR10` without its second plane, that shaders may read
+    /// lives makes also the second content of a state made while none lived whose kernel samples or
+    /// reads a `float` texture at a slot or through a handle, and its main pipeline, as
     /// [`RenderPipelineState::finish_pipeline`](crate::RenderPipelineState::finish_pipeline)
     /// says. A dispatch that needs the pipeline first waits for the make in
     /// flight, or makes it itself where none is: a first-use wait
@@ -3047,7 +3047,7 @@ impl PipelineInner {
     }
 
     /// Whether the state's own content maps an extended-range texture's codes (`Kinds::maps`): it
-    /// was made after the device's first such texture, or the consumer compiled its kernel
+    /// was made while such a texture lived, or the consumer compiled its kernel
     /// ([`Core::extended`]).
     pub(crate) fn extended(&self) -> bool {
         (self.source.as_ref()).is_none_or(|(_, key)| key.chroma.kinds.maps())

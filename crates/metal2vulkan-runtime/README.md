@@ -2868,11 +2868,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   for raw storage accesses. An identity function maps the codes of a `float` sample, gather
   or read to Metal's values where the texture's word names them, in a content that holds the map
   (`LoweringInputs::no_extended_slots` and `no_extended_handles` off). A state's own content holds
-  it from the device's first texture that needs it on: one of `BGR10_XR` or `BGRA10_XR`, or a view
-  of `RGB10A8_2P_XR10` without its second plane, that shaders may read through its index. A draw or
-  dispatch that binds such a texture at a slot its functions read as `float`, or, while one lives on
-  the device, that runs a function that may reach a `float` colour texture through a handle, runs a
-  content that holds the map whatever the state's own holds (Known gaps of textures, below). A mesh
+  it where a texture that needs it lives as the state is made: one of `BGR10_XR` or `BGRA10_XR`, or
+  a view of `RGB10A8_2P_XR10` without its second plane, that shaders may read through its index. A
+  draw or dispatch that binds such a texture at a slot its functions read as `float`, or, while one
+  lives on the device, that runs a function that may reach a `float` colour texture through a
+  handle, runs a content that holds the map whatever the state's own holds (Known gaps of textures,
+  below). A mesh
   state, a state for indirect command buffers and a function compiled outside the runtime hold it
   from the start. A fragment function writes the codes and a pass clears to them. For linear XR a
   pass can resolve the codes, and a blend whose source the function can correct is Vulkan's blend of
@@ -3746,17 +3747,18 @@ same colour with the larger mantissas.
   KosmicKrisp (Mesa 26.3.1, an Apple M3 Max, macOS 27.0.1; two runs) and 9.2 s on ANV (Mesa 26.2.6,
   an Iris Xe, Linux), where the same function without the map took 14 to 18 s and 4.0 s. Both are
   past the 5 s creation ceiling the corpus tools check, as the function was without the map.
-- A state made before the device's first texture whose codes need the map (Textures, above) has
-  none, so it makes a second content, and waits for it, at its first draw or dispatch that binds
+- A state made while no texture whose codes need the map lives (Textures, above) has none, so it
+  makes a second content, and waits for it, at its first draw or dispatch that binds
   such a texture at a slot, or, where a function of its may reach a `float` colour texture through a
   handle, at its first while one lives, whichever texture the handle names: no draw can tell. Metal
   makes none. It is a translation and the driver's make of one pipeline, once a state. The state
   holds it for its life, and a draw that needs no map keeps the first.
   `Metrics::extended_contents` and `extended_content_nanos` count those contents and their time. A
   consumer spares its draws that wait by calling `finish_pipeline` again for its live states once it
-  has made the first such texture: the contents are made there, on the calling thread, and only a
-  draw that comes before its state's is made waits, for that make. A state made after that texture
-  is made once, with the map, and keeps it when none lives any more.
+  has made such a texture where none lived: the contents are made there, on the calling thread, and
+  only a draw that comes before its state's is made waits, for that make. A state made while one
+  lives is made once, with the map, and keeps it, and its cost at each sample, when none lives any
+  more.
 - A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
   `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
   as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
@@ -5035,12 +5037,13 @@ same colour with the larger mantissas.
   each takes two recorders in turn, where a later commit finds the earlier one's pool not yet reset.
   Completed handlers and listeners run on it, in turn, so a slow completed handler delays the later
   command buffers' retirement, status and handlers, in that order, and the held work their
-  completions would send (above). With work in flight the thread waits for the progress semaphore to reach the oldest of it, one semaphore in one
-  `vkWaitSemaphores`, a tenth of a second at a time: a wait for any of several, which could end for
-  the host too, spins in a driver that has no such wait of its own. What the host makes due
-  meanwhile (a listener a host value reaches, a command buffer with nothing for the GPU and nothing
-  ahead of it, a loss) the host thread, `m2v-host`, runs at once in its place. The two run a round
-  each at a time under one lock, a round's completed handlers in commit order and then its
+  completions would send (above). With work in flight the thread waits for the progress semaphore to
+  reach the oldest of it, one semaphore in one `vkWaitSemaphores`, a tenth of a second at a time: a
+  wait for any of several, which could end for the host too, spins in a driver that has no such wait
+  of its own. What the host makes due meanwhile (a listener a host value reaches, a command buffer
+  with nothing for the GPU and nothing ahead of it, a loss) the host thread, `m2v-host`, runs at
+  once in its place. The two run a round each at a time under one lock, a round's completed handlers
+  in commit order and then its
   listeners, so no handler or listener runs beside another. In this section "the completion thread"
   is whichever runs the round. A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
   already met answers at once: `wait_until_completed` for a command buffer not yet completed (its
