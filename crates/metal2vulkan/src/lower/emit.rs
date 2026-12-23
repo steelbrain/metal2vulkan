@@ -54,13 +54,13 @@ use crate::pipeline::sym::{PushField, SlotRef, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::dead::{remove_dead_keeping, Offer};
-use crate::spirv::error::{BResult, BuildError, Dangling};
+use crate::spirv::error::{BResult, BuildError, ControlRule, Dangling};
 use crate::spirv::ids::{BlockId as SBlockId, DemoteTy, GlobalId, TypeId, Value as SValue, VarId};
 use crate::spirv::ir::{
     BinOp, Constant, ConvOp, ExecMode, ExecModel, MemAccess, PushMember, Type, TypedModule,
     ValueOrigin,
 };
-use crate::structurize::emit::{CodeEmitter, Poll, StructVars};
+use crate::structurize::emit::{CodeEmitter, Poll, Segment, StructVars};
 use crate::structurize::promote::promote_single_store;
 
 /// Each family's module-scope objects, declared by its `declare` hook.
@@ -1010,6 +1010,9 @@ pub struct Emitter<'a> {
     /// Demoted values whose emitted value is a plain constant: a block importing one after its
     /// definition was emitted uses the constant instead of loading it.
     constants: BTreeMap<ValueId, SValue>,
+    /// The demoted result of the synchronization last emitted in a predicated walk, which the
+    /// segment after it stores.
+    synced: Option<(VarId, SValue)>,
     /// The heap bytes of `phis` and `imports`, which do not change after [`Emitter::new`].
     lists: usize,
     /// The peak heap bytes of the transient sets [`Emitter::new`] computed the lists with.
@@ -1029,6 +1032,7 @@ impl<'a> Emitter<'a> {
             phis,
             imports,
             constants: BTreeMap::new(),
+            synced: None,
             lists,
             scratch,
         }
@@ -1222,95 +1226,12 @@ impl<'a> Emitter<'a> {
         Ok(())
     }
 
-    /// One segment of a predicated block: `seg` under `if live`, after the phis' demoted copies
-    /// when `first` and before the parallel copy when `last`. What the segment bound is forgotten
-    /// after it.
-    fn segment(
-        &mut self,
-        b: crate::air::ir::BlockId,
-        fb: &mut FunctionBuilder<'_>,
-        live: SValue,
-        seg: &[(InstId, ValueId)],
-        first: bool,
-        last: bool,
-        vars: &StructVars,
-        poll: &mut Poll<'_>,
-    ) -> BResult<()> {
-        let phis = first
-            && self
-                .phis
-                .get(&b.raw())
-                .is_some_and(|ps| ps.iter().any(|v| vars.demoted_var(*v).is_some()));
-        if seg.is_empty() && !phis && !last {
-            return Ok(());
-        }
-        let mark = self.cx.mark();
-        let seg = seg.to_vec();
-        fb.if_(
-            self,
-            live,
-            Box::new(move |fb, em: &mut Self| {
-                em.cx.on_spine(fb);
-                if phis {
-                    em.phi_loads(b, fb, vars, true)?;
-                }
-                for (id, v) in seg {
-                    em.ensure_operands(fb, id)?;
-                    em.inst(fb, id, v, vars)?;
-                    poll.count(fb)?;
-                }
-                if last {
-                    em.copies(b, fb, vars, true)?;
-                }
-                Ok(if fb.current_block().is_some() {
-                    ArmEnd::FallThrough(Vec::new())
-                } else {
-                    ArmEnd::Exits
-                })
-            }),
-            None,
-        )?;
-        self.cx.unwind(mark);
-        self.cx.on_spine(fb);
-        Ok(())
-    }
-
-    /// A synchronization of a predicated block: its operands reloaded, emitted with `live` as the
-    /// lane's active flag (every lane is active in a workgroup-uniform block, where every
-    /// invocation is live or none is), its demoted result stored where live.
-    fn sync_inst(
-        &mut self,
-        fb: &mut FunctionBuilder<'_>,
-        id: InstId,
-        v: ValueId,
-        live: SValue,
-        uniform: bool,
-        vars: &StructVars,
-    ) -> BResult<()> {
-        self.ensure_operands(fb, id)?;
-        self.cx.live = Some(live);
-        self.cx.active = (!uniform).then_some(live);
-        let r = self.emit_inst(fb, id, v);
-        self.cx.live = None;
-        self.cx.active = None;
-        r?;
-        self.cx.on_spine(fb);
-        if let Some(var) = vars.demoted_var(v) {
-            let x = self.cx.operand(fb, v)?;
-            let mark = self.cx.mark();
-            fb.if_(
-                self,
-                live,
-                Box::new(move |fb, _em: &mut Self| {
-                    Self::store_var(fb, var, x)?;
-                    Ok(ArmEnd::FallThrough(Vec::new()))
-                }),
-                None,
-            )?;
-            self.cx.unwind(mark);
-            self.cx.on_spine(fb);
-        }
-        Ok(())
+    /// The value of instruction `id`, and whether a block emits it: a terminator is the walk's and
+    /// a phi its variable's.
+    fn code_value(&self, id: InstId) -> Option<(ValueId, bool)> {
+        let kind = &self.cx.body.insts.get(id)?.kind;
+        let code = !kind.is_terminator() && !matches!(kind, InstKind::Phi { .. });
+        Some((self.cx.plan.values.inst(id)?, code))
     }
 
     fn emit_inst(&mut self, fb: &mut FunctionBuilder<'_>, id: InstId, v: ValueId) -> BResult<()> {
@@ -1427,7 +1348,6 @@ impl CodeEmitter for Emitter<'_> {
         self.cx.open_block();
         self.cx.on_spine(fb);
         let body = self.cx.body;
-        let values = self.cx.plan.values;
         // Loads at the top: demoted values used here, and this block's phis.
         for v in self.imports.get(&b.raw()).cloned().unwrap_or_default() {
             let Some(var) = vars.demoted_var(v) else {
@@ -1444,17 +1364,13 @@ impl CodeEmitter for Emitter<'_> {
             return Err(self.cx.fail(format!("{b:?} is not a block")));
         };
         for id in block.inst_ids() {
-            let Some(inst) = body.insts.get(id) else {
-                return Err(self.cx.fail(format!("{id:?} is missing")));
-            };
-            if inst.kind.is_terminator() || matches!(inst.kind, InstKind::Phi { .. }) {
-                continue;
-            }
-            let Some(v) = values.inst(id) else {
+            let Some((v, code)) = self.code_value(id) else {
                 return Err(self.cx.fail(format!("{id:?} is out of range")));
             };
-            self.inst(fb, id, v, &vars)?;
-            poll.count(fb)?;
+            if code {
+                self.inst(fb, id, v, &vars)?;
+                poll.count(fb)?;
+            }
         }
         self.copies(b, fb, &vars, false)
     }
@@ -1497,60 +1413,118 @@ impl CodeEmitter for Emitter<'_> {
             .is_some_and(|p| p.uniform_cond(v))
     }
 
-    /// Block `b` in a predicated walk: its instructions in segments between its synchronizations,
-    /// each segment guarded by `live` (the phis' demoted copies in the first, the parallel copy in
-    /// the last); each synchronization unguarded with `live` as the lane's active flag (in a
-    /// divergent block), its operands reloaded from their variables (a value a guard defined does
-    /// not dominate it) and its result stored where live.
-    fn block_live(
+    /// A block's instructions between its synchronizations: the phis' demoted copies are the
+    /// first's, the parallel copy the last's, and the demoted result of a synchronization is
+    /// stored by the segment after it.
+    fn segments(&self, b: crate::air::ir::BlockId) -> BResult<Vec<Segment>> {
+        let body = self.cx.body;
+        let plan = self.cx.plan;
+        let missing = BuildError::Control(ControlRule::NoCurrentBlock);
+        let (Some(block), Some(vars)) = (body.blocks.get(b), &self.vars) else {
+            return Err(missing);
+        };
+        let phis = |b: crate::air::ir::BlockId| self.phis.get(&b.raw()).into_iter().flatten();
+        let predication = plan.families.simd.predication.as_ref();
+        let mut out = Vec::new();
+        let mut s = Segment {
+            block: b,
+            insts: (block.start, block.start),
+            first: true,
+            sync: false,
+            empty: !phis(b).any(|v| vars.demoted_var(*v).is_some()),
+        };
+        for id in block.inst_ids() {
+            let Some((v, true)) = self.code_value(id) else {
+                continue;
+            };
+            let sync =
+                (plan.strategy(v)).is_some_and(|x| predication.is_some_and(|p| p.is_sync(x)));
+            if !sync {
+                s.empty = false;
+                continue;
+            }
+            s.insts.1 = id;
+            s.sync = true;
+            out.push(s);
+            s = Segment {
+                block: b,
+                insts: (InstId::new(id.raw() + 1), block.end),
+                first: false,
+                sync: false,
+                empty: vars.demoted_var(v).is_none(),
+            };
+        }
+        s.insts.1 = block.end;
+        s.empty &= !body.successors(b).any(|to| phis(to).next().is_some());
+        out.push(s);
+        Ok(out)
+    }
+
+    fn segment(
         &mut self,
-        b: crate::air::ir::BlockId,
-        live: Option<SValue>,
+        s: &Segment,
         fb: &mut FunctionBuilder<'_>,
         poll: &mut Poll<'_>,
     ) -> BResult<()> {
-        let Some(live) = live else {
-            return self.block(b, fb, poll);
-        };
         let vars = self.vars()?;
-        self.cx.open_block();
         self.cx.on_spine(fb);
-        let body = self.cx.body;
-        let plan = self.cx.plan;
-        let uniform = self.uniform_block(b);
-        let Some(block) = body.blocks.get(b) else {
-            return Err(self.cx.fail(format!("{b:?} is not a block")));
-        };
-        let mut seg: Vec<(InstId, ValueId)> = Vec::new();
-        let mut first = true;
-        for id in block.inst_ids() {
-            let Some(inst) = body.insts.get(id) else {
-                return Err(self.cx.fail(format!("{id:?} is missing")));
-            };
-            if inst.kind.is_terminator() || matches!(inst.kind, InstKind::Phi { .. }) {
-                continue;
-            }
-            let Some(v) = plan.values.inst(id) else {
+        if let Some((var, x)) = self.synced.take() {
+            Self::store_var(fb, var, x)?;
+        }
+        if s.first {
+            self.phi_loads(s.block, fb, &vars, true)?;
+        }
+        for id in (s.insts.0.raw()..s.insts.1.raw()).map(InstId::new) {
+            let Some((v, code)) = self.code_value(id) else {
                 return Err(self.cx.fail(format!("{id:?} is out of range")));
             };
-            let sync = plan.strategy(v).is_some_and(|s| {
-                plan.families
-                    .simd
-                    .predication
-                    .as_ref()
-                    .is_some_and(|p| p.is_sync(s))
-            });
-            if !sync {
-                seg.push((id, v));
-                continue;
+            if code {
+                self.ensure_operands(fb, id)?;
+                self.inst(fb, id, v, &vars)?;
+                poll.count(fb)?;
             }
-            self.segment(b, fb, live, &seg, first, false, &vars, poll)?;
-            seg.clear();
-            first = false;
-            self.sync_inst(fb, id, v, live, uniform, &vars)?;
-            poll.count(fb)?;
         }
-        self.segment(b, fb, live, &seg, first, true, &vars, poll)
+        if !s.sync {
+            self.copies(s.block, fb, &vars, true)?;
+        }
+        Ok(())
+    }
+
+    /// Its operands are reloaded from their variables: a value a guard defined does not dominate
+    /// it.
+    fn sync(
+        &mut self,
+        s: &Segment,
+        live: SValue,
+        fb: &mut FunctionBuilder<'_>,
+        poll: &mut Poll<'_>,
+    ) -> BResult<()> {
+        let id = s.insts.1;
+        let Some((v, _)) = self.code_value(id) else {
+            return Err(self.cx.fail(format!("{id:?} is out of range")));
+        };
+        self.cx.on_spine(fb);
+        self.ensure_operands(fb, id)?;
+        self.cx.live = Some(live);
+        self.cx.active = (!self.uniform_block(s.block)).then_some(live);
+        let r = self.emit_inst(fb, id, v);
+        self.cx.live = None;
+        self.cx.active = None;
+        r?;
+        self.cx.on_spine(fb);
+        if let Some(var) = self.vars()?.demoted_var(v) {
+            self.synced = Some((var, self.cx.operand(fb, v)?));
+        }
+        poll.count(fb)
+    }
+
+    fn mark(&self) -> (usize, usize) {
+        self.cx.mark()
+    }
+
+    fn unwind(&mut self, mark: (usize, usize), fb: &FunctionBuilder<'_>) {
+        self.cx.unwind(mark);
+        self.cx.on_spine(fb);
     }
 
     fn vote(&mut self, live: SValue, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {

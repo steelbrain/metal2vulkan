@@ -33,7 +33,7 @@
 //! predicated, the demoted values' and the phis' variables are marked `LocalVar::trip_local`,
 //! which lets `spirv::carry` end their values at the top of each loop trip.
 
-use crate::air::ir::{BlockId, ValueId};
+use crate::air::ir::{BlockId, InstId, ValueId};
 use crate::budget::{Growth, Meter, CONSTRUCT_NESTING};
 use crate::error::{invariant, Error, Feature, Limit, Unsupported};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopFn, LoopSpec};
@@ -106,20 +106,44 @@ pub trait CodeEmitter {
         false
     }
 
-    /// Emit block `b` like [`CodeEmitter::block`] where some invocations executing it may not be
-    /// live (`live`, the loaded per-invocation flag): every instruction but a synchronization
-    /// runs only where `live` holds, and each synchronization runs everywhere with `live` as the
+    /// The segments of block `b`, in order: what stands before each of its synchronizations, and
+    /// what stands after the last.
+    fn segments(&self, _b: BlockId) -> BResult<Vec<Segment>> {
+        Err(BuildError::Control(ControlRule::NoCurrentBlock))
+    }
+
+    /// Emit segment `s` in the open block, which only live invocations execute. What it binds
+    /// dominates the segments after it under the same guard.
+    fn segment(
+        &mut self,
+        _s: &Segment,
+        _fb: &mut FunctionBuilder<'_>,
+        _poll: &mut Poll<'_>,
+    ) -> BResult<()> {
+        Err(BuildError::Control(ControlRule::NoCurrentBlock))
+    }
+
+    /// Emit the synchronization that ends segment `s`, which every invocation executes, `live` the
     /// invocation's active flag (in a [`CodeEmitter::uniform_block`], where every invocation is
     /// live or none is, every invocation takes part as active). It leaves a block open.
-    fn block_live(
+    fn sync(
         &mut self,
-        b: BlockId,
-        _live: Option<Value>,
-        fb: &mut FunctionBuilder<'_>,
-        poll: &mut Poll<'_>,
+        _s: &Segment,
+        _live: Value,
+        _fb: &mut FunctionBuilder<'_>,
+        _poll: &mut Poll<'_>,
     ) -> BResult<()> {
-        self.block(b, fb, poll)
+        Err(BuildError::Control(ControlRule::NoCurrentBlock))
     }
+
+    /// What is bound at a point outside a guard, for [`CodeEmitter::unwind`].
+    fn mark(&self) -> (usize, usize) {
+        (0, 0)
+    }
+
+    /// Forget what was bound since `mark`: a guard was closed, and what it bound does not dominate
+    /// what follows.
+    fn unwind(&mut self, _mark: (usize, usize), _fb: &FunctionBuilder<'_>) {}
 
     /// Whether `live` holds for some invocation of the workgroup: a workgroup-uniform `bool`,
     /// computed with workgroup barriers in workgroup-uniform control flow.
@@ -130,6 +154,21 @@ pub trait CodeEmitter {
     /// Forget the values bound since the last block opened: the walk continues after a
     /// construct, where they do not dominate.
     fn forget(&mut self) {}
+}
+
+/// A stretch of a block without a synchronization ([`CodeEmitter::segments`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub block: BlockId,
+    /// Its instructions: from the first up to the second, which is the synchronization that ends
+    /// it (`sync`) or one past the block's last.
+    pub insts: (InstId, InstId),
+    /// The block's first.
+    pub first: bool,
+    /// A synchronization ends it; else it is the block's last.
+    pub sync: bool,
+    /// Nothing is emitted for it.
+    pub empty: bool,
 }
 
 /// The `Function` variables P8 allocates for a [`Structured`].

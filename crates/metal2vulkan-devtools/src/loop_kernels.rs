@@ -4,7 +4,8 @@
 //!
 //! Every kernel takes `%limits` (buffer 0, read: the case's two words), `%out` (buffer 1, one
 //! word per thread) and `%t` (the thread's index in its threadgroup), and its module declares the
-//! threadgroup arrays `@a` and `@b` of 128 words, the threadgroup barrier and `simd_sum` ([`module`]).
+//! threadgroup arrays `@a` and `@b` of 128 words, the threadgroup barrier, `simd_sum` and
+//! `simd_is_first` ([`module`]).
 //!
 //! - [`LOOP_LEAVER`]: a loop with a per-thread trip count and a threadgroup barrier in it (a
 //!   predicated walk: the walk runs the later trips for a thread that has left), whose last
@@ -29,6 +30,7 @@ define void @{name}(ptr addrspace(1) noundef readonly %limits, ptr addrspace(1) 
 
 declare void @air.wg.barrier(i32, i32) #1
 declare i32 @air.simd_sum.u.i32(i32) #1
+declare i1 @air.simd_is_first() #1
 
 attributes #0 = {{ convergent mustprogress nounwind willreturn "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "stack-protector-buffer-size"="8" }}
 attributes #1 = {{ convergent mustprogress nounwind willreturn }}

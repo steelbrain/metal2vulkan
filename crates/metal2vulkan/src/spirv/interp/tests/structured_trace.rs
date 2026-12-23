@@ -25,18 +25,21 @@
 //! synchronizations and the function is emitted by P8's predicated walk. 32 invocations run in four
 //! 8-lane subgroups; a tangled block records, instead of a subgroup ballot, the invocations live in
 //! it, gathered through workgroup memory between workgroup barriers (as the emulated simdgroup tier
-//! exchanges lanes), and the walk's loop votes are the same workgroup gather. Each invocation's
+//! exchanges lanes), and the walk's loop votes are the same workgroup gather. The gathered lanes are
+//! a value no variable holds, as a synchronization's result that only its own block reads: a second
+//! synchronization of the block, what follows it and the block's branch or switch each read it, so a
+//! walk that forgets it, or reads it where it does not dominate, fails. Each invocation's
 //! trace and end equal the source run, the live sets of every tangled block equal its ideal
 //! tangles, and the interpreter traps any barrier the invocations reach at different points.
 
 use super::*;
-use crate::air::ir::{BlockId as AirBlock, ValueId};
+use crate::air::ir::{BlockId as AirBlock, InstId, ValueId};
 use crate::budget::{Budget, Meter};
 use crate::error::{Error, Feature};
 use crate::spirv::ids::{DemoteTy, FuncId, ScalarTy, VarId};
 use crate::spirv::ir::AtomicOp;
 use crate::spirv::testing::{check_valid, committed_profiles};
-use crate::structurize::emit::{emit, CodeEmitter, Poll, StructVars};
+use crate::structurize::emit::{emit, CodeEmitter, Poll, Segment, StructVars};
 use crate::structurize::promote::promote_single_store;
 use crate::structurize::testkit::generate::{self, Rng};
 use crate::structurize::testkit::hash::{key, Hash, EXEC_MUL, MIX};
@@ -60,6 +63,9 @@ const END_RETURN: u32 = 1;
 const END_RETURN_VALUE: u32 = 2;
 const END_UNREACHABLE: u32 = 3;
 const END_CUTOFF: u32 = 4;
+
+/// What a synchronizing block runs after its second synchronization ([`Segment::insts`]).
+const TAIL: InstId = InstId::new(1);
 
 /// How the modules run: invocations (seeds) per graph, all in one 32-lane subgroup, and whether
 /// each block execution records its ballot.
@@ -290,6 +296,11 @@ struct TraceEmitter<'a> {
     g: &'a TestCfg,
     glob: &'a Glob,
     vars: Option<StructVars>,
+    /// A predicated walk's ballot of the block whose record comes next.
+    ballot: Option<Value>,
+    /// The gathered lanes of the synchronizing blocks a predicated walk has not forgotten, by the
+    /// block's condition or selector.
+    results: Vec<(ValueId, Value)>,
     ballots: bool,
     predicated: bool,
     /// By block: the block is reported workgroup uniform, and its condition or selector.
@@ -311,6 +322,8 @@ impl<'a> TraceEmitter<'a> {
             g,
             glob,
             vars: None,
+            ballot: None,
+            results: Vec::new(),
             ballots: scheme.ballots,
             predicated: scheme.predicated,
             uniform_blocks,
@@ -351,6 +364,26 @@ impl<'a> TraceEmitter<'a> {
             }
         };
         gather(fb, g, pred)
+    }
+
+    /// `r` (a `u64`), read with the lanes the synchronization of block `v` gathered where a
+    /// predicated walk runs one: they are bound, and dominate the open block.
+    fn with_result(&self, v: ValueId, r: Value, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
+        if !self.syncs(AirBlock::new(v.raw())) {
+            return Ok(r);
+        }
+        let x = self.result(v, fb)?;
+        let nothing = fb.binary(BinOp::ISub, x, x)?;
+        let nothing = fb.convert(ConvOp::UConvert, nothing, self.glob.u64_)?;
+        fb.binary(BinOp::BitwiseXor, r, nothing)
+    }
+
+    /// The lanes the synchronization of block `v` gathered.
+    fn result(&self, v: ValueId, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
+        let found = self.results.iter().find(|(of, _)| *of == v);
+        let (_, x) = found.unwrap_or_else(|| panic!("the walk forgot what block {v:?} gathered"));
+        let none = k32(fb, self.glob, 0)?;
+        fb.binary(BinOp::BitwiseOr, *x, none)
     }
 
     /// Execute block `b` for this invocation: record it (with `ballot` when `ballots`), mix it
@@ -469,7 +502,9 @@ impl CodeEmitter for TraceEmitter<'_> {
     ) -> BResult<()> {
         let g = self.glob;
         if self.predicated {
+            self.forget();
             let ballot = self.live_ballot(b, None, fb)?;
+            self.results.push((ValueId::new(b.raw()), ballot));
             return self.record(b, Some(ballot), fb);
         }
         // The prefix cutoff: the testkit stops before executing an event past the limit.
@@ -510,27 +545,88 @@ impl CodeEmitter for TraceEmitter<'_> {
             .unwrap_or(false)
     }
 
-    fn block_live(
-        &mut self,
-        b: AirBlock,
-        live: Option<Value>,
-        fb: &mut FunctionBuilder<'_>,
-        poll: &mut Poll<'_>,
-    ) -> BResult<()> {
-        let Some(l) = live else {
-            return self.block(b, fb, poll);
+    /// The ballot, where a block has one, then the block; after it, in two of three such blocks, a
+    /// second synchronization, with nothing or a stretch of its own ([`TAIL`]) behind it.
+    fn segments(&self, b: AirBlock) -> BResult<Vec<Segment>> {
+        let all = Segment {
+            block: b,
+            insts: (InstId::new(0), InstId::new(0)),
+            first: true,
+            sync: false,
+            empty: false,
         };
-        let ballot = self.live_ballot(b, Some(l), fb)?;
-        fb.if_(
-            self,
-            l,
-            Box::new(move |fb, e: &mut Self| {
-                e.record(b, Some(ballot), fb)?;
-                Ok(ArmEnd::FallThrough(Vec::new()))
-            }),
-            None,
-        )?;
+        if !self.tangled(b) {
+            return Ok(vec![all]);
+        }
+        let ballot = Segment {
+            sync: true,
+            empty: true,
+            ..all
+        };
+        let form = (b.raw() as usize + self.g.blocks.len()) % 3;
+        let code = Segment {
+            first: false,
+            sync: form > 0,
+            ..all
+        };
+        let tail = Segment {
+            insts: (TAIL, TAIL),
+            first: false,
+            empty: form == 1,
+            ..all
+        };
+        Ok(if form > 0 {
+            vec![ballot, code, tail]
+        } else {
+            vec![ballot, code]
+        })
+    }
+
+    fn segment(
+        &mut self,
+        s: &Segment,
+        fb: &mut FunctionBuilder<'_>,
+        _poll: &mut Poll<'_>,
+    ) -> BResult<()> {
+        if s.insts.0 == TAIL {
+            self.result(ValueId::new(s.block.raw()), fb)?;
+            return Ok(());
+        }
+        let ballot = match self.ballot.take() {
+            Some(x) => x,
+            None => k32(fb, self.glob, 0)?,
+        };
+        self.record(s.block, Some(ballot), fb)
+    }
+
+    fn sync(
+        &mut self,
+        s: &Segment,
+        live: Value,
+        fb: &mut FunctionBuilder<'_>,
+        _poll: &mut Poll<'_>,
+    ) -> BResult<()> {
+        let v = ValueId::new(s.block.raw());
+        if !s.first {
+            self.result(v, fb)?;
+            return super::wg_barrier(fb);
+        }
+        let ballot = self.live_ballot(s.block, Some(live), fb)?;
+        self.ballot = Some(ballot);
+        self.results.push((v, ballot));
         Ok(())
+    }
+
+    fn mark(&self) -> (usize, usize) {
+        (self.results.len(), 0)
+    }
+
+    fn unwind(&mut self, (results, _): (usize, usize), _fb: &FunctionBuilder<'_>) {
+        self.results.truncate(results);
+    }
+
+    fn forget(&mut self) {
+        self.results.clear();
     }
 
     fn vote(&mut self, live: Value, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
@@ -543,6 +639,7 @@ impl CodeEmitter for TraceEmitter<'_> {
     fn cond(&mut self, v: ValueId, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
         let g = self.glob;
         let r = value_ir(fb, g, v)?;
+        let r = self.with_result(v, r, fb)?;
         let one = k64(fb, g, 1)?;
         let bit = fb.binary(BinOp::BitwiseAnd, r, one)?;
         fb.binary(BinOp::IEqual, bit, one)
@@ -551,6 +648,7 @@ impl CodeEmitter for TraceEmitter<'_> {
     fn selector(&mut self, v: ValueId, fb: &mut FunctionBuilder<'_>) -> BResult<Value> {
         let g = self.glob;
         let r = value_ir(fb, g, v)?;
+        let r = self.with_result(v, r, fb)?;
         let range = k64(fb, g, SELECTOR_RANGE)?;
         let s = fb.binary(BinOp::UMod, r, range)?;
         fb.convert(ConvOp::UConvert, s, g.u32_)
@@ -1076,6 +1174,10 @@ fn convergence_shapes() -> Vec<TestCfg> {
             vec![],
         ],
         vec![vec![1], vec![2, 5], vec![3, 4], vec![3, 1], vec![1], vec![]],
+        // Block 2, which some invocations skip, branches or switches into arms of odd blocks.
+        vec![vec![2, 3], vec![3], vec![1, 3], vec![]],
+        vec![vec![2, 4], vec![4], vec![1, 3], vec![5], vec![], vec![4]],
+        vec![vec![2, 4], vec![4], vec![1, 3, 5], vec![4], vec![], vec![4]],
     ]
     .iter()
     .map(|succ| TestCfg::from_successors(succ))

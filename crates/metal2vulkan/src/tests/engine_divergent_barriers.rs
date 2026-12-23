@@ -19,22 +19,23 @@
 //!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use metal2vulkan_devtools::loop_kernels;
 
 use crate::device::subgroup::Tier;
-use crate::lower::select::Plan;
+use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
-    Scratch,
+    compile, compile_with, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
+    typed_module_with, AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, BarrierRule, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::barriers::workgroup_barriers;
+use crate::spirv::testing::spirv_dis;
 
 /// Profiles whose kernels run on subgroups (`moltenvk-m3`, Intel, AMD, NVIDIA) and whose
 /// simdgroups are emulated (`lavapipe`, `roadmap-2022`).
@@ -132,6 +133,54 @@ done:
   store i32 %r, ptr addrspace(1) %po, align 4
   ret void"#;
 
+/// `out[t] = 0; for (i = 0; i < (t & 3); i++) { a[t] = 16t + i; barrier; x = a[t ^ 4]; if (x & 1)
+/// out[t] = x; if (t & 8) out[t] = x + 1; y = out[t]; barrier; acc += y; } out[t] = acc;`: three
+/// blocks and two branches between two barriers of a loop with a per-thread trip count.
+const BLOCKS_BETWEEN: &str = r#"entry:
+  %k = and i32 %t, 3
+  %tz = zext i32 %t to i64
+  %po = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %tz
+  store i32 0, ptr addrspace(1) %po, align 4
+  %high = and i32 %t, 8
+  %ishigh = icmp ne i32 %high, 0
+  %z = icmp eq i32 %k, 0
+  br i1 %z, label %done, label %body
+body:
+  %i = phi i32 [ 0, %entry ], [ %i1, %tail ]
+  %acc = phi i32 [ 0, %entry ], [ %acc1, %tail ]
+  %w0 = shl i32 %t, 4
+  %w = add i32 %w0, %i
+  %pa = getelementptr inbounds [128 x i32], ptr addrspace(3) @a, i64 0, i64 %tz
+  store i32 %w, ptr addrspace(3) %pa, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1) #1
+  %p = xor i32 %t, 4
+  %pz = zext i32 %p to i64
+  %pp = getelementptr inbounds [128 x i32], ptr addrspace(3) @a, i64 0, i64 %pz
+  %x = load i32, ptr addrspace(3) %pp, align 4
+  %bit = and i32 %x, 1
+  %odd = icmp ne i32 %bit, 0
+  br i1 %odd, label %take, label %mid
+take:
+  store i32 %x, ptr addrspace(1) %po, align 4
+  br label %mid
+mid:
+  %x1 = add i32 %x, 1
+  br i1 %ishigh, label %next, label %tail
+next:
+  store i32 %x1, ptr addrspace(1) %po, align 4
+  br label %tail
+tail:
+  %y = load i32, ptr addrspace(1) %po, align 4
+  tail call void @air.wg.barrier(i32 2, i32 1) #1
+  %acc1 = add i32 %acc, %y
+  %i1 = add i32 %i, 1
+  %more = icmp ult i32 %i1, %k
+  br i1 %more, label %body, label %done
+done:
+  %r = phi i32 [ 0, %entry ], [ %acc1, %tail ]
+  store i32 %r, ptr addrspace(1) %po, align 4
+  ret void"#;
+
 /// `for (i = 0; i < limits[0]; i++) { if (t & 1) { if ((t & 3) == 3) continue; acc += 7; }
 /// a[t] = t + 1000 i; barrier; acc += a[t ^ 4]; barrier; } out[t] = acc;`: a loop every thread
 /// iterates together, whose barriers the threads `t & 3 == 3` skip by a `continue` nested in a
@@ -209,6 +258,45 @@ outside:
 done:
   ret void"#;
 
+/// `out[t] = 0xE0000000 | t; if (t < limits[0]) { barrier; first = simd_is_first();
+/// x = simd_sum(1) + t; if (first) out[t] = x; s = simd_sum(1); y = t | 0xD1000000;
+/// switch (s) { case 1: out[t] = y; case 32: out[t] = y + (1 << 24); } }`: a branch and a switch
+/// without a barrier, each on the result of a simdgroup operation of the block before it, with
+/// instructions between the two.
+const SIMD_RESULT_BRANCHES: &str = r#"entry:
+  %n = load i32, ptr addrspace(1) %limits, align 4
+  %tz = zext i32 %t to i64
+  %po = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %tz
+  %m = or i32 %t, -536870912
+  store i32 %m, ptr addrspace(1) %po, align 4
+  %c = icmp ult i32 %t, %n
+  br i1 %c, label %in, label %done
+in:
+  tail call void @air.wg.barrier(i32 2, i32 1) #1
+  %first = tail call i1 @air.simd_is_first() #1
+  %lanes = tail call i32 @air.simd_sum.u.i32(i32 1) #1
+  %x = add i32 %lanes, %t
+  br i1 %first, label %take, label %count
+take:
+  store i32 %x, ptr addrspace(1) %po, align 4
+  br label %count
+count:
+  %s = tail call i32 @air.simd_sum.u.i32(i32 1) #1
+  %y = or i32 %t, -788529152
+  switch i32 %s, label %done [
+    i32 1, label %one
+    i32 32, label %whole
+  ]
+one:
+  store i32 %y, ptr addrspace(1) %po, align 4
+  br label %done
+whole:
+  %z = add i32 %y, 16777216
+  store i32 %z, ptr addrspace(1) %po, align 4
+  br label %done
+done:
+  ret void"#;
+
 /// `for (i = 0; i < 3; i++) { a[t] = t + i; barrier; acc += a[(t + 1) % limits[1]]; barrier; }
 /// out[t] = acc;`: every barrier in workgroup-uniform control flow.
 const UNIFORM_BARRIERS: &str = r#"entry:
@@ -258,6 +346,20 @@ fn expected(kernel: &str, c: Case, t: u32) -> u32 {
             }
         }
         "loop_barrier_k" => (0..(t & 3)).map(|i| ((t ^ 4) << 4) + i).sum(),
+        "blocks_between_k" => {
+            let (mut kept, mut acc) = (0, 0);
+            for i in 0..(t & 3) {
+                let x = ((t ^ 4) << 4) + i;
+                if x & 1 != 0 {
+                    kept = x;
+                }
+                if t & 8 != 0 {
+                    kept = x + 1;
+                }
+                acc += kept;
+            }
+            acc
+        }
         "loop_leaver_k" => loop_kernels::loop_leaver(t),
         "continue_barrier_k" => {
             if t & 3 == 3 {
@@ -276,6 +378,13 @@ fn expected(kernel: &str, c: Case, t: u32) -> u32 {
                 0xE000_0000 | t
             }
         }
+        "simd_result_branches_k" => match l0.saturating_sub(32 * (t / 32)).min(32) {
+            _ if t >= l0 => 0xE000_0000 | t,
+            1 => 0xD100_0000 | t,
+            32 => 0xD200_0000 | t,
+            lanes if t % 32 == 0 => lanes + t,
+            _ => 0xE000_0000 | t,
+        },
         "uniform_barriers_k" => (0..3).map(|i| (t + 1) % l1 + i).sum(),
         // Threads `t >= limits[0]` return before the first barrier, `t >= limits[1]` between the
         // two.
@@ -297,8 +406,8 @@ fn expected(kernel: &str, c: Case, t: u32) -> u32 {
 /// kernel with a simdgroup operation on a subgroup tier).
 fn cases(kernel: &str, tier: Tier) -> Vec<Case> {
     let sizes: &[u32] = match (kernel, tier) {
-        ("simd_then_if_barrier_k", Tier::Emulated) => &[32, 64, 40, 96],
-        ("simd_then_if_barrier_k", _) => &[32, 64, 96],
+        ("simd_then_if_barrier_k" | "simd_result_branches_k", Tier::Emulated) => &[32, 64, 40, 96],
+        ("simd_then_if_barrier_k" | "simd_result_branches_k", _) => &[32, 64, 96],
         _ => &[8, 32, 40, 64, 96, 128],
     };
     let mut out = Vec::new();
@@ -306,7 +415,7 @@ fn cases(kernel: &str, tier: Tier) -> Vec<Case> {
         let limits: Vec<[u32; 2]> = match kernel {
             "continue_barrier_k" => vec![[0, 0], [1, 0], [3, 0]],
             "uniform_barriers_k" => vec![[0, n]],
-            "loop_barrier_k" | "loop_leaver_k" => vec![[0, 0]],
+            "loop_barrier_k" | "blocks_between_k" | "loop_leaver_k" => vec![[0, 0]],
             "a3_early_return_barrier" => {
                 vec![[n, n], [n - n / 4, n / 3 + 1], [n, 1], [n / 2 + 1, n / 2]]
             }
@@ -389,10 +498,16 @@ pub(super) fn run_case(plan: &Plan, m: &TypedModule, c: Case, lanes: SubgroupSiz
 /// Compile `kernel` on `stem`, validate it, check its barriers against the module's own
 /// uniformity, and run every case at every width its tier allows.
 fn check(stem: &str, bc: &[u8], kernel: &str, predicated: bool) {
+    check_with(stem, bc, kernel, predicated, &LowerInputs::new());
+}
+
+/// [`check`] under lowering inputs `inputs`.
+fn check_with(stem: &str, bc: &[u8], kernel: &str, predicated: bool, inputs: &LowerInputs) {
     let p = profile(stem).expect("profile");
-    let a = compile(bc, kernel, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+    let a = compile_with(bc, kernel, &p, inputs).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
-    let (plan, m) = typed_module(bc, kernel, &p).unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
+    let (plan, m) = typed_module_with(bc, kernel, &p, inputs)
+        .unwrap_or_else(|e| panic!("{stem} {kernel}: {e}"));
     assert_eq!(
         plan.families.simd.predication.is_some(),
         predicated,
@@ -432,6 +547,7 @@ fn divergent_barriers_run_predicated_on_every_profile() {
     let kernels = [
         ("if_barrier_k", IF_BARRIER),
         ("loop_barrier_k", LOOP_BARRIER),
+        ("blocks_between_k", BLOCKS_BETWEEN),
         ("continue_barrier_k", CONTINUE_BARRIER),
         ("simd_then_if_barrier_k", SIMD_THEN_IF_BARRIER),
     ];
@@ -440,6 +556,50 @@ fn divergent_barriers_run_predicated_on_every_profile() {
         for stem in PROFILES {
             check(stem, &bc, name, true);
         }
+    }
+}
+
+/// A branch or switch without a barrier reads the result of a simdgroup operation of the block
+/// before it, which no variable holds, with instructions between the two: on every profile, and on
+/// each with its simdgroups emulated, as a threadgroup that ends in a partial simdgroup runs.
+#[test]
+fn a_branch_behind_a_shared_guard_reads_its_blocks_simd_result() {
+    let Some(bc) = kernel("simd_result_branches_k", SIMD_RESULT_BRANCHES) else {
+        return;
+    };
+    let mut emulated = LowerInputs::new();
+    emulated.emulated_simdgroups = true;
+    for stem in PROFILES {
+        for inputs in [&LowerInputs::new(), &emulated] {
+            check_with(stem, &bc, "simd_result_branches_k", true, inputs);
+        }
+    }
+}
+
+/// What a trip runs between two barriers stands under one test of the thread's live flag, however
+/// many blocks and branches it is: one before the first barrier, one between the two, one after.
+#[test]
+fn the_blocks_between_two_barriers_share_one_guard() {
+    let Some(bc) = kernel("blocks_between_k", BLOCKS_BETWEEN) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        let a = compile(&bc, "blocks_between_k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let text = spirv_dis(&words);
+        // The live flag is the kernel's one bool variable the blocks' tests load.
+        let flags: BTreeSet<&str> = text
+            .lines()
+            .filter(|l| l.contains("= OpLoad %bool "))
+            .filter_map(|l| l.split_whitespace().next())
+            .collect();
+        let guards = text
+            .lines()
+            .filter_map(|l| l.trim_start().strip_prefix("OpBranchConditional "))
+            .filter(|l| l.split(' ').next().is_some_and(|c| flags.contains(c)))
+            .count();
+        assert_eq!(guards, 3, "{stem}\n{text}");
     }
 }
 
