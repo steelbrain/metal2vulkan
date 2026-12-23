@@ -1870,12 +1870,14 @@ pub enum Gap {
         cause: YCbCrPlanesGap,
     },
     /// [`BlitCommandEncoder::generate_mipmaps`](crate::BlitCommandEncoder::generate_mipmaps) of a
-    /// texture whose image the device's blits do not filter: its format query lacks blits from
-    /// or to the image's format, or its linear filtering, or the image holds the pixel format
-    /// through a conversion (an extended-range or YCbCr format), or the texture is a view in
-    /// another format than its image's, whose blit would filter the image's, or a render target
-    /// that renders through its word (`metal::format::WordAttachment`), whose image is of the
-    /// word's unsigned integer format. Also
+    /// texture whose image the device's blits do not filter, and whose levels the runtime's own
+    /// draw does not make: the format query lacks blits from or to the image's format, or its
+    /// linear filtering, or the texture is a view in another format than its image's, whose blit
+    /// would filter the image's, and it is no 2D texture or 2D array, or is swizzled, or its
+    /// image takes no colour attachment or no read; or the image holds the pixel format through a
+    /// conversion (an extended-range or YCbCr format), or is a render target's that renders
+    /// through its word (`metal::format::WordAttachment`), whose image is of the word's unsigned
+    /// integer format. Also
     /// [`Buffer::new_tiled_texture`](crate::Buffer::new_tiled_texture) of more than one level,
     /// whose levels past the first are made by the same blits, of such an image or of a format
     /// other than an integer one and `RGB9E5Float` that `generate_mipmaps` refuses
@@ -1883,7 +1885,8 @@ pub enum Gap {
     /// integer format whose levels are made by blits with the nearest filter, where the format
     /// query lacks blits from or to the image's format, or its image is held as above.
     ///
-    /// Basis: ours (the device's format query; the levels are the device's blit chain alone).
+    /// Basis: ours (the device's format query; the levels are the device's blit chain, or the
+    /// runtime's draws of a 2D texture's or array's).
     MipmapFilter {
         /// The texture's pixel format.
         pixel_format: PixelFormat,

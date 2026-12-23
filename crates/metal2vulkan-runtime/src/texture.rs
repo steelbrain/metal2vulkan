@@ -9782,6 +9782,13 @@ pub(crate) trait TextureObject {
         })
     }
 
+    /// Whether its image takes the colour attachment usage: the runtime's own draws make the
+    /// levels of a view in another format than its image's through it (`crate::blit`'s levels).
+    fn color_target(&self) -> bool {
+        (self.object().image_of())
+            .is_some_and(|image| image.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT))
+    }
+
     /// The barriers that move `placed`'s level and layer, every aspect, from home to `layout` for
     /// the runtime's own work of `stage` and `access` (its reads or its writes), after every
     /// earlier command's writes, and back home once it ran, its writes visible to every later

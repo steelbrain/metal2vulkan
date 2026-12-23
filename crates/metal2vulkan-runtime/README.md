@@ -5999,15 +5999,20 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`; Apple states no filter). A view's levels and
   slices are its own. The levels leave home behind the copy's first barrier, with one barrier
   between each level and the next, and come back in the last, a copy's second barrier. A texture
-  of one level records nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of colour-renderable,
-  filterable formats alone: a depth or stencil, compressed, YCbCr or integer format. Not built
-  (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its format query),
-  one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the
-  extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`), a view in
-  another format than its image's, and a render target held through a word view, whose image is
-  of the word's unsigned integer format (`WordAttachment::of`). A `BGR10_XR` or `BGRA10_XR`
-  texture's levels are the device's filter of its codes, which are linear in its values; Metal's
-  differ (Known gaps of blit encoders).
+  of one level records nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of
+  colour-renderable, filterable formats alone: a depth or stencil, compressed, YCbCr or integer
+  format. Not built (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its
+  format query), one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the
+  extended-range formats held raw, YCbCr) or beside a second plane (`RGB10A8_2P_XR10`), and a
+  render target held through a word view, whose image is of the word's unsigned integer format
+  (`WordAttachment::of`). A `BGR10_XR` or `BGRA10_XR` texture's levels are the device's filter of
+  its codes, which are linear in its values; Metal's differ (Known gaps of blit encoders). A view in
+  another format than its image's (an sRGB view of a `RGBA8Unorm` texture), whose values a blit of
+  the image would not average, has its levels drawn: each slice of a level by the runtime's own
+  draw, which weighs the four texels the linear filter does, reads them through the view and writes
+  through an attachment view of the view's format, one barrier between each level and the next. So
+  has a 2D texture or 2D array whose format the device renders but does not filter in a blit (Known
+  gaps of blit encoders names the rest).
 - `synchronizeTexture:slice:level:` (no recorded stream calls it) and the other blit commands
   are not built yet.
 
@@ -6026,6 +6031,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
   With gaps the bound costs at most 0.13 ms (the Iris Xe), where the runs save 2.2 to 3.5 ms.
   Copies with gaps on both sides fill a run after 16.
+- `generate_mipmaps` draws a level (above) of a 2D texture or 2D array that shaders read
+  (`ShaderRead`, or a render target, which this runtime samples), through no swizzle, and whose
+  image is a colour attachment: a render target's, or one of a format the device renders. A cube, a
+  1D or a 3D view in another format than its image's, and any other the draw does not take, is
+  `Gap::MipmapFilter`, where Metal makes the levels.
 - `generate_mipmaps` of a `BGRA10_XR` texture averages the codes of alpha, where Metal clamps each
   alpha to 0 and 1 first (an M3 Max, the conformance recording `blit-generated-mipmaps-bgra10xr`).
   A texel of a level differs where some of the four alphas above it lie beyond 0 or 1. Only bytes a

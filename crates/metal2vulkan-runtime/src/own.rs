@@ -19,8 +19,8 @@ use crate::pipeline::made_through_cache;
 use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::pipeline::{
-    own_draw, own_kernel, own_ycbcr_draw, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
-    SampleWrite, YCbCrDraw,
+    own_draw, own_kernel, own_level_draw, own_ycbcr_draw, OwnDrawModules, OwnKernel, SampleAspect,
+    SampleBytes, SampleWrite, YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -33,6 +33,11 @@ pub(crate) struct DrawKey {
     /// The attachment's samples, one bit.
     pub(crate) samples: vk::SampleCountFlags,
 }
+
+/// What a draw that makes a texture's level from the one above it is made for: whether the
+/// texture's element is a 2D array's, and the format of the attachment. As many as the colour
+/// formats a device filters and renders, twice.
+type LevelKey = (bool, vk::Format);
 
 impl DrawKey {
     /// The draws that write one region of the attachment, each its bit ([`SampleBytes::BIT_AT`],
@@ -111,6 +116,7 @@ pub(crate) struct OwnKernels {
     made: Mutex<Vec<(OwnKernel, vk::ShaderModule, vk::Pipeline)>>,
     drawn: Mutex<Vec<(DrawKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     ycbcr: Mutex<Vec<(YCbCrDraw, [vk::ShaderModule; 2], vk::Pipeline)>>,
+    levels: Mutex<Vec<(LevelKey, [vk::ShaderModule; 2], vk::Pipeline)>>,
     /// Made at the first use ([`OwnKernels::reads`]).
     reads: Mutex<Option<Reads>>,
 }
@@ -532,6 +538,35 @@ impl OwnKernels {
         Ok(pipeline)
     }
 
+    /// The pipeline of the draw that makes a level of a texture from the one above it
+    /// (`metal2vulkan::pipeline::own_level_draw`), made for `key` at its first use.
+    ///
+    /// Err: as [`draw`](Self::draw).
+    pub(crate) fn level_draw(&self, core: &Core, key: LevelKey) -> Result<vk::Pipeline, Error> {
+        let mut list = lock(&self.levels);
+        if let Some(&(_, _, pipeline)) = list.iter().find(|(held, ..)| *held == key) {
+            return Ok(pipeline);
+        }
+        let began = host_time();
+        let (arrayed, format) = key;
+        let words =
+            own_level_draw(arrayed, core.translator.profile()).map_err(Error::translation)?;
+        let formats = [format];
+        let states = DrawStates {
+            multisample: vk::PipelineMultisampleStateCreateInfo::default()
+                .rasterization_samples(vk::SampleCountFlags::TYPE_1),
+            depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),
+            rendering: vk::PipelineRenderingCreateInfo::default()
+                .color_attachment_formats(&formats),
+            dynamic: &[],
+            layout: core.layout,
+        };
+        let (modules, pipeline) = draw_pipeline(core, &words, states)?;
+        list.push((key, modules, pipeline));
+        waited(core, began);
+        Ok(pipeline)
+    }
+
     /// Destroys every kernel and draw made.
     ///
     /// # Safety
@@ -557,7 +592,11 @@ impl OwnKernels {
         let ycbcr = ycbcr
             .drain(..)
             .map(|(_, modules, pipeline)| (modules, pipeline));
-        for (modules, pipeline) in drawn.chain(ycbcr) {
+        let mut levels = lock(&self.levels);
+        let levels = levels
+            .drain(..)
+            .map(|(_, modules, pipeline)| (modules, pipeline));
+        for (modules, pipeline) in drawn.chain(ycbcr).chain(levels) {
             // SAFETY: the caller's contract.
             unsafe {
                 core.device.destroy_pipeline(pipeline, None);

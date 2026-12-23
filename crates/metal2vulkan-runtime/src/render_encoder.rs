@@ -1942,7 +1942,7 @@ unsafe fn loop_ends(core: &Core, building: &mut Building, command: vk::CommandBu
 /// `command` records outside any rendering; each attachment is in the layout it names; the
 /// elements the block names hold their images in the layouts their views were written with; set
 /// 2 is bound where `pipeline` reads it.
-unsafe fn record_ycbcr_rendering(
+pub(crate) unsafe fn record_ycbcr_rendering(
     core: &Core,
     building: &mut Building,
     command: vk::CommandBuffer,

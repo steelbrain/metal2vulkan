@@ -118,6 +118,12 @@ assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	pub const SLO
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	pub const STRIDE_AT: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	pub const VERTEX_SLOTS_AT: u32
 assoc-const	metal2vulkan::pipeline::KernelVariant::ALL	pub const ALL: [KernelVariant; 4]
+assoc-const	metal2vulkan::pipeline::LevelBlock::BYTES	pub const BYTES: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::FROM_AT	pub const FROM_AT: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::INTO_AT	pub const INTO_AT: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::LAYER_AT	pub const LAYER_AT: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::LEVEL_AT	pub const LEVEL_AT: u32
+assoc-const	metal2vulkan::pipeline::LevelBlock::TEXTURE_AT	pub const TEXTURE_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	pub const ADDRESS_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::BIT_AT	pub const BIT_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::BYTES	pub const BYTES: u32
@@ -257,6 +263,12 @@ assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	4
 assoc-const-value	metal2vulkan::pipeline::KernelVariant::ALL	[KernelVariant::Plain, KernelVariant::PartialThreadgroups, KernelVariant::EmulatedSimdgroups, KernelVariant::EmulatedPartialThreadgroups]
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::BYTES	28
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::FROM_AT	12
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::INTO_AT	20
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::LAYER_AT	8
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::LEVEL_AT	4
+assoc-const-value	metal2vulkan::pipeline::LevelBlock::TEXTURE_AT	0
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	0
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::BIT_AT	32
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::BYTES	48
@@ -3018,6 +3030,7 @@ fn	metal2vulkan::pipeline::in_place_word	pub const fn in_place_word(index: u32, 
 fn	metal2vulkan::pipeline::nonuniform_region_bytes	pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::own_draw	pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_kernel	pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error>
+fn	metal2vulkan::pipeline::own_level_draw	pub fn own_level_draw(arrayed: bool, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::own_ycbcr_draw	pub fn own_ycbcr_draw(draw: YCbCrDraw, profile: &DeviceProfile) -> Result<OwnDrawModules, Error>
 fn	metal2vulkan::pipeline::region_bytes	pub fn region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -> Option<[u8; 32]>
 fn	metal2vulkan::pipeline::specialize	pub fn specialize(words: &[u32], values: &[(u32, u64)]) -> Result<Vec<u32>, Error>
@@ -7235,6 +7248,7 @@ struct	metal2vulkan::pipeline::GraphicsState	#[cfg_attr(feature = "serde", deriv
 struct	metal2vulkan::pipeline::HeldColor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct HeldColor
 struct	metal2vulkan::pipeline::ImageHandleClass	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ImageHandleClass
 struct	metal2vulkan::pipeline::IndirectDrawLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct IndirectDrawLayout
+struct	metal2vulkan::pipeline::LevelBlock	#[derive(Clone, Copy, Debug)] pub struct LevelBlock
 struct	metal2vulkan::pipeline::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan::pipeline::LinkedFunctions	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunctions
 struct	metal2vulkan::pipeline::LinkedSource	#[derive(Clone, Copy, Debug)] pub struct LinkedSource<'a>

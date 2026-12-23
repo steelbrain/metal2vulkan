@@ -1485,10 +1485,10 @@ no emulated tier. A quad operation in either stage is a shuffle, never a quad in
 neither stage needs `subgroupQuadOperationsInAllStages`. A SIMD-group matrix function in either
 stage is refused as not implemented (`Unsupported{SimdgroupMatrix}`), as outside kernels.
 
-The mesh lowering is only compiled and validated: no mesh draw it makes has been compared with
-Metal on a GPU. The runtime makes mesh render pipeline states and draws them (its README's known
-gaps of render pipeline states). What follows is what the lowering
-emits.
+The runtime makes mesh render pipeline states and draws them, and the conformance suite compares
+its draws with Metal's recorded on an M3 Max (`mesh-grid-draws`, `mesh-object-draws`, `mesh-lines`
+and their kin; the runtime's README, known gaps of render pipeline states, says how they compare).
+What follows is what the lowering emits.
 
 A grid Metal draws nothing for (an axis past 65,535 threadgroups, or more than 1,048,575 of them,
 measured on the M3 Max) draws nothing: an object function's wrapper launches nothing for such a
@@ -2054,14 +2054,20 @@ category, and says what makes an operation carry the note and what may differ. E
   above, within 1, on the conformance crate's probe `linear_texture_pitches.m`), the static note
   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each
   level is the device's linear filter of the one above at the scaled texel centres, its blit chain
-  (`vkCmdBlitImage` with `VK_FILTER_LINEAR`); a format the device's blits cannot filter is
-  `Gap::MipmapFilter`. The device's filter is not Apple's datapath, whose answers also differ
-  between Apple's GPUs (an M3 Max's and an M4's by up to a unit in the last place). No bound
-  against Metal's answer is measured. Cost: a channel can differ from Metal's where the filtered
-  value lies near a rounding boundary, by more at each further level, as each is made from the one
-  above, and wholly where a box averages infinities, NaNs or a float
-  format's extremes, or `BGRA10_XR` alphas beyond 0 or 1 beside others: Metal clamps each to 0 and
-  1 before it averages them, and the blit averages the codes.
+  (`vkCmdBlitImage` with `VK_FILTER_LINEAR`), or, of a view in another format than its image's or
+  a format the device renders but its blits do not filter, a draw that weighs the same four texels
+  in the fragment stage; one neither makes is `Gap::MipmapFilter`. The device's filter is not
+  Apple's datapath, whose answers also differ between Apple's GPUs (an M3 Max's and an M4's by up
+  to a unit in the last place). Against the M3 Max, 2 bytes of the four levels of an 8x8
+  `RGBA8Unorm` differ, each by 1, on every device compared (the conformance case
+  `blit-generated-mipmaps`: the Radeon 780M, the RX 7900 XTX, the RX 550, the Iris Xe and
+  llvmpipe). The levels of a 64x64 `BGR10_XR` and of a 64x64 `BGRA10_XR`
+  differ on every device compared (`blit-generated-mipmaps-bgr10xr` and `-bgra10xr`). No other
+  format or size is compared, and no bound is stated. Cost: a channel can differ from Metal's where
+  the filtered value lies near a rounding boundary, by more at each further level, as each is made
+  from the one above, and wholly where a box averages infinities, NaNs or a float format's
+  extremes, or `BGRA10_XR` alphas beyond 0 or 1 beside others: Metal clamps each to 0 and 1 before
+  it averages them, and the blit averages the codes.
 - `metal2vulkan-degrade-gpu-defined-tiled-levels` (precision). `GpuDefinedTiledLevels`: A tiled
   texture's levels past the first (`Buffer::new_tiled_texture`) of an integer format or of
   `RGB9E5Float`, which each take of its buffer makes again, the static note
@@ -2483,9 +2489,9 @@ category, and says what makes an operation carry the note and what may differ. E
   The device compares a depth texture's texels, on every device: without
   `VK_EXT_depth_range_unrestricted`, which no runtime enables, Vulkan gives a depth image no
   value outside `[0, 1]`, whatever its driver is measured to keep: an upload of one is the
-  device's (`metal2vulkan-degrade-restricted-depth-upload`), and a render write is clamped to the
-  viewport's depth range. A comparison of a texel Metal holds outside `[0, 1]` can differ; one
-  within it is exact.
+  device's (`metal2vulkan-degrade-restricted-depth-upload`), and so is a render write past the
+  viewport's depth range, but under the depth clip mode `Clamp`, which clamps it to that range. A
+  comparison of a texel Metal holds outside `[0, 1]` can differ; one within it is exact.
 - `metal2vulkan-degrade-restricted-depth-upload` (precision).
   `PrecisionNote::RestrictedDepthUpload`: An upload into a 32-bit float depth (`Depth32Float`, or
   the depth of `Depth32Float_Stencil8`), the device's copy into the depth aspect
@@ -2493,8 +2499,8 @@ category, and says what makes an operation carry the note and what may differ. E
   `Texture::FLOAT_DEPTH_UPLOAD_NOTE` of `replace_region`, a blit's `copy_from_buffer` and
   `Texture::import_contents` into one, decided by the format, never by the bytes; an import's
   samples, where the texture has more than one, go in as a fragment's depth
-  (`SampleWrite::Depth32`) under a viewport depth range of `[0, 1]`, which Vulkan clamps to that
-  range. Metal keeps every
+  (`SampleWrite::Depth32`) under a viewport depth range of `[0, 1]`, past which Vulkan leaves
+  what is stored undefined. Metal keeps every
   `float` there bit for bit, and its comparisons compare it unclamped (measured on an Apple M3 Max
   under macOS 27.0.1, and an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS
   26.7.1: negative values, values above 1, denormals, infinities and NaNs). Vulkan takes no value
@@ -2689,9 +2695,6 @@ category, and says what makes an operation carry the note and what may differ. E
   clear codes are unmeasured: its rule at a tie between two codes, on each of its clear routes (an
   extended-range target's clear stores another code at a tie on one of them,
   `metal::format::extended_unorm_clear`), and its sRGB clear's codes through its twelve-bit table.
-  Two clears of the same kind carry no note yet and stay known gaps: a `Depth16Unorm` depth clear,
-  which Vulkan converts the same way, and a clear of a half-float or small-float channel, which
-  the device narrows from `f32` by its own rounding.
   Also a render pass's store of an `RGB8_444_2P` or `RGB8_420_2P` attachment by an action other
   than `DontCare`, whatever its load (the runtime's `RenderPassDescriptor::precision_notes`): the
   pass holds the texture's values as `half`s (`FormatEmulation::YCbCrRendered`), as Metal's tile

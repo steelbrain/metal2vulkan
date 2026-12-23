@@ -81,6 +81,7 @@ use metal2vulkan::pipeline::{PrecisionNote, SampledType};
 use std::ops::Range;
 use std::sync::Arc;
 
+mod levels;
 mod samples;
 
 /// No Metal counterpart as a type: the slice, mipmap level and origin a blit names in one
@@ -1526,6 +1527,11 @@ impl BlitCommandEncoder {
     /// home layout for the chain and come back in the same call, between a copy's barriers with
     /// one between each level and the next; the command buffer keeps the texture until it retires.
     ///
+    /// The levels of a view in another format than its image's (an sRGB view of a `RGBA8Unorm`
+    /// texture) are drawn instead, each by the runtime's own draw of the same filter, which reads
+    /// and writes through the view's format: a level of an sRGB view is the mean of the linear
+    /// values above it.
+    ///
     /// A texture of `Memoryless` storage of more than one level records nothing, answers `Ok`, and
     /// fails the command buffer with
     /// [`CommandBufferError::InvalidResource`](crate::CommandBufferError::InvalidResource), as
@@ -1534,7 +1540,10 @@ impl BlitCommandEncoder {
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::MipmapFormat`] for a format
     /// Apple defines no mipmaps of; [`Gap::MipmapFilter`] where the device's blits do not
-    /// filter the texture's image; [`Error::Vulkan`] where the command buffer cannot record.
+    /// filter the texture's image and no draw makes the levels (`levels`);
+    /// [`Error::Translation`] where the translator makes no module of that draw for the device;
+    /// [`Error::Vulkan`] where its pipeline or a view cannot be made or the command buffer cannot
+    /// record.
     pub fn generate_mipmaps(&mut self, texture: &Texture) -> Result<(), Error> {
         let (core, building) = self.parts();
         if !texture.is_of(core) {
@@ -1554,7 +1563,8 @@ impl BlitCommandEncoder {
         }
         // The blit filters the image's own format, so a view in another format's levels, a
         // target held in its word's format (`Plan`'s `attachment_word`), or a format the image
-        // holds through a conversion that is not linear, would be filtered as other values.
+        // holds through a conversion that is not linear, would be filtered as other values: the
+        // runtime's own draw makes the first's.
         use vk::FormatFeatureFlags2 as F;
         let filters = F::BLIT_SRC | F::BLIT_DST | F::SAMPLED_IMAGE_FILTER_LINEAR;
         let held = (pixel_format, texture.emulation());
@@ -1564,7 +1574,7 @@ impl BlitCommandEncoder {
             [texture.format(), texture.image_format()],
             filters,
         ) {
-            return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
+            return self.draw_levels(texture);
         }
         // Its levels past the first are written.
         let levels = Touched::Texture(texture, Reached::Texture(texture.object()));
