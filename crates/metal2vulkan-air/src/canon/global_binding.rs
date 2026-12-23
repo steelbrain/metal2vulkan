@@ -80,6 +80,9 @@ pub(super) fn expand(
     bindings: &[GlobalBinding],
     m: &mut Meter,
 ) -> Result<(Body, Vec<ParamBinding>), Error> {
+    if bindings.is_empty() {
+        return Ok((body, Vec::new()));
+    }
     // The parameters to add, in the order the body first loads them: one per role and type.
     let mut added: Vec<(&GlobalBinding, TypeId)> = Vec::new();
     let mut loads = false;
