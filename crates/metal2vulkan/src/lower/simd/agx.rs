@@ -42,7 +42,7 @@
 use std::borrow::Cow;
 
 use crate::air::intrinsics::{AgxOp, Elem};
-use crate::air::ir::{Call, Inst, InstId, Value, ValueId};
+use crate::air::ir::{Call, Inst, InstId, ValueId};
 use crate::budget::Meter;
 use crate::device::subgroup::OpBits;
 use crate::error::{Error, Feature, Unsupported};
@@ -60,9 +60,9 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::BinOp;
 
-use super::check_operands;
 use super::group::{args, bin_k, lane, nth};
 use super::matrix::{tile_mad, TileMad};
+use super::{arg, check_operands, value_id};
 
 /// The refusal of an AGX operation without a modeled contract.
 pub fn unmodeled() -> Error {
@@ -148,19 +148,6 @@ impl AgxStrategy {
             }
         }
     }
-}
-
-fn value_id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    cx.values
-        .id(v)
-        .ok_or_else(|| cx.invariant("an AGX operand out of the value range"))
-}
-
-fn arg(cx: &SelectCx<'_>, call: &Call, i: usize) -> Result<Value, Error> {
-    call.args
-        .get(i)
-        .copied()
-        .ok_or_else(|| cx.invariant("an AGX call without its operands"))
 }
 
 /// Select the strategy of AGX call `inst` (`call`, operation `op`).

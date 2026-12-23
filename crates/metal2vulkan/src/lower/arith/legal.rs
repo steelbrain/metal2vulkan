@@ -534,13 +534,18 @@ pub fn form_on(e: &Entry, p: &DeviceProfile, ty: AirTypeId) -> Result<Form, Erro
 /// attribute"), so such an input is not Metal's, on every profile: `InvalidInput`
 /// (`Abi(RoleTypeMismatch)`), never a capability that would not help.
 pub fn refuse_int64_interface(e: &Entry, ty: AirTypeId) -> Result<(), Error> {
-    if !is_wide_int(e.module.types(), ty) {
-        return Ok(());
+    match is_wide_int(e.module.types(), ty) {
+        true => Err(role_type_mismatch(e)),
+        false => Ok(()),
     }
-    Err(Error::InvalidInput(InputError::new(
+}
+
+/// The refusal of a value of entry `e` whose type its role does not take.
+fn role_type_mismatch(e: &Entry) -> Error {
+    Error::InvalidInput(InputError::new(
         InputErrorKind::Abi(AbiError::RoleTypeMismatch),
         Location::metadata(Some(e.ep.name.clone()), None, None),
-    )))
+    ))
 }
 
 /// Refuse a `bfloat` scalar or vector of AIR type `ty` as a fragment function's color output of
@@ -556,13 +561,10 @@ pub fn refuse_bfloat_color(e: &Entry, ty: AirTypeId) -> Result<(), Error> {
         Some(Type::Vector { elem, .. }) => types.get(*elem),
         other => other,
     };
-    if !matches!(scalar, Some(Type::BFloat)) {
-        return Ok(());
+    match scalar {
+        Some(Type::BFloat) => Err(role_type_mismatch(e)),
+        _ => Ok(()),
     }
-    Err(Error::InvalidInput(InputError::new(
-        InputErrorKind::Abi(AbiError::RoleTypeMismatch),
-        Location::metadata(Some(e.ep.name.clone()), None, None),
-    )))
 }
 
 /// Element form `h`, once profile `p` can hold its scalar ([`check_scalar`]). The element of a

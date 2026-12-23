@@ -177,10 +177,7 @@ pub(super) fn separated(
     cx.body.blocks.iter().any(|(b, block)| {
         !u.is_uniform(b)
             && block.inst_ids().any(|id| {
-                cx.values
-                    .inst(id)
-                    .and_then(|v| strategy.get(v.index()))
-                    .and_then(Option::as_ref)
+                super::strategy_at(cx, strategy, id)
                     .is_some_and(|s| set.holds(s) && !texture::shared_slice(s))
             })
     })
@@ -199,12 +196,6 @@ pub fn plan(
     let body = cx.body;
     let values = cx.values;
     let nb = body.blocks.len();
-    let strategy_of = |id| {
-        values
-            .inst(id)
-            .and_then(|v| strategy.get(v.index()))
-            .and_then(Option::as_ref)
-    };
     // The per-block flags, and each instruction's block and position in it.
     let n = body.insts.len();
     let bytes = nb.saturating_mul(2).saturating_add(n.saturating_mul(8));
@@ -229,7 +220,9 @@ pub fn plan(
                 if let Some(h) = home.get_mut(id.index()) {
                     *h = (b.raw(), u32::try_from(i).unwrap_or(u32::MAX));
                 }
-                let Some(s) = strategy_of(id) else { continue };
+                let Some(s) = super::strategy_at(cx, strategy, id) else {
+                    continue;
+                };
                 if !set.holds(s) {
                     continue;
                 }
@@ -313,15 +306,7 @@ pub fn barriers(
     // mesh function's (its threadgroups at the stated maximum, `lower::dispatch`), and a kernel's
     // under `LoweringInputs::partial_threadgroups`.
     let partial = cx.families.mesh.partial_groups;
-    let computed;
-    let u = match given {
-        Some(u) => u,
-        None => {
-            computed = workgroup_uniformity(cx, m)?;
-            &computed
-        }
-    };
-    let r = (|| -> Result<Option<(Predication, bool)>, Error> {
+    let planned = with_uniformity(cx, given, m, |cx, u, m| {
         let divergent = separated(cx, strategy, u, set);
         if !divergent && !partial {
             return Ok(None);
@@ -331,11 +316,8 @@ pub fn barriers(
         p.vote_word = sync_in_loop(cx, &p, m)?;
         p.partial_groups = partial;
         Ok(Some((p, divergent)))
-    })();
-    if given.is_none() {
-        m.release(u.ledger_bytes());
-    }
-    let Some((p, divergent)) = r? else {
+    })?;
+    let Some((p, divergent)) = planned else {
         return Ok(());
     };
     if p.vote_word {
@@ -368,6 +350,23 @@ pub fn barriers(
     }
     cx.families.simd.predication = Some(p);
     Ok(())
+}
+
+/// `f` of the body's workgroup uniformity: `given` when the caller already holds it, else computed
+/// here and released.
+pub(super) fn with_uniformity<T>(
+    cx: &SelectCx<'_>,
+    given: Option<&Uniformity>,
+    m: &mut Meter,
+    f: impl FnOnce(&SelectCx<'_>, &Uniformity, &mut Meter) -> Result<T, Error>,
+) -> Result<T, Error> {
+    if let Some(u) = given {
+        return f(cx, u, m);
+    }
+    let u = workgroup_uniformity(cx, m)?;
+    let r = f(cx, &u, m);
+    m.release(u.ledger_bytes());
+    r
 }
 
 /// The workgroup uniformity of `cx`'s entry.
@@ -434,13 +433,7 @@ fn demotions(
     let body = cx.body;
     let values = cx.values;
     let families = &cx.families;
-    let sync_at = |id| {
-        values
-            .inst(id)
-            .and_then(|v| strategy.get(v.index()))
-            .and_then(Option::as_ref)
-            .is_some_and(|s| set.holds(s))
-    };
+    let sync_at = |id| super::strategy_at(cx, strategy, id).is_some_and(|s| set.holds(s));
     let mut out = BTreeMap::new();
     for (b, block) in body.blocks.iter() {
         // The position of each synchronization of the block, in order.

@@ -438,12 +438,17 @@ impl Lane {
     /// The 32-bit ballot word of `pred` that covers the calling lane's simdgroup (bit `i` is
     /// Metal lane `i`): word `L >> 5` of the subgroup ballot in a cluster, word 0 otherwise.
     fn word(&self, fb: &mut FunctionBuilder<'_>, pred: SValue) -> BResult<SValue> {
-        let b = fb.group_ballot(pred)?;
+        let ballot = fb.group_ballot(pred)?;
+        self.ballot_word(fb, ballot)
+    }
+
+    /// The word of `ballot` that covers the calling lane's simdgroup, as [`Lane::word`] takes it.
+    fn ballot_word(&self, fb: &mut FunctionBuilder<'_>, ballot: SValue) -> BResult<SValue> {
         if self.cluster {
             let i = bin_k(fb, BinOp::ShiftRightLogical, self.l, 5)?;
-            fb.vector_extract_dynamic(b, i)
+            fb.vector_extract_dynamic(ballot, i)
         } else {
-            fb.composite_extract(b, &[0])
+            fb.composite_extract(ballot, &[0])
         }
     }
 
@@ -451,17 +456,6 @@ impl Lane {
     fn active(&self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         let t = true_(fb)?;
         self.word(fb, t)
-    }
-
-    /// The active lanes of the calling lane's simdgroup, from `live`'s ballot of `true`
-    /// ([`Lane::live_lanes`]): its word that covers the simdgroup, as [`Lane::word`] takes it.
-    fn live_word(&self, fb: &mut FunctionBuilder<'_>, live: Live) -> BResult<SValue> {
-        if self.cluster {
-            let i = bin_k(fb, BinOp::ShiftRightLogical, self.l, 5)?;
-            fb.vector_extract_dynamic(live.ballot, i)
-        } else {
-            fb.composite_extract(live.ballot, &[0])
-        }
     }
 
     /// The calling lane's quad's four bits of `word`, a word of its simdgroup (bit `i` Metal lane
@@ -811,7 +805,7 @@ fn tree_fold(
     let tree = Tree::new(fb, g)?;
     let m = ln.metal(fb)?;
     let active = match live {
-        Some(live) => Some(ln.live_word(fb, live)?),
+        Some(live) => Some(ln.ballot_word(fb, live.ballot)?),
         None => None,
     };
     let x = pre(fb, g, v)?;
@@ -1370,7 +1364,6 @@ struct Span {
     act: SValue,
     m: SValue,
     reads: LaneReads,
-    width: u32,
 }
 
 /// How a [`lane_scan`] reads the group's lane `j`: by a shuffle from the group's first lane
@@ -1402,7 +1395,7 @@ fn tree_scan(
     let m = ln.metal(fb)?;
     let zero = fb.u32_value(0)?;
     let active = match live {
-        Some(live) => Some(ln.live_word(fb, live)?),
+        Some(live) => Some(ln.ballot_word(fb, live.ballot)?),
         None => None,
     };
     let x = pre(fb, g, v)?;
@@ -1531,12 +1524,7 @@ fn quad_scan(fb: &mut FunctionBuilder<'_>, ln: &Lane, g: &GroupPlan, v: SValue) 
             base: bin_k(fb, BinOp::BitwiseAnd, ln.l, !3)?,
         },
     };
-    let span = Span {
-        act,
-        m,
-        reads,
-        width: 4,
-    };
+    let span = Span { act, m, reads };
     lane_scan(fb, ln, g, v, span)
 }
 
@@ -1582,7 +1570,7 @@ fn lane_scan(
         (true, true) => ops::fsplat(fb, g.form, 1.0)?,
         (true, false) => ops::splat(fb, g.form, 1)?,
     };
-    for j in 0..span.width {
+    for j in 0..4 {
         let bit = bin_k(fb, BinOp::ShiftRightLogical, include, j)?;
         let bit = bin_k(fb, BinOp::BitwiseAnd, bit, 1)?;
         let on = fb.binary(BinOp::INotEqual, bit, zero)?;

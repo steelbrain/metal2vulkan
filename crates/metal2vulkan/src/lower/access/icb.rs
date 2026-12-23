@@ -607,6 +607,16 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
     let token = fb.binary(BinOp::IAdd, command, index_at)?;
     // Each store: its address (a `u64`), its value, and its bytes (4 or 8).
     let mut stores: Vec<(SValue, SValue, u8)> = Vec::new();
+    // Store `x`, of `bytes` bytes, `at` bytes past the token.
+    let put = |fb: &mut FunctionBuilder<'_>,
+               stores: &mut Vec<(SValue, SValue, u8)>,
+               at: u32,
+               (x, bytes): (SValue, u8)|
+     -> BResult<()> {
+        let at = fb.u64_value(u64::from(at))?;
+        stores.push((fb.binary(BinOp::IAdd, token, at)?, x, bytes));
+        Ok(())
+    };
     match &c.write {
         Write::Copy { .. } => {}
         Write::Buffer {
@@ -669,9 +679,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 )
                 .chain([(PLAIN_AT, zero)]);
             for (at, x) in words {
-                let at = fb.u64_value(u64::from(at))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, x, 4));
+                put(fb, &mut stores, at, (x, 4))?;
             }
         }
         Write::Plain {
@@ -683,9 +691,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let draw = [*count, *instances, *start, *base_instance];
             for (word, x) in draw.into_iter().enumerate() {
                 let x = cx.operand(fb, x)?;
-                let at = fb.u64_value(u64::from(PLAIN_AT + 4 * word as u32))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, x, 4));
+                put(fb, &mut stores, PLAIN_AT + 4 * word as u32, (x, 4))?;
             }
             // The index token of a reset, and the indexed draw's index count: 0.
             let Some(reset) = extra else {
@@ -695,9 +701,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let ty = fb.u32_value(Records::INDEX_UINT32)?;
             let zero = fb.u32_value(0)?;
             for (at, x) in [(8, zero), (12, ty), (DRAW_AT, zero)] {
-                let at = fb.u64_value(u64::from(at))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, x, 4));
+                put(fb, &mut stores, at, (x, 4))?;
             }
         }
         Write::Patches {
@@ -714,28 +718,20 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let factors = or_nil(fb, factors, nil)?;
             stores.push((token, factors, 8));
             let patch_indices = emit_address(cx, fb, patch_indices)?;
-            let at = fb.u64_value(u64::from(PATCH_INDICES_AT))?;
-            let to = fb.binary(BinOp::IAdd, token, at)?;
-            stores.push((to, patch_indices, 8));
+            put(fb, &mut stores, PATCH_INDICES_AT, (patch_indices, 8))?;
             if let Some(control_points) = control_points {
                 let control_points = emit_address(cx, fb, control_points)?;
                 let control_points = or_nil(fb, control_points, nil)?;
-                let at = fb.u64_value(u64::from(CONTROL_POINTS_AT))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, control_points, 8));
+                put(fb, &mut stores, CONTROL_POINTS_AT, (control_points, 8))?;
             }
             let draw = [*count, *instances, *start, *base_instance];
             for (word, x) in draw.into_iter().enumerate() {
                 let x = cx.operand(fb, x)?;
-                let at = fb.u64_value(u64::from(DRAW_AT + 4 * word as u32))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, x, 4));
+                put(fb, &mut stores, DRAW_AT + 4 * word as u32, (x, 4))?;
             }
             // The plain draw's vertex count: 0.
             let zero = fb.u32_value(0)?;
-            let at = fb.u64_value(u64::from(PLAIN_AT))?;
-            let to = fb.binary(BinOp::IAdd, token, at)?;
-            stores.push((to, zero, 4));
+            put(fb, &mut stores, PLAIN_AT, (zero, 4))?;
         }
         Write::Reset => {
             let Some(reset) = extra else {
@@ -749,9 +745,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 .chain((0..5u32).map(|word| (DRAW_AT + 4 * word, zero)))
                 .chain((0..4u32).map(|word| (PLAIN_AT + 4 * word, zero)));
             for (at, x) in words {
-                let at = fb.u64_value(u64::from(at))?;
-                let to = fb.binary(BinOp::IAdd, token, at)?;
-                stores.push((to, x, 4));
+                put(fb, &mut stores, at, (x, 4))?;
             }
         }
     }

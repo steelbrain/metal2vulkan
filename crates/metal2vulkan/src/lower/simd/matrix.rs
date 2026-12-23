@@ -83,8 +83,8 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
 use crate::spirv::ir::{BinOp, GlslOp, MemAccess};
 
-use super::check_operands;
 use super::group::{bin_k, lane, shuffle, Lane, Live};
+use super::{arg, check_operands, value_id};
 
 /// The lanes of an 8x8 matrix value.
 const LANES: u32 = 64;
@@ -265,19 +265,6 @@ fn fmt_form(f: FloatFmt) -> Form {
         held: Held::Float(f),
         lanes: 1,
     }
-}
-
-fn value_id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    cx.values
-        .id(v)
-        .ok_or_else(|| cx.invariant("a matrix operand out of the value range"))
-}
-
-fn arg(cx: &SelectCx<'_>, call: &Call, i: usize) -> Result<Value, Error> {
-    call.args
-        .get(i)
-        .copied()
-        .ok_or_else(|| cx.invariant("a matrix call without its operands"))
 }
 
 /// `v` is an 8x8 matrix value held as chunks of `cell`.

@@ -579,24 +579,14 @@ fn products_only(
     if sites.peek().is_none() || !sites.all(is_product) {
         return Ok(false);
     }
-    let computed;
-    let u = match uniform {
-        Some(u) => u,
-        None => {
-            computed = divergent::workgroup_uniformity(cx, m)?;
-            &computed
-        }
-    };
-    let together = cx.body.blocks.iter().all(|(b, block)| {
-        u.is_uniform(b)
-            || !block
-                .inst_ids()
-                .any(|id| strategy_at(cx, strategy, id).is_some_and(is_product))
-    });
-    if uniform.is_none() {
-        m.release(u.ledger_bytes());
-    }
-    Ok(together)
+    divergent::with_uniformity(cx, uniform, m, |cx, u, _| {
+        Ok(cx.body.blocks.iter().all(|(b, block)| {
+            u.is_uniform(b)
+                || !block
+                    .inst_ids()
+                    .any(|id| strategy_at(cx, strategy, id).is_some_and(is_product))
+        }))
+    })
 }
 
 /// The strategy of instruction `id`, where it has one.
@@ -1234,6 +1224,18 @@ pub fn param_value(
     let y = group::bin_k(fb, BinOp::BitwiseAnd, y, 1)?;
     let y = group::bin_k(fb, BinOp::ShiftLeftLogical, y, 1)?;
     fb.binary(BinOp::BitwiseOr, x, y)
+}
+
+/// The dense id of operand `v`.
+fn value_id(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
+    let id = cx.values.id(v);
+    id.ok_or_else(|| cx.invariant("a simdgroup call's operand out of the value range"))
+}
+
+/// Operand `i` of `call`.
+fn arg(cx: &SelectCx<'_>, call: &Call, i: usize) -> Result<Value, Error> {
+    let arg = call.args.get(i).copied();
+    arg.ok_or_else(|| cx.invariant("a simdgroup call without its operands"))
 }
 
 /// Every operand must be a value emission produces in its lowered representation: a constant
