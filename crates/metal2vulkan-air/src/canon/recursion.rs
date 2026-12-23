@@ -234,6 +234,30 @@ impl Graph for CallGraph {
     }
 }
 
+/// A call graph with the calls among `nodes` alone.
+struct Among<'a> {
+    g: &'a CallGraph,
+    nodes: &'a BTreeSet<u32>,
+}
+
+impl Graph for Among<'_> {
+    type Node = u32;
+
+    fn node_count(&self) -> usize {
+        self.g.node_count()
+    }
+
+    fn entry(&self) -> u32 {
+        self.g.entry
+    }
+
+    fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
+        let from = self.nodes.contains(&node);
+        let calls = self.g.successors(node);
+        calls.filter(move |to| from && self.nodes.contains(to))
+    }
+}
+
 /// The function type of defined or declared function `f`.
 fn fn_ty(parts: &ModuleParts, f: FuncId) -> Result<TypeId, Error> {
     parts
@@ -678,51 +702,12 @@ fn folds(
             }
         }
     }
-    acyclic(g, &helpers, m, held)
-}
-
-/// Whether the calls among `nodes` of `g` form no cycle (a depth-first search over them).
-fn acyclic(
-    g: &CallGraph,
-    nodes: &BTreeSet<u32>,
-    m: &mut Meter,
-    held: &mut usize,
-) -> Result<bool, Error> {
-    // Absent = unvisited, false = on the search's path, true = done.
-    let mut done: BTreeMap<u32, bool> = BTreeMap::new();
-    let mut path: Vec<(u32, usize)> = Vec::new();
-    for &start in nodes {
-        if done.contains_key(&start) {
-            continue;
-        }
-        hold(m, held, std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
-        done.insert(start, false);
-        path.push((start, 0));
-        while let Some(&(n, i)) = path.last() {
-            m.tick(1)?;
-            let Some(&s) = g.edges.get(n as usize).and_then(|e| e.get(i)) else {
-                done.insert(n, true);
-                path.pop();
-                continue;
-            };
-            if let Some(top) = path.last_mut() {
-                top.1 += 1;
-            }
-            if !nodes.contains(&s) {
-                continue;
-            }
-            match done.get(&s) {
-                Some(false) => return Ok(false),
-                Some(true) => {}
-                None => {
-                    hold(m, held, std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
-                    done.insert(s, false);
-                    path.push((s, 0));
-                }
-            }
-        }
-    }
-    Ok(true)
+    let among = Among { g, nodes: &helpers };
+    let sccs = Sccs::compute(&among, m)?;
+    let mut components = (0u32..).take(sccs.len());
+    let cyclic = components.any(|c| sccs.is_cyclic(c));
+    m.release(sccs.ledger_bytes());
+    Ok(!cyclic)
 }
 
 /// Make every direct call to a member, and every call through its constant address, in the
