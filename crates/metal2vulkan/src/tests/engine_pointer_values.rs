@@ -10,6 +10,8 @@
 //! - Pointers into one constant global compare by their offsets.
 //! - A static pointer converts to, and is stored as, its Metal address; stored volatile, its words
 //!   are volatile stores.
+//! - A pointer at a run-time displacement lies on either side of its slot's address, and one proven
+//!   not to lie before it, by its extensions, masks, shifts and loop steps, at or after it.
 //!
 //! Every module passes L3 on the tested profiles and runs on the CPU interpreter. `llvm-as`
 //! assembles the kernels; without it the tests skip visibly.
@@ -21,7 +23,10 @@ use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::error::Error;
 use crate::library::FunctionConstantValues;
+use crate::lower::access::pointer::{Addr, PointerValue};
+use crate::lower::access::AccessStrategy;
 use crate::lower::select::{LowerInputs, Plan};
+use crate::lower::strategy::Strategy;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
@@ -346,12 +351,12 @@ fn static_pointer_compares_are_metal_address_compares() {
     }
 }
 
-/// A pointer whose offset range the analysis does not bound lies in its slot's first 2³² bytes when
-/// the slot's window does. `b1`'s only access is `b1[16]` (the window `[64, 68)`); `p = b1 + x` for
-/// a loaded `x` compares below it (`p < b1 + 64` exactly when `x < 16`, which the window's span
-/// alone would get wrong) and against `b2` by address.
+/// A pointer whose offset range the analysis does not bound lies within 2³¹ bytes of its slot's
+/// address, before it or after it. `b1`'s only access is `b1[16]` (the window `[64, 68)`); `p = b1 +
+/// x` for a loaded `x`, negative too, compares below it (`p < b1 + 64` exactly when `x < 16`, which
+/// the window's span alone would get wrong) and against `b2` by address.
 #[test]
-fn an_unbounded_pointer_lies_in_its_slots_first_span() {
+fn an_unbounded_pointer_lies_on_either_side_of_its_slots_address() {
     let body = "  %x = load i32, ptr addrspace(1) %b0, align 4
   %p = getelementptr inbounds i32, ptr addrspace(1) %b1, i32 %x
   %q = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 16
@@ -384,6 +389,10 @@ fn an_unbounded_pointer_lies_in_its_slots_first_span() {
             1000,
             (gap / 4) as u32 - 1,
             (gap / 4) as u32,
+            // -1, and the fewest and the most words a buffer of 2 GiB holds before and after.
+            u32::MAX,
+            (1 - (1i32 << 29)) as u32,
+            (1 << 29) - 1,
         ] {
             let b1: Vec<u32> = (0..32).map(|i| 100 + i).collect();
             let slots = vec![le_words(&[x, 0, 0, 0]), le_words(&b1), vec![0; 16]];
@@ -391,12 +400,171 @@ fn an_unbounded_pointer_lies_in_its_slots_first_span() {
             for out in run_orders(&m, &res, &format!("{what} x={x}")) {
                 let want = [
                     x,
-                    u32::from(x < 16),
-                    u32::from(u64::from(x) * 4 >= gap),
+                    u32::from((x as i32) < 16),
+                    u32::from(i64::from(x as i32) * 4 >= gap as i64),
                     116,
                 ];
                 assert_eq!(words(&out[0]), want, "{what}: x = {x}");
             }
+        }
+    }
+}
+
+/// Two pointers `b1 + d` and `b1 + e` for loaded, signed `d` and `e`, before their slot's address
+/// and after it: each is stored as, and converts to, its Metal address (the guest base
+/// `0x2_0000_0010` makes a displacement below -16 borrow from the high word), and the first compares
+/// with the second and with `b2`, bound 16 bytes before `b1`, as their addresses do.
+#[test]
+fn a_pointer_before_its_slots_address_keeps_its_metal_address() {
+    let body = "  %d = load i32, ptr addrspace(1) %b0, align 4
+  %q1 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 1
+  %e = load i32, ptr addrspace(1) %q1, align 4
+  %d64 = sext i32 %d to i64
+  %e64 = sext i32 %e to i64
+  %p = getelementptr inbounds i8, ptr addrspace(1) %b1, i64 %d64
+  %q = getelementptr inbounds i8, ptr addrspace(1) %b1, i64 %e64
+  %o2 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 2
+  store ptr addrspace(1) %p, ptr addrspace(1) %o2, align 8
+  %g = ptrtoint ptr addrspace(1) %q to i64
+  %o4 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 4
+  store i64 %g, ptr addrspace(1) %o4, align 8
+  %lt = icmp ult ptr addrspace(1) %p, %q
+  %r6 = zext i1 %lt to i32
+  %o6 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 6
+  store i32 %r6, ptr addrspace(1) %o6, align 4
+  %lo = icmp ult ptr addrspace(1) %p, %b2
+  %r7 = zext i1 %lo to i32
+  %o7 = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 7
+  store i32 %r7, ptr addrspace(1) %o7, align 4
+";
+    let Some(bc) = assemble("before", &kernel("before", 3, body, "")) else {
+        return;
+    };
+    const G1: u64 = 0x2_0000_0010;
+    let guest = |i: usize| match i {
+        1 => G1,
+        2 => G1 - 16,
+        _ => slot_guest(i as u64),
+    };
+    let farthest = -i32::MAX;
+    for (what, p) in profiles() {
+        let (plan, m) = checked(&bc, "before", &p, &what);
+        for (d, e) in [
+            (0i32, 0i32),
+            (-4, 0),
+            (0, -4),
+            (-64, -32),
+            (-32, -64),
+            (-16, 40),
+            (40, -20),
+            (farthest, i32::MAX),
+            (i32::MAX, farthest),
+        ] {
+            let slots = vec![
+                le_words(&[d as u32, e as u32, 0, 0, 0, 0, 0, 0]),
+                vec![0; 16],
+                vec![0; 16],
+            ];
+            let res = resources(&plan, &slots, 1, &guest);
+            let at = |x: i32| G1.strict_add_signed(i64::from(x));
+            let mut want = le_words(&[d as u32, e as u32]);
+            want.extend_from_slice(&at(d).to_le_bytes());
+            want.extend_from_slice(&at(e).to_le_bytes());
+            want.extend(le_words(&[u32::from(d < e), u32::from(at(d) < G1 - 16)]));
+            for out in run_orders(&m, &res, &format!("{what} d={d} e={e}")) {
+                assert_eq!(words(&out[0]), words(&want), "{what}: d = {d}, e = {e}");
+            }
+        }
+    }
+}
+
+/// The start of the span each stored pointer's displacement is taken in: the bound address where
+/// the pointer is proven not to lie before it, `NEAREST` bytes from it where it is not.
+#[test]
+fn a_pointer_proven_not_to_lie_before_its_slots_address_is_displaced_from_it() {
+    const NEAREST: i64 = 1 - (1 << 31);
+    let one = |index: &str| {
+        format!(
+            "  %x = load i32, ptr addrspace(1) %b1, align 4
+  %y = load i32, ptr addrspace(1) %b2, align 4
+{index}  %p = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %i
+  store ptr addrspace(1) %p, ptr addrspace(1) %b0, align 8
+"
+        )
+    };
+    let walk = |start: &str, step: i64| {
+        format!(
+            "  %x = load i32, ptr addrspace(1) %b2, align 4
+  %i = {start} i32 %x to i64
+  %first = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %i
+  br label %loop
+loop:
+  %c = phi ptr addrspace(1) [ %first, %entry ], [ %n, %loop ]
+  %k = phi i32 [ 0, %entry ], [ %k1, %loop ]
+  %k1 = add i32 %k, 1
+  %n = getelementptr inbounds i32, ptr addrspace(1) %c, i64 {step}
+  %more = icmp ult i32 %k1, %x
+  br i1 %more, label %loop, label %done
+done:
+  store ptr addrspace(1) %c, ptr addrspace(1) %b0, align 8
+"
+        )
+    };
+    let cases = [
+        ("zext", one("  %i = zext i32 %x to i64\n"), 0),
+        ("sext", one("  %i = sext i32 %x to i64\n"), NEAREST),
+        (
+            "sext of a mask",
+            one("  %a = and i32 %x, 255\n  %i = sext i32 %a to i64\n"),
+            0,
+        ),
+        (
+            "sext of an unsigned shift",
+            one("  %a = lshr i32 %x, 1\n  %i = sext i32 %a to i64\n"),
+            0,
+        ),
+        (
+            "scaled and summed",
+            one("  %a = zext i32 %x to i64\n  %b = zext i32 %y to i64\n  %c = shl i64 %a, 2\n  %i = add i64 %c, %b\n"),
+            0,
+        ),
+        (
+            "a difference",
+            one("  %a = zext i32 %x to i64\n  %b = zext i32 %y to i64\n  %i = sub i64 %a, %b\n"),
+            NEAREST,
+        ),
+        (
+            "back by a constant",
+            one("  %a = zext i32 %x to i64\n  %q = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %a\n  %i = add i64 0, -1\n")
+                .replace("%b1, i64 %i", "%q, i64 -1"),
+            NEAREST,
+        ),
+        (
+            "a select of the two",
+            one("  %a = zext i32 %x to i64\n  %s = icmp eq i32 %x, %y\n  %q = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %a\n  %r = select i1 %s, ptr addrspace(1) %q, ptr addrspace(1) %b1\n  %i = zext i32 %y to i64\n")
+                .replace("%b1, i64 %i", "%r, i64 %i"),
+            0,
+        ),
+        ("a loop forward", walk("zext", 1), 0),
+        ("a loop backward", walk("zext", -1), NEAREST),
+        ("a loop from a signed start", walk("sext", 1), NEAREST),
+    ];
+    for (case, body, want) in &cases {
+        let Some(bc) = assemble("proven", &kernel("proven", 3, body, "")) else {
+            return;
+        };
+        for (what, p) in profiles() {
+            let (plan, _) = checked(&bc, "proven", &p, &format!("{what}: {case}"));
+            let starts: Vec<i64> = (plan.strategy.iter().flatten())
+                .filter_map(|s| match s {
+                    Strategy::Access(AccessStrategy::Value(PointerValue::StorePointer {
+                        value: Addr::Static(a),
+                        ..
+                    })) => Some(a.start),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(starts, [*want], "{what}: {case}");
         }
     }
 }

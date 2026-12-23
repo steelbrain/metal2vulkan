@@ -1017,6 +1017,8 @@ labels! {
     PlaneSegmentBindLocks = "plane_segment_bind_locks",
     PlannedCopyCause = "planned_copy_cause",
     PointSizeNote = "point_size_note",
+    PointersBeforeABoundView = "pointers_before_a_bound_view",
+    PointersBeforeAnAddress = "pointers_before_an_address",
     PoolReach = "pool_reach",
     Present = "present",
     PresentAsyncAcquire = "present_async_acquire",

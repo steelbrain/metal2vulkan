@@ -48,8 +48,8 @@
 //! takes it (`psb::prepare_direct`). Buffer endpoints with different or several candidate slots may
 //! alias through the binding (one buffer bound at two slots), and a wide endpoint may reach any
 //! buffer: those compare the endpoints' Metal addresses instead (`Overlap::Addressed`; a static
-//! candidate's is its `SlotGuestBase` plus its displacement, as signed, in 64 bits, a wide pointer's
-//! the `u64` it holds).
+//! candidate's is its `SlotGuestBase` plus its displacement in 64 bits, `pointer::displaced_from`, a
+//! wide pointer's the `u64` it holds).
 //!
 //! **Volatile** intrinsics lower as the others, every unit accessed exactly once and in order, with
 //! every word load and store of a unit carrying `Volatile` (a volatile load or store's operand; the
@@ -167,7 +167,7 @@ pub enum Overlap {
     /// A `memmove` between buffer endpoints that may be one allocation through different roots
     /// (one buffer bound at two slots, or a wide pointer): as `Directed`, comparing the
     /// endpoints' Metal addresses. `dst` and `from` are the start of the 2³² bytes each static
-    /// endpoint's displacement lies in ([`displaced_from`]).
+    /// endpoint's displacement lies in (`pointer::displaced_from`).
     Addressed { dst: i64, from: i64 },
 }
 
@@ -625,7 +625,7 @@ pub fn select(
         let overlap = match (overlap, buffered) {
             (false, _) => Overlap::Disjoint,
             (true, true) => Overlap::Buffered,
-            (true, false) => directed(cx, (&dst, d), (&from, arg(cx, 1)?))?,
+            (true, false) => directed(cx, (&dst, d), (&from, arg(cx, 1)?), m)?,
         };
         Source::Copy { from, overlap }
     };
@@ -698,24 +698,24 @@ fn known_align(e: &Endpoint, call: u64) -> u64 {
     call.max(at).min(4)
 }
 
-/// The start of the 2³² bytes the displacement of `memmove` endpoint `ptr` from its slot's bound
-/// address lies in: its offset range's where that fixes one (`pointer::range_start`), else 2³¹
-/// bytes before the address, which reads the offset as signed, as an access of the slot does
-/// (`psb::prepare_direct`: every byte of a buffer lies within 2³¹ bytes of each address bound in it).
-fn displaced_from(cx: &SelectCx<'_>, ptr: Value) -> i64 {
-    pointer::range_start(cx, ptr).unwrap_or(-(1 << 31))
-}
-
 /// How a long or dynamic `memmove` from `from` to `dst`, each with the pointer it is, handles
 /// overlap (module doc).
 fn directed(
     cx: &mut SelectCx<'_>,
     (dst, dst_ptr): (&Endpoint, Value),
     (from, from_ptr): (&Endpoint, Value),
+    m: &mut Meter,
 ) -> Result<Overlap, Error> {
-    let addressed = |cx: &SelectCx<'_>| Overlap::Addressed {
-        dst: displaced_from(cx, dst_ptr),
-        from: displaced_from(cx, from_ptr),
+    let mut start = |cx: &SelectCx<'_>, e: &Endpoint, ptr| match e {
+        Endpoint::Buffer(_) => pointer::displaced_from(cx, ptr, m),
+        // A wide pointer holds its address.
+        _ => Ok(0),
+    };
+    let mut addressed = |cx: &SelectCx<'_>| -> Result<Overlap, Error> {
+        Ok(Overlap::Addressed {
+            dst: start(cx, dst, dst_ptr)?,
+            from: start(cx, from, from_ptr)?,
+        })
     };
     Ok(match (dst, from) {
         (Endpoint::Arena(a), Endpoint::Arena(b)) if a.arena == b.arena => Overlap::Directed,
@@ -725,14 +725,14 @@ fn directed(
                 // Different or several candidate slots may be one buffer bound twice.
                 _ => {
                     observe(cx, &[a, b])?;
-                    addressed(cx)
+                    addressed(cx)?
                 }
             }
         }
-        (Endpoint::Wide(_), Endpoint::Wide(_)) => addressed(cx),
+        (Endpoint::Wide(_), Endpoint::Wide(_)) => addressed(cx)?,
         (Endpoint::Wide(_), Endpoint::Buffer(a)) | (Endpoint::Buffer(a), Endpoint::Wide(_)) => {
             observe(cx, &[a])?;
-            addressed(cx)
+            addressed(cx)?
         }
         // Different memories never overlap.
         _ => Overlap::Disjoint,
@@ -1228,7 +1228,7 @@ fn position(
         ) => Ok(off),
         (Overlap::Addressed { .. }, Base::Buffer { a, fat, .. }) => {
             let targets = a.targets.iter().map(|t| (t.slot, t.root));
-            pointer::static_address(cx, fb, fat, (targets, a.null), Some(at))
+            pointer::static_address(cx, fb, fat, (targets, a.null), at)
         }
         (Overlap::Addressed { .. }, Base::Wide { p, .. }) => Ok(p),
         _ => Err(cx.fail("a directed memmove between endpoints it cannot compare")),

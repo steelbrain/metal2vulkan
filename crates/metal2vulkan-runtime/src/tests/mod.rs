@@ -196,6 +196,8 @@ mod places;
 mod plane_parts;
 mod planned_copy_cause;
 mod point_size_note;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod pointers_before_an_address;
 mod pool_reach;
 mod present;
 mod private_arena;
