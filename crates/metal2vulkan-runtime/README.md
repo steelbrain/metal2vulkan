@@ -5884,8 +5884,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - A copy records two barriers. The first moves each texture's level and slice from its home
   layout to the transfer layout after every earlier command, and makes every earlier write visible
   to every later command; it pays a barrier an encoder owed, and the hazard sets start again. The
-  second moves them home once the copy has run, and holds one global memory barrier beside the
-  image barriers, so its writes are visible to every later command through any resource over the
+  second moves them home once the copy has run. Where the copy wrote an image whose memory is its
+  own, it names the copy's images alone, moved or not, as the barrier after a pass does (Render
+  encoders). Where it wrote a buffer, or a texture placed in a heap, over a buffer in place, of a
+  surface or of an import, it holds one global memory barrier beside the image barriers, so its
+  writes are visible to every later command through any resource over the
   same bytes, a heap's aliases among them, not through the image alone (Vulkan's memory aliasing
   asks a barrier between two aliases' uses to reach every byte they share). A copy so needs no
   hazard tracking and leaves none: a command buffer of one copy that moves a texture has three
@@ -6006,7 +6009,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   block column but the last and then the last, on every device: the UHD 630's Windows driver
   (101.2145) writes such a copy's rows floor(stride / M) × M bytes apart as one region where its
   offset is a multiple of M. It records the same two barriers as a copy between textures, the
-  second's global memory barrier making a write into either visible to every later command, and a
+  second making a write into either visible to every later command, and a
   write into a Shared buffer marks the segment, whose end barrier then reaches the host.
 - A region whose bytes meet those of a texture in place over the buffer (`Buffer::new_texture`),
   either way, copies as two textures over one buffer do: in slabs, each shift that from a
@@ -6082,9 +6085,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   filter, the device's filter under the static note `PrecisionNote::DeviceFilteredMipmaps`
   (`BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`; Apple states no filter). A view's levels and
   slices are its own. The levels leave home behind the copy's first barrier, with one barrier
-  between each level and the next, and come back in the last, which holds a copy's global memory
-  barrier. A texture of one level records
-  nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of colour-renderable,
+  between each level and the next, and come back in the last, a copy's second barrier. A texture
+  of one level records nothing. Refused (`Refusal::MipmapFormat`), as Apple defines mipmaps of colour-renderable,
   filterable formats alone: a depth or stencil, compressed, YCbCr or integer format. Not built
   (`Gap::MipmapFilter`): an image the device's blits do not filter linearly (its format query),
   one that holds its pixel format through a conversion that is not linear (`BGR10_XR_sRGB`, the

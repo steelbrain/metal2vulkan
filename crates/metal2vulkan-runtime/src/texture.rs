@@ -64,6 +64,7 @@ use crate::staging::{self, Band};
 use crate::submit::Held;
 use crate::surface::{OwnedImage, OwnedMemory};
 use crate::tiled::Fill;
+use crate::unordered::IMAGE_ACCESSES;
 use crate::ImportHandle;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
@@ -7776,7 +7777,7 @@ impl TextureInner {
             .src_stage_mask(Stage::COPY)
             .src_access_mask(written)
             .dst_stage_mask(Stage::ALL_COMMANDS)
-            .dst_access_mask(Access::MEMORY_READ | Access::MEMORY_WRITE)
+            .dst_access_mask(IMAGE_ACCESSES)
     }
 
     /// A layout change of `placed`'s level and layer, every aspect, with no scopes yet.

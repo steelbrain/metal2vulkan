@@ -67,6 +67,7 @@ use crate::texture::{
     copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
     TextureObject,
 };
+use crate::unordered::IMAGE_ACCESSES;
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
 use metal2vulkan::metal::{PixelFormat, TextureType};
@@ -202,7 +203,7 @@ impl BlitCommandEncoder {
             run.record(&self.core.device);
             let building = self.building.as_deref_mut().expect("an open encoder");
             // SAFETY: parts and end close the run before any other recording or segment change.
-            unsafe { close(&self.core, building, run.command, &[]) };
+            unsafe { close(&self.core, building, run.command, &[], false) };
         }
     }
 
@@ -383,7 +384,7 @@ impl BlitCommandEncoder {
                     regions.as_ref(),
                 );
             }
-            close(core, building, command, back);
+            close(core, building, command, back, destination.memory_alone());
         }
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
@@ -910,7 +911,7 @@ impl BlitCommandEncoder {
                 }
                 device.cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
             }
-            close(core, building, command, &[]);
+            close(core, building, command, &[], false);
         }
         Ok(())
     }
@@ -1097,7 +1098,13 @@ impl BlitCommandEncoder {
                     }
                 }
             }
-            close(core, building, command, back);
+            close(
+                core,
+                building,
+                command,
+                back,
+                into_image && texture.memory_alone(),
+            );
         }
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
@@ -1231,7 +1238,7 @@ impl BlitCommandEncoder {
                 }
                 device.cmd_copy_buffer(command, source, destination, &regions);
             }
-            close(core, building, command, &[]);
+            close(core, building, command, &[], false);
         }
         Ok(())
     }
@@ -1439,13 +1446,13 @@ impl BlitCommandEncoder {
                 .src_stage_mask(S::BLIT)
                 .src_access_mask(A::NONE)
                 .dst_stage_mask(S::ALL_COMMANDS)
-                .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE),
+                .dst_access_mask(IMAGE_ACCESSES),
             texture
                 .levels_barrier(levels - 1..levels, Some(write), None)
                 .src_stage_mask(S::BLIT)
                 .src_access_mask(A::TRANSFER_WRITE)
                 .dst_stage_mask(S::ALL_COMMANDS)
-                .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE),
+                .dst_access_mask(IMAGE_ACCESSES),
         ];
         let [level, layer] = texture.base();
         let corner = |at: u32| {
@@ -1501,7 +1508,7 @@ impl BlitCommandEncoder {
                 building.count(Metric::BlitBarriers);
                 moved += home_moves(&written);
             }
-            close(core, building, command, &back);
+            close(core, building, command, &back, texture.memory_alone());
         }
         building.count_by(Metric::HomeMoves, moved);
         Ok(())
@@ -1611,7 +1618,7 @@ impl BlitCommandEncoder {
             unsafe {
                 building.order(command, &[], Metric::BlitBarriers);
                 device.cmd_copy_buffer(command, from, to, &[region]);
-                close(core, building, command, &[]);
+                close(core, building, command, &[], false);
             }
         }
         Ok(())
@@ -1798,12 +1805,15 @@ unsafe fn between(core: &Core, building: &mut Building, command: vk::CommandBuff
     building.count(Metric::BlitBarriers);
 }
 
-/// Ends a blit: records and counts one barrier with a global memory barrier, which makes the
-/// blit's writes visible to every later command, and `back`, the moves home of an image's
-/// subresources; nothing recorded before it is left unordered. The global one stands beside an
-/// image's too: an image barrier makes the blit's writes visible through that image alone, a heap
-/// texture's bytes may be another heap resource's too, and Vulkan's memory aliasing asks the
-/// barrier between two aliases' uses to reach every byte they share.
+/// Ends a blit: records and counts one barrier, `back`, the moves home of an image's subresources,
+/// with a global memory barrier beside them, which makes the blit's writes visible to every later
+/// command, but where all it wrote is an image whose memory nothing else reaches (`alone`,
+/// `TextureObject::memory_alone`); nothing recorded before it is left unordered. An image barrier
+/// makes the blit's writes visible through that image alone; a heap texture's bytes may be another
+/// heap resource's too, and Vulkan's memory aliasing asks the barrier between two aliases' uses to
+/// reach every byte they share. `back` names each subresource the blit used, also one it moves
+/// nowhere, so alone it orders every later command behind the blit and makes the image's writes
+/// visible, and a driver can keep a cache it drops for the global one (`crate::unordered`).
 ///
 /// # Safety
 ///
@@ -1814,6 +1824,7 @@ unsafe fn close(
     building: &mut Building,
     command: vk::CommandBuffer,
     back: &[vk::ImageMemoryBarrier2<'_>],
+    alone: bool,
 ) {
     let written = [vk::MemoryBarrier2::default()
         .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
@@ -1821,7 +1832,7 @@ unsafe fn close(
         .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
         .dst_access_mask(crate::record::EVERY_ACCESS)];
     let dependency = vk::DependencyInfo::default()
-        .memory_barriers(&written)
+        .memory_barriers(&written[usize::from(alone)..])
         .image_memory_barriers(back);
     // SAFETY: the caller's contract.
     unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };

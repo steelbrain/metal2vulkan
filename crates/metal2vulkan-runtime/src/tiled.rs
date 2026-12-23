@@ -48,8 +48,9 @@ use crate::command::DeviceLoss;
 use crate::counters::{home_moves, Counters, Metric};
 use crate::device::Core;
 use crate::pass;
-use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
+use crate::record::{end_own, staged, Recorder};
 use crate::texture::{TextureInner, TextureObject};
+use crate::unordered::{IMAGE_ACCESSES, IMAGE_WRITES};
 use ash::vk;
 use metal2vulkan::metal::format as formats;
 use metal2vulkan::metal::PixelFormat;
@@ -198,9 +199,9 @@ impl Fill {
 ///
 /// # Safety
 ///
-/// `command` is recording outside any render pass, and it or what it leads keeps each image and
-/// buffer until it retires; where an image has more than one level, its format takes the blits of
-/// its [`Lower`] (with the linear filter, a filterable one), as its make checked.
+/// `command` is recording outside any render pass, nothing in it yet, and it or what it leads keeps
+/// each image and buffer until it retires; where an image has more than one level, its format takes
+/// the blits of its [`Lower`] (with the linear filter, a filterable one), as its make checked.
 pub(crate) unsafe fn record(
     device: &ash::Device,
     command: vk::CommandBuffer,
@@ -214,19 +215,18 @@ pub(crate) unsafe fn record(
         return;
     }
     let levels = fills.iter().map(Fill::chained).max().unwrap_or(1);
-    // Every level is written whole, so each moves from the undefined layout.
+    // Every level is written whole, so each moves from the undefined layout, after every earlier
+    // use of the image. Earlier writes of the buffer are visible already: every command buffer ends
+    // with a barrier that makes its own so.
     let away: Vec<_> = (fills.iter())
         .map(|fill| {
             fill.barrier(0..fill.levels, vk::ImageLayout::UNDEFINED, fill.into_layout)
                 .src_stage_mask(S::ALL_COMMANDS)
-                .src_access_mask(A::MEMORY_WRITE)
+                .src_access_mask(IMAGE_WRITES)
                 .dst_stage_mask(S::COPY | S::BLIT | S::CLEAR)
                 .dst_access_mask(A::TRANSFER_WRITE)
         })
         .collect();
-    // Every earlier command runs first, its writes of the buffer visible to the copies and its
-    // reads of the image done before they overwrite it.
-    let earlier = [memory_barrier(Reach::Commands)];
     let mut barriers: u64 = 1;
     let mut moved = home_moves(&away);
     // SAFETY: the caller's contract; each region lies in its buffer and image, checked at the
@@ -234,9 +234,7 @@ pub(crate) unsafe fn record(
     unsafe {
         device.cmd_pipeline_barrier2(
             command,
-            &vk::DependencyInfo::default()
-                .memory_barriers(&earlier)
-                .image_memory_barriers(&away),
+            &vk::DependencyInfo::default().image_memory_barriers(&away),
         );
         for fill in fills {
             device.cmd_copy_buffer_to_image(
@@ -299,14 +297,14 @@ pub(crate) unsafe fn record(
                         .src_stage_mask(S::BLIT)
                         .src_access_mask(A::NONE)
                         .dst_stage_mask(S::ALL_COMMANDS)
-                        .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE)
+                        .dst_access_mask(IMAGE_ACCESSES)
                 });
                 let written = fill
                     .barrier(last..fill.levels, fill.into_layout, fill.home)
                     .src_stage_mask(S::COPY | S::BLIT | S::CLEAR)
                     .src_access_mask(A::TRANSFER_WRITE)
                     .dst_stage_mask(S::ALL_COMMANDS)
-                    .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE);
+                    .dst_access_mask(IMAGE_ACCESSES);
                 read.into_iter().chain([written])
             })
             .collect();

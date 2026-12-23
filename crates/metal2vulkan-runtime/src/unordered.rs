@@ -26,7 +26,7 @@ use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
 use ash::vk;
 
 /// Every access of an image, but the host's and a presentation's.
-const IMAGE_ACCESSES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
+pub(crate) const IMAGE_ACCESSES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
     vk::AccessFlags2::SHADER_SAMPLED_READ.as_raw()
         | vk::AccessFlags2::SHADER_STORAGE_READ.as_raw()
         | vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
@@ -36,6 +36,14 @@ const IMAGE_ACCESSES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
         | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ.as_raw()
         | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
         | vk::AccessFlags2::TRANSFER_READ.as_raw()
+        | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
+);
+
+/// Of [`IMAGE_ACCESSES`], the writes.
+pub(crate) const IMAGE_WRITES: vk::AccessFlags2 = vk::AccessFlags2::from_raw(
+    vk::AccessFlags2::SHADER_STORAGE_WRITE.as_raw()
+        | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE.as_raw()
+        | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE.as_raw()
         | vk::AccessFlags2::TRANSFER_WRITE.as_raw(),
 );
 

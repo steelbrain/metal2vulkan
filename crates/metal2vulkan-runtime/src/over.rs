@@ -67,6 +67,7 @@ use crate::memory::{Block, BlockId};
 use crate::pass::moved;
 use crate::record::{memory_barrier, Reach};
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
+use crate::unordered::IMAGE_ACCESSES;
 use ash::vk;
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasherDefault;
@@ -716,12 +717,13 @@ pub(crate) unsafe fn record_side(
                 .src_stage_mask(S::COPY)
                 .src_access_mask(A::TRANSFER_WRITE)
                 .dst_stage_mask(S::ALL_COMMANDS)
-                .dst_access_mask(A::MEMORY_READ | A::MEMORY_WRITE)
+                .dst_access_mask(IMAGE_ACCESSES)
         })
         .collect();
     // Every earlier command runs first, its writes visible to the copies and to every later
     // command, as a blit's first barrier makes them; the copies' writes are visible to every
-    // later command.
+    // later command. A copy into an image writes memory of the image's own, which its image
+    // barrier reaches whole.
     let earlier = [memory_barrier(Reach::Commands)];
     let later = [vk::MemoryBarrier2::default()
         .src_stage_mask(S::COPY)
@@ -759,7 +761,7 @@ pub(crate) unsafe fn record_side(
         device.cmd_pipeline_barrier2(
             command,
             &vk::DependencyInfo::default()
-                .memory_barriers(&later)
+                .memory_barriers(&later[usize::from(into)..])
                 .image_memory_barriers(&back),
         );
     }
