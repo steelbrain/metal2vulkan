@@ -2115,9 +2115,12 @@ fn nan_drop(cx: &mut EmitCx<'_>) -> BResult<Option<NanDrop>> {
 /// Drop the invocation where `depth`, a fragment function's depth output, is a positive NaN, by
 /// `drop` ([`nan_drop`]). Metal stores a depth through any viewport by its bits (Metal probes, an
 /// M3 Max and an M4 alike): a value with the sign bit set (a negative value, -0, a negative
-/// denormal, -inf, a negative NaN) as +0, one past 1 up to +inf as 1, and any other unchanged,
-/// which Vulkan's own clamp to `[0, 1]` gives, as no runtime enables
-/// `VK_EXT_depth_range_unrestricted`. A positive NaN fails Metal's depth test, `Always` included:
+/// denormal, -inf, a negative NaN) as +0, one past 1 up to +inf as 1, and any other unchanged.
+/// Nothing here clamps a depth, and Vulkan clamps one only under depth clamp, to the viewport's
+/// depth range. Without it "If zf is not in the range [zmin, zmax], then zf is undefined following
+/// this step" ("Depth Clamping and Range Adjustment"), the range the viewport's, so a depth past
+/// it is the device's; only `depthClampZeroOne`, which no profile enables, states Metal's clamp to
+/// `[0, 1]`. A positive NaN fails Metal's depth test, `Always` included:
 /// neither depth nor color is written and no sample counts, which the drop gives too, though Metal
 /// also runs the stencil's depth-fail operation. The drop is capability on every profile: no device
 /// has a defined form, since Vulkan leaves a NaN depth undefined after its clamp and range step,

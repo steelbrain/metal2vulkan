@@ -3,8 +3,8 @@
 //! `rfb_position` write none):
 //!
 //! - On every profile, `rfb_depth` kills the invocation of a positive NaN, which fails Metal's
-//!   depth test: one `if` whose arm kills. Vulkan clamps the depth to `[0, 1]` itself, as no
-//!   runtime enables `VK_EXT_depth_range_unrestricted`.
+//!   depth test: one `if` whose arm kills. No module clamps the depth: past the viewport's range it
+//!   is the device's.
 //! - Every module passes L3 (`spirv-val` and requirements within the profile).
 //!
 //! What the depth stores is Metal probes 3 and 3b's. `llvm-as` assembles the fixture; a missing

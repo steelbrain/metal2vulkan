@@ -647,12 +647,12 @@ pub enum PrecisionNote {
     /// and the device's comparison reads them from the texture's depth image, which Vulkan gives
     /// no value outside `[0, 1]` without `VK_EXT_depth_range_unrestricted`, which no runtime
     /// enables: a copy may take none (`VUID-vkCmdCopyBufferToImage-pRegions-07931`), so an upload
-    /// of one is the device's (`RestrictedDepthUpload`), and a render write is clamped to the
-    /// viewport's depth range. A comparison whose texel Metal holds outside `[0, 1]` can then
-    /// differ, whatever the driver is measured to keep (MoltenVK). Values within `[0, 1]` are
-    /// exact. A function that reads, samples or gathers a depth texture without comparing records
-    /// nothing: its interface's `TextureSlot::access` states the use, and a consumer's upload into
-    /// a depth image carries its own note (`RestrictedDepthUpload`).
+    /// of one is the device's (`RestrictedDepthUpload`), and so is a render write past the
+    /// viewport's depth range without depth clamp. A comparison whose texel Metal holds outside
+    /// `[0, 1]` can then differ, whatever the driver is measured to keep (MoltenVK). Values within
+    /// `[0, 1]` are exact. A function that reads, samples or gathers a depth texture without
+    /// comparing records nothing: its interface's `TextureSlot::access` states the use, and a
+    /// consumer's upload into a depth image carries its own note (`RestrictedDepthUpload`).
     RestrictedDepthRange,
     /// An explicit-gradient sample of a cube texture takes Metal's footprint in a form a Vulkan
     /// device reads alike, but for what is not reproduced. Metal (measured on the Apple M3 Max

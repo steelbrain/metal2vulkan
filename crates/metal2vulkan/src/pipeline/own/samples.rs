@@ -141,8 +141,7 @@ pub enum SampleWrite {
     /// zero, stores `c`.
     Depth24,
     /// A 32-bit float depth's bits as `FragDepth`, for a draw as [`SampleWrite::Depth16`]'s with
-    /// the viewport's depth range `[0, 1]`: Vulkan clamps a depth outside that range where the
-    /// device has not enabled `VK_EXT_depth_range_unrestricted`.
+    /// the viewport's depth range `[0, 1]`: what a depth outside that range stores is the device's.
     Depth32,
     /// A colour texel's bytes as the lanes of location 0's unsigned integers, for a draw into an
     /// attachment of the texel's format ([`TexelBytes`]), which stores each lane as it is.
