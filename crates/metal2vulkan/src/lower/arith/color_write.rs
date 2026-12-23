@@ -175,10 +175,10 @@ pub fn small_float(
     }
     match rule {
         ChannelWrite::FloatTowardZero { mantissa, signed } => {
-            float_toward_zero(fb, f, x, mantissa, signed)
+            float_rounded(fb, f, x, (mantissa, signed), Dropped::TowardZero)
         }
         ChannelWrite::FloatNearestEven { mantissa, signed } => {
-            float_nearest_even(fb, f, x, mantissa, signed)
+            float_rounded(fb, f, x, (mantissa, signed), Dropped::NearestEven)
         }
         _ => Err(malformed()),
     }
@@ -188,19 +188,45 @@ pub fn small_float(
 /// NaN stays a NaN and a value past the largest finite `half` an infinity (a packed 16-bit word's
 /// channel reads it so, `ChannelWrite::HalfUnorm`).
 pub(crate) fn half_rounded(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BResult<Value> {
-    float_nearest_even(fb, s, v, 10, true)
+    float_rounded(fb, s, v, (10, true), Dropped::NearestEven)
 }
 
-/// `v` (`f32` lanes of form `s`) rounded to nearest even to a float of a five-bit exponent (bias
-/// 15) and `mantissa` fraction bits, signed or not, held in an `f32` (see the module docs): `x`'s
-/// bits plus `2^(k-1) - 1` and the lowest kept bit, shifted right by the `k` bits dropped, is the
-/// kept value rounded to nearest with ties to even.
-fn float_nearest_even(
+/// How [`float_rounded`] drops the bits a small float has no room for.
+#[derive(Clone, Copy)]
+enum Dropped {
+    /// To the nearest value, ties to even: `x`'s bits plus `2^(k-1) - 1` and the lowest kept bit,
+    /// shifted right by the `k` bits dropped. A value past the largest finite one rounded up is an
+    /// infinity.
+    NearestEven,
+    /// Toward zero: a finite value past the largest is the largest.
+    TowardZero,
+}
+
+/// `x` shifted right by `shift`, rounded to nearest with ties to even; `one` is 1.
+fn nearest_shift(
+    fb: &mut FunctionBuilder<'_>,
+    x: Value,
+    shift: Value,
+    one: Value,
+) -> BResult<Value> {
+    let kept = fb.binary(BinOp::ShiftRightLogical, x, shift)?;
+    let lsb = fb.binary(BinOp::BitwiseAnd, kept, one)?;
+    let below = fb.binary(BinOp::ISub, shift, one)?;
+    let half = fb.binary(BinOp::ShiftLeftLogical, one, below)?;
+    let bias = fb.binary(BinOp::ISub, half, one)?;
+    let x = fb.binary(BinOp::IAdd, x, bias)?;
+    let x = fb.binary(BinOp::IAdd, x, lsb)?;
+    fb.binary(BinOp::ShiftRightLogical, x, shift)
+}
+
+/// `v` (`f32` lanes of form `s`) rounded as `dropped` says to a float of a five-bit exponent (bias
+/// 15) and `mantissa` fraction bits, signed or not, held in an `f32` (see the module docs).
+fn float_rounded(
     fb: &mut FunctionBuilder<'_>,
     s: Form,
     v: Value,
-    mantissa: u8,
-    signed: bool,
+    (mantissa, signed): (u8, bool),
+    dropped: Dropped,
 ) -> BResult<Value> {
     let m = match mantissa {
         1..=10 => u32::from(mantissa),
@@ -217,17 +243,9 @@ fn float_nearest_even(
     let k = |fb: &mut FunctionBuilder<'_>, bits: u32| splat(fb, u, u64::from(bits));
     let ut = ty(fb, u)?;
     let ft = ty(fb, f)?;
-    let one = k(fb, 1)?;
-    // `x` rounded to nearest even at bit `shift`: plus `2^(shift-1) - 1` and the lowest kept bit.
-    let round = |fb: &mut FunctionBuilder<'_>, x: Value, shift: Value| -> BResult<Value> {
-        let kept = fb.binary(BinOp::ShiftRightLogical, x, shift)?;
-        let lsb = fb.binary(BinOp::BitwiseAnd, kept, one)?;
-        let below = fb.binary(BinOp::ISub, shift, one)?;
-        let half = fb.binary(BinOp::ShiftLeftLogical, one, below)?;
-        let bias = fb.binary(BinOp::ISub, half, one)?;
-        let x = fb.binary(BinOp::IAdd, x, bias)?;
-        let x = fb.binary(BinOp::IAdd, x, lsb)?;
-        fb.binary(BinOp::ShiftRightLogical, x, shift)
+    let nearest = match dropped {
+        Dropped::NearestEven => Some(k(fb, 1)?),
+        Dropped::TowardZero => None,
     };
     let bits = fb.convert(ConvOp::Bitcast, v, ut)?;
     let sign_bit = k(fb, 0x8000_0000)?;
@@ -235,14 +253,22 @@ fn float_nearest_even(
     let abs_mask = k(fb, 0x7FFF_FFFF)?;
     let a = fb.binary(BinOp::BitwiseAnd, bits, abs_mask)?;
     // A normal value: its bits rounded at the format's last fraction bit, a carry into the
-    // exponent included.
-    let dropped = k(fb, 23 - m)?;
-    let normal = round(fb, a, dropped)?;
-    let normal = fb.binary(BinOp::ShiftLeftLogical, normal, dropped)?;
-    // A denormal one: its multiples of `2^-(14 + m)`, `mant * 2^(e - 150)` for the biased
-    // exponent `e < 113` (an `f32` denormal, `e = 0`, is below 2^-126 and rounds to 0), so
-    // `mant` rounded at bit `136 - m - e`, that shift held in [1, 31] (a value of 31 rounds to
-    // 0 there, and a larger exponent's lane is the normal one's).
+    // exponent included, or the significand bits below it dropped.
+    let normal = match nearest {
+        Some(one) => {
+            let low = k(fb, 23 - m)?;
+            let kept = nearest_shift(fb, a, low, one)?;
+            fb.binary(BinOp::ShiftLeftLogical, kept, low)?
+        }
+        None => {
+            let keep = k(fb, u32::MAX << (23 - m))?;
+            fb.binary(BinOp::BitwiseAnd, a, keep)?
+        }
+    };
+    // A denormal one: its multiples of `2^-(14 + m)`. The value is `man * 2^(e - 150)` for the
+    // biased exponent `e < 113` (an `f32` denormal, `e = 0`, is below 2^-126 and has none), so
+    // `man` rounded or cut at bit `136 - m - e`. To round, that shift is held in [1, 31]: a value
+    // of 31 rounds to 0 there, and a larger exponent's lane is the normal one's.
     let k23 = k(fb, 23)?;
     let e = fb.binary(BinOp::ShiftRightLogical, a, k23)?;
     let man_mask = k(fb, 0x7F_FFFF)?;
@@ -252,8 +278,16 @@ fn float_nearest_even(
     let base = k(fb, 136 - m)?;
     let shift = fb.binary(BinOp::ISub, base, e)?;
     let k31 = k(fb, 31)?;
-    let shift = fb.glsl(GlslOp::UClamp, &[shift, one, k31])?;
-    let units = round(fb, man, shift)?;
+    let units = match nearest {
+        Some(one) => {
+            let shift = fb.glsl(GlslOp::UClamp, &[shift, one, k31])?;
+            nearest_shift(fb, man, shift, one)?
+        }
+        None => {
+            let shift = fb.glsl(GlslOp::UMin, &[shift, k31])?;
+            fb.binary(BinOp::ShiftRightLogical, man, shift)?
+        }
+    };
     let units = fb.convert(ConvOp::ConvertUToF, units, ft)?;
     let step = fsplat(fb, f, 2f64.powi(-14 - i32::from(mantissa)))?;
     let denormal = fb.binary(BinOp::FMul, units, step)?;
@@ -261,84 +295,24 @@ fn float_nearest_even(
     let smallest_normal = k(fb, 0x3880_0000)?;
     let is_normal = fb.binary(BinOp::UGreaterThanEqual, a, smallest_normal)?;
     let mag = fb.select(is_normal, normal, denormal)?;
-    // From 2^16, past the largest finite value rounded up (an infinity included): infinity.
-    let past = k(fb, 0x4780_0000)?;
-    let infinity = k(fb, 0x7F80_0000)?;
-    let is_past = fb.binary(BinOp::UGreaterThanEqual, mag, past)?;
-    let mag = fb.select(is_past, infinity, mag)?;
-    let out = if signed {
-        fb.binary(BinOp::BitwiseOr, sign, mag)?
-    } else {
-        let zero = k(fb, 0)?;
-        let negative = fb.binary(BinOp::INotEqual, sign, zero)?;
-        fb.select(negative, zero, mag)?
+    let (mag, infinity) = match dropped {
+        // From 2^16, past the largest finite value rounded up (an infinity included): infinity.
+        Dropped::NearestEven => {
+            let past = k(fb, 0x4780_0000)?;
+            let infinity = k(fb, 0x7F80_0000)?;
+            let is_past = fb.binary(BinOp::UGreaterThanEqual, mag, past)?;
+            (fb.select(is_past, infinity, mag)?, infinity)
+        }
+        // Past the largest finite value (and infinity and NaN, chosen below): the largest.
+        Dropped::TowardZero => {
+            let largest = k(fb, 0x4700_0000 | (((1 << m) - 1) << (23 - m)))?;
+            let past = fb.binary(BinOp::UGreaterThanEqual, a, largest)?;
+            let mag = fb.select(past, largest, mag)?;
+            let infinity = k(fb, 0x7F80_0000)?;
+            let is_infinite = fb.binary(BinOp::IEqual, a, infinity)?;
+            (fb.select(is_infinite, infinity, mag)?, infinity)
+        }
     };
-    let is_nan = fb.binary(BinOp::UGreaterThan, a, infinity)?;
-    let quiet = k(fb, 0x7FC0_0000)?;
-    let out = fb.select(is_nan, quiet, out)?;
-    fb.convert(ConvOp::Bitcast, out, ft)
-}
-
-/// `v` (`f32` lanes of form `s`) rounded toward zero to a float of a five-bit exponent (bias 15)
-/// and `mantissa` fraction bits, signed or not, held in an `f32` (see the module docs).
-fn float_toward_zero(
-    fb: &mut FunctionBuilder<'_>,
-    s: Form,
-    v: Value,
-    mantissa: u8,
-    signed: bool,
-) -> BResult<Value> {
-    let m = match mantissa {
-        1..=10 => u32::from(mantissa),
-        _ => return Err(malformed()),
-    };
-    let u = Form {
-        held: Held::Int {
-            bits: 32,
-            container: 32,
-        },
-        lanes: s.lanes,
-    };
-    let f = u.with(Held::Float(FloatFmt::F32));
-    let k = |fb: &mut FunctionBuilder<'_>, bits: u32| splat(fb, u, u64::from(bits));
-    let ut = ty(fb, u)?;
-    let ft = ty(fb, f)?;
-    let bits = fb.convert(ConvOp::Bitcast, v, ut)?;
-    let sign_bit = k(fb, 0x8000_0000)?;
-    let sign = fb.binary(BinOp::BitwiseAnd, bits, sign_bit)?;
-    let abs_mask = k(fb, 0x7FFF_FFFF)?;
-    let a = fb.binary(BinOp::BitwiseAnd, bits, abs_mask)?;
-    // A normal value: the significand bits below the format's `m` dropped.
-    let keep = k(fb, u32::MAX << (23 - m))?;
-    let normal = fb.binary(BinOp::BitwiseAnd, a, keep)?;
-    // A denormal one: the whole multiples of `2^-(14 + m)` below the value. The value is `mant *
-    // 2^(e - 150)` for the biased exponent `e < 113` (an `f32` denormal, `e = 0`, is below
-    // 2^-126 and has none), so `mant >> (136 - m - e)` of them.
-    let k23 = k(fb, 23)?;
-    let e = fb.binary(BinOp::ShiftRightLogical, a, k23)?;
-    let man_mask = k(fb, 0x7F_FFFF)?;
-    let man = fb.binary(BinOp::BitwiseAnd, a, man_mask)?;
-    let lead = k(fb, 0x80_0000)?;
-    let man = fb.binary(BinOp::BitwiseOr, man, lead)?;
-    let base = k(fb, 136 - m)?;
-    let shift = fb.binary(BinOp::ISub, base, e)?;
-    let k31 = k(fb, 31)?;
-    let shift = fb.glsl(GlslOp::UMin, &[shift, k31])?;
-    let units = fb.binary(BinOp::ShiftRightLogical, man, shift)?;
-    let units = fb.convert(ConvOp::ConvertUToF, units, ft)?;
-    let step = fsplat(fb, f, 2f64.powi(-14 - i32::from(mantissa)))?;
-    let denormal = fb.binary(BinOp::FMul, units, step)?;
-    let denormal = fb.convert(ConvOp::Bitcast, denormal, ut)?;
-    let smallest_normal = k(fb, 0x3880_0000)?;
-    let is_normal = fb.binary(BinOp::UGreaterThanEqual, a, smallest_normal)?;
-    let mag = fb.select(is_normal, normal, denormal)?;
-    // Past the largest finite value (and infinity and NaN, chosen below): the largest.
-    let largest = k(fb, 0x4700_0000 | (((1 << m) - 1) << (23 - m)))?;
-    let past = fb.binary(BinOp::UGreaterThanEqual, a, largest)?;
-    let mag = fb.select(past, largest, mag)?;
-    let infinity = k(fb, 0x7F80_0000)?;
-    let is_infinite = fb.binary(BinOp::IEqual, a, infinity)?;
-    let mag = fb.select(is_infinite, infinity, mag)?;
     let out = if signed {
         fb.binary(BinOp::BitwiseOr, sign, mag)?
     } else {
