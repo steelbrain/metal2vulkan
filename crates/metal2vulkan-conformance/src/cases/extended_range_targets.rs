@@ -294,24 +294,23 @@ pub(super) fn half_bytes() -> Vec<u8> {
 ///
 /// A `BGRA10_XR` blend that reads the destination's alpha or color in a factor, or subtracts the
 /// source from the destination, runs in the fragment function too, on the destination it reads,
-/// and announces the same three.
+/// and announces the same three. So does a `BGR10_XR` blend with a destination color factor or a
+/// reverse subtraction. One whose destination's factor is the saturated source alpha, zero over a
+/// destination alpha of one, runs there from the source alone and announces the blend's note only.
 ///
 /// A blend the family does not draw is a panic here, so a new one is classified before it is
 /// recorded. Every texel still compares exactly: a difference is the gap the notes describe.
 pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
     use metal2vulkan::metal::BlendFactor as F;
-    let reads = |factor| {
-        matches!(
-            factor,
-            F::DestinationAlpha
-                | F::OneMinusDestinationAlpha
-                | F::DestinationColor
-                | F::OneMinusDestinationColor
-                | F::SourceAlphaSaturated
-        )
+    let reads = |factor| match factor {
+        F::DestinationColor | F::OneMinusDestinationColor => true,
+        F::DestinationAlpha | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated => {
+            format == PixelFormat::BGRA10XR
+        }
+        _ => false,
     };
     let destination = |blend: &Blend| {
-        format == PixelFormat::BGRA10XR
+        matches!(format, PixelFormat::BGR10XR | PixelFormat::BGRA10XR)
             && (reads(blend.source_rgb)
                 || reads(blend.destination_rgb)
                 || blend.rgb == BlendOperation::ReverseSubtract)
@@ -328,6 +327,7 @@ pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<A
         _ if destination(blend) => false,
         (F::One, F::Zero) => return Vec::new(),
         (F::SourceAlpha, F::OneMinusSourceAlpha) | (F::Zero, F::One) => false,
+        (F::One, F::SourceAlphaSaturated) if format == PixelFormat::BGR10XR => false,
         (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
         // `BGR10_XR`'s blends of a destination factor of the source's color: through a second
         // output, whose factor Vulkan clamps to the unit range, outside the window.

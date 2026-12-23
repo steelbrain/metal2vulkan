@@ -40,6 +40,11 @@
 //! computes Metal's over the destination it reads
 //! (`pipeline::extended_blend::takes_shader_blend`), on a device that orders that read.
 //!
+//! Four more draw them into the `BGR10_XR` target under a blend that no Vulkan blend of its codes
+//! gives either (`DECODED_BLENDS`): a destination color factor, a reverse subtraction, and the
+//! saturated source alpha as the destination's factor, which is zero where the destination's alpha
+//! is one, so the target stores the source.
+//!
 //! Four more cases ([`raw_masked`]) draw the same sources into the `BGR10_XR` target's same
 //! destination under a write mask of some of its channels, and record what Metal's store leaves in
 //! the two top bits under a mask ([`RawMaskedDraw`]).
@@ -183,14 +188,45 @@ const SOURCE_COLOR_BLENDS: [(&str, &str, BlendFactor, BlendFactor); 2] = [
     ),
 ];
 
+/// A blend of one equation for color and alpha alike.
+const fn both(source: BlendFactor, destination: BlendFactor, operation: BlendOperation) -> Blend {
+    let equation = (source, destination, operation);
+    Blend::separate(equation, equation)
+}
+
+/// The `BGR10_XR` blends whose equation needs the destination's decoded color or the difference
+/// from it: a case's name, its blend's name, and the blend.
+const DECODED_BLENDS: [(&str, &str, Blend); 4] = {
+    use BlendFactor as F;
+    const ADD: BlendOperation = BlendOperation::Add;
+    [
+        (
+            "xr-blend-bgr10xr-multiply",
+            "multiply",
+            both(F::DestinationColor, F::Zero, ADD),
+        ),
+        (
+            "xr-blend-bgr10xr-exclusion",
+            "exclusion",
+            both(F::OneMinusDestinationColor, F::OneMinusSourceColor, ADD),
+        ),
+        (
+            "xr-blend-bgr10xr-reverse",
+            "reverse",
+            both(F::One, F::One, BlendOperation::ReverseSubtract),
+        ),
+        (
+            "xr-blend-bgr10xr-saturated-destination",
+            "saturated-destination",
+            both(F::One, F::SourceAlphaSaturated, ADD),
+        ),
+    ]
+};
+
 /// The `BGRA10_XR` blends of the destination's own alpha and color: a case's name, its blend's
 /// name, and the blend.
 const DESTINATION_BLENDS: [(&str, &str, Blend); 7] = {
     use BlendFactor as F;
-    const fn both(source: F, destination: F, operation: BlendOperation) -> Blend {
-        let equation = (source, destination, operation);
-        Blend::separate(equation, equation)
-    }
     const ADD: BlendOperation = BlendOperation::Add;
     [
         (
@@ -232,7 +268,7 @@ const DESTINATION_BLENDS: [(&str, &str, Blend); 7] = {
 };
 
 /// A case: one format blended under one of the three blends, `BGR10_XR` under one of
-/// `SOURCE_COLOR_BLENDS`, or `BGRA10_XR` under one of `DESTINATION_BLENDS`.
+/// `SOURCE_COLOR_BLENDS` or `DECODED_BLENDS`, or `BGRA10_XR` under one of `DESTINATION_BLENDS`.
 pub struct ExtendedRangeBlend {
     name: &'static str,
     format: Format,
@@ -296,13 +332,18 @@ pub fn all() -> Vec<ExtendedRangeBlend> {
             blend_name,
         });
     }
-    for (name, blend_name, blend) in DESTINATION_BLENDS {
-        cases.push(ExtendedRangeBlend {
-            name,
-            format: FORMATS[0],
-            blend,
-            blend_name,
-        });
+    for (blends, format) in [
+        (&DECODED_BLENDS[..], bgr10()),
+        (&DESTINATION_BLENDS[..], FORMATS[0]),
+    ] {
+        for &(name, blend_name, blend) in blends {
+            cases.push(ExtendedRangeBlend {
+                name,
+                format,
+                blend,
+                blend_name,
+            });
+        }
     }
     cases
 }
@@ -812,7 +853,10 @@ mod tests {
         assert_eq!(asked.len(), cases.len());
         assert_eq!(
             cases.len(),
-            FORMATS.len() * BLENDS.len() + SOURCE_COLOR_BLENDS.len() + DESTINATION_BLENDS.len()
+            FORMATS.len() * BLENDS.len()
+                + SOURCE_COLOR_BLENDS.len()
+                + DECODED_BLENDS.len()
+                + DESTINATION_BLENDS.len()
         );
     }
 
