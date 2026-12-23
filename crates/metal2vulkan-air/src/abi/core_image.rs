@@ -20,7 +20,7 @@
 
 use super::args::key_of;
 use super::keys::{Key, BUFFER_ACCESS, TEXTURE_ACCESS};
-use super::md::{kept_diag, node_ops, Ops, Site, Tok};
+use super::md::{EntryHead, Ops};
 use super::{Access, CoreImageKernel, CoreImageOutput, CoreImageParam, CoreImageRole};
 use crate::budget::Meter;
 use crate::error::Error;
@@ -30,8 +30,10 @@ use crate::ir::{MdId, Module};
 /// The named list, for error locations.
 pub(super) const LIST: &str = "air.ci";
 
-/// The attributes every input node may carry (an output takes only `air.arg_type_name`).
-const NAMES: &[Key] = &[Key::ArgTypeName, Key::ArgName];
+/// The attributes every input node may carry.
+pub(super) const NAMES: &[Key] = &[Key::ArgTypeName, Key::ArgName];
+/// The attributes an output node may carry.
+pub(super) const RESULT_NAMES: &[Key] = &[Key::ArgTypeName];
 /// The attributes of `air.ci_texture`.
 const TEXTURE: &[Key] = &[
     Key::LocationCount,
@@ -51,29 +53,12 @@ const POINTER: &[Key] = &[
 
 /// Decode one `!air.ci` entry.
 pub(super) fn kernel(m: &Module, id: MdId, meter: &mut Meter) -> Result<CoreImageKernel, Error> {
-    meter.tick(1)?;
-    let module_site = Site::module();
     let key = Some(LIST);
-    let mut n = Ops::node(m, id, module_site.clone())?;
-    let func = match n.next(key)? {
-        Tok::Func(f) => f,
-        _ => return Err(module_site.err(AbiError::BadValue, key)),
-    };
-    let name = m
-        .func(func)
-        .and_then(|f| m.symbols().get(f.name))
-        .ok_or_else(|| module_site.err(AbiError::BadValue, key))?;
-    let name = kept_diag(name, meter)?;
-    let site = Site {
-        entry: Some(name.clone()),
-        arg: None,
-    };
-    n.site = site.clone();
-    let outputs_node = n.child(key)?;
-    let inputs_node = n.child(key)?;
-    n.finish()?;
+    let head = EntryHead::read(m, id, (key, key), meter)?;
+    let site = &head.site;
+    head.rest.finish()?;
 
-    let output = match node_ops(m, outputs_node).ok_or_else(|| site.err(AbiError::BadValue, key))? {
+    let output = match head.outputs {
         [] => None,
         [op] => {
             meter.tick(1)?;
@@ -83,7 +68,7 @@ pub(super) fn kernel(m: &Module, id: MdId, meter: &mut Meter) -> Result<CoreImag
                 Key::CiBuiltin => {}
                 other => return Err(site.err(AbiError::UnknownKey, Some(other.name()))),
             }
-            let a = attrs(&mut o, &[&[Key::ArgTypeName]], meter)?;
+            let a = attrs(&mut o, &[RESULT_NAMES], meter)?;
             Some(CoreImageOutput {
                 type_name: a.type_name,
             })
@@ -92,15 +77,10 @@ pub(super) fn kernel(m: &Module, id: MdId, meter: &mut Meter) -> Result<CoreImag
         _ => return Err(site.err(AbiError::SignatureMismatch, key)),
     };
 
-    let input_ids = node_ops(m, inputs_node).ok_or_else(|| site.err(AbiError::BadValue, key))?;
     let mut params = Vec::new();
-    meter.reserve(&mut params, input_ids.len())?;
-    for &op in input_ids {
-        meter.tick(1)?;
-        let op = op.ok_or_else(|| site.err(AbiError::BadValue, key))?;
-        let mut i = Ops::node(m, op, site.clone())?;
-        let param = i.u32(key)?;
-        i.site.arg = Some(param);
+    meter.reserve(&mut params, head.inputs.len())?;
+    for &op in head.inputs {
+        let (param, mut i) = head.input(m, op, key, meter)?;
         let role_key = key_of(&mut i)?;
         let allowed: &[&[Key]] = match role_key {
             Key::CiTexture => &[NAMES, TEXTURE],
@@ -141,18 +121,18 @@ pub(super) fn kernel(m: &Module, id: MdId, meter: &mut Meter) -> Result<CoreImag
         });
     }
     Ok(CoreImageKernel {
-        func,
+        func: head.func,
         params,
         output,
-        name,
+        name: head.name,
     })
 }
 
 /// The attributes of one node, as read.
 #[derive(Default)]
-struct Attrs {
-    type_name: Option<DiagName>,
-    name: Option<DiagName>,
+pub(super) struct Attrs {
+    pub type_name: Option<DiagName>,
+    pub name: Option<DiagName>,
     access: Option<Access>,
     location_count: Option<u32>,
     size: Option<u32>,
@@ -161,7 +141,11 @@ struct Attrs {
 
 /// Read attributes until the node ends. A key outside `allowed` is `UnknownKey`; a repeated key,
 /// or a second access key, is `BadValue`.
-fn attrs(ops: &mut Ops<'_>, allowed: &[&[Key]], meter: &mut Meter) -> Result<Attrs, Error> {
+pub(super) fn attrs(
+    ops: &mut Ops<'_>,
+    allowed: &[&[Key]],
+    meter: &mut Meter,
+) -> Result<Attrs, Error> {
     let mut a = Attrs::default();
     while !ops.is_done() {
         meter.tick(1)?;

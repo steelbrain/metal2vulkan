@@ -2,7 +2,7 @@
 
 use super::args::Cx;
 use super::md::{
-    abi_error, diag, kept_bytes, kept_diag, node_ops, saw, saw_str, tok, Ops, Site, Tok,
+    abi_error, diag, kept_bytes, kept_diag, node_ops, saw, saw_str, tok, EntryHead, Ops, Site, Tok,
 };
 use super::sampler::decode_global;
 use super::structs::Structs;
@@ -564,27 +564,16 @@ fn entry(
     id: MdId,
     mismatched: bool,
 ) -> Result<EntryPoint, Error> {
-    cx.meter.tick(1)?;
     let m = cx.m;
-    let module_site = Site::module();
     let list = NAMED.iter().find(|(_, k)| *k == stage).map(|&(s, _)| s);
-    let mut n = Ops::node(m, id, module_site.clone())?;
-    let func = match n.next(list)? {
-        Tok::Func(f) => f,
-        _ => return Err(module_site.err(AbiError::BadValue, list)),
-    };
-    let name = m
-        .func(func)
-        .and_then(|f| m.symbols().get(f.name))
-        .ok_or_else(|| module_site.err(AbiError::BadValue, list))?;
-    let name = kept_diag(name, cx.meter)?;
-    let site = Site {
-        entry: Some(name.clone()),
-        arg: None,
-    };
-    n.site = site.clone();
-    let outputs_node = n.child(None)?;
-    let inputs_node = n.child(None)?;
+    let EntryHead {
+        func,
+        name,
+        site,
+        outputs: output_ids,
+        inputs: input_ids,
+        rest: mut n,
+    } = EntryHead::read(m, id, (list, None), cx.meter)?;
     let mut stage = match stage {
         Named::Kernel => Stage::Kernel {
             max_total_threads: None,
@@ -601,14 +590,12 @@ fn entry(
         Named::Mesh => Stage::Mesh {
             max_total_threads: None,
         },
-        _ => return Err(module_site.err(AbiError::BadValue, list)),
+        _ => return Err(Site::module().err(AbiError::BadValue, list)),
     };
     let mut user_annotation = None;
     while !n.is_done() {
         stage_attribute(m, &mut n, &mut stage, &mut user_annotation, &site, cx.meter)?;
     }
-    let output_ids = node_ops(m, outputs_node).ok_or_else(|| site.err(AbiError::BadValue, None))?;
-    let input_ids = node_ops(m, inputs_node).ok_or_else(|| site.err(AbiError::BadValue, None))?;
     // Kernels, object and mesh functions return nothing: a mesh function's outputs are its
     // `air.mesh` argument.
     if matches!(

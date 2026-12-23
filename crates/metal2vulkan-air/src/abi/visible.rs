@@ -20,77 +20,57 @@
 //! are ordinary functions of the module). Everything else is strict: an unknown key, a missing
 //! operand, or a repeated attribute is an [`AbiError`].
 
+use super::args::key_of;
+use super::core_image::{attrs, NAMES, RESULT_NAMES};
 use super::keys::Key;
-use super::md::{kept_diag, node_ops, saw_str, Ops, Site, Tok};
+use super::md::{saw_str, EntryHead, Ops, Site, Tok};
 use super::{
     Stitching, StitchingArgument, StitchingType, VisibleFunction, VisibleOutput, VisibleParam,
     VisibleParamKind,
 };
 use crate::budget::Meter;
+use crate::error::AbiError;
 use crate::error::Error;
-use crate::error::{AbiError, DiagName};
 use crate::ir::{FuncId, MdId, Module};
 
 /// Decode one `!air.visible` entry.
 pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<VisibleFunction, Error> {
-    meter.tick(1)?;
-    let module_site = Site::module();
     let key = Some("air.visible");
-    let mut n = Ops::node(m, id, module_site.clone())?;
-    let func = match n.next(key)? {
-        Tok::Func(f) => f,
-        _ => return Err(module_site.err(AbiError::BadValue, key)),
-    };
-    let name = m
-        .func(func)
-        .and_then(|f| m.symbols().get(f.name))
-        .ok_or_else(|| module_site.err(AbiError::BadValue, key))?;
-    let name = kept_diag(name, meter)?;
-    let site = Site {
-        entry: Some(name.clone()),
-        arg: None,
-    };
-    n.site = site.clone();
-    let outputs_node = n.child(key)?;
-    let inputs_node = n.child(key)?;
+    let mut head = EntryHead::read(m, id, (key, key), meter)?;
+    let n = &mut head.rest;
     let stitching = if n.is_done() {
         None
     } else {
-        Some(stitching(m, n.child(key)?, &site, meter)?)
+        Some(stitching(m, n.child(key)?, &head.site, meter)?)
     };
     n.finish()?;
+    let site = &head.site;
 
-    let output_ids = node_ops(m, outputs_node).ok_or_else(|| site.err(AbiError::BadValue, key))?;
     let mut outputs = Vec::new();
-    meter.reserve(&mut outputs, output_ids.len())?;
-    for &op in output_ids {
+    meter.reserve(&mut outputs, head.outputs.len())?;
+    for &op in head.outputs {
         meter.tick(1)?;
         let op = op.ok_or_else(|| site.err(AbiError::BadValue, key))?;
         let mut o = Ops::node(m, op, site.clone())?;
-        match role(&mut o)? {
+        match key_of(&mut o)? {
             Key::VisibleOutput => {}
             other => return Err(site.err(AbiError::UnknownKey, Some(other.name()))),
         }
-        let (type_name, arg_name) = attrs(&mut o, meter)?;
-        if arg_name.is_some() {
-            return Err(site.err(AbiError::UnknownKey, Some(Key::ArgName.name())));
-        }
+        let type_name = attrs(&mut o, &[RESULT_NAMES], meter)?.type_name;
         outputs.push(VisibleOutput { type_name });
     }
 
-    let input_ids = node_ops(m, inputs_node).ok_or_else(|| site.err(AbiError::BadValue, key))?;
     let mut params = Vec::new();
-    meter.reserve(&mut params, input_ids.len())?;
-    for &op in input_ids {
-        meter.tick(1)?;
-        let op = op.ok_or_else(|| site.err(AbiError::BadValue, key))?;
-        let mut i = Ops::node(m, op, site.clone())?;
-        let param = i.u32(key)?;
-        i.site.arg = Some(param);
-        let kind = match role(&mut i)? {
+    meter.reserve(&mut params, head.inputs.len())?;
+    for &op in head.inputs {
+        let (param, mut i) = head.input(m, op, key, meter)?;
+        let kind = match key_of(&mut i)? {
             Key::VisibleInput => {
-                let (type_name, name) = attrs(&mut i, meter)?;
-                VisibleParamKind::Input { type_name, name }
+                let a = attrs(&mut i, &[NAMES], meter)?;
+                VisibleParamKind::Input {
+                    type_name: a.type_name,
+                    name: a.name,
+                }
             }
             Key::VisiblePadding => {
                 i.finish()?;
@@ -101,41 +81,12 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
         params.push(VisibleParam { param, kind });
     }
     Ok(VisibleFunction {
-        func,
+        func: head.func,
         params,
         outputs,
         stitching,
-        name,
+        name: head.name,
     })
-}
-
-/// The role key of a visible input or output node; a string the ABI does not define is
-/// `UnknownKey`, naming it.
-fn role(ops: &mut Ops<'_>) -> Result<Key, Error> {
-    let s = ops.string(None)?;
-    Key::parse(s).ok_or_else(|| ops.site.unknown(None, saw_str(s)))
-}
-
-/// `air.arg_type_name` and `air.arg_name`, each at most once, until the node ends.
-fn attrs(
-    ops: &mut Ops<'_>,
-    meter: &mut Meter,
-) -> Result<(Option<DiagName>, Option<DiagName>), Error> {
-    let (mut type_name, mut name) = (None, None);
-    while !ops.is_done() {
-        meter.tick(1)?;
-        let k = role(ops)?;
-        let slot = match k {
-            Key::ArgTypeName => &mut type_name,
-            Key::ArgName => &mut name,
-            other => return Err(ops.site.err(AbiError::UnknownKey, Some(other.name()))),
-        };
-        if slot.is_some() {
-            return Err(ops.site.err(AbiError::BadValue, Some(k.name())));
-        }
-        *slot = Some(ops.diag(Some(k.name()), meter)?);
-    }
-    Ok((type_name, name))
 }
 
 const STITCHING_INFO: &str = "air.stitching_info";

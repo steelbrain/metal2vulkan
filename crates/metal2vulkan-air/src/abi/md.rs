@@ -310,3 +310,73 @@ pub(super) fn kept_bytes(bytes: &[u8], meter: &mut Meter) -> Result<Box<[u8]>, E
     meter.charge(bytes.len())?;
     Ok(bytes.into())
 }
+
+/// The head the entries of `!air.<stage>`, `!air.visible` and `!air.ci` share: `!{ptr @fn,
+/// !outputs, !inputs, ...}`.
+pub(super) struct EntryHead<'m> {
+    pub func: FuncId,
+    pub name: DiagName,
+    /// The function's own site.
+    pub site: Site,
+    pub outputs: &'m [Option<MdId>],
+    pub inputs: &'m [Option<MdId>],
+    /// The entry's operands after these.
+    pub rest: Ops<'m>,
+}
+
+impl<'m> EntryHead<'m> {
+    /// Read the head of entry `id`. An error names `list` until the function is known, and `key`
+    /// from there on.
+    pub fn read(
+        m: &'m Module,
+        id: MdId,
+        (list, key): (Option<&'static str>, Option<&'static str>),
+        meter: &mut Meter,
+    ) -> Result<EntryHead<'m>, Error> {
+        meter.tick(1)?;
+        let module_site = Site::module();
+        let mut rest = Ops::node(m, id, module_site.clone())?;
+        let func = match rest.next(list)? {
+            Tok::Func(f) => f,
+            _ => return Err(module_site.err(AbiError::BadValue, list)),
+        };
+        let name = m
+            .func(func)
+            .and_then(|f| m.symbols().get(f.name))
+            .ok_or_else(|| module_site.err(AbiError::BadValue, list))?;
+        let name = kept_diag(name, meter)?;
+        let site = Site {
+            entry: Some(name.clone()),
+            arg: None,
+        };
+        rest.site = site.clone();
+        let nodes = [rest.child(key)?, rest.child(key)?];
+        let [outputs, inputs] =
+            nodes.map(|n| node_ops(m, n).ok_or_else(|| site.err(AbiError::BadValue, key)));
+        Ok(EntryHead {
+            func,
+            name,
+            outputs: outputs?,
+            inputs: inputs?,
+            site,
+            rest,
+        })
+    }
+
+    /// Input node `op`, whose first operand is the parameter's index: the index, and the node's
+    /// operands after it, at the parameter's own site.
+    pub fn input(
+        &self,
+        m: &'m Module,
+        op: Option<MdId>,
+        key: Option<&'static str>,
+        meter: &mut Meter,
+    ) -> Result<(u32, Ops<'m>), Error> {
+        meter.tick(1)?;
+        let op = op.ok_or_else(|| self.site.err(AbiError::BadValue, key))?;
+        let mut i = Ops::node(m, op, self.site.clone())?;
+        let param = i.u32(key)?;
+        i.site.arg = Some(param);
+        Ok((param, i))
+    }
+}
