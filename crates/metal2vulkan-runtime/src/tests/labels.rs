@@ -572,6 +572,7 @@ labels! {
     ExtendedRangeTargets = "extended_range_targets",
     ExtendedRangeViews = "extended_range_views",
     FailedDeviceIdleWait = "failed_device_idle_wait",
+    FailedDrawBinds = "failed_draw_binds",
     FailedIdleWait = "failed_idle_wait",
     FailedRecordMaking = "failed_record_making",
     FailedRecordMakingSurface = "failed_record_making_surface",

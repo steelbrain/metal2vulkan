@@ -48,7 +48,7 @@
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
         each_device, each_device_with, push_window_128, Options,
@@ -164,7 +164,7 @@ BUFFER_META"#;
     /// A fragment function that writes its `user(locn0)` colour plus `width` `float4` buffer
     /// arguments at indices 0 and on, each read at element 0, a read checked against the
     /// buffer's bounds.
-    fn wide_fragment(width: u32) -> String {
+    pub(crate) fn wide_fragment(width: u32) -> String {
         let args: String = (0..width)
             .map(|k| {
                 format!(

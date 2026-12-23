@@ -116,6 +116,9 @@ pub(crate) struct Ring {
     /// (`crate::memory::MakerTest::Fail`), once the ring has it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) park: Mutex<Option<std::sync::Arc<std::sync::Barrier>>>,
+    /// For the device tests: the takes that fail out of device memory from now.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail: std::sync::atomic::AtomicU32,
 }
 
 struct State {
@@ -250,6 +253,8 @@ impl Ring {
             changed: Condvar::new(),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             park: Mutex::new(None),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -260,6 +265,18 @@ impl Ring {
     /// the block-maker thread or another take makes a block (a wait for the block-maker thread is
     /// counted), and makes one itself where neither does.
     fn take(&self, core: &Core) -> Result<Chunk, Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (self.fail)
+            .try_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |left| left.checked_sub(1),
+            )
+            .is_ok()
+        {
+            let failed = vk::Result::ERROR_OUT_OF_DEVICE_MEMORY;
+            return Err(Error::vulkan("vkAllocateMemory")(failed));
+        }
         let mut state = lock(&self.state);
         // When this take began to wait for the block-maker thread's block.
         let mut since = None;

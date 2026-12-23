@@ -72,6 +72,7 @@ mod export;
 pub(crate) mod exported_overs;
 mod extended_contents;
 mod extended_range;
+mod failed_draws;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod failed_records;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
