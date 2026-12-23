@@ -2,7 +2,8 @@
 //! `engine/wps_shuffles`, each run through the runtime under the validation layer, give the CPU's
 //! answer exactly. Whether the rule fires for a kernel on this device is read from the module the
 //! translator compiles for the opened device's queried description (its strategy census), and
-//! printed. It times nothing.
+//! printed. A small kernel whose only exchanges are matrix products, which the rule emulates
+//! whatever its size, gives its exact products alike. They time nothing.
 
 use super::engine_compute::case;
 use super::*;
@@ -118,5 +119,82 @@ fn the_widest_pin_rule_s_integer_kernels_give_their_exact_answers_through_the_ru
             words(&ran.output) == answer,
             "{entry}: the runtime's output"
         );
+    }
+}
+
+/// The 8x8 product `a * b + c` of the small integers at 0, 64 and 128 of `input`.
+fn product(input: &[u8]) -> Vec<f32> {
+    let at = |matrix: usize, r: usize, c: usize| f32::from(input[64 * matrix + 8 * r + c]);
+    (0..64)
+        .map(|i| {
+            let (r, c) = (i / 8, i % 8);
+            at(2, r, c) + (0..8).map(|k| at(0, r, k) * at(1, k, c)).sum::<f32>()
+        })
+        .collect()
+}
+
+/// `dsm_uniform`'s `float` and `half` products, whose cells are integers a `half` holds, in
+/// threadgroups of one simdgroup to sixteen: each lane writes its two cells of either.
+#[test]
+fn a_small_kernel_of_matrix_products_gives_its_exact_answers_through_the_runtime() {
+    let entry = "dsm_uniform";
+    let bitcode = llvm_assemble(&engine_dir().join("dsm_uniform.ll")).unwrap();
+    eprintln!(
+        "{entry}: the widest-pin rule fires on this device: {}",
+        fires(entry, &bitcode)
+    );
+    let cells: Vec<u8> = (0..192u32).map(|i| (i * 7 % 11) as u8).collect();
+    let floats: Vec<u8> = (cells.iter())
+        .flat_map(|&x| f32::from(x).to_le_bytes())
+        .collect();
+    let halves: Vec<u8> = (cells.iter())
+        .flat_map(|&x| half_bits(x).to_le_bytes())
+        .collect();
+    let answer = product(&cells);
+    let threads = 1024usize;
+    // Lane `l` holds cells `(row, col)` and `(row, col + 1)`.
+    let want: Vec<u32> = (0..2 * threads)
+        .map(|i| {
+            let l = i / 2 % 32;
+            let row = (l >> 1 & 3) | (l >> 4 << 2);
+            let col = (l >> 3 & 1) * 4 + (l & 1) * 2;
+            answer[8 * row + col + i % 2].to_bits()
+        })
+        .collect();
+    for group in [32, 64, 512] {
+        let mut kernel = case(
+            entry,
+            floats.clone(),
+            Dispatch::Threads {
+                threads: [threads as u32, 1, 1],
+                threads_per_group: [group, 1, 1],
+            },
+        );
+        kernel.buffers.insert(1, halves.clone());
+        let length = 16 * threads;
+        kernel.buffers.insert(2, vec![0; length]);
+        kernel.output = ComputeOutput::Buffer {
+            binding: 2,
+            offset: 0,
+            length: length as u64,
+        };
+        let ran = super::engine_compute::run_through_runtime(&kernel, &bitcode).unwrap();
+        let got = words(&ran.output);
+        assert!(
+            got[..want.len()] == want,
+            "{entry}, {group}: the float cells"
+        );
+        assert!(
+            got[want.len()..] == want,
+            "{entry}, {group}: the half cells"
+        );
+    }
+}
+
+/// The `half` of `x`, below 16.
+fn half_bits(x: u8) -> u16 {
+    match x.checked_ilog2() {
+        Some(e) => ((15 + e as u16) << 10) | ((u16::from(x) << (10 - e)) & 0x3FF),
+        None => 0,
     }
 }
