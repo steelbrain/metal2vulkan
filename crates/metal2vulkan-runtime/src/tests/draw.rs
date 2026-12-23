@@ -369,6 +369,28 @@ pub(crate) mod on_device {
         (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{format:?}: {error}"))
     }
 
+    /// A two-layer colour target and a shader-readable 2D view of each slice.
+    pub(crate) fn two_slices(device: &Device) -> (Texture, [Texture; 2]) {
+        let format = PixelFormat::RGBA8Unorm;
+        device.grant_indices(IndexClass::Texture, 4096, 2).unwrap();
+        let mut desc = TextureDescriptor::new(TextureType::Type2DArray, format, SIDE, SIDE);
+        desc.array_length = 2;
+        desc.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+        desc.storage_mode = StorageMode::Shared;
+        let root = device.new_texture_for_views(&desc).unwrap();
+        let views = [0u32, 1].map(|layer| {
+            root.new_texture_view(
+                format,
+                TextureType::Type2D,
+                0..1,
+                layer..layer + 1,
+                Some(4096 + layer),
+            )
+            .unwrap()
+        });
+        (root, views)
+    }
+
     /// The texels of `texture`, `unit` bytes each.
     pub(crate) fn read(texture: &Texture, unit: usize) -> Vec<u8> {
         let row = SIDE as usize * unit;

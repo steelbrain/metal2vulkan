@@ -17,7 +17,7 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, read, readable, run, state, Buffers, BLUE, SIDE,
+        descriptor, examples, floats, read, readable, run, state, two_slices, Buffers, BLUE, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -794,6 +794,203 @@ mod on_device {
                          {row_applies}, {barriers} in-pass barriers"
                     );
                 });
+            },
+        );
+    }
+
+    /// The vertex targets the other layer. Both slices must end up with the sampled
+    /// slice's colour, regardless of the layer the fragment renders into.
+    #[test]
+    fn layered_draws_read_the_slice_of_the_bound_view() {
+        use crate::tests::draw::on_device::library;
+        use crate::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
+        use metal2vulkan_devtools::engine_dir;
+        let Some(v) = library(&engine_dir().join("rt6_layered.ll")) else {
+            return;
+        };
+        let Some(f) = library(&engine_dir().join("tob_renders.ll")) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            v.function("rt6_layered_vertex").unwrap(),
+        )));
+        d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            f.function("tob_read").unwrap(),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.input_primitive_topology = metal2vulkan::metal::PrimitiveTopologyClass::Triangle;
+        each_device_and_without(
+            Label::LayerView,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                let (root, [left, right]) = two_slices(&device);
+                let pipeline = state(name, &device, &d);
+                let counters = device.counters();
+                let queue = device.new_command_queue(4).unwrap();
+                for (index, source, pixel) in [
+                    (1u32, &left, [255, 0, 0, 255]),
+                    (0u32, &right, [0, 0, 255, 255]),
+                ] {
+                    let command = queue.command_buffer().unwrap();
+                    let mut pass = RenderPassDescriptor::default();
+                    for (tex, red, blue) in [(&left, 1., 0.), (&right, 0., 1.)] {
+                        let c = &mut pass.color_attachments[0];
+                        c.texture = Some(tex.clone());
+                        c.load_action = LoadAction::Clear;
+                        c.store_action = StoreAction::Store;
+                        c.clear_color = crate::ClearColor::new(red, 0., blue, 1.);
+                        command
+                            .render_command_encoder(&pass)
+                            .unwrap()
+                            .end_encoding();
+                    }
+                    pass.color_attachments[0].texture = Some(root.clone());
+                    pass.color_attachments[0].load_action = LoadAction::Load;
+                    pass.render_target_array_length = 2;
+                    let mut enc = command.render_command_encoder(&pass).unwrap();
+                    let before = counters.metrics();
+                    enc.set_vertex_bytes(&index.to_le_bytes(), 0).unwrap();
+                    enc.set_fragment_texture(Some(source), 0).unwrap();
+                    enc.set_render_pipeline_state(&pipeline).unwrap();
+                    enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+                        .unwrap();
+                    enc.end_encoding();
+                    run(name, &command);
+                    let after = counters.metrics();
+                    let copies = u64::from(!source.looped());
+                    let counts = (
+                        after.attachment_loop_reads - before.attachment_loop_reads,
+                        after.attachment_in_place_reads - before.attachment_in_place_reads,
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                    );
+                    for tex in [&left, &right] {
+                        assert_eq!(read(tex, 4), pixel.repeat((SIDE * SIDE) as usize), "{name}");
+                    }
+                    assert_eq!(
+                        counts,
+                        (1 - copies, 0, copies, copies * u64::from(SIDE * SIDE * 4)),
+                        "{name}"
+                    );
+                    println!(
+                        "{name}: draw to layer {index}: loop, input, copies, bytes {counts:?}"
+                    );
+                }
+            },
+        );
+    }
+
+    /// Read each slice at the fragment's pixel and at a fixed texel. A feedback
+    /// layout transition still needs a single attachment for the whole image.
+    #[test]
+    fn two_attachment_slices_read_the_addressed_colour() {
+        let Some(library) = examples() else { return };
+        let format = PixelFormat::RGBA8Unorm;
+        let pipelines = ["own_pixel_fragment", "first_texel_fragment"].map(|shader| {
+            let mut d = descriptor(&library, shader, format);
+            let mut c = ColorAttachmentDescriptor::new(format);
+            c.write_mask = ColorWriteMask::NONE;
+            d.color_attachments[1] = Some(c);
+            d
+        });
+        each_device_and_without(
+            Label::SliceReads,
+            Without::FeedbackLoop,
+            |name, _, device| {
+                let (_, [left, right]) = two_slices(&device);
+                let [own, first] = pipelines.each_ref().map(|d| state(name, &device, d));
+                let mut buffers = Buffers::new(&device);
+                let pos = buffers.of(&device, &floats(&[-1., -1., 3., -1., -1., 3.]));
+                let tint = buffers.of(&device, &floats(&[[0., 1., 0., 0.]; 3].concat()));
+                let queue = device.new_command_queue(4).unwrap();
+                let inputs =
+                    !device.core().feedback_loop && left.takes_input() && right.takes_input();
+                let counters = device.counters();
+                // Load the two colours and read the second. Then exercise the
+                // runtime's ordering across barriers. Cache yellow from slice 0,
+                // turn it cyan by reading slice 1, then read slice 0 again.
+                // Reusing the first copy would restore yellow.
+                let a = (&own, &left);
+                let b = (&first, &left);
+                let c = (&own, &right);
+                let d = (&first, &right);
+                for (load, draws, expected) in [
+                    (true, &[c][..], (1, 0)),
+                    (true, &[d][..], (0, 1)),
+                    (false, &[a, b, c, b][..], (2, 2)),
+                    (false, &[a, b, d, b][..], (1, 3)),
+                ] {
+                    let before = counters.metrics();
+                    let command = queue.command_buffer().unwrap();
+                    let mut pass = RenderPassDescriptor::default();
+                    for (i, tex, red, blue) in [(0, &left, 1., 0.), (1, &right, 0., 1.)] {
+                        let c = &mut pass.color_attachments[i];
+                        c.texture = Some(tex.clone());
+                        c.load_action = LoadAction::Clear;
+                        c.store_action = StoreAction::Store;
+                        c.clear_color = crate::ClearColor::new(red, 0., blue, 1.);
+                    }
+                    if load {
+                        command
+                            .render_command_encoder(&pass)
+                            .unwrap()
+                            .end_encoding();
+                        for c in &mut pass.color_attachments[..2] {
+                            c.load_action = LoadAction::Load;
+                        }
+                    }
+                    let mut enc = command.render_command_encoder(&pass).unwrap();
+                    enc.set_vertex_buffer(Some(&pos), 0, 0).unwrap();
+                    enc.set_vertex_buffer(Some(&tint), 0, 1).unwrap();
+                    for &(shader, view) in draws {
+                        enc.set_fragment_texture(Some(view), 0).unwrap();
+                        enc.set_render_pipeline_state(shader).unwrap();
+                        let draw = enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+                        if left.looped() {
+                            assert!(
+                                matches!(
+                                    draw,
+                                    Err(Error::Unsupported(crate::Gap::Draw {
+                                        kind: crate::DrawKind::AttachmentRead {
+                                            cause: crate::AttachmentReadCause::SharedImage,
+                                        }
+                                    }))
+                                ),
+                                "{name}: {draw:?}"
+                            );
+                            enc.end_encoding();
+                            run(name, &command);
+                            return;
+                        }
+                        draw.unwrap_or_else(|error| panic!("{name}: {error}"));
+                        enc.memory_barrier().unwrap();
+                    }
+                    enc.end_encoding();
+                    run(name, &command);
+                    let after = counters.metrics();
+                    let counts = (
+                        after.attachment_in_place_reads - before.attachment_in_place_reads,
+                        after.attachment_read_copies - before.attachment_read_copies,
+                    );
+                    // Without inputs the first read uses the clear colour without a copy.
+                    let want = if inputs {
+                        expected
+                    } else if load {
+                        (0, 1)
+                    } else {
+                        (0, 3)
+                    };
+                    assert_eq!(counts, want, "{name}: in-place reads and shadow copies");
+                    assert_eq!(
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes,
+                        want.1 * u64::from(SIDE * SIDE * 4),
+                        "{name}"
+                    );
+                    println!("slice_reads: {name}: in-place reads and shadow copies {counts:?}");
+                    let n = (SIDE * SIDE) as usize;
+                    assert_eq!(read(&left, 4), READ_PLUS_GREEN.repeat(n), "{name}");
+                    assert_eq!(read(&right, 4), [0, 0, 255, 255].repeat(n), "{name}");
+                }
             },
         );
     }

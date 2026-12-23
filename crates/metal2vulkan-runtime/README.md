@@ -8275,9 +8275,13 @@ cache is answered compile-required on both.
   target (Floor, Attachment reads): through the attachment feedback loop where the device has it,
   else through a copy. The texture reaches the
   attachment's level and layer, the vertex function or the fragment function reads it and nothing
-  writes it, and its image is a colour render target, which one attachment of the pass renders. A
-  slot a function of any stage only queries (its width, height, depth, array length, level count
-  or sample count, which the translator lists with no access) reads no texel and is no such read:
+  writes it, and its image is a colour render target. The pass can render that image at only
+  one attachment through the feedback loop, which moves the whole image. Without the loop a
+  single-level 2D view of a colour image can select one rendered slice even when other attachments
+  render disjoint levels or layers of the same image. The view reads its own layer regardless of
+  which layer the fragment writes. A slot a function of any stage only queries (its width,
+  height, depth, array length, level count or sample count, which the translator lists with no
+  access) reads no texel and is no such read:
   it moves nothing, copies nothing and is refused nothing, and its element names the texture's
   home, or the feedback layout once the pass moved the image. A
   texture in place over a buffer is read through the loop where its linear image took the
@@ -8319,7 +8323,9 @@ cache is answered compile-required on both.
   (Exported surfaces; Memory blocks and buffers), the draw reads the image's shadow: an image of the same
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
   (`Gauges::shadows` and `shadow_bytes`). A texture that reaches the attachment's level and layer
-  reads the shadow through its second element; one that reaches neither reads the image at home.
+  reads the shadow through its second element. One that reaches neither reads the image at home.
+  Fixed slices of a layered attachment and disjoint slices attached separately share the shadow
+  image. Each rendered slice read this way has its own clear value and set of up-to-date areas.
   When consecutive render encoders in one command buffer segment read a mip chain on their
   first draw through a single shadow slot, they keep whole levels the shadow holds up to date.
   A view can start at any level and cover part of the chain. The next read refreshes the
@@ -8335,16 +8341,17 @@ cache is answered compile-required on both.
   moves it all back, and the rendering begins again. A memory barrier after draws, or a draw
   that fetches a colour attachment after draws, leaves what the shadow holds out of date only
   where those draws rendered since the last such barrier: the bounds of the scissors each draw
-  records, on the attachment's level and layer, at most eight areas a shadow, past them the one
+  records, on the attachment's level and layer, at most eight areas per rendered slice, then one
   area bounding them. The next draw that reads the image copies what it reads of those areas,
   beside what it reads past what the shadow holds. Until the next such barrier, a draw that
   reads inside what a copy since it brought up to date copies nothing of those areas there again
-  (at most eight such areas a shadow, past them the oldest forgotten). Where a draw since the barrier may have
-  written the image other than as its attachment (it writes memory, or executes an indirect
-  command buffer), or the pass copied into memory outside its draws or resolves into the image,
+  (at most eight such areas per rendered slice, then the oldest is forgotten). Where a draw
+  since the barrier may have written the image other than as its attachment (it writes memory,
+  or executes an indirect command buffer), or the pass copied into memory outside its draws or
+  resolves into the image,
   the barrier leaves the shadow holding nothing, and the next draw that reads the image copies
-  all it reads again. The bookkeeping is a rectangle a draw for each shadow of its pass, in a
-  pass whose draws read an attachment through a shadow alone. A draw's copies into one shadow
+  all it reads again. Each draw records one rectangle for each rendered slice tracked in a
+  shadow. A draw's copies into one shadow
   share no texel: where two would, the area bounding both is copied once. Their bytes are parted
   by read, at the fragment's own pixel or of all a texture reaches
   (`attachment_read_copy_bytes_own_pixel` and `attachment_read_copy_bytes_whole_texture`), and by
@@ -8465,7 +8472,9 @@ cache is answered compile-required on both.
   whose red and blue the shader exchanges, or a texture slot the fragment function reads only at its
   own pixel, does not write, and binds a texture whose image, first
   level and layer, format held as itself, identity components, 2D type and single sample are the
-  attachment's, which the pass renders as no other attachment. Such a pipeline's fragment
+  attachment's, and only that attachment renders the selected subresource. An input attachment
+  follows the fragment's layer. A fixed 2D view in a layered pass therefore reads through the
+  shadow. Such a pipeline's fragment
   function reads set 3, the input attachments, through the device's layout of them, the
   translator's in-place variant (`VariantKey::input_attachments`, which the runtime asks for every
   render content's own inputs form on such a device), and each read tests the word the draw
@@ -8778,12 +8787,13 @@ cache is answered compile-required on both.
   a written one, one of the depth or the stencil of the pass's attachment by a draw whose own depth
   and stencil state writes it (`DepthStencil`; a draw that does not write it reads it, Render
   encoders),
-  one of an image two attachments of the pass render, one of a surface plane the pass renders in
+  one of an image two attachments render unless a fixed 2D view can isolate a single subresource
+  without the feedback loop, one of a surface plane the pass renders in
   its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
   device whose format query takes neither the feedback usage nor a shadow for the image (its
   format's image, or in place over a buffer its linear image), and for a drawable's texture, any
-  read; on a device without the attachment feedback loop, a read through a shadow, which holds one
-  layer, of an attachment of a layered pass or a 3D texture's depth plane; and, on a device that
+  read. A shadow read of a layered attachment requires a single-level 2D view and cannot read
+  a 3D texture's depth plane. On a device that
   does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a
   draw at a base instance other than 0 through a state that steps a layout per instance at a rate
   above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
@@ -9092,10 +9102,10 @@ cache is answered compile-required on both.
   texture's colour attachment with fewer planes from its own `depthPlane`
   (`Refusal::AttachmentPlace`, naming the last slice or plane the pass would render; Metal's
   validation layer stops the second, and plain Metal renders the planes in range and drops the
-  layers past the depth), and a draw that reads one of its pass's attachments through a texture
-  on a device without the attachment feedback loop (`Gap::Draw`, `AttachmentRead` of
-  `LayeredShadow`: an attachment's shadow holds one layer, and no 3D texture's depth plane, which a
-  pass of one layer refuses the same way, `DepthPlaneShadow`). A vertex function's
+  layers past the depth), and a draw that needs a shadow read of a layered colour attachment
+  through anything other than a 2D view fixed to one level and layer (`Gap::Draw`,
+  `AttachmentRead` of `LayeredShadow`). A shadow cannot copy a 3D texture's depth plane even
+  in a pass of one layer (`DepthPlaneShadow`). A vertex function's
   `[[render_target_array_index]]` and `[[viewport_array_index]]` are stored as the function writes
   them. Metal requires the same value at every vertex of a primitive; where a program breaks that,
   the layer or viewport is the device's choice. An index the function declares and never writes,

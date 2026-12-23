@@ -919,6 +919,12 @@ pub(crate) struct Target {
 }
 
 impl Target {
+    /// Whether this attachment renders the given level and layer of its image.
+    pub(crate) fn renders(&self, (level, layer): (u32, u32)) -> bool {
+        let a = &self.attachment;
+        a.level == level && (a.layer..a.layer + a.layers).contains(&layer)
+    }
+
     /// The attachment of a pass that goes on ([`Pass::continued`]): the same level and layers,
     /// loaded.
     fn continued(&self) -> Target {

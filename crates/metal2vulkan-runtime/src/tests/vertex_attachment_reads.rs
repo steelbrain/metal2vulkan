@@ -538,4 +538,89 @@ mod on_device {
             }
         });
     }
+
+    /// The vertex reads the left slice, the fragment the right. Store what each
+    /// read in the other slice. The first draw needs one copy per loaded slice
+    /// and none for a clear, even with both reads in the same shadow image.
+    /// As for a single attachment, the runtime orders the clear before the reads.
+    #[test]
+    fn a_draw_reads_two_slices_of_one_image_in_the_vertex_and_fragment_functions() {
+        use crate::tests::command::on_device::each_device_with;
+        use crate::tests::draw::on_device::two_slices;
+        let Some(library) = library(&engine_dir().join("var_slot_reads.ll")) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(function(&library, "vsr_probe_read"));
+        d.fragment = Some(function(&library, "vsr_seen_both"));
+        colors(&mut d, true);
+        each_device_with(
+            Label::VertexReadSlices,
+            || crate::DeviceOptions {
+                without: &[ash::ext::attachment_feedback_loop_layout::NAME],
+                ..crate::DeviceOptions::default()
+            },
+            |name, _, device| {
+                let (_, [left, right]) = two_slices(&device);
+                let out = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let state = state(name, &device, &d);
+                let queue = device.new_command_queue(4).unwrap();
+                let counters = device.counters();
+                for loaded in [3u32, 0, 1, 2] {
+                    let mut p = pass(&out, None);
+                    for (i, t, color) in [(1, &right, DRAWN), (2, &left, PRE)] {
+                        let c = &mut p.color_attachments[i];
+                        c.texture = Some(t.clone());
+                        c.store_action = StoreAction::Store;
+                        if loaded & (1 << (i - 1)) != 0 {
+                            filled(name, t, color);
+                            c.load_action = LoadAction::Load;
+                        } else {
+                            let [r, g, b, a] = color.map(f64::from);
+                            c.clear_color = crate::ClearColor::new(r, g, b, a);
+                            c.load_action = LoadAction::Clear;
+                        }
+                    }
+                    let before = counters.metrics();
+                    let cb = queue.command_buffer().unwrap();
+                    let mut e = cb.render_command_encoder(&p).unwrap();
+                    e.set_render_pipeline_state(&state).unwrap();
+                    e.set_vertex_bytes(&probe([-1., -1., 1., 1.], PROBED), 0)
+                        .unwrap();
+                    e.set_vertex_texture(Some(&left), 4).unwrap();
+                    e.set_fragment_bytes(&floats(&SOLID), 0).unwrap();
+                    e.set_fragment_texture(Some(&right), 0).unwrap();
+                    e.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0)
+                        .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+                    e.end_encoding();
+                    run(name, &cb);
+                    let after = counters.metrics();
+                    assert_eq!(
+                        after.renderings_before_first_draw, before.renderings_before_first_draw,
+                        "{name}: clearing a sibling slice should not start a rendering"
+                    );
+                    let copies = u64::from(loaded.count_ones());
+                    let bytes =
+                        after.attachment_read_copy_bytes - before.attachment_read_copy_bytes;
+                    assert_eq!(
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        copies,
+                        "{name}"
+                    );
+                    assert_eq!(bytes, copies * u64::from(SIDE * SIDE * 4), "{name}");
+                    for (t, color) in [(&left, DRAWN), (&right, PRE)] {
+                        assert_eq!(
+                            read(t, 4),
+                            rgba8(color).repeat((SIDE * SIDE) as usize),
+                            "{name}"
+                        );
+                    }
+                    println!("{name}: load mask {loaded}, {copies} copies of {bytes} bytes total");
+                }
+            },
+        );
+    }
 }
