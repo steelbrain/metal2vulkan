@@ -1,9 +1,9 @@
 //! The layouts the device's commands name each image in, recorded for a test that reads them: a
 //! device made while [`RECORDING`] is set has its table of Vulkan commands loaded with this
 //! module's own for each core command rt records that names an image layout (its barriers, its
-//! copies between images and buffers, its blits, its colour clears, dynamic rendering's
-//! attachments and its descriptor writes), each noting the layouts it names, then calling the
-//! driver's. Its copies between images keep each region's aspects too ([`image_copies`]), and its
+//! copies between images and buffers, its blits, its resolves, its colour clears, dynamic
+//! rendering's attachments and its descriptor writes), each noting the layouts it names, then
+//! calling the driver's. Its copies between images keep each region's aspects too ([`image_copies`]), and its
 //! renderings each colour attachment's view and image as made ([`rendered`]). Its barrier
 //! commands are counted too. The core commands that name a layout and that rt does not record get
 //! no entry, so that a call of one panics (ash's stub for a command it did not load) and the test
@@ -194,6 +194,7 @@ struct Driver {
     cmd_copy_buffer_to_image: vk::PFN_vkCmdCopyBufferToImage,
     cmd_copy_image_to_buffer: vk::PFN_vkCmdCopyImageToBuffer,
     cmd_blit_image: vk::PFN_vkCmdBlitImage,
+    cmd_resolve_image: vk::PFN_vkCmdResolveImage,
     cmd_clear_color_image: vk::PFN_vkCmdClearColorImage,
     cmd_clear_depth_stencil_image: vk::PFN_vkCmdClearDepthStencilImage,
     cmd_begin_rendering: vk::PFN_vkCmdBeginRendering,
@@ -668,7 +669,7 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
 }
 
 /// The core commands that name an image layout and that rt does not record: none loaded.
-const UNRECORDED: [&CStr; 10] = [
+const UNRECORDED: [&CStr; 9] = [
     c"vkCmdPipelineBarrier",
     c"vkCmdWaitEvents",
     c"vkCmdWaitEvents2",
@@ -676,7 +677,6 @@ const UNRECORDED: [&CStr; 10] = [
     c"vkCmdCopyBufferToImage2",
     c"vkCmdCopyImageToBuffer2",
     c"vkCmdBlitImage2",
-    c"vkCmdResolveImage",
     c"vkCmdResolveImage2",
     c"vkCmdBeginRenderPass",
 ];
@@ -760,6 +760,9 @@ pub(crate) unsafe fn recorded(
             cmd_blit_image: std::mem::transmute::<*const c_void, vk::PFN_vkCmdBlitImage>(load(
                 c"vkCmdBlitImage",
             )),
+            cmd_resolve_image: std::mem::transmute::<*const c_void, vk::PFN_vkCmdResolveImage>(
+                load(c"vkCmdResolveImage"),
+            ),
             cmd_clear_color_image: std::mem::transmute::<*const c_void, vk::PFN_vkCmdClearColorImage>(
                 load(c"vkCmdClearColorImage"),
             ),
@@ -831,6 +834,7 @@ pub(crate) unsafe fn recorded(
             b"vkCmdCopyBufferToImage" => cmd_copy_buffer_to_image as *const c_void,
             b"vkCmdCopyImageToBuffer" => cmd_copy_image_to_buffer as *const c_void,
             b"vkCmdBlitImage" => cmd_blit_image as *const c_void,
+            b"vkCmdResolveImage" => cmd_resolve_image as *const c_void,
             b"vkCmdClearColorImage" => cmd_clear_color_image as *const c_void,
             b"vkCmdClearDepthStencilImage" => cmd_clear_depth_stencil_image as *const c_void,
             b"vkCmdBeginRendering" => cmd_begin_rendering as *const c_void,
@@ -1467,6 +1471,44 @@ unsafe extern "system" fn cmd_blit_image(
             count,
             regions,
             filter,
+        )
+    }
+}
+
+unsafe extern "system" fn cmd_resolve_image(
+    command_buffer: vk::CommandBuffer,
+    source: vk::Image,
+    source_layout: vk::ImageLayout,
+    destination: vk::Image,
+    destination_layout: vk::ImageLayout,
+    count: u32,
+    regions: *const vk::ImageResolve,
+) {
+    let (device, driver) = driver_of(command_buffer);
+    note(
+        device,
+        [
+            ("a resolve's source", source, source_layout),
+            ("a resolve's destination", destination, destination_layout),
+        ],
+    );
+    step(
+        command_buffer,
+        [
+            (source, Step::Use("a resolve's source")),
+            (destination, Step::Use("a resolve's destination")),
+        ],
+    );
+    // SAFETY: the caller's arguments, passed on.
+    unsafe {
+        (driver.cmd_resolve_image)(
+            command_buffer,
+            source,
+            source_layout,
+            destination,
+            destination_layout,
+            count,
+            regions,
         )
     }
 }

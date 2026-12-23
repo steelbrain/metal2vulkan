@@ -112,6 +112,7 @@ pub(crate) mod on_device {
         descriptor, examples, floats, pass, run, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{global_barriers, Recording};
     use crate::texture::TextureObject;
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
@@ -1146,7 +1147,9 @@ pub(crate) mod on_device {
         let Some(library) = examples() else {
             return;
         };
+        let _recording = Recording::start();
         let body = |name: &str, _: &Instance, device: Device| {
+            let handle = device.core().device.handle();
             let format = PixelFormat::BGRA8UnormSRGB;
             let color = four_of(name, &device, format, WALK)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
@@ -1277,11 +1280,22 @@ pub(crate) mod on_device {
                     walk.color_attachments[0].store_action = StoreAction::MultisampleResolve;
                     walk.color_attachments[0].resolve_texture = Some(over.clone());
                     let resolve = |command_buffer: &crate::CommandBuffer| {
+                        // No write of memory waits for the pass's first barrier, so that one names
+                        // images alone.
+                        assert!(
+                            !command_buffer.orders_memory(),
+                            "{name}: {kind} at {pitch}: memory written before the pass"
+                        );
                         let encoder = (command_buffer.render_command_encoder(&walk))
                             .unwrap_or_else(|e| panic!("{name}: {kind} at {pitch}: {e}"));
+                        let before = global_barriers(handle);
                         encoder.end_encoding();
+                        // The write of the buffer's bytes waits for the next barrier; or, where the
+                        // pass's end moved an image home behind it, that barrier was of every write
+                        // of memory. The copy out of a resolve image comes after that move.
+                        let ordered = !through && global_barriers(handle) > before;
                         assert!(
-                            command_buffer.orders_memory() || !in_place,
+                            command_buffer.orders_memory() || ordered || !in_place,
                             "{name}: {kind} at {pitch}: {form}, a resolve into a buffer's bytes"
                         );
                         read(command_buffer, &over);
