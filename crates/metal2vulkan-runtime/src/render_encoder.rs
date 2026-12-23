@@ -580,8 +580,8 @@ impl Facts {
             .filter(|(.., access)| access.writes())
             .chain(odd_slots(draws, tables));
         let through = through(draws, tables, textures);
-        let named = declared_through(&declared.all.each, [true; 3]);
-        self.managed = over::reaches_managed(through.clone().chain(named))
+        self.managed = declared.all.managed
+            || over::reaches_managed(through.clone())
             || (draws.bindings.iter()).any(|&DrawBinding { index, .. }| {
                 (tables[VERTEX].buffer(index)).is_some_and(|buffer| buffer.held().1.is_some())
             });
@@ -7606,7 +7606,7 @@ impl RenderCommandEncoder {
             return building.overs_untracked();
         }
         let draws = &state.inner.compiled.draws;
-        let written = || slots(draws, &self.tables, &self.declared.all.each, true, true);
+        let written = || slots(draws, &self.tables, self.declared.all.written(), true, true);
         match commands {
             true => building.overs_after(written(), draws.writes_unbound || draws.writes_memory),
             false => building.overs_after_again(written, draws.writes_unbound),

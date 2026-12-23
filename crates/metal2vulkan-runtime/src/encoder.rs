@@ -1793,8 +1793,7 @@ impl ComputeCommandEncoder {
                 indirect.no_command_copies()?;
             }
             let through = through(&self.slots, &self.textures, self.facts.rows, interface);
-            let declared = declared_through(&self.declared.each, [true; 3]);
-            self.facts.managed = over::reaches_managed(through.clone().chain(declared));
+            self.facts.managed = self.declared.managed || over::reaches_managed(through.clone());
             self.facts.host = interface.writes_unbound
                 || self.declared.host_write
                 || over::writes_shared(through.clone());

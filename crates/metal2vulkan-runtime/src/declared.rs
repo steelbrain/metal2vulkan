@@ -31,6 +31,11 @@ pub(crate) type Declared = (
 pub(crate) struct DeclaredResources {
     /// Each resource declared, once, with the union of its declared accesses.
     pub(crate) each: Vec<Declared>,
+    /// A declaration writes.
+    writes: bool,
+    /// A declaration is of a Managed buffer with a device copy, or of a texture over one, one in an
+    /// image of its own where it writes ([`over::reaches_managed`]).
+    pub(crate) managed: bool,
     /// A declaration writes a Shared buffer or a texture the host reads through a copy of its own
     /// making (`Texture::host_reads`).
     pub(crate) host_write: bool,
@@ -121,6 +126,15 @@ pub(crate) struct Added {
 }
 
 impl DeclaredResources {
+    /// Those a command may write through: every one where one of them writes, else none, so a
+    /// caller that keeps the writes alone looks through none that only reads.
+    pub(crate) fn written(&self) -> &[Declared] {
+        match self.writes {
+            true => &self.each,
+            false => &[],
+        }
+    }
+
     /// `useResource:usage:` in the encoder of `building`: the command buffer keeps `resource`, and
     /// its access joins the declarations. `None` for a call that declares none: a usage of no
     /// access, a texture of `Memoryless` storage, which fails the command buffer as plain Metal's
@@ -233,14 +247,18 @@ impl DeclaredResources {
                 self.each.len() - 1
             }
         };
+        let mut managed = false;
         if changed {
             self.apart.left = None;
+            self.writes |= access.writes();
+            let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
+            managed = over::reaches_managed(this);
+            self.managed |= managed;
         }
-        let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
         Ok(Some(Added {
             resource: (id[0], access),
             changed,
-            managed: changed && over::reaches_managed(this),
+            managed,
             counts,
         }))
     }
