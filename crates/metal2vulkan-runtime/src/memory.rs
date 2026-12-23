@@ -291,7 +291,7 @@ pub(crate) enum Pass {
     At(Stamp),
     /// Every idle allocation the rule weighs and each idle preprocess region and ring block the
     /// rules of their own weigh, whatever their age, for a call short of memory
-    /// ([`Pool::free_idle_now`], [`free_idle_inline`]); each class's reserve stays.
+    /// ([`free_idle_inline`]); each class's reserve stays.
     Short,
     /// Everything idle, the further staging regions and every idle ring block past the first
     /// included, and the reserve of a class that holds no block and the first staging region
@@ -600,19 +600,24 @@ pub trait BlockMappings: Send + Sync {
     /// It runs once per allocation `map` accepted: before an idle allocation's free, on the
     /// block-maker thread, or on the consumer's thread inside a call that makes an allocation
     /// (the calls [`map`](Self::map) names) whose first `vkAllocateMemory` failed for want of
-    /// memory, which frees the idle allocations itself ahead of its second, or inside
+    /// memory, which frees the idle allocations itself ahead of its second, or on the submit
+    /// thread, whose `vkQueueSubmit2` or own recording failed for want of memory, ahead of its
+    /// second, or inside
     /// [`Device::take_block_replayed`](crate::Device::take_block_replayed), which frees the idle
     /// allocations whose device addresses its own takes; in
     /// [`Device::quiesce`](crate::Device::quiesce), on the thread that calls it, for every
     /// allocation still mapped; or at teardown, on the thread that ends it, once the runtime's
     /// other threads are joined. Never under the pool's or the arena's lock. It makes no call into
     /// the runtime and drops no runtime handle, and, as [`map`](Self::map), it never waits for a
-    /// lock that a thread inside a runtime call holds.
+    /// lock that a thread inside a runtime call holds. Nor does it wait for a command buffer to be
+    /// scheduled or completed, for an event's value, or for a lock a thread holds while it waits
+    /// for one: the submit thread, which such a wait needs, may be the thread it runs on.
     ///
     /// Where it panics before an idle allocation's free, the runtime keeps the allocation, whose
     /// mappings may stand, and frees it at teardown with no second unmap, and the pool stops as a
     /// panic of [`map`](Self::map) on the block-maker thread stops it; the panic goes on, to the
-    /// end of the block-maker thread, or out of the consumer's call on its thread.
+    /// end of the block-maker thread, or out of the consumer's call on its thread; the submit
+    /// thread catches it and goes on.
     fn unmap(&self, allocation: AllocationId);
 }
 
@@ -1184,10 +1189,10 @@ impl Share {
 /// frees of imported and exported blocks, and the objects released under work in flight
 /// ([`Pool::release`]). Once the device is quiet ([`QUIET_NANOS`]) it frees every idle allocation
 /// but the reserve of a class that holds a block, and makes none ahead until the next event. An
-/// allocation that failed for want of memory, a take's on the consumer's thread or the thread's
-/// own, frees every idle allocation it weighs at once, whatever its age, on its own thread ahead of
-/// its retry ([`allocate_spilling`]); a submission or a recording that failed so asks the
-/// thread to ([`Pool::free_idle_now`]).
+/// call that failed for want of memory frees every idle allocation the rule weighs at once, whatever
+/// its age, on its own thread ahead of its retry: an allocation, a take's on the consumer's thread
+/// or the block-maker thread's own ([`allocate_spilling`]), and a submission or a recording of the
+/// submit thread's ([`free_ahead_of_retry`]).
 pub(crate) struct Pool {
     state: Mutex<State>,
     /// Signalled whenever the state changes, for the block-maker thread and for takers waiting
@@ -1521,10 +1526,13 @@ struct State {
     /// retry ([`Pool::await_frees`]). At most one a thread.
     freeing: Vec<u64>,
     free_next: u64,
-    /// The asks to free every idle allocation now ([`Pool::free_idle_now`]), and those the
-    /// block-maker thread answered: a pass of it that began after the ask freed what the idle
-    /// rule weighs and each idle preprocess region and ring block, whatever its age.
+    /// For the device tests: the asks to free every idle allocation now
+    /// ([`Pool::free_idle_now`]), and those the block-maker thread answered: a pass of it that
+    /// began after the ask freed what the idle rule weighs and each idle preprocess region and
+    /// ring block, whatever its age.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     free_asked: u64,
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     free_answered: u64,
     /// The internals asked of the block-maker thread and not yet taken up, by [`Internal::index`]:
     /// the zero source and the ring's first block from the device's making, and each later ring
@@ -1754,7 +1762,9 @@ impl Pool {
                 freed: Default::default(),
                 freeing: Vec::new(),
                 free_next: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 free_asked: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 free_answered: 0,
                 // The device's fixed-size internals: the block-maker thread's first work.
                 asked: [true; INTERNALS],
@@ -1944,17 +1954,14 @@ impl Pool {
         retired
     }
 
-    /// Has the block-maker thread free, now, every idle allocation the idle rule weighs, and each
-    /// idle preprocess region and ring block, whatever their age ([`Pass::Short`]; the reserves
-    /// stay, as the rule keeps them while the device is in use), and waits for its answer up to `deadline`: true once a pass of the thread that
-    /// began after the ask has found nothing more to free, false at the deadline or where the
-    /// thread is stopped. An allocation whose work is not yet complete stays. For a submission or
-    /// a recording that failed for want of memory, ahead of its retry (`crate::submit`,
-    /// `crate::record`); an allocation that did frees them on its own thread
-    /// ([`allocate_spilling`]). The caller
-    /// must not hold the work lock: the pass that answers takes it to learn what memory given back
-    /// waits for (`Wait::over`, through `Work::settled`), so under it the pass cannot answer: the
-    /// ask waits out `deadline` and answers false.
+    /// For the device tests: has the block-maker thread free, now, every idle allocation the idle
+    /// rule weighs, and each idle preprocess region and ring block, whatever their age
+    /// ([`Pass::Short`]; the reserves stay), as a call short of memory frees them on its own thread
+    /// ([`free_idle_inline`]), and waits for its answer up to `deadline`: true once a pass of the
+    /// thread that began after the ask has found nothing more to free, false at the deadline or
+    /// where the thread is stopped. An allocation whose work is not yet complete stays. The caller
+    /// holds no work lock, which the pass takes (`Wait::over`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn free_idle_now(&self, deadline: Instant) -> bool {
         let mut state = self.lock();
         state.free_asked += 1;
@@ -1989,8 +1996,9 @@ impl Pool {
     /// deadline: a free in flight is finite, and the thread making it holds none of the locks such
     /// a call holds. It has dropped the pool's lock; on the block-maker thread it waits only for
     /// the submit calls inside the driver (`SubmitCalls::free`), which never wait for it; and an
-    /// idle allocation's free runs the consumer's [`BlockMappings::unmap`] first, which never
-    /// waits for a lock that a thread inside a runtime call holds.
+    /// idle allocation's free runs the consumer's [`BlockMappings::unmap`] first, which waits for
+    /// no thread inside a runtime call and for no work of the device's. An import's release runs
+    /// after its free ended ([`free_own`]).
     fn await_frees(&self, since: u64) -> bool {
         let mut state = self.lock();
         let next = state.free_next;
@@ -3716,8 +3724,9 @@ pub(crate) fn run(core: Arc<Core>) {
             state.passes_begun += 1;
         }
         pool.age(&state);
-        // An ask to free every idle allocation now ([`Pool::free_idle_now`]) made before this
-        // pass, which the pass answers where it finds nothing to do.
+        // The device tests' asks to free every idle allocation now ([`Pool::free_idle_now`]) made
+        // before this pass, which the pass answers where it finds nothing to do.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let asked = state.free_asked;
         // The device tests' asks for a pass ([`Pool::await_pass`]), answered as `asked` is.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3853,28 +3862,15 @@ pub(crate) fn run(core: Arc<Core>) {
                     (core.counters).bind_pending(crate::host_time().saturating_sub(since));
                 }
                 let len = given.memory.len;
-                free_own(&core, given);
-                if let Some(free) = free {
-                    free.ended();
-                }
+                free_own(&core, given, free);
                 core.counters.fall(Gauge::ReleasesWaiting);
                 core.counters.fall_by(Gauge::UnfreedBytes, len);
                 state = pool.lock();
                 break 'given true;
             }
-            if let Some(loose) = state.loose.pop_front() {
-                let free = Freeing::begin(pool, &mut state);
-                drop(state);
-                let bytes = loose.bytes();
-                // SAFETY: as given back.
-                unsafe { free_loose(&core, loose) };
-                free.ended();
-                core.counters.fall(Gauge::ReleasesWaiting);
-                core.counters.fall_by(Gauge::UnfreedBytes, bytes);
-                state = pool.lock();
-                break 'given true;
-            }
-            false
+            let freed;
+            (state, freed) = loose_step(&core, state);
+            freed
         };
         // Quiet, the device keeps nothing ahead of need until its next event; and while its
         // consumer replays it makes nothing, which could land at the addresses a replay asks for. A
@@ -3888,11 +3884,16 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         // The idle rule. Quiet, everything idle is due but the reserve of a class that holds a
-        // block; asked to free them now, every idle one but the reserves.
-        let pass = match (quiet, asked > state.free_answered) {
-            (true, _) => Pass::Quiet,
-            (false, true) => Pass::Short,
-            (false, false) => Pass::At(Stamp { at: clock, events }),
+        // block.
+        let pass = match quiet {
+            true => Pass::Quiet,
+            false => Pass::At(Stamp { at: clock, events }),
+        };
+        // Asked by a device test to free them now, every idle one but the reserves.
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let pass = match pass {
+            Pass::At(_) if asked > state.free_answered => Pass::Short,
+            pass => pass,
         };
         let step;
         (state, step) = idle_step(&core, state, pass, &mut held);
@@ -3906,11 +3907,11 @@ pub(crate) fn run(core: Arc<Core>) {
                 events: None,
             });
         }
-        // A pass that freed memory given back did something: the next looks again, and no ask is
-        // answered before a pass that finds nothing to do.
+        // A pass that freed memory given back did something: the next looks again.
         if gave {
             continue;
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if asked > state.free_answered {
             state.free_answered = asked;
             pool.changed.notify_all();
@@ -4138,8 +4139,8 @@ enum Idle {
 /// only where it is still in the idle time whose wait was checked, by its stamp, and the rule
 /// still selects it. A change of candidate starts a new pass with that candidate's wait, even
 /// where the previous wait has not finished. In the block-maker thread's
-/// pass ([`run`]), and in the pass of an allocation that failed for want of memory, on its own
-/// thread ([`free_idle_inline`]).
+/// pass ([`run`]), and in the pass of a call that failed for want of memory, on its own thread
+/// ([`free_idle_inline`]).
 fn idle_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -4310,22 +4311,64 @@ impl Drop for Freeing<'_> {
     }
 }
 
-/// The pass of an allocation that failed for want of memory ([`allocate_retried`]), on its own
-/// thread: a take's or an execution's preprocess region's on the consumer's thread, the block-maker thread's for its makes and each
-/// class's first allocation in the device's making. It frees here, at once, what a pass of the
-/// block-maker thread that answers an ask frees ([`Pool::free_idle_now`], [`Pass::Short`]), each
-/// idle preprocess region and parameter ring block and each idle allocation the idle rule weighs
-/// whose wait is over, whatever their age; the reserves stay, and no work is waited for. Each of its frees
-/// waits out the submit calls inside the driver as the previous memory call returned, as the
-/// block-maker thread's do ([`Paced`]), and counts in [`Pool::frees_done`] as it ends. The caller
-/// holds neither the pool's lock nor the work lock, which a step takes to learn what an allocation
-/// given back under work waits for (`Wait::over`); each free, and its wait for the submit calls,
-/// runs with the pool's lock dropped ([`idle_step`]).
+/// The oldest memory given back that waits for nothing ([`Loose`]), freed with the pool's lock
+/// `state` dropped: true where there was one. On the block-maker thread ([`run`]), and in the pass
+/// of a call short of memory ([`free_idle_inline`]).
+fn loose_step<'a>(
+    core: &'a Core,
+    mut state: MutexGuard<'a, State>,
+) -> (MutexGuard<'a, State>, bool) {
+    let Some(loose) = state.loose.pop_front() else {
+        return (state, false);
+    };
+    let free = Freeing::begin(&core.pool, &mut state);
+    drop(state);
+    let bytes = loose.bytes();
+    // SAFETY: as given back.
+    unsafe { free_loose(core, loose) };
+    free.ended();
+    core.counters.fall(Gauge::ReleasesWaiting);
+    core.counters.fall_by(Gauge::UnfreedBytes, bytes);
+    (core.pool.lock(), true)
+}
+
+/// Ahead of the one retry of a submission or a recording of the submit thread's that failed for
+/// want of memory (`crate::submit`, `crate::record`): the pass of such a call
+/// ([`free_idle_inline`]) on this thread, then a wait for the frees of the pool's that another
+/// thread has in flight ([`Pool::await_frees`]). The caller holds none of the locks an allocation
+/// that retries holds none of ([`allocate_retried`]). Where the consumer's
+/// [`BlockMappings::unmap`] panics, the pool is stopped and the allocation kept, as on every
+/// thread ([`free_idle`]), and the panic ends here: the submit thread goes on to its retry.
+pub(crate) fn free_ahead_of_retry(core: &Core) {
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| free_idle_inline(core)));
+    core.pool.await_frees(0);
+}
+
+/// The pass of a call that failed for want of memory, on its own thread: an allocation's
+/// ([`allocate_retried`]), a take's or an execution's preprocess region's on the consumer's thread,
+/// the block-maker thread's for its makes and each class's first allocation in the device's making;
+/// and a submission's or a recording's on the submit thread ([`free_ahead_of_retry`]). It frees
+/// here, at once, the memory given back that waits for nothing and that the block-maker thread has
+/// not taken up ([`loose_step`]), then each idle preprocess region and parameter ring block and
+/// each idle allocation the idle rule weighs whose wait is over, whatever their age
+/// ([`Pass::Short`]); the reserves stay, and no work is waited for. The imported and exported
+/// blocks given back stay the block-maker thread's, which alone runs an import's release. A stopped
+/// pool frees nothing here: where the consumer's unmap panicked, the allocation it kept must stay
+/// until teardown. Each of its frees waits out the submit calls inside the driver as the previous
+/// memory call returned, as the block-maker thread's do ([`Paced`]), and counts in
+/// [`Pool::frees_done`] as it ends. The caller holds neither the pool's lock nor the work lock,
+/// which a step takes to learn what an allocation given back under work waits for (`Wait::over`);
+/// each free, and its wait for the submit calls, runs with the pool's lock dropped ([`idle_step`]).
 fn free_idle_inline(core: &Core) {
     let _paced = Paced::here(core);
     let mut state = core.pool.lock();
     let mut held = false;
-    loop {
+    while !state.stop {
+        let freed;
+        (state, freed) = loose_step(core, state);
+        if freed {
+            continue;
+        }
         let step;
         (state, step) = idle_step(core, state, Pass::Short, &mut held);
         if let Idle::Wake(_) = step {
@@ -4393,19 +4436,19 @@ fn charge_host(core: &Core, bytes: u64) -> Result<(), Error> {
 }
 
 /// `call`, one `vkAllocateMemory` of memory that `class` says is the device's or the host's, made
-/// once more where it fails for want of memory (out of device memory, a Shared allocation's out
-/// of host memory too, the device's count of allocations reached, or a Shared allocation's
-/// refused by the consumer's host-memory limit) and a free of the pool's gives some back. The
-/// pool's idle allocations whose work completed are freed first, at once, on this thread
-/// ([`free_idle_inline`]): each class's reserve stays, and no work is waited for, so memory that
-/// work in flight holds is not given back. Then the frees of the pool's that another thread has in
-/// flight are waited for ([`Pool::await_frees`]): of idle memory, or of memory given back to the
-/// block-maker thread. Where any free of the pool's ended after the first call began
-/// ([`Pool::frees_done`], read before it), its own pass's, one in flight as it failed, or one that
-/// ended between, the call is made once more
-/// ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and its result is the
-/// answer. Where none did, no second call is made. The caller holds neither the pool's lock nor
-/// the work lock, nor the lock of the idle preprocess regions or the parameter ring, which that
+/// once more where it fails for want of memory (out of device memory, a Shared allocation's out of
+/// host memory too, the device's count of allocations reached, or a Shared allocation's refused by
+/// the consumer's host-memory limit) and a free of the pool's gives some back. The pool's idle
+/// allocations whose work completed are freed first, at once, on this thread
+/// ([`free_idle_inline`]), with the memory given back that waits for nothing: each class's reserve
+/// stays, and no work is waited for, so memory that work in flight holds is not given back. Then
+/// the frees of the pool's that another thread has in flight are waited for
+/// ([`Pool::await_frees`]): of idle memory, or of memory given back to the block-maker thread.
+/// Where any free of the pool's ended after the first call began ([`Pool::frees_done`], read before
+/// it), its own pass's, one in flight as it failed, or one that ended between, the call is made
+/// once more ([`Metrics::allocation_retries`](crate::Metrics::allocation_retries)), and its result
+/// is the answer. Where none did, no second call is made. The caller holds neither the pool's lock
+/// nor the work lock, nor the lock of the idle preprocess regions or the parameter ring, which that
 /// free takes.
 pub(crate) fn allocate_retried(
     core: &Core,
@@ -5286,9 +5329,11 @@ pub(crate) unsafe fn surface_view(
 /// import's release, as the bytes are the consumer's alone again; of a surface's buffer on the
 /// opaque handle's allocation, the buffer alone; of an import over several dma-bufs, the sparse
 /// buffer alone, its bind complete ([`bound`]), as a dma-buf's one import's sparse buffer's is, and
-/// of each of its chunks, the memory alone, the
-/// last one's release after it. The submissions made during the `vkFreeMemory` are counted.
-fn free_own(core: &Core, given: Given) {
+/// of each of its chunks, the memory alone, the last one's release after it. The submissions made
+/// during the `vkFreeMemory` are counted. `freeing`, this free in flight ([`Freeing`]), ends
+/// before the release runs: a call short of memory waits for it ([`Pool::await_frees`]), and the
+/// release may wait for that call's thread.
+fn free_own(core: &Core, given: Given, freeing: Option<Freeing>) {
     let Given {
         memory,
         release,
@@ -5318,6 +5363,9 @@ fn free_own(core: &Core, given: Given) {
     }
     // SAFETY: as above; nothing else is bound to the memory.
     unsafe { free(&core.device, memory.memory) };
+    if let Some(freeing) = freeing {
+        freeing.ended();
+    }
     core.counters.fall(Gauge::Blocks);
     if made != 0 {
         core.settle.let_go(memory.len);
@@ -5419,11 +5467,12 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
 
 /// Frees an allocation the idle rule took out ([`idle_step`]), after the consumer's unmap of it,
 /// and counts its idle time and why it was freed, `cause`. On the block-maker thread, the
-/// submissions made during its `vkFreeMemory` are counted ([`free`]). Where the unmap panics, the consumer's mappings of the
-/// allocation may stand, so it is not freed here: it goes back to the pool, stopped at once under
-/// the same lock so that no take lands in it, and teardown frees it with no second unmap (it is
-/// no longer mapped); then the panic goes on: the block-maker thread ends as [`Ends`] says, and on
-/// a take's thread it goes out of the consumer's call.
+/// submissions made during its `vkFreeMemory` are counted ([`free`]). Where the unmap panics, the
+/// consumer's mappings of the allocation may stand, so it is not freed here: it goes back to the
+/// pool, stopped at once under the same lock so that no take lands in it, and teardown frees it
+/// with no second unmap (it is no longer mapped); then the panic goes on: the block-maker thread
+/// ends as [`Ends`] says, on a take's thread it goes out of the consumer's call, and on the submit
+/// thread it ends at the retry ([`free_ahead_of_retry`]).
 fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
     let id = allocation.id;
     if let Err(panicked) = panic::catch_unwind(AssertUnwindSafe(|| core.pool.unmap(id))) {
@@ -5491,7 +5540,7 @@ pub(crate) fn free_given_back(core: &Core, deadline: Option<Instant>) {
             return;
         }
         let len = given.memory.len;
-        free_own(core, given);
+        free_own(core, given, None);
         core.counters.fall(Gauge::ReleasesWaiting);
         core.counters.fall_by(Gauge::UnfreedBytes, len);
     }
@@ -5531,7 +5580,7 @@ pub(crate) fn free_all(core: &mut Core) {
     for given in owned {
         core.settle.now(core, given.made, None);
         let len = given.memory.len;
-        free_own(core, given);
+        free_own(core, given, None);
         core.counters.fall(Gauge::ReleasesWaiting);
         core.counters.fall_by(Gauge::UnfreedBytes, len);
     }

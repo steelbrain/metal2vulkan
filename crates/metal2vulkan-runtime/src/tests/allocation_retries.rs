@@ -44,6 +44,9 @@
 //! - (k) As (i), with the block-maker thread's free let go and ended after the take's first call
 //!   failed and before its own pass (`GateAt::Failed`): nothing is in flight or idle when the
 //!   pass runs, and the retry goes, as that free came after the first call.
+//! - (o) As (c), while the block-maker thread is inside an import's release, the consumer's own
+//!   closure, held there until the take has returned: the import's free has ended, so the take
+//!   waits for no such closure, and its retry goes.
 //!
 //! The block-maker thread's wakes given while its pass has the pool's lock dropped, as in (h),
 //! each counted under the lock (`Pool::wake`):
@@ -66,6 +69,7 @@ use crate::{
     Metrics, SharedEvent,
 };
 use ash::vk;
+use std::ptr::NonNull;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::{Relaxed, SeqCst};
 use std::sync::mpsc;
@@ -839,6 +843,97 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
             release(name, &device, block);
         });
     });
+}
+
+/// (o) A Shared take whose first call fails once out of host memory, with an idle allocation
+/// present, while the block-maker thread is inside the release of an import given back, the
+/// consumer's own closure, which waits until the take has returned: the take frees the idle
+/// allocation and goes on its retry, waiting for no closure of the consumer's.
+#[test]
+fn a_shared_allocation_out_of_memory_waits_for_no_import_s_release() {
+    each_device(Label::AllocationRetryRelease, |name, _, device| {
+        let core = device.core();
+        let Some(&(_, alignment)) = core.imports.host.as_ref() else {
+            println!("SKIPPED: {name}: imports no host memory");
+            return;
+        };
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
+        let allocation = idle(name, &device, MemoryClass::Shared, 2 * unit);
+        let before = device.counters().metrics();
+        let len = (64_u64 << 10).next_multiple_of(alignment);
+        let layout = std::alloc::Layout::from_size_align(len as usize, alignment as usize)
+            .expect("a layout of whole pages");
+        // SAFETY: the layout's length is not 0.
+        let pointer = NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) })
+            .unwrap_or_else(|| panic!("{name}: host memory"));
+        let (inside, at_release) = mpsc::channel();
+        let (go, word) = mpsc::channel::<()>();
+        let (done, released) = mpsc::channel();
+        let ends: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = inside.send(());
+            let _ = word.recv_timeout(PATIENCE);
+            let _ = done.send(());
+        });
+        // SAFETY: the memory is the test's, freed below only once the release has run.
+        let import = unsafe { device.import_host_memory(pointer, len, Some(ends)) };
+        let (block, _) = import.unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+        drop(block);
+        (at_release.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the release"));
+        core.stands.fail_shared.store(1, Relaxed);
+        let (taken, returned) = thread::scope(|scope| {
+            let take = scope.spawn(|| device.take_block(MemoryClass::Shared, 3 * unit));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !take.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(1));
+            }
+            let returned = take.is_finished();
+            drop(go);
+            (take.join().expect("the take"), returned)
+        });
+        (released.recv_timeout(PATIENCE)).unwrap_or_else(|_| panic!("{name}: the release's end"));
+        // SAFETY: allocated above with the same layout, and the import is gone.
+        unsafe { std::alloc::dealloc(pointer.as_ptr(), layout) };
+        assert!(
+            returned,
+            "{name}: the take waited for the import's release to return"
+        );
+        let block = taken.unwrap_or_else(|error| {
+            let met = met(&device, &before, MemoryClass::Shared, allocation);
+            panic!("{name}: the take, beside an import's release: {error}; {met}")
+        });
+        assert_eq!(
+            counted(&device, &before),
+            (1, 1, 1),
+            "{name}: (retries, retries made, allocations freed)"
+        );
+        report(
+            name,
+            &device,
+            &before,
+            "beside an import's release, the retry went",
+        );
+        release(name, &device, block);
+    });
+}
+
+/// Runs `run` while the block-maker thread is late past any wait for it: its pass for an ask to
+/// free every idle allocation now is held with the pool's lock dropped (`GateAt::Window`), ahead
+/// of its look at an idle allocation's wait, which one must be idle for, until `run` returns.
+pub(crate) fn beside_a_late_maker<T>(name: &str, device: &Device, run: impl FnOnce() -> T) -> T {
+    let pool = &device.core().pool;
+    let (arrived, at_gate) = mpsc::channel();
+    let (go, gate) = mpsc::channel::<()>();
+    pool.gate(GateAt::Window, (arrived, gate));
+    thread::scope(|scope| {
+        let ask = scope.spawn(|| pool.free_idle_now(Instant::now() + PATIENCE));
+        (at_gate.recv_timeout(PATIENCE))
+            .unwrap_or_else(|_| panic!("{name}: the block-maker thread's pass at the gate"));
+        let ran = run();
+        drop(go);
+        assert!(ask.join().expect("the ask"), "{name}: the ask answered");
+        ran
+    })
 }
 
 /// Wakes the block-maker thread as it drops (`Pool::nudge`): a test that ends in a panic with the

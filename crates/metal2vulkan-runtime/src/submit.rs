@@ -4074,8 +4074,9 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// A call of a part that answers out of host or device memory leaves everything it names as it
 /// was (Vulkan 1.4, `vkQueueSubmit2`): the queue's lock dropped, the host waits for the work
 /// submitted before that part, `earlier` being the progress value of the submission before this
-/// one, has the block-maker thread free every idle allocation (each wait bounded as the
-/// completion thread's are), and calls once more for that part and each after it
+/// one, polled for a loss as the completion thread's waits are, this thread frees every idle
+/// allocation (`crate::memory::free_ahead_of_retry`), and the call is made once more for that part
+/// and each after it
 /// (`Metrics::submit_retries`). Where a call of the retry answers so too, that part and each
 /// after it go with the runtime's work alone ([`withdraw`]), and the command buffers of the
 /// guest's in them end `OutOfMemory`. Any other failed call, a failure of that last call or of
@@ -4448,9 +4449,8 @@ fn submit(
                 drop(queue);
                 // The work before the part: the highest progress value the parts before it
                 // signal, else the submission's before this one. A wait the driver's answer
-                // of a loss ends goes on to the retry, which answers for it; so does an ask of the
-                // block-maker thread it does not answer in time. Not `Done::wait`, whose end at
-                // such a loss waits for this thread's own.
+                // of a loss ends goes on to the retry, which answers for it. Not `Done::wait`, whose
+                // end at such a loss waits for this thread's own.
                 let before = (parts[..from].iter())
                     .flat_map(|(_, part)| part)
                     .flat_map(|staged| &staged.signals)
@@ -4465,7 +4465,7 @@ fn submit(
                 if let Some(loss) = known {
                     ok = Err(loss);
                 } else {
-                    (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
+                    crate::memory::free_ahead_of_retry(core);
                     queue = lock(&core.queue);
                     match calls(core, &queue, &parts, from) {
                         Ok(_) => {}
@@ -4726,7 +4726,10 @@ pub(crate) unsafe fn queue_submit2(
                 .try_update(ordering, ordering, less))
             .is_ok()
         {
-            return Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+            return Err(match core.stands.submit_result.load(ordering) {
+                0 => vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                result => vk::Result::from_raw(result),
+            });
         }
     }
     // SAFETY: the caller's.

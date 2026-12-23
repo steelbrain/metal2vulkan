@@ -2,7 +2,7 @@
 //! answers, and what they read of it ([`Stands`]). It exists in device test builds alone, as every
 //! read of it in product code does.
 
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64};
 use std::sync::{Arc, Mutex};
 
 /// A device's stand-ins, each with no effect until a test sets it (`crate::device::Core`'s
@@ -46,6 +46,8 @@ pub(crate) struct Stands {
     /// before the driver is called, once [`pass_submits`](Self::pass_submits) more have gone to the
     /// driver.
     pub(crate) fail_submits: AtomicU32,
+    /// Where nonzero, the result those answer in place of out of device memory (a `VkResult`).
+    pub(crate) submit_result: AtomicI32,
     /// How many more of the submit thread's `vkQueueSubmit2` calls go to the driver before
     /// [`fail_submits`](Self::fail_submits) takes the next.
     pub(crate) pass_submits: AtomicU32,

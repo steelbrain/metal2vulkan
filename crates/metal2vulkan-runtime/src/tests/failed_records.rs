@@ -1,7 +1,7 @@
 //! A recording of the runtime's own on the submit thread whose Vulkan call answers out of memory,
 //! under a device cfg on every device of the cfg's kind, through the tests' stand-ins for that
-//! answer (`Stands::fail_record_begins`, `Stands::fail_record_ends`): the block-maker thread frees its
-//! idle allocations and the submit thread records once more, from a new begin.
+//! answer (`Stands::fail_record_begins`, `Stands::fail_record_ends`): the submit thread frees the
+//! pool's idle allocations and records once more, from a new begin.
 //!
 //! - Each site that records again, its begin or its end failing once: the work completes, the
 //!   device lives, one retry is counted (`Metrics::record_retries`), and every other count is the
@@ -13,17 +13,20 @@
 //!   begin: nothing is recorded in it before the copies); the move of a heap texture from
 //!   undefined that a command buffer withdrawn from a submission that failed twice for memory
 //!   made in place.
+//! - A site's begin failing once while the block-maker thread is late past any wait for it: the
+//!   submit thread frees the idle allocation itself before it records again.
 //! - Each of those calls failing twice: the device is lost, and its loss names the call.
 //! - Two recordings are not made again, so one failed call loses the device, naming the call (the
 //!   runtime's known gaps): an upload's end, whose commands earlier calls recorded; and the move a
 //!   segment's check found owed as the submit thread staged it, its begin or its end, recorded
-//!   under the work lock, which the block-maker thread's free of idle memory takes.
+//!   under the work lock, which the free of idle memory takes.
 //! - After such a loss, which the driver knows nothing of and whose submission's signal never comes,
 //!   the device's waits end once the runtime ended its work: `Device::wait_idle` with the loss,
 //!   `Device::quiesce` true, and a wait for that submission on another thread with the loss, where
 //!   the pass that lost the device was the submit thread's last too.
 
-use crate::tests::command::on_device::{each_device, fill, finished, Arena, PATIENCE};
+use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
+use crate::tests::command::on_device::{each_device, fill, finished, stocked, Arena, PATIENCE};
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
@@ -564,6 +567,33 @@ fn hand_overs_whose_recording_failed_once_record_again() {
 #[test]
 fn a_side_upload_whose_begin_failed_once_begins_again() {
     once(Label::FailedRecordSide, side, &[Call::Begin]);
+}
+
+/// A side upload whose begin fails once while the block-maker thread is late past any wait for it
+/// ([`beside_a_late_maker`]), an allocation of the pool idle: the submit thread has freed it by the
+/// time the recording made again completed.
+#[test]
+fn a_recording_made_again_frees_idle_memory_while_the_block_maker_is_late() {
+    each_device(Label::FailedRecordSideLateMaker, |name, _, device| {
+        let _stocked = stocked(device.core());
+        let class = MemoryClass::Shared;
+        let allocation = idle(name, &device, class, 2 * class.block_len());
+        let (ran, kept) = beside_a_late_maker(name, &device, || {
+            let ran = side(name, &device, 0, Some((Call::Begin, 1)));
+            (ran, holds(&device, class, allocation))
+        });
+        let ran = ran.unwrap_or_else(|| panic!("{name}: the side upload"));
+        assert_eq!(
+            (ran.completed, ran.retries, ran.left),
+            (true, 1, 0),
+            "{name}: (completed, retries, begins still to fail)"
+        );
+        assert!(
+            !kept,
+            "{name}: the idle allocation kept through the retry, the block-maker thread late"
+        );
+        println!("failed record: {name}: idle memory freed with the block-maker thread late");
+    });
 }
 
 #[test]

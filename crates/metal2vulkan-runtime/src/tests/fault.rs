@@ -879,10 +879,10 @@ mod on_device {
         after.split_once(" s in the driver")?.0.parse().ok()
     }
 
-    /// A loss at the submit thread's `vkQueueSubmit2` with no fault report: the call answers out
-    /// of device memory three times (the tests' stand-in, `Stands::fail_submits`), so its retry and
-    /// the runtime's own call after the withdraw fail too, while the block-maker thread is held
-    /// inside the `vkFreeMemory` of a host import given back just before
+    /// A loss at the submit thread's `vkQueueSubmit2` with no fault report: the call answers an
+    /// unknown error (the tests' stand-in, `Stands::fail_submits` and `Stands::submit_result`),
+    /// which is tried once, as a call short of memory would wait for the free first, while the
+    /// block-maker thread is held inside the `vkFreeMemory` of a host import given back just before
     /// (`SubmitCalls::hold_frees`). The device's loss timing line names the completion thread's
     /// last completion before the loss, how long the failing call was in the driver, that it met
     /// that free, the frees in flight at the loss, and the import's range, by its address and
@@ -920,7 +920,9 @@ mod on_device {
                     && (core.spans.freed_kept().iter()).any(|range| range.address == address)
             });
 
-            core.stands.fail_submits.store(3, Relaxed);
+            let unknown = vk::Result::ERROR_UNKNOWN;
+            core.stands.submit_result.store(unknown.as_raw(), Relaxed);
+            core.stands.fail_submits.store(1, Relaxed);
             let failed = queue.command_buffer().expect("a command buffer");
             fill(&failed, &x, 2);
             failed.commit().expect("a commit");
@@ -928,16 +930,16 @@ mod on_device {
             assert_eq!(
                 core.stands.fail_submits.load(Relaxed),
                 0,
-                "{name}: three calls failed"
+                "{name}: one call failed"
             );
             assert_eq!(
                 device.loss(),
                 Some(DeviceLoss {
                     call: "vkQueueSubmit2",
-                    result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                    result: unknown,
                     fault: None,
                 }),
-                "{name}: lost at the third call, with no fault report"
+                "{name}: lost at the call, with no fault report"
             );
             assert!(
                 matches!(failed.error(), Some(CommandBufferError::DeviceLost { .. })),

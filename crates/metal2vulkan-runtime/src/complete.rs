@@ -62,10 +62,8 @@ use std::sync::atomic::{fence, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, how long
-/// [`wait_through`] pauses after a failed call before it calls again, and how long a submission
-/// or a recording that failed for want of memory waits for the block-maker thread's frees before
-/// its retry (`crate::submit`, `crate::record`).
+/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, and how long
+/// [`wait_through`] pauses after a failed call before it calls again.
 pub(crate) const LOSS_POLL: Duration = Duration::from_millis(100);
 
 /// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the driver

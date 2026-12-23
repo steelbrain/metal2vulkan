@@ -481,7 +481,9 @@ in its memory.
   (Indirect command buffers), whose call in its own memory type fails for want of memory (out of
   device memory; a Shared one's out of host memory too; or the device's `maxMemoryAllocationCount`
   reached, below) first has the pool free its idle allocations whose work completed, at once,
-  whatever their age, each class's reserve kept and no work waited for. The call frees them itself,
+  whatever their age, each class's reserve kept and no work waited for, and what textures, surface
+  imports and the parameter ring gave back that the block-maker thread has not taken up. The call
+  frees them itself,
   on its own thread: a take's, a texture's or a preprocess region's allocation on the consumer's
   thread, inside the consumer's call, and the block-maker thread's in its own pass for its own
   makes; then it waits for the frees of the pool's that another thread had begun to end, of idle
@@ -960,12 +962,15 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
   its threads touches it. The memory stays mapped and valid until then. It runs before an idle
   allocation's free: on the block-maker thread, or on the consumer's thread inside a call whose own
   allocation failed for want of memory and frees the idle allocations ahead of its second call
-  (Memory blocks and buffers above); in `Device::quiesce`, on the calling thread, for every
+  (Memory blocks and buffers above), or on the submit thread, ahead of the retry of a submission or
+  a recording that failed so, so it waits for no command buffer, for no event's value and for no
+  lock held through such a wait; in `Device::quiesce`, on the calling thread, for every
   allocation still mapped; or at teardown, on the thread that tears down, after the runtime's other
   threads are joined. Where it panics before an idle allocation's free, the runtime keeps the
   allocation, whose mappings may stand, and frees it at teardown with no second unmap, and the pool
   stops as a panic of `map` on the block-maker thread stops it; the panic goes on, to the end of
-  the block-maker thread or out of the consumer's call.
+  the block-maker thread or out of the consumer's call; the submit thread catches it and goes on to
+  its retry.
 - Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. Imported
   blocks are not the pool's, and neither runs for them. An allocation made after a quiesce is
   neither mapped nor unmapped.
@@ -2497,8 +2502,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   8 of the 9 submits of 5.3 to 22.6 ms waited behind a make. The runtime keeps its one unit length
   on every device, since a shorter unit would move makes onto the take path (a take longer than a
   unit allocates on the caller's thread), and it keeps no memory to avoid the call.
-- An allocation that fails for want of memory frees only the pool's idle allocations whose work
-  completed before its second call, and waits for no work: memory that a command buffer in flight
+- An allocation, a submission or a recording that fails for want of memory frees only the pool's idle
+  allocations whose work completed, and what was given back with no work to wait for, before its
+  second call, and an allocation waits for no work: memory that a command buffer in flight
   still holds (an allocation idle since a block given back under it, a release waiting for it) is
   not given back first, so such an allocation spills or fails as it does with nothing idle. Each
   class's reserve, one idle 16 MiB unit, stays too.
@@ -5187,9 +5193,9 @@ same colour with the larger mantissas.
 - A `vkQueueSubmit2` that answers out of host or device memory leaves everything it names as it
   was (Vulkan 1.4, `vkQueueSubmit2`), and the device lives. The submit thread drops the queue's
   lock, waits for the work submitted before the part that failed (a host wait on the progress
-  semaphore, polled for a loss as the completion thread's waits are), has the block-maker thread
-  free every idle allocation at once, whatever its age, each class's reserve kept, waiting at most
-  100 ms for it, and calls once more for that part and each after it (`Metrics::submit_retries`).
+  semaphore, polled for a loss as the completion thread's waits are), frees every idle allocation
+  itself, as an allocation short of memory does (Memory blocks and buffers), and calls once more
+  for that part and each after it (`Metrics::submit_retries`).
   Where a call of the retry answers out of memory too, that part and each after it go with rt's
   work alone: the uploads, the copy-ins, the makings and hand-overs of memory another API shares,
   the moves of heap textures from undefined that the command buffers' checks found owed, and every
@@ -5206,9 +5212,9 @@ same colour with the larger mantissas.
   work or of recording its moves, is a loss.
 - A recording of rt's own command buffers on the submit thread whose `vkCreateCommandPool`,
   `vkAllocateCommandBuffers`, `vkBeginCommandBuffer` or `vkEndCommandBuffer` answers out of host
-  or device memory is made again once, from a new begin: the block-maker thread frees every idle
-  allocation at once, as before a `vkQueueSubmit2`'s retry (waiting at most 100 ms for it), and
-  the submit thread records the same commands into a new command buffer
+  or device memory is made again once, from a new begin: the submit thread frees every idle
+  allocation at once, as before a `vkQueueSubmit2`'s retry, and records the same commands into a
+  new command buffer
   (`Metrics::record_retries`), never ending one command buffer twice (a failed end leaves it
   invalid, Vulkan 1.4, `vkEndCommandBuffer`). Its sites: an upload begun for the copies of
   textures over a buffer in an image of their own, the hand-overs and makings of memory another
@@ -5217,8 +5223,7 @@ same colour with the larger mantissas.
   is a loss. Two recordings are not made again, so their first failure is a loss (Known
   gaps): an upload's `vkEndCommandBuffer`, whose commands came from many earlier calls, which the
   submit thread does not hold; and the moves a segment's checks find owed as it is staged, which
-  the submit thread records under the work lock, which the block-maker thread's free of idle
-  allocations takes, so a retry there would find nothing freed.
+  the submit thread records under the work lock, which the free of idle allocations takes.
 - At a loss of the device (or a submission that failed other than for want of memory, or a
   recording of rt's own that failed, either of which the runtime takes as one), the submit thread ends what it holds, the completion thread ends what is in flight once the device is idle
   (at once on a lost device), and what waited for that work goes as at its completion (memory given
@@ -5317,8 +5322,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `OutOfMemory`: an upload's `vkEndCommandBuffer`, since rt holds no record of an upload's
   commands, which earlier calls recorded, to record them again, or to end only the command buffers
   they serve; and a call recording the moves a segment's checks find owed as the submit thread
-  stages it, since it runs under the work lock, which the block-maker thread's free of idle
-  allocations takes, so the free cannot run before a retry.
+  stages it, since it runs under the work lock, which the free of idle allocations takes, so the
+  free cannot run before a retry.
 - Command buffers of one queue that go in one submission, those committed while an earlier one of
   their queue runs and those committed and ready together as the submit thread stages the first,
   are reported complete together, at the last one's end, where Metal reports each at its own.

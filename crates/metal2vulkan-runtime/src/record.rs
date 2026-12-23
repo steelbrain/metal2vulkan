@@ -2,7 +2,6 @@
 //! command buffer (or upload) to the next once its work has completed.
 
 use crate::command::DeviceLoss;
-use crate::complete;
 use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::error::Error;
@@ -12,7 +11,6 @@ use crate::submit::short_of_memory;
 use crate::times::{self, Pair};
 use ash::vk;
 use std::sync::Mutex;
-use std::time::Instant;
 
 /// The most idle pools the device keeps; one given back past them is destroyed.
 pub(crate) const IDLE_MAX: usize = 64;
@@ -289,17 +287,16 @@ pub(crate) fn end_secondary(core: &Core, secondary: vk::CommandBuffer) -> Result
 /// Runs `record`, a recording of the runtime's own on the submit thread that begins and ends its
 /// command buffer ([`next_own`], [`end_own`]): an upload's begin, a hand-over of memory another
 /// API shares, the moves of heap textures from undefined that a withdrawn command buffer made.
-/// Where a Vulkan call of it answers out of host or device memory, the block-maker thread frees
-/// every idle allocation now, as ahead of a submission's retry (`Pool::free_idle_now`, waiting at
-/// most [`complete::LOSS_POLL`] for it), and `record` runs once more ([`Metric::RecordRetries`]),
+/// Where a Vulkan call of it answers out of host or device memory, this thread frees every idle
+/// allocation now, as ahead of a submission's retry (`crate::memory::free_ahead_of_retry`), and
+/// `record` runs once more ([`Metric::RecordRetries`]),
 /// from a new begin: a run that fails leaves its command buffer unused, a recorder it took given
 /// back or holding it spent (a command buffer whose end failed is invalid, Vulkan 1.4,
 /// `vkEndCommandBuffer`), and counts nothing of what it recorded. What the runtime marked before
 /// the recording (a texture's move, a making owed) is not undone: the second run records the same
 /// commands. A failure of that run, or any other failed result, is the loss of its call. The
-/// caller holds no work lock: the block-maker thread's pass that answers the free takes it, so
-/// under it the free could only wait out its deadline (the moves a segment's checks find owed,
-/// which `crate::alias::stage` records under it, are therefore not made again).
+/// caller holds no work lock, which that free takes (the moves a segment's checks find owed, which
+/// `crate::alias::stage` records under it, are therefore not made again).
 pub(crate) fn retried<T>(
     core: &Core,
     mut record: impl FnMut() -> Result<T, Error>,
@@ -307,7 +304,7 @@ pub(crate) fn retried<T>(
     let recorded = match record() {
         Err(Error::Vulkan { result, .. }) if short_of_memory(result) => {
             core.counters.count(Metric::RecordRetries);
-            (core.pool).free_idle_now(Instant::now() + complete::LOSS_POLL);
+            crate::memory::free_ahead_of_retry(core);
             record()
         }
         recorded => recorded,

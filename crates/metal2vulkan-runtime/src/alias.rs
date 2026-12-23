@@ -715,9 +715,9 @@ fn owed(place: &Placement, how: Use) -> bool {
 /// As the submit thread stages a segment whose part is `part`: the moves its checks find owed
 /// ([`owed`]), recorded into a command buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
 /// then its writes, applied in order. `None` where nothing is owed. It records under the work lock
-/// (`WorkState::step`), which the block-maker thread's pass takes to answer a free of idle memory
-/// (`Pool::free_idle_now`), so a call of the recording that fails for want of memory is not made
-/// again ([`retried`](crate::record::retried)): it is a loss, as any other failed call.
+/// (`WorkState::step`), which the free of idle memory ahead of a retry takes
+/// (`crate::memory::free_ahead_of_retry`), so a call of the recording that fails for want of memory
+/// is not made again ([`retried`](crate::record::retried)): it is a loss, as any other failed call.
 ///
 /// Err: the Vulkan call that failed, which loses the device.
 pub(crate) fn stage(

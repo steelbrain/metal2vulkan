@@ -13,7 +13,8 @@
 //! straight on ([`SubmitCalls::hurry`]). A take that allocates on the
 //! consumer's thread makes a single call, and waits for nothing; where that call failed for want
 //! of memory, the frees of its own pass of the pool's idle memory are made as the block-maker
-//! thread makes its own (`crate::memory::free_idle_inline`).
+//! thread makes its own (`crate::memory::free_idle_inline`), as are the submit thread's ahead of
+//! a retry.
 
 use crate::counters::Counters;
 use crate::device::lock;

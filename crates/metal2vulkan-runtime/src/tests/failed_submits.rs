@@ -3,9 +3,12 @@
 //! (`Stands::fail_submits`, `Stands::pass_submits`): Vulkan leaves everything the call names as it
 //! was, and the device lives but in the last test.
 //!
-//! - One failed call: the submit thread waits for the work before it, has the block-maker thread
-//!   free its idle allocations, and makes the call once more, which goes: the command buffer
-//!   completes, one retry counted.
+//! - One failed call: the submit thread waits for the work before it, frees the pool's idle
+//!   allocations, and makes the call once more, which goes: the command buffer completes, one
+//!   retry counted.
+//! - One failed call while the block-maker thread is late past any wait for it: the submit thread
+//!   frees the idle allocation itself; and where the consumer's unmap hook panics in that free,
+//!   the submit thread goes on to its retry.
 //! - Two failed calls: the command buffer never runs and ends `OutOfMemory`, the device not lost;
 //!   the upload of its commit runs (a host write into a texture before the commit reads back),
 //!   its fill of a buffer does not, its event keeps its value, and a later command buffer's fill
@@ -28,17 +31,19 @@
 
 use crate::device::lock;
 use crate::submit::IN_FLIGHT;
+use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
 use crate::tests::command::on_device::{
-    behind_busy, each_device, each_device_in_both_forms, fill, finished, shared_event, within,
-    word, Arena, Busy, BODY_RUN, PATIENCE,
+    behind_busy, each_device, each_device_in_both_forms, each_device_with, fill, finished,
+    shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
-    Buffer, BufferLayout, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus,
-    CommandQueue, Device, HeapRange, HostBytes, IndexClass, LoadAction, MemoryClass, Metrics,
-    PixelFormat, Region, RenderPassDescriptor, SharedEvent, StorageMode, StoreAction,
-    TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    AllocationId, AllocationInfo, BlockMappings, Buffer, BufferLayout, ClearColor, CommandBuffer,
+    CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceOptions, HeapRange,
+    HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
+    RenderPassDescriptor, SharedEvent, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
+    TextureType, TextureUsage,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
@@ -112,6 +117,106 @@ fn a_submission_failed_once_for_memory_goes_on_its_retry() {
         assert_eq!(device.loss(), None, "{name}: the device lives");
         report(name, &device, &before, "retried once, and the retry went");
         drop((command_buffer, queue, target, arena, device));
+    });
+}
+
+/// One failed `vkQueueSubmit2` while the block-maker thread is late past any wait for it
+/// ([`beside_a_late_maker`]), an allocation of the pool idle: the submit thread has freed it by the
+/// time the command buffer completed.
+#[test]
+fn a_submission_s_retry_frees_idle_memory_while_the_block_maker_is_late() {
+    each_device(Label::FailedSubmitLateMaker, |name, _, device| {
+        let core = device.core();
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let stocked = stocked(core);
+        let class = MemoryClass::Shared;
+        let allocation = idle(name, &device, class, 2 * class.block_len());
+        let before = device.counters().metrics();
+        core.stands.fail_submits.store(1, Relaxed);
+        let (error, kept) = beside_a_late_maker(name, &device, || {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            fill(&command_buffer, &target, 7);
+            (
+                run(name, &command_buffer),
+                holds(&device, class, allocation),
+            )
+        });
+        assert_eq!((error, word(&target)), (None, 7), "{name}: the fill ran");
+        assert_eq!(
+            counted(&device, &before),
+            (1, 0),
+            "{name}: (retries, out of memory)"
+        );
+        assert!(
+            !kept,
+            "{name}: the idle allocation kept through the retry, the block-maker thread late"
+        );
+        report(
+            name,
+            &device,
+            &before,
+            "idle memory freed with the block-maker thread late",
+        );
+        drop((stocked, queue, target, arena));
+    });
+}
+
+/// The consumer's hooks, whose unmap panics on the submit thread; the others' panic would end a
+/// thread the device needs, so there it does nothing.
+#[derive(Default)]
+struct PanicsOnSubmit(AtomicBool);
+
+impl BlockMappings for PanicsOnSubmit {
+    fn map(&self, _: &AllocationInfo) -> bool {
+        true
+    }
+
+    fn unmap(&self, _: AllocationId) {
+        if std::thread::current().name() == Some("m2v-submit") {
+            self.0.store(true, Relaxed);
+            panic!("the consumer's unmap hook panics on the submit thread");
+        }
+    }
+}
+
+/// One failed `vkQueueSubmit2`, an allocation of the pool idle, whose unmap, the consumer's hook,
+/// panics as the submit thread frees it ahead of the retry: the pool stops and keeps the
+/// allocation for teardown, and the submit thread goes on, so the retry goes and the command
+/// buffer completes.
+#[test]
+fn a_panic_of_the_unmap_hook_ahead_of_a_submission_s_retry_leaves_the_submit_thread_running() {
+    let hook = Arc::new(PanicsOnSubmit::default());
+    let options = || DeviceOptions {
+        block_mappings: Some(Arc::clone(&hook) as Arc<dyn BlockMappings>),
+        ..DeviceOptions::default()
+    };
+    each_device_with(Label::FailedSubmitUnmapPanic, options, |name, _, device| {
+        hook.0.store(false, Relaxed);
+        let core = device.core();
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let stocked = stocked(core);
+        let class = MemoryClass::Shared;
+        let allocation = idle(name, &device, class, 2 * class.block_len());
+        core.stands.fail_submits.store(1, Relaxed);
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        fill(&command_buffer, &target, 7);
+        let error = run(name, &command_buffer);
+        assert_eq!((error, word(&target)), (None, 7), "{name}: the fill ran");
+        assert_eq!(
+            (
+                hook.0.load(Relaxed),
+                core.pool.stopped(),
+                holds(&device, class, allocation)
+            ),
+            (true, true, true),
+            "{name}: (the hook panicked, the pool stopped, the allocation kept)"
+        );
+        println!("failed submit: {name}: the unmap hook's panic ended at the retry");
+        drop((stocked, command_buffer, queue, target, arena));
     });
 }
 
