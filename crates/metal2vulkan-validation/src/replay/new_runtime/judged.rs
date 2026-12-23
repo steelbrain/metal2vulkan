@@ -3,12 +3,15 @@
 //! record that the matrix holds equal to its base's, but for the two that follow the grouping of
 //! command buffers into submissions, which depends on completions, and which it holds within a
 //! band of its base's (`docs/VALIDATION.md`, "Records and rules"). A play that did not finish its
-//! range gives none, so the base's records it lacks fail it. And the matrix's gauge records of a play:
+//! range gives none, so the base's records it lacks fail it. After them, a digest of each object the
+//! play read back, under a prefix of its own, which the matrix names where it differs from its
+//! base's and does not judge yet. And the matrix's gauge records of a play:
 //! the runtime's live objects of each kind the program makes one at a time past the play's own, at
 //! the ends of frames 100 and 200, which the matrix holds equal.
 
 use crate::replay::player::{PlayError, Report, GAUGE_FRAMES};
 use crate::replay::range::stem;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// The kinds of object the matrix holds against the program's ([`gauge_records`]): each a gauge of
@@ -80,9 +83,9 @@ const JUDGED: [(&str, &[&str], &[&str]); 14] = [
 /// The judged metrics' records of the play of the stream whose first segment is `first`, with
 /// `report` and end `ended`, through frame `last` (`None`: the whole stream), one line each:
 /// `M2V-MATRIX metric replay-rt/STEM/RANGE/NAME N`, `STEM` the first segment's (whitespace made
-/// `_`), `RANGE` `through-F` or `whole`, and `N` the play's executed total
-/// ([`Report::total`]). A play that stopped, one that ended before frame `last`'s present, and one
-/// whose backend skipped anything (no gate result) give none.
+/// `_`), `RANGE` `through-F` or `whole`, and `N` the play's executed total ([`Report::total`]).
+/// Then its checks' ([`check_records`]). A play that stopped, one that ended before frame `last`'s
+/// present, and one whose backend skipped anything (no gate result) give none.
 pub fn judged_records(
     first: &Path,
     report: &Report,
@@ -107,6 +110,33 @@ pub fn judged_records(
         let taken: u64 = taken.iter().map(|&counter| count(counter)).sum();
         let value = added.saturating_sub(taken);
         format!("M2V-MATRIX metric replay-rt/{stream}/{range}/{name} {value}")
+    });
+    records.chain(check_records(&stream, report)).collect()
+}
+
+/// The checks of the play `report` holds of the stream `stream`, one line each: `M2V-MATRIX metric
+/// check-rt/STEM/frame_F/OBJECT N`, `N` the first 48 bits of the bytes' SHA-256, the 12 hex digits
+/// that open the check's digest on its `check` line. An object checked again in one frame takes
+/// `OBJECT_2`, then `OBJECT_3`, counted over all its checks there. A check the play compares with
+/// nothing, of an object a texture write covered or of a surface's receiver buffer, gives none.
+/// The digest is the card's own: the matrix sets it beside the same card's at the base.
+fn check_records(stream: &str, report: &Report) -> Vec<String> {
+    let mut seen: BTreeMap<(u64, u64), u64> = BTreeMap::new();
+    let records = report.checks.iter().filter_map(|check| {
+        let (frame, object) = (check.frame, check.object);
+        let times = seen.entry((frame, object)).or_default();
+        *times += 1;
+        if check.covered || check.receiver {
+            return None;
+        }
+        let again = match *times {
+            1 => String::new(),
+            times => format!("_{times}"),
+        };
+        let digest = (check.sha256.iter().take(6)).fold(0, |n, &b| (n << 8) | u64::from(b));
+        Some(format!(
+            "M2V-MATRIX metric check-rt/{stream}/frame_{frame}/{object}{again} {digest}"
+        ))
     });
     records.collect()
 }

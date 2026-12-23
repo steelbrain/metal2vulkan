@@ -442,6 +442,14 @@ fails for it only where the table above says so.
 What the matrix does not judge yet:
 
 - the parked records below, recorded and shown;
+- the pictures a play draws: a play that draws a wrong one with the same passes, barriers and
+  copies passes. What a play reads back is recorded (`check-rt/STREAM/frame_F/OBJECT`, the first 48
+  bits of its SHA-256: each `m2v.check` the stream holds, and the shown texture of each frame the
+  player's `--check-presents` lists, [REPLAY-STREAM.md](REPLAY-STREAM.md) section 10), and the leg's
+  line names each digest that differs from the same card's at its base, `N of its base's play checks
+  differ: ...` (`changed_checks`), failing nothing: a stream and card's digests are to be held equal
+  once two plays of one commit there are shown to give the same ones. A play whose stream holds no
+  `m2v.check` and that lists no frame records none;
 - a frame or burst row's instructions where `instructions.tsv` stores no count for the card: the
   file stores none today, and a row whose counts at one commit spread past 1% on a card is named
   here with its spread and gets none. Measured at 1c94527342, the spread of `own_per_run` between
@@ -480,7 +488,8 @@ and no pair joins it without the planner's ruling.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 
-Eight kinds of harness record are parked (`PARKED_RECORDS` in `scripts/matrix/results.py`): the
+A play's checks (above) and eight kinds of harness record are parked (`PARKED_RECORDS` in
+`scripts/matrix/results.py`): the
 rows' GPU times and their median runs (below), the quartiles, mean and mix of the rows' own
 instructions (below), a second process's records (`harness-again-`), the return row's time, a
 harness set's first-use times (below), a re-timed row's first reading (`harness-first/`), and the

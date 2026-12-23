@@ -166,9 +166,10 @@ FIRST_READING = "harness-first/"
 #: mean and mix of a row's own instructions (OWN_SPREAD); a second process's records on the same
 #: card at the same commit (HARNESS_AGAIN), which measure the spread between processes; the return
 #: row's time (`harness-new/returns_to_fixed/took`), recorded and bounded by nothing; a harness
-#: set's first-use times (FIRST_USE_TIMES); a re-timed row's first reading (FIRST_READING); and the
+#: set's first-use times (FIRST_USE_TIMES); a re-timed row's first reading (FIRST_READING); the
 #: two-queue row's gaps with a run of the other queue's in them and its counts of gaps
-#: (TWO_QUEUE_GAPS), its crossed gaps' among them (TWO_QUEUE_CROSSED).
+#: (TWO_QUEUE_GAPS), its crossed gaps' among them (TWO_QUEUE_CROSSED); and a play's checks
+#: (PLAY_CHECKS), which its leg names where they differ from the base's.
 #: Beside a row's own instructions per timed run (`harness-<runtime>/<row>/own_per_run`, the p50,
 #: which the instructions gate holds), the same runs' 25th and 75th percentiles and their mean
 #: (`instructions harness-p25-`, `harness-p75-`, `harness-mean-<runtime>/<row>/own_per_run`), and
@@ -200,8 +201,15 @@ TWO_QUEUE_GAPS = tuple(f"harness-new/two_queues/{part}a_gap_{kind}"
 #: only, as a driver's threads' instruction counts are (`.../others_per_run`): parked
 #: (TWO_QUEUE_GAPS), never gated, and shown on the leg's line (verdict_line).
 TWO_QUEUE_CROSSED = tuple(f"harness-new/two_queues/{part}a_gap_crossed_count" for part in ("", "wait_"))
+#: A play's checks (`check-rt/STREAM/frame_F/OBJECT`, the validation crate's `judged_records`): the
+#: first 48 bits of the SHA-256 of what the play read back of an object at a frame. A digest is no
+#: count, so no rule for counts holds it, and it is not held equal to the base's yet: two plays of
+#: one stream at one commit on one card must be shown to agree at every frame checked first. A leg
+#: names each that differs from its base's (changed_checks).
+PLAY_CHECKS = "check-rt/"
 PARKED_RECORDS = ("harness-gpu-", "harness-p50-", *OWN_SPREAD, HARNESS_AGAIN,
-                  "harness-new/returns_to_fixed/took", *FIRST_USE_TIMES, FIRST_READING, *TWO_QUEUE_GAPS)
+                  "harness-new/returns_to_fixed/took", *FIRST_USE_TIMES, FIRST_READING, *TWO_QUEUE_GAPS,
+                  PLAY_CHECKS)
 #: The return row's most Private bytes (RETURN_MOST): at most RETURN_BOUND on every card, the
 #: highest H1 and H2 read (518,848,512) and one unit more, and within one unit, RETURN_UNIT (the
 #: Private class's block, 16 MiB), of the card's own base either way.
@@ -562,6 +570,19 @@ def vanished(records, base):
     return [f"{kind} {key}" for kind in NAMED_KINDS for key in sorted(base[kind])
             if key not in records[kind] and not key.startswith(PARKED_RECORDS)
             and not (kind == "metric" and (key.startswith(EQUAL_METRICS) or key in SLOW_REUSE))]
+
+
+def changed_checks(records, base):
+    """The play checks (PLAY_CHECKS) of BASE, a leg's base records (None: none), that differ in its
+    RECORDS or are not there, `STREAM/frame_F/OBJECT WAS -> NOW` in key order, each digest as the 12
+    hex digits that open the play's `check` line, or `none`. Named on the leg's line (verdict_line)
+    and failing nothing."""
+    if base is None:
+        return []
+    now = records["metric"]
+    return [f"{key[len(PLAY_CHECKS):]} {was:012x} -> " + (f"{now[key]:012x}" if key in now else "none")
+            for key, was in sorted(base["metric"].items())
+            if key.startswith(PLAY_CHECKS) and now.get(key) != was]
 
 
 def named(keys):
@@ -1271,7 +1292,8 @@ def verdict_line(leg_id, leg):
     `{suite: sha}`: one sha where they share it, each with its suite where not, `no base` where it
     has none), jobs, the two-queue row's crossed-gap counts where it recorded them
     (TWO_QUEUE_CROSSED), its first problems, the records it did not count, the keys of its base it did
-    not print (`vanished`, that function's) and its parked lines."""
+    not print (`vanished`, that function's), its play checks that differ from its base's (`checks`,
+    changed_checks') and its parked lines."""
     tests = ", ".join(f"{name} {s['passed']}/{s['run']}" if s["run"] else f"{name} exit {s['exit']}"
                       for name, s in leg.get("suites", {}).items())
     counted = sum(len(values) for values in leg.get("records", {}).values())
@@ -1292,6 +1314,8 @@ def verdict_line(leg_id, leg):
         tail += " | not counted: " + ", ".join(leg["uncounted"])
     if leg.get("vanished"):
         tail += f" | {len(leg['vanished'])} of its base's records not printed: {named(leg['vanished'])}"
+    if leg.get("checks"):
+        tail += f" | {len(leg['checks'])} of its base's play checks differ: {named(leg['checks'])}"
     if leg.get("parked"):
         tail += f" | parked: {len(leg['parked'])} ({leg['parked'][0]}" + (" ..." if len(leg["parked"]) > 1 else "") + ")"
     return f"{head}: {tail}"

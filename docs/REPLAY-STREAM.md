@@ -607,7 +607,9 @@ and names them with a `shown ID frame F format P width W height H` line (`P` the
 `MTLPixelFormat`'s raw value; `shape unknown` where the backend gives none), so two plays'
 pictures that differ there can be sized (below). The bytes are the program's picture: they stay
 on the host that played them. A present of nil checks nothing. The readback is the player's own work, in none of the
-counts, and its time is the frame's `read`, so a play timed for a verdict lists no frame and the
+counts, nor is anything else the runtime counts while it runs (the clear of a texture made before
+it, for one, which goes with the next submission, here the readback's), so a play's totals compare
+exactly only with those of a play that listed the same frames; and its time is the frame's `read`, so a play timed for a verdict lists no frame and the
 digests come from a play of their own. `command-replay dump --stream FILE [--blobs DIR]` prints
 the call records as text, and
 `command-replay shapes --stream FILE [--blobs DIR]` each selector's argument shapes, with no data.
@@ -1418,7 +1420,11 @@ has both, the rule holds their sum within 0.01% of the base's sum either way, in
 (exact below 10,000), and `encode_barriers` within 0.1% of the base's either way: a change that
 moves a play's barriers by less than the sum's band passes; a play that did
 not finish its range
-prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
+prints none; after them, one line for each `check` line but those marked `covered` or `receiver`,
+`M2V-MATRIX metric check-rt/STEM/frame_F/ID N` (`N` the first 48 bits of the digest, the 12 hex
+digits that open it; an object checked again in one frame takes `ID_2`, then `ID_3`), which the
+matrix sets beside the same card's at its base and names where they differ, failing nothing yet;
+where the play ended frame 200 and the backend skipped nothing by then, the matrix's
 gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
 200 and each kind the program makes one object at a time, `buffers`, `textures`, `samplers` and
 `events`: `N` the runtime's live objects of the kind on the frame's `end` line less the play's own
