@@ -27,7 +27,7 @@
 mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, shared_event, within, PATIENCE,
+        each_device, each_device_in_both_forms, finished, shared_event, PATIENCE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -607,11 +607,14 @@ mod on_device {
             let block = (device.take_block(MemoryClass::Shared, MemoryClass::Shared.block_len()))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // The take left the class no wholly free unit: the block-maker thread makes the next,
-            // which the gauge read below must not count.
+            // which the gauge read below must not count. Its makes ahead of need are held, and at
+            // the held idle clock, once a pass freed what was due, it frees nothing idle. No unit
+            // is waited for: the thread makes none for a class whose last make failed, nor once
+            // the device was quiet for a second, as it is where a crowded host runs it late.
             core.pool.await_internals();
-            within("a wholly free unit in each class", || {
-                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
-            });
+            let _clock = core.pool.hold_idle_clock();
+            let _ahead = core.pool.hold_ahead();
+            core.pool.await_pass();
             let heap = HeapRange {
                 block: block.id,
                 offset: 0,
