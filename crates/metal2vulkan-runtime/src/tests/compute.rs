@@ -1763,10 +1763,10 @@ entry:
     /// serial encoder, a dispatch that uses a heap's buffer after one that wrote another of the
     /// heap over the same bytes, or over some of them, gets a barrier, and the second sees the
     /// first's writes; one over bytes apart gets none, nor do two heaps' buffers. After 32
-    /// buffers apart, the next takes one. The barrier counts in the heap's source, and one
-    /// after a write of the same buffer of the heap in the dependency on a write. A buffer past
-    /// its heap's end is refused, and the device's map of heaps stays bounded as heaps come and
-    /// go.
+    /// buffers apart, the next takes one. Each barrier counts in the heap's source, one after a
+    /// write of the same buffer too, whether or not a dispatch repeats the one before it. A buffer
+    /// past its heap's end is refused, and the device's map of heaps stays bounded as heaps come
+    /// and go.
     #[test]
     fn every_device_orders_a_heap_s_resources_whose_bytes_meet() {
         each_device(Label::ComputeHeapIds, |name, _, device| {
@@ -1782,8 +1782,8 @@ entry:
                 (device.new_heap_buffer(at, offset, WORDS as u64 * 4))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            // Two dispatches of `step`, each over one buffer: the barriers they take, the
-            // segment's end among them, and the dispatches' by source.
+            // Dispatches of `step`, each over one buffer, set where it is not the last one's: the
+            // barriers they take, the segment's end among them, and the dispatches' by source.
             let barriers = |buffers: &[&Buffer]| -> (u64, [u64; 9]) {
                 let before = device.counters().metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1791,8 +1791,14 @@ entry:
                     .compute_command_encoder(DispatchType::Serial)
                     .expect("an encoder");
                 encoder.set_compute_pipeline_state(&state).expect("a state");
-                for buffer in buffers {
-                    encoder.set_buffer(Some(buffer), 0, 0).expect("a buffer");
+                let mut last = None;
+                for &buffer in buffers {
+                    if !last
+                        .replace(buffer)
+                        .is_some_and(|last| std::ptr::eq(last, buffer))
+                    {
+                        encoder.set_buffer(Some(buffer), 0, 0).expect("a buffer");
+                    }
                     encoder
                         .dispatch_threadgroups([4, 1, 1], [16, 1, 1])
                         .expect("a dispatch");
@@ -1827,7 +1833,7 @@ entry:
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert_eq!(
                 barriers(&[&a, &across, &apart, &across, &a]),
-                (2, only(0, 1)),
+                heap_source,
                 "{name}: three buffers side by side, then the second and the first again"
             );
             let inner = (device.new_heap_buffer(heap(1024, 1024), 0, 512)).expect("a buffer");
@@ -1850,10 +1856,10 @@ entry:
                 heap_source,
                 "{name}: two past the {SPANS} buffers' bytes held"
             );
-            // One buffer of a heap twice: the dependency on its write.
+            // One buffer of a heap by dispatches that repeat the first.
             assert_eq!(
-                barriers(&[&a, &a]),
-                (2, only(0, 1)),
+                barriers(&[&a, &a, &a]),
+                (3, only(7, 2)),
                 "{name}: one heap's buffer"
             );
             // Two heaps of one block: two resources.
@@ -2846,7 +2852,7 @@ entry:
                 (&state, &beside),
                 &beside,
                 &heaped,
-                (Then::Nothing, 0),
+                (Then::Nothing, 7),
             );
             // Two buffers over the same bytes, each a resource of its own.
             let [written, read] = [(); 2].map(|()| {
