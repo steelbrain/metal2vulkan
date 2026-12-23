@@ -74,11 +74,8 @@ pub fn hoist_uniform_loads(m: &mut TypedModule, meter: &mut Meter) -> Result<u32
         movable: vec![false; values],
         stamp: 0,
         preds: preds(m),
-        pos: vec![u32::MAX; values],
+        pos: m.places(),
     };
-    for b in 0..blocks {
-        scratch.place(m, BlockId::new(u32::try_from(b).unwrap_or(u32::MAX)));
-    }
     let r = hoist_loops(m, any_writer, &writers, &mut scratch, meter);
     meter.release(bytes);
     let moved = r?;
@@ -108,31 +105,6 @@ impl Scratch {
 
     fn in_body(&self, b: BlockId) -> bool {
         Scratch::marked(&self.body, b, self.stamp)
-    }
-
-    /// Record the place of every instruction result of `b`.
-    fn place(&mut self, m: &TypedModule, b: BlockId) {
-        let Some(block) = m.blocks.get(b.index()) else {
-            return;
-        };
-        for (i, n) in block.insts.iter().enumerate() {
-            if let Some(slot) = n.result.and_then(|r| self.pos.get_mut(r.index())) {
-                *slot = u32::try_from(i).unwrap_or(u32::MAX);
-            }
-        }
-    }
-
-    /// The instruction that defines `v`.
-    fn node_of<'m>(&self, m: &'m TypedModule, v: Value) -> Option<&'m InstNode> {
-        let ValueOrigin::Inst(b) = m.values.get(v.index())?.origin else {
-            return None;
-        };
-        let at = usize::try_from(*self.pos.get(v.index())?).ok()?;
-        m.blocks
-            .get(b.index())?
-            .insts
-            .get(at)
-            .filter(|n| n.result == Some(v))
     }
 }
 
@@ -385,7 +357,7 @@ fn hoist_loop(
         if closure.contains(&v) {
             continue;
         }
-        let Some(node) = s.node_of(m, v) else {
+        let Some(node) = m.placed(&s.pos, v) else {
             continue;
         };
         closure.push(v);
@@ -408,7 +380,7 @@ fn hoist_loop(
     order.sort_unstable();
     let mut moving: Vec<InstNode> = Vec::new();
     for &(_, _, v) in &order {
-        if let Some(node) = s.node_of(m, v) {
+        if let Some(node) = m.placed(&s.pos, v) {
             moving.push(node.clone());
         }
     }
@@ -428,7 +400,9 @@ fn hoist_loop(
         pre.insts.extend(moving);
     }
     for &b in layout.iter().chain(std::iter::once(&lm.preheader)) {
-        s.place(m, b);
+        if let Some(block) = m.blocks.get(b.index()) {
+            block.place(&mut s.pos);
+        }
     }
     Ok(loads)
 }
@@ -486,7 +460,7 @@ fn movable(m: &TypedModule, v: Value, s: &mut Scratch, depth: u32) -> bool {
     if depth >= MAX_DEPTH {
         return false;
     }
-    let Some(node) = s.node_of(m, v) else {
+    let Some(node) = m.placed(&s.pos, v) else {
         return false;
     };
     let ok = match &node.inst {
@@ -556,7 +530,7 @@ fn uniform_view(m: &TypedModule, s: &Scratch, v: Value) -> bool {
                     (StorageClass::Uniform, GlobalKind::Resource(_))
                 ) && block;
             }
-            Some(ValueOrigin::Inst(_)) => match s.node_of(m, v).map(|n| &n.inst) {
+            Some(ValueOrigin::Inst(_)) => match m.placed(&s.pos, v).map(|n| &n.inst) {
                 Some(Inst::AccessChain {
                     base,
                     non_uniform: false,

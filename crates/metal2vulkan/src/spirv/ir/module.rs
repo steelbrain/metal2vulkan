@@ -1279,6 +1279,18 @@ pub struct Block {
     pub term: Terminator,
 }
 
+impl Block {
+    /// Record the place of each of the block's instruction results in `places`
+    /// ([`TypedModule::places`]).
+    pub(in crate::spirv) fn place(&self, places: &mut [u32]) {
+        for (i, n) in self.insts.iter().enumerate() {
+            if let Some(place) = n.result.and_then(|r| places.get_mut(r.index())) {
+                *place = u32::try_from(i).unwrap_or(u32::MAX);
+            }
+        }
+    }
+}
+
 /// A function.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Function {
@@ -1605,6 +1617,26 @@ impl TypedModule {
             Type::Pointer { class, pointee } => Ok((*class, *pointee)),
             _ => Err(BuildError::Dangling(Dangling::Value(v))),
         }
+    }
+
+    /// Where each instruction's result lies in its block, by [`Value`] (`u32::MAX` for a value no
+    /// instruction defines).
+    pub(in crate::spirv) fn places(&self) -> Vec<u32> {
+        let mut places = vec![u32::MAX; self.values.len()];
+        for b in &self.blocks {
+            b.place(&mut places);
+        }
+        places
+    }
+
+    /// The instruction that defines `v`, found by [`TypedModule::places`].
+    pub(in crate::spirv) fn placed(&self, places: &[u32], v: Value) -> Option<&InstNode> {
+        let ValueOrigin::Inst(b) = self.values.get(v.index())?.origin else {
+            return None;
+        };
+        let at = usize::try_from(*places.get(v.index())?).ok()?;
+        let node = self.blocks.get(b.index())?.insts.get(at)?;
+        (node.result == Some(v)).then_some(node)
     }
 
     /// Every value definition, indexed by [`Value`].

@@ -198,7 +198,8 @@ pub fn own_pixel_textures(
     // The places come first where the first pass finds the slots' elements by their definitions.
     let mut places: Option<Vec<u32>> = None;
     if !pushed.is_empty() {
-        places = Some(placed_results(m, meter)?);
+        meter.charge(4 * m.values().len())?;
+        places = Some(m.places());
     }
     let ids = Ids {
         m,
@@ -304,7 +305,8 @@ pub fn own_pixel_textures(
                     Use::Elsewhere => false,
                     Use::Fetch { coord, ops } => {
                         if places.is_none() {
-                            places = Some(placed_results(m, meter)?);
+                            meter.charge(4 * m.values().len())?;
+                            places = Some(m.places());
                         }
                         let trace = Trace {
                             m,
@@ -332,38 +334,10 @@ pub fn own_pixel_textures(
     Ok(slots.difference(&out).copied().collect())
 }
 
-/// Where each instruction's result lies in its block's instructions, by value (`u32::MAX` for a
-/// value no instruction defines), charged to `meter`.
-fn placed_results(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
-    meter.charge(4 * m.values().len())?;
-    let mut places = vec![u32::MAX; m.values().len()];
-    for b in m.blocks() {
-        for (i, n) in b.insts.iter().enumerate() {
-            let (Some(r), Ok(i)) = (n.result, u32::try_from(i)) else {
-                continue;
-            };
-            if let Some(place) = places.get_mut(r.index()) {
-                *place = i;
-            }
-        }
-    }
-    Ok(places)
-}
-
-/// The instruction defining `v`, found in its block at its place in `places` ([`placed_results`]);
-/// `None` for any other value.
-fn defined<'m>(m: &'m TypedModule, places: &[u32], v: Value) -> Option<&'m Inst> {
-    let ValueOrigin::Inst(b) = m.value(v).ok()?.origin else {
-        return None;
-    };
-    let at = *places.get(v.index())?;
-    let n = m.blocks().get(b.index())?.insts.get(at as usize)?;
-    (n.result == Some(v)).then_some(&n.inst)
-}
-
-/// Whether `v` is the result of an `OpLoad` ([`defined`] by `places`).
+/// Whether `v` is the result of an `OpLoad` (found by `places`).
 fn loaded(m: &TypedModule, places: &[u32], v: Value) -> bool {
-    matches!(defined(m, places, v), Some(Inst::Load { .. }))
+    m.placed(places, v)
+        .is_some_and(|n| matches!(n.inst, Inst::Load { .. }))
 }
 
 /// The index of texture slot `slot`; `None` for a slot of any other class.
@@ -405,7 +379,7 @@ impl Ids<'_> {
             return Ok(None);
         }
         let m = self.m;
-        Ok(match defined(m, places, v) {
+        Ok(match m.placed(places, v).map(|n| &n.inst) {
             Some(Inst::AccessChain { base, indices, .. }) if Some(*base) == self.push_block => {
                 let Some(first) = indices.first() else {
                     return Ok(None);
@@ -579,14 +553,14 @@ struct Trace<'m> {
     carried: &'m [u32],
     /// The slot traced.
     slot: u32,
-    /// Where each instruction's result lies in its block ([`placed_results`]).
+    /// Where each instruction's result lies in its block ([`TypedModule::places`]).
     places: &'m [u32],
 }
 
 impl<'m> Trace<'m> {
     /// The instruction defining `v`, found in its block at its place; `None` for any other value.
     fn def(&self, v: Value) -> Option<&'m Inst> {
-        defined(self.m, self.places, v)
+        self.m.placed(self.places, v).map(|n| &n.inst)
     }
 
     /// Whether `OpImageFetch` of `image` at `coord` with `ops` reads the fragment's own pixel of
