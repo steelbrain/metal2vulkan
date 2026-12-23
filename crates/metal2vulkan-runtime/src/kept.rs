@@ -20,7 +20,7 @@ use crate::handed::Noted;
 use crate::pass::Pass;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
-use crate::render_encoder::ArgumentTables;
+use crate::render_encoder::{ArgumentTables, DrawLists};
 use crate::sampler::SamplerState;
 use crate::texture::{AttachmentView, Texture};
 use std::hash::Hasher;
@@ -143,9 +143,10 @@ impl<T> Deref for Uncounted<T> {
 /// eight lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), the
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of memory
 /// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 29 KiB; however many render
-/// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB) and checked
-/// pass with its lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
-/// (`crate::command::Gpu::clear`, at most 12 KiB): 61 KiB, so 3.8 MiB for the 64 records a queue
+/// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB), vertex
+/// buffers and push bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its lists'
+/// room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
+/// (`crate::command::Gpu::clear`, at most 12 KiB): 63 KiB, so 3.9 MiB for the 64 records a queue
 /// keeps at most (`crate::queue`).
 pub(crate) const KEPT_BOUND: usize = 128;
 
@@ -401,6 +402,9 @@ pub(crate) struct ByKind {
     /// The argument tables the recording's render encoders took in turn, binding nothing while
     /// they lie here; `None` before the first and while one holds them.
     pub(crate) render_tables: Option<ArgumentTables>,
+    /// The room the draws of the recording's render encoders in turn took for their vertex buffers
+    /// and push bytes, likewise.
+    pub(crate) draw_lists: Option<DrawLists>,
     /// The checked pass of the recording's render encoders in turn, likewise: it holds nothing
     /// while it lies here.
     pub(crate) pass: Option<Box<Pass>>,

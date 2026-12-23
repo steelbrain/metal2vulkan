@@ -408,6 +408,16 @@ struct Facts {
     levels: bool,
 }
 
+/// The room of the lists an encoder's draws fill, its [`Facts::vertex`] and its push bytes, which
+/// goes from an encoder of a command buffer to its next, and from a retired command buffer to the
+/// queue's next (`crate::kept::ByKind::draw_lists`): at most a vertex buffer a buffer slot and the
+/// push range's 256 bytes. What they hold is an earlier encoder's: the first draw fills both anew.
+#[derive(Default)]
+pub(crate) struct DrawLists {
+    vertex: Vec<(u32, vk::Buffer, u64, u64)>,
+    push: Vec<u8>,
+}
+
 impl Facts {
     /// The facts of a draw of `draws` with `tables` bound in `pass`, but the alignments, which the
     /// draw checks after its attachment reads, and the encoder's `use_resource` declarations
@@ -1600,6 +1610,7 @@ impl CommandBuffer {
             ..Raster::default()
         };
         let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
+        let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
             command_buffer: self.clone(),
             core,
@@ -1671,9 +1682,12 @@ impl CommandBuffer {
             sampled_alone: 0,
             inputs: None,
             inputs_bound: false,
-            facts: Facts::default(),
+            facts: Facts {
+                vertex,
+                ..Facts::default()
+            },
             declared: Declarations::default(),
-            push: Vec::new(),
+            push,
             blocks: Default::default(),
             push_filled: false,
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -8311,6 +8325,10 @@ impl RenderCommandEncoder {
         self.tables.iter_mut().for_each(Tables::clear);
         self.pass.clear();
         let kept = building.gpu_kept();
+        kept.draw_lists = Some(DrawLists {
+            vertex: std::mem::take(&mut self.facts.vertex),
+            push: std::mem::take(&mut self.push),
+        });
         // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
         unsafe {
             kept.render_tables = Some(self.tables.give_back());
