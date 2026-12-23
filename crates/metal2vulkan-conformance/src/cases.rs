@@ -139,6 +139,7 @@ pub mod math_routines;
 pub mod mesh_barriers;
 pub mod mesh_commands;
 pub mod mesh_draws;
+pub mod mesh_lines;
 pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
@@ -528,6 +529,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     for case in mesh_draws::all() {
         cases.push(Box::new(case));
     }
+    cases.push(Box::new(mesh_lines::MeshLines));
     for case in mesh_barriers::all() {
         cases.push(Box::new(case));
     }
