@@ -2539,6 +2539,30 @@ impl EncoderLimits {
     }
 }
 
+/// The digest of a device that enabled `extensions` and the consumer's `features`, whose
+/// translator's profile (its features, properties and limits) has `fingerprint`: each extension's
+/// name but the presenting ones' ([`extension::PRESENTING`]), each feature and the fingerprint, in
+/// their order. An extension's own feature structure is not in it: it is enabled with its extension
+/// or not at all.
+pub(crate) fn enables_digest(
+    extensions: &[CString],
+    features: &[ConsumerFeature],
+    fingerprint: &[u8; 32],
+) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for name in extensions {
+        if !extension::PRESENTING.contains(&name.as_c_str()) {
+            h.update(name.as_bytes_with_nul());
+        }
+    }
+    for feature in features {
+        h.update(format!("{feature:?};"));
+    }
+    h.update(fingerprint);
+    h.finalize().into()
+}
+
 impl Core {
     /// Whether a read in place that the reading pipeline orders ([`raster_order`](Self::raster_order))
     /// misses the colour a draw before it wrote through a pipeline without the order's flag, one
@@ -2588,21 +2612,16 @@ impl Core {
         }
     }
 
-    /// A digest of what the device enabled: its extensions, the consumer's features and the
-    /// translator's profile of the device (its features, properties and limits). Two devices of
-    /// one physical device opened with the same [`DeviceOptions`] have one; the stage keys and a
-    /// helper's device check it (`crate::stage`).
+    /// The digest of what the device enabled that a compiled stage can depend on
+    /// ([`enables_digest`]). Two devices of one physical device opened with the same
+    /// [`DeviceOptions`] have one, and so do two that differ in the presenting extensions alone;
+    /// the stage keys and a helper's device check it (`crate::stage`).
     pub(crate) fn enables(&self) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        for name in &self.extensions {
-            h.update(name.as_bytes_with_nul());
-        }
-        for feature in &self.consumer_features {
-            h.update(format!("{feature:?};"));
-        }
-        h.update(self.translator.profile().fingerprint());
-        h.finalize().into()
+        enables_digest(
+            &self.extensions,
+            &self.consumer_features,
+            &self.translator.profile().fingerprint(),
+        )
     }
 
     /// The most bytes a dispatch's slots of the private arena take: the device's

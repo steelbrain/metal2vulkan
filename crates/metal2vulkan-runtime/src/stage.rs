@@ -22,7 +22,8 @@
 //!
 //! **The entry.** One file per pipeline under `stages/` in the cache directory, named by the hex of
 //! the pipeline's stage key: a digest of the wire version, the device's pipeline cache header, the
-//! device's enables, the module's words, its entry point, stage flags, pinned subgroup size,
+//! device's enables ([`Core::enables`], which leaves out the extensions that only number a present
+//! or wait for one), the module's words, its entry point, stage flags, pinned subgroup size,
 //! whether it reads set 2 (the second-plane array, `Core::planes_layout`) and specialization. It holds, framed as the blob is (magic, length, checksum), the key again and
 //! either the pipeline's cache data, as the helper's `vkGetPipelineCacheData` gave it, or a breach:
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,

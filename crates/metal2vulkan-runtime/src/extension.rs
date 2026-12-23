@@ -55,6 +55,20 @@ impl DeviceExtension {
     }
 }
 
+/// The extensions a consumer may enable that only number a present or wait for one
+/// (`VkPresentIdKHR`, `vkWaitForPresentKHR` and their second forms: structures of
+/// `VkPresentInfoKHR`, of a surface's capabilities and of device creation, and a swapchain's flags).
+/// None adds anything to SPIR-V, to a pipeline or to its cache, so the digest of a device's enables
+/// leaves them out ([`crate::device::enables_digest`]), and a stage kept without them serves a device
+/// with them. The list takes no extension that a consumer enabled before it was listed: that would
+/// give every kept stage of its devices a new key.
+pub(crate) const PRESENTING: [&CStr; 4] = [
+    ash::khr::present_id::NAME,
+    ash::khr::present_wait::NAME,
+    c"VK_KHR_present_id2",
+    c"VK_KHR_present_wait2",
+];
+
 /// No Metal counterpart: a Vulkan feature the consumer needs for its own raw Vulkan work on the
 /// runtime's device, such as a two-plane image it imports and samples itself.
 ///

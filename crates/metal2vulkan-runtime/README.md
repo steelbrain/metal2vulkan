@@ -6657,8 +6657,13 @@ heaviest such stage's weight.
   words specialized for the pipeline (its specialization constants fixed at their values, as
   every compute pipeline's module is), the pipeline's entry point and pinned subgroup size, and the device's
   `deviceUUID`, `driverUUID`, pipeline cache header and enables, so the helper opens the same
-  device with the same features; a helper whose device differs is answered `StageFill::NoDevice`
-  or `StageFill::Enables`, and one of another build of the runtime `StageFill::Version`.
+  device with the same features. The enables are a digest of the device's extensions, the consumer's
+  features and the translator's profile, and are part of the stage key; they leave out
+  `VK_KHR_present_id`, `VK_KHR_present_wait`, `VK_KHR_present_id2` and `VK_KHR_present_wait2`, which
+  only number a present or wait for one and add nothing to a shader or a pipeline, so a consumer that
+  comes to enable them compiles no kept stage again, and its helper may open its device without them.
+  A helper whose device differs is answered `StageFill::NoDevice` or `StageFill::Enables`, and one
+  of another build of the runtime `StageFill::Version`.
 - rt starts, caps, times and kills no process, and asks no helper again. A consumer that ends its
   helper for its memory cap or its time limit keeps that with `Device::record_stage_breach`
   (`StageBreach::Memory`, `StageBreach::Time`), and one whose helper ended before its reply

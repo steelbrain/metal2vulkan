@@ -519,6 +519,71 @@ fn the_wire_reads_its_own_version_alone() {
     ));
 }
 
+/// The digest of a device's enables leaves out the presenting extensions alone: with any of the four
+/// it is the digest without them, wherever they stand, and with none of them it is the whole
+/// digest, every extension's name in its order. Another extension changes it, one the swapchain's
+/// own included, and so do the consumer's features and the translator's profile. The list holds
+/// nothing device creation enables of its own.
+#[test]
+fn the_digest_of_the_enables_leaves_out_the_presenting_extensions_alone() {
+    use crate::device::enables_digest;
+    use crate::extension::PRESENTING;
+    use crate::{floor, ConsumerFeature};
+    use sha2::{Digest, Sha256};
+    use std::ffi::{CStr, CString};
+    let owned = |names: &[&CStr]| -> Vec<CString> { names.iter().map(|&n| n.into()).collect() };
+    let ycbcr = [ConsumerFeature::SamplerYcbcrConversion];
+    let profile = [3; 32];
+    let digest = |names: &[&CStr]| enables_digest(&owned(names), &ycbcr, &profile);
+    let whole = |names: &[&CStr]| -> [u8; 32] {
+        let mut h = Sha256::new();
+        for name in names {
+            h.update(name.to_bytes_with_nul());
+        }
+        h.update("SamplerYcbcrConversion;");
+        h.update(profile);
+        h.finalize().into()
+    };
+
+    let today = [
+        floor::DEVICE_EXTENSIONS,
+        floor::OPTIONAL_EXTENSIONS,
+        &[ash::ext::swapchain_maintenance1::NAME],
+    ]
+    .concat();
+    let kept = digest(&today);
+    assert_eq!(kept, whole(&today), "a device that enables none of them");
+    for name in PRESENTING {
+        assert!(!today.contains(&name), "{name:?}: enabled today");
+        assert_eq!(digest(&[&today[..], &[name]].concat()), kept, "{name:?}");
+        assert_eq!(
+            digest(&[&[name], &today[..]].concat()),
+            kept,
+            "{name:?} first"
+        );
+    }
+    assert_eq!(
+        digest(&[&today[..], &PRESENTING].concat()),
+        kept,
+        "all four"
+    );
+
+    for name in [
+        c"VK_KHR_swapchain_mutable_format",
+        c"VK_KHR_present_mode_fifo_latest_ready",
+    ] {
+        assert_ne!(digest(&[&today[..], &[name]].concat()), kept, "{name:?}");
+    }
+    for at in 0..today.len() {
+        let mut less = today.clone();
+        let name = less.remove(at);
+        assert_ne!(digest(&less), kept, "without {name:?}");
+    }
+    let names = owned(&today);
+    assert_ne!(enables_digest(&names, &[], &profile), kept, "no feature");
+    assert_ne!(enables_digest(&names, &ycbcr, &[4; 32]), kept, "a profile");
+}
+
 /// A consumer joins the makes and dispatches that ask for one pipeline's fill by its request:
 /// cloned, sent between threads, and compared and hashed by its stage key.
 #[test]
