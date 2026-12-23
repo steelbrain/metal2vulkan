@@ -91,25 +91,25 @@
 //!
 //! The files live in two generations, `g<N>/` (young) and `g<N-1>/` (old), which the consumer's cap
 //! ([`DeviceOptions::pipeline_cache_cap`]) bounds at half of it each. A lookup tries young, then
-//! old; a hit in old is renamed into young, which is its mark of use. Generations start at 1, and
-//! the first has no old: a lookup there tries young alone. A write goes into young, made by the
-//! reaper: a state hands its lowering over ([`keep_translation`]) and returns, and a lowering that
-//! would take the ones waiting past [`PENDING_BYTES`] is dropped and counted, never waited for,
-//! except that one larger than that by itself is queued where nothing else waits. The
-//! bytes young holds are counted in `state`, 40 bytes beside the generations: young's number, its
-//! bytes and a checksum of both, then the newest translator versions a store opened the directory
-//! under ([`Versions`]) and a checksum of them, read and written under a lock on the file, which
-//! every store on the directory, in this process or another, holds open for its life. The write
-//! that takes young past half the cap makes the next generation young: young becomes old, and the
-//! old one is dead. A store keeps young's number as it last read or wrote the state, so a lookup
-//! reads no state: a move another store made is seen at this store's next write, and until then
-//! its lookups try the generations it knew, a miss at worst. A thread of the store's own removes
-//! the dead generation and ends, so no thread that submits, waits for or completes work removes
-//! files. So a file stays at least half the cap and at most the cap of other writes and moves
-//! after its last use, until a newer translator's open (below), and opening reads one file whatever
-//! the store holds. The same thread removes the
-//! `pipelines/` directories under young and old in which an earlier version kept one file of
-//! pipeline data per `VkPipeline`; their bytes stay counted in young until it moves on.
+//! old; a hit in old has the reaper rename the file into young, which is its mark of use.
+//! Generations start at 1, and the first has no old: a lookup there tries young alone. A write goes
+//! into young, made by the reaper: a state hands its lowering over ([`keep_translation`]) and
+//! returns, and a lowering that would take the ones waiting past [`PENDING_BYTES`] is dropped and
+//! counted, never waited for, except that one larger than that by itself is queued where nothing
+//! else waits. The bytes young holds are counted in `state`, 40 bytes beside the generations:
+//! young's number, its bytes and a checksum of both, then the newest translator versions a store
+//! opened the directory under ([`Versions`]) and a checksum of them, read and written under a lock
+//! on the file, which every store on the directory, in this process or another, holds open for its
+//! life. The write that takes young past half the cap makes the next generation young: young
+//! becomes old, and the old one is dead. A store keeps young's number as it last read or wrote the
+//! state, so a lookup reads no state: a move another store made is seen at this store's next write,
+//! and until then its lookups try the generations it knew, a miss at worst. A thread of the store's
+//! own removes the dead generation and ends, so no thread that submits, waits for or completes work
+//! removes files. So a file stays at least half the cap and at most the cap of other writes and
+//! moves after its last use, until a newer translator's open (below), and opening reads one file
+//! whatever the store holds. The same thread removes the `pipelines/` directories under young and
+//! old in which an earlier version kept one file of pipeline data per `VkPipeline`; their bytes
+//! stay counted in young until it moves on.
 //!
 //! **The names.** A lookup of a file that is not there still takes the directory's lock in the
 //! kernel, which the reaper's own writes there hold while the filesystem makes them wait. So the
@@ -123,6 +123,15 @@
 //! the disk: a name whose file is gone is a miss once the disk is asked, and a file that another
 //! store, of this process or another, writes to a generation after this store read it is a miss
 //! here until this store's device is made again, which costs a lowering and never answers wrong.
+//!
+//! **No creation changes the directory.** A lookup only reads: a file it finds in old, to be moved
+//! into young, and a torn one, to be removed, it leaves to the reaper ([`Store::tidy`]), at most
+//! [`LEFT_KEPT`] at a time. So no creation waits for the state file's lock, nor for a directory's
+//! to change it. The reaper does what lookups left before its next write; and where a write or a
+//! move makes the next generation young, the files still left go there with it, under the state
+//! file's lock, which a removal takes before it lists the dead: so a file a lookup used is not
+//! removed with old. Where they do not all fit in half the cap, the rest are, and a file of a
+//! generation that another store's move left dead may be.
 //!
 //! **A newer translator.** Every lowering's and record's name holds the translator's semantics
 //! version, and a lowering decodes under its own artifact format version alone, so a store under
@@ -160,7 +169,7 @@ use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, ARTIFACT_FORMAT_VERSION, SEMANTICS_VERSION};
 use metal2vulkan::error::PartialThreadgroupsCause;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -211,6 +220,10 @@ pub(crate) const PENDING_BYTES: u64 = 8 << 20;
 /// times those half of [`DEFAULT_CAP`] holds at the mean size of a long recorded session's
 /// lowerings (32 KB). A lookup in a generation that holds more asks the disk.
 pub(crate) const NAMES_KEPT: usize = 1 << 16;
+/// The most files a store's lookups leave to the reaper ([`Store::tidy`]): 4,096, about what a
+/// store of [`DEFAULT_CAP`] holds at 32 KB a file. Past it a file stays as it is until a later
+/// lookup of it.
+pub(crate) const LEFT_KEPT: usize = 1 << 12;
 /// What a translation file holds where the translator refused the lowering, but for the vote word
 /// ([`REFUSED_VOTE`]) or a structure of the kernel's ([`REFUSALS`]): bytes no lowering encodes
 /// to, and that a file cut short is not.
@@ -342,6 +355,15 @@ impl Names {
     }
 }
 
+/// What a lookup leaves the reaper to do with the file it opened.
+#[derive(Clone, Copy)]
+enum Left {
+    /// Move it, of this many bytes, into young: a hit in old.
+    Move(u64),
+    /// Remove it: its bytes do not decode.
+    Remove,
+}
+
 /// The lowerings of a cache directory, `translations/<name>` under two generations of at most
 /// half of `cap` bytes each (the module's doc).
 pub(crate) struct Store {
@@ -365,6 +387,9 @@ pub(crate) struct Store {
     /// The file names of young and old, each from the reaper's read of it ([`Store::list`]) or
     /// from its start where this store began it.
     names: Mutex<Vec<Names>>,
+    /// The files lookups left to the reaper, at most [`LEFT_KEPT`], each under the generation the
+    /// lookup found it in.
+    left: Mutex<BTreeMap<String, (u64, Left)>>,
     /// The device's counters, which hold the lookups' time, and whose thread gauge holds the
     /// removal thread while it runs.
     counters: Counters,
@@ -417,6 +442,7 @@ impl Store {
             removing: AtomicBool::new(false),
             young: AtomicU64::new(0),
             names: Mutex::new(Vec::new()),
+            left: Mutex::new(BTreeMap::new()),
             counters,
             removal: Mutex::new(None),
             #[cfg(test)]
@@ -487,8 +513,8 @@ impl Store {
     }
 
     /// What `decode` makes of the bytes of `file`, a path under a generation, where the
-    /// directory holds it and they decode; bytes that do not are removed. A hit in old moves the
-    /// file into young.
+    /// directory holds it and they decode. The reaper removes bytes that do not, and moves a hit in
+    /// old into young.
     pub(crate) fn get<T>(
         self: &Arc<Self>,
         file: &str,
@@ -530,7 +556,7 @@ impl Store {
         if len > self.half {
             return false;
         }
-        let Some(young) = self.reserve(len) else {
+        let Some(young) = self.reserve(len, None) else {
             return false;
         };
         if self
@@ -592,8 +618,8 @@ impl Store {
     }
 
     /// Looks `file` up in young, then old, each only where its names do not say it holds none
-    /// ([`Store::lacks`]): `decode`'s answer for its bytes where their length `fits`. Bytes that
-    /// do not decode are removed where `torn`.
+    /// ([`Store::lacks`]): `decode`'s answer for its bytes where their length `fits`. A hit in old
+    /// is left to the reaper to move, and bytes that do not decode to remove where `torn`.
     fn find<T>(
         self: &Arc<Self>,
         file: &str,
@@ -617,16 +643,68 @@ impl Store {
             };
             let Some(value) = decode.take().and_then(|decode| decode(&bytes)) else {
                 if torn {
-                    let _ = fs::remove_file(&path);
+                    self.leave(file, number, Left::Remove);
                 }
                 return None;
             };
             if old {
-                self.promote(&path, file, bytes.len() as u64);
+                self.leave(file, number, Left::Move(bytes.len() as u64));
             }
             return Some(value);
         }
         None
+    }
+
+    /// Leaves `file`, of generation `number`, to the reaper ([`Store::tidy`]).
+    fn leave(&self, file: &str, number: u64, what: Left) {
+        if !self.writable {
+            return;
+        }
+        let mut left = lock(&self.left);
+        if left.len() < LEFT_KEPT {
+            left.insert(file.to_owned(), (number, what));
+        }
+    }
+
+    /// Whether lookups left the reaper a file.
+    fn is_untidy(&self) -> bool {
+        !lock(&self.left).is_empty()
+    }
+
+    /// On the reaper: moves into young, or removes, one file a lookup left; false where none is.
+    pub(crate) fn tidy(self: &Arc<Self>) -> bool {
+        let first = lock(&self.left).pop_first();
+        let Some((file, (number, what))) = first else {
+            return false;
+        };
+        match what {
+            Left::Move(len) => {
+                self.reserve(len, Some((file, number, len)));
+            }
+            Left::Remove => {
+                let _ = fs::remove_file(self.generation(number).join(file));
+            }
+        }
+        true
+    }
+
+    /// The files lookups left to move, with the generation each is in and its bytes, as many as fit
+    /// in `room` bytes; the torn ones are removed. None is left after.
+    fn take_left(&self, mut room: u64) -> Vec<(String, u64, u64)> {
+        let mut taken = Vec::new();
+        for (file, (number, what)) in std::mem::take(&mut *lock(&self.left)) {
+            match what {
+                Left::Move(len) if len <= room => {
+                    room -= len;
+                    taken.push((file, number, len));
+                }
+                Left::Move(_) => {}
+                Left::Remove => {
+                    let _ = fs::remove_file(self.generation(number).join(file));
+                }
+            }
+        }
+        taken
     }
 
     /// Whether generation `number` holds no `file`, known without asking the disk
@@ -697,40 +775,50 @@ impl Store {
         Some(files)
     }
 
-    /// Moves `from`, `len` bytes, into young as `file`.
-    fn promote(self: &Arc<Self>, from: &Path, file: &str, len: u64) {
-        let Some(young) = self.reserve(len) else {
-            return;
-        };
-        if self.place(young, file, |to| fs::rename(from, to)).is_err() {
-            self.give_back(young, len);
-        }
-    }
-
-    /// Counts `len` bytes into young, moving on to the next generation first where they take it
-    /// past half the cap; young's number.
-    fn reserve(self: &Arc<Self>, len: u64) -> Option<u64> {
-        let (young, moved) = self.update(|state| {
-            if state.bytes.saturating_add(len) <= self.half {
-                state.bytes += len;
-                return Some((state.young, false));
+    /// Counts `len` bytes into young; its number. Where they take it past half the cap, the next
+    /// generation becomes young first, and the files lookups left ([`Store::take_left`]) are
+    /// counted and moved into it. `used`, whose bytes `len` are, is moved into young too. The moves
+    /// are made under the state file's lock, after the count, and one that fails is given back.
+    fn reserve(self: &Arc<Self>, len: u64, used: Option<(String, u64, u64)>) -> Option<u64> {
+        let (young, turned) = self.locked(|file| {
+            let (young, left) = self.change(file, |state| {
+                if state.bytes.saturating_add(len) <= self.half {
+                    state.bytes += len;
+                    return Some((state.young, None));
+                }
+                let next = state.young + 1;
+                make_dir(&self.generation(next)).ok()?;
+                self.begins_empty(next);
+                let left = self.take_left(self.half.saturating_sub(len));
+                *state = State {
+                    young: next,
+                    bytes: len + left.iter().map(|(_, _, len)| len).sum::<u64>(),
+                };
+                Some((next, Some(left)))
+            })?;
+            let turned = left.is_some();
+            let mut lost = 0;
+            for (name, number, len) in used.into_iter().chain(left.into_iter().flatten()) {
+                let from = self.generation(number).join(&name);
+                if (self.place(young, &name, |to| fs::rename(&from, to))).is_err() {
+                    lost += len;
+                }
             }
-            let next = state.young + 1;
-            make_dir(&self.generation(next)).ok()?;
-            self.begins_empty(next);
-            *state = State {
-                young: next,
-                bytes: len,
-            };
-            Some((next, true))
+            if lost > 0 {
+                self.change(file, |state| {
+                    state.bytes = state.bytes.saturating_sub(lost);
+                    Some(())
+                });
+            }
+            Some((young, turned))
         })?;
-        if moved {
+        if turned {
             self.remove_dead();
         }
         Some(young)
     }
 
-    /// Takes `len` bytes a failed write or move counted back out of young, where it is still
+    /// Takes `len` bytes a failed write counted back out of young, where it is still
     /// `young`.
     fn give_back(&self, young: u64, len: u64) {
         self.update(|state| {
@@ -882,7 +970,9 @@ impl Store {
     /// old, which the next open looks for; and an earlier version's pipeline data under young and
     /// old.
     pub(crate) fn dead(&self) -> Vec<PathBuf> {
-        let Some(young) = self.current().map(|state| state.young) else {
+        // Under the lock: the files a turn to the next generation takes along have left the dead.
+        let read = self.locked(read_state).or_else(|| self.current());
+        let Some(young) = read.map(|state| state.young) else {
             return Vec::new();
         };
         let mut numbers = generations(&self.root);
@@ -1388,8 +1478,7 @@ fn keep(core: &Core, file: String, bytes: Vec<u8>) {
     if core.caches.store.is_none() {
         return;
     }
-    let queued = lock(&core.caches.pending).push(file, bytes);
-    match queued {
+    match core.caches.queue(file, bytes) {
         true => core.reaper.poke(),
         false => core.counters.count(Metric::CacheWritesDropped),
     }
@@ -1412,6 +1501,14 @@ pub(crate) fn refusal_marker(why: VariantRefusal) -> &'static [u8] {
 /// lowering.
 pub(crate) fn keep_observer(core: &Core, key: &[u8]) {
     keep_translation(core, key, OBSERVES.to_vec());
+}
+
+/// What the reaper does next in the cache directory ([`Caches::next_change`]).
+pub(crate) enum Change {
+    /// Move or remove a file a lookup left ([`Store::tidy`]).
+    Tidy,
+    /// Write a lowering, refusal or record under its file name.
+    Write(String, Vec<u8>),
 }
 
 /// The files waiting for the reaper to write them, in order: at most `bound` bytes of them, or one
@@ -1841,9 +1938,15 @@ impl Caches {
         kept.flatten()
     }
 
-    /// The next lowering, refusal or record waiting for the reaper to write it; none while a test
-    /// stalls the writes, which then stay in the queue.
-    pub(crate) fn next_write(&self) -> Option<(String, Vec<u8>)> {
+    /// Queues `bytes` for the reaper to write as `file`; false where the queue has no room
+    /// ([`Pending::push`]).
+    pub(crate) fn queue(&self, file: String, bytes: Vec<u8>) -> bool {
+        lock(&self.pending).push(file, bytes)
+    }
+
+    /// What the reaper does next in the cache directory: the files lookups left, then a lowering,
+    /// refusal or record. None while a test stalls the writes, which then stay in the queue.
+    pub(crate) fn next_change(&self) -> Option<Change> {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if self
             .writes_stalled
@@ -1851,19 +1954,30 @@ impl Caches {
         {
             return None;
         }
-        lock(&self.pending).pop()
+        if self.store.as_ref()?.is_untidy() {
+            return Some(Change::Tidy);
+        }
+        let (file, bytes) = lock(&self.pending).pop()?;
+        Some(Change::Write(file, bytes))
     }
 
-    /// On the reaper: writes `bytes` under `file` in the store, as [`keep_translation`] queued
-    /// them, then lists the names of a generation another store made young, where the write found
-    /// one.
-    pub(crate) fn write_kept(&self, file: &str, bytes: &[u8], counters: &Counters) {
-        if let Some(store) = &self.store {
-            if store.put(file, bytes) {
-                counters.cache_written(bytes.len() as u64);
+    /// On the reaper: makes `change`, then lists the names of a generation another store made
+    /// young, where it found one.
+    pub(crate) fn change(&self, change: Change, counters: &Counters) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        match change {
+            Change::Tidy => {
+                store.tidy();
             }
-            store.list();
+            Change::Write(file, bytes) => {
+                if store.put(&file, &bytes) {
+                    counters.cache_written(bytes.len() as u64);
+                }
+            }
         }
+        store.list();
     }
 
     /// Why the translator refused the lowering of key digest `key` on a device before, where it

@@ -51,7 +51,7 @@ mod on_device {
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
     use std::path::{Path, PathBuf};
-    use std::time::SystemTime;
+    use std::time::{Duration, SystemTime};
 
     /// `float` patterns none of which is a NaN or a denormal (the fixture compiles with fast math).
     const FLOATS: [f32; 6] = [0.0, -0.0, 0.5, 2.0, 1.0, -3.0];
@@ -2801,6 +2801,69 @@ attributes #1 = { convergent nounwind willreturn }
                 drop(device);
                 within("the teardown", || counters.gauges() == Gauges::default());
             }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// A state's creation waits for no writer of the cache directory: while another holds the lock
+    /// its writers take, a state whose lowering is in the old generation is made from it, and the
+    /// file moves into the young one once the lock is let go.
+    #[test]
+    fn every_device_makes_a_state_while_another_writes_the_cache_directory() {
+        use crate::cache::{Store, Versions};
+        /// Far past what the creation takes where it waits for nothing.
+        const PATIENCE: Duration = Duration::from_secs(20);
+        let Some(tiled) = descriptor("a1_bool_from_float") else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-writer-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let first = on_directory(name, physical, &dir);
+            drop(state(name, &first, &tiled));
+            let counters = first.counters();
+            drop(first);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            // A write under a small cap makes the lowerings' generation the old one.
+            let store = Store::open(dir.clone(), 2000, counters.clone(), Versions::BUILT);
+            assert!(store.put(&format!("translations/{:064x}", 1), &[1; 1000]));
+            store.settle();
+            drop(store);
+            let files = |generation: &str| {
+                let listed = std::fs::read_dir(dir.join(generation).join("translations"));
+                listed.map_or(0, |listed| listed.flatten().count())
+            };
+            let (old, young) = (files("g1"), files("g2"));
+            assert!(
+                old > 0 && young == 1,
+                "{name}: {old} in old, {young} in young"
+            );
+
+            let device = on_directory(name, physical, &dir);
+            let counters = device.counters();
+            let names = device.core().caches.store_for_test().expect("a store");
+            within("the names", || names.is_listed());
+            let writer = std::fs::File::open(dir.join("state")).expect("the state file");
+            writer.lock().expect("the writers' lock");
+            let (made, unlocked) = std::thread::scope(|scope| {
+                let (done, waiting) = std::sync::mpsc::channel();
+                let (device, tiled) = (&device, &tiled);
+                scope.spawn(move || done.send(state(name, device, tiled)).expect("the test"));
+                let made = waiting.recv_timeout(PATIENCE);
+                writer.unlock().expect("unlocked");
+                (made.is_ok(), made.or_else(|_| waiting.recv()))
+            });
+            assert!(made, "{name}: the creation waited for the writer");
+            let metrics = counters.metrics();
+            assert_eq!(metrics.translations, 0, "{name}: lowered again");
+            assert!(metrics.translations_loaded > 0, "{name}: read from old");
+            within("the move into young", || files("g2") > 1);
+            drop(unlocked);
+            drop(device);
+            within("the teardown", || counters.gauges() == Gauges::default());
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

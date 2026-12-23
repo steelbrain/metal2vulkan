@@ -467,8 +467,8 @@ enum Next {
     Jobs(VecDeque<Job>),
     /// Look at the pipeline cache, creation being quiet.
     Look,
-    /// Write a lowering, refusal or record to the store.
-    Write(String, Vec<u8>),
+    /// Change the cache directory.
+    Change(crate::cache::Change),
     /// End: the reaper was told to, and its queue is empty; the pipeline cache's blob is written
     /// last, by the stop's deadline.
     End(Option<Instant>),
@@ -507,8 +507,8 @@ pub(crate) fn run(core: Arc<Core>) {
                     break Next::Jobs(std::mem::take(&mut state.jobs));
                 }
                 // Before the end, so a teardown writes every lowering handed over.
-                if let Some((file, bytes)) = core.caches.next_write() {
-                    break Next::Write(file, bytes);
+                if let Some(change) = core.caches.next_change() {
+                    break Next::Change(change);
                 }
                 if state.stop {
                     break Next::End(state.until);
@@ -539,7 +539,7 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             // SAFETY: the caches are the core's device's.
             Next::Look => unsafe { core.caches.look(&core.device, &core.counters) },
-            Next::Write(file, bytes) => core.caches.write_kept(&file, &bytes, &core.counters),
+            Next::Change(change) => core.caches.change(change, &core.counters),
             Next::End(until) => {
                 // SAFETY: the caches are the core's device's.
                 unsafe { core.caches.last_write(&core.device, &core.counters, until) };

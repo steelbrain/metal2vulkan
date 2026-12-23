@@ -1,21 +1,21 @@
 //! The cache directory on the host: two generations under one cap, lowerings and render contents'
-//! records alike, a record read only as its own content's, a hit in old moved into young,
-//! a lookup that reads no state, a lookup that asks the disk for no file the store's names lack, the
-//! names read once and bounded, the state file read at open with no listing and rebuilt where it
-//! is torn or missing, a settled store's removal thread ended with its last look, a removal cut
-//! short (a process's exit in it included) finished by the next open, the dead generations removed
-//! lowest first, a newer translator's open retiring both generations once and an older one's
-//! retiring nothing, a state with no versions read as older once, an earlier version's pipeline
-//! data removed at open, torn files removed, a blob that does
-//! not check refused, a blob named by its device's whole pipeline cache header, at most four
-//! blobs kept, a killed blob write's temporary file removed once a minute old, and stores in
-//! threads and processes sharing one directory without losing a count or reading a file another
-//! was writing.
+//! records alike, a record read only as its own content's, a hit in old moved into young after the
+//! lookup, or with the write that makes the next generation young, a lookup that reads no state, a
+//! lookup that asks the disk for no file the store's names lack, the names read once and bounded,
+//! the state file read at open with no listing and rebuilt where it is torn or missing, a settled
+//! store's removal thread ended with its last look, a removal cut short (a process's exit in it
+//! included) finished by the next open, the dead generations removed lowest first, a newer
+//! translator's open retiring both generations once and an older one's retiring nothing, a state
+//! with no versions read as older once, an earlier version's pipeline data removed at open, torn
+//! files removed, a blob that does not check refused, a blob named by its device's whole pipeline
+//! cache header, at most four blobs kept, a killed blob write's temporary file removed once a
+//! minute old, and stores in threads and processes sharing one directory without losing a count or
+//! reading a file another was writing.
 
 use crate::cache::{
     blob_name, checksum, frame, prune_blobs, read_record, record_bytes, unframe, usable_header,
-    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, NAMES_KEPT, RECORD_LEN,
-    REFUSALS,
+    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, LEFT_KEPT, NAMES_KEPT,
+    RECORD_LEN, REFUSALS,
 };
 use crate::counters::Counters;
 use std::fs;
@@ -245,6 +245,8 @@ fn a_hit_in_old_moves_into_young_and_outlives_the_next_generation() {
     );
     assert!(old.exists() && !new.exists());
     assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+    assert!(old.exists() && !new.exists(), "the lookup moves nothing");
+    assert!(store.tidy() && !store.tidy(), "one file left to move");
     assert!(!old.exists() && new.exists(), "moved into young");
     assert_eq!(state(&store).bytes, 200, "the move counted");
     // Four more writes make generation 3 young; file 0 is in old, file 1 is gone.
@@ -255,6 +257,58 @@ fn a_hit_in_old_moves_into_young_and_outlives_the_next_generation() {
     assert_eq!(state(&store).young, 3);
     assert_eq!(store.get(&name(1), whole), None);
     assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+}
+
+/// A file of old that a lookup used, and whose move the store has not made yet, goes into the next
+/// generation with the write that makes it young, counted there, before the removal takes old: as
+/// many such files as fit beside the write in half the cap.
+#[test]
+fn a_file_a_lookup_used_is_not_removed_with_old() {
+    for (used, kept) in [(2, 2), (5, 4)] {
+        let scratch = Scratch::new(&format!("store-used-{used}"));
+        let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+        for n in 0..10 {
+            assert!(store.put(&name(n), &[n as u8; 100]));
+        }
+        // Files 0 to 4 are in old, and 5 to 9 fill young.
+        for n in 0..used {
+            assert_eq!(store.get(&name(n), whole), Some(vec![n as u8; 100]));
+        }
+        assert!(store.put(&name(10), &[10; 100]));
+        store.settle();
+        assert!(!store.generation(1).exists(), "old before is removed");
+        assert!(!store.tidy(), "nothing left to move");
+        let young = store.generation(3);
+        let moved = (0..5).filter(|&n| young.join(name(n)).exists()).count() as u64;
+        assert_eq!(moved, kept, "of {used} used files");
+        let bytes = 100 * (kept + 1);
+        assert_eq!(state(&store), State { young: 3, bytes });
+        assert_eq!(bytes_under(&young), bytes);
+        assert_eq!(store.get(&name(0), whole), Some(vec![0; 100]));
+    }
+}
+
+/// The files lookups leave to be moved are bounded; one past the bound stays in old, where a
+/// lookup still finds it.
+#[test]
+fn the_files_lookups_leave_are_bounded() {
+    let scratch = Scratch::new("store-left");
+    let files = LEFT_KEPT as u32 + 2;
+    let cap = 2 * u64::from(files);
+    let store = Store::open(scratch.0.clone(), cap, Counters::new(), Versions::BUILT);
+    for n in 0..=files {
+        assert!(store.put(&name(n), &[1]));
+    }
+    for _ in 0..2 {
+        for n in 0..files {
+            assert_eq!(store.get(&name(n), whole), Some(vec![1]), "file {n}");
+        }
+    }
+    let mut moved = 0;
+    while store.tidy() {
+        moved += 1;
+    }
+    assert_eq!(moved, LEFT_KEPT);
 }
 
 #[test]
@@ -361,6 +415,7 @@ fn a_store_asks_the_disk_for_no_file_of_a_generation_it_started() {
         assert_eq!(opens(), 1, "a file of young: one open");
         assert_eq!(store.get(&name(9), whole), Some(vec![9; 100]));
         assert_eq!(opens(), 2, "a file of old: old's open alone");
+        assert!(store.tidy(), "its move");
         assert_eq!(store.get(&name(9), whole), Some(vec![9; 100]));
         assert_eq!(opens(), 3, "moved into young: one open");
     }
@@ -891,7 +946,7 @@ fn a_torn_file_is_a_miss_and_is_removed() {
     fs::write(&path, &held[..held.len() - 1]).expect("cut short");
     let check = |bytes: &[u8]| unframe(bytes).map(<[u8]>::to_vec);
     assert_eq!(store.get(&name(1), check), None);
-    assert!(!path.exists(), "removed");
+    assert!(store.tidy() && !path.exists(), "removed");
     // A file that holds other bytes of the same length than `holds` asks for stays.
     assert!(store.put(&name(2), b"lowered"));
     assert!(!store.holds(&name(2), b"refused"));
@@ -1202,6 +1257,10 @@ fn stress(store: &Arc<Store>, seed: u64, rounds: usize) -> usize {
             }
             Some(())
         });
+        // What the reaper does between a device's lookups, but not after each.
+        if x & 0x300 == 0 {
+            while store.tidy() {}
+        }
         if found.is_none() {
             store.put(&name(k), &want);
         }
