@@ -742,7 +742,7 @@ mod on_device {
 
     /// A case of [`written_in_one_submission`]: its name, its command buffers and the copies in it
     /// is owed.
-    type Written = (&'static str, &'static [Does], u64);
+    type Written<'a> = (&'a str, &'a [Does], u64);
 
     /// Whether a texture over a buffer of storage mode `mode`, new, in an image of its own, takes
     /// a copy in where a command buffer writes it and later ones of the same submission read it,
@@ -756,7 +756,7 @@ mod on_device {
         device: &Device,
         mode: StorageMode,
         first: u32,
-        cases: &[Written],
+        cases: &[Written<'_>],
     ) -> Vec<(String, u64, u64)> {
         let format = PixelFormat::RGBA8Unorm;
         let align = (device.minimum_linear_texture_alignment(format))
@@ -968,7 +968,7 @@ mod on_device {
 
     /// [`written_in_one_submission`] of `cases` under `label`, over a buffer of each storage mode,
     /// in both forms of a Managed buffer: every case makes the copies it is owed.
-    fn copies_owed(label: Label, cases: &[Written]) {
+    fn copies_owed(label: Label, cases: &[Written<'_>]) {
         let mut wrong = Vec::new();
         each_device_in_both_forms(label, |name, _, device| {
             let modes = [
