@@ -115,7 +115,8 @@ use crate::error::{
     DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
 };
 use crate::hazard::Access;
-use crate::kernel_map::{under_bindings, Aliases, Chroma, KernelKey, MadeFor, Memo};
+use crate::kernel_map::{under_bindings, Aliases, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
+use crate::last_used::LastUsed;
 use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
@@ -211,12 +212,11 @@ pub(crate) struct RenderInner {
     folded: [OnceLock<Result<RenderPipelineState, metal2vulkan::error::Error>>; Fold::KINDS],
     /// The states of this state's contents for a pass or for its draws
     /// ([`RenderPipelineState::for_pass`], [`RenderPipelineState::for_draws`]), each under what it
-    /// was made for: the last [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a state
-    /// takes one again with no key of its descriptor and no lookup of the device's map. A content
-    /// for a pass taken here keeps the contents for its draws in its own `taken`, so a state holds
-    /// up to six contents beside its own while it lives (two for its passes, each with two for its
-    /// draws).
-    taken: Mutex<Memo<Taken, RenderPipelineState>>,
+    /// was made for: the last [`MEMO_ENTRIES`] taken, so a state takes one again with no key of
+    /// its descriptor and no lookup of the device's map. A content for a pass taken here keeps the
+    /// contents for its draws in its own `taken`, so a state holds up to six contents beside its
+    /// own while it lives (two for its passes, each with two for its draws).
+    taken: Mutex<LastUsed<Taken, RenderPipelineState>>,
     /// The state of this state's content with the map of extended-range textures
     /// (`Kinds::maps`), where its own has none: made once, by the first draw that needs it or
     /// an earlier [`RenderPipelineState::finish_pipeline`], the lock held while it is made, and
@@ -1776,7 +1776,7 @@ impl crate::Device {
                     linked(descriptor.fragment.as_ref()),
                 ])),
                 folded: Default::default(),
-                taken: Mutex::default(),
+                taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Mutex::default(),
             }),
         })
@@ -1911,7 +1911,7 @@ fn render_pipeline_state(
             descriptor: Some(descriptor.clone()),
             mesh_linked: None,
             folded: Default::default(),
-            taken: Mutex::default(),
+            taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             extended: Mutex::default(),
         }),
     })

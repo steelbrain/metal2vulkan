@@ -68,6 +68,7 @@
 use crate::counters::Gauge;
 use crate::device::{lock, Core};
 use crate::error::Error;
+use crate::last_used::LastUsed;
 use crate::pass::{Pass, RenderPassDescriptor, Resolve, StoreAction, Target};
 use crate::reaper::{Free, Job};
 use crate::texture::AttachmentView;
@@ -468,78 +469,6 @@ impl Drop for Framebuffer {
     }
 }
 
-/// The last [`KEPT`] values made, by key, each with the number of its last use.
-pub(crate) struct Kept<K, V> {
-    entries: Vec<(K, V, u64)>,
-    uses: u64,
-}
-
-impl<K: PartialEq, V: Clone> Kept<K, V> {
-    pub(crate) fn find(&mut self, key: &K) -> Option<V> {
-        self.find_by(|k| k == key)
-    }
-}
-
-impl<K, V: Clone> Kept<K, V> {
-    pub(crate) const fn new() -> Kept<K, V> {
-        Kept {
-            entries: Vec::new(),
-            uses: 0,
-        }
-    }
-
-    /// The value of the first key `matches` takes, now the most recently used.
-    fn find_by(&mut self, matches: impl Fn(&K) -> bool) -> Option<V> {
-        self.uses += 1;
-        let uses = self.uses;
-        let (_, value, used) = self.entries.iter_mut().find(|(k, _, _)| matches(k))?;
-        *used = uses;
-        Some(value.clone())
-    }
-
-    /// Forgets every value whose key `keep` does not take, and answers them: the caller drops
-    /// them, so a value whose drop does work (a framebuffer's, given to the reaper) does it
-    /// outside any lock the caller holds over the values.
-    pub(crate) fn retain(&mut self, keep: impl Fn(&K) -> bool) -> Vec<V> {
-        let mut gone = Vec::new();
-        let mut at = 0;
-        while at < self.entries.len() {
-            if keep(&self.entries[at].0) {
-                at += 1;
-            } else {
-                gone.push(self.entries.swap_remove(at).1);
-            }
-        }
-        gone
-    }
-
-    /// Keeps `value` under `key`, in place of the least recently used past [`KEPT`], whose value
-    /// it answers, for the caller to drop as [`Kept::retain`]'s.
-    pub(crate) fn keep(&mut self, key: K, value: V) -> Option<V> {
-        let mut evicted = None;
-        if self.entries.len() >= KEPT {
-            let least = (self.entries.iter().enumerate())
-                .min_by_key(|(_, (_, _, used))| *used)
-                .map(|(at, _)| at);
-            if let Some(at) = least {
-                evicted = Some(self.entries.swap_remove(at).1);
-            }
-        }
-        self.uses += 1;
-        self.entries.push((key, value, self.uses));
-        evicted
-    }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries.len()
-    }
-
-    fn clear(&mut self) {
-        self.entries.clear();
-    }
-}
-
 /// What a framebuffer the device keeps was made of: the render pass object it was made with, its
 /// render area and layers, and each of its views as its texture's list holds it, by its place in
 /// the object's attachments. Each is held weakly, so a kept framebuffer keeps no object or view
@@ -549,6 +478,17 @@ struct Framed {
     reach: [u32; 2],
     layers: u32,
     views: Vec<Weak<AttachmentView>>,
+}
+
+impl PartialEq for Framed {
+    /// Of the same object and views, each by its allocation.
+    fn eq(&self, other: &Framed) -> bool {
+        self.pass.ptr_eq(&other.pass)
+            && self.reach == other.reach
+            && self.layers == other.layers
+            && self.views.len() == other.views.len()
+            && (self.views.iter().zip(&other.views)).all(|(a, b)| a.ptr_eq(b))
+    }
 }
 
 impl Framed {
@@ -580,64 +520,10 @@ impl Framed {
 }
 
 /// The render pass objects and framebuffers a device without the feedback loop keeps for its
-/// recent passes.
+/// recent passes: the last [`KEPT`] of each.
 struct Keeps {
-    passes: Kept<Shape, Arc<Object>>,
-    framebuffers: Kept<Framed, Arc<Framebuffer>>,
-}
-
-impl Keeps {
-    /// The render pass object of `shape`: the one the device keeps, else a new one, which it
-    /// keeps.
-    ///
-    /// Err: [`Error::Vulkan`] where it cannot be made.
-    fn pass(&mut self, core: &Arc<Core>, shape: &Shape) -> Result<Arc<Object>, Error> {
-        if let Some(kept) = self.passes.find(shape) {
-            return Ok(kept);
-        }
-        let made = shape.make(core)?;
-        // A render pass object's drop frees nothing at once; it goes here.
-        drop(self.passes.keep(shape.clone(), Arc::clone(&made)));
-        Ok(made)
-    }
-
-    /// The framebuffer of `p`'s views, `laid`, made with `pass`: the one the device keeps
-    /// ([`Framed::matches`]), else a new one, which it keeps in place of every one it keeps whose
-    /// object or a view is gone. Where a view is held by no texture's list, a new one of the
-    /// pass's alone: such a view may be freed while the framebuffer lives, and its handle given
-    /// to another view. The framebuffers it stops keeping go into `gone`, for the caller to
-    /// drop once it no longer holds the device's lock over them: each drop gives the reaper a
-    /// job, and a lane that did that under the lock held every other lane's pass begins behind
-    /// the reaper's lock and its wake.
-    ///
-    /// Err: [`Error::Vulkan`] where it cannot be made.
-    fn framebuffer(
-        &mut self,
-        core: &Arc<Core>,
-        pass: &Arc<Object>,
-        p: &Pass,
-        laid: &[Laid],
-        gone: &mut Vec<Arc<Framebuffer>>,
-    ) -> Result<Arc<Framebuffer>, Error> {
-        if laid.iter().any(|l| l.held.is_none()) {
-            return framebuffer(core, pass, laid, p);
-        }
-        if let Some(kept) = self.framebuffers.find_by(|f| f.matches(pass, p, laid)) {
-            return Ok(kept);
-        }
-        let made = framebuffer(core, pass, laid, p)?;
-        gone.extend(self.framebuffers.retain(Framed::lives));
-        let framed = Framed {
-            pass: Arc::downgrade(pass),
-            reach: p.reach,
-            layers: p.layers,
-            views: (laid.iter())
-                .filter_map(|l| l.held.map(Arc::downgrade))
-                .collect(),
-        };
-        gone.extend(self.framebuffers.keep(framed, Arc::clone(&made)));
-        Ok(made)
-    }
+    passes: LastUsed<Shape, Arc<Object>>,
+    framebuffers: LastUsed<Framed, Arc<Framebuffer>>,
 }
 
 /// A render pass object pipelines are made against: of `form`, of the own inputs form where
@@ -653,6 +539,9 @@ pub(crate) struct RenderPasses {
     /// The render pass objects pipelines are made against, held by the pipeline contents made
     /// against each.
     compat: Mutex<Vec<Compat>>,
+    /// Held to look and to keep alone: a pass whose objects are kept begins while the driver
+    /// makes another's, and what the lists let go drops, a job for the reaper each, once it is let
+    /// go.
     kept: Mutex<Keeps>,
 }
 
@@ -661,8 +550,8 @@ impl RenderPasses {
         RenderPasses {
             compat: Mutex::new(Vec::new()),
             kept: Mutex::new(Keeps {
-                passes: Kept::new(),
-                framebuffers: Kept::new(),
+                passes: LastUsed::new(KEPT),
+                framebuffers: LastUsed::new(KEPT),
             }),
         }
     }
@@ -678,8 +567,8 @@ impl RenderPasses {
         let begun = BEGINS.take().expect("the begins are logged");
         (begun.into_iter())
             .map(|(pass, contents)| {
-                let (shape, _, _) = (kept.passes.entries.iter())
-                    .find(|(_, object, _)| object.pass == pass)
+                let (shape, _) = (kept.passes.each())
+                    .find(|(_, object)| object.pass == pass)
                     .expect("the device keeps the render pass object");
                 let mut text = String::from(match contents {
                     vk::SubpassContents::SECONDARY_COMMAND_BUFFERS => "secondary",
@@ -714,6 +603,73 @@ impl RenderPasses {
             .collect()
     }
 
+    /// The render pass object of `shape`: the one the device keeps, else a new one, which it
+    /// keeps.
+    ///
+    /// Err: [`Error::Vulkan`] where it cannot be made.
+    fn pass(&self, core: &Arc<Core>, shape: &Shape) -> Result<Arc<Object>, Error> {
+        let kept = lock(&self.kept).passes.find(|s| s == shape);
+        match kept {
+            Some(kept) => Ok(kept),
+            None => self.make_pass(core, shape),
+        }
+    }
+
+    /// A new render pass object of `shape`, which the device keeps, or the one another thread
+    /// kept meanwhile.
+    ///
+    /// Err: [`Error::Vulkan`] where it cannot be made.
+    fn make_pass(&self, core: &Arc<Core>, shape: &Shape) -> Result<Arc<Object>, Error> {
+        let made = shape.make(core)?;
+        let (kept, _gone) = lock(&self.kept).passes.keep(shape.clone(), made);
+        Ok(kept)
+    }
+
+    /// The render pass object of `shape` and the framebuffer of `p`'s views, `laid`, made with
+    /// it: the ones the device keeps ([`Framed::matches`]), else new ones, which it keeps, a
+    /// framebuffer in place of every one whose object or a view is gone. Where a view is held by
+    /// no texture's list, a framebuffer of the pass's alone: such a view may be freed while the
+    /// framebuffer lives, and its handle given to another view.
+    ///
+    /// Err: [`Error::Vulkan`] where one cannot be made.
+    fn begin(
+        &self,
+        core: &Arc<Core>,
+        shape: &Shape,
+        p: &Pass,
+        laid: &[Laid],
+    ) -> Result<(Arc<Object>, Arc<Framebuffer>), Error> {
+        let mut kept = lock(&self.kept);
+        let object = kept.passes.find(|s| s == shape);
+        let framebuffer = (object.as_ref())
+            .and_then(|object| (kept.framebuffers).find(|f| f.matches(object, p, laid)));
+        drop(kept);
+        let object = match object {
+            Some(object) => object,
+            None => self.make_pass(core, shape)?,
+        };
+        if let Some(framebuffer) = framebuffer {
+            return Ok((object, framebuffer));
+        }
+        let made = framebuffer_of(core, &object, laid, p)?;
+        let views: Option<Vec<_>> = laid.iter().map(|l| l.held.map(Arc::downgrade)).collect();
+        let Some(views) = views else {
+            return Ok((object, made));
+        };
+        let framed = Framed {
+            pass: Arc::downgrade(&object),
+            reach: p.reach,
+            layers: p.layers,
+            views,
+        };
+        let mut kept = lock(&self.kept);
+        let dead = kept.framebuffers.retain(Framed::lives);
+        let (framebuffer, gone) = kept.framebuffers.keep(framed, made);
+        drop(kept);
+        drop((dead, gone));
+        Ok((object, framebuffer))
+    }
+
     /// The render pass object a render pipeline of `form` is made against, of the own inputs
     /// form where `inputs`, else of the no inputs form: the one the device holds of them while a
     /// pipeline content holds it, else a new one.
@@ -725,15 +681,22 @@ impl RenderPasses {
         form: &Form,
         inputs: bool,
     ) -> Result<Arc<Object>, Error> {
+        let of = |compat: &[Compat]| {
+            (compat.iter())
+                .find(|c| c.form == *form && c.inputs == inputs)
+                .and_then(|c| c.object.upgrade())
+        };
+        let held = of(&lock(&self.compat));
+        if let Some(held) = held {
+            return Ok(held);
+        }
+        // Made with no lock held, and dropped past it where another thread's is held by now.
+        let made = Shape::of(form, inputs).make(core)?;
         let mut compat = lock(&self.compat);
-        if let Some(held) = (compat.iter())
-            .find(|c| c.form == *form && c.inputs == inputs)
-            .and_then(|c| c.object.upgrade())
-        {
+        if let Some(held) = of(&compat) {
             return Ok(held);
         }
         compat.retain(|c| c.object.strong_count() > 0);
-        let made = Shape::of(form, inputs).make(core)?;
         compat.push(Compat {
             form: form.clone(),
             inputs,
@@ -746,9 +709,10 @@ impl RenderPasses {
     /// each holds the core.
     pub(crate) fn clear(&self) {
         let mut kept = lock(&self.kept);
-        kept.framebuffers.clear();
-        kept.passes.clear();
+        let framebuffers = kept.framebuffers.retain(|_| false);
+        let passes = kept.passes.retain(|_| false);
         drop(kept);
+        drop((framebuffers, passes));
         lock(&self.compat).clear();
     }
 }
@@ -897,7 +861,7 @@ impl Begun {
         let resumed = held.shape.resumed();
         let twin = match resumed == held.shape {
             true => Arc::clone(&held.begin),
-            false => lock(&core.render_passes.kept).pass(core, &resumed)?,
+            false => core.render_passes.pass(core, &resumed)?,
         };
         // Only the pass's encoder sets it, and it found it empty above.
         held.twin.get_or_init(|| twin);
@@ -973,9 +937,7 @@ impl Begun {
             let core = &held.begin.core;
             held.twin.get_or_init(|| {
                 let shape = held.shape.discarding_sources();
-                lock(&core.render_passes.kept)
-                    .pass(core, &shape)
-                    .unwrap_or_else(|_| Arc::clone(&held.begin))
+                (core.render_passes.pass(core, &shape)).unwrap_or_else(|_| Arc::clone(&held.begin))
             })
         } else {
             &held.begin
@@ -1096,7 +1058,6 @@ fn resolved(r: &Resolve) -> Laid<'_> {
 ///
 /// Err: [`Error::Vulkan`] where a render pass object or a framebuffer cannot be made.
 pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun, Error> {
-    let passes = &core.render_passes;
     let mut laid: Vec<Laid> = Vec::new();
     let mut push = |l| {
         laid.push(l);
@@ -1206,13 +1167,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     if deferred_inputs {
         shape.inputs = None;
     }
-    // Declared before the lock, so they drop after it, on every way out.
-    let mut gone = Vec::new();
-    let mut kept = lock(&passes.kept);
-    let begin = kept.pass(core, &shape)?;
-    let framebuffer = kept.framebuffer(core, &begin, pass, &laid, &mut gone)?;
-    drop(kept);
-    drop(gone);
+    let (begin, framebuffer) = core.render_passes.begin(core, &shape, pass, &laid)?;
     Ok(Begun {
         held: Arc::new(BegunHeld {
             begin,
@@ -1230,7 +1185,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
 /// the device tests, the make first runs `Stands::render_pass_makes`.
 ///
 /// Err: [`Error::Vulkan`] where it cannot be made.
-fn framebuffer(
+fn framebuffer_of(
     core: &Arc<Core>,
     pass: &Object,
     laid: &[Laid],

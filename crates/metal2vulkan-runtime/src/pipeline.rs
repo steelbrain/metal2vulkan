@@ -70,7 +70,8 @@ use crate::encoder::{
 };
 use crate::error::{Error, Gap, KernelInputKind, Refusal};
 use crate::hazard::Access;
-use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, Memo};
+use crate::kernel_map::{bound_slots, under_bindings, Chroma, KernelKey, MadeFor, MEMO_ENTRIES};
+use crate::last_used::LastUsed;
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::{canonical, constexpr_notes, hold_constexpr, release_constexpr};
@@ -198,10 +199,9 @@ pub(crate) struct PipelineInner {
     /// kernel the consumer compiled, which has none.
     source: Option<(ComputePipelineDescriptor, KernelKey)>,
     /// The state's variants ([`PipelineInner::variant`]), each under what it is made for: the last
-    /// [`MEMO_ENTRIES`](crate::kernel_map::MEMO_ENTRIES) taken, so a dispatch takes one again
-    /// with no lookup of the device's map, and the state holds up to that many contents beside
-    /// its own while it lives.
-    taken: Mutex<Memo<MadeFor, Arc<Compiled>>>,
+    /// [`MEMO_ENTRIES`] taken, so a dispatch takes one again with no lookup of the device's map,
+    /// and the state holds up to that many contents beside its own while it lives.
+    taken: Mutex<LastUsed<MadeFor, Arc<Compiled>>>,
     /// The state's content with the map of extended-range textures (`Kinds::maps`), where its
     /// own has none: made once, by the first dispatch that needs it or an earlier
     /// [`ComputePipelineState::finish_pipeline`], the lock held while it is made, and held as long
@@ -1437,7 +1437,7 @@ impl crate::Device {
                 numbered,
                 for_commands,
                 source,
-                taken: Mutex::default(),
+                taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Mutex::default(),
             }),
         })
@@ -2914,7 +2914,7 @@ impl ComputePipelineState {
                 numbered: Numbered::default(),
                 for_commands: false,
                 source: None,
-                taken: Mutex::default(),
+                taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Mutex::default(),
             }),
         })

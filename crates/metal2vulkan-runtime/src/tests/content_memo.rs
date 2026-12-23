@@ -2,10 +2,7 @@
 //! bindings, or the textures alive on the device ask of it (`RenderPipelineState::for_pass`,
 //! `RenderPipelineState::for_draws`, `PipelineInner::variant`), each found in the device's map of
 //! contents or made, every lookup counted (`Metrics::content_lookups_at_encode`). A state keeps
-//! the last two it took (`kernel_map::Memo`).
-//!
-//! - The memo filled past its bound holds two, forgets the least recently used (a find counts as a
-//!   use), and keeps the entry it holds when a key is kept twice.
+//! the last two it took (`crate::last_used::LastUsed`).
 //!
 //! Under a device cfg, on every device of the cfg's kind:
 //!
@@ -30,38 +27,6 @@
 //!   held to lavapipe's bars on a CPU device.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
-
-use crate::kernel_map::{Memo, MEMO_ENTRIES};
-
-/// The memo filled past its bound: the least recently used goes first, a find is a use, and a key
-/// kept twice keeps the first value and lets the second go.
-#[test]
-fn the_memo_holds_two_and_forgets_the_least_recently_used() {
-    assert_eq!(MEMO_ENTRIES, 2);
-    let mut memo: Memo<u32, &str> = Memo::default();
-    assert_eq!(memo.keep(1, "one"), ("one", None));
-    assert_eq!(memo.keep(2, "two"), ("two", None));
-    assert_eq!(memo.len(), 2);
-    // 2 is now the least recently used.
-    assert_eq!(memo.find(|&key| key == 1), Some("one"));
-    assert_eq!(memo.keep(3, "three"), ("three", Some("two")));
-    assert_eq!(memo.len(), 2);
-    assert_eq!(memo.find(|&key| key == 2), None);
-    assert_eq!(
-        memo.keep(1, "uno"),
-        ("one", Some("uno")),
-        "the entry held stays"
-    );
-    // 3 is now the least recently used.
-    assert_eq!(memo.keep(4, "four"), ("four", Some("three")));
-    for key in 5..100 {
-        memo.keep(key, "more");
-    }
-    assert_eq!(memo.len(), 2);
-    for (key, held) in [(99, Some("more")), (98, Some("more")), (4, None), (1, None)] {
-        assert_eq!(memo.find(|&k| k == key), held, "key {key}");
-    }
-}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

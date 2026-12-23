@@ -9,7 +9,6 @@
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
 //! - The begin again loads every attachment but a resolve's; of a pass that loads every
 //!   attachment it is the pass's own object.
-//! - The device keeps the last 64 objects: past them the least recently used goes.
 //!
 //! Under a device cfg, on every device of the cfg's kind (lavapipe through the driver shim that
 //! hides the loop for the form without it; a device with the loop holds no render pass object or
@@ -19,7 +18,7 @@
 //!   target make one, the gauge 1 at the 100th and the 200th, 0 at the device's drop.
 //! - A target dropped and its views freed, a new one of the same descriptor makes a framebuffer of
 //!   its own, whether or not Vulkan gave its view the freed one's handle, and renders right.
-//! - Past 64 targets the least recently used framebuffer goes from the device's list, but one a
+//! - Past 256 targets the least recently used framebuffer goes from the device's list, but one a
 //!   command buffer in flight began through lives until that command buffer retires; once the
 //!   targets go, the next pass's miss drops every framebuffer of theirs.
 //! - The begin's twin that loads every attachment is made at the encoder's first early end of its
@@ -27,7 +26,7 @@
 //! - While one thread's pass waits for the driver to make its render pass object or its
 //!   framebuffer, another thread's pass whose own are kept begins, runs and completes.
 
-use crate::render_pass::{Form, Kept, Shape, KEPT};
+use crate::render_pass::{Form, Shape};
 use ash::vk;
 
 const A: vk::Format = vk::Format::B8G8R8A8_UNORM;
@@ -161,58 +160,6 @@ fn a_pass_that_loads_everything_begins_again_as_it_began() {
             );
         }
     }
-}
-
-#[test]
-fn the_device_keeps_the_last_kept() {
-    let mut kept: Kept<u32, u32> = Kept::new();
-    for key in 0..KEPT as u32 {
-        kept.keep(key, key);
-    }
-    assert_eq!(kept.len(), KEPT, "nothing goes out below {KEPT}");
-    // Key 0 used again: key 1 is the least recently used.
-    assert_eq!(kept.find(&0), Some(0));
-    kept.keep(1000, 1000);
-    assert_eq!(kept.len(), KEPT, "one past KEPT puts one out");
-    assert_eq!(kept.find(&1), None);
-    assert_eq!(kept.find(&0), Some(0));
-    assert_eq!(kept.find(&1000), Some(1000));
-    for key in 2000..2000 + 2 * KEPT as u32 {
-        kept.keep(key, key);
-    }
-    assert_eq!(kept.len(), KEPT);
-}
-
-/// What the device stops keeping it hands back, for the caller to drop once it has let go of the
-/// lock over what it keeps: a framebuffer's drop gives the reaper a job. The 65th value kept hands
-/// back the least recently used, and a retain the values it forgets; none is dropped inside.
-#[test]
-fn the_device_hands_back_what_it_stops_keeping() {
-    let values: Vec<std::sync::Arc<u32>> = (0..=KEPT as u32).map(std::sync::Arc::new).collect();
-    let mut kept: Kept<u32, std::sync::Arc<u32>> = Kept::new();
-    for key in 0..KEPT as u32 {
-        assert!(
-            kept.keep(key, std::sync::Arc::clone(&values[key as usize]))
-                .is_none(),
-            "nothing goes out below {KEPT}"
-        );
-    }
-    let out = kept.keep(KEPT as u32, std::sync::Arc::clone(&values[KEPT]));
-    let out = out.expect("the 65th hands one back");
-    assert_eq!(*out, 0, "the least recently used");
-    assert_eq!(
-        std::sync::Arc::strong_count(&values[0]),
-        2,
-        "not dropped inside"
-    );
-    drop(out);
-    let gone = kept.retain(|key| key % 2 == 0);
-    assert_eq!(gone.len(), KEPT / 2, "the odd keys");
-    assert!(gone.iter().all(|value| **value % 2 == 1));
-    assert!(gone
-        .iter()
-        .all(|value| std::sync::Arc::strong_count(value) == 2));
-    assert_eq!(kept.len(), KEPT / 2, "the even keys, 2 to 64");
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -455,17 +402,17 @@ mod on_device {
         });
     }
 
-    /// 65 targets, each cleared once: the first by a command buffer that then waits at an event,
-    /// in flight, the other 64 on another queue, each retired before the next. The device's list
-    /// keeps the last 64 framebuffers; the first, the least recently used, goes from it, but its
-    /// command buffer keeps it, so the gauge reads 65 while that command buffer is in flight and
-    /// 64 once it retires, and the first target reads its clear. With every target dropped, the
+    /// 257 targets, each cleared once: the first by a command buffer that then waits at an event,
+    /// in flight, the other 256 on another queue, each retired before the next. The device's list
+    /// keeps the last 256 framebuffers; the first, the least recently used, goes from it, but its
+    /// command buffer keeps it, so the gauge reads 257 while that command buffer is in flight and
+    /// 256 once it retires, and the first target reads its clear. With every target dropped, the
     /// next pass, over a new target, finds no framebuffer of its views and drops every one of the
     /// targets' as it keeps its own. Each goes to the reaper, whose free lowers the gauge: with
-    /// the reaper held over that pass the gauge reads 65, and 1 once the reaper has done the jobs
+    /// the reaper held over that pass the gauge reads 257, and 1 once the reaper has done the jobs
     /// given it before one of the test's.
     #[test]
-    fn every_device_without_the_loop_keeps_64_framebuffers_and_one_in_flight_past_them() {
+    fn every_device_without_the_loop_keeps_256_framebuffers_and_one_in_flight_past_them() {
         each_device(Label::FramebuffersPastBound, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();

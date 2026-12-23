@@ -8657,11 +8657,11 @@ cache is answered compile-required on both.
   their layouts, the load and store operations and, of one subpass, the resolves. A depth or
   stencil format's aspect the pass does not attach is loaded, and stored with
   `VK_ATTACHMENT_STORE_OP_NONE`, so its texels stay. The device keeps the last 256 render pass
-  objects its passes began, each command buffer those its passes began until it retires, and the render pass objects its live render pipeline contents were made against
-  (`Gauges::render_passes`). Each pass makes a framebuffer of its views as it begins, which its
-  command buffer frees as it retires (`Gauges::framebuffers`): a framebuffer that names no view
-  (imageless) states each attachment image's format list, which a drawable's swapchain may make
-  its images without.
+  objects its passes began, each command buffer those its passes began until it retires, and the
+  render pass objects its live render pipeline contents were made against
+  (`Gauges::render_passes`), and keeps the last 256 framebuffers in the same way
+  (`Gauges::framebuffers`). A framebuffer names its views: one that names none (imageless) states
+  each attachment image's format list, which a drawable's swapchain may make its images without.
   A `R32Float`, `RG32Float`, or `RGBA32Float` target with no native blend can evaluate supported
   blend equations in the fragment shader over its own ordered input attachment
   (`floor::Capabilities::raster_order`, without the feedback loop) or coherent tile image
