@@ -58,6 +58,10 @@ pub(crate) struct Encoded {
     /// Whether `buffers` holds one, which a commit looks at without the lock.
     any: AtomicBool,
     buffers: Mutex<BTreeMap<u64, Pending>>,
+    /// Held by the commit that writes the commands into their records, from its first buffer to its
+    /// last: another that finds `any` waits for it, so that what was set before a commit lies in an
+    /// upload ahead of it, whichever commit takes it. The encoding calls take `buffers` alone.
+    writing: Mutex<()>,
     /// For the device tests: called by a commit that took what was set of a buffer, before it
     /// records it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -116,7 +120,8 @@ impl Encoded {
     }
 
     /// Writes what the CPU set of each buffer's commands into its records, in the upload of the
-    /// commit that calls it, ordered after the upload's earlier writes of them.
+    /// commit that calls it, ordered after the upload's earlier writes of them. Where another commit
+    /// is writing some, the call returns once those are in an upload too.
     ///
     /// Err: as [`Work::write`](crate::submit::Work::write): what was set of the buffer it was
     /// recording is lost.
@@ -125,6 +130,11 @@ impl Encoded {
         if !self.any.load(Ordering::Acquire) || core.work.lock().lost() {
             return Ok(());
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if self.writing.try_lock().is_err() {
+            self.waited.store(true, Ordering::SeqCst);
+        }
+        let _writing = lock(&self.writing);
         loop {
             // Off the lock while it records, which may wait for the GPU.
             let pending = {
