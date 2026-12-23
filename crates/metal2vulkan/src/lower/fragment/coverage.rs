@@ -31,7 +31,7 @@
 //! reads garbage where they have left). So on every device the entry reads each sample-qualified
 //! varying at every sample a pipeline of the device may have before the loop, where the whole quad
 //! runs, into a `Private` array (`stage_io::read_at_every_sample`), and each pass reads its
-//! sample's element. A device may answer a perspective varying's read at a sample with the pixel
+//! sample's element; so with an interpolant the body reads at a sample (`super::interpolate`). A device may answer a perspective varying's read at a sample with the pixel
 //! center's value extrapolated along the quad's derivatives (RADV does), its own interpolation,
 //! which the module records on every device (`PrecisionNote::ExtrapolatedInterpolation`).
 //!
@@ -87,8 +87,9 @@ pub struct CoveragePlan {
     /// Why the function cannot loop, as far as its interface shows before its body is selected:
     /// its early tests, its attachments, or the device's interpolation functions.
     pub refusal: Option<CoverageLoopRefusal>,
-    /// Where the looping function reads a sample-qualified varying: the most samples a pipeline of
-    /// the device may have, at each of which the entry reads every such varying before the loop.
+    /// Where the looping function reads a sample-qualified varying, or an interpolant at a sample:
+    /// the most samples a pipeline of the device may have, at each of which the entry reads every
+    /// such varying and interpolant before the loop.
     pub samples_before_loop: Option<u32>,
 }
 
@@ -291,7 +292,7 @@ pub(super) fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 
 /// Declare the `Private u32` the loop hands each pass its sample index in.
 pub(super) fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<GlobalId>> {
-    if !plan.families.fragment.coverage.is_some_and(|c| c.looped) {
+    if !super::loops(plan) {
         return Ok(None);
     }
     let u32_ = mb.ty(Type::Int {

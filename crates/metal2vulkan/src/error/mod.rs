@@ -822,9 +822,10 @@ pub enum Feature {
     /// Metal's pull-model interpolation at a sample or an offset (`interpolate_at_sample`,
     /// `interpolate_at_offset`) outside the fragment function's first block, or after a
     /// `discard_fragment` in it, where some of the quad's invocations may have left the control
-    /// flow, in a form not lowered, on any device: at a run-time offset, in a function that loops
-    /// over its covered samples, or at a run-time sample index of an interpolant that is not a
-    /// whole variable. A device's `InterpolateAtSample` and `InterpolateAtOffset` may read the
+    /// flow, in a form not lowered, on any device: at a run-time offset, or at a run-time sample
+    /// index of an interpolant that is not a whole variable. In a function that loops over its
+    /// covered samples, whose body runs once the helper invocations have left, so is one in the
+    /// first block, at any offset or at any sample of such an interpolant. A device's `InterpolateAtSample` and `InterpolateAtOffset` may read the
     /// quad's other invocations, and RADV's read values that are not the input's there, measured
     /// on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs m3-max-91029 and m3-max-91032):
     /// in full quads of an 8x8 target, a read in a branch the odd columns take or in a loop whose

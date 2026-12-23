@@ -1651,7 +1651,8 @@ fn at_loop_sample(
     to_lowered(cx, fb, link, x)
 }
 
-/// Read each sample-qualified varying of a function looping over its covered samples into its
+/// Read each sample-qualified varying of a function looping over its covered samples, and each
+/// interpolant it reads at a sample ([`StageIoPlan::every_sample`]), into its
 /// array ([`Declared::at_samples`]) at every sample before the loop, in the open block of the
 /// entry `fb` builds, on every device: the helper invocations of a partly covered quad leave the
 /// loop at once, and a device's interpolation at a sample may read the quad's other invocations
@@ -1734,6 +1735,10 @@ pub fn read_interpolants_at_every_sample(
     fb: &mut FunctionBuilder<'_>,
 ) -> BResult<()> {
     use crate::spirv::ir::GlslOp;
+    // A looping function's are read before the loop ([`read_at_every_sample`]).
+    if crate::lower::fragment::loops(cx.plan) {
+        return Ok(());
+    }
     let every: Vec<(usize, u32)> = (cx.plan.families.stage_io.every_sample.iter())
         .map(|(&object, &n)| (object, n))
         .collect();

@@ -485,6 +485,11 @@ pub fn loops_samples(cx: &SelectCx<'_>) -> bool {
     cx.families.fragment.coverage.is_some_and(|c| c.looped)
 }
 
+/// [`loops_samples`], of the plan.
+pub(crate) fn loops(plan: &Plan) -> bool {
+    plan.families.fragment.coverage.is_some_and(|c| c.looped)
+}
+
 /// The work before the body, in the function's first block: place the fragment's tile in the
 /// pass's tile memory.
 pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
@@ -519,7 +524,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
 /// pass order, not by a rule of the spec, which lets these reads stand anywhere.
 pub fn end_entry(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
     let reads = !cx.plan.families.fragment.hoisted.is_empty()
-        || !cx.plan.families.stage_io.every_sample.is_empty();
+        || !(cx.plan.families.stage_io.every_sample.is_empty() || loops(cx.plan));
     if reads {
         fb.branch_to_new_block()
     } else {
