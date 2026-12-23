@@ -23,8 +23,6 @@
 //! load of such a number is read the same way: it would keep the table, whose pointers have no
 //! bytes to put in memory. A number of a table that holds no pointer is left to memory.
 
-use std::collections::BTreeSet;
-
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{Body, Const, ConstId, Constant, FastMath, FuncId, GlobalId, Inst, InstId};
@@ -40,10 +38,8 @@ pub(super) const ELEMENTS: u64 = 64;
 /// The most `getelementptr`s one address is followed through.
 const STEPS: usize = 8;
 
-/// A table load's replacement: its address, the index it chooses by, and each element's constant
-/// in order.
+/// A table load's replacement: the index it chooses by, and each element's constant in order.
 struct Chain {
-    gep: InstId,
     index: Value,
     elems: Vec<ConstId>,
 }
@@ -110,7 +106,7 @@ fn find(
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
         let InstKind::Load {
-            ptr: Value::Inst(gep),
+            ptr: ptr @ Value::Inst(_),
             volatile: false,
             atomic: None,
             ..
@@ -123,7 +119,7 @@ fn find(
             mut path,
             dynamic: Some((at, dynamic, elem, len)),
             ..
-        }) = field(body, parts, Value::Inst(gep), m)?
+        }) = field(body, parts, ptr, m)?
         else {
             continue;
         };
@@ -160,7 +156,6 @@ fn find(
         found.push((
             id,
             Chain {
-                gep,
                 index: dynamic,
                 elems,
             },
@@ -250,8 +245,9 @@ fn stepped(
 /// `body` with each load of `found` (in instruction order) replaced, in its place, by its chain:
 /// the compares of its index with each element's position below the last, then the `select`s
 /// from the last element back, the first of them the load's value. A table of one element is
-/// that element's constant. The `getelementptr`s of a load's address that nothing else uses are
-/// dropped: the address of a table element at a dynamic index is what the memory plan refuses.
+/// that element's constant. A `getelementptr` of a load's address that nothing reads any more goes
+/// with the unobserved code (`interface::unobserved_code`), before the memory plan, which refuses
+/// the address of a table element at a dynamic index.
 fn rebuild(
     body: &Body,
     parts: &mut ModuleParts,
@@ -267,29 +263,7 @@ fn rebuild(
             .map(|(_, c)| c)
     };
     let i1 = parts.types.intern(Type::Int(1), m)?;
-    // The addresses only the chains' loads use, each with the ones it starts at.
-    let mut dropped = BTreeSet::new();
-    for (_, c) in found {
-        let mut at = Value::Inst(c.gep);
-        while let Value::Inst(i) = at {
-            m.tick(1)?;
-            let Some(InstKind::Gep { base, .. }) = body.insts.get(i).map(|i| &i.kind) else {
-                break;
-            };
-            dropped.insert(i);
-            at = *base;
-        }
-    }
-    let held = dropped.len().saturating_mul(SET_ENTRY);
-    m.charge(held)?;
-    for (i, inst) in body.insts.iter() {
-        m.tick(1)?;
-        if chain(i).is_some() || dropped.contains(&i) {
-            continue;
-        }
-        inst.kind.for_each_value(|v| keep(body, &mut dropped, v));
-    }
-    let out = expand(
+    expand(
         body,
         parts,
         |_, i, _, _| {
@@ -298,13 +272,12 @@ fn rebuild(
                     [only] => Becomes::Constant(Value::Const(*only)),
                     _ => Becomes::Insts(c.emitted()),
                 },
-                None if dropped.contains(&i) => Becomes::Nothing,
                 None => Becomes::Itself,
             })
         },
         |parts, out, (i, inst), renamed, m| {
             let Some(c) = chain(i) else {
-                return Ok(dropped.contains(&i));
+                return Ok(false);
             };
             if c.elems.len() == 1 {
                 return Ok(true);
@@ -360,23 +333,5 @@ fn rebuild(
             Ok(true)
         },
         m,
-    )?;
-    m.release(held);
-    Ok(out)
+    )
 }
-
-/// Take `v` out of the addresses `dropped`, with the ones it starts at: something reads it.
-fn keep(body: &Body, dropped: &mut BTreeSet<InstId>, mut v: Value) {
-    while let Value::Inst(i) = v {
-        if !dropped.remove(&i) {
-            return;
-        }
-        let Some(InstKind::Gep { base, .. }) = body.insts.get(i).map(|i| &i.kind) else {
-            return;
-        };
-        v = *base;
-    }
-}
-
-/// The bytes the ledger holds for each entry of a set of instruction ids.
-const SET_ENTRY: usize = 4 * std::mem::size_of::<InstId>();

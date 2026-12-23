@@ -323,8 +323,6 @@ pub(super) enum Becomes {
     Insts(u64),
     /// No instruction: its uses read this constant.
     Constant(Value),
-    /// No instruction, and none that stays uses it.
-    Nothing,
 }
 
 /// What `emit` makes over a scratch body, and the number of instructions it pushes.
@@ -369,14 +367,16 @@ impl<K: Copy + PartialEq> Lengths<K> {
 }
 
 /// The value each instruction of the old body has in the new one.
-pub(super) struct Renamed(Vec<Option<Value>>);
+pub(super) struct Renamed(Vec<Value>);
 
 impl Renamed {
     /// Old operand `v` in the new body.
     pub fn value(&self, v: Value) -> Result<Value, Error> {
         match v {
-            Value::Inst(i) => (self.0.get(i.index()).copied().flatten())
-                .ok_or_else(|| invariant("an operand out of range")),
+            Value::Inst(i) => {
+                let new = self.0.get(i.index()).copied();
+                new.ok_or_else(|| invariant("an operand out of range"))
+            }
             other => Ok(other),
         }
     }
@@ -412,17 +412,13 @@ pub(super) fn expand<C: ?Sized>(
             Becomes::Insts(0) => return Err(invariant("an instruction replaced by none")),
             Becomes::Insts(n) => n,
             Becomes::Constant(c) => {
-                renamed.push(Some(c));
-                continue;
-            }
-            Becomes::Nothing => {
-                renamed.push(None);
+                renamed.push(c);
                 continue;
             }
         };
         next = next.checked_add(n).ok_or_else(ids)?;
         let last = u32::try_from(next - 1).map_err(|_| ids())?;
-        renamed.push(Some(Value::Inst(InstId::new(last))));
+        renamed.push(Value::Inst(InstId::new(last)));
     }
     let renamed = Renamed(renamed);
     let mut out = Body::default();
@@ -438,7 +434,7 @@ pub(super) fn expand<C: ?Sized>(
                 let kind = renamed.kind(&inst.kind)?;
                 out.push_inst(Inst { ty: inst.ty, kind }, m)?;
             }
-            if let Some(Some(Value::Inst(last))) = renamed.0.get(i.index()) {
+            if let Some(Value::Inst(last)) = renamed.0.get(i.index()) {
                 if last.index() + 1 != out.insts.len() {
                     return Err(invariant("a replacement's length differs from its measure"));
                 }
@@ -446,7 +442,7 @@ pub(super) fn expand<C: ?Sized>(
         }
         out.push_block(start, block.name, m)?;
     }
-    m.release(renamed.0.len() * std::mem::size_of::<Option<Value>>());
+    m.release(renamed.0.len() * std::mem::size_of::<Value>());
     Ok(out)
 }
 

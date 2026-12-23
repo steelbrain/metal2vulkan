@@ -1078,7 +1078,8 @@ pub(super) fn unobserved_code(
 
 /// `body` without the instructions `gone` marks for deletion that no instruction that stays reads
 /// ([`keep_read`]), each insert of `unread` ([`unread_inserts`]) that stays inserting `undef` of its
-/// value's type in place of its value, which it so no longer reads; `None` where that deletes and rewrites nothing.
+/// value's type in place of its value, which it so no longer reads; `None` where that deletes and
+/// rewrites nothing.
 fn without_unobserved(
     body: &Body,
     mut gone: Vec<bool>,

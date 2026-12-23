@@ -1,4 +1,4 @@
-//! `rewrite::expand`: an instruction replaced, in its place, by several, a constant or nothing.
+//! `rewrite::expand`: an instruction replaced, in its place, by several or by a constant.
 
 use super::*;
 use crate::canon::rewrite::{expand, Becomes, Renamed};
@@ -102,13 +102,11 @@ fn an_instruction_becomes_several_and_its_uses_read_the_last() {
 }
 
 #[test]
-fn an_instruction_becomes_a_constant_or_nothing() {
+fn an_instruction_becomes_a_constant() {
     let nine = Value::Const(ConstId::new(9));
     let out = expanded(3, Some(Becomes::Constant(nine))).unwrap();
     assert_eq!(out.insts.len(), 6);
     assert_eq!(incoming(&out), [arg(0), nine]);
-    // The PHI still reads what became nothing.
-    assert!(expanded(3, Some(Becomes::Nothing)).is_err());
 }
 
 #[test]
