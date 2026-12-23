@@ -2737,7 +2737,8 @@ impl Asm<'_> {
         Ok(())
     }
 
-    /// Compute, in `cur`, the operands old block `b`'s successors' PHIs take from it.
+    /// Compute, in `cur`, the operands old block `b`'s successors' PHIs take from it, each value
+    /// once: two edges from `b` into one block (two cases of a switch) carry one value to its PHIs.
     fn edge_values(
         &mut self,
         parts: &mut ModuleParts,
@@ -2750,8 +2751,16 @@ impl Asm<'_> {
         let Some(list) = self.edges.remove(&b) else {
             return Ok(());
         };
+        let bytes = list.len() * std::mem::size_of::<(Value, Value)>();
+        m.charge(bytes)?;
+        *held += bytes;
+        let mut made: BTreeMap<Value, Value> = BTreeMap::new();
         for (phi, k, v) in list {
-            let fixed = self.fix(parts, v, copy, cur, m, held)?;
+            let fixed = match made.get(&v) {
+                Some(&fixed) => fixed,
+                None => self.fix(parts, v, copy, cur, m, held)?,
+            };
+            made.insert(v, fixed);
             if let Some(InstKind::Phi { incoming, .. }) =
                 self.d.insts.get_mut(phi.index()).map(|i| &mut i.kind)
             {
