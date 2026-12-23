@@ -60,7 +60,7 @@
 use std::borrow::Cow;
 
 use crate::air::intrinsics::LlvmIntrinsic;
-use crate::air::ir::{Callee, CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::error::{AccessCause, Error, LowerFamily};
 use crate::lower::arith::{Form, Held};
@@ -69,6 +69,7 @@ use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
 use crate::memory::leaf::{u32_op, Leaf, Path};
 use crate::memory::plan::ArenaObject;
+use crate::memory::provenance::Root;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -394,7 +395,7 @@ pub fn endpoint(
             if write {
                 local::writable(cx, arena)?;
             }
-            let ptr = match const_arena_offset(cx, v, arena, 0) {
+            let ptr = match const_arena_offset(cx, v, arena) {
                 Some(o) => LocalPtr::Offset(o),
                 None => local::local_ptr(cx, v, home)?,
             };
@@ -458,63 +459,21 @@ pub fn note_displaced(
     Ok(())
 }
 
-/// The most steps [`const_arena_offset`] follows from a pointer back to its object.
-const OFFSET_WALK: u32 = 32;
-
-/// The offset of arena pointer `v` in `arena` when it is known at translation time: an arena
-/// object's address (an alloca or a global the memory plan placed there), displaced by casts,
-/// `freeze`, and GEPs whose indices are all constants, in wrapping `u32` arithmetic as the arena
-/// family computes them. `None` for any other pointer, or past [`OFFSET_WALK`] steps.
-fn const_arena_offset(cx: &mut SelectCx<'_>, v: Value, arena: Arena, steps: u32) -> Option<u32> {
-    if steps >= OFFSET_WALK {
+/// The offset of arena pointer `v` in `arena` when it is known at translation time: the place of the
+/// one object it points into, and the memory plan's exact displacement from it, in the wrapping `u32`
+/// arithmetic of a GEP.
+fn const_arena_offset(cx: &SelectCx<'_>, v: Value, arena: Arena) -> Option<u32> {
+    let [root] = *cx.memory.roots_of(v)? else {
         return None;
-    }
-    let object = match v {
-        Value::Inst(i) => match cx.body.insts.get(i).map(|x| &x.kind) {
-            Some(InstKind::Alloca { .. }) => ArenaObject::Alloca(i),
-            Some(InstKind::Cast {
-                op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                v,
-            })
-            | Some(InstKind::Freeze(v)) => {
-                let v = *v;
-                return const_arena_offset(cx, v, arena, steps + 1);
-            }
-            Some(InstKind::Gep {
-                src_ty,
-                base,
-                indices,
-                ..
-            }) => {
-                if indices
-                    .iter()
-                    .any(|i| cx.entry.module.signed_int(*i).is_none())
-                {
-                    return None;
-                }
-                let (src_ty, base, indices) = (*src_ty, *base, indices.clone());
-                let b = const_arena_offset(cx, base, arena, steps + 1)?;
-                // The GEP's own selection refuses a GEP the layouts cannot place.
-                let (konst, _) = super::gep_offset(cx, src_ty, &indices).ok()?;
-                return Some(b.wrapping_add(konst));
-            }
-            _ => return None,
-        },
-        Value::Const(c) => match cx.entry.module.consts().get(c).map(|k| &k.value) {
-            Some(Const::GlobalAddr(g)) => ArenaObject::Global(*g),
-            _ => return None,
-        },
-        _ => return None,
     };
-    let layout = match arena {
-        Arena::Private => &cx.memory.priv_arena,
-        Arena::Threadgroup => &cx.memory.tg_arena,
-        // The payload holds no object of the plan's.
-        Arena::Payload => return None,
+    let object = match (arena, root) {
+        (Arena::Private, Root::Alloca(i)) => cx.memory.priv_arena.entry(ArenaObject::Alloca(i)),
+        (Arena::Threadgroup, Root::Global(g)) => cx.memory.tg_arena.entry(ArenaObject::Global(g)),
+        _ => None,
     };
-    layout
-        .entry(object)
-        .and_then(|e| u32::try_from(e.offset).ok())
+    let displacement = cx.memory.offset(v)?.exact()?;
+    let at = u32::try_from(object?.offset).ok()?;
+    Some(at.wrapping_add(displacement as u32))
 }
 
 /// Select the strategy of `inst`, or `None` when it is no memory intrinsic.
