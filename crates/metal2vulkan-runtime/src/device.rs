@@ -2121,36 +2121,45 @@ impl Device {
     }
 }
 
-/// Starts a thread of the runtime's named `name`, which runs `body` holding a slot of the
-/// device's [`Gauges::threads`](crate::Gauges::threads) until it ends: every thread the runtime
+/// The stack of each thread of the runtime's that may enter `vkCreateGraphicsPipelines` or
+/// `vkCreateComputePipelines`, 8 MiB: the driver's compiler runs on the calling thread, and no
+/// driver states how deep it goes, so such a thread has the main thread's usual stack on Linux and
+/// macOS, not Rust's default of 2 MiB.
+pub(crate) const COMPILE_STACK: usize = 8 << 20;
+
+/// Starts a thread of the runtime's by `builder`, which names it and runs `body` holding a slot of
+/// the device's [`Gauges::threads`](crate::Gauges::threads) until it ends: every thread the runtime
 /// starts starts here. It returns once the thread holds its slot, so a reading of the gauge
 /// counts every thread started before it.
 pub(crate) fn start(
-    name: &str,
+    builder: thread::Builder,
     counters: &Counters,
     body: impl FnOnce() + Send + 'static,
 ) -> std::io::Result<thread::JoinHandle<()>> {
     let counters = counters.clone();
     // Nothing is sent: the thread drops `holding` once it holds its slot, or as it unwinds.
     let (holding, held) = mpsc::channel::<()>();
-    let handle = thread::Builder::new()
-        .name(name.to_string())
-        .spawn(move || {
-            let _slot = counters.thread_started();
-            drop(holding);
-            body();
-        })?;
+    let handle = builder.spawn(move || {
+        let _slot = counters.thread_started();
+        drop(holding);
+        body();
+    })?;
     let _ = held.recv();
     Ok(handle)
 }
 
-/// Starts a runtime thread that serves `core` in `role`.
+/// Starts a runtime thread that serves `core` in `role`. One that runs the consumer's handlers or
+/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state.
 fn spawn(name: &str, core: &Arc<Core>, role: Role, body: fn(Arc<Core>)) -> Result<Runner, Error> {
     let ended = Arc::new(Ended::default());
     let ending = Ending(Arc::clone(&ended));
     let core = Arc::clone(core);
     let counters = core.counters.clone();
-    let handle = start(name, &counters, move || {
+    let mut builder = thread::Builder::new().name(name.to_string());
+    if matches!(role, Role::Submit | Role::Complete) {
+        builder = builder.stack_size(COMPILE_STACK);
+    }
+    let handle = start(builder, &counters, move || {
         let _ending = ending;
         SERVES.set((Arc::as_ptr(&core) as usize, role));
         body(core);

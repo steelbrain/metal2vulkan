@@ -35,6 +35,30 @@ fn the_handles_cross_threads() {
     send_sync::<SharedEvent>();
 }
 
+/// Each thread of the runtime's that may enter a driver's compiler has `COMPILE_STACK`: the helper
+/// that makes a render state's other form, the one thread `render.rs` starts, and in `device.rs`
+/// the threads that run the consumer's handlers and listeners, which may make a pipeline state. The
+/// sources are read, as no call answers a running thread's stack on every OS.
+#[test]
+fn the_threads_that_may_compile_have_the_compile_stack() {
+    let render = include_str!("../render.rs");
+    let device = include_str!("../device.rs");
+    let helper = (render.split_once("thread::Builder::new()"))
+        .and_then(|(_, rest)| rest.split_once("spawn_scoped"))
+        .expect("the helper's start");
+    assert!(helper
+        .0
+        .contains(".stack_size(crate::device::COMPILE_STACK)"));
+    assert!(!helper.1.contains("thread::Builder::new()"), "one thread");
+    let handlers = (device.split_once("fn spawn(name"))
+        .and_then(|(_, rest)| rest.split_once("start(builder"))
+        .expect("a runtime thread's start");
+    assert!(handlers
+        .0
+        .contains("if matches!(role, Role::Submit | Role::Complete)"));
+    assert!(handlers.0.contains("stack_size(COMPILE_STACK)"));
+}
+
 /// A buffer's, a texture's and a sampler state's handle is two words, the object and the device,
 /// as an event's and a queue's are: what a command buffer keeps of them is the object alone.
 #[test]

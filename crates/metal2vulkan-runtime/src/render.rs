@@ -3445,7 +3445,8 @@ impl RenderCompiled {
     /// pass of either form makes nothing a draw of the other would not, and a state's
     /// `finish_pipeline` makes both forms' main `VkPipeline`s. The two forms' makes share nothing
     /// but the device's pipeline cache, which creating threads share (`crate::cache`), so the
-    /// other form's runs on one helper thread that lives only for this make, beside this form's
+    /// other form's runs on one helper thread that lives only for this make, with
+    /// [`COMPILE_STACK`](crate::device::COMPILE_STACK), beside this form's
     /// on the calling thread, and the make takes as long as the longer of the two. Where the
     /// helper cannot start, the calling thread makes the other form after its own. Where the
     /// other's fails, this form's is given back and the error answered; where this form's fails,
@@ -3465,8 +3466,10 @@ impl RenderCompiled {
             self.ahead(cells, (class, raster), make)
         };
         let (made, other) = std::thread::scope(|scope| {
-            let helper =
-                (std::thread::Builder::new().name("m2v-form".into())).spawn_scoped(scope, other);
+            let helper = std::thread::Builder::new()
+                .name("m2v-form".into())
+                .stack_size(crate::device::COMPILE_STACK)
+                .spawn_scoped(scope, other);
             let made = self.formed(|| self.make_twinned(class, raster, inputs));
             let other = match helper {
                 Ok(helper) => {

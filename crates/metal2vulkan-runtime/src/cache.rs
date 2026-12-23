@@ -926,7 +926,8 @@ impl Store {
             return;
         }
         let store = Arc::clone(self);
-        match crate::device::start("m2v-store-remove", &self.counters, move || store.remove()) {
+        let builder = std::thread::Builder::new().name("m2v-store-remove".to_string());
+        match crate::device::start(builder, &self.counters, move || store.remove()) {
             // The thread before it has ended its pass, since `removing` was clear: joined here,
             // where it at most finishes looking for a dead generation.
             Ok(started) => {
