@@ -24,6 +24,8 @@
 //!   targets go, the next pass's miss drops every framebuffer of theirs.
 //! - The begin's twin that loads every attachment is made at the encoder's first early end of its
 //!   rendering, not as the pass begins.
+//! - While one thread's pass waits for the driver to make its render pass object or its
+//!   framebuffer, another thread's pass whose own are kept begins, runs and completes.
 
 use crate::render_pass::{Form, Kept, Shape, KEPT};
 use ash::vk;
@@ -215,7 +217,7 @@ fn the_device_hands_back_what_it_stops_keeping() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::device::Core;
+    use crate::device::{lock, Core};
     use crate::reaper::Job;
     use crate::render_pass::KEPT;
     use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
@@ -549,6 +551,74 @@ mod on_device {
                 after, 1,
                 "{name}: the dead framebuffers dropped at the next miss"
             );
+        });
+    }
+
+    /// A pass over a target of a format no pass had, held as it makes its render pass object, and
+    /// one over a new target of a format one had, held as it makes its framebuffer: while each is
+    /// held, a pass on another thread over a target cleared before, whose object and framebuffer
+    /// the device keeps, begins, runs and completes. Every target reads its clear.
+    #[test]
+    fn every_device_begins_a_pass_whose_objects_it_keeps_while_another_s_are_made() {
+        use crate::tests::command::on_device::{each_device_and_without, Without};
+        /// How long the kept pass has while the other's make is held.
+        const HELD: std::time::Duration = std::time::Duration::from_secs(5);
+        let test = Label::RenderPassMakes;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+            let queue = device.new_command_queue(4).expect("a queue");
+            let before = made();
+            let kept = color(&device);
+            cleared(name, &queue, &kept, GREEN);
+            if device.core().capabilities.feedback_loop {
+                return none_with_the_loop(name, &device, made() - before);
+            }
+            let other = target(
+                &device,
+                PixelFormat::BGRA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            for (what, new, clear) in [
+                ("render pass object", other, GREEN),
+                ("framebuffer", color(&device), BLUE),
+            ] {
+                let (reached, at_make) = mpsc::channel::<()>();
+                let (resume, parked) = mpsc::channel::<()>();
+                let once = std::sync::Mutex::new(Some((reached, parked)));
+                // The first make alone.
+                let hold: crate::encoded::Hook = Arc::new(move || {
+                    let first = lock(&once).take();
+                    if let Some((reached, parked)) = first {
+                        let _ = reached.send(());
+                        let _ = parked.recv();
+                    }
+                });
+                let makes = &device.core().stands.render_pass_makes;
+                *lock(makes) = Some(hold);
+                std::thread::scope(|scope| {
+                    let (queue, kept, new) = (&queue, &kept, &new);
+                    scope.spawn(move || cleared(name, queue, new, clear));
+                    at_make.recv_timeout(PATIENCE).expect("the make");
+                    let (done, went) = mpsc::channel::<()>();
+                    scope.spawn(move || {
+                        cleared(name, queue, kept, BLUE);
+                        let _ = done.send(());
+                    });
+                    let went = went.recv_timeout(HELD).is_ok();
+                    drop(resume);
+                    assert!(
+                        went,
+                        "{name}: a pass whose objects are kept waited for another's {what}"
+                    );
+                });
+                *lock(makes) = None;
+                assert_eq!(read(&new, 4), texels(|_, _| clear), "{name}: {what}");
+                assert_eq!(
+                    read(&kept, 4),
+                    texels(|_, _| BLUE),
+                    "{name}: beside a {what}"
+                );
+                println!("{name}: a kept pass ran while another's {what} was made");
+            }
         });
     }
 

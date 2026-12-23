@@ -1672,6 +1672,62 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Eight passes that each clear a 4-sample target and resolve it into a texture over a buffer
+    /// whose linear image takes no colour attachment (`Stands::linear_attachments_dropped`), so
+    /// into its resolve image: without the attachment feedback loop they make one framebuffer,
+    /// which the device keeps for the seven after it, and with the loop none. The texture reads
+    /// each pass's clear.
+    #[test]
+    fn every_device_without_the_loop_keeps_the_framebuffer_of_a_pass_into_a_resolve_image() {
+        let test = Label::ResolveImageFramebuffer;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+            let format = PixelFormat::RGBA8Unorm;
+            let samples = four(name, &device, format).expect("four samples");
+            let alignment = (device.minimum_linear_texture_alignment(format)).expect("alignment");
+            let pitch = (u64::from(SIDE) * 4).next_multiple_of(alignment);
+            let len = u64::from(SIDE) * pitch;
+            let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
+            td.usage = TextureUsage::SHADER_READ;
+            let index = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
+            let dropped = &device.core().stands.linear_attachments_dropped;
+            dropped.store(true, std::sync::atomic::Ordering::Relaxed);
+            let over = (buffer.new_texture(&td, Some(index), 0, pitch)).expect("a texture");
+            dropped.store(false, std::sync::atomic::Ordering::Relaxed);
+            let framed = || crate::render_pass::FRAMEBUFFERS_MADE.with(std::cell::Cell::get);
+            let framebuffers = framed();
+            for n in 0..8 {
+                let clear = [[255, 0, 0, 255], [0, 255, 0, 255]][n % 2];
+                let mut p = pass(&samples, None);
+                let c = &mut p.color_attachments[0];
+                let [red, green, blue, alpha] = clear.map(|c| f64::from(c) / 255.0);
+                c.clear_color = ClearColor::new(red, green, blue, alpha);
+                c.store_action = StoreAction::MultisampleResolve;
+                c.resolve_texture = Some(over.clone());
+                passes(name, &device, &[&p]);
+                let got = read_at(&over, SIDE, 4, 0, 0);
+                assert!(
+                    got.chunks(4).all(|texel| texel == clear),
+                    "{name}: pass {n}: not {clear:?} everywhere"
+                );
+            }
+            let (looped, made) = (
+                device.core().capabilities.feedback_loop,
+                framed() - framebuffers,
+            );
+            let images = device.counters().gauges().resolve_images;
+            println!(
+                "resolve_image_framebuffer: {name}: loop {looped}: {images} resolve images, \
+                 {made} framebuffers in eight passes"
+            );
+            // A texture in an image of its own over the buffer resolves into that image.
+            assert_eq!(images, u64::from(over.copied_over().is_none()), "{name}");
+            assert_eq!(made, u64::from(!looped), "{name}: framebuffers made");
+        });
+    }
+
     /// The module's resolve depth plane, read of a 3D resolve texture alone, as Metal with its
     /// validation layer off reads it (probe `resolve_depth_planes.m` in the conformance crate):
     /// a 4-sample `RGBA8Unorm` colour cleared to [`CLEAR`] beside a 4-sample `Depth32Float` depth

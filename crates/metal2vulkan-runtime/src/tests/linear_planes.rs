@@ -29,7 +29,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, within};
+    use crate::tests::command::on_device::{each_device, each_device_and_without, within, Without};
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{followed, named, Recording};
@@ -649,11 +649,14 @@ mod on_device {
     /// made at the first such pass and freed with the plane. Eight passes of a plane beside
     /// another colour attachment, each clearing the plane to its own value, read back and
     /// compared, make one stand-in on a device that marks the plane, its eight copies out counted,
-    /// and none on a device that does not; once the surface drops the stand-in is freed, its
-    /// gauges back to zero, and `each_device` checks every gauge is zero at the device's drop.
+    /// and none on a device that does not; without the attachment feedback loop they make one
+    /// framebuffer, of the stand-in's view or the plane's, which the device keeps for the seven
+    /// after it. Once the surface drops the stand-in is freed, its gauges back to zero, and
+    /// `each_device` checks every gauge is zero at the device's drop.
     #[test]
     fn every_device_keeps_one_stand_in_for_a_plane_until_the_plane_drops() {
-        each_device(Label::LinearPlaneStandIns, |name, _, device| {
+        let test = Label::LinearPlaneStandIns;
+        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -668,6 +671,8 @@ mod on_device {
             let plane = &surface.planes()[0];
             let bytes = u64::from(SIDE * SIDE * 4);
             let before = plane_copies(&device);
+            let framed = || crate::render_pass::FRAMEBUFFERS_MADE.with(std::cell::Cell::get);
+            let framebuffers = framed();
             for at in 0..8u8 {
                 let texel = [at * 32, 255 - at * 32, at, 255];
                 let mut pass = plane_pass(plane, texel);
@@ -687,6 +692,11 @@ mod on_device {
             }
             let what = "eight passes beside another colour";
             copied(name, what, &device, before, marked, [0, 8], bytes);
+            assert_eq!(
+                framed() - framebuffers,
+                u64::from(!device.core().capabilities.feedback_loop),
+                "{name}: {what}, marked {marked}: framebuffers made"
+            );
             let [made, held] = gauges();
             println!(
                 "linear planes: {name}: {what}, marked {marked}: {made} stand-ins, {held} bytes"

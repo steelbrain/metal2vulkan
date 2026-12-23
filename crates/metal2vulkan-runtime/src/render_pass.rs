@@ -288,11 +288,14 @@ impl Shape {
             .collect()
     }
 
-    /// Makes the render pass object on `core`'s device. For the device tests, the make fails out of
-    /// device memory in place of the driver's call while `Stands::fail_render_passes` takes one.
+    /// Makes the render pass object on `core`'s device. For the device tests, the make first runs
+    /// `Stands::render_pass_makes`, and fails out of device memory in place of the driver's call
+    /// while `Stands::fail_render_passes` takes one.
     ///
     /// Err: [`Error::Vulkan`] where it cannot be made.
     fn make(&self, core: &Arc<Core>) -> Result<Arc<Object>, Error> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        crate::encoded::at(&core.stands.render_pass_makes);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if crate::record::fails(&core.stands.fail_render_passes) {
             return Err(Error::Vulkan {
@@ -1223,7 +1226,8 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
     })
 }
 
-/// A framebuffer of the views of `laid`, made with `pass`, at `p`'s render area and layers.
+/// A framebuffer of the views of `laid`, made with `pass`, at `p`'s render area and layers. For
+/// the device tests, the make first runs `Stands::render_pass_makes`.
 ///
 /// Err: [`Error::Vulkan`] where it cannot be made.
 fn framebuffer(
@@ -1232,6 +1236,8 @@ fn framebuffer(
     laid: &[Laid],
     p: &Pass,
 ) -> Result<Arc<Framebuffer>, Error> {
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    crate::encoded::at(&core.stands.render_pass_makes);
     let [width, height] = p.reach;
     let views: Vec<vk::ImageView> = laid.iter().map(|l| l.view).collect();
     let info = vk::FramebufferCreateInfo::default()

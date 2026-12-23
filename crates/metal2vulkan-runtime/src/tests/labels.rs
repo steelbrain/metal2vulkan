@@ -1244,6 +1244,8 @@ labels! {
     RenderPassObjects = "render_pass_objects",
     RenderPassRefusals = "render_pass_refusals",
     RenderPassTwin = "render_pass_twin",
+    RenderPassMakes = "render_pass_makes",
+    ResolveImageFramebuffer = "resolve_image_framebuffer",
     RenderPasses = "render_passes",
     RenderPastCap = "render_past_cap",
     RenderPostProcess = "render_post_process",
