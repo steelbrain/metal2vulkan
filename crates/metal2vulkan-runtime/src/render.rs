@@ -8,10 +8,10 @@
 //! none. Every state of one content shares one [`RenderCompiled`]: the translation, its shader
 //! modules and their `VkPipeline`s. The device's one map of contents (`kernel_map`), which compute
 //! states use too, holds each content's, so a state of a content the map holds costs the key and a
-//! lookup. A content the map does not hold is decoded, keyed for its compile
-//! (`Device::render_variant_key`) and lowered, and its record, the keys of its two lowerings, is
+//! lookup. A content the map does not hold is decoded, for the inputs its functions compile under
+//! (`Device::render_stage_inputs`), and lowered, and its record, the keys of its two lowerings, is
 //! kept in the cache directory under the descriptor's key (`crate::cache`): a device after it on
-//! the directory reads the record and the two lowerings in place of decoding, keying and lowering
+//! the directory reads the record and the two lowerings in place of decoding and lowering
 //! the content. The cost of keying on the descriptor: two descriptors that differ only in a field
 //! their compile does not read are two contents, each compiled.
 //!
@@ -131,7 +131,7 @@ use metal2vulkan::metal::{
 use metal2vulkan::pipeline::{
     specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, MeshPipelineDescriptor,
     NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
-    RenderPipelineKeys, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
+    RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
 use metal2vulkan::Budget;
@@ -2549,13 +2549,13 @@ fn imageless_colors(colors: &[Option<metal2vulkan::metal::PixelFormat>; 8]) -> u
         .fold(0, |bits, (at, _)| bits | 1 << at)
 }
 
-/// `descriptor` with each `Function` stage lowered under `keys` through the cache directory
+/// `descriptor` with each `Function` stage lowered under `stages` through the cache directory
 /// ([`lower`]), and the keys of the lowerings, which the content's record keeps
 /// ([`cache::keep_record`]).
 fn lower_stages(
     core: &Core,
     descriptor: &RenderPipelineDescriptor,
-    mut keys: RenderPipelineKeys,
+    mut stages: RenderStageInputs,
     budget: &Budget,
     entries: &StageEntries,
 ) -> Result<(RenderPipelineDescriptor, Lowerings), Error> {
@@ -2565,9 +2565,7 @@ fn lower_stages(
         fragment: None,
         bare: None,
     };
-    if let (StageSource::Function(function), Some(inputs)) =
-        (&descriptor.vertex, &keys.vertex_inputs)
-    {
+    if let (StageSource::Function(function), Some(inputs)) = (&descriptor.vertex, &stages.vertex) {
         let of = TranslatorCall::Render;
         let function = lower(core, function, inputs, budget, entries, of);
         let function = function.map_err(Error::translation)?;
@@ -2575,10 +2573,10 @@ fn lower_stages(
         lowered.vertex = StageSource::Compiled(function);
     }
     // The fragment function's push fields start at the vertex function's end, in the floor's one
-    // range: that of the vertex function as lowered, which may push more for its content (a slot
-    // declared as its texture's storage alias) than the end the keys were made with.
+    // range, which the vertex function as lowered answers: it may push more for its content (a slot
+    // declared as its texture's storage alias) than the descriptor's own would.
     if let (Some(StageSource::Function(function)), Some(inputs)) =
-        (&descriptor.fragment, &mut keys.fragment_inputs)
+        (&descriptor.fragment, &mut stages.fragment)
     {
         if let StageSource::Compiled(vertex) = &lowered.vertex {
             inputs.push_base = vertex.fragment_push_base();
@@ -2600,8 +2598,8 @@ fn reads_records(core: &Core, descriptor: &RenderPipelineDescriptor) -> bool {
         && (core.indirect.as_ref()).is_some_and(|indirect| indirect.reads_records())
 }
 
-/// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's keys
-/// of it, and under what the content is made for beside it ([`RenderCompiled::content`]): the
+/// `descriptor` with each `Function` stage lowered ([`lower_stages`]) under the translator's inputs
+/// for it (`Device::render_stage_inputs`), and under what the content is made for beside it ([`RenderCompiled::content`]): the
 /// colours of `arrays` fetched through 2D array views, the buffer slots of `words` held to what
 /// their accesses need and the texture slots of `aliases` declared as their storage aliases
 /// ([`render_pipeline_state`]), and the vertex function
@@ -2629,8 +2627,8 @@ fn lowered_content(
     variant.indirect_records = reads_records(core, descriptor);
     variant.input_attachments = inputs && !core.feedback_loop;
     variant.tile_image_attachments = core.tile_image_color_read;
-    let mut keys = translating(core, TranslatorCall::Render, || {
-        (core.translator).render_variant_key(descriptor, &variant, budget, entries)
+    let mut stages = translating(core, TranslatorCall::Render, || {
+        (core.translator).render_stage_inputs(descriptor, &variant, budget, entries)
     })
     .map_err(Error::translation)?;
     let (arrays, words, chroma) = (*arrays, *words, *chroma);
@@ -2644,7 +2642,7 @@ fn lowered_content(
             })
             .collect()
     };
-    if let Some(inputs) = keys.vertex_inputs.as_mut() {
+    if let Some(inputs) = stages.vertex.as_mut() {
         inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
         inputs
             .storage_images
@@ -2664,7 +2662,7 @@ fn lowered_content(
         inputs.no_extended_slots = !chroma.kinds.maps();
         inputs.no_extended_handles = !chroma.kinds.maps();
     }
-    if let Some(inputs) = keys.fragment_inputs.as_mut() {
+    if let Some(inputs) = stages.fragment.as_mut() {
         inputs.arrayed_fetches = (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
         inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
         inputs
@@ -2685,7 +2683,7 @@ fn lowered_content(
         inputs.no_extended_slots = !chroma.kinds.maps();
         inputs.no_extended_handles = !chroma.kinds.maps();
     }
-    let lowered = lower_stages(core, descriptor, keys, budget, entries);
+    let lowered = lower_stages(core, descriptor, stages, budget, entries);
     core.note_entries();
     lowered
 }

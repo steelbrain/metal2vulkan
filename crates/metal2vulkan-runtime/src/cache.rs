@@ -76,7 +76,7 @@
 //! each of its functions' lowerings, and, on a device without the attachment feedback loop, of
 //! its fragment function's lowering for the no inputs form where it has one ([`Lowerings`]). A
 //! state of a content the device does not hold
-//! reads its record in place of the translator's key of its compile (`Device::render_variant_key`),
+//! reads its record in place of asking the inputs of its compile (`Device::render_stage_inputs`),
 //! which decodes and specializes both functions, and then reads the lowerings the record names. The
 //! record's name covers everything that can change either lowering: every field of the descriptor,
 //! the fields the specialization reads among them; each function by its library's AIR hash (the
