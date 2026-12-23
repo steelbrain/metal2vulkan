@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 119 | 119 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 120 | 120 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 26 | 26 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 32 | 32 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 39 | 28 | 0 | 0 | 52 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 39 | 29 | 0 | 0 | 52 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 20 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 30 | 0 | 0 | 0 |
 
@@ -249,6 +249,7 @@ Columns:
 | `CommandRange` | A range of an indirect command buffer's commands past them, in an execution (`RenderCommandEncoder::execute_commands_in_buffer`), a copy's source... | every device (a public call's own check of its arguments) | `metal-documented`: each call names commands of the buffer, and the offset of a range a buffer holds must be a multiple of 4 bytes | 9: `crates/metal2vulkan-runtime/src/blit.rs (optimize_indirect_command_buffer)`, `crates/metal2vulkan-runtime/src/blit.rs (reset_commands_in_buffer)` (+5) | `-` |
 | `CommandSlots` | A copy between two indirect command buffers (`BlitCommandEncoder::copy_indirect_command_buffer`) whose commands hold different numbers of buffer... | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a copy between buffers of different descriptors writes garbled commands, and Metal's validation does not stop it | 1: `crates/metal2vulkan-runtime/src/indirect.rs (command_copy)` | `-` |
 | `InheritedPipelineState` | A pipeline state set (`IndirectRenderCommand::set_render_pipeline_state`) on a command of an indirect command buffer made with `inheritPipelineState` | every device (a public call's own check of its arguments) | `metal-documented`: the property says whether the commands' render pipeline state is inherited from the encoder, so such a command has none of its own | 1: `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)` | `-` |
+| `CommandAttributeStride` | A vertex buffer bound with a stride (`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`) on a command of an indirect command buffer... | every device (a public call's own check of its arguments) | `metal-documented`: the property says whether commands may set the stride | 1: `crates/metal2vulkan-runtime/src/encoded.rs (set_vertex_buffer_with_attribute_stride)` | `-` |
 | `CommandStates` | A copy between two indirect command buffers (`BlitCommandEncoder::copy_indirect_command_buffer`) of which one's commands inherit the encoder's... | every device (a public call's own check of its arguments) | `metal-measured`: an Apple M3 Max, macOS 27.0.1: a copy between buffers of different descriptors writes garbled commands, and Metal's validation does not stop it | 1: `crates/metal2vulkan-runtime/src/indirect.rs (command_copy)` | `-` |
 | `PatchDraw` | A draw of patches with a render pipeline state whose vertex function is not a post-tessellation one, or a draw of primitives with one whose vertex... | every device (a public call's own check of its arguments) | `metal-measured`: an M4: plain Metal stops its process over a patch draw with a pipeline that is not a tessellation one, its validation off; Metal's validation stops a draw of primitives with a tessellation pipeline | 3: `crates/metal2vulkan-runtime/src/indirect.rs (executed, 2 sites)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)` | `-` |
 | `MeshDraw` | A draw of primitives or patches, or an execution of an indirect command buffer's commands, with a mesh render pipeline state... | every device (a public call's own check of its arguments) | `ours`: Metal's answer to such a draw is not measured | 4: `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)`, `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)` (+2) | `-` |
@@ -370,7 +371,7 @@ Columns:
 
 | Variant | What it blocks | Where | Basis | Sites | Reach |
 |---|---|---|---|---|---|
-| `IndirectCommandBuffers` | An indirect command buffer, its execution, or a compute pipeline state for one, of what the runtime does not build, `kind` naming it | every device (a public call's own check of its arguments) | `ours`: the first cut of indirect command buffers builds that alone | 11: `crates/metal2vulkan-runtime/src/command_states.rs (after_execution)`, `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)` (+9) | `-` |
+| `IndirectCommandBuffers` | An indirect command buffer, its execution, or a compute pipeline state for one, of what the runtime does not build, `kind` naming it | every device (a public call's own check of its arguments) | `ours`: the first cut of indirect command buffers builds that alone | 12: `crates/metal2vulkan-runtime/src/command_states.rs (after_execution)`, `crates/metal2vulkan-runtime/src/command_states.rs (written_by_function)` (+10) | `-` |
 | `KernelInput` | A kernel that reads something the compute encoder does not supply yet, `kind` naming what | every device (a public call's own check of its arguments) | `ours`: the encoder supplies only those | 1: `crates/metal2vulkan-runtime/src/pipeline.rs (gap)` | `-` |
 | `StageIn` | A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which | every device (a public call's own check of its arguments) | `ours`: no replay stream sets a stage-in region indirectly | 1: `crates/metal2vulkan-runtime/src/encoder.rs (set_stage_in_region_with_indirect_buffer)` | `-` |
 | `ImageblockLength` | An imageblock length Metal answers by a rule no case measures | every device (a public call's own check of its arguments) | `ours`: no case measures Metal's rule for the length | 2: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`, `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)` | `-` |
@@ -579,6 +580,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Refusal::CommandRange`: `crates/metal2vulkan-runtime/src/blit.rs (optimize_indirect_command_buffer)`; `crates/metal2vulkan-runtime/src/blit.rs (reset_commands_in_buffer)`; `crates/metal2vulkan-runtime/src/encoded.rs (indirect_render_command)`; `crates/metal2vulkan-runtime/src/encoded.rs (reset)`; `crates/metal2vulkan-runtime/src/indirect.rs (command_copy, 3 sites)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execute_commands_in_buffer)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execute_commands_in_buffer_with_range)`
 - `rt:Refusal::CommandSlots`: `crates/metal2vulkan-runtime/src/indirect.rs (command_copy)`
 - `rt:Refusal::InheritedPipelineState`: `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)`
+- `rt:Refusal::CommandAttributeStride`: `crates/metal2vulkan-runtime/src/encoded.rs (set_vertex_buffer_with_attribute_stride)`
 - `rt:Refusal::CommandStates`: `crates/metal2vulkan-runtime/src/indirect.rs (command_copy)`
 - `rt:Refusal::PatchDraw`: `crates/metal2vulkan-runtime/src/indirect.rs (executed, 2 sites)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`
 - `rt:Refusal::MeshDraw`: `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (draw_mesh)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execution_part)`
@@ -690,7 +692,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::TextureContentsSamples`: `crates/metal2vulkan-runtime/src/texture/contents.rs (passing_samples)`
 - `rt:Limit::NoCaptureReplay`: `crates/metal2vulkan-runtime/src/replay.rs (enabled)`
 - `rt:Limit::ReplayAddress`: `crates/metal2vulkan-runtime/src/import.rs (import_bound)`; `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)`
-- `rt:Gap::IndirectCommandBuffers`: `crates/metal2vulkan-runtime/src/command_states.rs (after_execution)`; `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)`; `crates/metal2vulkan-runtime/src/encoded.rs (triangles)`; `crates/metal2vulkan-runtime/src/indirect.rs (commands_of)`; `crates/metal2vulkan-runtime/src/indirect.rs (drawn)`; `crates/metal2vulkan-runtime/src/indirect.rs (executed)`; `crates/metal2vulkan-runtime/src/indirect.rs (indirect)`; `crates/metal2vulkan-runtime/src/indirect.rs (no_command_copies)`; `crates/metal2vulkan-runtime/src/indirect.rs (shape)`; `crates/metal2vulkan-runtime/src/pipeline.rs (compute_pipeline_state)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execution_part)`
+- `rt:Gap::IndirectCommandBuffers`: `crates/metal2vulkan-runtime/src/command_states.rs (after_execution)`; `crates/metal2vulkan-runtime/src/command_states.rs (written_by_function)`; `crates/metal2vulkan-runtime/src/encoded.rs (draw_indexed_primitives)`; `crates/metal2vulkan-runtime/src/encoded.rs (set_render_pipeline_state)`; `crates/metal2vulkan-runtime/src/indirect.rs (commands_of)`; `crates/metal2vulkan-runtime/src/indirect.rs (drawn)`; `crates/metal2vulkan-runtime/src/indirect.rs (executed)`; `crates/metal2vulkan-runtime/src/indirect.rs (indirect)`; `crates/metal2vulkan-runtime/src/indirect.rs (no_command_copies)`; `crates/metal2vulkan-runtime/src/indirect.rs (shape)`; `crates/metal2vulkan-runtime/src/pipeline.rs (compute_pipeline_state)`; `crates/metal2vulkan-runtime/src/render_encoder.rs (execution_part)`
 - `rt:Gap::KernelInput`: `crates/metal2vulkan-runtime/src/pipeline.rs (gap)`
 - `rt:Gap::StageIn`: `crates/metal2vulkan-runtime/src/encoder.rs (set_stage_in_region_with_indirect_buffer)`
 - `rt:Gap::ImageblockLength`: `crates/metal2vulkan-runtime/src/pipeline.rs (imageblock_memory_length_for_dimensions)`; `crates/metal2vulkan-runtime/src/render.rs (imageblock_sample_length)`

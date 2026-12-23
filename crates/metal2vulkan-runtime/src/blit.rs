@@ -1182,10 +1182,11 @@ impl BlitCommandEncoder {
     /// `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`: commands
     /// `source_range` of `source` copied over commands `destination_index` and up of
     /// `destination`, each with the buffers it binds, its draw and, where its buffer's commands set
-    /// their own, its pipeline state: one `vkCmdCopyBuffer` of their
-    /// records between a fill's two barriers. A copy within one buffer onto commands it reads
-    /// writes each command as it stood before the copy, as an Apple M3 Max does: a
-    /// `vkCmdCopyBuffer` for each run of as many commands as lie between the two ranges' firsts.
+    /// their own, its pipeline state, and the primitive type and the strides the CPU gave it: one
+    /// `vkCmdCopyBuffer` of their records between a fill's two barriers. A copy within one buffer
+    /// onto commands it reads writes each command as it stood before the copy, as an Apple M3 Max
+    /// does: a `vkCmdCopyBuffer` for each run of as many commands as lie between the two ranges'
+    /// firsts.
     /// An empty range, or one onto itself, records nothing. The command buffer keeps both buffers'
     /// records until it retires.
     ///
@@ -1195,8 +1196,12 @@ impl BlitCommandEncoder {
     /// whose commands inherit the encoder's pipeline state and one whose commands set their own;
     /// [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::StateAfterExecution`](crate::IndirectCommandsKind::StateAfterExecution)
-    /// for a copy of another pipeline state over a command that another command buffer not yet committed
-    /// executes or copies; [`Error::Vulkan`] where the command buffer cannot record.
+    /// for a copy of another pipeline state, primitive type or stride over a command that another
+    /// command buffer not yet committed executes or copies, and of
+    /// [`IndirectCommandsKind::WrittenByFunction`](crate::IndirectCommandsKind::WrittenByFunction)
+    /// for one of a primitive type other than triangles, or of a stride, into a buffer a command
+    /// buffer not yet committed declares with a write; [`Error::Vulkan`] where the command buffer
+    /// cannot record.
     pub fn copy_indirect_command_buffer(
         &mut self,
         source: &IndirectCommandBuffer,
@@ -1213,9 +1218,10 @@ impl BlitCommandEncoder {
         let Some(chunks) = copy else {
             return Ok(());
         };
-        if let (Some(from), Some(to)) = (source.states(), destination.states()) {
-            CommandStates::copy(&building.uncommitted(), from, copied, to, destination_index)?;
-        }
+        let by = building.uncommitted();
+        let into = (destination.states(), destination.size());
+        let first = CommandStates::copy(by, source.states(), copied, into, destination_index)?;
+        destination.keeps(first);
         building.keep_block(source.block());
         building.keep_block(destination.block());
         let copies = chunks.regions().map(|region| vec![region]);

@@ -486,19 +486,10 @@ impl RtSide<'_> {
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
         // What the runtime's descriptor has no field for.
-        for (asked, property) in [
-            (
-                spec.support_dynamic_attribute_stride,
-                "supportDynamicAttributeStride",
-            ),
-            (
-                spec.support_color_attachment_mapping,
+        if spec.support_color_attachment_mapping {
+            return Err(crate::case::Failure::unavailable(
                 "supportColorAttachmentMapping",
-            ),
-        ] {
-            if asked {
-                return Err(crate::case::Failure::unavailable(property));
-            }
+            ));
         }
         let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
         descriptor.command_types =
@@ -508,6 +499,7 @@ impl RtSide<'_> {
         descriptor.max_vertex_buffer_bind_count = spec.max_vertex_buffer_bind_count;
         descriptor.max_fragment_buffer_bind_count = spec.max_fragment_buffer_bind_count;
         descriptor.max_kernel_buffer_bind_count = spec.max_kernel_buffer_bind_count;
+        descriptor.support_dynamic_attribute_stride = spec.support_dynamic_attribute_stride;
         let made = (self.on.device)
             .new_indirect_command_buffer(&descriptor, commands.len().max(1) as u32)
             .map_err(of_rt)?;
@@ -552,6 +544,17 @@ impl RtSide<'_> {
                 offset,
                 index,
             } => encoder.set_vertex_buffer(Some(self.held(*buffer)?), *offset, *index),
+            RenderCommandStep::VertexBufferWithStride {
+                buffer,
+                offset,
+                stride,
+                index,
+            } => encoder.set_vertex_buffer_with_attribute_stride(
+                Some(self.held(*buffer)?),
+                *offset,
+                *stride,
+                *index,
+            ),
             RenderCommandStep::FragmentBuffer {
                 buffer,
                 offset,
@@ -663,6 +666,8 @@ impl RtSide<'_> {
                 })?;
                 encoder.set_render_pipeline_state(state)
             }
+            RenderCommandStep::Barrier => encoder.set_barrier(),
+            RenderCommandStep::ClearBarrier => encoder.clear_barrier(),
             RenderCommandStep::Reset => {
                 encoder.reset();
                 Ok(())

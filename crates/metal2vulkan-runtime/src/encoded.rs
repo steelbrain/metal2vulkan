@@ -19,6 +19,7 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::{lock, Core};
+use crate::encoder::attribute_stride;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
 use crate::indirect::{executes_commands, IndirectCommandBuffer};
 use crate::memory::Block;
@@ -191,9 +192,7 @@ impl IndirectCommandBuffer {
         }
         let nil = self.nil();
         let command = self.layout().reset_command(address_word(nil), nil);
-        if let Some(states) = self.states() {
-            states.reset(range.clone());
-        }
+        self.states().reset(range.clone());
         self.encoded().write(self, range, &[(0, &command)]);
         Ok(())
     }
@@ -320,9 +319,10 @@ impl IndirectRenderCommand {
         if !state.is_of(self.buffer.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        let Some(states) = self.buffer.states() else {
+        let states = self.buffer.states();
+        if states.inherits() {
             return Err(Error::Refused(Refusal::InheritedPipelineState));
-        };
+        }
         let compiled = &state.inner.compiled;
         if compiled.mesh.is_some() {
             return Err(Error::Refused(Refusal::MeshDraw));
@@ -346,13 +346,67 @@ impl IndirectRenderCommand {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
-        let count = self.buffer.layout().vertex_slots();
-        self.set_buffer(
-            buffer,
-            offset,
-            (index, count),
-            IndirectDrawLayout::vertex_slot,
-        )
+        self.bind_vertex_buffer(buffer, offset, 0, index)
+    }
+
+    /// `setVertexBuffer:offset:attributeStride:atIndex:`: [`set_vertex_buffer`](Self::set_vertex_buffer)
+    /// with `stride`, at which the vertex descriptor's layout of `MTLBufferLayoutStrideDynamic`
+    /// whose buffer index is `index` fetches its elements, its low 32 bits, as
+    /// [`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`](crate::RenderCommandEncoder::set_vertex_buffer_with_attribute_stride)
+    /// has it. A layout at the slot reads a stride of 0 after `set_vertex_buffer`. Commands of
+    /// different strides are different executions on the device
+    /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer); [`Refusal::CommandAttributeStride`]
+    /// for a buffer made without `supportDynamicAttributeStride`;
+    /// [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for another
+    /// stride than the slot has while a command buffer not yet committed executes or copies the
+    /// command, and of [`IndirectCommandsKind::WrittenByFunction`] for one other than 0 while one
+    /// declares the buffer with a write.
+    pub fn set_vertex_buffer_with_attribute_stride(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        if !self.buffer.takes_strides() {
+            return Err(Error::Refused(Refusal::CommandAttributeStride));
+        }
+        self.bind_vertex_buffer(buffer, offset, attribute_stride(stride), index)
+    }
+
+    /// Binds `buffer` at `offset` with `stride` at vertex slot `index`.
+    fn bind_vertex_buffer(
+        &self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u32,
+        index: u32,
+    ) -> Result<(), Error> {
+        let slots = self.buffer.layout().vertex_slots();
+        // The stride last: a call refused for its buffer or its slot changes neither.
+        if index < slots {
+            if let Some(buffer) = buffer {
+                self.address(buffer, offset)?;
+            }
+            let command = (self.index, self.buffer.size());
+            let first = (self.buffer.states()).set_stride(command, index, stride)?;
+            self.buffer.keeps(first);
+        }
+        let at = IndirectDrawLayout::vertex_slot;
+        self.set_buffer(buffer, offset, (index, slots), at)
+    }
+
+    /// Sets the type the command draws.
+    ///
+    /// Err: [`IndirectCommandsKind::StateAfterExecution`],
+    /// [`IndirectCommandsKind::WrittenByFunction`].
+    fn set_primitive_type(&self, primitive_type: PrimitiveType) -> Result<(), Error> {
+        let command = (self.index, self.buffer.size());
+        let first = (self.buffer.states()).set_primitive_type(command, primitive_type)?;
+        self.buffer.keeps(first);
+        Ok(())
     }
 
     /// `setFragmentBuffer:offset:atIndex:`, as [`set_vertex_buffer`](Self::set_vertex_buffer).
@@ -374,12 +428,46 @@ impl IndirectRenderCommand {
         )
     }
 
-    /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` of triangles, which an
-    /// execution of a buffer whose types hold
-    /// [`IndirectCommandType::DRAW`](crate::IndirectCommandType::DRAW) draws.
+    /// `setBarrier`: the command draws after every draw before it in its encoder, and sees what they
+    /// wrote, as after [`RenderCommandEncoder::memory_barrier`](crate::RenderCommandEncoder::memory_barrier).
+    /// It begins an execution of its own on the device
+    /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)), and where a draw
+    /// before it wrote memory the rendering ends there. Metal's API validation takes the call on a
+    /// buffer of mesh draws alone, and plain Metal on any.
     ///
-    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`] for another
-    /// primitive type.
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for a
+    /// command without one while a command buffer not yet committed executes or copies it.
+    pub fn set_barrier(&self) -> Result<(), Error> {
+        self.barrier(true)
+    }
+
+    /// `clearBarrier`: takes back [`set_barrier`](Self::set_barrier).
+    ///
+    /// Err: as [`set_barrier`](Self::set_barrier), for a command that has one.
+    pub fn clear_barrier(&self) -> Result<(), Error> {
+        self.barrier(false)
+    }
+
+    /// Gives the command a barrier, or takes it away.
+    ///
+    /// Err: [`IndirectCommandsKind::StateAfterExecution`].
+    fn barrier(&self, barrier: bool) -> Result<(), Error> {
+        let command = (self.index, self.buffer.size());
+        let first = self.buffer.states().set_barrier(command, barrier)?;
+        self.buffer.keeps(first);
+        Ok(())
+    }
+
+    /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:`, which an execution of
+    /// a buffer whose types hold [`IndirectCommandType::DRAW`](crate::IndirectCommandType::DRAW)
+    /// draws. Commands of different primitive types are different executions on the device
+    /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
+    ///
+    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::StateAfterExecution`] for
+    /// another primitive type than the command draws (triangles, until a call names another) while
+    /// a command buffer not yet committed executes or copies it, and of
+    /// [`IndirectCommandsKind::WrittenByFunction`] for one other than triangles while one declares
+    /// the buffer with a write.
     pub fn draw_primitives(
         &self,
         primitive_type: PrimitiveType,
@@ -388,7 +476,7 @@ impl IndirectRenderCommand {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        triangles(primitive_type)?;
+        self.set_primitive_type(primitive_type)?;
         let layout = self.buffer.layout();
         let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
         let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
@@ -401,13 +489,14 @@ impl IndirectRenderCommand {
     }
 
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`
-    /// of triangles, which an execution of a buffer whose types hold
+    /// which an execution of a buffer whose types hold
     /// [`IndirectCommandType::DRAW_INDEXED`](crate::IndirectCommandType::DRAW_INDEXED) draws.
     ///
-    /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`] for another
-    /// primitive type; [`Refusal::IndexBufferOffset`] for an offset that is not a multiple of the
-    /// index size, or indices past the buffer's end; [`Refusal::OtherDevice`] for another
-    /// device's buffer.
+    /// Err: as [`draw_primitives`](Self::draw_primitives); [`Gap::IndirectCommandBuffers`] of
+    /// [`IndirectCommandsKind::Primitives`] for a strip on a device that runs the commands as
+    /// multi-draws over their records; [`Refusal::IndexBufferOffset`] for an offset that is not a
+    /// multiple of the index size, or indices past the buffer's end; [`Refusal::OtherDevice`] for
+    /// another device's buffer.
     pub fn draw_indexed_primitives(
         &self,
         primitive_type: PrimitiveType,
@@ -417,12 +506,21 @@ impl IndirectRenderCommand {
         base_vertex: i32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        triangles(primitive_type)?;
+        let strip = matches!(
+            primitive_type,
+            PrimitiveType::LineStrip | PrimitiveType::TriangleStrip
+        );
+        if strip && self.buffer.draws_over_records() {
+            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
+                kind: IndirectCommandsKind::Primitives { primitive_type },
+            }));
+        }
         let (size, ty) = match indices.index_type {
             IndexType::UInt16 => (2, IndirectDrawLayout::INDEX_UINT16),
             IndexType::UInt32 => (4, IndirectDrawLayout::INDEX_UINT32),
         };
         let address = self.indices(indices.buffer, indices.offset, size, index_count)?;
+        self.set_primitive_type(primitive_type)?;
         let layout = self.buffer.layout();
         let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
         let draw = words([
@@ -526,27 +624,13 @@ impl IndirectRenderCommand {
         Ok(())
     }
 
-    /// `reset`: the command draws nothing, with every slot bound to nothing and no pipeline state
-    /// of its own.
+    /// `reset`: the command draws nothing, with every slot bound to nothing at a stride of 0, no
+    /// barrier and no pipeline state of its own.
     pub fn reset(&self) {
-        if let Some(states) = self.buffer.states() {
-            states.reset(self.index..self.index + 1);
-        }
+        (self.buffer.states()).reset(self.index..self.index + 1);
         let nil = self.buffer.nil();
         let command = self.buffer.layout().reset_command(address_word(nil), nil);
         self.write(&[(0, &command)]);
-    }
-}
-
-/// Whether `primitive_type` is a triangle list, the one an execution draws.
-///
-/// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Primitives`].
-fn triangles(primitive_type: PrimitiveType) -> Result<(), Error> {
-    match primitive_type {
-        PrimitiveType::Triangle => Ok(()),
-        primitive_type => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-            kind: IndirectCommandsKind::Primitives { primitive_type },
-        })),
     }
 }
 

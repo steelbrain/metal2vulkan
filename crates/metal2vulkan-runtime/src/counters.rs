@@ -5337,10 +5337,12 @@ pub struct Metrics {
     /// runs. A frame that executes the same ranges of the same buffers counts the same. Metal
     /// counts none.
     pub indirect_execution_commands: u64,
-    /// The runs of neighbouring commands of one pipeline state that those executions of commands
-    /// that set their own drew ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
-    /// each an execution of its own on the device; none for commands that inherit the encoder's.
-    /// Metal counts none.
+    /// The runs of neighbouring commands of one pipeline state, primitive type and set of vertex
+    /// buffer strides, each barrier of a command beginning one, that those executions drew, each an
+    /// execution of its own on the device: of commands that set their own state
+    /// ([`IndirectRenderCommand::set_render_pipeline_state`](crate::IndirectRenderCommand::set_render_pipeline_state)),
+    /// every one, and of commands that inherit the encoder's, those of an execution of more than
+    /// one. Metal counts none.
     pub indirect_state_runs: u64,
     /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`)
     /// those executions were recorded as, on a device without `VK_EXT_device_generated_commands`:

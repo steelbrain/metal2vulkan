@@ -1580,6 +1580,7 @@ field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.inherit_pipeline_sta
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count	pub max_fragment_buffer_bind_count: u32
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count	pub max_kernel_buffer_bind_count: u32
 field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count	pub max_vertex_buffer_bind_count: u32
+field	metal2vulkan-runtime::IndirectCommandBufferDescriptor.support_dynamic_attribute_stride	pub support_dynamic_attribute_stride: bool
 field	metal2vulkan-runtime::LenMakes.bytes	pub bytes: u64
 field	metal2vulkan-runtime::LenMakes.count	pub count: u64
 field	metal2vulkan-runtime::LinkedFunction.constants	pub constants: FunctionConstantValues
@@ -6537,14 +6538,17 @@ method	metal2vulkan-runtime::IndirectCommandBuffer::size	pub fn size(&self) -> u
 method	metal2vulkan-runtime::IndirectCommandBufferDescriptor::new	pub fn new() -> IndirectCommandBufferDescriptor
 method	metal2vulkan-runtime::IndirectCommandType::bits	pub const fn bits(self) -> u64
 method	metal2vulkan-runtime::IndirectCommandType::from_bits	pub const fn from_bits(bits: u64) -> IndirectCommandType
+method	metal2vulkan-runtime::IndirectRenderCommand::clear_barrier	pub fn clear_barrier(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::draw_indexed_patches	pub fn draw_indexed_patches(&self, patches: CommandPatches, indices: PatchIndexBuffers<'_>, factors: CommandFactors<'_>) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::draw_indexed_primitives	pub fn draw_indexed_primitives(&self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::draw_patches	pub fn draw_patches(&self, patches: CommandPatches, patch_index_buffer: Option<(&Buffer, u64)>, factors: CommandFactors<'_>) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::draw_primitives	pub fn draw_primitives(&self, primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::reset	pub fn reset(&self)
+method	metal2vulkan-runtime::IndirectRenderCommand::set_barrier	pub fn set_barrier(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::set_fragment_buffer	pub fn set_fragment_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::set_render_pipeline_state	pub fn set_render_pipeline_state(&self, state: &RenderPipelineState) -> Result<(), Error>
 method	metal2vulkan-runtime::IndirectRenderCommand::set_vertex_buffer	pub fn set_vertex_buffer(&self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride	pub fn set_vertex_buffer_with_attribute_stride(&self, buffer: Option<&Buffer>, offset: u64, stride: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::Instance::extensions	pub fn extensions(&self) -> &[CString]
 method	metal2vulkan-runtime::Instance::new	pub fn new(extensions: &[&CStr]) -> Result<Instance, Error>
 method	metal2vulkan-runtime::Instance::physical_devices	pub fn physical_devices(&self) -> Result<Vec<PhysicalDevice>, Error>
@@ -9075,6 +9079,7 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::StateAfterExecution	StateAft
 variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
+variant	metal2vulkan-runtime::IndirectCommandsKind::WrittenByFunction	WrittenByFunction
 variant	metal2vulkan-runtime::KeptWhole::AttachmentRead	AttachmentRead
 variant	metal2vulkan-runtime::KeptWhole::Failing	Failing
 variant	metal2vulkan-runtime::KeptWhole::Memoryless	Memoryless
@@ -9271,6 +9276,7 @@ variant	metal2vulkan-runtime::Refusal::BufferTextureFormat	BufferTextureFormat {
 variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout { offset: u64, bytes_per_row: u64, len: u64 }
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
 variant	metal2vulkan-runtime::Refusal::ChromaPairs	ChromaPairs { pixel_format: PixelFormat, rule: ChromaPairsRule }
+variant	metal2vulkan-runtime::Refusal::CommandAttributeStride	CommandAttributeStride
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
 variant	metal2vulkan-runtime::Refusal::CommandSlots	CommandSlots { source: [u32; 2], destination: [u32; 2] }
 variant	metal2vulkan-runtime::Refusal::CommandStates	CommandStates

@@ -512,6 +512,12 @@ pub enum Refusal {
     /// Basis: metal-documented (the property says whether the commands' render pipeline state is
     /// inherited from the encoder, so such a command has none of its own).
     InheritedPipelineState,
+    /// A vertex buffer bound with a stride
+    /// ([`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`](crate::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride))
+    /// on a command of an indirect command buffer made without `supportDynamicAttributeStride`.
+    ///
+    /// Basis: metal-documented (the property says whether commands may set the stride).
+    CommandAttributeStride,
     /// A copy between two indirect command buffers
     /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer))
     /// of which one's commands inherit the encoder's pipeline state (`inheritPipelineState`) and
@@ -2312,21 +2318,32 @@ pub enum IndirectCommandsKind {
     /// [`DriverBug::IndirectPatchInstances`](crate::floor::DriverBug::IndirectPatchInstances).
     TessellationStages,
     /// A command given another pipeline state
-    /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`, or a blit's copy over it) while a
-    /// command buffer not yet committed executes or copies it: the execution was recorded with the
-    /// state the command had when it was encoded, where Metal draws with the one it has when the
-    /// GPU reaches it. The state set again is no change, and once every such command buffer is
-    /// committed the command takes any.
+    /// (`-[MTLIndirectRenderCommand setRenderPipelineState:]`), another primitive type
+    /// (`drawPrimitives:...`, `drawIndexedPrimitives:...`) or another stride of a vertex buffer
+    /// (`setVertexBuffer:offset:attributeStride:atIndex:`), a barrier or none again (`setBarrier`,
+    /// `clearBarrier`), or any of them by a blit's copy over it, while a command buffer not yet
+    /// committed executes or copies it: the execution was recorded with what the command had when
+    /// it was encoded, where Metal draws with what it has when the GPU reaches it. The same set
+    /// again is no change, and once every such command buffer is committed the command takes any.
     StateAfterExecution,
     /// A dispatch or a draw of a function that copies render commands
-    /// (`render_command::copy_command`) while an indirect command buffer whose commands set their
-    /// own pipeline state (`inheritPipelineState` false) lives on the device: the runtime keeps
-    /// those states on the CPU, and which command the function copies only the GPU reads.
+    /// (`render_command::copy_command`) while an indirect command buffer lives on the device whose
+    /// commands set their own pipeline state (`inheritPipelineState` false), or of which the CPU
+    /// gave one a primitive type other than triangles, a stride of a vertex buffer or a barrier: the
+    /// runtime keeps those on the CPU, and which command the function copies only the GPU reads.
     CommandCopies,
-    /// A command the CPU encodes that draws another primitive type than triangles
-    /// (`-[MTLIndirectRenderCommand drawPrimitives:...]`,
-    /// `drawIndexedPrimitives:...`): an execution draws one topology, a triangle list. A
-    /// function's encoding of one is the translator's refusal
+    /// A buffer that holds a command the CPU gave a primitive type other than triangles or a
+    /// stride of a vertex buffer, declared with a write (`useResource:usage:`), or such a command
+    /// encoded while a command buffer not yet committed declares its buffer so: a function encodes
+    /// triangles without strides alone, and whether it encodes that command only the GPU knows,
+    /// where the runtime keeps the type and the strides on the CPU. The CPU's reset of the command
+    /// takes both away.
+    WrittenByFunction,
+    /// A command the CPU encodes that draws indexed strips
+    /// (`-[MTLIndirectRenderCommand drawIndexedPrimitives:...]` of a line or a triangle strip) on a
+    /// device that runs the commands as multi-draws over their records: the vertex function reads
+    /// the indices there, and no index restarts a strip. A function's encoding of any type but
+    /// triangles is the translator's refusal
     /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
     Primitives {
         /// The draw's `primitiveType`.
@@ -2351,11 +2368,9 @@ pub enum IndirectCommandsKind {
     /// commands' records, on a device without generated commands, take none.
     Tokens,
     /// An execution whose pipeline state reads what a command cannot carry: on a device that runs
-    /// generated commands, a buffer slot the
-    /// command binds placed outside the push constants (in a parameter block); on any, a fixed-function
-    /// vertex binding, the stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic`
-    /// (a command's records hold no stride, as an indirect command buffer's descriptor states no
-    /// `supportDynamicAttributeStride`), or a draw that must be at base instance 0.
+    /// generated commands, a buffer slot the command binds placed outside the push constants (in a
+    /// parameter block); on any, a fixed-function vertex binding, or a draw that must be at base
+    /// instance 0.
     DrawInput,
 }
 
@@ -3927,6 +3942,10 @@ impl fmt::Display for Refusal {
             Refusal::InheritedPipelineState => f.write_str(
                 "a pipeline state is set on a command of an indirect command buffer whose \
                  commands inherit the encoder's",
+            ),
+            Refusal::CommandAttributeStride => f.write_str(
+                "a vertex buffer is bound with a stride on a command of an indirect command \
+                 buffer made without support for one",
             ),
             Refusal::CommandStates => f.write_str(
                 "commands are copied between an indirect command buffer whose commands inherit \

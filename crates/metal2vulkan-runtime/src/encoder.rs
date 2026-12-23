@@ -133,7 +133,7 @@ impl Slot {
 
 /// The stride a slot keeps of an `attributeStride` argument: its low 32 bits, as Metal's fetch
 /// reads it, so `MTLAttributeStrideStatic` (`u64::MAX`) is `2^32 - 1`.
-fn attribute_stride(stride: u64) -> u32 {
+pub(crate) fn attribute_stride(stride: u64) -> u32 {
     stride as u32
 }
 
@@ -1152,6 +1152,9 @@ impl ComputeCommandEncoder {
             Resource::IndirectCommandBuffer(commands) => {
                 if !commands.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                if usage.access().is_some_and(|access| access.writes()) {
+                    commands.states().write(building.uncommitted())?;
                 }
                 building.keep_block(commands.block());
                 return Ok(());

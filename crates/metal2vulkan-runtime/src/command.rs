@@ -2995,11 +2995,8 @@ impl Building {
 
     /// What the commands it executes or copies, whose states the CPU sets, are held to until it
     /// commits.
-    pub(crate) fn uncommitted(&mut self) -> Arc<Uncommitted> {
-        Arc::clone(
-            self.uncommitted
-                .get_or_insert_with(|| Arc::new(Uncommitted)),
-        )
+    pub(crate) fn uncommitted(&mut self) -> &Arc<Uncommitted> {
+        (self.uncommitted).get_or_insert_with(|| Arc::new(Uncommitted))
     }
 
     /// A command recorded may read through something other than its bound slots.

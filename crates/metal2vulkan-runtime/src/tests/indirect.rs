@@ -34,8 +34,7 @@
 //!     their draws direct: whole, and commands 1 and 2; after a reset of one, of a range, an
 //!     encoding of one of these again and a draw set over another's whose buffers stay; and in an
 //!     execution encoded before the CPU's calls and committed after them, the buffer's last handle
-//!     dropped between. A command, a slot or a range past the buffer's, and a draw of points, are
-//!     refused.
+//!     dropped between. A command, a slot or a range past the buffer's are refused.
 //!   - four plain triangle draws a kernel encodes (`engine/icb_merged_draws.ll`: three vertex
 //!     buffers, vertex starts, one or two instances and base instances of their own) draw what
 //!     the same draws direct draw, in the same four executions.
@@ -304,13 +303,15 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         Some(IndirectCommandsKind::DrawInput),
         "a fixed-function vertex binding"
     );
-    // A pulled layout's stride set per bind, which a command's records do not hold.
-    refused(
-        ranged(vec![
-            (DrawPlace::Push(0), VERTEX, slot(1)),
-            (DrawPlace::Push(8), VERTEX, FieldValue::VertexStride(1)),
-        ]),
-        IndirectCommandsKind::DrawInput,
+    // A pulled layout's stride set per bind is one for an execution's commands, and no token's.
+    let strided = ranged(vec![
+        (DrawPlace::Push(0), VERTEX, slot(1)),
+        (DrawPlace::Push(8), VERTEX, FieldValue::VertexStride(1)),
+    ]);
+    let strided = tokens(&draws(strided), bind(layout), CommandDraw::Indexed).expect("tokens");
+    assert_eq!(
+        (strided.pushes.as_slice(), strided.count()),
+        (&[(8, 0)][..], 4)
     );
 }
 
@@ -957,7 +958,13 @@ pub(crate) mod on_device {
 
     /// The scene's command `i` encoded by the CPU: what [`encode`]'s kernel encodes, or its draw
     /// alone.
-    fn encode_on_cpu(name: &str, commands: &IndirectCommandBuffer, s: &Scene, i: u32, bind: bool) {
+    pub(crate) fn encode_on_cpu(
+        name: &str,
+        commands: &IndirectCommandBuffer,
+        s: &Scene,
+        i: u32,
+        bind: bool,
+    ) {
         let command = ok(name, commands.indirect_render_command(i));
         let own = 4 * u64::from(i);
         if bind {
@@ -1060,10 +1067,6 @@ pub(crate) mod on_device {
             refused(
                 command.set_vertex_buffer(None, 0, 3),
                 "a fourth vertex buffer",
-            );
-            refused(
-                command.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0),
-                "a draw of points",
             );
             drop((command, commands));
             run(name, &command_buffer);
@@ -2198,7 +2201,7 @@ pub(crate) mod on_device {
         };
         let mut part = 0;
         drawn(name, device, &state, |e| {
-            part = ok(name, e.execution_part(&sized));
+            part = ok(name, e.execution_part(&sized, PrimitiveType::Triangle));
         });
         drop(sized);
         let many = (3 * part + 8).min(most.min(1 << 16));
@@ -3268,6 +3271,75 @@ pub(crate) mod on_device {
                 );
             }
             println!("{name}: an attribute pulled at its layout's stride and at its bind's");
+        });
+    }
+
+    /// Commands of a buffer made with `supportDynamicAttributeStride` fetch at the stride each
+    /// binds its vertex buffer with, where the state's layout is of
+    /// `MTLBufferLayoutStrideDynamic`: two commands of one buffer at 8 and at 4 bytes, and one that
+    /// binds it with no stride, which reads the element at the bind's offset for every vertex. The
+    /// commands of one stride are one run.
+    #[test]
+    fn every_device_fetches_a_command_s_attributes_at_its_own_stride() {
+        let Some(fetched) = library(&engine_dir().join("icb_render_stride_template.ll")) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(function(&fetched, "icb_render_stride_template"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        d.rasterization_enabled = false;
+        d.support_indirect_command_buffers = true;
+        let mut vertex = VertexDescriptor::new();
+        let attribute = VertexAttributeDescriptor::new(VertexFormat::UInt, 0, 1);
+        vertex.attributes.insert(0, attribute);
+        (vertex.layouts).insert(1, VertexBufferLayoutDescriptor::new(None));
+        d.vertex_descriptor = Some(vertex);
+        each_form(Label::IcbStrides, |name, _, device| {
+            let mut of = descriptor(2, 0);
+            of.command_types = IndirectCommandType::DRAW;
+            of.support_dynamic_attribute_stride = true;
+            let Some(commands) = commands(name, &device, &of, 4) else {
+                return;
+            };
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let data: Vec<u32> = (0..16).map(|word| 0xb0 + word).collect();
+            let attributes = buffers.of(&device, &words(&data));
+            let out = buffers.of(&device, &[0u8; 4 * 4 * 8]);
+            let strides = [Some(8), Some(4), Some(4), None];
+            for (i, stride) in (0u32..).zip(strides) {
+                let command = ok(name, commands.indirect_render_command(i));
+                let own = 32 * u64::from(i);
+                ok(name, command.set_vertex_buffer(Some(&out), own, 0));
+                let bound = match stride {
+                    Some(stride) => command.set_vertex_buffer_with_attribute_stride(
+                        Some(&attributes),
+                        4,
+                        stride,
+                        1,
+                    ),
+                    None => command.set_vertex_buffer(Some(&attributes), 4, 1),
+                };
+                ok(name, bound);
+                let points = PrimitiveType::Point;
+                ok(name, command.draw_primitives(points, 0, 4, 1, 0));
+            }
+            let runs = || device.counters().metrics().indirect_state_runs;
+            let before = runs();
+            drawn(name, &device, &state, |e| {
+                ok(name, e.execute_commands_in_buffer(&commands, 0..4))
+            });
+            assert_eq!(runs() - before, 3, "{name}: a run a stride");
+            let want: Vec<u32> = (strides.iter())
+                .flat_map(|stride| {
+                    (0..4).flat_map(move |v| [0xb1 + v * stride.unwrap_or(0) as u32 / 4, v])
+                })
+                .collect();
+            assert_eq!(
+                bytes(&out, 128),
+                words(&want),
+                "{name}: each vertex's word and id"
+            );
+            println!("{name}: commands fetch at their own strides");
         });
     }
 

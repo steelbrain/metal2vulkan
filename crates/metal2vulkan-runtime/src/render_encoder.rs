@@ -145,6 +145,7 @@ use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw, Unbound};
+use crate::command_states::Run;
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
@@ -1114,7 +1115,9 @@ enum Call<'a> {
         patches: Option<PatchReads<'a>>,
     },
     /// An execution of `sequences` commands of an indirect command buffer from command `first`
-    /// (`crate::indirect`), each a sequence of triangles, or of patches for a buffer of patch
+    /// (`crate::indirect`), one run's (`crate::command_states`), whose vertex buffers have
+    /// `strides`, by slot, each 0 where it holds none, each command a sequence of the run's
+    /// primitive type, or of patches for a buffer of patch
     /// draws, each patch one vertex as a direct patch draw's: over the range the CPU gave, or, where
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
     /// 0 through every command, each part running as many as its count at `counts` (part `p`'s
@@ -1124,6 +1127,7 @@ enum Call<'a> {
         buffer: &'a IndirectCommandBuffer,
         first: u32,
         sequences: u32,
+        strides: &'a [u32],
         range: Option<(&'a Buffer, u64)>,
         counts: Option<&'a Placed>,
     },
@@ -4545,6 +4549,9 @@ impl RenderCommandEncoder {
                 if !commands.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
                 }
+                if usage.access().is_some_and(|access| access.writes()) {
+                    commands.states().write(building.uncommitted())?;
+                }
                 building.keep_block(commands.block());
                 return Ok(());
             }
@@ -6189,7 +6196,8 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// `executeCommandsInBuffer:withRange:`: commands `range` of `buffer`, drawn as triangles, or,
+    /// `executeCommandsInBuffer:withRange:`: commands `range` of `buffer`, each drawn as its own
+    /// primitive type, or,
     /// with a post-tessellation state, as patches (each one vertex of the state's patch list, as
     /// [`draw_patches`](Self::draw_patches) draws them, its factors and patch indices read at the
     /// addresses the command holds, unchecked), with the encoder's pipeline state and every
@@ -6216,8 +6224,11 @@ impl RenderCommandEncoder {
     /// [`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs), where Metal runs one
     /// (the README's known gaps). The encoder's own state, which it needs none of, is as it was
     /// after them, and a command with no state, which Metal requires of one that draws, ends no
-    /// run. An empty range records nothing. Each call that answers `Ok`, an empty range's included,
-    /// is an execution in
+    /// run. Neighbouring commands of different primitive types, or of vertex buffers bound with
+    /// different strides, are runs of their own too, of any buffer, and a command with a barrier
+    /// ([`IndirectRenderCommand::set_barrier`](crate::IndirectRenderCommand::set_barrier)) begins
+    /// one, after a [`memory_barrier`](Self::memory_barrier). An empty range records nothing. Each
+    /// call that answers `Ok`, an empty range's included, is an execution in
     /// [`Metrics::indirect_executions`](crate::Metrics::indirect_executions), and the range's length
     /// is added to [`Metrics::indirect_execution_commands`](crate::Metrics::indirect_execution_commands);
     /// Metal counts neither.
@@ -6250,42 +6261,47 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::CommandRange));
         }
         let sequences = range.end - range.start;
-        let execute = |encoder: &mut Self, range: Range<u32>| {
+        let runs = (buffer.states()).runs(self.building().uncommitted(), range);
+        self.each_run(&runs, |encoder, _, run| {
+            if run.barrier {
+                encoder.memory_barrier()?;
+            }
             let call = Call::Commands {
                 buffer,
-                first: range.start,
-                sequences: range.end - range.start,
+                first: run.commands.start,
+                sequences: run.commands.end - run.commands.start,
+                strides: &run.strides,
                 range: None,
                 counts: None,
             };
-            encoder.draw::<false>(encoder.executed_topology(), call, Some([1, 0]))
-        };
-        match buffer.states() {
-            None => execute(self, range)?,
-            Some(states) => {
-                let runs = states.runs(&self.building().uncommitted(), range);
-                self.each_run(&runs, |encoder, _, run| execute(encoder, run))?;
-                self.count_runs(&runs);
-            }
-        }
+            let topology = encoder.executed_topology(run.primitive_type);
+            encoder.draw::<false>(topology, call, Some([1, 0]))
+        })?;
+        self.count_runs(buffer, &runs);
         self.count_execution(sequences);
         Ok(())
     }
 
-    /// Calls `run` for each of `runs`, commands of one pipeline state, with its place and its
-    /// commands and the state set, then sets the encoder's own state again, or none.
+    /// Calls `run` for each of `runs`, with its place and its commands' own state set, where they
+    /// have one, then sets the encoder's own state again, or none.
     ///
     /// Err: the first of [`set_render_pipeline_state`](Self::set_render_pipeline_state)'s and
     /// `run`'s, which ends them.
     fn each_run(
         &mut self,
-        runs: &[(Range<u32>, RenderPipelineState)],
-        mut run: impl FnMut(&mut Self, usize, Range<u32>) -> Result<(), Error>,
+        runs: &[Run],
+        mut run: impl FnMut(&mut Self, usize, &Run) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        // The runs of a buffer have each a state of their own, or none does.
+        if runs.first().is_none_or(|run| run.state.is_none()) {
+            return (runs.iter().enumerate()).try_for_each(|(at, of)| run(self, at, of));
+        }
         let (own, renders_into) = (self.base.clone(), self.renders_into);
-        let done = (runs.iter().enumerate()).try_for_each(|(at, (commands, state))| {
-            self.set_render_pipeline_state(state)?;
-            run(self, at, commands.clone())
+        let done = (runs.iter().enumerate()).try_for_each(|(at, of)| {
+            if let Some(state) = &of.state {
+                self.set_render_pipeline_state(state)?;
+            }
+            run(self, at, of)
         });
         match (own, &self.base) {
             (Some(own), Some(set)) if own.is(set) => {}
@@ -6304,11 +6320,14 @@ impl RenderCommandEncoder {
         done
     }
 
-    /// Counts the runs of an execution of commands of their own pipeline states
+    /// Counts the runs of an execution of `buffer`'s commands, of commands that inherit the
+    /// encoder's state where there is more than one
     /// ([`Metrics::indirect_state_runs`](crate::Metrics::indirect_state_runs)).
-    fn count_runs(&mut self, runs: &[(Range<u32>, RenderPipelineState)]) {
-        let building = self.building();
-        building.count_by(Metric::IndirectStateRuns, runs.len() as u64);
+    fn count_runs(&mut self, buffer: &IndirectCommandBuffer, runs: &[Run]) {
+        if !buffer.states().inherits() || runs.len() > 1 {
+            let building = self.building();
+            building.count_by(Metric::IndirectStateRuns, runs.len() as u64);
+        }
     }
 
     /// Counts an execution of `commands` commands
@@ -6327,7 +6346,7 @@ impl RenderCommandEncoder {
     /// ends, the device's count kernel (`metal2vulkan::pipeline::OwnKernel::ExecutionCounts`)
     /// reads the range and writes each part's count, one global barrier follows, and the
     /// rendering begins again, loading what it stored. The execution's parts from command 0 (of
-    /// commands of their own pipeline states, each run's from its first command, the kernel run
+    /// commands of more than one run, each run's from its first command, the kernel run
     /// once a run) then
     /// each run their commands through the range's last, and none past it or wholly before its
     /// location; in the part that holds the location, the vertex function of each command before
@@ -6363,40 +6382,33 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::CommandRange));
         }
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
-        let execute = |encoder: &mut Self, commands: Range<u32>, counts: Option<&Placed>| {
+        // The parts of every run first, so that the rendering ends once for all their counts.
+        let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
+        let mut counted = Vec::with_capacity(runs.len());
+        self.each_run(&runs, |encoder, _, run| {
+            let part = encoder.execution_part(buffer, run.primitive_type)?;
+            counted.push((run.commands.clone(), part, None));
+            Ok(())
+        })?;
+        if !counted.is_empty() {
+            self.execution_counts(range, &mut counted)?;
+        }
+        self.each_run(&runs, |encoder, at, run| {
+            if run.barrier {
+                encoder.memory_barrier()?;
+            }
             let call = Call::Commands {
                 buffer,
-                first: commands.start,
-                sequences: commands.end - commands.start,
+                first: run.commands.start,
+                sequences: run.commands.end - run.commands.start,
+                strides: &run.strides,
                 range: Some((range_buffer, offset)),
-                counts,
+                counts: counted[at].2.as_ref(),
             };
-            encoder.draw::<false>(encoder.executed_topology(), call, Some([1, 0]))
-        };
-        match buffer.states() {
-            None => {
-                let mut counted = [(0..buffer.size(), self.execution_part(buffer)?, None)];
-                self.execution_counts(range, &mut counted)?;
-                let [(commands, _, counts)] = counted;
-                execute(self, commands, counts.as_ref())?;
-            }
-            // The parts of every run first, so that the rendering ends once for all their counts.
-            Some(states) => {
-                let runs = states.runs(&self.building().uncommitted(), 0..buffer.size());
-                let mut counted = Vec::with_capacity(runs.len());
-                self.each_run(&runs, |encoder, _, run| {
-                    counted.push((run, encoder.execution_part(buffer)?, None));
-                    Ok(())
-                })?;
-                if !counted.is_empty() {
-                    self.execution_counts(range, &mut counted)?;
-                }
-                self.each_run(&runs, |encoder, at, run| {
-                    execute(encoder, run, counted[at].2.as_ref())
-                })?;
-                self.count_runs(&runs);
-            }
-        }
+            let topology = encoder.executed_topology(run.primitive_type);
+            encoder.draw::<false>(topology, call, Some([1, 0]))
+        })?;
+        self.count_runs(buffer, &runs);
         // The range is the GPU's to read: the buffer's commands are the most it runs.
         self.count_execution(buffer.size());
         Ok(())
@@ -6404,21 +6416,26 @@ impl RenderCommandEncoder {
 
     /// The topology an execution of commands draws under the encoder's pipeline state: a patch
     /// list for a post-tessellation vertex function, whose commands are patch draws of either
-    /// kind, each patch one vertex; else triangles.
-    fn executed_topology(&self) -> (vk::PrimitiveTopology, bool) {
+    /// kind, each patch one vertex; else that of the commands' `primitive_type`.
+    fn executed_topology(&self, primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
         let patches = (self.base.as_ref()).is_some_and(|state| state.inner.compiled.draws.patches);
         match patches {
             true => (vk::PrimitiveTopology::PATCH_LIST, false),
-            false => primitives(PrimitiveType::Triangle),
+            false => primitives(primitive_type),
         }
     }
 
-    /// The part of an execution of `buffer`'s commands with the encoder's pipeline state
-    /// ([`Drawn::part`](crate::indirect::Drawn::part)), as [`draw`](Self::draw) takes it.
+    /// The part of an execution of `buffer`'s commands of `primitive_type` with the encoder's
+    /// pipeline state ([`Drawn::part`](crate::indirect::Drawn::part)), as [`draw`](Self::draw)
+    /// takes it.
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the state and
     /// its content.
-    pub(crate) fn execution_part(&mut self, buffer: &IndirectCommandBuffer) -> Result<u32, Error> {
+    pub(crate) fn execution_part(
+        &mut self,
+        buffer: &IndirectCommandBuffer,
+        primitive_type: PrimitiveType,
+    ) -> Result<u32, Error> {
         let Some(state) = &self.base else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
@@ -6441,7 +6458,7 @@ impl RenderCommandEncoder {
         let draws = &compiled.draws;
         let state = (draws.patches, draws.control_point_index_type);
         let kinds = (buffer.draws()).executed(state, indirect.limits.tessellation_stages)?;
-        let (topology, _) = self.executed_topology();
+        let (topology, _) = self.executed_topology(primitive_type);
         let tables = &self.tables;
         let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
             tables[table]
@@ -8342,6 +8359,7 @@ fn call_push(
         Call::Commands {
             buffer,
             first,
+            strides,
             range,
             ..
         } => {
@@ -8349,7 +8367,7 @@ fn call_push(
                 BufferObject::gpu_address(buffer).wrapping_add(offset)
             });
             let indexed = kinds.is_some_and(|kinds| kinds[0] == CommandDraw::Indexed);
-            commands_push(places, draws, (buffer, first, indexed), range);
+            commands_push(places, draws, (buffer, first, indexed), strides, range);
         }
         Call::Mesh(call, arguments) => {
             let counts = match arguments {
@@ -8381,11 +8399,12 @@ fn call_push(
 /// unchecked ([`UNCHECKED_BOUNDS`]), as its address is the command's own, the execution range is read at
 /// `range`, the first part's first command is `first`, and the functions that read their
 /// command's record find it by the buffer's records and their layout, of `indexed` draws or of
-/// others.
+/// others. A slot a command binds itself has its stride of `strides`, 0 where that holds none.
 fn commands_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     draws: &Draws,
     (buffer, first, indexed): (&IndirectCommandBuffer, u32, bool),
+    strides: &[u32],
     range: u64,
 ) {
     let commands = buffer.commands();
@@ -8398,6 +8417,10 @@ fn commands_push(
         match value {
             FieldValue::BufferBounds(slot) if slot < commands.own_slots(table) => {
                 bytes[at..at + 8].copy_from_slice(&UNCHECKED_BOUNDS);
+            }
+            FieldValue::VertexStride(slot) if slot < commands.own_slots(table) => {
+                let stride = strides.get(slot as usize).copied().unwrap_or(0);
+                bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
             }
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&range.to_le_bytes()),
             FieldValue::IndirectBase => bytes[at..at + 4].copy_from_slice(&first.to_le_bytes()),

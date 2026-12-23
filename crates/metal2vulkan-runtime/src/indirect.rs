@@ -182,6 +182,9 @@ pub struct IndirectCommandBufferDescriptor {
     pub max_fragment_buffer_bind_count: u32,
     /// `maxKernelBufferBindCount`: read by no render command.
     pub max_kernel_buffer_bind_count: u32,
+    /// `supportDynamicAttributeStride`: whether a command may bind a vertex buffer with a stride
+    /// ([`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`](crate::IndirectRenderCommand::set_vertex_buffer_with_attribute_stride)).
+    pub support_dynamic_attribute_stride: bool,
 }
 
 impl IndirectCommandBufferDescriptor {
@@ -209,8 +212,10 @@ struct IcbInner {
     commands: Commands,
     draws: CommandDraws,
     capacity: u32,
-    /// The commands' pipeline states, where they set their own (`crate::command_states`).
-    states: Option<CommandStates>,
+    /// What the CPU set of the commands that their records do not hold (`crate::command_states`).
+    states: CommandStates,
+    /// `supportDynamicAttributeStride`.
+    strides: bool,
 }
 
 /// How an execution reads a buffer's commands.
@@ -381,8 +386,8 @@ impl CommandDraws {
 impl Drop for IcbInner {
     fn drop(&mut self) {
         self.core.counters.fall(Gauge::IndirectCommandBuffers);
-        if let (Some(_), Some(indirect)) = (&self.states, &self.core.indirect) {
-            indirect.own_states.fetch_sub(1, Ordering::Relaxed);
+        if let (true, Some(indirect)) = (self.states.kept(), &self.core.indirect) {
+            indirect.kept_states.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
@@ -417,9 +422,27 @@ impl IndirectCommandBuffer {
         &indirect.encoded
     }
 
-    /// Its commands' pipeline states, where they set their own.
-    pub(crate) fn states(&self) -> Option<&CommandStates> {
-        self.inner.states.as_ref()
+    /// What the CPU set of its commands that their records do not hold.
+    pub(crate) fn states(&self) -> &CommandStates {
+        &self.inner.states
+    }
+
+    /// Whether its commands bind vertex buffers with a stride (`supportDynamicAttributeStride`).
+    pub(crate) fn takes_strides(&self) -> bool {
+        self.inner.strides
+    }
+
+    /// The buffer keeps its first state, type or stride of a command where `first` says so: no
+    /// function copies commands while it lives ([`Indirect::no_command_copies`]).
+    pub(crate) fn keeps(&self, first: bool) {
+        if let (true, Some(indirect)) = (first, &self.inner.core.indirect) {
+            indirect.kept_states.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the device runs its commands as multi-draws over their records.
+    pub(crate) fn draws_over_records(&self) -> bool {
+        (self.inner.core.indirect.as_ref()).is_some_and(Indirect::reads_records)
     }
 
     /// The nil buffer's address (`IndirectDrawLayout::NIL_AT`).
@@ -485,9 +508,9 @@ pub(crate) struct Indirect {
     shapes: Mutex<Lru<ShapeKey, Shape>>,
     /// What the CPU set of buffers' commands since the last commit (`crate::encoded`).
     pub(crate) encoded: Encoded,
-    /// The live buffers whose commands set their own pipeline state
-    /// ([`no_command_copies`](Self::no_command_copies)).
-    own_states: AtomicU32,
+    /// The live buffers that keep something the CPU set of their commands apart from the records
+    /// (`CommandStates::kept`, [`no_command_copies`](Self::no_command_copies)).
+    kept_states: AtomicU32,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
@@ -704,20 +727,20 @@ impl Indirect {
             layouts: Mutex::new(Lru::new(LAYOUTS)),
             shapes: Mutex::new(Lru::new(SHAPES)),
             encoded: Encoded::default(),
-            own_states: AtomicU32::new(0),
+            kept_states: AtomicU32::new(0),
             regions: Mutex::new(Vec::new()),
             evicted_at: AtomicU64::new(0),
         }
     }
 
-    /// Whether a function that copies render commands may run: the states of commands that set
-    /// their own are the CPU's (`crate::command_states`), and the command the function copies is
-    /// the GPU's to choose.
+    /// Whether a function that copies render commands may run: a command's own state, a primitive
+    /// type other than triangles and a stride are the CPU's (`crate::command_states`), and the
+    /// command the function copies is the GPU's to choose.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::CommandCopies`] while a
     /// buffer of such commands lives.
     pub(crate) fn no_command_copies(&self) -> Result<(), Error> {
-        match self.own_states.load(Ordering::Relaxed) {
+        match self.kept_states.load(Ordering::Relaxed) {
             0 => Ok(()),
             _ => Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::CommandCopies,
@@ -758,11 +781,9 @@ impl Indirect {
                 let of = (compiled, pipeline);
                 (self.shapes(core, of, commands, kinds, buffer.size())).map(Drawn::Generated)
             }
-            Form::Draws { most } => {
-                (record_draws(&compiled.draws, commands, kinds, most.min(buffer.size())))
-                    .map(Drawn::Records)
-                    .map_err(|kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind }))
-            }
+            Form::Draws { most } => (record_draws(&compiled.draws, kinds, most.min(buffer.size())))
+                .map(Drawn::Records)
+                .map_err(|kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind })),
         }
     }
 
@@ -1230,8 +1251,7 @@ impl Indirect {
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
 /// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
 /// binds, a patch draw's address or its command outside its push constants, a fixed-function
-/// vertex binding, a stride set per bind, which a command's records do not hold, or that must
-/// draw at base instance 0.
+/// vertex binding, or that must draw at base instance 0.
 pub(crate) fn tokens(
     draws: &Draws,
     commands: Commands,
@@ -1278,9 +1298,8 @@ pub(crate) fn tokens(
                 DrawPlace::Block(..) => return Err(IndirectCommandsKind::DrawInput),
             },
             FieldValue::IndirectRange => range = true,
-            // The encoder's buffers keep the strides their binds stated.
-            FieldValue::VertexStride(_) if commands.inherits_buffers => {}
-            FieldValue::VertexStride(_) => return Err(IndirectCommandsKind::DrawInput),
+            // A bind's stride among them: the encoder's buffers keep theirs, and a run's commands
+            // share one.
             _ => {}
         }
     }
@@ -1316,16 +1335,14 @@ pub(crate) struct RecordDraws {
     pub(crate) layout: Option<usize>,
 }
 
-/// The multi-draws of an execution of `draws`' content's commands of `commands` that runs `kinds`
+/// The multi-draws of an execution of `draws`' content's commands that runs `kinds`
 /// over each, at most `most` commands each: the device's most, or the buffer's commands.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose functions do not read a
 /// command's record; [`IndirectCommandsKind::DrawInput`] for one that reads its command outside
-/// its push constants, a fixed-function vertex binding, a stride set per bind, which a command's
-/// records do not hold, or that must draw at base instance 0.
+/// its push constants, a fixed-function vertex binding, or that must draw at base instance 0.
 pub(crate) fn record_draws(
     draws: &Draws,
-    commands: Commands,
     kinds: &'static [CommandDraw],
     most: u32,
 ) -> Result<RecordDraws, IndirectCommandsKind> {
@@ -1340,10 +1357,6 @@ pub(crate) fn record_draws(
             FieldValue::IndirectRange => {
                 range = true;
                 continue;
-            }
-            // The encoder's buffers keep the strides their binds stated.
-            FieldValue::VertexStride(_) if !commands.inherits_buffers => {
-                return Err(IndirectCommandsKind::DrawInput)
             }
             _ => continue,
         };
@@ -1616,7 +1629,7 @@ pub(crate) fn command_copy(
             destination: slots(destination.layout()),
         }));
     }
-    if source.states().is_some() != destination.states().is_some() {
+    if source.states().inherits() != destination.states().inherits() {
         return Err(Error::Refused(Refusal::CommandStates));
     }
     let span = |commands: &IndirectCommandBuffer| {
@@ -1756,7 +1769,10 @@ impl Device {
             Site::PrivateTake,
         )?;
         let records = Arc::new(Block::new(memory, Arc::clone(core)));
-        let states = !descriptor.inherit_pipeline_state;
+        let states = [
+            descriptor.inherit_pipeline_state,
+            descriptor.support_dynamic_attribute_stride,
+        ];
         command_buffer(
             core,
             (records, 0),
@@ -1805,7 +1821,10 @@ impl Device {
         let (draws, commands) = commands_of(core, descriptor, max_command_count)?;
         let length = commands.layout.bytes(max_command_count);
         let records = core.object_place(MemoryClass::Private, block, offset, length)?;
-        let states = !descriptor.inherit_pipeline_state;
+        let states = [
+            descriptor.inherit_pipeline_state,
+            descriptor.support_dynamic_attribute_stride,
+        ];
         command_buffer(
             core,
             (records, offset),
@@ -1945,8 +1964,9 @@ fn commands_of(
     Ok((draws, commands))
 }
 
-/// The buffer of `capacity` commands of `draws`, each with a pipeline state of its own where
-/// `states` says so, whose records of `commands` lie at `offset` of `records`, a Private block that
+/// The buffer of `capacity` commands of `draws`, which inherit the encoder's pipeline state where
+/// `inherits` says so and bind vertex buffers with a stride where `strides` does, whose records of
+/// `commands` lie at `offset` of `records`, a Private block that
 /// holds them there: its header and reset commands are written in the next commit's upload.
 ///
 /// Err: what making the template returns ([`Indirect::template`]); [`Error::Vulkan`] where the
@@ -1954,7 +1974,7 @@ fn commands_of(
 fn command_buffer(
     core: &Arc<Core>,
     (records, offset): (Arc<Block>, u64),
-    (draws, commands, states): (CommandDraws, Commands, bool),
+    (draws, commands, [inherits, strides]): (CommandDraws, Commands, [bool; 2]),
     capacity: u32,
 ) -> Result<IndirectCommandBuffer, Error> {
     let indirect = indirect(core)?;
@@ -1963,8 +1983,8 @@ fn command_buffer(
     let zeros = indirect.zeros(core)?.memory.address;
     let header = layout.header(capacity, zeros, zeros);
     core.counters.rise(Gauge::IndirectCommandBuffers);
-    if states {
-        indirect.own_states.fetch_add(1, Ordering::Relaxed);
+    if !inherits {
+        indirect.kept_states.fetch_add(1, Ordering::Relaxed);
     }
     let buffer = IndirectCommandBuffer {
         inner: Arc::new(IcbInner {
@@ -1975,7 +1995,8 @@ fn command_buffer(
             commands,
             draws,
             capacity,
-            states: states.then(|| CommandStates::new(capacity)),
+            states: CommandStates::new(capacity, layout.vertex_slots(), inherits),
+            strides,
         }),
     };
     indirect.encoded.forget(buffer.gpu_resource_id());

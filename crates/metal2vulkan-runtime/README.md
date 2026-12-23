@@ -9155,6 +9155,15 @@ pass's end orders its writes before every later command.
   rendering. A function's encoding of a command, a function's reset and a
   blit's leave it its state, and a blit's copy carries its source's. `indirect_state_runs` counts
   the runs.
+- A command the CPU encodes draws the primitive type its call names, and one of a buffer made with
+  `supportDynamicAttributeStride` binds a vertex buffer at a stride of its own
+  (`IndirectRenderCommand::set_vertex_buffer_with_attribute_stride`), which a layout of
+  `MTLBufferLayoutStrideDynamic` fetches at. A command given a barrier
+  (`IndirectRenderCommand::set_barrier`, `setBarrier`, which Metal's API validation takes for mesh
+  draws alone and plain Metal for any) draws after the encoder's `memory_barrier`. All three lie
+  beside the records as the states do, and split an execution into runs as they do, of a buffer whose
+  commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
+  nothing.
 - A slot no encoding bound, a nil buffer and the index token of a command that reads no index name
   the device's indirect command zeros: one Private block of 64 KiB of zeros, taken with the
   device's first indirect command buffer and kept for its life.
@@ -9342,12 +9351,6 @@ and the count kernel are the same in both forms.
   more past that buffer reads past its zeros, and a write through it lands in them.
 - A state made with `supportIndirectCommandBuffers` pays one 8-byte load a vertex on its direct
   draws too: its vertex function reads the execution range.
-- An execution of a state made with `supportIndirectCommandBuffers` whose vertex descriptor has a
-  layout of `MTLBufferLayoutStrideDynamic` that its vertex function reads is refused
-  (`IndirectCommandsKind::DrawInput`): a command's records hold no stride, and the indirect
-  command buffer's descriptor has no `supportDynamicAttributeStride`, nor its render command
-  `setVertexBuffer:offset:attributeStride:atIndex:`. The state's direct draws fetch at the stride
-  each bind sets.
 - An execution over a range a buffer holds takes a preprocess region for the buffer's whole
   capacity, whatever the range, held until the command buffer completes: 17 tokens take about 592
   bytes a command on NVIDIA's driver (an RTX 2080) and 776 on RADV (a Radeon 780M), at 1,024
@@ -9397,23 +9400,36 @@ and the count kernel are the same in both forms.
     a rendering ended for it, the light frame took 1,896.7 us against 1,909.8 on the 3090 and 808.1
     against 745.1 on the XTX (5 and 3 of 9 pairs at one clock state), each with timestamps around
     each piece, so it is not the runtime's form.
-- Commands that set their own pipeline state cost one execution a run of neighbouring commands of
-  one state, where Metal runs one for the range. A range whose every command sets another state than
-  the one before it is an execution a command, each with the per-call cost above: about 28 us of
-  GPU time a call on the RTX 3090 and about 4.0 us on the RX 7900 XTX (the probe's, of executions of
-  the light frame under one state). Vulkan draws commands of several states in one execution through
-  an indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
+- Commands that set their own pipeline state, or that the CPU gave several primitive types or
+  strides, cost one execution a run of neighbouring commands alike in them, where Metal runs one for
+  the range. A range whose every command sets another state than the one before it is an execution a
+  command, each with the per-call cost above: about 28 us of GPU time a call on the RTX 3090 and
+  about 4.0 us on the RX 7900 XTX (the probe's, of executions of the light frame under one state).
+  Vulkan draws commands of several states in one execution through an indirect execution set of
+  graphics pipelines, which of the drivers here NVIDIA's alone offers
   (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
-- The states an execution draws with are the ones its commands have as it is encoded, where Metal
-  draws with the ones they have as the GPU reaches them. So a command that a command buffer not yet
-  committed executes, copies or copies over takes no other state until that command buffer is
-  committed or dropped (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again,
-  is taken. Two command buffers of which one copies commands and the other executes the copies are
-  taken to run in the order they were encoded in.
+- The states, primitive types, strides and barriers an execution draws with are the ones its
+  commands have as it is encoded, where Metal draws with the ones they have as the GPU reaches them.
+  So a command that a command buffer not yet committed executes, copies or copies over takes no
+  other until that command buffer is committed or dropped
+  (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again, is taken. Two command
+  buffers of which one copies commands and the other executes the copies are taken to run in the
+  order they were encoded in.
 - A function that copies render commands (`render_command::copy_command`) is refused at its dispatch
-  or draw while an indirect command buffer whose commands set their own state lives on the device
-  (`IndirectCommandsKind::CommandCopies`), whichever buffers it copies between: the states are the
+  or draw while an indirect command buffer lives on the device whose commands set their own state, or
+  that ever held one of another primitive type than triangles, of a stride or of a barrier
+  (`IndirectCommandsKind::CommandCopies`), whichever buffers it copies between: those are the
   CPU's, and which command it copies only the GPU reads.
+- A function may write no buffer that holds a command the CPU gave another primitive type than
+  triangles or a stride: `use_resource` of one with a write is refused
+  (`IndirectCommandsKind::WrittenByFunction`), as are such a type or stride set while a command
+  buffer not yet committed declares the buffer so. A function encodes triangles without strides
+  alone, and which commands it encodes only the GPU knows, so a function that only resets commands
+  of lines is refused with the rest. A program that lets a function write the buffer without
+  declaring it, which Metal does not allow, draws the function's draw as the type the CPU gave.
+- On a device without `VK_EXT_device_generated_commands` an indexed strip the CPU encodes is refused
+  (`IndirectCommandsKind::Primitives`): the vertex function reads the indices (Draws over the
+  records, above), and no index restarts a strip.
 - A command's buffer slots reach its functions through the push bytes alone, so each slot a
   command binds needs its word in the state's push window, `W` bytes (256, or 128 on a device
   whose `maxPushConstantsSize` is 128), which the vertex and fragment
@@ -9499,10 +9515,10 @@ and the count kernel are the same in both forms.
   vertex layout that must draw from base instance 0 (`DrawInput`).
 - Commands draw with the executing encoder's render states, their pipeline state apart, whatever the
   descriptor's other `inherit*` properties say. Not built: compute commands and a function's copies of
-  them, and draws of points, lines and strips, plain or indexed, since an execution draws one
-  topology: a function's encoding of one is the translator's refusal
-  (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
-  command is, and the CPU's is `Gap::IndirectCommandBuffers` of `Primitives`.
+  them, and a function's encoding of points, lines and strips, plain or indexed, since an execution
+  draws one topology, which its caller names before the function runs: that is the translator's
+  refusal (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), as every other operation of a
+  command is.
 - Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
   `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
   `CommandTypes`. They take a

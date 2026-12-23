@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1630 |
 | distinct SDK items the Metal leg reaches, of any status | 817 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9705 |
+| ledger rows (a case whose gap is recorded) | 9695 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9057,17 +9057,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-compute-commands-stage-in-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-range-gpu-written-indexed-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
 | `indirect-range-gpu-written-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-drawn` | The runtime's commands hold no barrier: `setBarrier` and `clearBarrier` of a render command have no counterpart in its API yet, so the suite's runtime side answ… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-executed` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
-| `indirect-render-commands-inherited-state` | The runtime's commands draw triangles alone: a command of points is refused typed as the CPU encodes it (`IndirectCommandsKind::Primitives`; the runtime's READM… |
 | `indirect-render-commands-patch-draws` | Gap::IndirectCommandBuffers, IndirectCommandsKind::TessellationStages: KosmicKrisp runs an indirect draw of patches on another instance's control points (the dr… |
-| `indirect-render-commands-vertex-stride` | The runtime's descriptor has no `supportDynamicAttributeStride`: a command's record holds no stride (the runtime's README, Known gaps of indirect command buffer… |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
 | `norm-storage-fields-bgr10a2unorm` | Known gap (rt README, Known gaps of textures): the kernel writes, through the argument buffer with no use_resource declaring the write (outside documented Metal… |
