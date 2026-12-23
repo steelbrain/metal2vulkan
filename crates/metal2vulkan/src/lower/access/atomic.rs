@@ -1236,10 +1236,7 @@ pub fn emit(
         AtomicMem::Private(leaf) => on_private(cx, fb, leaf, o, a.float)?,
         AtomicMem::Threadgroup { ptr } => {
             let decl = local::words_decl(cx, fb)?;
-            let off = match ptr {
-                LocalPtr::Value(v) => cx.operand(fb, *v)?,
-                LocalPtr::Offset(c) => fb.u32_value(*c)?,
-            };
+            let off = local::ptr_value(cx, fb, *ptr)?;
             // One at a constant offset outside the arena lies outside every object in it, where
             // Metal leaves it undefined, and no access chain may index the arena's words with a
             // constant past them: it writes nothing and yields zero, as a checked one out of

@@ -358,7 +358,7 @@ pub fn emit(
     let r = match s {
         TableStrategy::Gep { base, konst, terms } => {
             let base = cx.operand(fb, *base)?;
-            super::emit::gep_offset(cx, fb, base, (*konst, terms))?
+            super::emit::gep_offset(cx, fb, base, (*konst, terms), None)?
         }
         TableStrategy::Copy { of } => cx.operand(fb, *of)?,
         TableStrategy::Select { c, t, f } => {

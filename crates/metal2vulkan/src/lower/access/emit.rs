@@ -507,28 +507,46 @@ pub(super) fn access_at(
 }
 
 /// A `getelementptr`'s `u32` offset: `base`, the constant `konst` past it, and each term's index
-/// times its stride, mod 2^32.
+/// times its stride, mod 2^32. With `limits`, one a term, an index past its limit, its array's last
+/// element, makes the offset the sink's, `u32::MAX`, which no arena holds: the containment check of
+/// an access there makes it a zero load or no store.
 pub(super) fn gep_offset(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     base: SValue,
     (konst, terms): (u32, &[(ValueId, u32, IndexForm)]),
+    limits: Option<&[u32]>,
 ) -> BResult<SValue> {
     let mut off = base;
     if konst != 0 {
         let c = fb.u32_value(konst)?;
         off = fb.binary(BinOp::IAdd, off, c)?;
     }
-    for &(v, stride, form) in terms {
+    let mut inside = None;
+    for (k, &(v, stride, form)) in terms.iter().enumerate() {
         let x = cx.operand(fb, v)?;
         let mut x = index_u32(fb, x, form)?;
+        if let Some(limit) = limits.and_then(|l| l.get(k)) {
+            let l = fb.u32_value(*limit)?;
+            let fits = fb.binary(BinOp::ULessThanEqual, x, l)?;
+            inside = Some(match inside {
+                None => fits,
+                Some(all) => fb.binary(BinOp::LogicalAnd, all, fits)?,
+            });
+        }
         if stride != 1 {
             let s = fb.u32_value(stride)?;
             x = fb.binary(BinOp::IMul, x, s)?;
         }
         off = fb.binary(BinOp::IAdd, off, x)?;
     }
-    Ok(off)
+    match inside {
+        Some(inside) => {
+            let sink = fb.u32_value(u32::MAX)?;
+            fb.select(inside, off, sink)
+        }
+        None => Ok(off),
+    }
 }
 
 /// The entry a load of an argument array at byte offset `off` reads, of elements of `size` bytes:
@@ -612,7 +630,7 @@ pub(super) fn side(
             fat(fb, v2, zero, zero)
         }
         PtrSide::Blob(p) => {
-            let off = super::blob::ptr_value(cx, fb, p)?;
+            let off = super::local::ptr_value(cx, fb, p)?;
             blob_side(fb, off)
         }
     }

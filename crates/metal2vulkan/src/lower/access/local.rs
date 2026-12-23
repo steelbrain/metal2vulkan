@@ -142,7 +142,7 @@ use crate::spirv::ir::{
     BinOp, ConstBits, Constant, GlslOp, MemAccess, StorageClass, Type as SType,
 };
 
-use super::emit::index_u32;
+use super::emit::{gep_offset, index_u32};
 use super::extent::{self, swapped, Extent, Inside};
 use super::{is_ptr_ty, operand, refuse, GepTerms, IndexForm, IndexedTerm};
 
@@ -1902,7 +1902,12 @@ pub(super) fn words_decl(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> B
     Ok(decl)
 }
 
-fn ptr_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, p: LocalPtr) -> BResult<SValue> {
+/// The offset value of arena, typed-object or blob pointer operand `p`.
+pub(super) fn ptr_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    p: LocalPtr,
+) -> BResult<SValue> {
     match p {
         LocalPtr::Value(v) => cx.operand(fb, v),
         LocalPtr::Offset(o) => fb.u32_value(o),
@@ -2417,38 +2422,8 @@ pub fn emit(
             limits,
             ..
         } => {
-            let mut off = ptr_value(cx, fb, *base)?;
-            if *konst != 0 {
-                let c = fb.u32_value(*konst)?;
-                off = fb.binary(BinOp::IAdd, off, c)?;
-            }
-            let mut inside = None;
-            for (k, (v, stride, form)) in terms.iter().enumerate() {
-                let x = cx.operand(fb, *v)?;
-                let mut x = index_u32(fb, x, *form)?;
-                if let Some(limit) = limits.as_ref().and_then(|l| l.get(k)) {
-                    let l = fb.u32_value(*limit)?;
-                    let fits = fb.binary(BinOp::ULessThanEqual, x, l)?;
-                    inside = Some(match inside {
-                        None => fits,
-                        Some(all) => fb.binary(BinOp::LogicalAnd, all, fits)?,
-                    });
-                }
-                if *stride != 1 {
-                    let s = fb.u32_value(*stride)?;
-                    x = fb.binary(BinOp::IMul, x, s)?;
-                }
-                off = fb.binary(BinOp::IAdd, off, x)?;
-            }
-            // An index past its array: the sink's offset, which no arena holds, so the access's
-            // containment check makes it a zero load or no store.
-            match inside {
-                Some(inside) => {
-                    let sink = fb.u32_value(u32::MAX)?;
-                    fb.select(inside, off, sink)?
-                }
-                None => off,
-            }
+            let base = ptr_value(cx, fb, *base)?;
+            gep_offset(cx, fb, base, (*konst, terms), limits.as_deref())?
         }
         LocalStrategy::Copy { of, .. } => ptr_value(cx, fb, *of)?,
         LocalStrategy::Select { c, t, f, .. } => {

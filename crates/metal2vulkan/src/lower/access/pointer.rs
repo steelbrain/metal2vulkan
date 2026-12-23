@@ -976,7 +976,7 @@ fn offset_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, o: Offset) ->
             let p = cx.operand(fb, v)?;
             fat_part(fb, p, 1)
         }
-        Offset::Local(p) => blob::ptr_value(cx, fb, p),
+        Offset::Local(p) => local::ptr_value(cx, fb, p),
     }
 }
 

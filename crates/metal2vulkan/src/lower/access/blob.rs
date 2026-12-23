@@ -28,7 +28,7 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 
-use super::local::LocalPtr;
+use super::local::{ptr_value, LocalPtr};
 use super::{is_ptr_ty, operand, refuse, GepTerms};
 
 /// A leaf load from the blob, checked in the shader against the blob's length.
@@ -264,18 +264,6 @@ pub fn select(
     }))
 }
 
-/// The offset value of blob pointer operand `p`.
-pub fn ptr_value(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    p: LocalPtr,
-) -> BResult<SValue> {
-    match p {
-        LocalPtr::Value(v) => cx.operand(fb, v),
-        LocalPtr::Offset(o) => fb.u32_value(o),
-    }
-}
-
 /// The declared blob's words as the open function reaches them: where the pipeline holds them, at
 /// the function's placed address of them.
 pub(super) fn words_of(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<BlobWords> {
@@ -337,7 +325,7 @@ pub fn emit(
     let r = match s {
         BlobStrategy::Gep { base, konst, terms } => {
             let base = ptr_value(cx, fb, *base)?;
-            super::emit::gep_offset(cx, fb, base, (*konst, terms))?
+            super::emit::gep_offset(cx, fb, base, (*konst, terms), None)?
         }
         BlobStrategy::Copy { of } => ptr_value(cx, fb, *of)?,
         BlobStrategy::Select { c, t, f } => {

@@ -793,13 +793,10 @@ pub fn base<'a>(
         }
         Endpoint::Arena(a) => Base::Arena {
             a,
-            off: match a.ptr {
-                LocalPtr::Value(v) => cx.operand(fb, v)?,
-                LocalPtr::Offset(o) => fb.u32_value(o)?,
-            },
+            off: local::ptr_value(cx, fb, a.ptr)?,
         },
         Endpoint::Blob { ptr } => Base::Blob {
-            off: blob::ptr_value(cx, fb, *ptr)?,
+            off: local::ptr_value(cx, fb, *ptr)?,
         },
         Endpoint::Wide(a) => {
             let p = cx.operand(fb, a.ptr)?;
