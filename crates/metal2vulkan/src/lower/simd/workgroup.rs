@@ -1336,6 +1336,58 @@ fn present(fb: &mut FunctionBuilder<'_>, e: &Emu, first: SValue, span: u32) -> B
     fb.select(full, all, partial)
 }
 
+/// The linear thread a move of `g` reads for the calling lane, linear thread `lin`: lane `lane` of
+/// the group of `width` lanes (a simdgroup's or a quad's) that starts at `base`. The lane operand
+/// is the selected constant, or the operand's low bits. `g` moves a value from one lane.
+fn move_source(
+    fb: &mut FunctionBuilder<'_>,
+    lin: SValue,
+    (base, lane, width): (SValue, SValue, u32),
+    g: &GroupPlan,
+    a: &[SValue],
+) -> BResult<SValue> {
+    use GroupOp as G;
+    let last = width - 1;
+    let by = || nth(a, 1);
+    let within = |fb: &mut FunctionBuilder<'_>| match g.konst {
+        Some(i) => k(fb, i),
+        None => bin_k(fb, BinOp::BitwiseAnd, by()?, last),
+    };
+    let at = match g.op {
+        G::ShuffleXor => {
+            let mask = within(fb)?;
+            return fb.binary(BinOp::BitwiseXor, lin, mask);
+        }
+        // The source is at or below the calling lane, which exists: never past the thread
+        // count.
+        G::ShuffleUp => {
+            let d = by()?;
+            let ok = fb.binary(BinOp::ULessThanEqual, d, lane)?;
+            let from = fb.binary(BinOp::ISub, lin, d)?;
+            return fb.select(ok, from, lin);
+        }
+        G::ShuffleDown => {
+            let d = by()?;
+            let t = fb.binary(BinOp::IAdd, lane, d)?;
+            let w = k(fb, width)?;
+            let ok = fb.binary(BinOp::ULessThan, t, w)?;
+            let from = fb.binary(BinOp::IAdd, lin, d)?;
+            return fb.select(ok, from, lin);
+        }
+        G::ShuffleRotateDown => {
+            let t = fb.binary(BinOp::IAdd, lane, by()?)?;
+            bin_k(fb, BinOp::BitwiseAnd, t, last)?
+        }
+        G::ShuffleRotateUp => {
+            let t = fb.binary(BinOp::ISub, lane, by()?)?;
+            bin_k(fb, BinOp::BitwiseAnd, t, last)?
+        }
+        // A broadcast or a shuffle.
+        _ => within(fb)?,
+    };
+    fb.binary(BinOp::BitwiseOr, base, at)
+}
+
 /// A simdgroup operation in the emulated tier (see the module documentation).
 pub(super) fn simd_op(
     fb: &mut FunctionBuilder<'_>,
@@ -1352,44 +1404,14 @@ pub(super) fn simd_op(
     let zero = k(fb, 0)?;
     let base = ln.absolute(fb, zero)?;
     match g.op {
-        G::Broadcast | G::Shuffle => {
-            let i = bin_k(fb, BinOp::BitwiseAnd, nth(a, 1)?, last)?;
-            let src = fb.binary(BinOp::BitwiseOr, base, i)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleXor => {
-            let mask = bin_k(fb, BinOp::BitwiseAnd, nth(a, 1)?, last)?;
-            let src = fb.binary(BinOp::BitwiseXor, lin, mask)?;
-            one(fb, ln, v()?, src)
-        }
-        // The source is at or below the calling lane, which exists: never past the thread
-        // count.
-        G::ShuffleUp => {
-            let d = nth(a, 1)?;
-            let ok = fb.binary(BinOp::ULessThanEqual, d, m)?;
-            let from = fb.binary(BinOp::ISub, lin, d)?;
-            let src = fb.select(ok, from, lin)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleDown => {
-            let d = nth(a, 1)?;
-            let t = fb.binary(BinOp::IAdd, m, d)?;
-            let w = k(fb, SIMD_WIDTH)?;
-            let ok = fb.binary(BinOp::ULessThan, t, w)?;
-            let from = fb.binary(BinOp::IAdd, lin, d)?;
-            let src = fb.select(ok, from, lin)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleRotateDown => {
-            let t = fb.binary(BinOp::IAdd, m, nth(a, 1)?)?;
-            let t = bin_k(fb, BinOp::BitwiseAnd, t, last)?;
-            let src = fb.binary(BinOp::BitwiseOr, base, t)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleRotateUp => {
-            let t = fb.binary(BinOp::ISub, m, nth(a, 1)?)?;
-            let t = bin_k(fb, BinOp::BitwiseAnd, t, last)?;
-            let src = fb.binary(BinOp::BitwiseOr, base, t)?;
+        G::Broadcast
+        | G::Shuffle
+        | G::ShuffleXor
+        | G::ShuffleUp
+        | G::ShuffleDown
+        | G::ShuffleRotateUp
+        | G::ShuffleRotateDown => {
+            let src = move_source(fb, lin, (base, m, SIMD_WIDTH), g, a)?;
             one(fb, ln, v()?, src)
         }
         G::ShuffleAndFillUp | G::ShuffleAndFillDown => shift_and_fill(fb, ln, g, a),
@@ -1475,52 +1497,16 @@ pub(super) fn quad_op(
     let lin = ln.l;
     let q = bin_k(fb, BinOp::BitwiseAnd, lin, 3)?;
     let qbase = bin_k(fb, BinOp::BitwiseAnd, lin, !3)?;
-    // The lane operand: the selected constant, or the operand's low two bits.
-    let operand = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {
-        match g.konst {
-            Some(i) => k(fb, i),
-            None => bin_k(fb, BinOp::BitwiseAnd, nth(a, 1)?, 3),
-        }
-    };
     match g.op {
         G::ShuffleXor if g.konst == Some(0) => v(),
-        G::Broadcast | G::Shuffle => {
-            let i = operand(fb)?;
-            let src = fb.binary(BinOp::BitwiseOr, qbase, i)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleXor => {
-            let mask = operand(fb)?;
-            let src = fb.binary(BinOp::BitwiseXor, lin, mask)?;
-            one(fb, ln, v()?, src)
-        }
-        // At or below the calling lane: never past the thread count.
-        G::ShuffleUp => {
-            let d = nth(a, 1)?;
-            let ok = fb.binary(BinOp::ULessThanEqual, d, q)?;
-            let from = fb.binary(BinOp::ISub, lin, d)?;
-            let src = fb.select(ok, from, lin)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleDown => {
-            let d = nth(a, 1)?;
-            let t = fb.binary(BinOp::IAdd, q, d)?;
-            let four = k(fb, 4)?;
-            let ok = fb.binary(BinOp::ULessThan, t, four)?;
-            let from = fb.binary(BinOp::IAdd, lin, d)?;
-            let src = fb.select(ok, from, lin)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleRotateDown => {
-            let t = fb.binary(BinOp::IAdd, q, nth(a, 1)?)?;
-            let t = bin_k(fb, BinOp::BitwiseAnd, t, 3)?;
-            let src = fb.binary(BinOp::BitwiseOr, qbase, t)?;
-            one(fb, ln, v()?, src)
-        }
-        G::ShuffleRotateUp => {
-            let t = fb.binary(BinOp::ISub, q, nth(a, 1)?)?;
-            let t = bin_k(fb, BinOp::BitwiseAnd, t, 3)?;
-            let src = fb.binary(BinOp::BitwiseOr, qbase, t)?;
+        G::Broadcast
+        | G::Shuffle
+        | G::ShuffleXor
+        | G::ShuffleUp
+        | G::ShuffleDown
+        | G::ShuffleRotateUp
+        | G::ShuffleRotateDown => {
+            let src = move_source(fb, lin, (qbase, q, 4), g, a)?;
             one(fb, ln, v()?, src)
         }
         G::ShuffleAndFillUp | G::ShuffleAndFillDown => shift_and_fill(fb, ln, g, a),
