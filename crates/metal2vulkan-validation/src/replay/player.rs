@@ -10,6 +10,7 @@ use super::binds::{Binds, BINDS};
 use super::covers::{self, Covers, SlotStage};
 use super::dumps::{self, Part};
 use super::heaps::{placement_heap, placement_offset, places_texture, relay, Layout, Placements};
+use super::managed::ManagedRefusal;
 use super::pixels::Shape;
 use super::prepass::{Ahead, Prepass};
 use super::stale::Stale;
@@ -446,6 +447,8 @@ pub enum PlayError {
         selector: String,
         error: String,
     },
+    /// The play's form of Managed buffers is unknown, or not the recording's.
+    Managed(ManagedRefusal),
     /// The stream contradicts itself (an object it never made, a wait nothing can meet).
     Invalid(String),
     /// A command buffer's dump could not be written ([`Player::dumping`]).
@@ -461,10 +464,17 @@ impl fmt::Display for PlayError {
             PlayError::Stream(error) => write!(f, "stream: {error}"),
             PlayError::Refused { selector, why } => write!(f, "refused {selector}: {why}"),
             PlayError::Runtime { selector, error } => write!(f, "{selector}: {error}"),
+            PlayError::Managed(why) => write!(f, "refused the managed form: {why}"),
             PlayError::Invalid(why) => write!(f, "invalid stream: {why}"),
             PlayError::Dump(why) => write!(f, "dump: {why}"),
             PlayError::Counters(why) => write!(f, "counters: {why}"),
         }
+    }
+}
+
+impl From<ManagedRefusal> for PlayError {
+    fn from(refusal: ManagedRefusal) -> Self {
+        PlayError::Managed(refusal)
     }
 }
 

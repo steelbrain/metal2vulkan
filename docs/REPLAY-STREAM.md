@@ -314,6 +314,12 @@ and the (name id, value) answer pairs.
   where the recording device ran it from the restored ones. Such a stream may differ from what the
   program did, and every report the player writes of it says so on the line after its mode line
   (section 10).
+- **A two-copy recording plays with two copies.** Where the recording's device kept a GPU copy of
+  a Managed buffer, a `didModifyRange:` with no write before it still carries something: the
+  program's unchanged bytes over what the GPU wrote, such as the zero a program announces before
+  each round of a counter its kernels raise. Played with one copy the counter is never set back,
+  and a loop it bounds can keep a GPU busy past its watchdog. So the player takes the recording's
+  form itself and refuses the other (section 10, Managed buffers).
 - **No half-written bytes.** Before capturing, a recorder waits for every earlier command buffer
   that can run: one not held on an event wait that a later record satisfies. The bytes may then
   include final bytes the GPU wrote; the player puts them back at the same point, after its own
@@ -541,7 +547,7 @@ and the (name id, value) answer pairs.
 ## 10. The player
 
 `command-replay play --stream FILE --out DIR --device-type cpu|gpu --shader-cache DIR
-[--blobs DIR] [--managed one-copy|two-copy]
+[--blobs DIR] [--managed one-copy|two-copy] [--wrong-managed-form yes|no]
 [--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
 [--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
 [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...] [--read-device-copies yes|no]
@@ -645,9 +651,15 @@ contract (below) where the surface is made, and each check matches where the sta
 - It moves address arguments (section 5) and plays the host's plumbing as the plain calls it
   stands for (section 4).
 - **Managed buffers** play in the form the recording device kept them: its `m2v.deviceIdentity`
-  record's `hasUnifiedMemory`, or where the stream has none, `--managed` (`one-copy` for unified
-  memory, `two-copy` for a GPU copy). With neither, a Managed buffer stops the play with an error
-  that says so. One copy: every Managed buffer plays as a Shared buffer, on every device. Two
+  record's `hasUnifiedMemory`, or where the stream has none, its row of the player's table
+  (`RECORDED_MANAGED`, by the first segment's file name and length), or where it has none either,
+  `--managed` (`one-copy` for unified memory, `two-copy` for a GPU copy). The report's `managed
+  form recorded` line, after `device`, says before the play what the table knows. The first
+  Managed buffer stops the play with a `refused the managed form` error where nothing says the
+  form, where `--managed` names the one the recording's device did not keep, and where nothing but
+  `--managed one-copy` says it and the play is on a GPU. `--wrong-managed-form yes` plays the form
+  `--managed` names all the same, and the `managed` line says it was a wrong form on purpose. One
+  copy: every Managed buffer plays as a Shared buffer, on every device. Two
   copies: it plays as the runtime's Managed buffer, whose GPU copy starts from the bytes it was made
   with: a copied buffer's bytes, or a no-copy one's bytes at its making (section 5), which the
   backend's making takes from the call (a descriptor's `contents`, the pages

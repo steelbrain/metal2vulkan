@@ -228,6 +228,53 @@ fn a_recording_range_comes_from_the_sidecar_then_the_table() {
     assert!(why.ends_with("is neither last-frame F nor whole"), "{why}");
 }
 
+/// A stream's row in the table of recorded Managed forms is the one with its first segment's file
+/// name and length, and the report's line before the play names it, or says that nothing does.
+#[test]
+fn a_recorded_managed_form_comes_from_the_row_of_its_name_and_length() {
+    use super::{recorded_managed, ManagedCopies, ManagedSetting};
+    let dir = ScratchDir::new("replay-managed-row").unwrap();
+    let first = dir.path().join("s.0000.m2vr");
+    std::fs::write(&first, [0; 40]).unwrap();
+    let table = |bytes| [("x", "s.0000.m2vr", bytes, ManagedCopies::Two)];
+    let line = |bytes| {
+        let table = recorded_managed(&first, &table(bytes)).unwrap();
+        ManagedSetting {
+            table,
+            ..ManagedSetting::default()
+        }
+        .line()
+    };
+    assert_eq!(
+        line(40),
+        "managed form recorded: two copies (the player's table, x)"
+    );
+    assert_eq!(
+        line(41),
+        "managed form recorded: unknown unless the stream's device identity says"
+    );
+}
+
+/// One copy of a stream whose form nothing says is refused on a GPU, where a loop a counter bounds
+/// can run without end, and plays on a CPU device, or on a GPU where the command line asks for it
+/// as a wrong form; two copies play on both.
+#[test]
+fn an_unknown_managed_form_plays_as_one_copy_on_no_gpu_unless_asked_on_purpose() {
+    use super::ManagedCopies::{One, Two};
+    use super::{ManagedRefusal, ManagedSetting, ManagedSource};
+    let told = |named, wrong_on_purpose| ManagedSetting {
+        table: None,
+        named: Some(named),
+        wrong_on_purpose,
+    };
+    let gpu = |setting: ManagedSetting| setting.form(None, true);
+    assert_eq!(gpu(told(One, false)), Err(ManagedRefusal::UnknownOnGpu));
+    assert_eq!(gpu(told(One, true)), Ok((One, ManagedSource::OnPurpose)));
+    assert_eq!(gpu(told(Two, false)), Ok((Two, ManagedSource::Setting)));
+    let cpu = told(One, false).form(None, false);
+    assert_eq!(cpu, Ok((One, ManagedSource::Setting)));
+}
+
 /// A play ends at the recording range's last frame, or earlier at `--until-frame`; past the range
 /// only where asked, and a whole stream's play ends only where `--until-frame` says.
 #[test]

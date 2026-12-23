@@ -196,8 +196,9 @@
 use crate::candidate::LayerOn;
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
-    gauge_records, Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report,
-    StreamReader, StreamWriter, Value, HELD, WAIT_COMPLETED,
+    gauge_records, Backend, CommandBufferList, ManagedCopies, ManagedRefusal, ManagedSetting,
+    ManagedSource, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader, StreamWriter,
+    Value, HELD, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
 use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
@@ -3474,6 +3475,115 @@ fn a_two_copy_stream_s_managed_buffer_keeps_both_copies() {
     for check in &report.checks {
         let object = check.object;
         assert_eq!(Some(check.sha256), check.recorded, "#{object}: {lines:?}");
+    }
+}
+
+/// A stream whose GPU writes a Managed buffer #3 and whose program then announces its own copy of
+/// it again, unchanged, as a program that sets a counter back to 0 before each round does: 7s
+/// filled into #3, `didModifyRange:` with no write, and a copy of #3 into Shared #4, which a check
+/// reads. `identity` is its `hasUnifiedMemory` record, where it has one.
+fn announced_unchanged(w: &mut StreamWriter<File>, identity: Option<bool>) -> std::io::Result<()> {
+    w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+    if let Some(unified) = identity {
+        let answer = [("hasUnifiedMemory", Value::Bool(unified))];
+        w.call("m2v.deviceIdentity", 1, 0, &[], &answer)?;
+    }
+    w.call("newCommandQueue", 1, 2, &[], &[])?;
+    // #3 Managed (MTLResourceStorageModeManaged, 1 << 4), #4 Shared, 4 bytes each.
+    for (id, options) in [(3, 16), (4, 0)] {
+        let made = [Value::Uint(4), Value::Uint(options)];
+        w.call("newBufferWithLength:options:", 1, id, &made, &[])?;
+    }
+    let range = uints(&[("location", 0), ("length", 4)]);
+    let zeros = [Value::Uint(0), Value::Bytes(vec![0; 4])];
+    w.call("m2v.write", 3, 0, &zeros, &[])?;
+    let fill = vec![Value::Object(3), range.clone(), Value::Uint(7)];
+    let copy = [3, 0, 4, 0, 4].map(Value::Uint);
+    let mut copy = copy.to_vec();
+    copy[0] = Value::Object(3);
+    copy[2] = Value::Object(4);
+    let copy_from = "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:";
+    for (cb, selector, args) in [(10, "fillBuffer:range:value:", fill), (20, copy_from, copy)] {
+        w.call("didModifyRange:", 3, 0, std::slice::from_ref(&range), &[])?;
+        w.call("commandBuffer", 2, cb, &[], &[])?;
+        w.call("blitCommandEncoder", cb, cb + 1, &[], &[])?;
+        w.call(selector, cb + 1, 0, &args, &[])?;
+        w.call("endEncoding", cb + 1, 0, &[], &[])?;
+        w.call("commit", cb, 0, &[], &[])?;
+        w.call(WAIT_COMPLETED, cb, 0, &[], &[])?;
+    }
+    w.call("m2v.check", 0, 0, &[Value::Object(4)], &[])
+}
+
+/// The bytes the GPU reads after a program announces its unchanged copy again are the program's
+/// only in the form the recording's device kept Managed buffers: the play takes that form, from
+/// the stream's record or the table's row, and refuses the other with a typed error, naming it,
+/// unless the command line asks for the wrong form on purpose. A stream nothing tells the form of
+/// refuses one copy on a GPU, and a play told nothing refuses a Managed buffer.
+#[test]
+fn a_play_keeps_managed_buffers_as_the_recording_s_device_did() {
+    use ManagedCopies::{One, Two};
+    let dir = ScratchDir::new("rt-replay-managed-form").unwrap();
+    let setting = |table, named, wrong_on_purpose| ManagedSetting {
+        table,
+        named,
+        wrong_on_purpose,
+    };
+    let row = Some((Two, "x"));
+    let table = ManagedSource::Table("x");
+    let other = |source| {
+        Err(ManagedRefusal::OtherForm {
+            recorded: Two,
+            source,
+            named: One,
+        })
+    };
+    let unknown = match gpu::TEST_DEVICE {
+        DeviceType::Gpu => Err(ManagedRefusal::UnknownOnGpu),
+        DeviceType::Cpu => Ok(7),
+    };
+    // The stream's record, the setting, and the GPU's bytes or the refusal.
+    let cases = [
+        (Some(false), setting(None, None, false), Ok(0u8)),
+        (Some(false), setting(None, Some(Two), false), Ok(0)),
+        (
+            Some(false),
+            setting(None, Some(One), false),
+            other(ManagedSource::Identity),
+        ),
+        (Some(false), setting(None, Some(One), true), Ok(7)),
+        (Some(true), setting(None, None, false), Ok(7)),
+        (None, setting(row, None, false), Ok(0)),
+        (None, setting(row, Some(One), false), other(table)),
+        (None, setting(row, Some(One), true), Ok(7)),
+        (None, setting(None, Some(Two), false), Ok(0)),
+        (None, setting(None, Some(One), false), unknown),
+        (
+            None,
+            setting(None, None, false),
+            Err(ManagedRefusal::Unknown),
+        ),
+    ];
+    let cache = ScratchCache::new().unwrap();
+    for (identity, setting, want) in cases {
+        let path = written(&dir, |w| announced_unchanged(w, identity));
+        let backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+        let mut backend = backend.with_managed(setting);
+        let mut reader = StreamReader::open(&[path], None).unwrap();
+        let (report, ended) = Player::new(&mut backend).play(&mut reader);
+        let case = format!("{identity:?} {setting:?}");
+        match (ended, want) {
+            (Ok(()), Ok(byte)) => {
+                let read: [u8; 32] = Sha256::digest([byte; 4]).into();
+                let checks: Vec<_> = report.checks.iter().map(|check| check.sha256).collect();
+                assert_eq!(checks, [read], "{case}");
+            }
+            (Err(PlayError::Managed(refusal)), Err(want)) => {
+                assert_eq!(refusal, want, "{case}");
+                assert!(report.checks.is_empty(), "{case}");
+            }
+            (ended, want) => panic!("{case}: {ended:?}, not {want:?}"),
+        }
     }
 }
 

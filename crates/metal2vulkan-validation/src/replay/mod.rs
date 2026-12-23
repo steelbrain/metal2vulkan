@@ -9,6 +9,7 @@ mod covers;
 mod dumps;
 mod handover;
 mod heaps;
+mod managed;
 mod new_runtime;
 mod pixels;
 mod player;
@@ -24,9 +25,11 @@ mod value;
 pub use compare::{compare_plays, shown_differences};
 pub use covers::SlotStage;
 pub use dumps::{compare_dumps, CommandBufferList, Comparison, Difference, Part};
-pub use new_runtime::{
-    gauge_records, judged_records, Ended, ManagedCopies, NewRuntime, VideoHandle, HELD,
+pub use managed::{
+    recorded_managed, ManagedCopies, ManagedRefusal, ManagedRow, ManagedSetting, ManagedSource,
+    RECORDED_MANAGED,
 };
+pub use new_runtime::{gauge_records, judged_records, Ended, NewRuntime, VideoHandle, HELD};
 pub use pixels::Shape;
 pub use player::{
     Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, ManagedReads,

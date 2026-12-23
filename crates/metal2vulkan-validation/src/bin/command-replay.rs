@@ -2,7 +2,7 @@
 //! or print its records.
 //!
 //! `command-replay play --stream FILE --out DIR --device-type cpu|gpu --shader-cache DIR
-//! [--blobs DIR] [--managed one-copy|two-copy]
+//! [--blobs DIR] [--managed one-copy|two-copy] [--wrong-managed-form yes|no]
 //! [--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
 //! [--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
 //! [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...]
@@ -21,10 +21,12 @@
 //! a texture), and
 //! `--gpu-wait-timeout` bounding each device wait (10 s unless it says otherwise; a CPU device's
 //! work can take longer than a GPU's), `--managed`
-//! telling the runtime how the recording device kept Managed buffers where the stream has no
-//! `m2v.deviceIdentity` record (one copy: unified memory; two copies: a GPU copy; with neither, a
-//! Managed buffer stops the play), `--until-frame` stopping the play after frame `F`'s present
-//! (frames counted from 0; a command buffer committed by then and held on an event no call played
+//! telling the runtime how the recording device kept Managed buffers where nothing else does (one
+//! copy: unified memory; two copies: a GPU copy). The stream's `m2v.deviceIdentity` record or its
+//! row of `RECORDED_MANAGED` says it otherwise, and a `--managed` that differs from it stops the
+//! play at the first Managed buffer, as `one-copy` for a stream whose form nothing says does on a
+//! GPU, unless `--wrong-managed-form yes` asks for the wrong form on purpose, `--until-frame`
+//! stopping the play after frame `F`'s present (frames counted from 0; a command buffer committed by then and held on an event no call played
 //! signals is named on a `held` line, not an invalid stream), and `--check-presents` checking the texture each listed frame's
 //! present shows, at that present, as a recorded check of it would (a `check` line of the
 //! frame, compared by `compare-plays`, and the bytes read kept as `DIR/presents/frame-F.bytes`,
@@ -145,10 +147,11 @@ use metal2vulkan_runtime as rt;
 use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout, WAIT_TIMEOUT_FLAG};
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
-    compare_dumps, compare_plays, display_library, gauge_records, judged_records, recording_range,
-    segments, shown_differences, Backend, CommandBufferList, CounterRead, ManagedCopies,
-    NewRuntime, PlayError, Player, RangeSource, RecordingRange, StreamError, StreamReader,
-    StreamWriter, Value, VideoHandle, FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
+    compare_dumps, compare_plays, display_library, gauge_records, judged_records, recorded_managed,
+    recording_range, segments, shown_differences, Backend, CommandBufferList, CounterRead,
+    ManagedCopies, ManagedSetting, NewRuntime, PlayError, Player, RangeSource, RecordingRange,
+    StreamError, StreamReader, StreamWriter, Value, VideoHandle, FLAG_COMPLETION_BYTES_RECORDED,
+    RECORDED_MANAGED, RECORDED_RANGES,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
@@ -159,7 +162,8 @@ use std::time::Instant;
 
 const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device-type cpu|gpu \
                      --shader-cache DIR [--blobs DIR] \
-                     [--managed one-copy|two-copy] [--until-frame F] [--past-range yes|no] \
+                     [--managed one-copy|two-copy] [--wrong-managed-form yes|no] \
+                     [--until-frame F] [--past-range yes|no] \
                      [--states-only yes|no] [--state-log FILE] [--state-threads N] \
                      [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS] [--video-handle dma-buf|opaque-fd|opaque-win32] \
                      [--check-presents F,...] [--read-device-copies yes|no] [--prepass-width N] \
@@ -179,6 +183,7 @@ fn main() {
     let play_options = [
         "blobs",
         "managed",
+        "wrong-managed-form",
         "until-frame",
         "past-range",
         "states-only",
@@ -764,7 +769,7 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
             return 2;
         }
     };
-    let managed = match options.get("managed").map(String::as_str) {
+    let named = match options.get("managed").map(String::as_str) {
         None => None,
         Some("one-copy") => Some(ManagedCopies::One),
         Some("two-copy") => Some(ManagedCopies::Two),
@@ -774,6 +779,28 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
             ));
             return 2;
         }
+    };
+    let wrong_on_purpose = match options.get("wrong-managed-form").map(String::as_str) {
+        None | Some("no") => false,
+        Some("yes") => true,
+        Some(other) => {
+            report.line(&format!(
+                "error wrong-managed-form: {other} is neither yes nor no"
+            ));
+            return 2;
+        }
+    };
+    let table = match recorded_managed(&PathBuf::from(&options["stream"]), RECORDED_MANAGED) {
+        Ok(row) => row,
+        Err(why) => {
+            report.line(&format!("error managed: {why}"));
+            return 2;
+        }
+    };
+    let managed = ManagedSetting {
+        table,
+        named,
+        wrong_on_purpose,
     };
     let live = match options.get("live-texture") {
         None => None,
@@ -861,10 +888,9 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
             if let Some(line) = backend.managed_digests() {
                 report.line(&line);
             }
-            let backend = match managed {
-                Some(copies) => backend.with_managed(copies),
-                None => backend,
-            };
+            // Before the play, so a play that never ends says it too.
+            report.line(&managed.line());
+            let backend = backend.with_managed(managed);
             let backend = match video {
                 Some(handle) => backend.with_video_handle(handle),
                 None => backend,

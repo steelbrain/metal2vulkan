@@ -90,6 +90,7 @@ pub use judged::{gauge_records, judged_records, HELD};
 use super::args::{arg, data, metal, narrow, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
 use super::dumps::Part;
+use super::managed::{ManagedCopies, ManagedSetting};
 use super::pixels::Shape;
 use super::player::{Backend, CounterRead, Gauges, Made, PlayError, ReadCopy};
 use super::prepass::{Ahead, AheadGrid};
@@ -613,21 +614,6 @@ struct Creation {
     new_kernel: bool,
 }
 
-/// How the device that recorded a stream kept a Managed buffer: Metal's `hasUnifiedMemory`
-/// there. With unified memory a Managed buffer is one copy, so a CPU write needs no
-/// `didModifyRange:`; without it the GPU has a copy of its own, made from the buffer's bytes at
-/// its creation and changed after only by `didModifyRange:`. A stream does not record it: the
-/// player is told it for each stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ManagedCopies {
-    /// Recorded with unified memory: every Managed buffer plays as a Shared one, on every device.
-    One,
-    /// Recorded without it: a Managed buffer plays as the runtime's Managed buffer. A no-copy
-    /// one's GPU copy takes the bytes the stream records before its first use, its nearest record
-    /// of its bytes at creation.
-    Two,
-}
-
 /// A committed command buffer not yet seen retired ([`NewRuntime::commit`]).
 struct InFlight {
     /// Its place in the commit order, from 1.
@@ -702,9 +688,10 @@ pub struct NewRuntime {
     unrecorded_tessellation: render::UnrecordedTessellation,
     /// Each open encoder's command buffer.
     owners: HashMap<u64, u64>,
-    /// How the recording's device kept Managed buffers; `None` where the player was not told,
-    /// and a Managed buffer is refused.
-    managed: Option<ManagedCopies>,
+    /// What the player was told of the recording's Managed buffers before the play.
+    managed: ManagedSetting,
+    /// The play is on a GPU, not a CPU device.
+    gpu: bool,
     /// The host's display library (`with_display_library`), which a library from source of no
     /// arguments is made of.
     display: Option<Vec<u8>>,
@@ -722,7 +709,7 @@ pub struct NewRuntime {
     from_first_use: HashSet<u64>,
     /// Whether the stream told the form itself (`m2v.deviceIdentity`): its no-copy Managed
     /// buffers then carry their bytes at creation.
-    identity: bool,
+    identity: Option<ManagedCopies>,
     /// The Shared buffers a dispatch read before anything recorded reached their bytes.
     unwritten: unwritten::Unwritten,
     /// The host's copies between buffers and the guest's RAM, in the host's one-copy form
@@ -1220,13 +1207,14 @@ impl NewRuntime {
             substitutes: Substitutes::default(),
             unrecorded_tessellation: render::UnrecordedTessellation::default(),
             owners: HashMap::new(),
-            managed: None,
+            managed: ManagedSetting::default(),
+            gpu: device_type == DeviceType::Gpu,
             display: None,
             live: None,
             managed_buffers: 0,
             fresh: HashMap::new(),
             from_first_use: HashSet::new(),
-            identity: false,
+            identity: None,
             unwritten: unwritten::Unwritten::default(),
             guest_ram: guest_ram::GuestRam::default(),
             users: HashMap::new(),
@@ -1267,9 +1255,10 @@ impl NewRuntime {
         self
     }
 
-    /// The backend told how the stream's recording device kept Managed buffers.
-    pub fn with_managed(mut self, copies: ManagedCopies) -> Self {
-        self.managed = Some(copies);
+    /// The backend told what the player knows of how the stream's recording device kept Managed
+    /// buffers, and what the command line asks for.
+    pub fn with_managed(mut self, setting: ManagedSetting) -> Self {
+        self.managed = setting;
         self
     }
 
@@ -1396,20 +1385,11 @@ impl NewRuntime {
         }
     }
 
-    /// How a Managed buffer of `call` plays: as a Shared buffer for a one-copy stream, the
-    /// runtime's Managed buffer for a two-copy one; refused where neither the stream's
-    /// `m2v.deviceIdentity` record nor `--managed` told the player, the refusal saying which
-    /// `--managed` form a recording device of each kind takes.
-    fn managed_form(&mut self, call: &Call) -> Result<ManagedCopies, PlayError> {
-        let copies = self.managed.ok_or_else(|| {
-            refuse(
-                call,
-                "a Managed buffer, and the stream has no m2v.deviceIdentity record to say how \
-                 the recording device kept one: play it with --managed one-copy where that \
-                 device had unified memory (hasUnifiedMemory), --managed two-copy where it had \
-                 not",
-            )
-        })?;
+    /// How a Managed buffer plays: as a Shared buffer for a one-copy stream, the runtime's Managed
+    /// buffer for a two-copy one. Refused where nothing says which the stream is, or the command
+    /// line names the other.
+    fn managed_form(&mut self) -> Result<ManagedCopies, PlayError> {
+        let (copies, _) = self.managed.form(self.identity, self.gpu)?;
         self.managed_buffers += 1;
         Ok(copies)
     }
@@ -1788,11 +1768,11 @@ impl NewRuntime {
         no_copy: Option<imports::NoCopy>,
     ) -> Result<Option<(Object, Made)>, PlayError> {
         let mode = match mode {
-            rt::StorageMode::Managed => match self.managed_form(call)? {
+            rt::StorageMode::Managed => match self.managed_form()? {
                 ManagedCopies::One => rt::StorageMode::Shared,
                 ManagedCopies::Two => {
                     // A stream that tells its form gives a no-copy buffer's bytes at creation.
-                    if no_copy.is_some() && !self.identity && bytes.is_empty() {
+                    if no_copy.is_some() && self.identity.is_none() && bytes.is_empty() {
                         self.fresh.insert(call.result, None);
                     }
                     rt::StorageMode::Managed
@@ -2685,7 +2665,7 @@ impl NewRuntime {
         let mut copy = None;
         let buffer = match storage(call, raw)? {
             rt::StorageMode::Managed if class == rt::MemoryClass::Shared => {
-                match self.managed_form(call)? {
+                match self.managed_form()? {
                     ManagedCopies::One => device.new_buffer(range.block, at, length, None),
                     ManagedCopies::Two if device.has_unified_memory() => {
                         self.seconds.in_block += 1;
@@ -4035,11 +4015,8 @@ impl Backend for NewRuntime {
         lines.extend(ended.map(|(frame, stages)| stages_line(&frame.to_string(), stages)));
         lines.push(stages_line("end", &stages(&metrics)));
         lines.extend(self.makes.lines());
-        if let Some(copies) = self.managed {
-            let from = match self.identity {
-                true => "the stream's device identity",
-                false => "the player's setting",
-            };
+        let managed = self.managed.form(self.identity, self.gpu);
+        if let Ok((copies, from)) = managed {
             let mut line = match copies {
                 ManagedCopies::One => format!(
                     "managed one copy ({from}): {} Managed buffers played as Shared",
@@ -4093,7 +4070,7 @@ impl Backend for NewRuntime {
                 "skipped render encoders {kind} {count}, the first at frame {frame}, call {at}"
             ));
         }
-        if self.managed == Some(ManagedCopies::Two) && self.device.has_unified_memory() {
+        if matches!(managed, Ok((ManagedCopies::Two, _))) && self.device.has_unified_memory() {
             lines.push(self.seconds.line());
         }
         lines.extend(self.no_copies.lines());
@@ -4163,8 +4140,7 @@ impl Backend for NewRuntime {
     }
 
     fn recorded_unified_memory(&mut self, unified: bool) {
-        self.identity = true;
-        self.managed = Some(match unified {
+        self.identity = Some(match unified {
             true => ManagedCopies::One,
             false => ManagedCopies::Two,
         });
