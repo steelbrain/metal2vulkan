@@ -212,7 +212,6 @@ fn per_invocation_arithmetic(callee: &Callee) -> bool {
                 | AirIntrinsic::Pack(_)
                 | AirIntrinsic::Interleave(_)
                 | AirIntrinsic::BoolReduce(_)
-                | AirIntrinsic::SimdgroupSize(_)
         ),
         Callee::Llvm { op, .. } => matches!(
             op,

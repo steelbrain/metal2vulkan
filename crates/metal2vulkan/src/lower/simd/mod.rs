@@ -7,8 +7,8 @@
 //! products, which Metal makes only on an Apple10 GPU and later, as
 //! `Unsupported{SimdgroupMatrix16x16x16, NotImplemented}`.
 //!
-//! **Width.** A Metal simdgroup is 32 lanes on every profile: `get_simdgroup_size` is the constant
-//! 32, and every operation below acts on the 32-lane simdgroup of the calling lane.
+//! **Width.** A Metal simdgroup is 32 lanes on every profile (canonicalization makes
+//! `get_simdgroup_size` the constant 32), and every operation below acts on the 32-lane simdgroup of the calling lane.
 //!
 //! **Tiers.** The function's simd class (`SelectCx::simd`) is raised to `CrossLane(ops)` with the
 //! operation classes the emitted SPIR-V needs, and `device::subgroup::tier` maps it to the tier
@@ -328,8 +328,6 @@ pub struct GroupPlan {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SimdStrategy {
-    /// `get_simdgroup_size`: the constant 32 in the result's form.
-    Width(Form),
     /// `air.all`/`air.any` of a `bool` vector: `OpAll`/`OpAny`.
     VectorVote { all: bool },
     /// `air.is_uniform` whose result nothing observes: the asserted `true`.
@@ -345,7 +343,6 @@ pub enum SimdStrategy {
 impl FamilyStrategy for SimdStrategy {
     fn name(&self, plans: &FamilyPlans) -> Cow<'static, str> {
         match self {
-            SimdStrategy::Width(_) => "simd.width".into(),
             SimdStrategy::VectorVote { .. } => "simd.vector_vote".into(),
             SimdStrategy::Assumed => "simd.assumed_uniform".into(),
             SimdStrategy::Group(g) => group::name(g).into(),
@@ -356,7 +353,7 @@ impl FamilyStrategy for SimdStrategy {
 
     fn words(&self) -> u32 {
         match self {
-            SimdStrategy::Width(_) | SimdStrategy::Assumed => 12,
+            SimdStrategy::Assumed => 12,
             SimdStrategy::VectorVote { .. } => 8,
             SimdStrategy::Group(g) => group::words(g),
             SimdStrategy::Agx(a) => a.words(),
@@ -1240,13 +1237,6 @@ pub fn select(
     }
     check_operands(cx, &call.args)?;
     match op {
-        AirIntrinsic::SimdgroupSize(_) => {
-            let form = form_on(cx.entry, cx.profile, inst.ty)?;
-            if !form.is_int() {
-                return Err(not_lowered());
-            }
-            Ok(SimdStrategy::Width(form))
-        }
         AirIntrinsic::BoolReduce(b) => Ok(SimdStrategy::VectorVote { all: b.all }),
         // The asserted `true` stands for the result only where nothing observes it (it fed
         // `llvm.assume`, which decode drops, directly or through phis). A result read anywhere else

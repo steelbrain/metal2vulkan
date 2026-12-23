@@ -174,3 +174,30 @@ fn a_fragment_s_global_quad_lane_read_stays_a_call() {
     );
     assert_eq!(calls_left(&kernel), 0);
 }
+
+/// `threads_per_simdgroup` as a global variable is the constant 32 before anything lowers it, in a
+/// kernel and in a fragment function: what the size decides folds with it, and no call is left.
+#[test]
+fn a_simdgroup_s_size_is_a_constant() {
+    for fragment in [false, true] {
+        let e = entry_in(fragment, |f| {
+            let i32t = f.module().int(32);
+            let i16t = f.module().int(16);
+            let one = f.module().const_int(i32t, 1);
+            let size = air_call(f, "air.get_simdgroup_size.i32", i32t, &[], &[]);
+            let short = air_call(f, "air.get_simdgroup_size.i16", i16t, &[], &[]);
+            let short = f.push(
+                i32t,
+                InstKind::Cast {
+                    op: CastOp::ZExt,
+                    v: short,
+                },
+            );
+            let less = f.bin(BinOp::Sub, short, one);
+            f.bin(BinOp::Mul, size, less)
+        });
+        let text = body_text(&e);
+        assert!(text.contains("store i32 992"), "{text}");
+        assert!(!text.contains("call"), "{text}");
+    }
+}

@@ -750,14 +750,15 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
         A::Atomic(_) | A::Coherent(_) | A::AsyncCopy(_) => Route::Family(LowerFamily::Access),
         A::Texture(_) => Route::Family(LowerFamily::Texture),
         A::Sampler(_) => Route::Family(LowerFamily::Sampler),
-        A::BoolReduce(_)
-        | A::Group(_)
-        | A::IsUniform(_)
-        | A::SimdgroupSize(_)
-        | A::SimdMatrix(_) => Route::Family(LowerFamily::Simd),
+        A::BoolReduce(_) | A::Group(_) | A::IsUniform(_) | A::SimdMatrix(_) => {
+            Route::Family(LowerFamily::Simd)
+        }
         A::Sync(_) | A::Derivative(_) => Route::Family(LowerFamily::Barrier),
         A::Fragment(_) | A::Interpolate(_) => Route::Family(LowerFamily::Fragment),
         A::MaskVote(_) => Route::Refuse(invariant("a mask's vote survived canonicalization")),
+        A::SimdgroupSize(_) => {
+            Route::Refuse(invariant("a simdgroup's size survived canonicalization"))
+        }
         // A read of an argument the function constants removed, which specialization made.
         A::FunctionConstant(
             FunctionConstant::AbsentRead(_) | FunctionConstant::AbsentMemory(_),

@@ -667,7 +667,6 @@ pub(super) fn emit(
         return Err(cx.fail("a simd instruction out of the value range"));
     };
     let x = match s {
-        SimdStrategy::Width(form) => ops::splat(fb, *form, u64::from(SIMD_WIDTH))?,
         SimdStrategy::Assumed => true_(fb)?,
         SimdStrategy::VectorVote { all } => {
             let a = args(cx, fb, at)?;

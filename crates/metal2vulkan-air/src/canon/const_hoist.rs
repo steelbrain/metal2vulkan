@@ -467,7 +467,6 @@ fn reads_only(op: &AirIntrinsic) -> bool {
         | AirIntrinsic::BoolReduce(_)
         | AirIntrinsic::Group(_)
         | AirIntrinsic::IsUniform(_)
-        | AirIntrinsic::SimdgroupSize(_)
         | AirIntrinsic::GlobalBuiltin(_)
         | AirIntrinsic::WorkItem(_)
         | AirIntrinsic::Sampler(_) => true,

@@ -1,9 +1,10 @@
 //! Sparse conditional constant propagation.
 //!
 //! One standard algorithm (Wegman–Zadeck) per function: an SSA worklist and a flow worklist over
-//! executable edges, a lattice per instruction, and folding by [`Folder`]. Three facts are
+//! executable edges, a lattice per instruction, and folding by [`Folder`]. These facts are
 //! added:
 //!
+//! - `air.get_simdgroup_size` is 32 ([`SIMD_WIDTH`]).
 //! - `air.is_function_constant_defined(@g)` folds to whether `@g`'s constant was supplied, and a
 //!   load from a bound (supplied) function constant folds to its value, like any load from a
 //!   constant global with a known initializer.
@@ -730,6 +731,23 @@ fn is_defined_arg(
         _ => None,
     };
     Some(g)
+}
+
+/// The lanes of a Metal simdgroup, on every Mac GPU.
+const SIMD_WIDTH: u64 = 32;
+
+/// The integer that answers the call `kind` whatever the run computes: a simdgroup's lanes, or
+/// whether a declared constant is supplied.
+fn known_call(
+    kind: &InstKind,
+    consts: &ConstTable,
+    fcs: &HashMap<GlobalId, FcState>,
+) -> Option<u64> {
+    if let (_, AirIntrinsic::SimdgroupSize(_), _) = kind.air_call()? {
+        return Some(SIMD_WIDTH);
+    }
+    let g = is_defined_arg(kind, consts, fcs)??;
+    Some(u64::from(fcs.get(&g).is_some_and(|f| f.supplied)))
 }
 
 /// Per constant, the [`Undefined`] of the global of `fcs` it is the address of where `named` takes
@@ -1628,19 +1646,12 @@ impl<'b> Solver<'b> {
             InstKind::Call(call) if is_fma(&inst.kind) => self
                 .float_fold((false, call.fmf), &call.args, ty, cx, m)?
                 .unwrap_or(Lat::Bottom),
-            kind @ InstKind::Call(_) => match is_defined_arg(kind, cx.folder.consts, cx.fcs) {
-                Some(Some(g)) => {
-                    let supplied = cx.fcs.get(&g).is_some_and(|f| f.supplied);
-                    let c = cx.folder.consts.intern(
-                        Constant {
-                            ty,
-                            value: Const::Int(u64::from(supplied)),
-                        },
-                        m,
-                    )?;
-                    Lat::Const(c)
+            kind @ InstKind::Call(_) => match known_call(kind, cx.folder.consts, cx.fcs) {
+                Some(x) => {
+                    let value = Const::Int(x);
+                    Lat::Const(cx.folder.consts.intern(Constant { ty, value }, m)?)
                 }
-                _ => Lat::Bottom,
+                None => Lat::Bottom,
             },
             InstKind::Br { dest, .. } => return self.flow_to((b, *dest), m, held),
             InstKind::CondBr { c, t, f, .. } => {
@@ -1834,7 +1845,7 @@ impl<'b> Solver<'b> {
                     || is_normalize(&inst.kind)
                     || int_op(&inst.kind).is_some()
                     || is_fma(&inst.kind)
-                    || is_defined_arg(&inst.kind, cx.folder.consts, cx.fcs).is_some();
+                    || known_call(&inst.kind, cx.folder.consts, cx.fcs).is_some();
                 match (&inst.kind, lat) {
                     // A field's address constant serves the loads it folds; the instruction stays,
                     // and goes when nothing uses it.
