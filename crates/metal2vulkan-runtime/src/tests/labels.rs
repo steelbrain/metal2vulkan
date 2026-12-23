@@ -621,6 +621,7 @@ labels! {
     FloatDepthUpload = "float_depth_upload",
     Floor = "floor",
     FormedMakes = "formed_makes",
+    FragmentFloatAtomics = "fragment_float_atomics",
     FragmentSimdFills = "fragment_simd_fills",
     FragmentSubgroupSize = "fragment_subgroup_size",
     FrameCounts = "frame_counts",

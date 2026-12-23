@@ -40,7 +40,8 @@
 //! Vulkan's, as for every other helper lane, and is the form every profile with it takes;
 //! `MaximallyReconvergesKHR`, which an entry with a subgroup operation declares where the profile
 //! has it (`lower::simd`), keeps such a helper a lane of later subgroup operations. Demote needs no guard: Vulkan helper invocations have no memory side effects and
-//! their outputs are discarded.
+//! their outputs are discarded. An atomic that is a loop skips every helper, a demoted invocation
+//! among them, for its exit's sake (`lower::access::atomic`).
 //!
 //! **A quad of helpers alone**. Metal drops a quad whose every thread is discarded from the
 //! simdgroup. Vulkan leaves that to the implementation: one whose four invocations are all helpers

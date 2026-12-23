@@ -173,6 +173,9 @@ pub struct FragmentPlan {
     pub terminate_invocation: bool,
     /// The function asks whether its thread is a helper (`IsHelperThread`).
     pub helper_queries: bool,
+    /// An atomic of the function is a compare-and-swap loop, which a helper skips (`access::atomic`):
+    /// the values atomics answer a helper are undefined, so its exit need never hold there.
+    pub helper_loops: bool,
     /// The interpolation reads at a constant sample or offset where some of the quad may have
     /// left (`FragmentStrategy::Hoisted`), by instruction: [`emit_entry`] makes each in the
     /// function's first block, where every invocation of the quad runs, and holds its value.
@@ -242,10 +245,15 @@ impl FragmentPlan {
     }
 
     /// The function reads the `HelperInvocation` input: before a whole-quad exit of predicated
-    /// sites, or for a helper query where no site demotes.
+    /// sites, or to tell a helper where no site demotes.
     fn reads_helper_input(&self) -> bool {
         (self.predicated() && !self.quad_exits.is_empty())
-            || (self.helper_queries && !self.demotes())
+            || (self.tells_helpers() && !self.demotes())
+    }
+
+    /// The function tells its helpers from its other invocations ([`is_helper`]).
+    fn tells_helpers(&self) -> bool {
+        self.helper_queries || self.helper_loops
     }
 
     /// The function declares `discarded`: a predicated site, or inside an interlocked body a
@@ -628,9 +636,9 @@ pub fn emit_quad_exit(
 /// input, or'd with a predicated discard's `discarded` (a predicated invocation is no Vulkan
 /// helper, and Metal's discarded thread is one). A terminating discard leaves no invocation to ask.
 /// No thread of another stage is a helper (measured).
-fn is_helper(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+pub fn is_helper(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     let fp = &cx.plan.families.fragment;
-    if !fp.helper_queries {
+    if !fp.tells_helpers() {
         return bool_const(fb, false);
     }
     if fp.demotes() {

@@ -52,6 +52,9 @@
 //! do, while `OpAtomicFMinEXT` leaves NaN operands to the device), and LLVM's `nand`,
 //! `uinc_wrap`, and `udec_wrap` (on `u32` or `u64` words). The loop is lock-free (a failed exchange
 //! means another invocation's succeeded) but not statically bounded; it opens a builder loop.
+//! In a fragment function a helper invocation skips the loop and answers 0: Vulkan leaves the
+//! values atomics answer a helper undefined ("Helper Invocations"), so its exchange need never
+//! answer the word it read, and Mesa's ANV and RADV leave the answer's register as it was.
 //!
 //! **Scope and order.** The scope is the memory's: `Device` for buffers, `Workgroup` for the
 //! arena (an LLVM `syncscope("singlethread")` atomic takes the same scope, which is only stronger,
@@ -106,6 +109,7 @@ use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Capability, Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
+use crate::lower::fragment;
 use crate::lower::select::SelectCx;
 use crate::lower::sync::{barrier, memory_model};
 use crate::memory::arena::{Arena, ArenaMem};
@@ -229,6 +233,11 @@ pub struct AtomicAccess {
     pub total: bool,
 }
 
+/// The most words a loop takes to skip a helper: the helper input's variable, decoration and
+/// interface entry, its load, a predicate's load, the `or`, the `not`, and the selection with its
+/// answer's phi.
+const HELPER_WORDS: u32 = 56;
+
 impl AtomicAccess {
     /// The census name (`access.atomic.<memory>.<kind>[<reach>][.checked]`) in the finished plan
     /// `slots`: `.checked` when an access is checked in the shader as emitted (a buffer target by
@@ -267,9 +276,9 @@ impl AtomicAccess {
     pub fn words(&self) -> u32 {
         let op: u32 = match self.kind {
             // The field's shift and mask, and a loop around the word's exchange.
-            _ if self.narrow.is_some() && self.opens_loop() => 256,
+            _ if self.narrow.is_some() && self.opens_loop() => 256 + HELPER_WORDS,
             _ if self.narrow.is_some() => 48,
-            AtomicKind::Cas(_) => 176,
+            AtomicKind::Cas(_) => 176 + HELPER_WORDS,
             AtomicKind::CompareExchange => 56,
             _ => 24,
         };
@@ -305,6 +314,12 @@ impl AtomicAccess {
             Some(_) => narrow::loops(self.kind),
             None => matches!(self.kind, AtomicKind::Cas(_)),
         }
+    }
+
+    /// Whether a helper invocation skips the atomic, in a function of `stage`: a fragment
+    /// function's loop, whose exit depends on what the exchange answers.
+    fn skips_helpers(&self, stage: Stage) -> bool {
+        stage == Stage::Fragment && self.opens_loop()
     }
 }
 
@@ -721,7 +736,7 @@ pub fn select(
     if r.seq_cst {
         barrier::total_order(cx);
     }
-    Ok(Some(AtomicAccess {
+    let access = AtomicAccess {
         mem,
         kind: r.kind,
         value,
@@ -750,7 +765,11 @@ pub fn select(
                 ..f
             },
         }),
-    }))
+    };
+    if access.skips_helpers(cx.stage) {
+        cx.families.fragment.helper_loops = true;
+    }
+    Ok(Some(access))
 }
 
 /// The atomic `r` (instruction `inst`) on a word of the private arena: the leaf of its value type,
@@ -888,6 +907,9 @@ struct Op {
     /// Acquire on the atomic's own memory: a compare-and-swap loop's read of the word, which the
     /// loop's exit depends on (a spin read, [`spin`]).
     reload: Semantics,
+    /// Whether the invocation is no helper, of an atomic a helper skips
+    /// ([`AtomicAccess::skips_helpers`]).
+    live: Option<SValue>,
 }
 
 impl Op {
@@ -1052,6 +1074,9 @@ struct At {
 
 /// Apply `o` at `at`: the old value (`None` for a store).
 fn apply(fb: &mut FunctionBuilder<'_>, at: At, o: Op) -> BResult<Option<SValue>> {
+    if let Some(live) = o.live {
+        return guarded(fb, live, at, Op { live: None, ..o });
+    }
     let p = at.p;
     if let Some(bits) = o.narrow {
         let shift = at.shift.ok_or_else(dangling)?;
@@ -1080,7 +1105,8 @@ fn apply(fb: &mut FunctionBuilder<'_>, at: At, o: Op) -> BResult<Option<SValue>>
     }))
 }
 
-/// Apply `o` at `at` only when `inb` holds: 0 (or nothing) out of bounds.
+/// Apply `o` at `at` only when `inb` holds: 0 (or nothing) where it does not, out of bounds or in a
+/// helper.
 fn guarded(fb: &mut FunctionBuilder<'_>, inb: SValue, at: At, o: Op) -> BResult<Option<SValue>> {
     let then: ArmFn<'_, ()> =
         Box::new(move |fb, _| Ok(ArmEnd::FallThrough(apply(fb, at, o)?.into_iter().collect())));
@@ -1265,6 +1291,13 @@ pub fn emit(
     if let Some(sem) = fence.filter(|_| a.kind == AtomicKind::Load) {
         total_fence(cx, fb, sem)?;
     }
+    let live = match a.skips_helpers(cx.plan.stage) {
+        true => {
+            let helper = fragment::is_helper(cx, fb)?;
+            Some(fb.unary(UnOp::LogicalNot, helper)?)
+        }
+        false => None,
+    };
     let o = Op {
         kind: a.kind,
         scope,
@@ -1276,6 +1309,7 @@ pub fn emit(
         value,
         comparator,
         reload: barrier::semantics(own, MemoryOrder::Acquire, model),
+        live,
     };
     let result = match &a.mem {
         AtomicMem::Private(leaf) => on_private(cx, fb, leaf, o, a.float)?,

@@ -9,7 +9,9 @@
 //!   `OpIsHelperInvocationEXT` where a discard demotes, which a demoted invocation answers too;
 //!   else the `HelperInvocation` input, or'd with a predicated discard's `discarded`, on
 //!   `moltenvk-m3` with and without `shaderDemoteToHelperInvocation`. Where the toolchain is
-//!   present, MoltenVK's MSL conversion of each module compiles.
+//!   present, MoltenVK's MSL conversion of each module compiles;
+//! - in `engine/fragment_float_atomics`' fragment functions a helper skips every loop a float
+//!   atomic is, asked the same way.
 //!
 //! No GPU is used. `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
@@ -328,4 +330,80 @@ fn kernel_threads_are_no_helpers_emulated() {
             SubgroupSize::W64,
         ],
     );
+}
+
+/// The compare-and-swap loops of `words` (its loop merges), and how many of them lie in a selection
+/// taken where the invocation is no helper: the last conditional branch before the loop asks for
+/// the opposite of the `HelperInvocation` input or of `OpIsHelperInvocationEXT`.
+fn loops_and_skipped(words: &[u32]) -> (usize, usize) {
+    use crate::spv::{BuiltIn, Decoration, Op};
+    let input = (instructions(words, Op::Decorate).iter())
+        .find(|d| {
+            d[1] == Decoration::BuiltIn as u32
+                && d.get(2) == Some(&(BuiltIn::HelperInvocation as u32))
+        })
+        .map(|d| d[0]);
+    let mut helper = Vec::new();
+    let mut live = Vec::new();
+    let (mut loops, mut skipped) = (0, 0);
+    let mut asked = false;
+    let mut at = 5;
+    while at < words.len() {
+        let count = (words[at] >> 16) as usize;
+        let of = &words[at + 1..at + count.max(1)];
+        match words[at] & 0xffff {
+            op if op == Op::IsHelperInvocationEXT as u32 => helper.push(of[1]),
+            op if op == Op::Load as u32 && Some(of[2]) == input => helper.push(of[1]),
+            op if op == Op::LogicalNot as u32 && helper.contains(&of[2]) => live.push(of[1]),
+            op if op == Op::BranchConditional as u32 => asked = live.contains(&of[0]),
+            op if op == Op::LoopMerge as u32 => {
+                loops += 1;
+                skipped += usize::from(asked);
+            }
+            _ => {}
+        }
+        at += count.max(1);
+    }
+    (loops, skipped)
+}
+
+/// A float atomic is a compare-and-swap loop, whose only exit asks what the exchange answered, and
+/// Vulkan leaves what an atomic answers a helper undefined: in a fragment function every such loop
+/// is skipped by the helpers, a demoted invocation among them. A kernel's has no helper to ask for.
+#[test]
+fn a_fragment_function_s_helpers_skip_its_exchange_loops() {
+    let Some(bc) = fixture("fragment_float_atomics") else {
+        return;
+    };
+    let mut demoting = 0;
+    for stem in ["moltenvk-m3", "runtime-floor", "lavapipe", "intel-arl-anv"] {
+        let p = profile(stem).expect("profile");
+        for (entry, loops, skipped) in [
+            ("ffa_both", 2, 2),
+            ("ffa_after_discard", 2, 2),
+            ("ffa_kernel", 1, 0),
+        ] {
+            let of = asked(&bc, entry, stem, &p);
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: {e}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry} on {stem}: L3: {e}"));
+            assert_eq!(
+                loops_and_skipped(&words),
+                (loops, skipped),
+                "{entry} on {stem}: the loops, and those a helper skips"
+            );
+            let demotes = of.form == Some(DiscardForm::Demote);
+            demoting += usize::from(demotes);
+            assert_eq!(
+                (of.queries, of.input),
+                match (skipped, demotes) {
+                    (0, _) => (0, false),
+                    (_, true) => (skipped, false),
+                    (_, false) => (0, true),
+                },
+                "{entry} on {stem}: how it tells a helper"
+            );
+        }
+    }
+    assert!(demoting > 0, "no profile demotes");
 }
