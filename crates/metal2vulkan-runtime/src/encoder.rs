@@ -1843,9 +1843,11 @@ impl ComputeCommandEncoder {
             declared: &self.declared,
             rows: self.facts.rows,
             indirect: match grid {
-                Grid::Indirect(buffer, _) => {
-                    Some(([buffer.id(), buffer.tracked_id()], buffer.span()))
-                }
+                Grid::Indirect(buffer, _) => Some((
+                    [buffer.id(), buffer.tracked_id()],
+                    buffer.span(),
+                    BufferObject::object(buffer).placement(),
+                )),
                 Grid::Direct(_) => None,
             },
         };
@@ -2979,8 +2981,9 @@ pub(crate) struct Accesses<'a> {
     /// The texture slots that take their textures' rows (`DispatchFacts::rows`): each reaches its
     /// texture's bytes in the buffer, as a buffer slot does, and not its image.
     rows: u128,
-    /// An indirect dispatch's buffer: its ids in the hazard sets and its memory.
-    indirect: Option<([u32; 2], Span)>,
+    /// An indirect dispatch's buffer: its ids in the hazard sets, its memory, and its placement
+    /// where it lies in a heap.
+    indirect: Option<([u32; 2], Span, Option<&'a Arc<Placement>>)>,
 }
 
 impl Accesses<'_> {
@@ -3017,7 +3020,7 @@ impl Accesses<'_> {
                     .iter()
                     .map(move |&([own, tracked], access, ..)| ([tracked, own], access)),
             )
-            .chain((self.indirect).map(|([own, tracked], _)| ([tracked, own], Access::Read)))
+            .chain((self.indirect).map(|([own, tracked], ..)| ([tracked, own], Access::Read)))
     }
 
     /// Each resource the dispatch of a kernel of `interface` reaches, as the copies over buffers
@@ -3053,12 +3056,13 @@ impl Accesses<'_> {
             });
         let indirect = (self.indirect)
             .filter(|_| buffers && !written)
-            .map(|(_, span)| (Reached::Buffer(span), Access::Read));
+            .map(|(_, span, _)| (Reached::Buffer(span), Access::Read));
         slots.chain(textures).chain(declared).chain(indirect)
     }
 
-    /// Each heap placement the dispatch of a kernel of `interface` touches through its slots and
-    /// declarations, with its access: `None` for a resource in no heap (`crate::alias`).
+    /// Each heap placement the dispatch of a kernel of `interface` touches through its slots, its
+    /// declarations and an indirect one's arguments, with its access: `None` for a resource in no
+    /// heap (`crate::alias`).
     pub(crate) fn places<'b>(
         &'b self,
         interface: &'b Interface,
@@ -3082,7 +3086,8 @@ impl Accesses<'_> {
         });
         let declared =
             (self.declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
-        slots.chain(textures).chain(declared)
+        let indirect = (self.indirect).map(|(.., place)| (place, Access::Read));
+        slots.chain(textures).chain(declared).chain(indirect)
     }
 }
 
