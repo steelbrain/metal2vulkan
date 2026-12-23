@@ -615,9 +615,6 @@ pub(super) struct Accesses {
     pub list: Vec<Access>,
     /// By block: the positions of the barriers that order threadgroup memory, ascending.
     pub barriers: Vec<Vec<u32>>,
-    /// By block: the index of the first instruction after the PHIs, and of the terminator.
-    pub first: Vec<u32>,
-    pub term: Vec<u32>,
     /// By block: the range of `list` holding the block's accesses.
     pub range: Vec<(u32, u32)>,
     /// Some access writes.
@@ -725,7 +722,7 @@ fn ordering_barrier(op: &AirIntrinsic, space: Space) -> bool {
 }
 
 impl Accesses {
-    /// The accesses, barriers, and block shapes of `body`.
+    /// The accesses and barriers of `body`.
     pub fn of(
         e: &Entry,
         body: &Body,
@@ -760,25 +757,17 @@ impl Accesses {
         let mut acc = Accesses {
             list: Vec::new(),
             barriers: Vec::new(),
-            first: Vec::new(),
-            term: Vec::new(),
             range: Vec::new(),
             writes: false,
         };
         m.reserve(&mut acc.barriers, nb)?;
-        m.reserve(&mut acc.first, nb)?;
-        m.reserve(&mut acc.term, nb)?;
         m.reserve(&mut acc.range, nb)?;
-        for (b, block) in body.blocks.iter() {
+        for (b, _) in body.blocks.iter() {
             m.tick(1)?;
             let start = u32::try_from(acc.list.len()).unwrap_or(u32::MAX);
             let mut bars = Vec::new();
-            let mut first = None;
             for (pos, (at, inst)) in body.block_insts(b).enumerate() {
                 let pos = u32::try_from(pos).unwrap_or(u32::MAX);
-                if first.is_none() && !matches!(inst.kind, InstKind::Phi { .. }) {
-                    first = Some(pos);
-                }
                 let mut push = |a: Access, m: &mut Meter| -> Result<(), Error> {
                     acc.writes |= a.write;
                     m.grow(&mut acc.list, 1)?;
@@ -923,20 +912,20 @@ impl Accesses {
             let end = u32::try_from(acc.list.len()).unwrap_or(u32::MAX);
             acc.range.push((start, end));
             acc.barriers.push(bars);
-            let len = u32::try_from(block.len()).unwrap_or(u32::MAX);
-            acc.first.push(first.unwrap_or(0));
-            acc.term.push(len.saturating_sub(1));
         }
         m.release(crate::budget::vec_bytes(&uses));
         Ok(acc)
     }
 
+    /// The accesses of block `b`, as a range of the list.
+    pub fn range_of(&self, b: BlockId) -> (u32, u32) {
+        self.range.get(b.index()).copied().unwrap_or((0, 0))
+    }
+
     /// The accesses of block `b`, in order.
     pub fn in_block(&self, b: BlockId) -> &[Access] {
-        self.range
-            .get(b.index())
-            .and_then(|&(s, e)| self.list.get(s as usize..e as usize))
-            .unwrap_or(&[])
+        let (start, end) = self.range_of(b);
+        self.list.get(start as usize..end as usize).unwrap_or(&[])
     }
 
     /// The first ordering barrier of block `b` after position `pos` (`None`: none).
@@ -951,6 +940,11 @@ impl Accesses {
         self.barriers
             .get(b.index())
             .and_then(|v| v.first().copied())
+    }
+
+    /// The last ordering barrier of block `b`.
+    pub fn last_barrier(&self, b: BlockId) -> Option<u32> {
+        self.barriers.get(b.index()).and_then(|v| v.last().copied())
     }
 
     /// Whether block `b` holds an ordering barrier.
@@ -1409,17 +1403,14 @@ impl<'a> AddrFacts<'a> {
         Ok((c, off))
     }
 
-    /// Append to `program` the steps that compute integer `v` at a place of a thread
-    /// ([`Lanes`], [`run_lanes`]), in its width: a constant; the thread's index in its
-    /// threadgroup (`p`) or in its simdgroup (`p mod 32`); where each simdgroup lies within one
-    /// row, the `x` of its position in its threadgroup (`p`), a scalar or a position vector's
-    /// component 0; and additions, subtractions, multiplications, bitwise operations, shifts,
-    /// unsigned divisions and remainders, extensions, truncations and freezes of such values and
-    /// phis of one such value, each wrapping at its width as the operation does. A shift by the
-    /// width or more and a division or remainder by 0 have no value at the place they happen at
-    /// ([`run_lanes`]). `None` for anything else. `basis` records what the value reads of the
-    /// thread (an index and a position together are `None`: they are one place only in a single
-    /// row), and `ops` counts the values visited, at most [`MAX_LANE_OPS`].
+    /// Append to `program` the steps that compute integer `v` at a place of a thread ([`Lanes`],
+    /// [`run_lanes`]), in its width: a constant; the thread's index in its threadgroup (`p`) or in
+    /// its simdgroup (`p mod 32`); and additions, subtractions, multiplications, bitwise
+    /// operations, shifts, unsigned divisions and remainders, extensions, truncations and freezes
+    /// of such values and phis of one such value, each wrapping at its width as the operation does.
+    /// A shift by the width or more and a division or remainder by 0 have no value at the place
+    /// they happen at ([`run_lanes`]). `None` for anything else. `basis` records what the value
+    /// reads of the thread, and `ops` counts the values visited, at most [`MAX_LANE_OPS`].
     fn lane_program(
         &self,
         v: Value,
@@ -1514,10 +1505,9 @@ impl<'a> AddrFacts<'a> {
                 _ => return Ok(None),
             },
         };
-        *basis = match (*basis, place) {
-            (Basis::Lane, b) | (b, Basis::Lane) => b,
-            (Basis::Index, Basis::Index) => Basis::Index,
-        };
+        if place == Basis::Index {
+            *basis = Basis::Index;
+        }
         m.grow(program, 1)?;
         program.push(LaneOp::Place {
             lane: place == Basis::Lane,

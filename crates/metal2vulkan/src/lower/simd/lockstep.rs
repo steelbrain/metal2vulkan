@@ -49,13 +49,12 @@
 //!   through the extensions of that order, so a guard on `t` widened once meets an index
 //!   widened from `t` straight to its own width (a `ushort` `t` tested as a `uint`); an
 //!   extension of the other kind does not, its value differing in that order;
-//! - one base in every thread of the simdgroup plus an offset computed from the thread's place
-//!   and constants alone (its index in the threadgroup or the simdgroup, or, where each simdgroup
-//!   lies within one row, the `x` of its position), whose bytes meet at no two lanes of any
-//!   simdgroup: both offsets evaluated at each of a threadgroup's 1024 places, a simdgroup being
-//!   the 32 from a multiple of 32 (`facts::Lanes`). It is exact for strides of any size, where
-//!   the lattice above needs powers of two (`4 (t >> 3) + 144 (t & 7)` against the same plus 64
-//!   bytes takes none, `12 t` against `12 t + 36` keeps its barrier: lanes 3 apart meet).
+//! - one base in every thread of the simdgroup plus an offset computed from the thread's place and
+//!   constants alone (its index in the threadgroup or the simdgroup), whose bytes meet at no two
+//!   lanes of any simdgroup: both offsets evaluated at each of a threadgroup's 1024 places, a
+//!   simdgroup being the 32 from a multiple of 32 (`facts::Lanes`). It is exact for strides of any
+//!   size, where the lattice above needs powers of two (`4 (t >> 3) + 144 (t & 7)` against the same
+//!   plus 64 bytes forms no pair, `12 t` against `12 t + 36` does: lanes 3 apart meet).
 //!
 //! An anchor or row index differs between threads when it depends on the thread through
 //! `thread_index_in_simdgroup` or `thread_index_in_threadgroup` and exact additions, scalings,
@@ -87,20 +86,13 @@
 //! of a simdgroup at most runs: both run only where one value that differs between any two threads
 //! of the simdgroup, as an index above may, equals one value they share (`if (tid == 0)`), both
 //! computed outside every loop holding the pair. Any other pair may conflict, which is the sound
-//! side: the cost of a false conflict is a barrier. Pairs on a path through a loop's back edge are
+//! side: the cost of a false conflict is a note. Pairs on a path through a loop's back edge are
 //! conflicts across iterations, and only values computed outside every loop holding the pair clear
 //! them (for a stepping counter, its start). Two threads executing the same instruction are left
 //! alone: lockstep orders instructions, not the threads of one.
 //!
-//! **The search.** Each conflicting pair is answered with the place one barrier would order it
-//! at, on every barrier-free path from `a` to `b`: right after `a`, right before `b`, at the start
-//! of a block `Z` every such path crosses (a post-dominator of `a`'s block that dominates `b`'s but
-//! not `a`'s), or, for a pair across iterations, in the header of a loop holding both that no
-//! barrier-free path from `a` to `b` avoids. A place uniform across the threadgroup
-//! (`uniform::Uniformity::under_barriers`, which takes Metal's barrier contract) answers it with a
-//! threadgroup barrier, else one uniform within each simdgroup with a simdgroup barrier, else a
-//! simdgroup barrier right before `b`. [`search`] tries no pair a place it found already answers,
-//! and the kernel's first pair ends the search: no barrier is inserted.
+//! **The search.** [`search`] tries the pairs until the first that conflicts: only whether the
+//! kernel holds one is asked.
 //!
 //! **Device memory**. The same holds for a kernel's buffers: a lane may read a device word another
 //! lane of its simdgroup stored one instruction earlier, and Apple's lockstep orders the pair where
@@ -121,64 +113,29 @@
 //!
 //! The analysis is metered: work per instruction, per block reached, and per pair, the lane checks
 //! sixteen steps to a unit (their steps are that much cheaper), and its tables are charged while
-//! they live. The pair search ([`search`]) does not try a pair whose barrier is
-//! already wanted, and stops walking where every pair beyond has its barrier, so a long
-//! barrier-free body whose pairs conflict costs about linear work in its blocks.
+//! they live.
 
 mod facts;
 mod search;
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::Stage as AbiStage;
-use crate::air::ir::{BlockId, Idx, TypeLayouts};
+use crate::air::ir::{BlockId, TypeLayouts};
 use crate::air::{Entry, Lockstep};
-use crate::budget::{tree_bytes, Meter};
+use crate::budget::Meter;
 use crate::error::Error;
-use crate::graph::{LoopForest, PostDomTree};
+use crate::graph::LoopForest;
 
 use super::uniform::{Among, Uniformity};
 use facts::{Access, Accesses, Addr, AddrFacts, Row, Space, Spread, LANE_STEPS_PER_UNIT};
-use search::Search;
 
-/// The barrier one position of a block needs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Order {
-    /// `threadgroup_barrier(mem_threadgroup)`.
-    Threadgroup,
-    /// `simdgroup_barrier(mem_threadgroup)`, exact where it stands.
-    Simdgroup,
-    /// `simdgroup_barrier(mem_threadgroup)`, exact on emulated simdgroups only.
-    Emulated,
-}
-
-/// The positions of one block where a barrier orders a pair: before the instruction at index
-/// `lo..=hi`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Want {
-    block: u32,
-    order: Order,
-    hi: u32,
-    lo: u32,
-}
-
-/// The ways a block reaches another on barrier-free paths.
-mod via {
-    /// A path that crosses no retreating edge.
-    pub const SAME: u8 = 1;
-    /// A path that crosses a retreating edge (a later iteration of a loop).
-    pub const CROSS: u8 = 2;
-}
-
-/// The facts the placement reads.
+/// The facts a pair is judged by.
 struct Shape<'a> {
     e: &'a Entry,
     acc: &'a Accesses,
-    /// Uniformity among the threads of a workgroup, and of a simdgroup.
-    u: &'a Uniformity,
+    /// Uniformity among the threads of a simdgroup.
     us: &'a Uniformity,
-    pdom: &'a PostDomTree<BlockId>,
     loops: &'a LoopForest<BlockId>,
     /// The lane steps `facts::Lanes::apart` took since the search last charged them.
     lanes_work: Cell<u64>,
@@ -193,123 +150,6 @@ impl Shape<'_> {
         u32::try_from(steps / LANE_STEPS_PER_UNIT).unwrap_or(u32::MAX)
     }
 
-    /// Every thread of a simdgroup executes block `b` together.
-    fn sg(&self, b: BlockId) -> bool {
-        self.wg(b) || self.us.is_uniform(b)
-    }
-
-    /// Every thread of the threadgroup executes block `b` together.
-    fn wg(&self, b: BlockId) -> bool {
-        self.u.is_uniform(b)
-    }
-
-    fn first(&self, b: BlockId) -> u32 {
-        self.acc.first.get(b.index()).copied().unwrap_or(0)
-    }
-
-    fn term(&self, b: BlockId) -> u32 {
-        self.acc.term.get(b.index()).copied().unwrap_or(0)
-    }
-
-    /// The interval of the pair `a` then `b`, with `b` reached as `flags` say, and whether it
-    /// was reached inside `a`'s block (`inb`): after `a`, and before `b` when `b` follows in the
-    /// block.
-    fn after(&self, a: &Access, b: &Access, inb: bool) -> (u32, u32) {
-        let hi = if inb { b.pos } else { self.term(a.block) };
-        (a.pos.saturating_add(1), hi)
-    }
-
-    /// The interval before `b`.
-    fn before(&self, a: &Access, b: &Access, inb: bool) -> (u32, u32) {
-        let lo = if inb {
-            a.pos.saturating_add(1)
-        } else {
-            self.first(b.block)
-        };
-        (lo, b.pos)
-    }
-
-    /// Where a barrier orders the conflicting pair `a` then `b`.
-    fn place(
-        &self,
-        (a, b): (&Access, &Access),
-        inb: bool,
-        avoid: &mut Avoid,
-        m: &mut Meter,
-    ) -> Result<Want, Error> {
-        let (x, y) = (a.block, b.block);
-        let want = |block: BlockId, order, (lo, hi): (u32, u32)| Want {
-            block: block.raw(),
-            order,
-            hi,
-            lo,
-        };
-        if self.wg(x) {
-            return Ok(want(x, Order::Threadgroup, self.after(a, b, inb)));
-        }
-        if self.wg(y) {
-            return Ok(want(y, Order::Threadgroup, self.before(a, b, inb)));
-        }
-        // A block every path from `a` to `b` crosses: it post-dominates `a`'s block, dominates
-        // `b`'s, and does not dominate `a`'s (so a path reaching `a` without it must take it to
-        // reach `b`).
-        let mut z = self.pdom.ipdom(x);
-        let mut steps = 0u32;
-        let mut simd_z = None;
-        while let Some(zb) = z {
-            m.tick(1)?;
-            steps += 1;
-            if zb == y || steps > 64 {
-                break;
-            }
-            if self.e.dom.dominates(zb, y) && !self.e.dom.dominates(zb, x) {
-                if self.wg(zb) {
-                    let at = (self.first(zb), self.term(zb));
-                    return Ok(want(zb, Order::Threadgroup, at));
-                }
-                if self.sg(zb) && simd_z.is_none() {
-                    simd_z = Some(zb);
-                }
-            }
-            z = self.pdom.ipdom(zb);
-        }
-        // The same positions where every thread of the simdgroup runs the barrier together.
-        if self.sg(x) {
-            return Ok(want(x, Order::Simdgroup, self.after(a, b, inb)));
-        }
-        if self.sg(y) {
-            return Ok(want(y, Order::Simdgroup, self.before(a, b, inb)));
-        }
-        if let Some(zb) = simd_z {
-            let at = (self.first(zb), self.term(zb));
-            return Ok(want(zb, Order::Simdgroup, at));
-        }
-        // Across a back edge: the header of a loop holding both that every barrier-free path
-        // from `a` to `b` enters (a later iteration starts there).
-        if !inb {
-            let mut l = self.loops.innermost(x);
-            while let Some(lp) = l {
-                m.tick(1)?;
-                l = self.loops.parent(lp);
-                let h = self.loops.header(lp);
-                if h == x || h == y || !self.loops.contains(lp, y) || !(self.wg(h) || self.sg(h)) {
-                    continue;
-                }
-                if !avoid.reaches(self, (x, h), y, m)? {
-                    let order = if self.wg(h) {
-                        Order::Threadgroup
-                    } else {
-                        Order::Simdgroup
-                    };
-                    return Ok(want(h, order, (self.first(h), self.term(h))));
-                }
-            }
-        }
-        Ok(want(y, Order::Emulated, self.before(a, b, inb)))
-    }
-}
-
-impl Shape<'_> {
     /// Whether `a` then `b` may touch one byte from two threads of one simdgroup in an order
     /// that matters, `b` reached across a back edge when `cross`.
     fn conflict(&self, (a, fa): (&Access, &Addr), (b, fb): (&Access, &Addr), cross: bool) -> bool {
@@ -360,7 +200,7 @@ impl Shape<'_> {
             && a.at == b.at
             && a.stored.is_some()
             && !a.read
-            && self.sg(a.block)
+            && self.us.is_uniform(a.block)
             && fa
                 .leaves
                 .as_ref()
@@ -522,57 +362,10 @@ fn apart(
     }
 }
 
-/// By a block and a block to avoid: the blocks reached from the end of the first on
-/// barrier-free paths that never enter the second, computed on demand and kept.
-struct Avoid {
-    memo: BTreeMap<(u32, u32), Vec<BlockId>>,
-}
-
-impl Avoid {
-    /// Whether `y` is reached from the end of `x` on a barrier-free path that avoids `h`.
-    fn reaches(
-        &mut self,
-        s: &Shape<'_>,
-        (x, h): (BlockId, BlockId),
-        y: BlockId,
-        m: &mut Meter,
-    ) -> Result<bool, Error> {
-        let key = (x.raw(), h.raw());
-        if let std::collections::btree_map::Entry::Vacant(slot) = self.memo.entry(key) {
-            let cfg = &s.e.cfg;
-            let mut seen: BTreeSet<BlockId> = BTreeSet::new();
-            let mut stack: Vec<BlockId> = Vec::new();
-            m.grow(&mut stack, cfg.successors(x).len())?;
-            stack.extend(cfg.successors(x).filter(|&t| t != h));
-            while let Some(z) = stack.pop() {
-                m.tick(1)?;
-                if !seen.insert(z) {
-                    continue;
-                }
-                m.charge(tree_bytes(1, std::mem::size_of::<BlockId>()))?;
-                if !s.acc.has_barrier(z) {
-                    m.grow(&mut stack, cfg.successors(z).len())?;
-                    stack.extend(cfg.successors(z).filter(|&t| t != h));
-                }
-            }
-            m.release(crate::budget::vec_bytes(&stack));
-            m.charge(tree_bytes(
-                1,
-                std::mem::size_of::<((u32, u32), Vec<BlockId>)>(),
-            ))?;
-            slot.insert(seen.into_iter().collect());
-        }
-        Ok(self
-            .memo
-            .get(&key)
-            .is_some_and(|list| list.binary_search(&y).is_ok()))
-    }
-}
-
 /// Find the pairs of kernel `e`'s threadgroup-memory and device-memory accesses that only Apple's
 /// simdgroup lockstep orders (see the module documentation), and record whether it holds one
-/// ([`Lockstep::unordered`]). No barrier is inserted: the entry is returned as it came, its
-/// pairs left as the program wrote them. An entry of another stage is returned unchanged.
+/// ([`Lockstep::unordered`]). The body stays as the program wrote it. An entry of another stage is
+/// returned unchanged.
 pub fn find(mut e: Entry, m: &mut Meter) -> Result<Entry, Error> {
     if !matches!(e.ep.stage, AbiStage::Kernel { .. }) {
         return Ok(e);
@@ -603,144 +396,26 @@ fn holds_pair(e: &Entry, m: &mut Meter) -> Result<bool, Error> {
         return Ok(false);
     }
     let loops = LoopForest::compute(&e.cfg, m)?;
-    let u = Uniformity::under_barriers(e, body, Among::Workgroup, &loops, m)?;
     let us = Uniformity::under_barriers(e, body, Among::Simdgroup, &loops, m)?;
-    let pdom = PostDomTree::compute(&e.cfg, m)?;
     let mut af = AddrFacts::new(e, body, &layouts, &us, m)?;
     for acc in &spaces {
-        let mut found = BTreeSet::new();
-        pairs(e, acc, (&u, &us), (&pdom, &loops), &mut af, &mut found, m)?;
-        if !found.is_empty() {
+        let mut addrs: Vec<Addr> = Vec::new();
+        m.reserve(&mut addrs, acc.list.len())?;
+        for a in &acc.list {
+            let addr = af.of(a, m)?;
+            m.charge(addr.roots.as_ref().map_or(0, crate::budget::vec_bytes))?;
+            addrs.push(addr);
+        }
+        let shape = Shape {
+            e,
+            acc,
+            us: &us,
+            loops: &loops,
+            lanes_work: Cell::new(0),
+        };
+        if search::conflicts(&shape, &addrs, m)? {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-/// Collect into `wants` where barriers must order the conflicting pairs of `acc`, the accesses of
-/// one memory space: each pair is searched within that space's barrier intervals ([`search`]).
-fn pairs<'a>(
-    e: &'a Entry,
-    acc: &'a Accesses,
-    (u, us): (&'a Uniformity, &'a Uniformity),
-    (pdom, loops): (&'a PostDomTree<BlockId>, &'a LoopForest<BlockId>),
-    af: &mut AddrFacts<'a>,
-    wants: &mut BTreeSet<Want>,
-    m: &mut Meter,
-) -> Result<(), Error> {
-    let mut addrs: Vec<Addr> = Vec::new();
-    m.reserve(&mut addrs, acc.list.len())?;
-    for a in &acc.list {
-        let addr = af.of(a, m)?;
-        m.charge(addr.roots.as_ref().map_or(0, crate::budget::vec_bytes))?;
-        addrs.push(addr);
-    }
-    let shape = Shape {
-        e,
-        acc,
-        u,
-        us,
-        pdom,
-        loops,
-        lanes_work: Cell::new(0),
-    };
-    let mut s = Search::new(&shape, &addrs, wants, m)?;
-    // Two reads never conflict, so a pair holds a write: a write's pairs are searched from it
-    // forward, and a read's from the writes it reaches, walked back from their blocks. A body of
-    // many reads and few writes costs walks from the writes' blocks alone (the contract, which
-    // the device pass's reads of every buffer access keep).
-    let mut writes: Vec<u32> = Vec::new();
-    for (i, a) in acc.list.iter().enumerate() {
-        if a.write {
-            m.grow(&mut writes, 1)?;
-            writes.push(u32::try_from(i).unwrap_or(u32::MAX));
-        }
-    }
-    let writes_of = |b: BlockId| {
-        let (s, e) = acc.range.get(b.index()).copied().unwrap_or((0, 0));
-        let lo = writes.partition_point(|&i| i < s);
-        let hi = writes.partition_point(|&i| i < e);
-        writes.get(lo..hi).unwrap_or(&[])
-    };
-    // The pairs inside a block: an access and the later ones before its next barrier, and those
-    // reached around a loop into the block's start (`around`: how the block's end reaches its
-    // start).
-    for (ai, a) in acc.list.iter().enumerate() {
-        let next = acc.barrier_after(a.block, a.pos);
-        let escapes = next.is_none();
-        let start = acc.range.get(a.block.index()).map_or(0, |r| r.0 as usize);
-        let first_bar = acc.first_barrier(a.block);
-        let in_block = |b: &Access, self_flags: u8| {
-            let inb = b.pos > a.pos && next.is_none_or(|p| b.pos < p);
-            let around = self_flags != 0 && first_bar.is_none_or(|p| b.pos < p);
-            (inb || around).then_some((inb, if around { self_flags } else { 0 }))
-        };
-        if a.write {
-            let self_flags = if escapes {
-                s.self_flags(a.block, m)?
-            } else {
-                0
-            };
-            for (k, b) in acc.in_block(a.block).iter().enumerate() {
-                if let Some((inb, flags)) = in_block(b, self_flags) {
-                    s.consider((ai, start + k), inb, flags, m)?;
-                }
-            }
-        } else {
-            // A read: the writes of its block; those of other blocks come from the walks back.
-            let ws = writes_of(a.block);
-            if ws.is_empty() {
-                continue;
-            }
-            let self_flags = if escapes {
-                s.self_flags(a.block, m)?
-            } else {
-                0
-            };
-            for &bi in ws {
-                let Some(b) = acc.list.get(bi as usize) else {
-                    continue;
-                };
-                if let Some((inb, flags)) = in_block(b, self_flags) {
-                    s.consider((ai, bi as usize), inb, flags, m)?;
-                }
-            }
-        }
-    }
-    // Across blocks: from each block's writes after its last barrier forward, and from each
-    // block's writes before its first barrier back to the reads that reach them.
-    let blocks = u32::try_from(acc.range.len()).unwrap_or(u32::MAX);
-    let mut ends: Vec<u32> = Vec::new();
-    for ahead in [true, false] {
-        for raw in 0..blocks {
-            let x = BlockId::new(raw);
-            let bar = if ahead { None } else { acc.first_barrier(x) };
-            ends.clear();
-            for &i in writes_of(x) {
-                let Some(w) = acc.list.get(i as usize) else {
-                    continue;
-                };
-                let open = if ahead {
-                    acc.barrier_after(x, w.pos).is_none()
-                } else {
-                    bar.is_none_or(|p| w.pos < p)
-                };
-                if open {
-                    m.grow(&mut ends, 1)?;
-                    ends.push(i);
-                }
-            }
-            if ends.is_empty() {
-                continue;
-            }
-            if ahead {
-                s.ahead(x, &ends, m)?;
-            } else {
-                s.behind(x, &ends, m)?;
-            }
-        }
-    }
-    m.release(crate::budget::vec_bytes(&ends));
-    s.finish(m);
-    Ok(())
 }

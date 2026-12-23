@@ -847,7 +847,7 @@ fn steps_cost(steps: usize, accs: usize, pointers: bool) -> Option<(u64, u64, Re
 }
 
 /// A long barrier-free kernel's lockstep tables grow with its blocks, not with their square: the
-/// pair search keeps no block's reachable blocks beyond its walk. Four times the steps (and
+/// pair search keeps one walk's blocks at a time. Four times the steps (and
 /// blocks) takes at most five times the ledger peak; the search that kept every block's list took
 /// sixteen times its share.
 #[test]
@@ -867,11 +867,11 @@ fn a_long_barrier_free_kernel_s_ledger_grows_with_its_blocks() {
     );
 }
 
-/// A long barrier-free kernel's lockstep work grows with its blocks, not with their square: a
-/// pair whose barrier is already wanted is not tried, and a walk stops where every pair beyond it
-/// has its barrier. Each written block of `grow` conflicts with every later one, so trying each
-/// reached pair took about fourteen times the whole compilation's work for four times the steps,
-/// and refused 4,096 steps past the work cap; the search takes at most six times.
+/// A long barrier-free kernel's lockstep work grows with its blocks, not with their square: the
+/// search ends at the first pair that conflicts. Each written block of `grow` conflicts with every
+/// later one, so trying each reached pair took about fourteen times the whole compilation's work
+/// for four times the steps, and refused 4,096 steps past the work cap; the search takes at most
+/// six times.
 #[test]
 fn a_long_barrier_free_kernel_s_work_grows_with_its_blocks() {
     let Some((short, _, compiled)) = steps_cost(1024, 1, false) else {
