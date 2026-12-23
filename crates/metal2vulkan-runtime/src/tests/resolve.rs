@@ -630,8 +630,8 @@ pub(crate) mod on_device {
             unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }
                 .to_vec()
         };
-        let depths = (bytes(&depths).chunks_exact(4))
-            .map(|depth| f32::from_le_bytes(depth.try_into().unwrap()))
+        let depths = (bytes(&depths).as_chunks::<4>().0.iter())
+            .map(|depth| f32::from_le_bytes(*depth))
             .collect();
         (depths, bytes(&stencils))
     }
