@@ -35,22 +35,6 @@ pub(super) fn block_of(m: &TypedModule, b: BlockId) -> Result<&Block, VerifyErro
         .ok_or(VerifyError::Rule(Violation::Dangling(Dangling::Block(b))))
 }
 
-/// The branch targets of a terminator, in branch order, with duplicates.
-pub(super) fn targets(t: &Terminator) -> impl Iterator<Item = BlockId> + '_ {
-    let (a, b, cases): (Option<BlockId>, Option<BlockId>, &[(u64, BlockId)]) = match t {
-        Terminator::Branch(x) => (Some(*x), None, &[]),
-        Terminator::CondBranch { t, f, .. } => (Some(*t), Some(*f), &[]),
-        Terminator::Switch { default, cases, .. } => (Some(*default), None, cases.as_slice()),
-        Terminator::Return
-        | Terminator::ReturnValue(_)
-        | Terminator::Kill
-        | Terminator::TerminateInvocation
-        | Terminator::Unreachable
-        | Terminator::EmitMeshTasks { .. } => (None, None, &[]),
-    };
-    a.into_iter().chain(b).chain(cases.iter().map(|c| c.1))
-}
-
 /// Which function lists each block, and at which layout position.
 pub(super) struct Layout {
     /// Block -> index of the function that lists it.
@@ -101,13 +85,13 @@ impl Layout {
                 Some(Merge::Loop { merge, cont }) => [Some(merge), Some(cont)],
                 None => [None, None],
             };
-            for to in targets(&b.term).chain(merge_targets.into_iter().flatten()) {
+            for to in b.term.targets().chain(merge_targets.into_iter().flatten()) {
                 block_of(m, to)?;
                 if layout.owner(to) != b.func.0 {
                     return Err(Violation::ForeignTarget { from, to }.into());
                 }
             }
-            for to in targets(&b.term) {
+            for to in b.term.targets() {
                 if f.blocks.first() == Some(&to) {
                     return Err(Violation::EntryBlockTarget(to).into());
                 }
@@ -362,7 +346,7 @@ impl Graph for FnGraph<'_> {
             .get(ix(node))
             .and_then(|b| self.m.blocks.get(b.index()))
             .into_iter()
-            .flat_map(|b| targets(&b.term))
+            .flat_map(|b| b.term.targets())
             .map(|t| self.layout.pos(t))
     }
 }
@@ -731,7 +715,7 @@ fn check_edges(
     let inner_u = cons.inner_of(u);
     let lp = cons.get(inner_u).map_or(NONE, |c| c.innermost_loop);
     let lp = cons.get(lp);
-    for v in targets(&blk.term) {
+    for v in blk.term.targets() {
         let pv = ctx.pos(v);
         if pv <= pu {
             let ok = cons
@@ -886,7 +870,7 @@ fn check_construct_shape(
         Kind::If => Ok(()),
         Kind::Switch => {
             let hp = ctx.pos(h);
-            for t in targets(&blk.term) {
+            for t in blk.term.targets() {
                 if t == c.merge {
                     continue;
                 }

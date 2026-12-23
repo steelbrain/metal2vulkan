@@ -1161,27 +1161,20 @@ impl Terminator {
         }
     }
 
-    /// Call `f` on every block the terminator may branch to, in operand order.
-    pub fn for_each_target(&self, mut f: impl FnMut(BlockId)) {
-        match self {
-            Terminator::Branch(t) => f(*t),
-            Terminator::CondBranch { t, f: e, .. } => {
-                f(*t);
-                f(*e);
-            }
-            Terminator::Switch { default, cases, .. } => {
-                f(*default);
-                for (_, c) in cases {
-                    f(*c);
-                }
-            }
+    /// The blocks the terminator may branch to, in operand order, with duplicates.
+    pub fn targets(&self) -> impl Iterator<Item = BlockId> + '_ {
+        let (a, b, cases): (Option<BlockId>, Option<BlockId>, &[(u64, BlockId)]) = match self {
+            Terminator::Branch(x) => (Some(*x), None, &[]),
+            Terminator::CondBranch { t, f, .. } => (Some(*t), Some(*f), &[]),
+            Terminator::Switch { default, cases, .. } => (Some(*default), None, cases.as_slice()),
             Terminator::Return
             | Terminator::ReturnValue(_)
             | Terminator::Kill
             | Terminator::TerminateInvocation
             | Terminator::Unreachable
-            | Terminator::EmitMeshTasks { .. } => {}
-        }
+            | Terminator::EmitMeshTasks { .. } => (None, None, &[]),
+        };
+        a.into_iter().chain(b).chain(cases.iter().map(|c| c.1))
     }
 
     /// Call `f` on every block the terminator may branch to, in operand order.

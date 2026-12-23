@@ -214,7 +214,7 @@ fn select(
     let (mut edges, mut insts) = (0usize, 0usize);
     for i in 0..n {
         let b = block_of(m, func, i)?;
-        b.term.for_each_target(|_| edges += 1);
+        edges += b.term.targets().count();
         insts += b.insts.len();
     }
     tick(meter, n.saturating_add(insts))?;
@@ -254,20 +254,16 @@ fn select(
             Some(r) if !*r => *r = true,
             _ => continue,
         }
-        block_of(m, func, i)?.term.for_each_target(|t| {
-            if let Some(j) = at(t) {
-                stack.push(j);
-            }
-        });
+        stack.extend(block_of(m, func, i)?.term.targets().filter_map(at));
     }
     let reached = |i: usize| reach.get(i).copied().unwrap_or(false);
     let mut preds: Vec<Vec<u32>> = vec![Vec::new(); n];
     for i in (0..n).filter(|&i| reached(i)) {
-        block_of(m, func, i)?.term.for_each_target(|t| {
+        for t in block_of(m, func, i)?.term.targets() {
             if let Some(p) = at(t).and_then(|j| preds.get_mut(j)) {
                 p.push(u32_of(i));
             }
-        });
+        }
     }
     let preds_of = |i: usize| preds.get(i).map(Vec::as_slice).unwrap_or_default();
 

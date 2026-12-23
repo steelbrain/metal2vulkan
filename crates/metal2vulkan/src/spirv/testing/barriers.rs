@@ -117,17 +117,6 @@ struct FnGraph<'a> {
     pos: &'a HashMap<BlockId, u32>,
 }
 
-fn targets(t: &Terminator) -> Vec<BlockId> {
-    match t {
-        Terminator::Branch(b) => vec![*b],
-        Terminator::CondBranch { t, f, .. } => vec![*t, *f],
-        Terminator::Switch { default, cases, .. } => std::iter::once(*default)
-            .chain(cases.iter().map(|(_, b)| *b))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 impl Graph for FnGraph<'_> {
     type Node = u32;
 
@@ -146,9 +135,9 @@ impl Graph for FnGraph<'_> {
             .blocks
             .get(node as usize)
             .and_then(|b| self.m.blocks().get(b.index()))
-            .map(|b| targets(&b.term))
-            .unwrap_or_default();
+            .map(|b| &b.term);
         term.into_iter()
+            .flat_map(Terminator::targets)
             .filter(|t| {
                 self.m
                     .blocks()
@@ -664,7 +653,7 @@ pub fn workgroup_barriers_of(m: &TypedModule, entry: FuncId) -> Result<BarrierRe
                 *x = true;
             }
             let stop = pdom.ipdom(bpu);
-            for t in targets(&blk.term) {
+            for t in blk.term.targets() {
                 let mut x = pos.get(&t).copied();
                 while let Some(xb) = x {
                     if Some(xb) == stop {

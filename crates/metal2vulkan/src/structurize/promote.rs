@@ -29,7 +29,7 @@ use crate::budget::Meter;
 use crate::error::{Error, InternalError, InternalKind};
 use crate::graph::{Cfg, DomTree, Graph};
 use crate::spirv::ids::{BlockId, FuncId, Value, VarId};
-use crate::spirv::ir::{Inst, InstAt, Promotion, Shape, Terminator, TypedModule};
+use crate::spirv::ir::{Inst, InstAt, Promotion, Shape, TypedModule};
 
 /// What P9 did to a module.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,17 +66,6 @@ impl Graph for FnGraph {
             .map_or(&[][..], |s| &s[..])
             .iter()
             .copied()
-    }
-}
-
-fn targets(t: &Terminator) -> Vec<BlockId> {
-    match t {
-        Terminator::Branch(b) => vec![*b],
-        Terminator::CondBranch { t, f, .. } => vec![*t, *f],
-        Terminator::Switch { default, cases, .. } => std::iter::once(*default)
-            .chain(cases.iter().map(|(_, b)| *b))
-            .collect(),
-        _ => Vec::new(),
     }
 }
 
@@ -171,9 +160,9 @@ fn plan(
     meter.hold::<Vec<u32>>(ledger, f.blocks.len())?;
     for b in &f.blocks {
         meter.tick(1)?;
-        let ts = targets(&block(*b)?.term);
-        meter.hold::<u32>(ledger, ts.len())?;
-        succ.push(ts.into_iter().map(pos_of).collect::<Result<Vec<_>, _>>()?);
+        let term = &block(*b)?.term;
+        meter.hold::<u32>(ledger, term.targets().count())?;
+        succ.push(term.targets().map(pos_of).collect::<Result<Vec<_>, _>>()?);
     }
     let g = FnGraph { succ };
     let cfg = Cfg::build(&g, meter)?;

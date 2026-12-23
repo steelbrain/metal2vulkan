@@ -33,7 +33,7 @@ use super::{ReconvergenceMode, SimdPlan};
 use crate::pipeline::artifact::Reconvergence;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::BlockId;
-use crate::spirv::ir::{Block, ExecMode, Inst, Merge, Terminator, TypedModule};
+use crate::spirv::ir::{Block, ExecMode, Inst, Merge, TypedModule};
 
 /// The entry's reconvergence once `module` is emitted, declaring the deferred mode of an entry
 /// whose tangled instructions lie in a re-entered loop ([`reentered`]).
@@ -68,18 +68,6 @@ fn tangled(inst: &Inst) -> bool {
         | Inst::ImageQueryLod { .. }
         | Inst::ControlBarrier { .. }
         | Inst::Group { .. } => true,
-        _ => false,
-    }
-}
-
-/// Whether `t` branches to `to`.
-fn branches_to(t: &Terminator, to: BlockId) -> bool {
-    match t {
-        Terminator::Branch(x) => *x == to,
-        Terminator::CondBranch { t, f, .. } => *t == to || *f == to,
-        Terminator::Switch { default, cases, .. } => {
-            *default == to || cases.iter().any(|(_, b)| *b == to)
-        }
         _ => false,
     }
 }
@@ -137,7 +125,7 @@ pub fn reentered(module: &TypedModule) -> bool {
                 && construct
                     .iter()
                     .filter_map(block)
-                    .filter(|b| branches_to(&b.term, cont))
+                    .filter(|b| b.term.targets().any(|t| t == cont))
                     .nth(1)
                     .is_some()
         })

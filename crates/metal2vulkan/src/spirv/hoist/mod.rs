@@ -233,24 +233,12 @@ fn pointer_class(m: &TypedModule, v: Value) -> Option<StorageClass> {
     }
 }
 
-/// The blocks `term` may branch to.
-fn targets(term: &Terminator) -> Vec<BlockId> {
-    match term {
-        Terminator::Branch(t) => vec![*t],
-        Terminator::CondBranch { t, f, .. } => vec![*t, *f],
-        Terminator::Switch { default, cases, .. } => std::iter::once(*default)
-            .chain(cases.iter().map(|&(_, c)| c))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// Every block's predecessors, indexed by [`BlockId`].
 fn preds(m: &TypedModule) -> Vec<Vec<BlockId>> {
     let mut preds = vec![Vec::new(); m.blocks.len()];
     for (i, b) in m.blocks.iter().enumerate() {
         let from = BlockId::new(u32::try_from(i).unwrap_or(u32::MAX));
-        for t in targets(&b.term) {
+        for t in b.term.targets() {
             if let Some(p) = preds.get_mut(t.index()) {
                 p.push(from);
             }
@@ -283,7 +271,7 @@ fn mark_body(
             *mark = stamp;
         }
         body.push(b);
-        stack.extend(targets(&block.term));
+        stack.extend(block.term.targets());
     }
     // Unmark any block entered from outside, until none is left.
     loop {
