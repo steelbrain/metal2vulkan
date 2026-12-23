@@ -196,7 +196,7 @@ use crate::unordered::{Early, Unordered};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
-use metal2vulkan::metal::format::{integer_channels_word, FormatEmulation, BICUBIC_TEXELS_UNBOUND};
+use metal2vulkan::metal::format::FormatEmulation;
 use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
     CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
@@ -8483,31 +8483,22 @@ fn fill_push(
                 bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
             }
             FieldValue::SamplerId(slot) => {
-                let id = match tables.samplers.get(slot as usize) {
-                    Some(Some(sampler)) => sampler.gpu_resource_id().to_bits(),
-                    _ => 0,
-                };
-                bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
+                bytes[at..at + 8].copy_from_slice(&tables.sampler_id(slot).to_le_bytes());
             }
             FieldValue::IntegerChannels(slot) => {
-                let word = (tables.texture(slot))
-                    .map_or(0, |t| integer_channels_word(t.descriptor().pixel_format));
+                let word = tables.integer_channels(slot);
                 bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
             }
-            // A texture of no bicubic treatment was refused at the draw's checks.
             FieldValue::BicubicTexels(slot) => {
-                let word = (tables.texture(slot)).map_or(BICUBIC_TEXELS_UNBOUND, |t| {
-                    t.bicubic_texels().unwrap_or(BICUBIC_TEXELS_UNBOUND)
-                });
+                let word = tables.bicubic_texels(slot);
                 bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
             }
             FieldValue::TextureLevels(slot) => {
-                let count = (tables.texture(slot)).map_or(0, |t| t.level_count());
+                let count = tables.level_count(slot);
                 bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
             }
-            // A texture of several levels holds its run: the draw's checks took it.
             FieldValue::TextureLevelBase(slot) => {
-                let first = (tables.texture(slot)).map_or(0, |t| t.level_base());
+                let first = tables.level_base(slot);
                 bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
             }
             FieldValue::ConstexprSampler(place) => {

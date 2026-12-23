@@ -34,7 +34,6 @@ use crate::tables::{Bound, Tables};
 use crate::texture::{live_padded_plane, Region, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
-use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
     grid_tile, nonuniform_region_bytes, region_bytes, Stage, XrSrgbState, DEEP_THREADGROUP,
@@ -2508,40 +2507,23 @@ impl Parameters {
                     bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
                 }
                 FieldValue::SamplerId(slot) => {
-                    let id = match table.samplers.get(slot as usize) {
-                        Some(Some(sampler)) => sampler.gpu_resource_id().to_bits(),
-                        _ => 0,
-                    };
+                    let id = table.sampler_id(slot);
                     bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
                 }
                 FieldValue::IntegerChannels(slot) => {
-                    let word = match table.texture(slot) {
-                        Some(texture) => integer_channels_word(texture.descriptor().pixel_format),
-                        _ => 0,
-                    };
+                    let word = table.integer_channels(slot);
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
-                // A texture of no bicubic treatment was refused at the dispatch's checks.
                 FieldValue::BicubicTexels(slot) => {
-                    let word = match table.texture(slot) {
-                        Some(texture) => texture.bicubic_texels().unwrap_or(BICUBIC_TEXELS_UNBOUND),
-                        _ => BICUBIC_TEXELS_UNBOUND,
-                    };
+                    let word = table.bicubic_texels(slot);
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 FieldValue::TextureLevels(slot) => {
-                    let count = match table.texture(slot) {
-                        Some(texture) => texture.level_count(),
-                        _ => 0,
-                    };
+                    let count = table.level_count(slot);
                     bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
                 }
-                // A texture of several levels holds its run: the dispatch's checks took it.
                 FieldValue::TextureLevelBase(slot) => {
-                    let first = match table.texture(slot) {
-                        Some(texture) => texture.level_base(),
-                        _ => 0,
-                    };
+                    let first = table.level_base(slot);
                     bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
                 }
                 FieldValue::ConstexprSampler(place) => {

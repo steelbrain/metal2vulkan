@@ -13,6 +13,7 @@ use crate::render::TABLES;
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::texture::{Texture, TextureInner, TextureObject};
+use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use std::sync::Arc;
 
 /// What a buffer slot holds. A binding carries the stride its call bound it with, the
@@ -283,5 +284,35 @@ impl Tables {
             Some(Bound::Bytes(_, length, _)) => bounds(u64::from(*length), 0),
             Some(Bound::Empty) | None => [0; 8],
         }
+    }
+    /// The resource ID sampler slot `slot` pushes: its state's, 0 where none is bound.
+    pub(crate) fn sampler_id(&self, slot: u32) -> u64 {
+        match self.samplers.get(slot as usize) {
+            Some(Some(sampler)) => sampler.gpu_resource_id().to_bits(),
+            _ => 0,
+        }
+    }
+
+    /// The channel widths an integer write through texture slot `slot` saturates to
+    /// (`FieldValue::IntegerChannels`), 0 where nothing is bound.
+    pub(crate) fn integer_channels(&self, slot: u32) -> u32 {
+        (self.texture(slot)).map_or(0, |t| integer_channels_word(t.descriptor().pixel_format))
+    }
+
+    /// The word of a bicubic sample of texture slot `slot` (`FieldValue::BicubicTexels`): a texture
+    /// of no bicubic treatment was refused at the draw's or dispatch's checks.
+    pub(crate) fn bicubic_texels(&self, slot: u32) -> u32 {
+        (self.texture(slot).and_then(|t| t.bicubic_texels())).unwrap_or(BICUBIC_TEXELS_UNBOUND)
+    }
+
+    /// The levels of the texture at slot `slot`, 0 where nothing is bound.
+    pub(crate) fn level_count(&self, slot: u32) -> u32 {
+        self.texture(slot).map_or(0, |t| t.level_count())
+    }
+
+    /// The first of the level elements of the texture at slot `slot`, 0 where nothing is bound: a
+    /// texture of several levels holds its run, which the draw's or dispatch's checks took.
+    pub(crate) fn level_base(&self, slot: u32) -> u32 {
+        self.texture(slot).map_or(0, |t| t.level_base())
     }
 }
