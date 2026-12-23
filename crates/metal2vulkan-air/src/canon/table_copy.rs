@@ -142,11 +142,6 @@ fn table_copy(
                 dst: AddrSpace::Thread,
                 src: AddrSpace::Thread,
                 ..
-            }
-            | LlvmIntrinsic::Memmove {
-                dst: AddrSpace::Thread,
-                src: AddrSpace::Thread,
-                ..
             },
         ..
     } = call.callee

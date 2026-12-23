@@ -231,7 +231,7 @@ pub(crate) fn unbound(e: &air::Entry, memory: &MemoryPlan) -> Unbound {
                         _ => out.add(buffers, false),
                     },
                     Callee::Llvm { op, .. } => match op {
-                        LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. } => {
+                        LlvmIntrinsic::Memcpy { .. } => {
                             let at = |i: usize| args.get(i).is_some_and(|a| through(*a));
                             out.add(at(1), at(0));
                         }

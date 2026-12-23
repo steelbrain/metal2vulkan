@@ -819,9 +819,7 @@ fn route_air(cx: &SelectCx<'_>, op: &AirIntrinsic, decl: FuncId) -> Route {
 fn route_llvm(op: &LlvmIntrinsic) -> Route {
     use LlvmIntrinsic as L;
     match op {
-        L::Memset { .. } | L::Memcpy { .. } | L::Memmove { .. } => {
-            Route::Family(LowerFamily::Access)
-        }
+        L::Memset { .. } | L::Memcpy { .. } => Route::Family(LowerFamily::Access),
         L::Agx(_) => Route::Family(LowerFamily::Simd),
         L::Float { .. } | L::Int { .. } | L::Abs { .. } | L::Cttz { .. } | L::Ctlz { .. } => {
             Route::Family(LowerFamily::Arith)

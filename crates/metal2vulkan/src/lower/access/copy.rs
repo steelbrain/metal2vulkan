@@ -516,8 +516,9 @@ pub fn select(
     // A volatile intrinsic lowers as the others, its units' words `Volatile` (module doc).
     let (fill, overlap, volatile) = match *op {
         LlvmIntrinsic::Memset { volatile, .. } => (true, false, volatile),
-        LlvmIntrinsic::Memcpy { volatile, .. } => (false, false, volatile),
-        LlvmIntrinsic::Memmove { volatile, .. } => (false, true, volatile),
+        LlvmIntrinsic::Memcpy {
+            volatile, overlaps, ..
+        } => (false, overlaps, volatile),
         _ => return Ok(None),
     };
     let args: &[Value] = &call.args;

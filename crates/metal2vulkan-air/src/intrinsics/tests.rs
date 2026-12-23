@@ -947,6 +947,7 @@ fn llvm_bases_decode_against_their_declarations() {
                 src: AddrSpace::Device,
                 len: Elem::I64,
                 volatile: false,
+                overlaps: false,
             }),
             "{name}"
         );
@@ -964,6 +965,7 @@ fn llvm_bases_decode_against_their_declarations() {
             src: AddrSpace::Device,
             len: Elem::I64,
             volatile: false,
+            overlaps: false,
         })
     );
     assert!(matches!(
@@ -972,7 +974,7 @@ fn llvm_bases_decode_against_their_declarations() {
             void,
             &[p1, p1, i32s, align, flag]
         ),
-        DeclClass::Llvm(LlvmIntrinsic::Memmove { .. })
+        DeclClass::Llvm(LlvmIntrinsic::Memcpy { overlaps: true, .. })
     ));
     assert!(matches!(
         llvm(

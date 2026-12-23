@@ -251,6 +251,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
                 src: AddrSpace::Thread,
                 len: Elem::I64,
                 volatile: false,
+                overlaps: false,
             };
             let object = |f: &mut FunctionBuilder<'_>| {
                 f.push(

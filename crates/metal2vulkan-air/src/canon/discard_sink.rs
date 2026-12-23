@@ -164,7 +164,6 @@ fn has_side_effect(kind: &InstKind) -> bool {
                 op,
                 crate::intrinsics::LlvmIntrinsic::Memset { .. }
                     | crate::intrinsics::LlvmIntrinsic::Memcpy { .. }
-                    | crate::intrinsics::LlvmIntrinsic::Memmove { .. }
             ),
             Callee::Direct(_)
             | Callee::Indirect { .. }

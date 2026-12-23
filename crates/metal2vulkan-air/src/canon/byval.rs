@@ -277,6 +277,7 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                                         src: AddrSpace::Thread,
                                         len: Elem::I64,
                                         volatile: false,
+                                        overlaps: false,
                                     },
                                 },
                                 [Value::Inst(alloca), source, copy.len, shared.no],

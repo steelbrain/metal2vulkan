@@ -444,10 +444,7 @@ fn follow(
             InstKind::Call(call) => {
                 if let (
                     Callee::Llvm {
-                        op:
-                            LlvmIntrinsic::Memset { .. }
-                            | LlvmIntrinsic::Memcpy { .. }
-                            | LlvmIntrinsic::Memmove { .. },
+                        op: LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. },
                         ..
                     },
                     [dst, src, len, ..],
@@ -756,7 +753,7 @@ fn slot_copies(
         };
         let (
             Callee::Llvm {
-                op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+                op: LlvmIntrinsic::Memcpy { .. },
                 ..
             },
             [dst, src, len, ..],
@@ -932,10 +929,7 @@ fn uses(
         InstKind::Call(call) => match (&call.callee, &*call.args) {
             (
                 Callee::Llvm {
-                    op:
-                        LlvmIntrinsic::Memset { .. }
-                        | LlvmIntrinsic::Memcpy { .. }
-                        | LlvmIntrinsic::Memmove { .. },
+                    op: LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. },
                     ..
                 },
                 [dst, _, len, ..],

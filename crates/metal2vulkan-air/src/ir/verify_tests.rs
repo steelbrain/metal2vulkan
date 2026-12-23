@@ -1050,6 +1050,7 @@ fn a_memory_intrinsic_call_one_short_only_of_the_legacy_declaration() {
                         src: AddrSpace::Device,
                         len: crate::intrinsics::Elem::I64,
                         volatile: false,
+                        overlaps: false,
                     },
                 },
                 args,

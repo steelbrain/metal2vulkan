@@ -145,6 +145,7 @@ fn kernel_of(shape: Shape) -> Entry {
                 src: AddrSpace::Thread,
                 len: Elem::I64,
                 volatile: false,
+                overlaps: false,
             };
             call(
                 &mut f,

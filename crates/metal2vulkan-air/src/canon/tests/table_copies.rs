@@ -81,6 +81,7 @@ fn table_copy(what: Copied) -> Result<Entry, Error> {
         src: AddrSpace::Thread,
         len: Elem::I64,
         volatile: false,
+        overlaps: false,
     };
     call(
         &mut f,

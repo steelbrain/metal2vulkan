@@ -781,7 +781,7 @@ fn reads(cx: &SelectCx<'_>, inst: &Inst) -> Vec<(Value, Option<u64>)> {
                     ..
                 } => (Some(0), None),
                 Callee::Llvm {
-                    op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+                    op: LlvmIntrinsic::Memcpy { .. },
                     ..
                 } => (Some(0), Some(1)),
                 _ => (None, None),

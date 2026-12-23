@@ -436,9 +436,9 @@ impl Cx<'_> {
                     | LlvmIntrinsic::Abs { .. }
                     | LlvmIntrinsic::Cttz { .. }
                     | LlvmIntrinsic::Ctlz { .. } => false,
-                    LlvmIntrinsic::Memset { dst, .. }
-                    | LlvmIntrinsic::Memcpy { dst, .. }
-                    | LlvmIntrinsic::Memmove { dst, .. } => !local_space(*dst),
+                    LlvmIntrinsic::Memset { dst, .. } | LlvmIntrinsic::Memcpy { dst, .. } => {
+                        !local_space(*dst)
+                    }
                     LlvmIntrinsic::Agx(_) => true,
                 },
                 _ => true,

@@ -2058,7 +2058,7 @@ fn memory_intrinsic(cx: &Cx<'_>, call: &Call) -> Option<(usize, Option<u64>)> {
             ..
         } => 1,
         Callee::Llvm {
-            op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+            op: LlvmIntrinsic::Memcpy { .. },
             ..
         } => 2,
         _ => return None,

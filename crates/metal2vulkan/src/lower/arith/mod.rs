@@ -1667,7 +1667,6 @@ fn llvm_math(op: &LlvmIntrinsic) -> Result<Fun, Error> {
         LlvmIntrinsic::NarrowInt { .. }
         | LlvmIntrinsic::Memset { .. }
         | LlvmIntrinsic::Memcpy { .. }
-        | LlvmIntrinsic::Memmove { .. }
         | LlvmIntrinsic::Agx(_) => return Err(not_lowered()),
     })
 }

@@ -202,6 +202,7 @@ fn is_memcpy(call: &Call) -> bool {
         Callee::Llvm {
             op: LlvmIntrinsic::Memcpy {
                 volatile: false,
+                overlaps: false,
                 ..
             },
             ..

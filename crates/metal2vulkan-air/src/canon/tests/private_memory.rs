@@ -126,6 +126,7 @@ fn private_store(reach: Reach) -> Result<Entry, Error> {
                     src: AddrSpace::Thread,
                     len: Elem::I64,
                     volatile: false,
+                    overlaps: false,
                 },
             };
             call(&mut f, void, callee, &[arg(2), s, eight, no]);
@@ -176,6 +177,7 @@ fn private_store(reach: Reach) -> Result<Entry, Error> {
                         src: AddrSpace::Thread,
                         len: Elem::I64,
                         volatile: false,
+                        overlaps: false,
                     };
                     let callee = Callee::Llvm {
                         decl: local_memcpy,

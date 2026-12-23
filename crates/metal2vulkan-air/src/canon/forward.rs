@@ -536,13 +536,9 @@ fn memory_null(cx: Cx<'_>, v: Value) -> bool {
 fn memory_call(callee: &Callee) -> Option<bool> {
     match callee {
         Callee::Llvm {
-            op:
-                LlvmIntrinsic::Memcpy {
-                    volatile: false, ..
-                }
-                | LlvmIntrinsic::Memmove {
-                    volatile: false, ..
-                },
+            op: LlvmIntrinsic::Memcpy {
+                volatile: false, ..
+            },
             ..
         } => Some(true),
         Callee::Llvm {

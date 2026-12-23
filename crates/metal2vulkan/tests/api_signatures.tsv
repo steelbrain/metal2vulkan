@@ -8313,8 +8313,7 @@ variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Ctlz	Ctlz { ty: NumTy, zero
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Cttz	Cttz { ty: NumTy, zero_poison: bool }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Float	Float { op: LlvmFloatOp, ty: NumTy }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Int	Int { op: LlvmIntOp, ty: NumTy }
-variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memcpy	Memcpy { dst: AddrSpace, src: AddrSpace, len: Elem, volatile: bool }
-variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memmove	Memmove { dst: AddrSpace, src: AddrSpace, len: Elem, volatile: bool }
+variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memcpy	Memcpy { dst: AddrSpace, src: AddrSpace, len: Elem, volatile: bool, overlaps: bool }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::Memset	Memset { dst: AddrSpace, len: Elem, volatile: bool }
 variant	metal2vulkan-air::intrinsics::LlvmIntrinsic::NarrowInt	NarrowInt { op: LlvmIntOp, bits: u8 }
 variant	metal2vulkan-air::intrinsics::LodMode::Bias	Bias

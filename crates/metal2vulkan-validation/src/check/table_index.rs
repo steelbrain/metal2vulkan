@@ -447,7 +447,7 @@ impl Scan<'_, '_> {
                             Callee::Direct(callee) => self.direct_targets(module, *callee),
                             Callee::Indirect { .. } => self.linked.clone(),
                             Callee::Llvm {
-                                op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+                                op: LlvmIntrinsic::Memcpy { .. },
                                 ..
                             } => {
                                 changed |= self.copy(ir, &args, call.args.get(2).copied());

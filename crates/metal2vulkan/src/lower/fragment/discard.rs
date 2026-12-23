@@ -151,9 +151,7 @@ fn contribution(cx: &SelectCx<'_>, id: InstId, inst: &Inst) -> Reach {
                 _ => 0,
             },
             Callee::Llvm { op, .. } => match op {
-                LlvmIntrinsic::Memset { dst, .. }
-                | LlvmIntrinsic::Memcpy { dst, .. }
-                | LlvmIntrinsic::Memmove { dst, .. }
+                LlvmIntrinsic::Memset { dst, .. } | LlvmIntrinsic::Memcpy { dst, .. }
                     if *dst != AddrSpace::Thread =>
                 {
                     Reach::SIDE_EFFECT

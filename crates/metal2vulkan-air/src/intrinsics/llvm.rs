@@ -246,7 +246,7 @@ pub enum LlvmIntrinsic {
         /// The `isvolatile` immediate.
         volatile: bool,
     },
-    /// `llvm.memcpy(dst, src, len, i1 volatile)`.
+    /// `llvm.memcpy(dst, src, len, i1 volatile)`, and `llvm.memmove`, whose ranges may overlap.
     Memcpy {
         /// The destination pointer's address space.
         dst: AddrSpace,
@@ -256,17 +256,8 @@ pub enum LlvmIntrinsic {
         len: Elem,
         /// The `isvolatile` immediate.
         volatile: bool,
-    },
-    /// `llvm.memmove(dst, src, len, i1 volatile)`.
-    Memmove {
-        /// The destination pointer's address space.
-        dst: AddrSpace,
-        /// The source pointer's address space.
-        src: AddrSpace,
-        /// The length operand's type: `I32` or `I64`.
-        len: Elem,
-        /// The `isvolatile` immediate.
-        volatile: bool,
+        /// Whether it is `llvm.memmove`.
+        overlaps: bool,
     },
     /// An Apple GPU operation, `llvm.agx<N>.*`.
     Agx(AgxOp),
@@ -317,8 +308,7 @@ pub(super) enum Base {
     Cttz,
     Ctlz,
     Memset,
-    Memcpy,
-    Memmove,
+    Memcpy { overlaps: bool },
     Drop(Dropped),
 }
 
@@ -353,8 +343,8 @@ pub(super) const BASES: &[(&str, Base)] = &[
     ("cttz", Base::Cttz),
     ("ctlz", Base::Ctlz),
     ("memset", Base::Memset),
-    ("memcpy", Base::Memcpy),
-    ("memmove", Base::Memmove),
+    ("memcpy", Base::Memcpy { overlaps: false }),
+    ("memmove", Base::Memcpy { overlaps: true }),
     ("lifetime.start", Base::Drop(Dropped::LifetimeStart)),
     ("lifetime.end", Base::Drop(Dropped::LifetimeEnd)),
     ("assume", Base::Drop(Dropped::Assume)),
@@ -546,27 +536,19 @@ pub(super) fn parse(
                 volatile: false,
             }
         }
-        Base::Memcpy | Base::Memmove => {
+        Base::Memcpy { overlaps } => {
             let (dst, src) = (space(param(0)?)?, space(param(1)?)?);
             let len = len_elem(types, param(2)?)?;
             count(3)?;
             spells_ptr(0, dst)?;
             spells_ptr(1, src)?;
             spells(2, NumTy::scalar(len))?;
-            if matches!(base, Base::Memcpy) {
-                LlvmIntrinsic::Memcpy {
-                    dst,
-                    src,
-                    len,
-                    volatile: false,
-                }
-            } else {
-                LlvmIntrinsic::Memmove {
-                    dst,
-                    src,
-                    len,
-                    volatile: false,
-                }
+            LlvmIntrinsic::Memcpy {
+                dst,
+                src,
+                len,
+                volatile: false,
+                overlaps,
             }
         }
         Base::Drop(d) => {
@@ -665,8 +647,7 @@ impl LlvmIntrinsic {
                 Signature::new(Operand::Num(ty), &[Operand::Num(ty), flag])
             }
             LlvmIntrinsic::Memset { dst, len, .. } => mem(dst, None, len),
-            LlvmIntrinsic::Memcpy { dst, src, len, .. }
-            | LlvmIntrinsic::Memmove { dst, src, len, .. } => mem(dst, Some(src), len),
+            LlvmIntrinsic::Memcpy { dst, src, len, .. } => mem(dst, Some(src), len),
             LlvmIntrinsic::Agx(op) => return op.signature(),
         })
     }
@@ -677,9 +658,7 @@ impl LlvmIntrinsic {
         let sig = self.signature()?;
         let (ret, params) = (sig.ret, sig.params());
         match self {
-            LlvmIntrinsic::Memset { .. }
-            | LlvmIntrinsic::Memcpy { .. }
-            | LlvmIntrinsic::Memmove { .. } => {
+            LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. } => {
                 let (head, flag) = params.split_at(params.len().checked_sub(1)?);
                 let mut legacy = head.to_vec();
                 legacy.push(Operand::Imm(ImmKind::I32));
@@ -710,17 +689,18 @@ impl LlvmIntrinsic {
                 len,
                 volatile: imm.flag(3)?,
             },
-            LlvmIntrinsic::Memcpy { dst, src, len, .. } => LlvmIntrinsic::Memcpy {
+            LlvmIntrinsic::Memcpy {
+                dst,
+                src,
+                len,
+                overlaps,
+                ..
+            } => LlvmIntrinsic::Memcpy {
                 dst,
                 src,
                 len,
                 volatile: imm.flag(3)?,
-            },
-            LlvmIntrinsic::Memmove { dst, src, len, .. } => LlvmIntrinsic::Memmove {
-                dst,
-                src,
-                len,
-                volatile: imm.flag(3)?,
+                overlaps,
             },
             other => other,
         })

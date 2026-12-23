@@ -1314,6 +1314,7 @@ fn a_legacy_memory_intrinsic_states_its_alignment_on_its_pointers() {
         Callee::Llvm {
             op: LlvmIntrinsic::Memcpy {
                 volatile: false,
+                overlaps: false,
                 ..
             },
             ..

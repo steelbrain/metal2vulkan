@@ -988,19 +988,12 @@ impl<'a> Verifier<'a> {
                 };
                 let params = match call.callee {
                     Callee::Llvm {
-                        op:
-                            LlvmIntrinsic::Memset { .. }
-                            | LlvmIntrinsic::Memcpy { .. }
-                            | LlvmIntrinsic::Memmove { .. },
+                        op: LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. },
                         ..
                     }
                     | Callee::Unbound {
                         template:
-                            Template::Llvm(
-                                LlvmIntrinsic::Memset { .. }
-                                | LlvmIntrinsic::Memcpy { .. }
-                                | LlvmIntrinsic::Memmove { .. },
-                            ),
+                            Template::Llvm(LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. }),
                         ..
                     } if !vararg && call.args.len() + 1 == params.len() && legacy(params) => {
                         upgraded = params

@@ -239,7 +239,7 @@ fn memory_operands(kind: &InstKind) -> Option<(Value, Option<Value>)> {
             ..
         } => Some((*call.args.first()?, None)),
         air::ir::Callee::Llvm {
-            op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+            op: LlvmIntrinsic::Memcpy { .. },
             ..
         } => Some((*call.args.first()?, Some(*call.args.get(1)?))),
         _ => None,
@@ -577,9 +577,7 @@ impl<'a> Engine<'a> {
                 | LlvmIntrinsic::Abs { .. }
                 | LlvmIntrinsic::Cttz { .. }
                 | LlvmIntrinsic::Ctlz { .. } => false,
-                LlvmIntrinsic::Memset { volatile, .. }
-                | LlvmIntrinsic::Memcpy { volatile, .. }
-                | LlvmIntrinsic::Memmove { volatile, .. } => {
+                LlvmIntrinsic::Memset { volatile, .. } | LlvmIntrinsic::Memcpy { volatile, .. } => {
                     *volatile
                         || call
                             .args

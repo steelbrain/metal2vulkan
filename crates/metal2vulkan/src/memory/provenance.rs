@@ -3673,7 +3673,7 @@ impl Walk<'_, '_> {
                 ..
             } => set(0, Touch::Write, konst(call.args.get(2))),
             Callee::Llvm {
-                op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+                op: LlvmIntrinsic::Memcpy { .. },
                 ..
             } => {
                 let n = konst(call.args.get(2));

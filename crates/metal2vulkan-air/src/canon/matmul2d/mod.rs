@@ -329,6 +329,7 @@ fn descriptor_copies(body: &Body, parts: &ModuleParts, m: &mut Meter) -> Result<
             Callee::Llvm {
                 op: LlvmIntrinsic::Memcpy {
                     volatile: false,
+                    overlaps: false,
                     ..
                 },
                 ..

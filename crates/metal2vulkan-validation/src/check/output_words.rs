@@ -1509,10 +1509,7 @@ fn writes_through(callee: &Callee) -> bool {
         ),
         Callee::Llvm { op, .. } => matches!(
             op,
-            LlvmIntrinsic::Memset { .. }
-                | LlvmIntrinsic::Memcpy { .. }
-                | LlvmIntrinsic::Memmove { .. }
-                | LlvmIntrinsic::Agx(_)
+            LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Agx(_)
         ),
         _ => true,
     }

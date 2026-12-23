@@ -253,7 +253,7 @@ impl<'a> Private<'a> {
     pub(super) fn addresses(call: &Call) -> usize {
         match call.callee {
             Callee::Llvm {
-                op: LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Memmove { .. },
+                op: LlvmIntrinsic::Memcpy { .. },
                 ..
             } => 2,
             Callee::Llvm {
@@ -308,9 +308,6 @@ impl<'a> Private<'a> {
                             volatile: false, ..
                         }
                         | LlvmIntrinsic::Memcpy {
-                            volatile: false, ..
-                        }
-                        | LlvmIntrinsic::Memmove {
                             volatile: false, ..
                         },
                     ..
