@@ -2618,7 +2618,7 @@ category, and says what makes an operation carry the note and what may differ. E
   channel of its attachment or in a texel written to an argument buffer's integer texture: Metal
   stores the channel's nearest value (an M3 Max: the conformance cases `integer-color-outputs-wide`
   and `integer-storage-writes-held`), and Vulkan leaves what the device stores undefined. An RTX
-  2080, a Radeon 780M, an RX 7900 XTX and lavapipe store Metal's.
+  2080, an RTX 5080 Laptop GPU, a Radeon 780M, an RX 7900 XTX and lavapipe store Metal's.
   Also a `float` texel a function writes to a storage texture that may hold a normalized or
   half-float format, or `ARGB8Unorm`; an integer texel written into a storage texture of
   the float class that may hold a half-float or small-float format, which Metal rounds to nearest

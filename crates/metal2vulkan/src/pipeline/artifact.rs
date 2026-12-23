@@ -946,8 +946,8 @@ pub enum PrecisionNote {
     /// channel of its attachment (link's note, as a float output's), or a texel written to an
     /// argument buffer's integer texture. Metal stores the channel's nearest value (an M3 Max: the
     /// conformance cases `integer-color-outputs-wide` and `integer-storage-writes-held`), and
-    /// Vulkan leaves what the device stores undefined; an RTX 2080, a Radeon 780M, an RX
-    /// 7900 XTX and lavapipe store Metal's.
+    /// Vulkan leaves what the device stores undefined; an RTX 2080, an RTX 5080 Laptop
+    /// GPU, a Radeon 780M, an RX 7900 XTX and lavapipe store Metal's.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
