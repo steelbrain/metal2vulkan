@@ -21,7 +21,7 @@ mod on_device {
     use crate::tests::no_constexpr_samplers;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat,
-        StageSource,
+        RenderPipelineState, StageSource,
     };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
@@ -95,8 +95,15 @@ mod on_device {
             // The content of a device that has had a texture whose codes need the map: the
             // translator's default lowering.
             (device.core().extended_textures).store(true, std::sync::atomic::Ordering::Relaxed);
-            let digest = state(name, &device, &first).content_digest();
-            let again = state(name, &device, &first).content_digest();
+            let asked = |state: &RenderPipelineState| {
+                (state.content_digest()).unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let made = state(name, &device, &first);
+            assert!(!made.digest_taken(), "{name}: none taken before a call");
+            let digest = asked(&made);
+            let other_state = state(name, &device, &first);
+            assert!(other_state.digest_taken(), "{name}: taken for the content");
+            let again = asked(&other_state);
             assert_eq!(again, digest, "{name}: two states of one content");
             let translated = (device.translator())
                 .compile_render_pipeline(&first, &Budget::standard())
@@ -106,7 +113,7 @@ mod on_device {
                 digest,
                 "{name}: the translator's"
             );
-            let other = state(name, &device, &colored).content_digest();
+            let other = asked(&state(name, &device, &colored));
             assert_ne!(other, digest, "{name}: another fragment function");
             println!("{name}: a render state answers its pipeline's content digest");
         });

@@ -773,8 +773,10 @@ pub(crate) struct RenderCompiled {
     /// The translator's notes of where the pipeline's answers may differ from Metal's, and its
     /// functions' constexpr samplers' (`constexpr_notes`).
     notes: Vec<PrecisionNote>,
-    /// The translator's content digest of the pipeline (`RenderPipeline::content_digest`).
-    digest: Hash256,
+    /// The translator's content digest of the pipeline (`RenderPipeline::content_digest`), once a
+    /// caller has asked for it ([`RenderPipelineState::content_digest`]); a mesh state's from its
+    /// making, as the state keeps no descriptor to translate again.
+    digest: OnceLock<Hash256>,
     /// Metal's `allocatedSize` of the content: the bytes of its stages' translated SPIR-V,
     /// summed, taken from the translation (no module is kept for it).
     allocated_size: u64,
@@ -3126,7 +3128,10 @@ impl RenderCompiled {
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
             reads_position_depth: content.reads_position_depth,
             notes,
-            digest: pipeline.content_digest(),
+            digest: match mesh {
+                Some(_) => pipeline.content_digest().into(),
+                None => OnceLock::new(),
+            },
             allocated_size: (pipeline.stages.iter())
                 .map(|stage| size_of_val(&*stage.spirv) as u64)
                 .sum(),
@@ -4558,9 +4563,32 @@ impl RenderPipelineState {
     /// variant bits, and no version of either crate: two builds that translate the state's content
     /// to the same pipeline answer one digest, and one SPIR-V word changed answers another. The
     /// states of one content answer one digest; the samplers' numbering, each state's own, is not
-    /// in it. Computed once per content, when its translation is made.
-    pub fn content_digest(&self) -> Hash256 {
-        self.inner.compiled.digest
+    /// in it. The first call for a content translates it again to take the digest, on the calling
+    /// thread, and every later one answers that; a mesh state's is taken as it is made.
+    ///
+    /// Err: [`Error::Translation`] where the content is not translated again: the translator's
+    /// deadline, or an allocation the host refused.
+    pub fn content_digest(&self) -> Result<Hash256, Error> {
+        let compiled = &self.inner.compiled;
+        if let (None, Some(descriptor)) = (compiled.digest.get(), &self.inner.descriptor) {
+            let core = &compiled.core;
+            let budget = Budget::standard();
+            let own = (Fold::default(), true);
+            let (lowered, _) = lowered_content(core, descriptor, &compiled.content, own, &budget)?;
+            let pipeline = translating(core, TranslatorCall::Render, || {
+                (core.translator).compile_render_pipeline(&lowered, &budget)
+            })
+            .map_err(Error::translation)?;
+            compiled.digest.get_or_init(|| pipeline.content_digest());
+        }
+        let taken = compiled.digest.get();
+        Ok(*taken.expect("a state keeps its descriptor or its digest"))
+    }
+
+    /// For the device tests: whether the content's digest has been taken.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn digest_taken(&self) -> bool {
+        self.inner.compiled.digest.get().is_some()
     }
 
     /// `allocatedSize` (`MTLAllocation`, which Metal's render pipeline state adopts): the bytes of

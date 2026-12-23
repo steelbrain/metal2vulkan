@@ -2075,7 +2075,7 @@ impl NewRuntime {
         let state = self.numbered(|device, ids| {
             device.new_compute_pipeline_state(descriptor, |samplers| ids(samplers))
         })?;
-        step.modules(None);
+        step.modules(None)?;
         state.finish_pipeline()?;
         Ok(state)
     }
@@ -2157,7 +2157,7 @@ impl NewRuntime {
             let (device, descriptor) = (self.device.clone(), descriptor.clone());
             self.states.give(what, move |numbering, step| {
                 let state = device.new_compute_pipeline_state(&descriptor, |s| numbering.ids(s))?;
-                step.modules(None);
+                step.modules(None)?;
                 state.finish_pipeline()
             });
             return unaddressed(Object::Skipped);

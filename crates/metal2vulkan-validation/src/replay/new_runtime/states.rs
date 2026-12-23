@@ -16,7 +16,6 @@
 //! translate its content to the same pipeline.
 
 use super::rt;
-use metal2vulkan::cache::Hash256;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
@@ -82,16 +81,23 @@ pub(super) struct Step<'a> {
 
 impl Step<'_> {
     /// The make's shader modules are made, and its `VkPipeline` is made next: with the digests
-    /// on, the line of a render state, whose `digest` is given, ends in `digest HEX`.
-    pub(super) fn modules(&self, digest: Option<Hash256>) {
+    /// on, the line of `render`, a render state, ends in `digest HEX`.
+    ///
+    /// Err: as [`rt::RenderPipelineState::content_digest`].
+    pub(super) fn modules(
+        &self,
+        render: Option<&rt::RenderPipelineState>,
+    ) -> Result<(), rt::Error> {
         let (seq, thread) = (self.seq, &self.thread);
         let line = format!("M2V-STATE modules {seq} {thread}");
-        match digest.filter(|_| self.log.digests) {
-            Some(digest) => {
-                (self.log).line(&format!("{line} digest {}", crate::replay::hex(&digest)))
+        match render.filter(|_| self.log.digests) {
+            Some(render) => {
+                let digest = crate::replay::hex(&render.content_digest()?);
+                (self.log).line(&format!("{line} digest {digest}"))
             }
             None => self.log.line(&line),
         }
+        Ok(())
     }
 }
 
