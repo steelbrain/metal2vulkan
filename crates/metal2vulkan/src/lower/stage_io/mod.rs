@@ -168,6 +168,7 @@ use crate::error::{Error, StageIoCause, Unsupported};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
+use crate::memory::leaf::k32;
 use crate::pipeline::stage_io::{IoNumeric, StageIo};
 use crate::pipeline::sym::{PushField, SpecKey, Stage, VaryingKey};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, KillForm};
@@ -1351,15 +1352,7 @@ pub fn param_value(
         Some(Source::AtLoopSample(link)) => return at_loop_sample(cx, fb, &link),
         Some(Source::AmplificationCount(form)) => return amplification_count(fb, form),
         Some(Source::Unamplified(_)) => return unamplified_id(fb),
-        Some(Source::Absent(form)) => {
-            return match crate::lower::arith::legal::zero(&form.demote()) {
-                Some(k) => match crate::lower::arith::legal::materialize(fb, &k)? {
-                    Some(x) => Ok(x),
-                    None => Err(cx.fail("an absent input's zero does not materialize")),
-                },
-                None => Err(cx.fail("an absent input of a type without a zero")),
-            };
-        }
+        Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "input"),
         Some(Source::Pushed { field, form }) => {
             let x = cx.push_field(fb, field)?;
             return ops::mask(fb, form, x);
@@ -1396,7 +1389,7 @@ pub fn param_value(
         Some(Source::QuadPrimitive(link)) => {
             let p = pointer(cx, fb, &link)?;
             let x = fb.load(p, MemAccess::default())?;
-            let one = crate::memory::leaf::k32(fb, 1)?;
+            let one = k32(fb, 1)?;
             let x = fb.binary(BinOp::ShiftRightLogical, x, one)?;
             return to_lowered(cx, fb, &link, x);
         }
@@ -1526,6 +1519,21 @@ pub struct InterpolantRead {
     pub at: InterpolantAt,
 }
 
+/// The zero of form `form` an absent `what` reads ([`Source::Absent`]).
+fn absent_zero(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    form: Form,
+    what: &str,
+) -> BResult<SValue> {
+    use crate::lower::arith::legal;
+    let Some(k) = legal::zero(&form.demote()) else {
+        return Err(cx.fail(format!("an absent {what} of a type without a zero")));
+    };
+    legal::materialize(fb, &k)?
+        .ok_or_else(|| cx.fail(format!("an absent {what}'s zero does not materialize")))
+}
+
 /// The value interpolation function `read` returns, in its lowered representation (the
 /// interpolant's form): its variable read where the function says, or zero for an interpolant
 /// no vertex output writes ([`Source::Absent`]).
@@ -1546,15 +1554,7 @@ pub fn interpolate(
         .map(|p| p.source);
     let (link, at_pixel) = match planned {
         Some(Source::Interpolant { link, at_pixel }) => (link, at_pixel),
-        Some(Source::Absent(form)) => {
-            return match crate::lower::arith::legal::zero(&form.demote()) {
-                Some(k) => match crate::lower::arith::legal::materialize(fb, &k)? {
-                    Some(x) => Ok(x),
-                    None => Err(cx.fail("an absent interpolant's zero does not materialize")),
-                },
-                None => Err(cx.fail("an absent interpolant of a type without a zero")),
-            };
-        }
+        Some(Source::Absent(form)) => return absent_zero(cx, fb, form, "interpolant"),
         _ => {
             return Err(cx.fail(format!(
                 "parameter {} is interpolated but no interpolant",
@@ -1584,7 +1584,7 @@ pub fn interpolate(
             })?;
             let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
             let count = fb.module().const_value(count)?;
-            let one = crate::memory::leaf::k32(fb, 1)?;
+            let one = k32(fb, 1)?;
             let mask = fb.binary(BinOp::ISub, count, one)?;
             let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
             let p = pointer(cx, fb, &link)?;
@@ -1651,6 +1651,53 @@ fn at_loop_sample(
     to_lowered(cx, fb, link, x)
 }
 
+/// The sample count of the pipeline (`SpecKey::SampleCount`), a `u32`.
+fn sample_count(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let u32_ = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
+    fb.module().const_value(count)
+}
+
+/// Read input `var` at each sample `k` from 0 to `n` less one into element `k` of `array`, each
+/// `k` but 0 under `count > k`. Where `end_first`, sample 0's read ends its block in an `OpBranch`
+/// to the block of the first test.
+fn store_every_sample(
+    fb: &mut FunctionBuilder<'_>,
+    (var, array): (SValue, SValue),
+    (count, n): (SValue, u32),
+    end_first: bool,
+) -> BResult<()> {
+    for k in 0..n {
+        let at = k32(fb, k)?;
+        let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
+            let x = fb.glsl(crate::spirv::ir::GlslOp::InterpolateAtSample, &[var, at])?;
+            let element = fb.access_chain(array, &[at])?;
+            fb.store(element, x, MemAccess::default())
+        };
+        if k == 0 {
+            read(fb)?;
+            if end_first && n > 1 {
+                fb.branch_to_new_block()?;
+            }
+            continue;
+        }
+        let has = fb.binary(BinOp::UGreaterThan, count, at)?;
+        fb.if_(
+            &mut (),
+            has,
+            Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
+                read(fb)?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            }),
+            None,
+        )?;
+    }
+    Ok(())
+}
+
 /// Read each sample-qualified varying of a function looping over its covered samples, and each
 /// interpolant it reads at a sample ([`StageIoPlan::every_sample`]), into its
 /// array ([`Declared::at_samples`]) at every sample before the loop, in the open block of the
@@ -1666,7 +1713,6 @@ pub fn read_at_every_sample(
     plan: &Plan,
     decls: &crate::lower::emit::FamilyDecls,
 ) -> Result<(), Error> {
-    use crate::spirv::ir::GlslOp;
     let Some(n) = plan
         .families
         .fragment
@@ -1679,12 +1725,7 @@ pub fn read_at_every_sample(
     if declared.at_samples.is_empty() {
         return Ok(());
     }
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
-    let count = fb.module().const_value(count)?;
+    let count = sample_count(fb)?;
     for (&object, &array) in &declared.at_samples {
         let Some(var) = declared.globals.get(object).copied() else {
             return Err(Error::Internal(crate::error::InternalError::new(
@@ -1694,29 +1735,7 @@ pub fn read_at_every_sample(
         };
         let var = fb.module().global_value(var)?;
         let array = fb.module().global_value(array)?;
-        for k in 0..n {
-            let at = fb.u32_const(k)?;
-            let at = fb.module().const_value(at)?;
-            let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
-                let x = fb.glsl(GlslOp::InterpolateAtSample, &[var, at])?;
-                let element = fb.access_chain(array, &[at])?;
-                fb.store(element, x, MemAccess::default())
-            };
-            if k == 0 {
-                read(fb)?;
-                continue;
-            }
-            let has = fb.binary(BinOp::UGreaterThan, count, at)?;
-            fb.if_(
-                &mut (),
-                has,
-                Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
-                    read(fb)?;
-                    Ok(ArmEnd::FallThrough(Vec::new()))
-                }),
-                None,
-            )?;
-        }
+        store_every_sample(fb, (var, array), (count, n), false)?;
     }
     Ok(())
 }
@@ -1734,7 +1753,6 @@ pub fn read_interpolants_at_every_sample(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
 ) -> BResult<()> {
-    use crate::spirv::ir::GlslOp;
     // A looping function's are read before the loop ([`read_at_every_sample`]).
     if crate::lower::fragment::loops(cx.plan) {
         return Ok(());
@@ -1745,12 +1763,7 @@ pub fn read_interpolants_at_every_sample(
     if every.is_empty() {
         return Ok(());
     }
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
-    let count = fb.module().const_value(count)?;
+    let count = sample_count(fb)?;
     for (object, n) in every {
         let Some(array) = cx.decl.families.stage_io.at_samples.get(&object).copied() else {
             return Err(cx.fail(format!("interpolant {object} has no array of its samples")));
@@ -1758,32 +1771,7 @@ pub fn read_interpolants_at_every_sample(
         let var = global(cx, object)?;
         let var = fb.module().global_value(var)?;
         let array = fb.module().global_value(array)?;
-        for k in 0..n {
-            let at = fb.u32_const(k)?;
-            let at = fb.module().const_value(at)?;
-            let read = move |fb: &mut FunctionBuilder<'_>| -> BResult<()> {
-                let x = fb.glsl(GlslOp::InterpolateAtSample, &[var, at])?;
-                let element = fb.access_chain(array, &[at])?;
-                fb.store(element, x, MemAccess::default())
-            };
-            if k == 0 {
-                read(fb)?;
-                if n > 1 {
-                    fb.branch_to_new_block()?;
-                }
-                continue;
-            }
-            let has = fb.binary(BinOp::UGreaterThan, count, at)?;
-            fb.if_(
-                &mut (),
-                has,
-                Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
-                    read(fb)?;
-                    Ok(ArmEnd::FallThrough(Vec::new()))
-                }),
-                None,
-            )?;
-        }
+        store_every_sample(fb, (var, array), (count, n), true)?;
     }
     Ok(())
 }
@@ -1827,7 +1815,7 @@ pub fn interpolate_at_every_sample(
     })?;
     let count = fb.module().spec(SpecKey::SampleCount, u32_, ConstBits(1))?;
     let count = fb.module().const_value(count)?;
-    let one = crate::memory::leaf::k32(fb, 1)?;
+    let one = k32(fb, 1)?;
     let mask = fb.binary(BinOp::ISub, count, one)?;
     let s = fb.binary(BinOp::BitwiseAnd, i, mask)?;
     let array = fb.module().global_value(array)?;
@@ -1866,19 +1854,6 @@ fn unamplified_id(fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
     fb.module().const_value(c)
 }
 
-/// The `u32` constant `x`.
-fn u32_constant(fb: &mut FunctionBuilder<'_>, x: u32) -> BResult<SValue> {
-    let u32_ = fb.module().ty(SType::Int {
-        width: 32,
-        signed: false,
-    })?;
-    let c = fb.module().constant(Constant::Scalar {
-        ty: u32_,
-        bits: ConstBits(u64::from(x)),
-    })?;
-    fb.module().const_value(c)
-}
-
 /// The render pipeline's private masks a fragment function applies itself
 /// (`LoweringInputs::sample_mask`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1901,7 +1876,7 @@ fn private_mask_value(
     m: PrivateMask,
 ) -> BResult<SValue> {
     let Some(coord) = m.coord else {
-        return u32_constant(fb, m.masks[0]);
+        return k32(fb, m.masks[0]);
     };
     if m.masks.iter().any(|&mask| mask > 0xff) {
         return Err(cx.fail("a per-pixel private mask past 8 samples"));
@@ -1924,16 +1899,16 @@ fn private_mask_value(
     let fy = fb.composite_extract(frag, &[1])?;
     let x = fb.convert(ConvOp::ConvertFToU, fx, u32_)?;
     let y = fb.convert(ConvOp::ConvertFToU, fy, u32_)?;
-    let one = u32_constant(fb, 1)?;
+    let one = k32(fb, 1)?;
     let x = fb.binary(BinOp::BitwiseAnd, x, one)?;
     let y = fb.binary(BinOp::BitwiseAnd, y, one)?;
     let y = fb.binary(BinOp::ShiftLeftLogical, y, one)?;
     let place = fb.binary(BinOp::BitwiseOr, x, y)?;
-    let three = u32_constant(fb, 3)?;
+    let three = k32(fb, 3)?;
     let shift = fb.binary(BinOp::ShiftLeftLogical, place, three)?;
-    let packed = u32_constant(fb, packed)?;
+    let packed = k32(fb, packed)?;
     let mask = fb.binary(BinOp::ShiftRightLogical, packed, shift)?;
-    let byte = u32_constant(fb, 0xff)?;
+    let byte = k32(fb, 0xff)?;
     fb.binary(BinOp::BitwiseAnd, mask, byte)
 }
 
@@ -2216,7 +2191,6 @@ pub(crate) fn read_captured_index(
         })?;
         fb.module().const_value(k)
     };
-    let k32 = |fb: &mut FunctionBuilder<'_>, x: u32| crate::memory::leaf::k32(fb, x);
     let g = global(cx, c.vertex)?;
     let p = fb.module().global_value(g)?;
     let vertex = fb.load(p, MemAccess::default())?;
@@ -2347,7 +2321,7 @@ fn load_first_vertex(
             let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
             fb.composite_extract(bases, &[0])
         }
-        FirstVertex::Zero => crate::memory::leaf::k32(fb, 0),
+        FirstVertex::Zero => k32(fb, 0),
     }
 }
 
@@ -2547,14 +2521,14 @@ fn stencil_bit(
         Returned::Value | Returned::Void => x,
     };
     let bit = cx.push_field(fb, PushField::StencilBit)?;
-    let low = u32_constant(fb, 7)?;
+    let low = k32(fb, 7)?;
     let shift = fb.binary(BinOp::BitwiseAnd, bit, low)?;
     let shifted = fb.binary(BinOp::ShiftRightLogical, value, shift)?;
-    let one = u32_constant(fb, 1)?;
+    let one = k32(fb, 1)?;
     let held = fb.binary(BinOp::BitwiseAnd, shifted, one)?;
-    let zero = u32_constant(fb, 0)?;
+    let zero = k32(fb, 0)?;
     let lacks = fb.binary(BinOp::IEqual, held, zero)?;
-    let eight = u32_constant(fb, 8)?;
+    let eight = k32(fb, 8)?;
     let tested = fb.binary(BinOp::ULessThan, bit, eight)?;
     let kill = fb.binary(BinOp::LogicalAnd, tested, lacks)?;
     crate::lower::fragment::kill_if(fb, kill, form)

@@ -2163,6 +2163,32 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 }
             }
         }
+        // The index as written, in the raw varying Metal's fragment function reads, plus the
+        // amplification's offset `field` where the vertex function is amplified.
+        let raw = |cx: &mut SelectCx<'_>, index: RawIndex, field: PushField| {
+            let f = io_form(cx, ty)?;
+            int_scalar(f)?;
+            if amplified.is_some() {
+                cx.push.insert(field);
+            }
+            let sp = &mut cx.families.stage_io;
+            let object = raw_index(sp, index, IoDir::Output)?;
+            sp.outputs.push(PlannedOutput {
+                field: o.field,
+                link: Link {
+                    object,
+                    place: Place::Whole,
+                    form: f,
+                },
+                below: None,
+                color: None,
+                rotated: false,
+                alpha_red: false,
+                offset: offset(field),
+                unwritten,
+            });
+            Ok::<(), Error>(())
+        };
         if matches!(o.role, OutputRole::RenderTargetArrayIndex) && cx.stage == Stage::Vertex {
             // The slice a vertex function chooses selects one only in a pass of at least two
             // layers. Drawn one amplification at a time, a pass of one layer writes no `Layer`. In
@@ -2173,27 +2199,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 layer_dropped: dropped,
             });
             if dropped {
-                let f = io_form(cx, ty)?;
-                int_scalar(f)?;
-                if amplified.is_some() {
-                    cx.push.insert(PushField::AmplificationLayerOffset);
-                }
-                let sp = &mut cx.families.stage_io;
-                let object = raw_index(sp, RawIndex::Layer, IoDir::Output)?;
-                sp.outputs.push(PlannedOutput {
-                    field: o.field,
-                    link: Link {
-                        object,
-                        place: Place::Whole,
-                        form: f,
-                    },
-                    below: None,
-                    color: None,
-                    rotated: false,
-                    alpha_red: false,
-                    offset: offset(PushField::AmplificationLayerOffset),
-                    unwritten,
-                });
+                raw(cx, RawIndex::Layer, PushField::AmplificationLayerOffset)?;
                 continue;
             }
         }
@@ -2279,27 +2285,11 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             && cx.stage == Stage::Vertex
             && index_store(cx, RawIndex::Viewport, false)? == IndexStore::Nowhere
         {
-            let f = io_form(cx, ty)?;
-            int_scalar(f)?;
-            if amplified.is_some() {
-                cx.push.insert(PushField::AmplificationViewportOffset);
-            }
-            let sp = &mut cx.families.stage_io;
-            let object = raw_index(sp, RawIndex::Viewport, IoDir::Output)?;
-            sp.outputs.push(PlannedOutput {
-                field: o.field,
-                link: Link {
-                    object,
-                    place: Place::Whole,
-                    form: f,
-                },
-                below: None,
-                color: None,
-                rotated: false,
-                alpha_red: false,
-                offset: offset(PushField::AmplificationViewportOffset),
-                unwritten,
-            });
+            raw(
+                cx,
+                RawIndex::Viewport,
+                PushField::AmplificationViewportOffset,
+            )?;
             continue;
         }
         // A color output's refusal is tied to its attachment.
