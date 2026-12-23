@@ -656,11 +656,7 @@ pub(crate) fn argument_buffer_layout(
             (&linked, &libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let mut decoded = air::decode(r.bitcode, m)?;
-                if let Some(c) = r.container {
-                    decoded.abi.check_container(&decoded.module, c, m)?;
-                }
-                let req = spec_request(&decoded, r.entry, r.consts)?;
+                let (decoded, req) = opened(r, m)?;
                 let decoded_layout = {
                     let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                     argument_buffer::entry_layout(&ep.params, &decoded.abi.structs, index, m)
@@ -736,13 +732,7 @@ pub(crate) fn stage_reflection(
             (&fd.linked, &fd.libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let mut decoded = air::decode(r.bitcode, m)?;
-                if let Some(c) = r.container {
-                    decoded.abi.check_container(&decoded.module, c, m)?;
-                }
-                let mut req = spec_request(&decoded, r.entry, r.consts)?;
-                req.call_stack_depth = r.inputs.call_stack_depth();
-                req.open_cl_mode = r.inputs.open_cl_mode();
+                let (decoded, req) = opened(r, m)?;
                 let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                 if !reflection::needs_resolution(ep, &decoded.abi.structs)
                     && !reflection::specialization_decides_reads(&decoded.abi)
@@ -1422,11 +1412,7 @@ fn stage_returns_value_read(
             InputsFrom::Given(&inputs),
             Shared::Decode(shared),
             |r| {
-                let mut decoded = decoded_module(r, m)?;
-                if let Some(c) = r.container {
-                    decoded.abi.check_container(&decoded.module, c, m)?;
-                }
-                let req = spec_request(&decoded, r.entry, r.consts)?;
+                let (decoded, req) = opened(r, m)?;
                 let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                 let types = decoded.module.types();
                 match decoded.module.func(ep.func).and_then(|f| types.get(f.ty)) {
@@ -1462,11 +1448,7 @@ pub(crate) fn specialized_properties(
             (&linked, &libraries),
             InputsFrom::Given(&inputs),
             |r| {
-                let mut decoded = air::decode(r.bitcode, m)?;
-                if let Some(c) = r.container {
-                    decoded.abi.check_container(&decoded.module, c, m)?;
-                }
-                let req = spec_request(&decoded, r.entry, r.consts)?;
+                let (decoded, req) = opened(r, m)?;
                 let ep = air::canon::select(&decoded.module, &decoded.abi, &req.entry)?;
                 if !reflection::needs_resolution(ep, &decoded.abi.structs)
                     && !reflection::specialization_decides_reads(&decoded.abi)
@@ -1501,22 +1483,8 @@ fn varyings_written(spec: &air::Entry) -> BTreeSet<VaryingKey> {
 fn interpolated_float_inputs(spec: &air::Entry) -> impl Iterator<Item = VaryingKey> + '_ {
     use crate::air::abi::Interpolation as AirInterp;
     use crate::air::ir::Type;
-    let types = spec.module.types();
-    let params = spec
-        .module
-        .func(spec.func)
-        .and_then(|f| match types.get(f.ty) {
-            Some(Type::Function { params, .. }) => Some(params.clone()),
-            _ => None,
-        })
-        .unwrap_or_default();
-    let float = move |ty| match types.get(ty) {
-        Some(Type::Vector { elem, .. }) => {
-            matches!(types.get(*elem), Some(Type::Float | Type::Half))
-        }
-        Some(Type::Float | Type::Half) => true,
-        _ => false,
-    };
+    let params = param_types(spec);
+    let float = |ty| matches!(varying_shape(spec, ty), Some((Type::Float | Type::Half, _)));
     spec.ep.params.iter().filter_map(move |b| match &b.role {
         ParamRole::FragmentInput(v)
             if matches!(v.interpolation, AirInterp::Smooth { .. })
@@ -1642,6 +1610,15 @@ pub(crate) fn reads_primitive_id(
     })
 }
 
+/// The parameter types of the specialized entry `spec`'s function.
+fn param_types(spec: &air::Entry) -> &[air::ir::TypeId] {
+    let types = spec.module.types();
+    match spec.module.func(spec.func).and_then(|f| types.get(f.ty)) {
+        Some(air::ir::Type::Function { params, .. }) => params,
+        _ => &[],
+    }
+}
+
 /// A user varying's AIR scalar type and lane count: a scalar's own, or a vector's element and
 /// length.
 type VaryingShape = (air::ir::Type, u32);
@@ -1685,12 +1662,7 @@ fn written_shapes(spec: &air::Entry) -> BTreeMap<VaryingKey, VaryingShape> {
 
 /// The user varyings fragment function `spec` reads, by key, with their shapes.
 fn read_shapes(spec: &air::Entry) -> BTreeMap<VaryingKey, VaryingShape> {
-    let types = spec.module.types();
-    let params: &[air::ir::TypeId] = match spec.module.func(spec.func).and_then(|f| types.get(f.ty))
-    {
-        Some(air::ir::Type::Function { params, .. }) => params,
-        _ => &[],
-    };
+    let params = param_types(spec);
     (spec.ep.params.iter())
         .filter_map(|p| match &p.role {
             ParamRole::FragmentInput(v) => {
@@ -2074,6 +2046,25 @@ fn linked_modules(
         Ok::<(), Error>(())
     };
     refs(abi, &mut queue, m)?;
+    // Lists the function `key` of module `l`, with its table word.
+    let list = |l: &mut LinkedModule, key: &LinkedKey<'_>, handle, m: &mut Meter| {
+        let constants = match &l.code {
+            Ok(code) => constant_values(&code.abi, key.constants),
+            // Refused for the module's code first.
+            Err(_) => Ok(BTreeMap::new()),
+        };
+        let link_name = key.link_name();
+        m.charge(std::mem::size_of::<LinkedName>() + link_name.len() + key.name.len())?;
+        l.functions.push(LinkedName {
+            name: link_name.as_bytes().into(),
+            function: key.name.as_bytes().into(),
+            specialized: key.specialized,
+            constants,
+            handle,
+            resolves_references: resolves_references(linked, key, m)?,
+        });
+        Ok::<(), Error>(())
+    };
     while let Some(reach) = queue.pop_front() {
         m.tick(1)?;
         if let Reach::Name(name) = &reach {
@@ -2119,21 +2110,7 @@ fn linked_modules(
                     "a linked module out of range",
                 ))
             })?;
-            let constants = match &l.code {
-                Ok(code) => constant_values(&code.abi, key.constants),
-                // Refused for the module's code first.
-                Err(_) => Ok(BTreeMap::new()),
-            };
-            let link_name = key.link_name();
-            m.charge(std::mem::size_of::<LinkedName>() + link_name.len() + key.name.len())?;
-            l.functions.push(LinkedName {
-                name: link_name.as_bytes().into(),
-                function: key.name.as_bytes().into(),
-                specialized: key.specialized,
-                constants,
-                handle: handle.map(|h| h.word()),
-                resolves_references: resolves_references(linked, key, m)?,
-            });
+            list(l, key, handle.map(|h| h.word()), m)?;
         }
     }
     // Metal's pipeline numbers the constexpr samplers of a function of `functions` nothing names:
@@ -2158,27 +2135,15 @@ fn linked_modules(
                 _ => continue,
             },
         };
-        let Some((_, l)) = out.get_mut(at) else {
-            continue;
+        let sampled = |l: &LinkedModule| {
+            (l.code.as_ref()).is_ok_and(|code| !code.abi.static_samplers.is_empty())
         };
-        let constants = match &l.code {
-            Ok(code) if !code.abi.static_samplers.is_empty() => {
-                constant_values(&code.abi, key.constants)
-            }
-            _ => continue,
+        let Some((_, l)) = out.get_mut(at).filter(|(_, l)| sampled(l)) else {
+            continue;
         };
         m.charge(std::mem::size_of::<LinkedKey<'_>>())?;
         listed.push(*key);
-        let link_name = key.link_name();
-        m.charge(std::mem::size_of::<LinkedName>() + link_name.len() + key.name.len())?;
-        l.functions.push(LinkedName {
-            name: link_name.as_bytes().into(),
-            function: key.name.as_bytes().into(),
-            specialized: key.specialized,
-            constants,
-            handle: handle.map(|h| h.word()),
-            resolves_references: resolves_references(linked, key, m)?,
-        });
+        list(l, key, handle.map(|h| h.word()), m)?;
     }
     Ok(out.into_iter().map(|(_, l)| l).collect())
 }
@@ -2379,96 +2344,30 @@ pub(crate) fn kernel_observes_partition(
     })
 }
 
-/// The color attachments the specialized fragment entry `spec` writes (an output of either
-/// dual-source index) whose pixel format in `colors` is a signed integer. Empty for any other
-/// stage.
-pub(crate) fn signed_colors_written(
-    spec: &air::Entry,
-    colors: &[Option<ColorAttachmentDescriptor>],
-) -> BTreeSet<u32> {
-    use crate::pipeline::sym::SampledType;
-    if !matches!(spec.ep.stage, AbiStage::Fragment { .. }) {
-        return BTreeSet::new();
-    }
-    spec.ep
-        .outputs
-        .iter()
-        .filter_map(|o| match o.role {
-            OutputRole::RenderTarget {
-                attachment: AbiInt::Const(a),
-                ..
-            } => Some(a),
-            _ => None,
-        })
-        .filter(|a| {
-            colors
-                .get(*a as usize)
-                .copied()
-                .flatten()
-                .and_then(|c| crate::metal::format::sampled_type(c.pixel_format))
-                == Some(SampledType::Sint)
-        })
-        .collect()
+/// The color attachments the specialized entry `spec` writes, a fragment function's outputs of
+/// either dual-source index; none for any other stage.
+fn colors_written(spec: &air::Entry) -> impl Iterator<Item = u32> + '_ {
+    let fragment = matches!(spec.ep.stage, AbiStage::Fragment { .. });
+    (spec.ep.outputs.iter()).filter_map(move |o| match o.role {
+        OutputRole::RenderTarget {
+            attachment: AbiInt::Const(a),
+            ..
+        } if fragment => Some(a),
+        _ => None,
+    })
 }
 
-/// The colors the specialized fragment entry `spec` reads (`[[color(n)]]`) that a render pipeline
-/// whose color attachments are `colors` gives a signed-integer pixel format, where an integer read
-/// fetches the attachment's own view through an `int` image (`lower::fragment::color`'s
-/// `texture_class`).
-fn signed_colors_fetched(
-    spec: &air::Entry,
-    colors: &[Option<ColorAttachmentDescriptor>],
-) -> BTreeSet<u32> {
-    use crate::pipeline::sym::SampledType;
-    if !matches!(spec.ep.stage, AbiStage::Fragment { .. }) {
-        return BTreeSet::new();
-    }
-    spec.ep
-        .params
-        .iter()
-        .filter_map(|param| match param.role {
-            ParamRole::ColorInput {
-                index: AbiInt::Const(a),
-                ..
-            } => Some(a),
-            _ => None,
-        })
-        .filter(|a| {
-            colors
-                .get(*a as usize)
-                .copied()
-                .flatten()
-                .and_then(|c| crate::metal::format::sampled_type(c.pixel_format))
-                == Some(SampledType::Sint)
-        })
-        .collect()
-}
-
-/// The colors the specialized fragment entry `spec` writes (either dual-source index) that a
-/// render pipeline whose color attachments are `colors` has no attachment for
-/// (`LoweringInputs::unattached_colors`), but color 0 under alpha to coverage
-/// (`alpha_to_coverage`), whose alpha Metal's coverage reads with or without the attachment.
-pub(crate) fn unattached_colors_written(
-    spec: &air::Entry,
-    colors: &[Option<ColorAttachmentDescriptor>],
-    alpha_to_coverage: bool,
-) -> BTreeSet<u32> {
-    if !matches!(spec.ep.stage, AbiStage::Fragment { .. }) {
-        return BTreeSet::new();
-    }
-    spec.ep
-        .outputs
-        .iter()
-        .filter_map(|o| match o.role {
-            OutputRole::RenderTarget {
-                attachment: AbiInt::Const(a),
-                ..
-            } => Some(a),
-            _ => None,
-        })
-        .filter(|&a| !(alpha_to_coverage && a == 0))
-        .filter(|&a| colors.get(a as usize).copied().flatten().is_none())
-        .collect()
+/// The colors the specialized entry `spec` reads, a fragment function's `[[color(n)]]` inputs;
+/// none for any other stage.
+fn colors_fetched(spec: &air::Entry) -> impl Iterator<Item = u32> + '_ {
+    let fragment = matches!(spec.ep.stage, AbiStage::Fragment { .. });
+    (spec.ep.params.iter()).filter_map(move |p| match p.role {
+        ParamRole::ColorInput {
+            index: AbiInt::Const(a),
+            ..
+        } if fragment => Some(a),
+        _ => None,
+    })
 }
 
 /// A fragment stage's lowering inputs under variant `v` on `p` that need no decoded entry: the
@@ -2624,53 +2523,59 @@ fn lower_inputs_with(
 ) -> Result<LowerInputs, Error> {
     match inputs {
         InputsFrom::Given(i) => Ok(given_inputs(spec, i)),
-        // A post-tessellation vertex function pulls every attribute it reads.
-        InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect, widened)
-            if matches!(spec.ep.stage, AbiStage::Vertex { patch: Some(_) }) =>
-        {
-            let attributes = crate::lower::tessellation::attributes_read(spec);
-            let projection =
-                crate::pipeline::link::tessellation::patch_fetch_projection(desc, &attributes)?;
-            let mut out = variant.lowering_inputs(crate::pipeline::sym::Stage::Vertex);
-            out.vertex_fetch = Some(projection);
-            out.max_call_stack_depth = call_stack_input(depth);
-            // On every device: Vulkan's `PrimitiveId` behind it is not Metal's (`lower::stage_io`).
-            out.primitive_id_varying = primitive_id;
-            // A state made for indirect command buffers tests each evaluation's command against
-            // the execution range, as a plain vertex function tests its vertex's.
-            out.indirect_range = indirect;
-            out.widened_varyings = widened.clone();
-            Ok(key::canonical_inputs(&out))
-        }
         InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect, widened) => {
-            let attributes = declared_attributes(spec);
-            // The pulled variant and a state made for indirect command buffers pull every
-            // attribute, whatever the caller's projection would fetch in fixed function: a command
-            // binds its vertex buffers by address alone.
-            let pull_every = variant.pulled_attributes || indirect;
-            let projection = crate::pipeline::link::vertex::vertex_fetch_projection_for(
-                desc,
-                &attributes,
-                p,
-                pull_every,
-            )?;
+            let patch = matches!(spec.ep.stage, AbiStage::Vertex { patch: Some(_) });
+            let projection = if patch {
+                // A post-tessellation vertex function pulls every attribute it reads.
+                let attributes = crate::lower::tessellation::attributes_read(spec);
+                crate::pipeline::link::tessellation::patch_fetch_projection(desc, &attributes)?
+            } else {
+                // The pulled variant and a state made for indirect command buffers pull every
+                // attribute, whatever the caller's projection would fetch in fixed function: a
+                // command binds its vertex buffers by address alone.
+                crate::pipeline::link::vertex::vertex_fetch_projection_for(
+                    desc,
+                    &declared_attributes(spec),
+                    p,
+                    variant.pulled_attributes || indirect,
+                )?
+            };
             let mut out = variant.lowering_inputs(crate::pipeline::sym::Stage::Vertex);
             out.vertex_fetch = Some(projection);
             out.max_call_stack_depth = call_stack_input(depth);
-            // Only on a device that cannot declare a fragment `PrimitiveId`: elsewhere a plain
-            // vertex function's fragment function reads Vulkan's, Metal's there.
-            out.primitive_id_varying = primitive_id && primitive_id_varying_on(p);
+            // Behind a post-tessellation vertex function Vulkan's `PrimitiveId` is not Metal's on
+            // any device (`lower::stage_io`). Behind a plain one a fragment function reads
+            // Vulkan's, Metal's there, but on a device that cannot declare a fragment
+            // `PrimitiveId`.
+            out.primitive_id_varying = primitive_id && (patch || primitive_id_varying_on(p));
+            // A state made for indirect command buffers tests each vertex's or evaluation's
+            // command against the execution range.
             out.indirect_range = indirect;
-            out.instanced_attributes = instanced_attributes(spec, &out, desc, cache, m)?;
+            if !patch {
+                out.instanced_attributes = instanced_attributes(spec, &out, desc, cache, m)?;
+            }
             out.widened_varyings = widened.clone();
             Ok(key::canonical_inputs(&out))
         }
         InputsFrom::Fragment(d, variant, written, primitive, varyings, uniform) => {
             let mut out = fragment_inputs(d, variant, p);
-            out.signed_color_attachments = signed_colors_written(spec, d.color_attachments);
-            (out.signed_color_attachments).extend(signed_colors_fetched(spec, d.color_attachments));
-            out.unattached_colors =
-                unattached_colors_written(spec, d.color_attachments, d.alpha_to_coverage);
+            let color = |a: u32| d.color_attachments.get(a as usize).copied().flatten();
+            // The colors of a signed-integer pixel format, written or read: an integer read
+            // fetches the attachment's own view through an `int` image (`lower::fragment::color`'s
+            // `texture_class`).
+            let signed = |a: &u32| {
+                color(*a).and_then(|c| crate::metal::format::sampled_type(c.pixel_format))
+                    == Some(crate::pipeline::sym::SampledType::Sint)
+            };
+            out.signed_color_attachments = colors_written(spec)
+                .chain(colors_fetched(spec))
+                .filter(signed)
+                .collect();
+            // The colors written that the pipeline has no attachment for, but color 0 under alpha
+            // to coverage, whose alpha Metal's coverage reads with or without the attachment.
+            out.unattached_colors = colors_written(spec)
+                .filter(|&a| !(d.alpha_to_coverage && a == 0) && color(a).is_none())
+                .collect();
             let read = raw_indices_read(spec);
             out.viewport_index_varying = written.viewport && read.viewport;
             out.render_target_array_index_varying = written.layer && read.layer;
@@ -2752,15 +2657,7 @@ fn specialize_one(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> 
 fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
     #[cfg(test)]
     tests::inject::panic_if_armed();
-    let mut decoded = decoded_module(r, m)?;
-    if let Some(f) = r.container {
-        decoded.abi.check_container(&decoded.module, f, m)?;
-    }
-    let mut req = spec_request(&decoded, r.entry, r.consts)?;
-    // A stage compiles under its pipeline's `maxCallStackDepth` for it, and a kernel under its
-    // pipeline's OpenCL mode.
-    req.call_stack_depth = r.inputs.call_stack_depth();
-    req.open_cl_mode = r.inputs.open_cl_mode();
+    let (decoded, req) = opened(r, m)?;
     // Only a module that declares function constants needs them; specialization selects the
     // entry the same way.
     let before = if reflection::specialization_decides_reads(&decoded.abi) {
@@ -2776,6 +2673,20 @@ fn specialize_unweighed(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, E
         spec,
         before,
     })
+}
+
+/// The request's module, decoded ([`decoded_module`]) and checked against its container's tags,
+/// and what its specialization asks for: a stage compiles under its pipeline's
+/// `maxCallStackDepth` for it, and a kernel under its pipeline's OpenCL mode.
+fn opened(r: &Request<'_>, m: &mut Meter) -> Result<(air::Decoded, SpecRequest), Error> {
+    let mut decoded = decoded_module(r, m)?;
+    if let Some(c) = r.container {
+        decoded.abi.check_container(&decoded.module, c, m)?;
+    }
+    let mut req = spec_request(&decoded, r.entry, r.consts)?;
+    req.call_stack_depth = r.inputs.call_stack_depth();
+    req.open_cl_mode = r.inputs.open_cl_mode();
+    Ok((decoded, req))
 }
 
 /// The decode of the request's module to specialize from: a copy of the code of the one the
