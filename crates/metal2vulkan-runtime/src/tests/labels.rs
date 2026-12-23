@@ -695,6 +695,7 @@ labels! {
     FunctionTablesReturned = "function_tables_returned",
     HalfFma = "half_fma",
     HalfSimdReductions = "half_simd_reductions",
+    HandlerClasses = "handler_classes",
     HandlerOrders = "handler_orders",
     HandlerSetsLaterWait = "handler_sets_later_wait",
     HandlerBeforeLaterWork = "handler_before_later_work",

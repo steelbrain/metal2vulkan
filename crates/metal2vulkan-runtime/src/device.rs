@@ -1716,19 +1716,35 @@ pub(crate) fn start(
     Ok(handle)
 }
 
+/// Asks macOS to run the calling thread at the user-initiated quality-of-service class, which it
+/// describes as work the user is likely waiting for the results of, above the default class a
+/// thread starts at (`pthread/qos.h`, `sys/qos.h`). A refusal leaves the thread at its class.
+#[cfg(target_os = "macos")]
+fn user_initiated() {
+    let class = libc::qos_class_t::QOS_CLASS_USER_INITIATED;
+    // SAFETY: it takes two values and sets a property of the calling thread alone.
+    let _ = unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
+}
+
 /// Starts a runtime thread that serves `core` in `role`. One that runs the consumer's handlers or
-/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state.
+/// listeners has [`COMPILE_STACK`], as a handler may make a pipeline state, and on macOS the
+/// user-initiated class (`user_initiated`): a commit and the handlers that follow it wait for it.
 fn spawn(name: &str, core: &Arc<Core>, role: Role, body: fn(Arc<Core>)) -> Result<Runner, Error> {
     let ended = Arc::new(Ended::default());
     let ending = Ending(Arc::clone(&ended));
     let core = Arc::clone(core);
     let counters = core.counters.clone();
     let mut builder = thread::Builder::new().name(name.to_string());
-    if role == Role::Submit || role.completes() {
+    let hands_on = role == Role::Submit || role.completes();
+    if hands_on {
         builder = builder.stack_size(COMPILE_STACK);
     }
     let handle = start(builder, &counters, move || {
         let _ending = ending;
+        #[cfg(target_os = "macos")]
+        if hands_on {
+            user_initiated();
+        }
         SERVES.set((Arc::as_ptr(&core) as usize, role));
         body(core);
     })

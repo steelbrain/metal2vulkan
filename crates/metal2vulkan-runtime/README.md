@@ -163,9 +163,11 @@ buffers) and frees device memory, the submit thread, the completion thread, the 
 runs the completion thread's rounds for what the host makes due while that thread waits on the GPU
 (Queues, command buffers and events), and the reaper, which
 frees the command pools the others give up, one at a time in the order given, so no
-driver free runs on the completion thread. A job given wakes the reaper only while it waits, and
-woken it takes every job queued. The device memory of a texture's allocation of its own and a surface
-plane's import goes from the reaper to the block-maker, so every free of device memory but a call's
+driver free runs on the completion thread. On macOS the submit, completion and host threads run at
+the user-initiated quality-of-service class; elsewhere, and for the other two, a thread runs as the
+system starts it. A job given wakes the reaper only while it waits, and woken it takes every job
+queued. The device memory of a texture's allocation of its own and a surface plane's import goes
+from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
 waits behind at most one. The reaper
 also makes the device's pipeline cache when it starts, writes it to the cache directory once

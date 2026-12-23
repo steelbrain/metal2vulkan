@@ -5,7 +5,8 @@
 //! handler or listener runs beside another, and each comes in the order one thread gave; the
 //! device answers a loss before the host thread ends what it lost; a device that completes nothing
 //! is asked by a submission whether it is lost, and one that completes work never; and the device's
-//! last handle dropped in a listener on the host thread is torn down by the reaper.
+//! last handle dropped in a listener on the host thread is torn down by the reaper. On macOS the
+//! threads that run handlers and listeners have the user-initiated class.
 //!
 //! The GPU work stays pending while a test looks: a [`Busy`] gate submitted ahead of it holds every
 //! later command of the device's one `VkQueue` until the test opens it.
@@ -582,5 +583,62 @@ fn the_last_handle_dropped_on_the_host_thread_ends_both_threads() {
             Gauges::default(),
             "{name}: every gauge zero, no thread's slot held"
         );
+    });
+}
+
+/// On macOS a scheduled handler, a completed handler and a listener the host's value reaches while
+/// the completion thread waits on the GPU, so the submit thread, the completion thread and the host
+/// thread, each run at the user-initiated quality-of-service class.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_threads_that_run_handlers_have_the_user_initiated_class() {
+    fn class() -> (String, u32) {
+        let (mut class, mut priority) = (libc::qos_class_t::QOS_CLASS_UNSPECIFIED, 0);
+        // SAFETY: the calling thread's handle is live, and both answers outlive the call.
+        let read = unsafe {
+            libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut priority)
+        };
+        assert_eq!(read, 0, "the thread's class");
+        (thread_name(), class as u32)
+    }
+    each_device(Label::HandlerClasses, |name, _, device| {
+        let queue = queue(&device);
+        let (send, receive) = mpsc::channel();
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let says = send.clone();
+        (command_buffer.add_scheduled_handler(move |_| {
+            let _ = says.send(class());
+        }))
+        .expect("a scheduled handler");
+        let says = send.clone();
+        (command_buffer.add_completed_handler(move |_| {
+            let _ = says.send(class());
+        }))
+        .expect("a completed handler");
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        fill(&command_buffer, &target, 1);
+        let busy = Busy::new(&device);
+        submitted(name, &device, &command_buffer);
+        within(name, || device.core().done.gpu_wait().is_some());
+        let event = shared_event(&device);
+        (event.notify_listener(1, move |_| {
+            let _ = send.send(class());
+        }))
+        .expect("a listener");
+        event.set_signaled_value(1);
+        let next = || receive.recv_timeout(PATIENCE).expect("a handler");
+        let (scheduled, heard) = (next(), next());
+        busy.open();
+        let completed = next();
+        finished(name, &command_buffer);
+        let wanted = libc::qos_class_t::QOS_CLASS_USER_INITIATED as u32;
+        assert_eq!(
+            [scheduled, heard, completed],
+            ["m2v-submit", HOST, COMPLETION].map(|thread| (thread.to_owned(), wanted)),
+            "{name}: each thread and its class"
+        );
+        println!("{name}: three threads at the user-initiated class");
+        drop((busy, event, command_buffer, queue, target, arena, device));
     });
 }

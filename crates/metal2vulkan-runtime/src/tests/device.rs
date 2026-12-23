@@ -55,7 +55,8 @@ fn the_threads_that_may_compile_have_the_compile_stack() {
         .expect("a runtime thread's start");
     assert!(handlers
         .0
-        .contains("if role == Role::Submit || role.completes()"));
+        .contains("let hands_on = role == Role::Submit || role.completes();"));
+    assert!(handlers.0.contains("if hands_on {"));
     assert!(handlers.0.contains("stack_size(COMPILE_STACK)"));
 }
 
