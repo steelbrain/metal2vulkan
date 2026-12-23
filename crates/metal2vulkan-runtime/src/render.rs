@@ -120,7 +120,7 @@ use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
     number_samplers, of_the_device, passes, reads_input_attachments, reads_second_planes,
-    slot_usage, texture_access, translating, FieldValue, Numbered, WordsRun,
+    slot_usage, slot_value, texture_access, translating, FieldValue, Numbered, WordsRun,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -2091,6 +2091,21 @@ fn draws(
                 PushLoc::ArgumentTable { offset } => DrawPlace::Block(at, offset),
                 _ => return Err(draw_input(DrawInputCause::PushField)),
             };
+            let named = slot_value(placed.field, |stage, slot| {
+                (aligned.iter())
+                    .find(|&&(of, at, _)| at == slot && table(stage).is_ok_and(|stage| stage == of))
+                    .map_or(0, |&(_, _, mask)| mask)
+            });
+            if let Some((stage, value)) = named {
+                let of = table(stage)?;
+                match value {
+                    FieldValue::BicubicTexels(slot) => bicubic.push((of, slot)),
+                    FieldValue::TextureLevelBase(slot) => levels.push((of, slot)),
+                    _ => {}
+                }
+                fields.push((offset, of, value));
+                continue;
+            }
             let value = match placed.field {
                 // The function's parameter block's address, which a draw writes once the block is
                 // in the ring.
@@ -2103,65 +2118,6 @@ fn draws(
                         return Err(draw_input(DrawInputCause::ArgumentBlockAddress));
                     }
                 },
-                PushField::SlotGuestBase(SlotRef {
-                    stage,
-                    class,
-                    index,
-                }) => {
-                    let of = table(stage)?;
-                    let value = match class {
-                        SlotClass::Buffer => FieldValue::BufferAddress {
-                            slot: index,
-                            mask: (aligned.iter())
-                                .find(|&&(table, slot, _)| table == of && slot == index)
-                                .map_or(0, |&(_, _, mask)| mask),
-                        },
-                        SlotClass::Texture => FieldValue::TextureId(index),
-                        SlotClass::Sampler => FieldValue::SamplerId(index),
-                    };
-                    fields.push((offset, of, value));
-                    continue;
-                }
-                PushField::TextureIntegerChannels(SlotRef {
-                    stage,
-                    class: SlotClass::Texture,
-                    index,
-                }) => {
-                    fields.push((offset, table(stage)?, FieldValue::IntegerChannels(index)));
-                    continue;
-                }
-                // How Metal's bicubic filter treats the bound texture's texels, the word a
-                // dispatch writes for its kernel's slot (`FieldValue::BicubicTexels`).
-                PushField::BicubicTexels(SlotRef {
-                    stage,
-                    class: SlotClass::Texture,
-                    index,
-                }) => {
-                    let of = table(stage)?;
-                    fields.push((offset, of, FieldValue::BicubicTexels(index)));
-                    bicubic.push((of, index));
-                    continue;
-                }
-                // The bound texture's level count, and the first element of the run that holds
-                // its levels, the words a dispatch writes for its kernel's slot.
-                PushField::TextureLevels(SlotRef {
-                    stage,
-                    class: SlotClass::Texture,
-                    index,
-                }) => {
-                    fields.push((offset, table(stage)?, FieldValue::TextureLevels(index)));
-                    continue;
-                }
-                PushField::TextureLevelBase(SlotRef {
-                    stage,
-                    class: SlotClass::Texture,
-                    index,
-                }) => {
-                    let of = table(stage)?;
-                    fields.push((offset, of, FieldValue::TextureLevelBase(index)));
-                    levels.push((of, index));
-                    continue;
-                }
                 PushField::ConstexprSampler(sampler) => {
                     let SamplerRef::Constexpr(words) = sampler.sampler else {
                         return Err(draw_input(DrawInputCause::ConstexprSampler));
@@ -2188,14 +2144,6 @@ fn draws(
                         }
                         _ => return Err(draw_input(DrawInputCause::PushField)),
                     }
-                }
-                PushField::SlotBounds(SlotRef {
-                    stage,
-                    class: SlotClass::Buffer,
-                    index,
-                }) => {
-                    fields.push((offset, table(stage)?, FieldValue::BufferBounds(index)));
-                    continue;
                 }
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
                 // The function's constant data, which its module holds none of

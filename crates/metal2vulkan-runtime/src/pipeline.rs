@@ -2131,58 +2131,16 @@ pub(crate) fn interface(
                 PushLoc::ArgumentTable { offset } => Place::Block(offset),
                 _ => return Err(KernelInputKind::PushField),
             };
+            let named = slot_value(placed.field, |_, slot| mask_of(slot));
+            if let Some((Stage::Kernel, value)) = named {
+                fields.push(Field { place, value });
+                continue;
+            }
             let value = match (placed.field, place) {
                 (PushField::ArgumentTableAddress, Place::Push(offset)) => {
                     block_address = Some(offset);
                     continue;
                 }
-                (
-                    PushField::SlotGuestBase(SlotRef {
-                        stage: Stage::Kernel,
-                        class,
-                        index,
-                    }),
-                    _,
-                ) => match class {
-                    SlotClass::Buffer => FieldValue::BufferAddress {
-                        slot: index,
-                        mask: mask_of(index),
-                    },
-                    SlotClass::Texture => FieldValue::TextureId(index),
-                    SlotClass::Sampler => FieldValue::SamplerId(index),
-                },
-                (
-                    PushField::TextureIntegerChannels(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    }),
-                    _,
-                ) => FieldValue::IntegerChannels(index),
-                (
-                    PushField::BicubicTexels(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    }),
-                    _,
-                ) => FieldValue::BicubicTexels(index),
-                (
-                    PushField::TextureLevels(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    }),
-                    _,
-                ) => FieldValue::TextureLevels(index),
-                (
-                    PushField::TextureLevelBase(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index,
-                    }),
-                    _,
-                ) => FieldValue::TextureLevelBase(index),
                 (PushField::ConstexprSampler(sampler), _) => {
                     let SamplerRef::Constexpr(words) = sampler.sampler else {
                         return Err(KernelInputKind::ConstexprSampler);
@@ -2197,14 +2155,6 @@ pub(crate) fn interface(
                 (PushField::DispatchRegion, _) => FieldValue::DispatchRegion,
                 (PushField::StageInRegion, _) => FieldValue::StageInRegion,
                 (PushField::StageInStride(index), _) => FieldValue::StageInStride(index),
-                (
-                    PushField::SlotBounds(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Buffer,
-                        index,
-                    }),
-                    _,
-                ) => FieldValue::BufferBounds(index),
                 // A storage view of set 0's (`crate::bound`); a uniform view starts at the slot's
                 // address and takes none.
                 (
@@ -2484,6 +2434,40 @@ pub(crate) fn reads_input_attachments(sets: &[DescriptorSetLayout]) -> bool {
 /// (`Building::bind_planes`).
 pub(crate) fn reads_second_planes(sets: &[DescriptorSetLayout]) -> bool {
     (sets.iter()).any(|set| set.set == SECOND_PLANE_SET && !set.bindings.is_empty())
+}
+
+/// What a dispatch or a draw writes for `field`, where it is of one slot's binding alone, and the
+/// slot's stage; `mask` gives the alignment a stage's module takes a buffer slot's address to have
+/// ([`FieldValue::BufferAddress`]). `None` for any other field.
+pub(crate) fn slot_value(
+    field: PushField,
+    mask: impl FnOnce(Stage, u32) -> u64,
+) -> Option<(Stage, FieldValue)> {
+    let (slot, class, value): (SlotRef, SlotClass, fn(u32) -> FieldValue) = match field {
+        PushField::SlotGuestBase(slot) => {
+            let (stage, slot, class) = (slot.stage, slot.index, slot.class);
+            let value = match class {
+                SlotClass::Buffer => FieldValue::BufferAddress {
+                    slot,
+                    mask: mask(stage, slot),
+                },
+                SlotClass::Texture => FieldValue::TextureId(slot),
+                SlotClass::Sampler => FieldValue::SamplerId(slot),
+            };
+            return Some((stage, value));
+        }
+        PushField::SlotBounds(slot) => (slot, SlotClass::Buffer, FieldValue::BufferBounds),
+        PushField::TextureIntegerChannels(slot) => {
+            (slot, SlotClass::Texture, FieldValue::IntegerChannels)
+        }
+        PushField::BicubicTexels(slot) => (slot, SlotClass::Texture, FieldValue::BicubicTexels),
+        PushField::TextureLevels(slot) => (slot, SlotClass::Texture, FieldValue::TextureLevels),
+        PushField::TextureLevelBase(slot) => {
+            (slot, SlotClass::Texture, FieldValue::TextureLevelBase)
+        }
+        _ => return None,
+    };
+    (slot.class == class).then(|| (slot.stage, value(slot.index)))
 }
 
 /// The hazard table's access of a texture slot a function samples, reads, writes, or several.
