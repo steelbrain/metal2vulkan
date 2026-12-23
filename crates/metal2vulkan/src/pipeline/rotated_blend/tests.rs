@@ -590,3 +590,32 @@ fn an_alpha_in_red_blend_stores_metals_alpha() {
     off.blending_enabled = false;
     assert_eq!(alpha_in_red_blend(&off, &p), Ok(None));
 }
+
+/// Metal 4's placeholders in an `A8Unorm` attachment's blend are their slots' defaults there too: a
+/// source factor of one, a destination factor of zero, added.
+#[test]
+fn an_alpha_in_red_blend_takes_metal_4s_placeholders_as_their_defaults() {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let p = moltenvk();
+    let blend = |alpha| {
+        let mut a = attachment((F::One, F::Zero, O::Add), alpha);
+        a.pixel_format = PixelFormat::A8Unorm;
+        alpha_in_red_blend(&a, &p)
+    };
+    for (held, meant) in [
+        ((F::Unspecialized, F::One, O::Max), (F::One, F::One, O::Max)),
+        (
+            (F::SourceAlpha, F::Unspecialized, O::Subtract),
+            (F::SourceAlpha, F::Zero, O::Subtract),
+        ),
+        (
+            (F::One, F::OneMinusSourceAlpha, O::Unspecialized),
+            (F::One, F::OneMinusSourceAlpha, O::Add),
+        ),
+    ] {
+        let want = blend(meant).expect("a blend");
+        assert!(want.is_some());
+        assert_eq!(blend(held), Ok(want), "{held:?}");
+    }
+}

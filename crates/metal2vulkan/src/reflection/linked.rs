@@ -17,6 +17,7 @@ use crate::air::abi::{AbiInt, OutputRole, ParamRole, UserKey};
 use crate::air::ir::Type;
 use crate::budget::Meter;
 use crate::error::{Error, Feature, Unsupported};
+use crate::metal::state::reads_second_output;
 use crate::metal::PixelFormat;
 use crate::pipeline::compile;
 use crate::pipeline::{
@@ -41,7 +42,7 @@ fn fragment_output(
     role: &OutputRole,
     attachments: &[Option<ColorAttachmentDescriptor>; 8],
 ) -> bool {
-    use crate::metal::{BlendFactor as F, ColorWriteMask as M};
+    use crate::metal::ColorWriteMask as M;
     let OutputRole::RenderTarget {
         attachment, index, ..
     } = role
@@ -65,15 +66,7 @@ fn fragment_output(
             a.source_alpha_blend_factor,
             a.destination_alpha_blend_factor,
         ];
-        let second = factors.iter().any(|f| {
-            matches!(
-                f,
-                F::Source1Color
-                    | F::OneMinusSource1Color
-                    | F::Source1Alpha
-                    | F::OneMinusSource1Alpha
-            )
-        });
+        let second = factors.into_iter().any(reads_second_output);
         if !a.blending_enabled {
             return false;
         }

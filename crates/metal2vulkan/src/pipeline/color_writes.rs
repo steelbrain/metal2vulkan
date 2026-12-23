@@ -66,6 +66,7 @@ use crate::error::{Error, RuntimeInput};
 use crate::library::FunctionArtifact;
 use crate::metal;
 use crate::metal::format::{color_output_components, write_conversion, WriteConversion};
+use crate::metal::state::{alpha_factor, reads_second_output};
 use crate::metal::TextureWriteRoundingMode;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
@@ -194,16 +195,10 @@ fn float_shader_blend(
         return None;
     }
     let c = c.specialized();
-    let alpha_f = |f: F| match f {
-        F::Zero => Some(F::Zero),
-        F::One | F::SourceAlphaSaturated => Some(F::One),
-        F::SourceColor | F::SourceAlpha => Some(F::SourceAlpha),
-        F::OneMinusSourceColor | F::OneMinusSourceAlpha => Some(F::OneMinusSourceAlpha),
-        F::DestinationColor | F::DestinationAlpha => Some(F::DestinationAlpha),
-        F::OneMinusDestinationColor | F::OneMinusDestinationAlpha => {
-            Some(F::OneMinusDestinationAlpha)
-        }
-        _ => None,
+    let alpha_f = |f: F| {
+        let f = alpha_factor(f);
+        let constant = matches!(f, F::BlendAlpha | F::OneMinusBlendAlpha);
+        (!constant && !reads_second_output(f) && f != F::Unspecialized).then_some(f)
     };
     let valid_f = |f: F| {
         alpha_f(f).is_some()
@@ -952,7 +947,6 @@ pub(crate) fn wanted_alpha_in_red(
 /// factors read no second source. One whose factors read a second source stays
 /// `NotImplemented(Format)`.
 pub(crate) fn rotated_blend_in_shader(c: &ColorAttachmentDescriptor, p: &DeviceProfile) -> bool {
-    use metal::BlendFactor as F;
     if !metal::format::rotated_channels(c.pixel_format) || !c.blending_enabled {
         return false;
     }
@@ -969,13 +963,8 @@ pub(crate) fn rotated_blend_in_shader(c: &ColorAttachmentDescriptor, p: &DeviceP
         c.source_alpha_blend_factor,
         c.destination_alpha_blend_factor,
     ]
-    .iter()
-    .any(|f| {
-        matches!(
-            f,
-            F::Source1Color | F::OneMinusSource1Color | F::Source1Alpha | F::OneMinusSource1Alpha
-        )
-    });
+    .into_iter()
+    .any(reads_second_output);
     !second
 }
 

@@ -64,6 +64,33 @@ pub fn blend_factor(f: BlendFactor, profile: &DeviceProfile) -> Result<vk::Blend
     })
 }
 
+/// What factor `f` is in Metal's alpha equation, by the factor that reads alphas alone: a color's
+/// factor is that color's alpha there, and the saturated source alpha is one.
+pub(crate) fn alpha_factor(f: BlendFactor) -> BlendFactor {
+    use BlendFactor as F;
+    match f {
+        F::SourceAlphaSaturated => F::One,
+        F::SourceColor => F::SourceAlpha,
+        F::OneMinusSourceColor => F::OneMinusSourceAlpha,
+        F::DestinationColor => F::DestinationAlpha,
+        F::OneMinusDestinationColor => F::OneMinusDestinationAlpha,
+        F::BlendColor => F::BlendAlpha,
+        F::OneMinusBlendColor => F::OneMinusBlendAlpha,
+        F::Source1Color => F::Source1Alpha,
+        F::OneMinusSource1Color => F::OneMinusSource1Alpha,
+        alone => alone,
+    }
+}
+
+/// Whether factor `f` reads the fragment function's second output.
+pub(crate) fn reads_second_output(f: BlendFactor) -> bool {
+    use BlendFactor as F;
+    matches!(
+        f,
+        F::Source1Color | F::OneMinusSource1Color | F::Source1Alpha | F::OneMinusSource1Alpha
+    )
+}
+
 /// `MTLBlendOperation` → `VkBlendOp`.
 pub fn blend_op(op: BlendOperation) -> Result<vk::BlendOp, Error> {
     Ok(match op {
