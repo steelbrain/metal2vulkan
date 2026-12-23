@@ -7,10 +7,10 @@ use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
+use crate::spirv::ids::GlobalId;
 use crate::spirv::interp::{run, run_with_images, Buffer, Config, Image, Resources};
 use crate::spirv::ir::{
     natural_layout, Dim, ExecMode, ExecModel, ImageOperands, ImageType, ImageUsage, LayoutRule,
-    TexelMemory,
 };
 use crate::spirv::testing::{assert_valid, committed_profiles};
 
@@ -485,137 +485,14 @@ fn small_modules_stay_as_they_are() {
     assert_eq!(m.blocks(), orig.blocks());
 }
 
-/// Two regions, each loading its own storage image and, when `x = seed + 5 (j + 1)` is not
-/// zero, writing `(x, j, 0, 0)` at `(j, 0)` of it.
-fn image_kernel() -> TypedModule {
-    let mut b = ModuleBuilder::new();
-    let input = buffer(&mut b, 0);
-    let u32_ = u32_ty(&mut b);
-    let ty = b
-        .ty(Type::Image(ImageType {
-            sampled_type: u32_,
-            dim: Dim::D2,
-            depth: false,
-            arrayed: false,
-            multisampled: false,
-            usage: ImageUsage::Storage,
-            format: crate::spv::ImageFormat::Rgba32ui,
-        }))
-        .expect("image type");
-    let images: Vec<GlobalId> = (0..2)
-        .map(|i| {
-            b.resource(
-                slot(crate::spirv::testing::heap_image(), i),
-                StorageClass::UniformConstant,
-                ty,
-            )
-            .expect("image")
-        })
-        .collect();
-    let uvec2 = b.ty(Type::Vector { elem: u32_, len: 2 }).expect("uvec2");
-    let uvec4 = b.ty(Type::Vector { elem: u32_, len: 4 }).expect("uvec4");
-    let void = b.ty(Type::Void).expect("void");
-    let mut f = b.function(void).expect("function");
-    let body = |f: &mut FunctionBuilder<'_>| -> BResult<()> {
-        let seed = load_at(f, input, 0)?;
-        for (j, img) in images.iter().enumerate() {
-            let j = j as u32;
-            let add = c32(f, 5 * (j + 1));
-            let x = f.binary(BinOp::IAdd, seed, add)?;
-            let p = f.module().global_value(*img)?;
-            let t = f.load(p, MemAccess::default())?;
-            let zero = c32(f, 0);
-            let jj = c32(f, j);
-            let jv = f.binary(BinOp::IAdd, seed, jj)?;
-            let jv = f.binary(BinOp::ISub, jv, seed)?;
-            let at = f.composite_construct(uvec2, &[jv, zero])?;
-            let texel = f.composite_construct(uvec4, &[x, jv, zero, zero])?;
-            let nz = f.binary(BinOp::INotEqual, x, zero)?;
-            f.if_(
-                &mut (),
-                nz,
-                Box::new(move |f, _| {
-                    f.write(
-                        t,
-                        at,
-                        texel,
-                        &ImageOperands::default(),
-                        TexelMemory::PRIVATE,
-                    )?;
-                    Ok(ArmEnd::FallThrough(Vec::new()))
-                }),
-                None,
-            )?;
-        }
-        f.ret(None)
-    };
-    body(&mut f).expect("body");
-    let main = f.finish().expect("finish");
-    b.entry(
-        ExecModel::GLCompute,
-        main,
-        vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
-    )
-    .expect("entry");
-    b.finalize().expect("finalize")
-}
-
-/// Two regions that write two images roll into a loop whose image write loads its trip's image in a
-/// switch on the trip; the images receive what the two regions wrote.
-#[test]
-fn regions_writing_their_own_images_roll_through_a_switch() {
-    let orig = image_kernel();
-    let mut m = orig.clone();
-    let loops = roll(&mut m, 0, 1, &mut meter()).expect("roll");
-    assert_eq!(loops, 1);
-    let switches = m
-        .blocks()
-        .iter()
-        .filter(|b| matches!(b.term, Terminator::Switch { .. }))
-        .count();
-    assert_eq!(switches, 1, "one switch picks the trip's image");
-    m.rederive().expect("the rolled module's records");
-    assert_valid(m.clone(), &moltenvk());
-    let images = || {
-        (0..2)
-            .map(|i| {
-                Image::new(
-                    slot(crate::spirv::testing::heap_image(), i),
-                    [2, 1, 1],
-                    1,
-                    1,
-                    1,
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    for seed in [0u32, 3, u32::MAX - 4] {
-        let res = || Resources {
-            buffers: vec![Buffer {
-                slot: Some(slot(ResourceKind::Buffer, 0)),
-                address: None,
-                bytes: seed.to_le_bytes().to_vec(),
-            }],
-            push: Vec::new(),
-            spec: Default::default(),
-        };
-        let (_, a) = run_with_images(&orig, &Config::default(), res(), images()).expect("unrolled");
-        let (_, b) = run_with_images(&m, &Config::default(), res(), images()).expect("rolled");
-        let texels = |imgs: &[Image]| -> Vec<Vec<[u32; 4]>> {
-            imgs.iter().map(|i| i.texels.clone()).collect()
-        };
-        assert_eq!(texels(&a), texels(&b), "seed {seed}");
-        if seed == 3 {
-            assert_eq!(a[0].texels[0], [8, 0, 0, 0]);
-            assert_eq!(a[1].texels[1], [13, 1, 0, 0]);
-        }
-    }
-}
-
 /// `for_each_value_mut` visits the operands `for_each_value` visits, in the same order.
 #[test]
 fn mutable_operand_visits_match_the_shared_ones() {
-    for m in [run_kernel(3, false), image_kernel(), lane_kernel(3, true)] {
+    for m in [
+        run_kernel(3, false),
+        fetch_kernel(3, Fetches::Offsets),
+        lane_kernel(3, true),
+    ] {
         for b in m.blocks() {
             for node in &b.insts {
                 let mut seen = Vec::new();
@@ -1164,8 +1041,8 @@ fn fetch_offset(j: u32) -> i32 {
 enum Fetches {
     /// Region `j` fetches image 0 at `(seed, 0)` plus its own constant offset ([`fetch_offset`]).
     Offsets,
-    /// Region `j` fetches its own image `j` at `(seed, 0)` plus its own constant offset.
-    ImagesAndOffsets,
+    /// [`Fetches::Offsets`] of region `j`'s own image `j`.
+    OwnImages,
     /// Region `j` fetches image 0 at `(x, 0)` with no offset, `x` the previous region's texel's
     /// first component (the first region's: `seed`): a coordinate carried from region to region.
     Carried,
@@ -1208,7 +1085,7 @@ fn fetch_kernel(k: u32, how: Fetches) -> TypedModule {
         let mut x = seed;
         for j in 0..k {
             let image = match how {
-                Fetches::ImagesAndOffsets => images[j as usize],
+                Fetches::OwnImages => images[j as usize],
                 _ => images[0],
             };
             let p = f.module().global_value(image)?;
@@ -1312,7 +1189,7 @@ fn fetch_expected(k: u32, how: Fetches, seed: u32, gate: u32) -> Vec<u32> {
             Fetches::Offsets | Fetches::SideEffect | Fetches::OtherBuffer => {
                 (0, seed as i32 + fetch_offset(j))
             }
-            Fetches::ImagesAndOffsets => (j, seed as i32 + fetch_offset(j)),
+            Fetches::OwnImages => (j, seed as i32 + fetch_offset(j)),
             Fetches::Carried => (0, x as i32),
         };
         let first = fetch_texel(image, at as u32);
@@ -1371,15 +1248,11 @@ fn offset_of(m: &TypedModule, inst: &Inst) -> Option<(i32, i32)> {
 
 /// Regions that fetch at their own constant offsets (an operand SPIR-V and Metal take only as a
 /// constant) roll into one loop whose fetch is in a switch on the trip, each arm the fetch at its
-/// trip's offset; with images of their own too, each arm loads its trip's image. The module is
-/// valid and writes what the regions wrote (the interpreter).
+/// trip's offset. The module is valid and writes what the regions wrote (the interpreter).
 #[test]
 fn regions_fetching_at_their_own_constant_offsets_roll_through_a_switch() {
-    for (k, how) in [
-        (5u32, Fetches::Offsets),
-        (3, Fetches::Offsets),
-        (4, Fetches::ImagesAndOffsets),
-    ] {
+    let how = Fetches::Offsets;
+    for k in [5u32, 3] {
         let orig = fetch_kernel(k, how);
         let mut m = orig.clone();
         let loops = roll(&mut m, 0, 1, &mut meter()).expect("roll");
@@ -1460,16 +1333,21 @@ fn a_coordinate_carried_from_the_previous_region_rolls_and_reads_what_it_read() 
 
 /// Regions are not rolled where one does what the others do not: a store inside region 1 that the
 /// other regions lack, or region 1's store to another buffer (its instructions keyed alike, its
-/// pointer not the same). Each module stays as it was and writes what it wrote.
+/// pointer not the same); nor where each fetches its own image variable, which no lowering makes: a
+/// texture is an element of a heap array. Each module stays as it was and writes what it wrote.
 #[test]
-fn a_region_with_a_side_effect_of_its_own_is_not_rolled() {
-    for how in [Fetches::SideEffect, Fetches::OtherBuffer] {
+fn regions_that_differ_past_a_constant_are_not_rolled() {
+    for how in [
+        Fetches::SideEffect,
+        Fetches::OtherBuffer,
+        Fetches::OwnImages,
+    ] {
         let orig = fetch_kernel(3, how);
         let mut m = orig.clone();
         assert_eq!(roll(&mut m, 0, 1, &mut meter()).expect("roll"), 0);
         assert_eq!(m.loops().len(), 0);
         let res = fetch_resources(&[5, 1, 0], 6);
-        let (a, _) = run_with_images(&m, &Config::default(), res, fetch_images(1)).expect("run");
+        let (a, _) = run_with_images(&m, &Config::default(), res, fetch_images(3)).expect("run");
         assert_eq!(words(&a.buffers[1]), fetch_expected(3, how, 5, 1));
     }
 }

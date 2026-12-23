@@ -42,14 +42,10 @@
 //!   uses becomes the first region's, stored its initializer again at the top of every trip (a
 //!   variable without one holds an undefined value at the region's start, which the previous
 //!   trip's last value is);
-//! - an image a region loads (from its own `UniformConstant` variable) and only writes, reads,
-//!   fetches, or queries is loaded where it is used, in an `OpSwitch` on the trip index with one
-//!   arm per trip, each loading its trip's image;
 //! - an operand that must be a constant ([`switched_operand`]: an image instruction's
 //!   `ConstOffset`) and is another constant in some region is executed in an `OpSwitch` on the
 //!   trip index: the instruction is written once per distinct trip operands, each arm the
-//!   region's own instruction with its own constants (with its trip's image, where that differs
-//!   too), and its result is the arms' phi;
+//!   region's own instruction with its own constant, and its result is the arms' phi;
 //! - a value of a region read after the run is the first region's value where it is the last
 //!   region's (the loop's last trip leaves it); where it is an earlier region's (of a type a
 //!   variable holds), each trip stores the first region's value into a `Function` array at its
@@ -82,7 +78,7 @@ use std::ops::Range;
 
 use crate::budget::Meter;
 use crate::error::{invariant, Error};
-use crate::spirv::ids::{BlockId, ConstId, FuncId, GlobalId, TypeId, Value, VarId};
+use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
     BinOp, Block, ConstBits, Constant, Contraction, GlobalKind, GlobalVar, Inst, InstNode,
     LocalVar, LoopMeta, MemAccess, Merge, Phi, Shape, StorageClass, Terminator, Type, TypedModule,
@@ -971,19 +967,6 @@ enum Site {
     Term { block: BlockId, operand: usize },
 }
 
-/// An image the first region loads, which differs by trip.
-#[derive(Clone, Debug)]
-struct Handle {
-    /// The load, its result, and its memory operands.
-    load: (BlockId, usize),
-    result: Value,
-    access: MemAccess,
-    /// Each trip's variable.
-    globals: Vec<GlobalId>,
-    /// Each instruction that uses the image (its only image operand, its first).
-    uses: Vec<(BlockId, usize)>,
-}
-
 /// An operand of the first region that reads a value defined before the run, where every other
 /// region reads the previous region's value at one place (the module docs).
 #[derive(Clone, Debug)]
@@ -1044,7 +1027,6 @@ struct Plan {
     /// The instructions of other regions computed before the loop, in order, each with its
     /// result there and its operands read through their copies ([`align`]).
     hoists: Vec<(Value, InstNode)>,
-    handles: Vec<Handle>,
     /// Each constant operand of the first region that differs by trip, with each trip's.
     switched: Vec<(Site, Vec<Value>)>,
     /// The variables of the other regions, which leave.
@@ -1161,17 +1143,6 @@ fn rollable(inst: &Inst) -> bool {
     )
 }
 
-/// Whether an instruction may use a trip's image, as its first operand.
-fn image_use(inst: &Inst) -> bool {
-    matches!(
-        inst,
-        Inst::ImageWrite { .. }
-            | Inst::ImageRead { .. }
-            | Inst::ImageFetch { .. }
-            | Inst::ImageQuery { .. }
-    )
-}
-
 /// The operand of `inst` (in [`Inst::for_each_value`] order) that must be a constant but may
 /// differ by trip through an `OpSwitch` on the trip index ([`split_by_trip`]): an image
 /// instruction's `ConstOffset`.
@@ -1208,8 +1179,6 @@ struct Compare<'m> {
     chain_at: HashMap<Site, usize>,
     lifts: Vec<Lift>,
     lift_at: HashMap<(BlockId, usize), usize>,
-    handles: Vec<(Site, Vec<GlobalId>)>,
-    handle_at: HashMap<Site, usize>,
     /// Each constant operand that differs by trip ([`switched_operand`]), with each trip's.
     switched: Vec<(Site, Vec<Value>)>,
     switched_at: HashMap<Site, usize>,
@@ -1250,17 +1219,8 @@ impl Compare<'_> {
     }
 
     /// Whether operand `v` of region `j` stands where `w` stands in the first region, recording
-    /// what differs. `data_ok`: any value of the type may stand there; `handle_ok`: the operand
-    /// is a load's pointer.
-    fn operand(
-        &mut self,
-        j: usize,
-        v: Value,
-        w: Value,
-        site: Site,
-        data_ok: bool,
-        handle_ok: bool,
-    ) -> bool {
+    /// what differs. `data_ok`: any value of the type may stand there.
+    fn operand(&mut self, j: usize, v: Value, w: Value, site: Site, data_ok: bool) -> bool {
         let (v, w) = (self.canon(v), self.canon(w));
         let (dv, dw) = (self.def(v), self.def(w));
         if dv == j + 1 {
@@ -1293,16 +1253,6 @@ impl Compare<'_> {
                 if private(ga) && private(gb) {
                     let held = |g: &GlobalVar| (g.value, g.pointee, g.init);
                     self.pair(j, Some(held(ga)), Some(held(gb)))
-                } else if handle_ok
-                    && ga.class == StorageClass::UniformConstant
-                    && gb.class == StorageClass::UniformConstant
-                    && ga.pointee == gb.pointee
-                    && matches!(
-                        self.m.types.facts(ga.pointee).map(|f| f.shape),
-                        Ok(Shape::Opaque)
-                    )
-                {
-                    self.handle(j, site, a, b)
                 } else {
                     false
                 }
@@ -1428,25 +1378,6 @@ impl Compare<'_> {
         )
     }
 
-    fn handle(&mut self, j: usize, site: Site, a: GlobalId, b: GlobalId) -> bool {
-        let k = self.k;
-        let i = match self.handle_at.get(&site) {
-            Some(i) => *i,
-            None => {
-                self.handles.push((site, vec![b; k]));
-                self.handle_at.insert(site, self.handles.len() - 1);
-                self.handles.len() - 1
-            }
-        };
-        match self.handles.get_mut(i).and_then(|s| s.1.get_mut(j)) {
-            Some(x) => {
-                *x = a;
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Whether constant `v` of region `j` may stand where constant `w` stands in the first
     /// region, at an operand [`switched_operand`] names, recording it.
     fn switched(&mut self, j: usize, site: Site, v: Value, w: Value) -> bool {
@@ -1518,7 +1449,6 @@ impl Compare<'_> {
         y.inst.for_each_value(|v| ops.push(v));
         let mut xi = x.inst.clone();
         let (mut i, mut ok) = (0usize, true);
-        let load = matches!(y.inst, Inst::Load { .. });
         let switched = switched_operand(&y.inst);
         xi.for_each_value_mut(|v| {
             match ops.get(i) {
@@ -1529,7 +1459,7 @@ impl Compare<'_> {
                         operand: i,
                     };
                     let data_ok = varying_ok(&y.inst, i);
-                    if self.operand(j, *v, w, site, data_ok, load && i == 0)
+                    if self.operand(j, *v, w, site, data_ok)
                         || (switched == Some(i) && self.switched(j, site, *v, w))
                     {
                         *v = w;
@@ -1730,8 +1660,6 @@ fn verify(
         chain_at: HashMap::default(),
         lifts: Vec::new(),
         lift_at: HashMap::default(),
-        handles: Vec::new(),
-        handle_at: HashMap::default(),
         switched: Vec::new(),
         switched_at: HashMap::default(),
         held_to: HashMap::default(),
@@ -1862,7 +1790,7 @@ fn verify(
                             phi: pi,
                             incoming: ii,
                         };
-                        if !same_target(*bx, *by) || !cmp.operand(j, *vx, *vy, site, true, false) {
+                        if !same_target(*bx, *by) || !cmp.operand(j, *vx, *vy, site, true) {
                             return Ok(None);
                         }
                     }
@@ -1954,7 +1882,7 @@ fn verify(
                     block: id0,
                     operand,
                 };
-                if !cmp.operand(j, *x, *y, site, true, false) {
+                if !cmp.operand(j, *x, *y, site, true) {
                     return Ok(None);
                 }
             }
@@ -2020,72 +1948,7 @@ fn verify(
             carried_reads.push((v, v0, j));
         }
     }
-    // Each image that differs by trip is loaded once and used only by image instructions.
-    let mut handles = Vec::new();
-    for (site, globals) in &cmp.handles {
-        let Site::Inst {
-            block: lb, index, ..
-        } = *site
-        else {
-            return Ok(None);
-        };
-        let load = block(m, lb)?
-            .insts
-            .get(index)
-            .ok_or_else(|| invariant("handle load"))?;
-        let (Some(result), Inst::Load { access, .. }) = (load.result, &load.inst) else {
-            return Ok(None);
-        };
-        if m.non_uniform.contains(&result) {
-            return Ok(None);
-        }
-        let mut uses = Vec::new();
-        for t in 0..n {
-            let id0 = sp.at(fst(0) + t)?;
-            let b0 = block(m, id0)?;
-            let mut bad = false;
-            if t > 0 {
-                for p in &b0.phis {
-                    bad |= p.incoming.iter().any(|(v, _)| *v == result);
-                }
-            }
-            if t + 1 < n {
-                b0.term.for_each_value(|v| bad |= v == result);
-            }
-            let r0 = g.insts(0, t, b0.insts.len());
-            let start = r0.start;
-            for (i, node) in b0.insts.get(r0).unwrap_or(&[]).iter().enumerate() {
-                let mut count = (0usize, false);
-                let mut operand = 0usize;
-                node.inst.for_each_value(|v| {
-                    if v == result {
-                        count.0 += 1;
-                        count.1 |= operand == 0;
-                    }
-                    operand += 1;
-                });
-                match count {
-                    (0, _) => {}
-                    (1, true) if image_use(&node.inst) && !conts.contains(&id0) => {
-                        uses.push((id0, start + i));
-                    }
-                    _ => bad = true,
-                }
-            }
-            if bad {
-                return Ok(None);
-            }
-        }
-        handles.push(Handle {
-            load: (lb, index),
-            result,
-            access: *access,
-            globals: globals.clone(),
-            uses,
-        });
-    }
-    // An instruction with a constant that differs by trip is split as a handle's use is: not
-    // in a continue block.
+    // An instruction with a constant that differs by trip is split, not in a continue block.
     if cmp.switched.iter().any(|(site, _)| match site {
         Site::Inst { block, .. } => conts.contains(block),
         _ => true,
@@ -2124,7 +1987,6 @@ fn verify(
         chains: cmp.chains,
         lifts: cmp.lifts,
         hoists,
-        handles,
         switched: cmp.switched,
         drop_vars,
         reinit: cmp.reinit,
@@ -2802,18 +2664,10 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
         .get_mut(entry.index())
         .ok_or_else(|| invariant("function"))?
         .blocks = order;
-    // Each image that differs by trip: the load leaves, and each use loads its trip's; each
-    // instruction whose constant operand differs by trip executes its trip's. Both in a switch
-    // on the trip index.
-    if !plan.handles.is_empty() || !plan.switched.is_empty() {
-        let mut loads: Vec<(BlockId, usize)> = Vec::new();
-        let mut splits: HashMap<(BlockId, usize), Split<'_>> = HashMap::default();
-        for hd in &plan.handles {
-            loads.push(moved.inst(hd.load.0, hd.load.1));
-            for u in &hd.uses {
-                splits.entry(moved.inst(u.0, u.1)).or_default().handle = Some(hd);
-            }
-        }
+    // Each instruction whose constant operand differs by trip executes its trip's in a switch on the
+    // trip index.
+    if !plan.switched.is_empty() {
+        let mut splits = Vec::with_capacity(plan.switched.len());
         for (site, values) in &plan.switched {
             let Site::Inst {
                 block: sb,
@@ -2823,27 +2677,12 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
             else {
                 return Err(invariant("switched operand"));
             };
-            splits
-                .entry(moved.inst(sb, index))
-                .or_default()
-                .operands
-                .push((operand, values));
-        }
-        let mut splits: Vec<((BlockId, usize), Split<'_>)> = splits.into_iter().collect();
-        loads.sort_unstable();
-        for (b, i) in loads.iter().rev() {
-            let node = block_mut(m, *b)?.insts.remove(*i);
-            removed(m, node.result.into_iter());
-            for ((ub, ui), _) in &mut splits {
-                if *ub == *b && *ui > *i {
-                    *ui -= 1;
-                }
-            }
+            splits.push((moved.inst(sb, index), (operand, values.as_slice())));
         }
         splits.sort_unstable_by_key(|(at, _)| *at);
         let mut sampled = Vec::new();
-        for ((b, i), split) in splits.into_iter().rev() {
-            sampled.extend(split_by_trip(m, b, i, iv, k, &split)?);
+        for ((b, i), switched) in splits.into_iter().rev() {
+            sampled.extend(split_by_trip(m, b, i, iv, k, switched)?);
         }
         drop_unused(m, entry, &sampled)?;
     }
@@ -2942,56 +2781,33 @@ fn set_operand(m: &mut TypedModule, site: Site, v: Value, moved: Moved) -> Resul
     Ok(())
 }
 
-/// How the arms of an instruction split by trip differ ([`split_by_trip`]): trip `t`'s loads its
-/// image from `handle`'s `globals[t]` as the instruction's operand 0, and sets each switched
-/// operand to its `values[t]`.
-#[derive(Default)]
-struct Split<'p> {
-    handle: Option<&'p Handle>,
-    operands: Vec<(usize, &'p Vec<Value>)>,
-}
-
-/// Split block `b` at instruction `i`, an instruction whose image or constant operands differ by
-/// trip ([`Split`]): the block ends in an `OpSwitch` on trip index `iv` with an arm per distinct
-/// trip operands (the last trip's the default), each executing the instruction on its own (and
-/// loading its image first), and a new block after the arms takes the instructions after it, the
-/// block's merge and terminator, and (as a phi) the instruction's result. An `OpSampledImage` of
-/// `b` that the instruction or one after it consumes is written again in each arm and in the new
-/// block (SPIR-V: a sampled image is consumed in its own block); returns those of `b`, which may
-/// now be unused ([`drop_unused`]).
+/// Split block `b` at instruction `i`, an instruction whose constant operand `at` differs by trip,
+/// `values[t]` trip `t`'s: the block ends in an `OpSwitch` on trip index `iv` with an arm per
+/// distinct constant (the last trip's the default), each executing the instruction with its own, and
+/// a new block after the arms takes the instructions after it, the block's merge and terminator, and
+/// (as a phi) the instruction's result. An `OpSampledImage` of `b` that the instruction or one after
+/// it consumes is written again in each arm and in the new block (SPIR-V: a sampled image is
+/// consumed in its own block); returns those of `b`, which may now be unused ([`drop_unused`]).
 fn split_by_trip(
     m: &mut TypedModule,
     b: BlockId,
     i: usize,
     iv: Value,
     k: usize,
-    split: &Split<'_>,
+    (at, values): (usize, &[Value]),
 ) -> Result<Vec<Value>, Error> {
-    // Each trip's arm: trips that load the same image and set the same constants share one.
-    let mut arm_keys: Vec<(Option<GlobalId>, Vec<Value>)> = Vec::new();
+    // Each trip's arm: trips of one constant share one.
+    let mut arm_keys: Vec<Value> = Vec::new();
     let mut arm_of = Vec::with_capacity(k);
     for t in 0..k {
-        let global = match split.handle {
-            Some(hd) => Some(
-                *hd.globals
-                    .get(t)
-                    .ok_or_else(|| invariant("handle variable"))?,
-            ),
-            None => None,
-        };
-        let mut values = Vec::with_capacity(split.operands.len());
-        for (_, vs) in &split.operands {
-            values.push(*vs.get(t).ok_or_else(|| invariant("switched value"))?);
-        }
-        let key = (global, values);
-        let at = match arm_keys.iter().position(|x| *x == key) {
-            Some(at) => at,
+        let value = *values.get(t).ok_or_else(|| invariant("switched value"))?;
+        arm_of.push(match arm_keys.iter().position(|x| *x == value) {
+            Some(arm) => arm,
             None => {
-                arm_keys.push(key);
+                arm_keys.push(value);
                 arm_keys.len() - 1
             }
-        };
-        arm_of.push(at);
+        });
     }
     let entry = block(m, b)?.func;
     let (node, rest) = {
@@ -3048,34 +2864,10 @@ fn split_by_trip(
     }
     block_mut(m, y)?.insts = head;
     move_tail(m, b, y)?;
-    let image_ty = match split.handle {
-        Some(hd) => Some(m.value(hd.result)?.ty),
-        None => None,
-    };
     let mut arms = Vec::with_capacity(arm_keys.len());
     let mut incoming = Vec::new();
-    for (global, values) in &arm_keys {
+    for value in &arm_keys {
         let arm = new_block(m, entry)?;
-        let img = match (global, split.handle, image_ty) {
-            (Some(g), Some(hd), Some(image_ty)) => {
-                let gv = m
-                    .globals
-                    .get(g.index())
-                    .ok_or_else(|| invariant("handle variable"))?
-                    .value;
-                Some(push(
-                    m,
-                    arm,
-                    image_ty,
-                    Inst::Load {
-                        ptr: gv,
-                        access: hd.access,
-                    },
-                )?)
-            }
-            (None, None, None) => None,
-            _ => return Err(invariant("handle arm")),
-        };
         let mut inst = node.inst.clone();
         let mut own: HashMap<Value, Value> = HashMap::default();
         for (r, ty, si) in &sampled {
@@ -3090,13 +2882,8 @@ fn split_by_trip(
             if let Some(n) = own.get(v) {
                 *v = *n;
             }
-            if let (0, Some(img)) = (operand, img) {
-                *v = img;
-            }
-            for ((at, _), value) in split.operands.iter().zip(values) {
-                if *at == operand {
-                    *v = *value;
-                }
+            if operand == at {
+                *v = *value;
             }
             operand += 1;
         });
