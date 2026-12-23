@@ -389,6 +389,24 @@ impl Placement {
         texture
     }
 
+    /// For an unoptimised build's checks: whether it takes no part, or began to since the device
+    /// counted `joins` such times (`HeapIds::joins`), which another thread may do at any time. The
+    /// flag is raised and counted under the links' lock.
+    #[cfg(debug_assertions)]
+    pub(crate) fn apart(&self, joins: u64) -> bool {
+        let _links = lock(&self.links);
+        !self.linked() || self.heap.joins() != joins
+    }
+
+    /// For an unoptimised build's checks: whether it keeps a use by a command of the segment that
+    /// began with number `segment`, and, a texture written where `writes`, a write by one of number
+    /// `number` or later.
+    #[cfg(debug_assertions)]
+    pub(crate) fn kept(&self, [segment, number]: [u64; 2], writes: bool) -> bool {
+        self.shared.used.load(Relaxed) >= segment
+            && (!writes || self.moved.is_none() || self.shared.written.load(Relaxed) >= number)
+    }
+
     pub(crate) fn key(&self) -> usize {
         std::ptr::from_ref(self) as usize
     }

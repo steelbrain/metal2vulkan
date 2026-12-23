@@ -1846,7 +1846,10 @@ impl ComputeCommandEncoder {
             // (`crate::alias`).
             if building.aliased() {
                 building.move_images(&self.away.met())?;
-                building.places(|| accesses.places(interface))?;
+                let apart = &mut self.declared.apart;
+                building.places_past(apart, accesses.declared, |declared| {
+                    accesses.places(interface, declared)
+                })?;
             }
             // Textures over a buffer in an image of their own take their copies first
             // (`crate::over`): looked for where one is bound or declared, or such an image is
@@ -3063,12 +3066,13 @@ impl Accesses<'_> {
         slots.chain(textures).chain(declared).chain(indirect)
     }
 
-    /// Each heap placement the dispatch of a kernel of `interface` touches through its slots, its
-    /// declarations and an indirect one's arguments, with its access: `None` for a resource in no
-    /// heap (`crate::alias`).
+    /// Each heap placement the dispatch of a kernel of `interface` touches through its slots, the
+    /// declarations `declared` and an indirect one's arguments, with its access: `None` for a
+    /// resource in no heap (`crate::alias`).
     pub(crate) fn places<'b>(
         &'b self,
         interface: &'b Interface,
+        declared: &'b [Declared],
     ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + 'b {
         let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
             match self.slots.get(slot as usize) {
@@ -3087,8 +3091,7 @@ impl Accesses<'_> {
                 _ => Some((TextureObject::object(texture).placement(), access)),
             }
         });
-        let declared =
-            (self.declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
+        let declared = (declared.iter()).map(|(_, access, .., place)| (place.as_ref(), *access));
         let indirect = (self.indirect).map(|(.., place)| (place, Access::Read));
         slots.chain(textures).chain(declared).chain(indirect)
     }

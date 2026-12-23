@@ -7526,11 +7526,14 @@ impl RenderCommandEncoder {
         };
         let draws = &state.inner.compiled.draws;
         let tables = &self.tables;
-        let declared = &self.declared.all.each;
+        let building = recording(&mut self.building);
+        let every = &self.declared.all.each[..];
+        let looks = self.declared.all.apart.looks(every, building);
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
-        let all = || {
+        let all = |looks: bool| {
+            let declared = if looks { every } else { &[] };
             let bound = (draws.buffers.iter()).map(move |&(table, slot, access)| {
                 (
                     tables[table].buffer(slot).and_then(|b| b.placement()),
@@ -7553,8 +7556,7 @@ impl RenderCommandEncoder {
                 .map(|buffer| (buffer.placement(), Access::Read));
             bound.chain(textures).chain(declared).chain(read)
         };
-        let building = recording(&mut self.building);
-        let uses = building.heap_uses(all());
+        let uses = building.heap_uses(all(looks));
         if uses.is_empty() {
             return Ok(());
         }
@@ -7563,7 +7565,7 @@ impl RenderCommandEncoder {
         // every command, interrupts it as a move does (`alias::takes_over`).
         let over = building.takes_over(&uses);
         if over {
-            building.heap_uses_moved(all());
+            building.heap_uses_moved(all(true));
         }
         drop(uses);
         // An attachment of the pass is in the layout the pass renders it in, which a move from

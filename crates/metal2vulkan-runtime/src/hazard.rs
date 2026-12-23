@@ -11,7 +11,10 @@ use crate::device::Core;
 use crate::memory::BlockId;
 use metal2vulkan::metal::BindingAccess;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicU64, AtomicUsize,
+    Ordering::{Acquire, Relaxed, Release},
+};
 use std::sync::{Arc, Mutex, Weak};
 
 /// How a dispatch uses a resource.
@@ -460,6 +463,12 @@ impl HeapId {
         &self.places
     }
 
+    /// For an unoptimised build's checks: [`HeapIds::joins`] of its device.
+    #[cfg(debug_assertions)]
+    pub(crate) fn joins(&self) -> u64 {
+        self.core.heap_ids.joins()
+    }
+
     /// A placement of the heap began to take part (`gained`) or ceased to (`crate::alias`). The
     /// device's first to, while none does, begins a new look of its commands at the placements they
     /// use ([`HeapIds::look`]).
@@ -469,6 +478,8 @@ impl HeapId {
             looks.fetch_sub(1, Relaxed);
             return;
         }
+        // Behind the placement's flag, which the caller raised.
+        self.core.heap_ids.joins.fetch_add(1, Release);
         let mut old = looks.load(Relaxed);
         loop {
             let look = match old as u32 {
@@ -511,6 +522,8 @@ pub(crate) struct HeapIds {
     /// while none did, which tells one look from another ([`look`](Self::look)). One word, so a
     /// thread that read a look finds that one or a later state.
     looks: AtomicU64,
+    /// How often one began to take part ([`joins`](Self::joins)).
+    joins: AtomicU64,
     /// The last number taken ([`number`](Self::number)).
     numbers: AtomicU64,
     /// The device's unmoved heap textures (`crate::alias`): while none is, a `useHeap:` looks at no
@@ -539,6 +552,13 @@ impl HeapIds {
     pub(crate) fn look(&self) -> Option<u32> {
         let looks = self.looks.load(Relaxed);
         (looks as u32 != 0).then_some((looks >> 32) as u32)
+    }
+
+    /// How often a heap placement of the device began to take part. A thread that reads a count
+    /// finds each placement counted in it taking part, until it ceases to: so none did begin to
+    /// between two reads of one count.
+    pub(crate) fn joins(&self) -> u64 {
+        self.joins.load(Acquire)
     }
 
     /// A number for commands that use heap placements, above every earlier one

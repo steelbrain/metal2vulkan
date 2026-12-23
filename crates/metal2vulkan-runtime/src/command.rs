@@ -8,6 +8,7 @@ use crate::coherence::{self, Ranges};
 use crate::command_states::Uncommitted;
 use crate::complete::Completion;
 use crate::counters::{home_moves, Metric, Stage, Tally};
+use crate::declared::{Apart, Declared};
 use crate::device::{lock, Core, Device};
 use crate::dynamic::Dynamic;
 use crate::either::Either;
@@ -2518,6 +2519,12 @@ impl Building {
         self.number
     }
 
+    /// The number the current segment began with, and its next command's ([`number`](Self::number)).
+    pub(crate) fn numbers(&mut self) -> [u64; 2] {
+        let number = self.number();
+        [self.segment, number]
+    }
+
     /// Whether each command from the time the device's commands were in the look `since` until now
     /// looked at the heap placements it used, as they are in it still.
     fn looked(&self, since: Option<u32>) -> bool {
@@ -2553,17 +2560,21 @@ impl Building {
     }
 
     /// The heap placements among a command's uses `uses` keep the number it takes past a barrier
-    /// or a segment's end found owed after [`heap_uses`](Self::heap_uses).
+    /// or a segment's end found owed after [`heap_uses`](Self::heap_uses). True where one is a
+    /// texture the command writes.
     pub(crate) fn heap_uses_moved<'a>(
         &mut self,
         uses: impl Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
-    ) {
+    ) -> bool {
         let number = self.number();
+        let mut texture = false;
         for (place, access) in uses {
             if let Some(place) = place {
-                self.texture_written |= place.used_by(number, access.writes());
+                texture |= place.used_by(number, access.writes());
             }
         }
+        self.texture_written |= texture;
+        texture
     }
 
     /// Whether the command whose uses of heap placements with links are `uses`, the next, needs a
@@ -2599,11 +2610,30 @@ impl Building {
     where
         I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
     {
+        self.places_past(&mut Apart::default(), &[], |_| uses())
+    }
+
+    /// [`places`](Self::places) for a command that touches the encoder's declarations `declared`
+    /// too, which `uses` gives beside its own resources where it takes them: it looks at them
+    /// only where `apart` answers so ([`Apart::looks`]).
+    pub(crate) fn places_past<'a, I>(
+        &mut self,
+        apart: &mut Apart,
+        declared: &'a [Declared],
+        uses: impl Fn(&'a [Declared]) -> I,
+    ) -> Result<(), Error>
+    where
+        I: Iterator<Item = (Option<&'a Arc<Placement>>, Access)>,
+    {
         if matches!(self.owed, Some((_, true))) && self.unordered.is_memory() {
             self.reached_looking();
         }
         let number = self.number();
-        let linked = self.heap_uses(uses());
+        let looked = match apart.looks(declared, self) {
+            true => declared,
+            false => &[],
+        };
+        let linked = self.heap_uses(uses(looked));
         if linked.is_empty() {
             return Ok(());
         }
@@ -2615,7 +2645,7 @@ impl Building {
         }
         // Behind that barrier, or in the next segment, the command's uses take its number there.
         if self.number() != number {
-            self.heap_uses_moved(uses());
+            self.heap_uses_moved(uses(declared));
         }
         self.record_moves(&moves)
     }

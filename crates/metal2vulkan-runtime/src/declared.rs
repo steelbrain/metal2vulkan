@@ -37,6 +37,74 @@ pub(crate) struct DeclaredResources {
     /// What the first texture a declaration writes lacks for it: no storage element, or one the
     /// device cannot write without a format ([`TextureObject::handle_write_gap`]).
     pub(crate) unstored_write: Option<StorageGap>,
+    /// Whether a command looks at the declarations' heap placements.
+    pub(crate) apart: Apart,
+}
+
+/// What an encoder keeps of its commands' looks at its declarations' heap placements
+/// (`crate::alias`), so that a command looks at them only where the look can find something.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Apart {
+    /// A resource declared lies in a heap.
+    placed: bool,
+    /// What the last look left, where it found none that takes part.
+    left: Option<Left>,
+}
+
+/// A look at declarations of which no placement took part: each kept the command's number
+/// ([`Placement::used_by`]).
+#[derive(Clone, Copy)]
+struct Left {
+    /// The number the command's segment began with, which every such number is from.
+    segment: u64,
+    /// The command's number, where a texture placed is declared written.
+    written: Option<u64>,
+    /// How often a placement of the device had begun to take part (`HeapIds::joins`).
+    joins: u64,
+}
+
+impl Apart {
+    /// Whether the next command of `building` looks at the heap placements of the declarations
+    /// `each`: where one of them takes part. One that does not keeps the command's number all the
+    /// same, by which a resource placed over its bytes later finds the use, and every command
+    /// behind it in its segment that would keep no more looks at none: while no other placement of
+    /// the device begins to take part, and, where the declarations write a texture placed, until
+    /// a barrier that reaches every command.
+    #[inline]
+    pub(crate) fn looks(&mut self, each: &[Declared], building: &mut Building) -> bool {
+        self.placed && self.look(each, building)
+    }
+
+    fn look(&mut self, each: &[Declared], building: &mut Building) -> bool {
+        let [segment, number] = building.numbers();
+        // Before the placements: one that begins to take part behind this look moves it.
+        let joins = building.device.core().heap_ids.joins();
+        let places =
+            (each.iter()).filter_map(|(_, access, .., place)| Some((place.as_ref()?, *access)));
+        if (self.left).is_some_and(|left| {
+            (left.segment, left.joins) == (segment, joins)
+                && left.written.is_none_or(|written| written == number)
+        }) {
+            #[cfg(debug_assertions)]
+            assert!(
+                places.clone().all(|(place, access)| place.apart(joins)
+                    && place.kept([segment, number], access.writes())),
+                "a declared heap placement that takes part, or kept no number of its command"
+            );
+            return false;
+        }
+        self.left = None;
+        if places.clone().any(|(place, _)| place.linked()) {
+            return true;
+        }
+        let texture = building.heap_uses_moved(places.map(|(place, access)| (Some(place), access)));
+        self.left = Some(Left {
+            segment,
+            written: texture.then_some(number),
+            joins,
+        });
+        false
+    }
 }
 
 /// What one declaration added to those before it ([`DeclaredResources::add`]).
@@ -156,6 +224,7 @@ impl DeclaredResources {
             }
             None => {
                 changed = true;
+                self.apart.placed |= place.is_some();
                 counts = [
                     over::copied(texture.as_deref()),
                     away::moves(texture.as_deref()),
@@ -164,6 +233,9 @@ impl DeclaredResources {
                 self.each.len() - 1
             }
         };
+        if changed {
+            self.apart.left = None;
+        }
         let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
         Ok(Some(Added {
             resource: (id[0], access),
