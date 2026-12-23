@@ -1941,10 +1941,14 @@ fn begin(
     };
     // Each attachment's texture, and its view, which the texture evicts only once no command
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
+    // Those written whole are marked first: a two-plane texture's use is its alpha plane's too, a
+    // target of its own.
     for t in pass.targets() {
         if t.ycbcr.is_none() && t.writes_whole(pass.reach) {
             building.cleared_managed(&t.texture);
         }
+    }
+    for t in pass.targets() {
         building.keep_texture(&t.texture);
         building.hold_attachment_view(&t.attachment);
         if let Some(y) = &t.ycbcr {

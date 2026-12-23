@@ -18,12 +18,16 @@
 //! 1/256 or one and a half of the plane's codes, and the lanes the plane lacks with 0 and 1. A `PROBE` line prints each plane's form and its largest
 //! difference, in the plane's codes.
 //!
+//! Such a texture over a Managed buffer with a device copy, its chroma plane at a pitch no linear
+//! image takes: each of Metal's Managed events reaches both planes, the texture's making, the GPU's
+//! write of the buffer, `didModifyData` and a synchronize of the texture.
+//!
 //! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -667,6 +671,164 @@ mod on_device {
         let [r, g, b] = FULL_601
             .map(|(kb, kr)| ((l + kb * cb + kr * cr + 2048) >> 12).clamp(0, 2048) as f32 / 2048.0);
         [r, g, b, 1.0]
+    }
+
+    /// An `RGB8_444_2P` texture over both planes of a Managed buffer with a device copy, the chroma
+    /// plane's rows one alignment past the device's own pitch, so in an image of its own. A read of
+    /// every texel answers both planes' codes: after the buffer's bytes went to the device copy
+    /// ahead of the texture's making; after a GPU fill of the chroma rows; and after the CPU wrote
+    /// both planes and called `did_modify_data`. A pass clears it, and a synchronize of the texture
+    /// puts both planes' codes in the consumer's bytes.
+    #[test]
+    fn every_device_keeps_both_planes_of_a_texture_over_a_managed_buffer() {
+        use crate::tests::chroma_pairs::on_device::{
+            bits, buffer_of, library as swizzled, run, state, texel_at,
+        };
+        use crate::{BlitCommandEncoder, StoreAction};
+        use crate::{ClearColor, LoadAction, RenderPassDescriptor, Resource, SamplerDescriptor};
+        use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
+        let Some(library) = swizzled() else {
+            return;
+        };
+        each_device_in_both_forms(Label::ManagedPlanes, |name, _, device| {
+            if !device.core().translator.profile().second_planes() {
+                println!("managed planes: {name}: refused, no second-plane array");
+                return;
+            }
+            if device.core().unified_memory() {
+                println!("managed planes: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let read = state(&device, &library, "fpv_swz_read");
+            let align =
+                |format| (device.minimum_linear_texture_alignment(format)).expect("an alignment");
+            let (r8, rg8) = (align(PixelFormat::R8Unorm), align(PixelFormat::RG8Unorm));
+            let surface = Bytes {
+                size: (64, 16),
+                pitch: 64_u64.next_multiple_of(r8),
+                chroma: 16_384,
+                chroma_pitch: 128_u64.next_multiple_of(rg8) + rg8,
+                halved: false,
+            };
+            let (width, height) = surface.size;
+            let mut bytes = surface.bytes();
+            let len = bytes.len().next_multiple_of(256) as u64;
+            bytes.resize(len as usize, 0xee);
+            let cpu = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, len, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let contents = buffer.contents().expect("the consumer's bytes").as_ptr();
+            let put = |bytes: &[u8]| {
+                // SAFETY: the buffer's bytes, `len` of them, which no command reaches now.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents, bytes.len());
+                }
+            };
+            let queue = device.new_command_queue(1).expect("a queue");
+            let blit = |record: &dyn Fn(&mut BlitCommandEncoder)| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                record(&mut encoder);
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(name, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{name}");
+            };
+            put(&bytes);
+            (buffer.did_modify_range(0, len)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = buffer_of(name, &device, MemoryClass::Shared, &vec![0; len as usize]);
+            blit(&|encoder| {
+                (encoder.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, len)).expect("a copy");
+            });
+            let pf = PixelFormat::RGB84442P;
+            let mut d = TextureDescriptor::new(TextureType::Type2D, pf, width, height);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let planes = [(0, surface.pitch), (surface.chroma, surface.chroma_pitch)];
+            let conversion = (YCbCrRange::Full, YCbCrMatrix::Bt601);
+            let texture = (buffer.new_ycbcr_texture(&d, Some(1), planes, conversion))
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let chroma = (texture.object().plane_texture()).expect("its chroma plane");
+            assert!(
+                chroma.managed_over().is_some(),
+                "{name}: the chroma plane in an image of its own"
+            );
+            let at: Vec<(u32, u32)> = (0..height)
+                .flat_map(|y| (0..width).map(move |x| (x, y)))
+                .collect();
+            let reads: Vec<[u8; 8]> = at.iter().map(|&(x, y)| texel_at(x, y)).collect();
+            let mut wrong = Vec::new();
+            let mut check = |what: &str, codes: &dyn Fn(u32, u32) -> [u32; 3]| {
+                let got = run(name, &device, (&read, &texture, &nearest), &reads);
+                let differ = (got.iter().zip(&at))
+                    .filter(|&(got, &(x, y))| bits(*got) != bits(byte_texel(pf, codes(x, y))))
+                    .count();
+                println!("managed planes: {name}: {what}: {differ} texels differ");
+                if differ > 0 {
+                    wrong.push((what.to_owned(), differ));
+                }
+            };
+            check("made after its bytes went", &|x, y| surface.codes(x, y));
+
+            let rows = surface.chroma..surface.chroma + 16 * surface.chroma_pitch;
+            let rows = rows.start..rows.end.min(len);
+            blit(&|encoder| {
+                (encoder.fill_buffer(&buffer, rows.clone(), 0x40)).expect("a fill");
+            });
+            check("after a fill of the chroma rows", &|x, y| {
+                [surface.luma(x, y), 0x40, 0x40]
+            });
+
+            let mut bytes = vec![0x20; len as usize];
+            bytes[surface.chroma as usize..].fill(0x90);
+            put(&bytes);
+            (texture.did_modify_data()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            check("after didModifyData", &|_, _| [0x20, 0x90, 0x90]);
+
+            let mut pass = RenderPassDescriptor::default();
+            let color = &mut pass.color_attachments[0];
+            color.texture = Some(texture.clone());
+            color.load_action = LoadAction::Clear;
+            color.store_action = StoreAction::Store;
+            let value = |code: u8| f64::from(code) / 255.0;
+            color.clear_color = ClearColor::new(value(0x30), value(0x50), value(0x70), 1.0);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            (command_buffer.render_command_encoder(&pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+                .end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}: the pass");
+            check("after a pass", &|_, _| [0x50, 0x70, 0x30]);
+            blit(&|encoder| {
+                (encoder.synchronize_resource(Resource::Texture(&texture))).expect("a synchronize");
+            });
+            // SAFETY: the buffer's bytes, `len` of them, which no command reaches now.
+            let held = unsafe { std::slice::from_raw_parts(contents, len as usize) };
+            let differ = (at.iter())
+                .filter(|&&(x, y)| {
+                    let (x, y) = (x as usize, u64::from(y));
+                    let luma = (y * surface.pitch) as usize + x;
+                    let pair = (surface.chroma + y * surface.chroma_pitch) as usize + 2 * x;
+                    (held[luma], held[pair], held[pair + 1]) != (0x50, 0x70, 0x30)
+                })
+                .count();
+            println!("managed planes: {name}: a synchronize after a pass: {differ} texels differ");
+            assert_eq!(
+                differ, 0,
+                "{name}: the consumer's bytes after a synchronize"
+            );
+            assert!(wrong.is_empty(), "{name}: (step, texels): {wrong:?}");
+            drop((texture, buffer, out, nearest, read, queue));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 
     /// A `64 x 16` picture with all 1024 luma codes. On an M4 Pro, `RGB10_420_2P` over

@@ -8341,6 +8341,12 @@ impl Texture {
         Some((bytes, named.place.offset))
     }
 
+    /// The texture and, where it lies over a surface's two planes ([`Buffer::new_ycbcr_texture`]),
+    /// its second plane's: each lies over bytes of its own.
+    pub(crate) fn surface_planes(&self) -> impl Iterator<Item = &Texture> {
+        std::iter::once(self).chain(self.inner.surface_plane())
+    }
+
     /// Of a texture over a Managed buffer that keeps a device copy ([`Buffer::new_texture`], in
     /// place or in an image of its own): the buffer, and the bytes of it its texels lie in, from
     /// the texture's offset through the last texel of its last row, within the buffer. `None` for
@@ -9340,12 +9346,22 @@ impl Texture {
     /// Intel Mac (an AMD Radeon Pro 5300M and an Intel UHD Graphics 630, macOS 26.7.1). Of a
     /// texture over a Managed buffer ([`Buffer::new_texture`]) the call is
     /// [`Buffer::did_modify_range_only`] of its rows' span, as Metal's call brings the CPU's writes to
-    /// such a texture (the same probe, on the 5300M); of any other texture it does nothing.
+    /// such a texture (the same probe, on the 5300M), and of one over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`]) of each plane's rows' span; of any other texture it does
+    /// nothing.
     ///
     /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; over a Managed buffer, what
     /// [`Buffer::did_modify_range_only`] returns.
     pub fn did_modify_data(&self) -> Result<(), Error> {
         crate::command::not_in_scheduled_handler()?;
+        for plane in self.surface_planes() {
+            plane.modified()?;
+        }
+        Ok(())
+    }
+
+    /// [`did_modify_data`](Self::did_modify_data) of the texture's own rows.
+    fn modified(&self) -> Result<(), Error> {
         let inner = &self.inner;
         let (Some(named), Some(unit)) = (inner.named.as_ref(), inner.unit) else {
             return Ok(());

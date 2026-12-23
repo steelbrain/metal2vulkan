@@ -3251,8 +3251,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     events, which track a write by the bytes of the buffer it names (a heap texture's texels lie as
     the device lays them, and a write of a Managed buffer names the block of its own bytes). An
     exported block takes neither (`Gap::HeapTexture`, `Refusal::ManagedCopyExported`).
-  - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture keeping
-    one flag of each kind: in, after a `did_modify_range` over its range, by the commit that
+  - Over a Managed buffer's device copy, only at Metal's own Managed events, each texture, and
+    each plane of a texture over a surface's two, keeping one flag of each kind: in, after a `did_modify_range` over its range, by the commit that
     captures the range, after its copies into the device copy; and at its making, or where device
     work wrote the buffer (a binding whose compiled interface writes it, a blit or fill into it),
     by the upload that leads the next submission using it, in the order submissions go to the

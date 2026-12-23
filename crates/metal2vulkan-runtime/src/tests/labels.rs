@@ -925,6 +925,7 @@ labels! {
     ManagedOverWrittenBehindAPassingCapture = "managed_over_written_behind_a_passing_capture",
     ManagedOverWrittenHeldBeforeACapture = "managed_over_written_held_before_a_capture",
     ManagedPlaced = "managed_placed",
+    ManagedPlanes = "managed_planes",
     ManagedQuietCommit = "managed_quiet_commit",
     ManagedReadAfterAWriteEncodedAfterIt = "managed_read_after_a_write_encoded_after_it",
     ManagedReadAheadOfAWriteEncodedBeforeIt = "managed_read_ahead_of_a_write_encoded_before_it",

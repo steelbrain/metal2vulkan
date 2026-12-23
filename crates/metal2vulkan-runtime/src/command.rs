@@ -3498,9 +3498,16 @@ impl Building {
 
     /// A command uses `texture`'s image: where it is over a Managed buffer's device copy in an
     /// image of its own, the submission that takes the command buffer makes the copy in an event
-    /// owes it (`crate::over::ManagedOvers`), once a command buffer.
+    /// owes it (`crate::over::ManagedOvers`), once a command buffer. A texture over a surface's two
+    /// planes uses its second plane's image too, which owes its own.
     pub(crate) fn imaged_managed(&mut self, texture: &impl TextureObject) {
+        if texture.over_buffer().is_none() {
+            return;
+        }
         self.uses_managed(texture, false);
+        if let Some(plane) = texture.object().plane_texture() {
+            self.uses_managed(plane, false);
+        }
     }
 
     /// [`imaged_managed`](Self::imaged_managed) of a render pass whose load, or a blit whose copy,

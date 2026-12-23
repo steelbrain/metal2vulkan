@@ -1528,7 +1528,8 @@ impl BlitCommandEncoder {
     /// whose texels are the buffer's bytes, as Metal's texture over a buffer shares the buffer's
     /// storage, is the buffer's synchronize over the bytes its texels lie in: its image of its
     /// own, where it has one, goes back to the device copy first, then one `vkCmdCopyBuffer` of
-    /// that range of the copy into the consumer's bytes. Each marks
+    /// that range of the copy into the consumer's bytes; a texture over a surface's two planes
+    /// ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)), one for each plane. Each marks
     /// the segment so its end barrier reaches the host, and the command buffer keeps the resource
     /// until it retires. A buffer with no device copy, and a texture over one, are what the host
     /// reads where shaders write them, and a texture over no buffer has no bytes the host reads
@@ -1557,12 +1558,15 @@ impl BlitCommandEncoder {
 
     /// A texture's synchronize: where it lies over a Managed buffer's device copy, that buffer's
     /// over the bytes its texels lie in, in place or through an image of its own that goes back to
-    /// the copy first, as Metal's synchronize of a texture over a buffer is the buffer's.
+    /// the copy first, as Metal's synchronize of a texture over a buffer is the buffer's. Of a
+    /// texture over a surface's two planes, each plane's bytes.
     fn read_back_texture(&mut self, texture: &Texture) -> Result<(), Error> {
-        match texture.over_device_copy() {
-            Some((buffer, start, length)) => self.read_back_range(&buffer, start, length),
-            None => Ok(()),
+        for plane in texture.surface_planes() {
+            if let Some((buffer, start, length)) = plane.over_device_copy() {
+                self.read_back_range(&buffer, start, length)?;
+            }
         }
+        Ok(())
     }
 
     /// A Managed buffer's synchronize: its device copy into the consumer's bytes, where it has
