@@ -21,6 +21,7 @@
 
 use crate::pipeline::address_word;
 use crate::ring::SPARE;
+use crate::tests::command::on_device::stocked;
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::{library, pass, read, run, target, Buffers};
 use crate::tests::indirect::on_device::{
@@ -426,13 +427,22 @@ fn encoded(name: &str, physical: &PhysicalDevice, indexed: &Library) -> Option<K
         println!("icb_replay: {name}: no capture and replay, nothing taken again");
         return None;
     }
-    let blocks = device.counters().gauges().blocks;
-    assert_eq!(
-        ok(name, device.indirect_command_zeros()),
-        None,
-        "{name}: zeros before the first buffer"
-    );
-    assert_eq!(device.counters().gauges().blocks, blocks, "{name}");
+    {
+        // The block-maker thread still makes the new device's internals and each class's unit
+        // ahead of need, which the gauge must not count here.
+        let _stocked = stocked(device.core());
+        let blocks = device.counters().gauges().blocks;
+        assert_eq!(
+            ok(name, device.indirect_command_zeros()),
+            None,
+            "{name}: zeros before the first buffer"
+        );
+        assert_eq!(
+            device.counters().gauges().blocks,
+            blocks,
+            "{name}: the question allocates nothing"
+        );
+    }
     let size = ok(name, device.indirect_command_buffer_size_and_align(&d, N)).size;
     let block = ok(name, device.take_block(MemoryClass::Private, 131_072));
     let placed = ok(
