@@ -311,10 +311,7 @@ impl Device {
             crate::command::not_in_scheduled_handler()?;
         }
         let end = offset + length;
-        let contents = block.memory.mapping.map(|mapping| {
-            // SAFETY: `offset` is inside the block.
-            Mapping::new(unsafe { mapping.at(offset) })
-        });
+        let contents = contents_at(&block, offset);
         if let Some(from) = zero_from.filter(|&from| from < length) {
             match contents {
                 Some(contents) => {
@@ -507,15 +504,7 @@ impl Device {
         length: u64,
     ) -> Result<Buffer, Error> {
         crate::command::not_in_scheduled_handler()?;
-        if length == 0 {
-            return Err(Error::Refused(Refusal::EmptyBuffer));
-        }
-        if length > MAX_BUFFER_LENGTH {
-            return Err(Error::Refused(Refusal::BufferTooLong {
-                length,
-                max: MAX_BUFFER_LENGTH,
-            }));
-        }
+        check_length(length)?;
         let (block, offset) = bytes;
         let block = self.core().placed(block, offset, length)?;
         if block.memory.class == MemoryClass::Private {
@@ -546,10 +535,7 @@ impl Device {
                 Some((copy_block, copy_offset))
             }
         };
-        let contents = block.memory.mapping.map(|mapping| {
-            // SAFETY: `offset` is inside the block.
-            Mapping::new(unsafe { mapping.at(offset) })
-        });
+        let contents = contents_at(&block, offset);
         let Some((copy_block, copy_offset)) = copy else {
             return Ok(self.buffer(block, offset, length, contents, Some(None), None));
         };
@@ -667,6 +653,12 @@ impl Core {
         check_place(block.memory.len, offset, length)?;
         Ok(block)
     }
+}
+
+/// The host's address of byte `offset` of `block`, inside it, where the host maps the block.
+fn contents_at(block: &Block, offset: u64) -> Option<Mapping> {
+    // SAFETY: `offset` is inside the block.
+    (block.memory.mapping).map(|mapping| Mapping::new(unsafe { mapping.at(offset) }))
 }
 
 /// Whether Metal makes a buffer of `length` bytes.
@@ -938,23 +930,28 @@ pub(crate) trait BufferObject {
     /// The buffer itself.
     fn object(&self) -> &Arc<BufferInner>;
 
-    /// [`Buffer::gpu_address`].
-    fn gpu_address(&self) -> u64 {
+    /// The block shaders reach the buffer's bytes in (a Managed buffer's device copy's, where it
+    /// has one) and where they begin in it.
+    #[inline]
+    fn reached(&self) -> (&Arc<Block>, u64) {
         let inner = self.object();
         match &inner.copy {
-            Some(copy) => copy.block.memory.address + copy.offset(),
-            None => inner.block.memory.address + inner.offset,
+            Some(copy) => (&copy.block, copy.offset),
+            None => (&inner.block, inner.offset),
         }
+    }
+
+    /// [`Buffer::gpu_address`].
+    fn gpu_address(&self) -> u64 {
+        let (block, offset) = self.reached();
+        block.memory.address + offset
     }
 
     /// A public call put the bytes shaders reach (a Managed buffer's device copy, where it has
     /// one) where a shader may write them outside every bound slot: their block is marked where it
     /// is exported ([`Block::address_out`]).
     fn address_out(&self) {
-        let inner = self.object();
-        (inner.copy.as_ref())
-            .map_or(&inner.block, |copy| &copy.block)
-            .address_out();
+        self.reached().0.address_out();
     }
 
     /// [`Buffer::length`].
@@ -1026,11 +1023,8 @@ pub(crate) trait BufferObject {
     /// The bytes from the buffer's first byte to the end of the block shaders reach it in: its
     /// block's, or a Managed buffer's device copy's.
     fn device_tail(&self) -> u64 {
-        let inner = self.object();
-        match &inner.copy {
-            Some(copy) => copy.block.memory.len.saturating_sub(copy.offset),
-            None => inner.block.memory.len.saturating_sub(inner.offset),
-        }
+        let (block, offset) = self.reached();
+        block.memory.len.saturating_sub(offset)
     }
 
     /// Whether the memory shaders reach the buffer in, its block's or a Managed buffer's device
@@ -1044,21 +1038,13 @@ pub(crate) trait BufferObject {
     /// view in a block of a length that is one stays within the block. The pool's blocks are
     /// multiples of its granule; imported and exported memory is the length its handle gives.
     fn unpadded(&self) -> bool {
-        let inner = self.object();
-        let memory = match &inner.copy {
-            Some(copy) => copy.memory(),
-            None => &inner.block.memory,
-        };
-        memory.len % metal2vulkan::device::CONSTANT_COPY_ALIGNMENT != 0
+        !(self.reached().0.memory.len).is_multiple_of(metal2vulkan::device::CONSTANT_COPY_ALIGNMENT)
     }
 
     /// The `VkBuffer` shaders reach the buffer through and the buffer's offset in it.
     fn device_range(&self) -> (vk::Buffer, u64) {
-        let inner = self.object();
-        match &inner.copy {
-            Some(copy) => copy.range(0),
-            None => inner.block.memory.range(inner.offset),
-        }
+        let (block, offset) = self.reached();
+        block.memory.range(offset)
     }
 
     /// Where byte `offset` of an exported surface's memory, whose resources are `aliases`, lies
