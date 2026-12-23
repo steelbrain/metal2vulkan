@@ -277,11 +277,6 @@ pub struct Surface {
     ///
     /// [`Work::create`]: crate::submit::Work::create
     ready: Option<Arc<AtomicU64>>,
-    /// The set of the resources over its memory (`crate::handed::Aliases`), which holds its
-    /// pending release point ([`Surface::wait_for_release`]): in place, its planes' and its
-    /// buffer's; in the copy form, its block's alone.
-    #[cfg(target_os = "linux")]
-    release: Arc<Aliases>,
 }
 
 /// The surface's form, and what its buffer is ([`Surface::buffer`]).
@@ -1235,8 +1230,6 @@ impl Device {
         }
         let ready = Some(core.work.create(core, &images)?);
         core.counters.count(Metric::SurfacesInPlace);
-        #[cfg(target_os = "linux")]
-        let release = Arc::clone(&aliases);
         let view = View {
             unit,
             len: made.export.size,
@@ -1249,8 +1242,6 @@ impl Device {
             planes,
             kind: Kind::InPlace(view),
             ready,
-            #[cfg(target_os = "linux")]
-            release,
         };
         let export = SurfaceExport {
             export: made.export,
@@ -1280,9 +1271,7 @@ impl Device {
             .checked_next_multiple_of(multiple)
             .ok_or_else(too_long)?;
         let (starts, end) = lay(spec, plans, pitch).ok_or_else(too_long)?;
-        // The block is the surface's memory alone: its release points are its hand-overs'.
-        let aliases = Arc::new(Aliases::default());
-        let (block, export) = self.exported_block(spec.handle, end, Some(Arc::clone(&aliases)))?;
+        let (block, export) = self.new_exported_block(spec.handle, end)?;
         let buffer = self.new_buffer(block.id, 0, block.len, None)?;
         let planes = (spec.planes.iter().zip(&starts))
             .map(|(plane, &start)| {
@@ -1303,8 +1292,6 @@ impl Device {
             planes,
             kind: Kind::Copy(block, buffer),
             ready,
-            #[cfg(target_os = "linux")]
-            release: aliases,
         };
         let export = SurfaceExport {
             export,
@@ -2092,60 +2079,5 @@ impl Surface {
             #[cfg(windows)]
             Kind::Imported => Ok(()),
         }
-    }
-
-    /// No Metal counterpart: the other API's release point of the surface's memory, a Linux sync
-    /// file (a compositor's release of a buffer it showed, for one), which the runtime's next use
-    /// of the surface waits for on the GPU, so the consumer need not wait for it on its own
-    /// thread before it commits the command buffers that use the surface.
-    ///
-    /// The call waits for nothing. The surface holds the sync file until a part of a
-    /// `vkQueueSubmit2` hands the surface's memory over (its planes, its buffer, or the copy
-    /// form's block, [`Surface::external_writes_done`]): the first such part of that submission
-    /// imports it into a binary semaphore, temporarily, and the submit info that the acquire at
-    /// the part's head starts waits for it at every stage, counted in
-    /// [`Metrics::surface_release_waits`](crate::Metrics::surface_release_waits). A second call
-    /// before such a part merges the two sync files into one that signals
-    /// once both have (the kernel's `SYNC_IOC_MERGE`), counted in
-    /// [`Metrics::surface_release_merges`](crate::Metrics::surface_release_merges). The call
-    /// takes the file. A file that is not a sync file is refused at the call, as Vulkan imports
-    /// only a sync file (`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), by one kernel call: with
-    /// none pending, its merge with itself; with one pending, the merge with it.
-    ///
-    /// The acquire's barrier orders every later command on the device's queue after the wait, so
-    /// the parts after it wait behind the other API's release too, whether they use the surface
-    /// or not: a known gap in the runtime's README. Values are unchanged. A sync file signals once
-    /// its fences have, which the kernel's fences do in a bounded time.
-    ///
-    /// Err: [`Error::Quiesced`]; on a lost device, its loss ([`Device::loss`]) as
-    /// [`Error::Vulkan`], as the device's waits answer it, the file closed and none held;
-    /// [`Limit::NoSyncFile`] on a device that imports no sync file; [`Error::Fd`] for a file that
-    /// is not a sync file, or where the merge with a pending one fails, which keeps the pending
-    /// one.
-    #[cfg(target_os = "linux")]
-    pub fn wait_for_release(&self, sync_file: std::os::fd::OwnedFd) -> Result<(), Error> {
-        let core = self.device.core();
-        if core.closed() {
-            return Err(Error::Quiesced);
-        }
-        if let Some(loss) = core.work.lock().loss() {
-            return Err(Error::Vulkan {
-                call: loss.call,
-                result: loss.result,
-            });
-        }
-        if core.exports.sync_file.is_none() {
-            return Err(Error::Limit(Limit::NoSyncFile));
-        }
-        if self.release.release.hold(sync_file).map_err(Error::Fd)? {
-            core.counters.count(Metric::SurfaceReleaseMerges);
-        }
-        Ok(())
-    }
-
-    /// For the device tests: whether a release point is pending ([`Surface::wait_for_release`]).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
-    pub(crate) fn release_pending(&self) -> bool {
-        self.release.release.pending()
     }
 }

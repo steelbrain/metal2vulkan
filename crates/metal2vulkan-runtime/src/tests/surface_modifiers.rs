@@ -21,12 +21,15 @@
 //!   sibling where every modifier asked samples that format, and one at the index a view of
 //!   another texture held, which a draw samples as the plane's; a view in each of three formats
 //!   of the texel's size is made, or `Gap::TextureView` of `SurfacePixelFormat` where the image
-//!   does not list it, never another answer.
+//!   does not list it, never another answer;
+//! - the other API may access a surface once the completed handler of rt's command buffer that
+//!   wrote it runs, with no fence of the runtime's: the stand-in, started by the handler's word,
+//!   reads rt's write exactly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
@@ -111,7 +114,7 @@ pub(crate) mod on_device {
     }
 
     /// A one-plane dma-buf spec's plane of `format`, `width` by `height` and `usage`, with no index.
-    pub(crate) fn plane(format: PixelFormat, side: [u32; 2], usage: TextureUsage) -> PlaneSpec {
+    fn plane(format: PixelFormat, side: [u32; 2], usage: TextureUsage) -> PlaneSpec {
         let mut descriptor = TextureDescriptor::new(TextureType::Type2D, format, side[0], side[1]);
         descriptor.usage = usage;
         PlaneSpec {
@@ -122,7 +125,7 @@ pub(crate) mod on_device {
     }
 
     /// Picture `seed`'s 4-byte texels, `width` by `height`, packed.
-    pub(crate) fn picture(seed: u8, [width, height]: [u32; 2]) -> Vec<u8> {
+    fn picture(seed: u8, [width, height]: [u32; 2]) -> Vec<u8> {
         (0..height)
             .flat_map(|y| (0..width).map(move |x| (x, y)))
             .flat_map(|(x, y)| {
@@ -146,7 +149,7 @@ pub(crate) mod on_device {
 
     /// Where `got` differs from `want`, both packed 4-byte texels `width` wide: how many texels
     /// differ, whether `got` is all zero, and the first that differs, at its place.
-    pub(crate) fn differ(got: &[u8], want: &[u8], width: u32) -> Option<String> {
+    fn differ(got: &[u8], want: &[u8], width: u32) -> Option<String> {
         let texels = |bytes: &[u8]| bytes.chunks(4).map(<[u8]>::to_vec).collect::<Vec<_>>();
         let (got_texels, want_texels) = (texels(got), texels(want));
         let wrong: Vec<usize> = (0..want_texels.len())
@@ -169,18 +172,18 @@ pub(crate) mod on_device {
     /// The other API: a second device of the same physical device, its queue, and its image over
     /// the surface's dma-buf, of the export's modifier at its memory planes
     /// (`VkImageDrmFormatModifierExplicitCreateInfoEXT`), on an import dedicated to it.
-    pub(crate) struct StandIn {
-        pub(crate) device: Device,
+    struct StandIn {
+        device: Device,
         queue: CommandQueue,
-        pub(crate) image: vk::Image,
+        image: vk::Image,
         memory: vk::DeviceMemory,
-        pub(crate) side: [u32; 2],
+        side: [u32; 2],
     }
 
     impl StandIn {
         /// The stand-in of `device`'s physical device, importing `fd` of `size` bytes and memory
         /// type `memory_type` as an image of `format` and `side`, of `modifier` at `planes`.
-        pub(crate) fn new(
+        fn new(
             name: &str,
             instance: &crate::Instance,
             device: &Device,
@@ -273,7 +276,7 @@ pub(crate) mod on_device {
 
         /// A barrier of the whole image between the foreign queue family and the stand-in's, in
         /// the general layout: its acquire, or where `release`, its release.
-        pub(crate) fn hand(&self, release: bool) -> vk::ImageMemoryBarrier2<'static> {
+        fn hand(&self, release: bool) -> vk::ImageMemoryBarrier2<'static> {
             let own = self.device.raw().queue_family_index;
             let foreign = vk::QUEUE_FAMILY_FOREIGN_EXT;
             let all = vk::PipelineStageFlags2::ALL_COMMANDS;
@@ -304,9 +307,11 @@ pub(crate) mod on_device {
             }
         }
 
-        /// The copy of the whole image to or from bytes packed at `offset`.
-        pub(crate) fn region(&self, offset: u64) -> vk::BufferImageCopy {
-            vk::BufferImageCopy {
+        /// Acquires the image, copies it into `bytes` (`into`) or `bytes` into it, packed, and
+        /// releases it.
+        fn copy(&self, name: &str, bytes: &crate::Buffer, into: bool) {
+            let (buffer, offset) = bytes.device_range();
+            let region = [vk::BufferImageCopy {
                 buffer_offset: offset,
                 buffer_row_length: 0,
                 buffer_image_height: 0,
@@ -322,14 +327,7 @@ pub(crate) mod on_device {
                     height: self.side[1],
                     depth: 1,
                 },
-            }
-        }
-
-        /// Acquires the image, copies it into `bytes` (`into`) or `bytes` into it, packed, and
-        /// releases it.
-        pub(crate) fn copy(&self, name: &str, bytes: &crate::Buffer, into: bool) {
-            let (buffer, offset) = bytes.device_range();
-            let region = [self.region(offset)];
+            }];
             let (acquire, release) = ([self.hand(false)], [self.hand(true)]);
             let image = self.image;
             let command_buffer = self.queue.command_buffer().expect("a command buffer");
@@ -402,6 +400,83 @@ pub(crate) mod on_device {
                     .collect();
                 crossed(name, instance, &device, &listed, &alone);
             }
+        });
+    }
+
+    /// The other API may access a surface once the completed handler of rt's command buffer that
+    /// wrote it runs, with no fence of the runtime's: the stand-in's read, started by the
+    /// handler's word alone, reads rt's write exactly.
+    #[test]
+    fn every_device_hands_a_surface_over_by_the_time_its_writers_completed_handler_runs() {
+        each_device(Label::SurfaceModifierHandOver, |name, instance, device| {
+            if !offers(&device) {
+                println!("surface-modifier-hand-over: {name}: no dma-buf of a modifier");
+                return;
+            }
+            let format = vk::Format::B8G8R8A8_UNORM;
+            let side = [64, 64];
+            let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            let asked = asked(&listed(&device, format));
+            let planes = [plane(PixelFormat::BGRA8Unorm, side, usage)];
+            let mut spec = SurfaceSpec::new(ExportHandle::DmaBuf, &planes);
+            spec.modifiers = &asked;
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{name}: the ready wait: {error}"));
+            let modifier = export.modifier.expect("a dma-buf's modifier");
+            let laid = export.planes.clone();
+            let handle = (export.export.handle, export.export.size);
+            let stand_in = StandIn::new(
+                name,
+                instance,
+                &device,
+                (handle.0, handle.1, export.export.memory_type),
+                (format, side),
+                (modifier, &laid),
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let row = u64::from(side[0]) * 4;
+            let len = row * u64::from(side[1]);
+            let (_source_block, source) = shared(&device, len);
+            let (_out_block, out) = shared(&stand_in.device, len);
+            let len = len as usize;
+            let written = picture(5, side);
+            fill(&source, |bytes| bytes[..len].copy_from_slice(&written));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let packed = BufferLayout {
+                offset: 0,
+                bytes_per_row: row,
+                bytes_per_image: 0,
+            };
+            (encoder.copy_from_buffer(
+                &source,
+                packed,
+                [side[0], side[1], 1],
+                &surface.planes()[0],
+                TexturePlace::default(),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: rt's write: {error}"));
+            encoder.end_encoding();
+            let (done, completed) = std::sync::mpsc::channel::<()>();
+            (command_buffer.add_completed_handler(move |_| {
+                let _ = done.send(());
+            }))
+            .expect("a completed handler");
+            command_buffer.commit().expect("a commit");
+            (completed.recv_timeout(PATIENCE)).expect("rt's completed handler");
+            stand_in.copy(name, &out, true);
+            assert_eq!(command_buffer.error(), None, "{name}: rt's write");
+            assert_eq!(
+                differ(&bytes_of(&out)[..len], &written, side[0]),
+                None,
+                "{name}: the other API reads rt's write once rt's completed handler ran"
+            );
+            println!(
+                "surface-modifier-hand-over: {name}: the stand-in, started from rt's completed \
+                 handler, read picture 5 exactly"
+            );
         });
     }
 

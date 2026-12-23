@@ -775,21 +775,13 @@ impl DoneState {
 #[derive(Default)]
 pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
-    /// An upload's semaphores of release points, whose waits completed or were never submitted
-    /// (`crate::release`), destroyed.
-    pub(crate) semaphores: Vec<vk::Semaphore>,
 }
 
 impl Recycle {
-    /// Gives it all back, the recorder first.
+    /// Gives it back.
     pub(crate) fn run(self, core: &Core) {
         if let Some(recorder) = self.recorder {
             core.recorders.give_back(core, recorder);
-        }
-        for semaphore in self.semaphores {
-            // SAFETY: the upload that waited for it retired: its wait completed, or its
-            // submission never went.
-            unsafe { core.device.destroy_semaphore(semaphore, None) };
         }
     }
 }

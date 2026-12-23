@@ -104,22 +104,18 @@ impl Owed {
 }
 
 /// The resources that alias one exported surface's memory in place: its planes' images, from
-/// the surface's make, and its buffer, from the buffer's ([`Surface::buffer`](crate::Surface::buffer));
-/// in the copy form, its block alone. Each member holds the set; the set holds no member, so one
-/// gone is handed over no more.
+/// the surface's make, and its buffer, from the buffer's
+/// ([`Surface::buffer`](crate::Surface::buffer)). Each member holds the set; the set holds no
+/// member, so one gone is handed over no more.
 #[derive(Default)]
 pub(crate) struct Aliases {
     members: Mutex<Vec<Owed>>,
     /// The joins so far, raised under `members`' lock: a list that took the set whole at a
     /// version holds every member that had joined by then ([`HandedList`]).
     version: AtomicU64,
-    /// The other API's release point the next part that hands the memory over waits for
-    /// ([`Surface::wait_for_release`](crate::Surface::wait_for_release)).
-    #[cfg(target_os = "linux")]
-    pub(crate) release: crate::release::Pending,
     /// Of a surface in place, the memory its planes lie in, as the copies over buffers track it
-    /// (`crate::over`): its buffer's block, numbered at the surface's make, whole. `None` for the
-    /// copy form and for a surface with no buffer.
+    /// (`crate::over`): its buffer's block, numbered at the surface's make, whole. `None` for a
+    /// surface with no buffer.
     pub(crate) memory: Option<Span>,
     /// For the device tests: the takes of the set whole under its lock ([`living`](Self::living)).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -186,9 +182,8 @@ impl Handed {
         list.keep(self.aliases(), |kept| kept.is(self), || self.clone(), None);
     }
 
-    /// The resources that alias its memory: an exported surface's, in place or, for the copy
-    /// form's block, the block alone.
-    pub(crate) fn aliases(&self) -> Option<&Arc<Aliases>> {
+    /// The resources that alias its memory: an exported surface's in place.
+    fn aliases(&self) -> Option<&Arc<Aliases>> {
         match self {
             Handed::Image(image) => image.aliases(),
             Handed::Block(block) => block.aliases.as_ref(),

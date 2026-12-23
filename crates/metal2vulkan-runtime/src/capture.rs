@@ -435,7 +435,6 @@ impl CopyIn {
     pub(crate) fn answer(self) -> crate::complete::Recycle {
         crate::complete::Recycle {
             recorder: Some(self.recorder),
-            semaphores: Vec::new(),
         }
     }
 }

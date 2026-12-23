@@ -1730,20 +1730,18 @@ pub(crate) mod on_device {
 
     /// The counts of what a bind of `plane`, an exported surface's plane texture, could take on
     /// its encoder call for its segment's hand-over (`crate::handed`): the strong count of its
-    /// image (in place) or of the block of the buffer it lies over (the copy form), the strong
-    /// count of the surface's set of aliases (`crate::handed::Aliases`), and the takes of that set
-    /// whole under its lock.
+    /// image (in place) or of the block of the buffer it lies over (the copy form), and in place
+    /// the strong count of the surface's set of aliases (`crate::handed::Aliases`) and the takes of
+    /// that set whole under its lock, 0 and 0 in the copy form, whose block is in no set.
     fn bind_counts(plane: &crate::Texture) -> [usize; 3] {
         let image = plane.held_image();
-        let (held, aliases) = match image.aliases() {
-            Some(aliases) => (std::sync::Arc::strong_count(&image) - 1, aliases.clone()),
-            None => {
-                let buffer = (plane.over_buffer()).expect("a copy-form plane over its block");
-                let block = buffer.held().0;
-                let aliases = (block.aliases.clone()).expect("the copy form's block in a set");
-                (std::sync::Arc::strong_count(block), aliases)
-            }
+        let Some(aliases) = image.aliases().cloned() else {
+            let buffer = (plane.over_buffer()).expect("a copy-form plane over its block");
+            let block = buffer.held().0;
+            assert!(block.aliases.is_none(), "the copy form's block in no set");
+            return [std::sync::Arc::strong_count(block), 0, 0];
         };
+        let held = std::sync::Arc::strong_count(&image) - 1;
         let takes = aliases.takes.load(std::sync::atomic::Ordering::Relaxed);
         let set = std::sync::Arc::strong_count(&aliases) - 1;
         [held, set, usize::try_from(takes).expect("a count")]
@@ -1792,7 +1790,7 @@ pub(crate) mod on_device {
     }
 
     /// A bind of an exported surface's plane, in place (each handle the device exports) or in the
-    /// copy form (a texture over the surface's exported block, in a set of aliases of its own),
+    /// copy form (a texture over the surface's exported block, in no set of aliases),
     /// takes on the encoder call no count of the plane's image or block, none of the surface's set
     /// of aliases and none of its lock, and lists nothing in any segment's hand-over: a command
     /// buffer of three segments (after a signal, one that takes the hand-overs of the one before;

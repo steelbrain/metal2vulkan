@@ -1777,36 +1777,6 @@ with no fence of the runtime's to wait for. A presenter that shows the surface f
 handler needs nothing more. The runtime's tests start the other API's read of a modifier plane from
 the completed handler of the command buffer that wrote it, and read the write exactly.
 
-**Release points** (Linux). Where the other API gives a release point, a Linux sync file that
-signals once it is done with the surface (a compositor's release of a buffer it showed, for one),
-the consumer hands it to `Surface::wait_for_release(sync_file)` instead of waiting for it before
-it commits: the runtime's next use of the surface waits for it on the GPU. The call waits for
-nothing. The surface holds the file until a part of a `vkQueueSubmit2` hands the surface's memory
-over (its planes, its buffer, or the copy form's block); the first such part of the submission
-imports it into a binary semaphore, temporarily (`VUID-VkImportSemaphoreFdInfoKHR-handleType-07307`),
-and the submit info that the acquire at the part's head starts waits for it at every stage. The
-runtime's tests check that structure, and that a use after the call reads what the other API wrote
-before its release point. Each such wait counts in `Metrics::surface_release_waits`; the semaphore
-is destroyed once that part's upload retires. A file a part has taken is waited for unless the
-device is lost: a retry of the `vkQueueSubmit2` short of memory, and a withdrawal of the
-submission's command buffers, keep the acquire's wait, and every other failure of the
-submission's calls is a loss. A
-second call before such a part merges the two files into one that signals once both have, by the
-kernel's `SYNC_IOC_MERGE`, counted in `Metrics::surface_release_merges`. The call takes the file.
-On a lost device it answers the loss (`Device::loss`, as `Error::Vulkan`) and holds no file; it
-refuses a file that is not a sync file (`Error::Fd`), as Vulkan imports only a sync file
-(`VUID-VkImportSemaphoreFdInfoKHR-fd-01544`), by one kernel call: with none pending, the file's
-merge with itself, and with one pending, the merge with it, which keeps the pending one. It needs
-`VK_KHR_external_semaphore_fd` and a binary semaphore that imports
-`VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT` (`vkGetPhysicalDeviceExternalSemaphoreProperties`);
-a device without them refuses with `Limit::NoSyncFile`, and the consumer waits on its own side.
-The wait is bounded by the fences the file holds, which the kernel makes and signals: at Linux
-v7.3 its fence contract says "Fences must complete in a reasonable time", and that a driver's hang
-recovery must at least "force complete all in-flight fences" (drivers/dma-buf/dma-fence.c, lines
-73-80), and its dma-buf guide allows no future, proxy or userspace fences imported as DMA fences
-(Documentation/driver-api/dma-buf.rst, lines 292-296). The runtime adds no point of its own: a
-sync file is made only of fences that already exist.
-
 **The surface's buffer.** `Surface::buffer()` answers a buffer over the surface's own memory, the
 counterpart of an IOSurface-backed buffer: from the memory's first byte, its bytes at the layout
 the `SurfaceExport` states (plane `i`'s row `y` at `planes[i].offset + y * planes[i].row_pitch`).
@@ -1924,9 +1894,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - The runtime's commands read what the other API wrote once the work that wrote it has completed
   before the consumer commits them, and the consumer has called `external_writes_done` (a host
   mark for an exported block and a copy-form surface; nothing in place and on a Direct3D 11
-  import). On Linux, an exported surface's consumer may instead hand the other API's release
-  point to `Surface::wait_for_release`, which the runtime's next use waits for on the GPU
-  (Exported surfaces, Release points).
+  import).
 - Who waits, by kind. An exported block: the consumer waits for the ready point before the other
   API's first access, for the other API's work before the runtime's commit, and for the runtime's
   command buffers before the other API's next access; where no write landed, either side reads
@@ -2181,16 +2149,6 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     Linux driver (AMDVLK 2025.Q2.1) every route the runtime tries takes it, on the RX 7900 XTX
     and the Radeon 780M (the runtime's surface test), so the conformance cases `surface-textures-*`
     are refused at `replace_region` there; RADV on the same cards answers all ten exactly.
-- A surface's release point (`Surface::wait_for_release`, on Linux) is waited for at the head of
-  the next part that hands the surface's memory over, by the submit info its acquire starts, and
-  the acquire's barrier orders every later command on the device's queue after it: the parts
-  after it wait behind the other API's release too, whether they use the surface or not. Each such
-  wait counts in `Metrics::surface_release_waits`; the runtime counts the waits and measures no
-  time of them. The bound is the kernel's fence contract (Release points, above), read at Linux v7.3.
-  Where the other API's work is lost, its fences complete with an error; the DRM scheduler at
-  v7.3, which amdgpu submits through, then runs the job that waited for them, cancelling only a
-  guilty entity's (drivers/gpu/drm/scheduler/sched_entity.c, lines 541-553), so the part runs on
-  what the memory holds. How NVIDIA's kernel module completes its fences is unread.
 - RADV writes an image's displayable DCC (a retile) at each release of a writable image that has
   it to the foreign queue family (`radv_image_need_retile`, radv_cmd_buffer.c lines 16484-16500 of
   Mesa 26.3.2), so each part that uses a modifier plane with displayable DCC pays that write at
@@ -5247,11 +5205,9 @@ same colour with the larger mantissas.
   (`Metrics::record_retries`), never ending one command buffer twice (a failed end leaves it
   invalid, Vulkan 1.4, `vkEndCommandBuffer`). Its sites: an upload begun for the copies of
   textures over a buffer in an image of their own, the hand-overs and makings of memory another
-  API shares, and the moves of heap textures a withdrawn command buffer made in place. On Linux,
-  the import of a surface's release point (`Surface::wait_for_release`) whose `vkCreateSemaphore`
-  or `vkImportSemaphoreFdKHR` answers so is made again once the same way, into a new semaphore,
-  the sync file kept for it. What a recording thrown away recorded counts in no metric. A second failure, or any other failed
-  result, is a loss. Two recordings are not made again, so their first failure is a loss (Known
+  API shares, and the moves of heap textures a withdrawn command buffer made in place. What
+  a recording thrown away recorded counts in no metric. A second failure, or any other failed result,
+  is a loss. Two recordings are not made again, so their first failure is a loss (Known
   gaps): an upload's `vkEndCommandBuffer`, whose commands came from many earlier calls, which the
   submit thread does not hold; and the moves a segment's checks find owed as it is staged, which
   the submit thread records under the work lock, which the block-maker thread's free of idle
@@ -10132,7 +10088,6 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_external_memory_dma_buf` | device, where listed | importing a dma-buf (`Device::import_dma_buf`) or several behind one buffer (`Device::import_dma_bufs`), and exporting a block as one |
 | `VK_KHR_external_memory_win32` | device, where listed | exporting a block as an NT handle (`Device::new_exported_block`) |
 | `VK_EXT_queue_family_foreign` | device, where listed | the foreign queue family that a dma-buf export's ownership transfers name |
-| `VK_KHR_external_semaphore_fd` | device, where listed | a surface's release point, a Linux sync file imported into a binary semaphore that a part's acquire waits for (`Surface::wait_for_release`, on Linux), where the device's binary semaphores import `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT` |
 | `VK_EXT_image_drm_format_modifier` | device, where listed | a dma-buf surface's planes in place, as `DRM_FORMAT_MOD_LINEAR` images, or a plane as an image of one of the consumer's modifiers (`Device::new_exported_surface`) |
 | `VK_NV_linear_color_attachment` | device, where listed | an opaque handle's surface planes in place whose `LINEAR` tiling renders as a linear colour attachment alone, through the linear-attachment feature below |
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), with each queue's last command buffers (`DeviceFault::recent`), through the fault-report feature below |

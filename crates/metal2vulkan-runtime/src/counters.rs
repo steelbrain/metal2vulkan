@@ -509,10 +509,6 @@ pub(crate) enum Metric {
     SurfacesInPlace,
     /// [`Metrics::surfaces_copied`].
     SurfacesCopied,
-    /// [`Metrics::surface_release_waits`].
-    SurfaceReleaseWaits,
-    /// [`Metrics::surface_release_merges`].
-    SurfaceReleaseMerges,
     /// [`Metrics::textures_in_place_over_imports`].
     TexturesInPlaceOverImports,
     /// [`Metrics::chroma_contents`].
@@ -717,8 +713,6 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::D3d11PlaneParts,
     Metric::SurfacesInPlace,
     Metric::SurfacesCopied,
-    Metric::SurfaceReleaseWaits,
-    Metric::SurfaceReleaseMerges,
     Metric::TexturesInPlaceOverImports,
     Metric::ChromaContents,
     Metric::ChromaLaunches,
@@ -1507,8 +1501,6 @@ struct Atomics {
     surface_wait_nanos: AtomicU64,
     surface_wait_max_nanos: AtomicU64,
     surface_wait_submissions: AtomicU64,
-    surface_release_waits: AtomicU64,
-    surface_release_merges: AtomicU64,
     restoring_makes: AtomicU64,
     restoring_make_drain_nanos: AtomicU64,
     restoring_make_wait_nanos: AtomicU64,
@@ -1828,8 +1820,6 @@ impl Counters {
             Metric::D3d11PlaneParts => &a.d3d11_plane_parts,
             Metric::SurfacesInPlace => &a.surfaces_in_place,
             Metric::SurfacesCopied => &a.surfaces_copied,
-            Metric::SurfaceReleaseWaits => &a.surface_release_waits,
-            Metric::SurfaceReleaseMerges => &a.surface_release_merges,
             Metric::TexturesInPlaceOverImports => &a.textures_in_place_over_imports,
             Metric::ChromaContents => &a.chroma_contents,
             Metric::ChromaLaunches => &a.chroma_launches,
@@ -3526,8 +3516,6 @@ impl Counters {
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
             surface_wait_max_nanos: a.surface_wait_max_nanos.load(Relaxed),
             surface_wait_submissions: a.surface_wait_submissions.load(Relaxed),
-            surface_release_waits: a.surface_release_waits.load(Relaxed),
-            surface_release_merges: a.surface_release_merges.load(Relaxed),
             restoring_makes: a.restoring_makes.load(Relaxed),
             restoring_make_drain_nanos: a.restoring_make_drain_nanos.load(Relaxed),
             restoring_make_wait_nanos: a.restoring_make_wait_nanos.load(Relaxed),
@@ -5415,21 +5403,6 @@ pub struct Metrics {
     /// much longer than these submissions' GPU times waited behind work the runtime did not
     /// submit.
     pub surface_wait_submissions: u64,
-    /// Waits on the GPU for the other API's release point of an exported surface
-    /// (`Surface::wait_for_release`, on Linux): one for each semaphore a part of a
-    /// `vkQueueSubmit2` waits for, that is for each surface whose pending release point the part
-    /// takes, as the first part of its submission to hand that surface's memory over. A part that
-    /// hands over two surfaces with points pending counts two; a part that hands over none counts
-    /// none. The submit info the part's acquire starts waits for each semaphore at every stage.
-    /// The acquire's barrier orders every later command on the device's queue after the wait, so
-    /// the wait holds the queue, not only the work that uses the surface. No Metal counterpart: an
-    /// IOSurface's consumer waits on its own side.
-    pub surface_release_waits: u64,
-    /// Release points given while another was pending on the same surface, merged with it into
-    /// one sync file that signals once both have (the kernel's `SYNC_IOC_MERGE`), so a part waits
-    /// for one sync file however many calls came before it
-    /// ([`surface_release_waits`](Self::surface_release_waits)). No Metal counterpart.
-    pub surface_release_merges: u64,
     /// Makes of a texture in place over host memory's import that restored the bytes under its
     /// image (the two copies in
     /// [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore)) and waited for
@@ -5679,9 +5652,8 @@ pub struct Metrics {
     /// hand-over of memory another API shares, the moves of heap textures from undefined that a
     /// withdrawn submission's command buffers made) whose Vulkan call answered out of host or
     /// device memory and that the submit thread made again, once, from a new begin, after a free
-    /// of the pool's idle allocations: one each, whether the second went or failed too. On Linux,
-    /// the imports of a surface's release point into a semaphore (`Surface::wait_for_release`)
-    /// made again so count here too. Metal counts none.
+    /// of the pool's idle allocations: one each, whether the second went or failed too. Metal
+    /// counts none.
     pub record_retries: u64,
     /// Of [`rendering_interrupts`](Self::rendering_interrupts), those before the encoder's first
     /// draw: a render encoder begins its pass's rendering at its first command that needs it, and
