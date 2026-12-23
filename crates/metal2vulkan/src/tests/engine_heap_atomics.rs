@@ -656,8 +656,9 @@ fn at_binding(
 /// (the `R32ui` class of a texture atomic, and the formatless class its group is read through) are
 /// both `Aliased` where the module writes one: without it a consumer may take the read after the
 /// atomic for the read before it (SPIR-V 2.18.2). An array of another numeric type never meets them
-/// at an element and stays undecorated. No array of a binding the module writes is `NonWritable`,
-/// which a graphics stage's unwritten resources otherwise are. For a kernel and a fragment
+/// at an element and stays undecorated, and so do both in a module without a texture atomic, whose
+/// `R32ui` array the texture buffers held as words have to themselves. No array of a binding the module writes is
+/// `NonWritable`, which a graphics stage's unwritten resources otherwise are. For a kernel and a fragment
 /// function, on every profile the identity domains derive that takes them.
 #[test]
 fn the_arrays_of_one_written_storage_binding_say_they_alias() {
@@ -693,10 +694,12 @@ fn the_arrays_of_one_written_storage_binding_say_they_alias() {
                 let (variables, aliased) = at_binding(&words, TEXEL_BUFFERS, Decoration::Aliased);
                 assert_eq!(variables.len(), arrays, "{label}");
                 // The formatless array and the `R32ui` one: the atomic's, or that of the texture
-                // buffers a device holds as words, which is an array of `uint` too.
+                // buffers a device holds as words, which is an array of `uint` too. A texture is
+                // held as words or it is not, so without an atomic no texture is in both.
                 assert_eq!(uint, 2, "{label}: `uint` arrays");
                 assert!(!write || arrays > uint, "{label}: no `float` array");
-                assert_eq!(aliased.len(), uint, "{label}: `Aliased` of {arrays} arrays");
+                let want = if atomic { uint } else { 0 };
+                assert_eq!(aliased.len(), want, "{label}: `Aliased` of {arrays} arrays");
                 let (_, unwritten) = at_binding(&words, TEXEL_BUFFERS, Decoration::NonWritable);
                 assert!(unwritten.is_empty(), "{label}: `NonWritable` {unwritten:?}");
                 taken += 1;

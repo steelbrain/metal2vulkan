@@ -388,6 +388,14 @@ pub(super) fn declare(
             Some(g) => *g,
             None => {
                 let g = array(mb, class, decl)?;
+                // The storage array serves the words alone: no texture atomic goes through it,
+                // for its class would be declared by now. Whether a texture buffer is held as
+                // words is its own word's to say ([`held_test`]), the same for its reads and its
+                // writes, so the formatless array of the class never reaches an element this one
+                // does.
+                if storage {
+                    mb.apart(g);
+                }
                 heap.insert(class, g);
                 g
             }

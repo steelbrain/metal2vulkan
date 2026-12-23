@@ -79,6 +79,8 @@ pub struct ModuleBuilder {
     volatile: BTreeSet<GlobalId>,
     /// Buffer bindings whose memory nothing in the module writes (`ModuleBuilder::unwritten_buffer`).
     unwritten_buffers: BTreeSet<ResourceSlot>,
+    /// Storage image arrays whose elements no other array reaches (`ModuleBuilder::apart`).
+    apart: BTreeSet<GlobalId>,
     /// The enabling capability lowering chose for a builtin whose registry offers alternatives
     /// (`requirements::builtin_enablers`).
     enabling: BTreeMap<GlobalId, crate::spv::Capability>,
@@ -320,6 +322,7 @@ impl ModuleBuilder {
             + vec_bytes(&self.decls)
             + tree_bytes(self.invariant.len(), std::mem::size_of::<GlobalId>())
             + tree_bytes(self.volatile.len(), std::mem::size_of::<GlobalId>())
+            + tree_bytes(self.apart.len(), std::mem::size_of::<GlobalId>())
             + tree_bytes(
                 self.unwritten_buffers.len(),
                 std::mem::size_of::<ResourceSlot>(),
@@ -832,6 +835,13 @@ impl ModuleBuilder {
         self.unwritten_buffers.insert(sym);
     }
 
+    /// State that the module reaches no element of storage image array `global` through another of
+    /// its arrays too, whatever their formats: the serializer decorates neither `Aliased` for the
+    /// other's sake (`spirv::serialize`).
+    pub fn apart(&mut self, global: GlobalId) {
+        self.apart.insert(global);
+    }
+
     /// Decorate every storage buffer and storage image resource of the module `Coherent`, those
     /// declared later included: under the `GLSL450` memory model each access through them is
     /// made available and visible at device scope, which is what an ordered fragment-interlock
@@ -1257,6 +1267,7 @@ impl ModuleBuilder {
             coherent,
             volatile: self.volatile,
             unwritten_buffers: self.unwritten_buffers,
+            apart: self.apart,
             enabling: self.enabling,
             non_uniform: self.non_uniform,
             #[cfg(test)]

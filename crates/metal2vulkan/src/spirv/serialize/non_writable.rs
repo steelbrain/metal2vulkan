@@ -29,10 +29,11 @@
 //! it a consumer may assume the write reaches nothing the other variable reads (SPIR-V 2.18.2), and
 //! take a read after a texture atomic for an equal one before it. A Metal buffer's views say so
 //! where they are declared. Of set 1's arrays, those of one shape and numeric type may hold one
-//! texture at an element (`lower::texture::slot`): a texture atomic's `R32ui` or `R32i` array, the
-//! `R32ui` one of the texture buffers held as words, and the formatless array the same textures are
-//! read and written through. The others hold, at any element, a texture no access of these may
-//! reach, and stay undecorated.
+//! texture at an element (`lower::texture::slot`): a texture atomic's `R32ui` or `R32i` array and
+//! the formatless array the same textures are read and written through. The others hold, at any
+//! element, a texture no access of these may reach, and stay undecorated, as an array does that the
+//! lowering states to be reached apart (`ModuleBuilder::apart`): the `R32ui` one of the texture
+//! buffers held as words, where no texture atomic shares it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -128,7 +129,7 @@ pub(super) fn decorated(m: &TypedModule) -> BResult<Decorated> {
             let g = GlobalId::new(i);
             resources.push((g, kind, slot));
             asked |= !compute || m.unwritten_buffers.contains(&slot);
-            if kind == Kind::Image {
+            if kind == Kind::Image && !m.apart.contains(&g) {
                 images.entry(textures(kind, slot)).or_default().push(g);
             }
         }

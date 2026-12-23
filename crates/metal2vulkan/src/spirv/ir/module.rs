@@ -1454,6 +1454,9 @@ pub struct TypedModule {
     /// walk finds no write to the binding.
     pub(in crate::spirv) unwritten_buffers:
         std::collections::BTreeSet<crate::pipeline::sym::ResourceSlot>,
+    /// Storage image arrays whose elements the module reaches through no other array
+    /// (`ModuleBuilder::apart`).
+    pub(in crate::spirv) apart: std::collections::BTreeSet<GlobalId>,
     /// The enabling capability chosen for a builtin whose registry offers alternatives
     /// (`ModuleBuilder::enable_builtin`).
     pub(in crate::spirv) enabling: std::collections::BTreeMap<GlobalId, crate::spv::Capability>,
