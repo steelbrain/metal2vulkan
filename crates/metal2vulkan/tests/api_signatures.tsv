@@ -7206,7 +7206,7 @@ struct	metal2vulkan-runtime::PlaneSpec	#[derive(Clone, Copy, Debug)] pub struct 
 struct	metal2vulkan-runtime::PlannedBuffer	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct PlannedBuffer
 struct	metal2vulkan-runtime::RangeFreed	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct RangeFreed
 struct	metal2vulkan-runtime::RawDevice	#[non_exhaustive] pub struct RawDevice<'a>
-struct	metal2vulkan-runtime::RecentCommandBuffer	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct RecentCommandBuffer
+struct	metal2vulkan-runtime::RecentCommandBuffer	#[derive(Clone, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct RecentCommandBuffer
 struct	metal2vulkan-runtime::Region	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct Region
 struct	metal2vulkan-runtime::RenderCommandEncoder	pub struct RenderCommandEncoder
 struct	metal2vulkan-runtime::RenderPassColorAttachmentDescriptor	#[derive(Clone, Default)] pub struct RenderPassColorAttachmentDescriptor

@@ -78,7 +78,7 @@ pub struct DeviceFault {
 /// No Metal counterpart: Metal's `MTLCommandBufferErrorPageFault` names no command buffer but
 /// the one that reports it.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentCommandBuffer {
     /// Its queue's number: the device's queues are numbered from 1 in the order made.
     pub queue: u64,
