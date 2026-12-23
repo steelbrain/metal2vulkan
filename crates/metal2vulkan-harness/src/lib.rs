@@ -26,11 +26,11 @@
 //! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
 //! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`);
 //! `texel_buffer_handle_r8_read` is `texel_buffer_r8_read` through an argument buffer
-//! (`plan::Binding::TextureHandle`), and `texel_buffer_heap_r8_read` that with the heap declared
-//! in place of the texture. `long2_stream` and
-//! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
-//! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
-//! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
+//! (`plan::Binding::TextureHandle`), `texel_buffer_heap_r8_read` that with the heap declared in
+//! place of the texture, and `texel_buffer_heap_r8_512` its kernel in 512 dispatches of 256
+//! threads. `long2_stream` and `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer
+//! lanes, add a constant to each lane and write the sums; `long2_float_stream` writes each 16-byte
+//! sum's words as four floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
 //! access in place, and `rw_tile_blur` filters one such texture into another through a
 //! threadgroup tile: each kernel reads and writes one class of texture. `rw_fragment` is one draw
 //! of a fullscreen triangle whose fragment function reads and writes such a texture in place.

@@ -31,6 +31,7 @@ mod device;
 mod dgc;
 mod driver_bugs;
 mod dynamic;
+mod either;
 mod encoded;
 mod encoder;
 mod error;

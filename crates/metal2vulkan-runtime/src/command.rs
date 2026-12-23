@@ -10,6 +10,7 @@ use crate::complete::Completion;
 use crate::counters::{home_moves, Metric, Stage, Tally};
 use crate::device::{lock, Core, Device};
 use crate::dynamic::Dynamic;
+use crate::either::Either;
 use crate::error::{Error, Refusal};
 use crate::event::{Event, EventInner};
 use crate::fault::{Binds, DeviceFault};
@@ -792,6 +793,9 @@ pub(crate) struct Segment {
     /// The tiled textures its command buffer first kept in it: staged, a command buffer of the
     /// fills those owe leads it, of those no submission took first (`crate::tiled`).
     pub(crate) fills: Vec<Arc<TextureInner>>,
+    /// The calls recorded in it with their function's plain pipeline and its words twin: staged,
+    /// each is left the one to run (`crate::either`).
+    pub(crate) either: Vec<Either>,
 }
 
 pub(crate) struct Handlers {
@@ -2823,6 +2827,20 @@ impl Building {
     pub(crate) fn reserve_ring(&mut self, len: u64) -> Result<Reserved, Error> {
         self.tally.count(Metric::RingWrites);
         self.gpu.ring.reserve(self.device.core(), len)
+    }
+
+    /// Takes the ring's bytes of `command`, a call's indirect command, twice
+    /// ([`Either::new`]).
+    pub(crate) fn either(&mut self, command: &[u32], count: usize) -> Result<Either, Error> {
+        let len = Either::bytes(command);
+        let commands = self.reserve_ring(len)?;
+        Ok(Either::new(commands, command, count))
+    }
+
+    /// The current segment recorded a call with both of its pipelines, `either`, which its
+    /// submission settles.
+    pub(crate) fn keep_either(&mut self, either: Either) {
+        self.last().either.push(either);
     }
 
     /// Copies `bytes`, a compute encoder's `set_bytes` copy, into the parameter ring

@@ -78,6 +78,7 @@ use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Handler, Pen
 use crate::complete;
 use crate::counters::{home_moves, Counters, Gauge, Metric, Part, Site};
 use crate::device::{lock, Core};
+use crate::either;
 use crate::error::Error;
 use crate::event::EventInner;
 use crate::fault::{self, Timed};
@@ -2867,6 +2868,9 @@ impl WorkState {
                 }
             }
         }
+        // Each call recorded with two pipelines is left the one to run, as late as this for a
+        // texture made while the segment waited (`crate::either`).
+        either::settle(counters, &segment.either);
         let mut staged = stage(segment, seq, &mut group.watch);
         if !segment.binary_waits.is_empty() {
             let waits = segment.binary_waits.iter().map(|&(wait, _)| wait).collect();

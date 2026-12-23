@@ -208,8 +208,9 @@ impl Reserved {
     ///
     /// # Safety
     ///
-    /// `at..at + bytes.len()` lies in the reserved bytes, and the command buffer that reserved
-    /// them is still recording: no work it submitted reads them.
+    /// `at..at + bytes.len()` lies in the reserved bytes, and no work submitted reads them: the
+    /// command buffer that reserved them is still recording, or its segment that reads them is not
+    /// submitted yet.
     pub(crate) unsafe fn write(&self, at: u64, bytes: &[u8]) {
         debug_assert!(at + bytes.len() as u64 <= self.len);
         // SAFETY: `at..at + bytes.len()` lies in the reserved bytes, which the command buffer alone

@@ -3087,10 +3087,13 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `Metrics::word_pipelines_created` their makes). A draw or dispatch runs the twin
   where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
   for a function that reaches a texture buffer through an argument buffer, while any texture
-  buffer held as words lives on the device (`Gauges::word_texture_buffers`) or where its encoder
-  declared a heap with `use_heap`, in which one may be made before the draw or dispatch runs
-  (`Metrics::heap_word_runs` counts those the heap alone asked for); every
-  other draw or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
+  buffer held as words lives on the device (`Gauges::word_texture_buffers`). Where none does and
+  its encoder declared a heap with `use_heap`, in which one may be made before the draw or dispatch
+  runs, it is recorded with both pipelines, two indirect commands of which its submission leaves
+  one its counts: the twin's where a texture buffer held as words lives by then, else the plain
+  pipeline's (`Metrics::heap_word_runs` counts such draws and dispatches, and
+  `Metrics::tested_word_runs` those of them that ran the twin). Every other draw or dispatch runs
+  the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
   format's code wherever the format has a word layout, and whether the texture buffer was made
@@ -3985,30 +3988,34 @@ same colour with the larger mantissas.
   that reads an sRGB texture buffer's codes or writes fewer than four lanes; MSL reaches
   neither.
 - A draw or dispatch whose function reaches a texture buffer through an argument buffer runs the
-  words twin where its encoder declared a heap with `use_heap`, or where a texture buffer held as
-  words lives on the device when the draw or dispatch is recorded (`Gauges::word_texture_buffers`).
-  On a device that holds some format as words, a texture buffer held as words that is made after
-  such a draw or dispatch is recorded and before it runs, in no heap the encoder declared, and that
-  the draw or dispatch reaches through an argument buffer because a residency set holds it, is
-  accessed by the plain pipeline, which takes its `R32_UINT` view as the format's own: the values it
-  reads and writes are not Metal's.
-- An encoder that declared a heap pays the words twin in each draw or dispatch whose function
-  reaches a texture buffer through an argument buffer, also where every texture buffer it reaches
-  is the format's own view: each access of one tests whether it is held as words. What it costs is
-  the card's. A kernel that does nothing but read an `R8Unorm` texture buffer of 2^24 texels so,
-  16 texels a thread, over four processes a side (harness row `texel_buffer_heap_r8_read`), took
-  132% more GPU time than its plain pipeline on an RTX 2080 (183.7 us, 182.2 to 190.2, against
-  79.0 us, 78.8 to 92.5). On a Radeon 780M it took 2.15% more while nothing else ran on the machine
-  (299.8 us, 299.6 to 299.9, against 293.5 us, 293.4 to 293.6) and 35% more while other programs
-  kept all of its processor's threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to
-  348.4). No other card was measured. A draw or dispatch of any other function
-  pays nothing, nor does one whose encoder declares its resources with `use_resource`, which runs
-  the plain pipeline (`texel_buffer_handle_r8_read`: 0.06% less on the RTX 2080, 0.05% less on the
-  Radeon 780M). Metal reads a texture
-  buffer made in the heap after the draw or dispatch is encoded, and its shader validation takes
-  the texture as resident where it was made before the commit; one made after the commit, behind a
-  shared event, Metal reads too, and its validation reports as not resident (probe
+  words twin where a texture buffer held as words lives on the device as it is recorded
+  (`Gauges::word_texture_buffers`) or, where its encoder declared a heap with `use_heap`, as it is
+  submitted, every event its command buffer waits for reached. On a device that holds some format as
+  words, a texture buffer held as words that is made after such a draw or dispatch is recorded and
+  before it runs, in no heap the encoder declared, and that the draw or dispatch reaches through an
+  argument buffer because a residency set holds it, is accessed by the plain pipeline, which takes
+  its `R32_UINT` view as the format's own: the values it reads and writes are not Metal's. Metal
+  reads a texture buffer made in the heap after the draw or dispatch is encoded, and its shader
+  validation takes the texture as resident where it was made before the commit; one made after the
+  commit, behind a shared event, Metal reads too, and its validation reports as not resident (probe
   `texture_buffer_made_after_use_heap.m` in the conformance crate, an Apple M3 Max).
+- A draw or dispatch that may come to need the words twin only for a heap its encoder declared is
+  recorded twice, one of the two running nothing: a second pipeline bind and two indirect commands
+  in place of one direct one. GPU time against the plain pipeline alone, over four processes a side
+  (harness rows `texel_buffer_heap_r8_512`, 512 dispatches of 256 threads that each read 16 texels,
+  and `texel_buffer_heap_r8_read`, one dispatch of 2^20 threads): on an RTX 2080 the small
+  dispatches took 5.4% more (1,216.4 us, 1,215.8 to 1,217.6, against 1,153.7 us, 1,146.4 to
+  1,154.4), 122 ns each, and the large one the same (79.8 us both, 79.4 to 80.4); on a Radeon 780M
+  3.7% more (835.5 us, 834.6 to 836.7, against 805.7 us, 805.0 to 807.5), 58 ns each, and 0.1% less
+  (240.2 us, 239.9 to 240.6, against 240.5 us, 240.3 to 241.2). No other card was measured.
+- One whose counts lie in a buffer (an indirect draw or dispatch), a mesh draw, a draw that writes
+  its stencil by bits and an execution of an indirect command buffer has no count for its submission
+  to take away, so in an encoder that declared a heap it runs the words twin alone, each access
+  testing whether its texture buffer is held as words (`Metrics::tested_word_runs` counts these
+  too). The dispatch of `texel_buffer_heap_r8_read`, which does nothing but read, took 130% more GPU
+  time so than its plain pipeline on the RTX 2080 (183.7 us, 183.5 to 184.1), and 6.6% more on the
+  Radeon 780M (256.3 us, 256.0 to 259.7), 35% more in runs while other programs kept all of its
+  processor's threads busy (465.0 us, 454.9 to 469.0, against 343.8 us, 338.8 to 348.4).
 - `replace_region` and `get_bytes` of a texture not over a buffer go through the staging regions:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one

@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 65] = [
+pub const WORKLOADS: [Workload; 66] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -261,6 +261,10 @@ pub const WORKLOADS: [Workload; 65] = [
     Workload {
         name: "texel_buffer_heap_r8_read",
         plan: texel_buffer_heap_r8_read,
+    },
+    Workload {
+        name: "texel_buffer_heap_r8_512",
+        plan: texel_buffer_heap_r8_512,
     },
     Workload {
         name: "texel_buffer_r16_read",
@@ -2448,6 +2452,37 @@ fn texel_buffer_heap_r8_read() -> Plan {
         PixelFormat::R8Unorm,
         Reach::Heap,
     )
+}
+
+/// [`texel_buffer_heap_r8_read`]'s kernel in many tiny dispatches: 512 of one threadgroup of 256
+/// threads, each writing its sums at an offset of its own.
+fn texel_buffer_heap_r8_512() -> Plan {
+    const DISPATCHES: usize = 512;
+    let mut plan = texel_buffer_heap_r8_read();
+    plan.name = "texel_buffer_heap_r8_512".to_owned();
+    if let Values::Floats { values, .. } = &mut plan.expect[0].values {
+        values.truncate(256);
+        *values = values.repeat(DISPATCHES);
+        plan.buffers[1] = unset(4 * values.len() as u64);
+    }
+    let mut first = plan.dispatches.remove(0);
+    first.grid = Grid::groups_of_256(1);
+    plan.dispatches = (0..DISPATCHES)
+        .map(|at| {
+            let mut dispatch = first.clone();
+            let output = Binding::Buffer {
+                index: 0,
+                buffer: 1,
+                offset: 1024 * at as u64,
+            };
+            dispatch.bindings = match at {
+                0 => vec![dispatch.bindings[0].clone(), output],
+                _ => vec![output],
+            };
+            dispatch
+        })
+        .collect();
+    plan
 }
 
 /// How a kernel of [`texel_buffer_read`] reaches its texture buffer.

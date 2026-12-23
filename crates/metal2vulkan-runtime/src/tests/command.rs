@@ -66,7 +66,7 @@ fn every_encoder_moves_what_its_command_buffer_records_into_within_its_bound() {
         (
             "a compute encoder, as its making returns it",
             std::mem::size_of::<Result<ComputeCommandEncoder, crate::Error>>(),
-            448 + 64,
+            464 + 64,
         ),
         (
             "a render encoder, as its making returns it",

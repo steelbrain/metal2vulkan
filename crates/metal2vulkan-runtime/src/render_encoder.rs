@@ -1129,6 +1129,84 @@ enum Call<'a> {
     Mesh(MeshCall, Option<(&'a Buffer, u64)>),
 }
 
+/// Records a draw of the pipeline bound, a content's plain one, and one of `twin`, its words twin,
+/// one of which its submission leaves to run (`crate::either`): the draw's indirect command
+/// ([`Call::stated`]) with its index buffer where it has one, and the twin's dynamic state: whether
+/// its strides, the feedback loop's enable and the rasterizer's discard are.
+///
+/// # Safety
+///
+/// As a draw of the pipeline bound: `twin` is a pipeline of its layout, interface and dynamic state,
+/// so it takes the same sets, push bytes and vertex buffers.
+#[cold]
+#[inline(never)]
+unsafe fn draw_either(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    ((stated, len), index): (Stated, Option<(vk::Buffer, u64, vk::IndexType)>),
+    (twin, (strides, looped, discards)): (vk::Pipeline, (bool, bool, bool)),
+) -> Result<(), Error> {
+    let device = &core.device;
+    let either = building.either(&stated[..len], INSTANCES)?;
+    let [plain, words] = either.placed();
+    // SAFETY: by the caller; each command's arguments lie in the ring.
+    unsafe {
+        if let Some((buffer, offset, ty)) = index {
+            if building.index_needed((buffer, offset, ty)) {
+                device.cmd_bind_index_buffer(command, buffer, offset, ty);
+            }
+        }
+        let stride = indirect_bytes(index.is_some()) as u32;
+        let draw = |at: Placed| match index {
+            Some(_) => device.cmd_draw_indexed_indirect(command, at.buffer, at.offset, 1, stride),
+            None => device.cmd_draw_indirect(command, at.buffer, at.offset, 1, stride),
+        };
+        draw(plain);
+        building.bind_graphics(twin, (strides, looped));
+        device.cmd_bind_pipeline(command, vk::PipelineBindPoint::GRAPHICS, twin);
+        if discards {
+            device.cmd_set_rasterizer_discard_enable(command, true);
+        }
+        draw(words);
+    }
+    building.keep_either(either);
+    Ok(())
+}
+
+/// The words of a draw's indirect command, and how many it has.
+type Stated = ([u32; 5], usize);
+
+/// The word of a `VkDrawIndirectCommand` and of a `VkDrawIndexedIndirectCommand` that counts its
+/// instances.
+const INSTANCES: usize = 1;
+
+impl Call<'_> {
+    /// The indirect command of a draw that states its counts, drawing `instances`, a count and a
+    /// base, and how many words it is: `VkDrawIndexedIndirectCommand`'s 5 for an indexed draw,
+    /// `VkDrawIndirectCommand`'s 4 for one of vertices or patches. None for a draw whose counts lie
+    /// in a buffer, an execution of an indirect command buffer's commands and a mesh draw.
+    fn stated(self, [instances, base]: [u32; 2]) -> Option<Stated> {
+        match self {
+            Call::Direct {
+                vertex_start,
+                vertex_count,
+            } => Some(([vertex_count, instances, vertex_start, base, 0], 4)),
+            Call::Indexed {
+                index_count,
+                base_vertex,
+                ..
+            } => Some(([index_count, instances, 0, base_vertex as u32, base], 5)),
+            Call::Patches {
+                patch_start,
+                patch_count,
+                ..
+            } => Some(([patch_count, instances, patch_start, base, 0], 4)),
+            Call::Indirect { .. } | Call::Commands { .. } | Call::Mesh(..) => None,
+        }
+    }
+}
+
 /// The bytes of a draw's indirect arguments: `VkDrawIndexedIndirectCommand`'s 20 for an indexed
 /// draw, `VkDrawIndirectCommand`'s 16 for another.
 fn indirect_bytes(indexed: bool) -> u64 {
@@ -5421,7 +5499,20 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
-        let words = run.twin();
+        // Where only a heap may come to hold a texture buffer held as words, a draw that states its
+        // counts, and that is one draw, is recorded with its words twin too, this one, else null.
+        let mut twin = vk::Pipeline::null();
+        if run == WordsRun::Heap {
+            let own_inputs = self.own_inputs();
+            let building = (self.building.as_deref_mut())
+                .expect("an encoder holds its command buffer's recording until it ends");
+            building.count(Metric::HeapWordRuns);
+            match bits.is_none() && call.stated([1, 0]).is_some() {
+                true => twin = compiled.pipeline(topology, self.raster, true, own_inputs)?,
+                false => building.count(Metric::TestedWordRuns),
+            }
+        }
+        let words = run.twin(twin != vk::Pipeline::null());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
             self.core.counters.ran_twin();
@@ -5441,9 +5532,6 @@ impl RenderCommandEncoder {
                 made
             }
         };
-        if run == WordsRun::Heap {
-            building.count(Metric::HeapWordRuns);
-        }
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let reaches_unbound = draws.reaches_unbound;
@@ -5967,6 +6055,14 @@ impl RenderCommandEncoder {
                 if at > 0 && at == counted {
                     self.results.draw(device, command);
                 }
+                if twin != vk::Pipeline::null() {
+                    if let Some(stated) = call.stated([instance_count, base_instance]) {
+                        let index = index.map(|(_, buffer, offset, ty)| (buffer, offset, ty));
+                        let state = (strides, core.feedback_loop, discards);
+                        draw_either(core, building, command, (stated, index), (twin, state))?;
+                        continue;
+                    }
+                }
                 match (call, index) {
                     (
                         Call::Indexed {
@@ -6370,7 +6466,8 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
-        let pipeline = compiled.pipeline(topology, self.raster, words.twin(), self.own_inputs())?;
+        let pipeline =
+            compiled.pipeline(topology, self.raster, words.twin(false), self.own_inputs())?;
         let shapes = indirect.shapes(
             &self.core,
             (&**compiled, pipeline),

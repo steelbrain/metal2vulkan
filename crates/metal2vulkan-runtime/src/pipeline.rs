@@ -621,7 +621,9 @@ pub(crate) enum WordsRun {
     Plain,
     /// The twin: a texture buffer held as words is bound, or lives where a handle may name it.
     Held,
-    /// The twin, for a heap the encoder declared alone ([`Metrics::heap_word_runs`]).
+    /// Either, as its submission finds, for a heap the encoder declared alone
+    /// ([`Metrics::heap_word_runs`]): a call that states its counts is recorded with both
+    /// (`crate::either`), and any other with the twin.
     ///
     /// [`Metrics::heap_word_runs`]: crate::Metrics::heap_word_runs
     Heap,
@@ -640,9 +642,13 @@ impl WordsRun {
         }
     }
 
-    /// Whether it is the twin.
-    pub(crate) fn twin(self) -> bool {
-        self != WordsRun::Plain
+    /// Whether the call is recorded with the twin alone, `counts` where it states its counts.
+    pub(crate) fn twin(self, counts: bool) -> bool {
+        match self {
+            WordsRun::Plain => false,
+            WordsRun::Held => true,
+            WordsRun::Heap => !counts,
+        }
     }
 }
 
@@ -658,7 +664,7 @@ pub(crate) struct Twins {
 impl Twins {
     /// The pipeline a dispatch that binds a texture buffer held as words where the kernel reaches
     /// it runs (`words`), or the plain one.
-    fn of(self, words: bool) -> vk::Pipeline {
+    pub(crate) fn of(self, words: bool) -> vk::Pipeline {
         match words && self.words != vk::Pipeline::null() {
             true => self.words,
             false => self.plain,
@@ -3415,19 +3421,18 @@ impl Kernel {
     /// that make, also a first-use wait counted in that make's [`VariantMake::waits`], and makes
     /// it itself where that one failed. One of the kernel's first [`VARIANT_CELLS`] variants is
     /// found with no lock and no hold; one past them `hold` takes for the dispatch's command
-    /// buffer, under the kernel's lock. The variant's words twin where `words`
-    /// ([`Kernel::binds_words`]), made with the plain one.
+    /// buffer, under the kernel's lock. With it the variant's words twin, made in the same make.
     pub(crate) fn pipeline(
         &self,
         core: &Core,
-        (variant, words): (DispatchVariant, bool),
+        variant: DispatchVariant,
         site: impl Fn() -> FirstUse,
         mut hold: impl FnMut(&Arc<Listed>),
-    ) -> Result<vk::Pipeline, Error> {
+    ) -> Result<Twins, Error> {
         let variants = &self.variants;
         let key = variant.key();
         if let Ok(pipeline) = variants.in_cells(key) {
-            return Ok(pipeline.of(words));
+            return Ok(pipeline);
         }
         let began = host_time();
         let waited =
@@ -3439,7 +3444,7 @@ impl Kernel {
                 if waits {
                     waited(core);
                 }
-                return Ok(pipeline.of(words));
+                return Ok(pipeline);
             }
             let Some(at) = more.pending(key) else {
                 break;
@@ -3458,7 +3463,7 @@ impl Kernel {
         let start = VariantStart::FirstUse;
         let pipeline = self.make_pending(core, more, variant, start, Some(began), &mut hold)?;
         waited(core);
-        Ok(pipeline.of(words))
+        Ok(pipeline)
     }
 
     /// Whether the variant `key` is made: read from its cell with no lock, and past the cells under

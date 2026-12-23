@@ -251,11 +251,11 @@ impl Direct {
 }
 
 /// What one `vkCmdDispatch*` launches.
-enum Launch<'a> {
+enum Launch {
     /// Workgroups.
     Direct([u32; 3]),
     /// The arguments' buffer and offset.
-    Indirect(&'a Buffer, u64),
+    Indirect(vk::Buffer, u64),
 }
 
 /// `MTLComputeCommandEncoder`: records each dispatch into its command buffer at once.
@@ -327,6 +327,9 @@ pub struct ComputeCommandEncoder {
     /// The module, workgroup size and `VkPipeline` of the last dispatch, while the state, the
     /// threadgroup memory lengths and the imageblock size are unchanged.
     last: Option<Last>,
+    /// The words twin of the last dispatch's variant (`pipeline::Twins`), whichever of the two it
+    /// ran.
+    twin: vk::Pipeline,
     /// The parameters being filled, kept to reuse their bytes.
     parameters: Parameters,
     /// Whether a dispatch of the encoder wrote anything.
@@ -591,6 +594,7 @@ impl CommandBuffer {
             declared_unstored_write: None,
             heaps: false,
             last: None,
+            twin: vk::Pipeline::null(),
             parameters: Parameters::default(),
             wrote: false,
             facts: DispatchFacts::default(),
@@ -1736,14 +1740,14 @@ impl ComputeCommandEncoder {
             return Ok(());
         }
         // The module's words twin where a texture buffer held as words is bound where it reaches
-        // one.
+        // one, and both where only a heap may come to hold one and the grid is stated.
         let textures = &self.textures;
         let run = kernel.binds_words(
             core,
             self.heaps,
             |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
         );
-        let words = run.twin();
+        let words = run.twin(direct.is_some());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
             core.counters.ran_twin();
@@ -1766,13 +1770,21 @@ impl ComputeCommandEncoder {
                 // A variant past the kernel's cells is held by the command buffer from its first
                 // dispatch, so no make evicts it while the command buffer is not retired.
                 let site = || inner.first_use(variant);
-                kernel.pipeline(core, (variant, words), site, |listed| {
+                let twins = kernel.pipeline(core, variant, site, |listed| {
                     recording(&mut self.building).hold_variant(listed)
-                })?
+                })?;
+                self.twin = twins.of(true);
+                twins.of(words)
             }
         };
+        let mut twin = vk::Pipeline::null();
         if run == WordsRun::Heap {
-            recording(&mut self.building).count(Metric::HeapWordRuns);
+            let building = recording(&mut self.building);
+            building.count(Metric::HeapWordRuns);
+            match words {
+                true => building.count(Metric::TestedWordRuns),
+                false => twin = self.twin,
+            }
         }
         self.last = Some(Last {
             content: inner.id,
@@ -1988,12 +2000,22 @@ impl ComputeCommandEncoder {
                         building.count(Metric::PrivateArenaPieces);
                     }
                     first = false;
-                    building.record_dispatch(
-                        core,
-                        (vk_pipeline, interface.planes),
-                        &mut self.parameters,
-                        &Launch::Direct(count),
-                    )?;
+                    let pipeline = (vk_pipeline, interface.planes);
+                    match twin == vk::Pipeline::null() {
+                        true => building.record_dispatch(
+                            core,
+                            pipeline,
+                            &mut self.parameters,
+                            &Launch::Direct(count),
+                        )?,
+                        false => building.record_either(
+                            core,
+                            pipeline,
+                            twin,
+                            &mut self.parameters,
+                            count,
+                        )?,
+                    }
                     at = next_piece(base, limit, groups);
                 }
                 // The barriers before its pieces started the hazard sets again, and its later
@@ -2011,11 +2033,12 @@ impl ComputeCommandEncoder {
                 self.parameters
                     .fill((interface, self.facts.filled), facts, ids, regions);
                 self.facts.filled = true;
+                let (reached, at) = buffer.device_range();
                 recording(&mut self.building).record_dispatch(
                     core,
                     (vk_pipeline, interface.planes),
                     &mut self.parameters,
-                    &Launch::Indirect(buffer, offset),
+                    &Launch::Indirect(reached, at + offset),
                 )
             }
             (None, Grid::Direct(_)) => return Ok(()),
@@ -3203,6 +3226,34 @@ impl Building {
         wrote
     }
 
+    /// [`record_dispatch`](Self::record_dispatch) of `groups` of `pipeline`, a kernel's plain one,
+    /// and one of `twin`, its words twin, one of which its submission leaves to run
+    /// (`crate::either`).
+    #[cold]
+    #[inline(never)]
+    fn record_either(
+        &mut self,
+        core: &Core,
+        pipeline: (vk::Pipeline, bool),
+        twin: vk::Pipeline,
+        parameters: &mut Parameters,
+        groups: [u32; 3],
+    ) -> Result<(), Error> {
+        let either = self.either(&groups, 0)?;
+        let [plain, words] = either.placed();
+        let launch = Launch::Indirect(plain.buffer, plain.offset);
+        self.record_dispatch(core, pipeline, parameters, &launch)?;
+        let command = self.command(Reach::Dispatches { indirect: true })?;
+        // SAFETY: as the dispatch recorded: the twin is a pipeline of the same layout and interface,
+        // so it takes the sets and the window bound; its arguments lie in the ring.
+        unsafe {
+            self.bind_compute(core, command, twin);
+            (core.device).cmd_dispatch_indirect(command, words.buffer, words.offset);
+        }
+        self.keep_either(either);
+        Ok(())
+    }
+
     /// Binds `pipeline` where it is not bound, and set 2 where `planes` (its layout's, the
     /// second-plane array) and the command buffer has not, writes the parameters' ring block and
     /// its address, pushes the window, and records the dispatch, on `core`, the recording's
@@ -3212,7 +3263,7 @@ impl Building {
         core: &Core,
         (pipeline, planes): (vk::Pipeline, bool),
         parameters: &mut Parameters,
-        launch: &Launch<'_>,
+        launch: &Launch,
     ) -> Result<(), Error> {
         let device = &core.device;
         if let Some(at) = parameters.block_address {
@@ -3247,8 +3298,7 @@ impl Building {
                     device.cmd_dispatch(command, groups[0], groups[1], groups[2]);
                 }
                 Launch::Indirect(buffer, offset) => {
-                    let (reached, at) = buffer.device_range();
-                    device.cmd_dispatch_indirect(command, reached, at + offset);
+                    device.cmd_dispatch_indirect(command, buffer, offset);
                 }
             }
         }
