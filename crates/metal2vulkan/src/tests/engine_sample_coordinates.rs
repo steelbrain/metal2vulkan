@@ -17,6 +17,7 @@
 
 use crate::device::requirements::VkProperty;
 use crate::library::FunctionArtifact;
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, uses, HEADER,
 };
@@ -59,6 +60,8 @@ enum Op {
     Sample1D,
     /// `texture2d<float>::sample(s, uv)`.
     Sample2D,
+    /// `texture2d_array<float>::sample(s, uv, 1)`.
+    SampleArray,
     /// `texture2d<float>::sample(s, uv, level(lod))` with a dynamic level (buffer 2).
     SampleLevel,
     /// `texture3d<float>::sample(s, float3(uv, 0.5))`.
@@ -104,6 +107,11 @@ fn kernel_of(op: Op, words: Option<u64>, flushed: bool) -> String {
             "texture2d<float, sample>",
             format!("@air.sample_texture_2d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {s}, <2 x float> %uv, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)"),
             "@air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)",
+        ),
+        Op::SampleArray => (
+            "texture2d_array<float, sample>",
+            format!("@air.sample_texture_2d_array.v4f32(ptr addrspace(1) %t, ptr addrspace(2) {s}, <2 x float> %uv, i32 1, i1 true, <2 x i32> zeroinitializer, i1 false, float 0.0, float 0.0, i32 0)"),
+            "@air.sample_texture_2d_array.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x float>, i32, i1, <2 x i32>, i1, float, float, i32)",
         ),
         Op::SampleLevel => (
             "texture2d<float, sample>",
@@ -615,8 +623,9 @@ declare {{ <4 x float>, i8 }} @air.gather_texture_2d.v4f32(ptr addrspace(1), ptr
 
 /// A texture slot's pixel-coordinate factor through a runtime sampler slot is made once per pair,
 /// in the function's first block: a kernel that samples one pair at two coordinates and gathers it
-/// at a third site holds one level-0 size query and one division on every committed profile. Each
-/// site multiplies by the factor (1 for a normalized sampler), so none queries or divides.
+/// at a third site holds one division on every committed profile, by the size it is pushed for the
+/// slot (`PushField::TextureSize`), and no query of the image. Each site multiplies by the factor
+/// (1 for a normalized sampler), so none divides.
 #[test]
 fn a_pairs_pixel_factor_is_made_once() {
     use crate::spirv_binary::parse_bytes;
@@ -644,8 +653,34 @@ fn a_pairs_pixel_factor_is_made_once() {
         };
         assert_eq!(
             (count(O::ImageQuerySizeLod), count(O::FDiv)),
-            (1, 1),
+            (0, 1),
             "{stem}: level-0 size queries and divisions"
         );
+        let sizes = (a.interface.push.fields.iter())
+            .filter(|f| matches!(f.field, PushField::TextureSize(s) if s.index == 0))
+            .count();
+        assert_eq!(sizes, 1, "{stem}: the slot's pushed size");
+    }
+}
+
+/// A nearest, clamp-to-edge pixel sampler's sample of a 2D texture is a fetch clamped by the slot's
+/// pushed size, with no query of the image; an array's asks the image for its layer count and its
+/// size at once, and pushes no word.
+#[test]
+fn a_pixel_fetch_is_clamped_by_the_pushed_size_but_an_array_s() {
+    let words = Some(sampler(0, 0, [EDGE; 3], true));
+    let profiles = crate::spirv::testing::committed_profiles().expect("profiles");
+    for (op, want) in [(Op::Sample2D, (1, 0)), (Op::SampleArray, (0, 1))] {
+        let bc = assemble(&kernel(op, words));
+        for (stem, p) in &profiles {
+            let a = compile(&bc, "k", p).unwrap_or_else(|e| panic!("{op:?} on {stem}: {e}"));
+            let (_, words) =
+                link_and_validate(&a, p).unwrap_or_else(|e| panic!("{op:?} on {stem}: {e}"));
+            assert_eq!(
+                super::engine_texture_size::sizes((&a, &words)),
+                want,
+                "{op:?} on {stem}: pushed sizes and size queries"
+            );
+        }
     }
 }

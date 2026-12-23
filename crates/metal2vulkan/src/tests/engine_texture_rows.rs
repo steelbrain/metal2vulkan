@@ -377,6 +377,14 @@ fn resources(plan: &Plan, p: &[[u32; 4]], out: usize, state: State) -> Resources
             PushField::TextureLevels(TEXTURE) => {
                 res.push[o..o + 4].copy_from_slice(&1u32.to_le_bytes());
             }
+            PushField::TextureSize(TEXTURE) => {
+                let size = if state.gate {
+                    state.numbers[1]
+                } else {
+                    EXTENT[0] | EXTENT[1] << 16
+                };
+                res.push[o..o + 4].copy_from_slice(&size.to_le_bytes());
+            }
             field if identity_harness::fills(field) => {}
             PushField::DispatchRegion | PushField::TailWord | PushField::TextureLevelBase(_) => {}
             other => panic!("unexpected push field {other:?}"),
@@ -385,11 +393,14 @@ fn resources(plan: &Plan, p: &[[u32; 4]], out: usize, state: State) -> Resources
     res
 }
 
-/// The texture's image (3 by 2, one level, every texel `(7, 7, 7, 7)`) at its slot's element, and
+/// The texture's image.
+const EXTENT: [u32; 3] = [3, 2, 1];
+
+/// The texture's image ([`EXTENT`], one level, every texel `(7, 7, 7, 7)`) at its slot's element, and
 /// its rows' view at the array a read (or a write, `storage`) reaches.
 fn images(plan: &Plan, storage: bool) -> Vec<Image> {
     let slot = identity_harness::texture_slot(plan, 0);
-    let mut image = Image::new(slot, [3, 2, 1], 1, 1, 1);
+    let mut image = Image::new(slot, EXTENT, 1, 1, 1);
     image.texels.fill([7.0f32.to_bits(); 4]);
     let image = identity_harness::texture(plan, 0, 0, image);
     let mut view = Image::new(rows_array(plan, storage), [10, 1, 1], 1, 1, 1);

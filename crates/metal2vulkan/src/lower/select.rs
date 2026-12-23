@@ -1528,6 +1528,7 @@ fn finish(
         return Err(Unsupported::needs(Feature::DescriptorCount, over).into());
     }
 
+    texture::push_sizes(&mut cx);
     let placement = push::place(stage, push::base(&cx), p.push_window(), &cx.push);
     access::accept_placement(&cx, &placement)?;
     // On the floor every stage that pushes more than one short field ends with its tail, a hole
@@ -1633,7 +1634,8 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// descriptor and no state of a bound texture or sampler but its resource ID's: a texture's
 /// presence, its format's missing alpha and the border texels a read through a sampler reads
 /// (`SlotPlan::identity_lowered`, [`identity_unsourced`]). The values it reads of the encoder are
-/// pushed: the dispatch's region, a storage texture's integer channel widths, its level count
+/// pushed: the dispatch's region, a texture's size (`PushField::TextureSize`), a storage texture's
+/// integer channel widths, its level count
 /// and the first element of its levels' run in set 1's storage array (`PushField::TextureLevels`,
 /// `PushField::TextureLevelBase`), the compute
 /// encoder's stage-in region (`PushField::StageInRegion`) and the stride a kernel's stage-in layout
@@ -1714,6 +1716,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::GroupCountsAddress
         | PushField::TextureIntegerChannels(_)
         | PushField::TextureLevels(_)
+        | PushField::TextureSize(_)
         | PushField::TextureLevelBase(_)
         | PushField::BicubicTexels(_)
         | PushField::TextureRows(_)

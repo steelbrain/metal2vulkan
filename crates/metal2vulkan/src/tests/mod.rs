@@ -207,6 +207,7 @@ mod engine_texture_interp;
 mod engine_texture_levels;
 mod engine_texture_oob;
 mod engine_texture_rows;
+mod engine_texture_size;
 mod engine_texture_tail;
 mod engine_texture_ulong;
 mod engine_texture_unit_bit_test;

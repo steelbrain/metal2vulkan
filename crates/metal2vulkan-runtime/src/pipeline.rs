@@ -1188,6 +1188,9 @@ pub(crate) enum FieldValue {
     /// A `u32`: the level count of the texture bound at the slot, 0 where none is
     /// (`PushField::TextureLevels`).
     TextureLevels(u32),
+    /// A `u32`: the width and height of the first level of the texture bound at the slot, 0 where
+    /// none is (`PushField::TextureSize`).
+    TextureSize(u32),
     /// A `u32`: the first element of the run of set 1's storage-texture array that holds the
     /// levels of the texture bound at the slot, 0 where none is (`PushField::TextureLevelBase`);
     /// the dispatch or the draw holds the texture's run first.
@@ -2484,6 +2487,7 @@ pub(crate) fn slot_value(
         }
         PushField::BicubicTexels(slot) => (slot, SlotClass::Texture, FieldValue::BicubicTexels),
         PushField::TextureLevels(slot) => (slot, SlotClass::Texture, FieldValue::TextureLevels),
+        PushField::TextureSize(slot) => (slot, SlotClass::Texture, FieldValue::TextureSize),
         PushField::TextureLevelBase(slot) => {
             (slot, SlotClass::Texture, FieldValue::TextureLevelBase)
         }

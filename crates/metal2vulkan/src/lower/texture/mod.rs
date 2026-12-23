@@ -232,7 +232,7 @@ pub(crate) const PADDED_GREEN: u32 = 1 << (HANDLE_WORD_SHIFT + 5);
 
 pub use atomic::TexAtomic;
 pub(crate) use emit::{
-    dispatch, identity_id, identity_word, padded_image, padded_mark, rgb9e5_word,
+    dispatch, identity_id, identity_word, padded_image, padded_mark, pushed_size, rgb9e5_word,
     sampled_heap_element, slot_image, with_word, HeapElement, NullLeaf, SRGB_DECODE_WORDS,
 };
 pub use emit::{emit, held_texel};
@@ -274,7 +274,7 @@ use crate::lower::sampler::Sampling;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::FamilyStrategy;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::sym::{SlotClass, SlotRef};
+use crate::pipeline::sym::{PushField, SlotClass, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, GlobalId, TypeId, Value as SValue};
@@ -949,6 +949,9 @@ pub struct TexturePlan {
     pub words: words::WordsPlan,
     /// The textures that are rows of their buffers the function's accesses reach (`rows`).
     pub rows: rows::RowsPlan,
+    /// The slots whose first level's size is pushed (`PushField::TextureSize`), set by
+    /// [`push_sizes`].
+    pub sizes: BTreeSet<u32>,
     /// The function writes a plain 2D `float` texture through a handle, which may be a padded
     /// plane (`StageInterface::handle_float_writes`).
     pub handle_float_writes: bool,
@@ -1870,6 +1873,40 @@ fn heap_write_only(cx: &SelectCx<'_>, image: ImageRef) -> bool {
         .is_some_and(|g| g.write_only(group))
 }
 
+/// Note that the function reads the first level's width or height of texture `image`, of shape
+/// `shape`: a slot's is pushed where [`push_sizes`] finds it room, but for a 3D texture, whose
+/// depth no word holds beside them, and a texture buffer, whose width passes sixteen bits.
+pub(crate) fn reads_size(cx: &mut SelectCx<'_>, image: ImageRef, shape: ImageShape) {
+    if matches!(image, ImageRef::Slot(_)) && !matches!(shape.dim, ImageDim::D3 | ImageDim::Buffer) {
+        mark(cx, image, |u| u.size = true);
+    }
+}
+
+/// Push the size of each texture slot the function reads it of (`PushField::TextureSize`), once
+/// every other field is known: one word for each, where a query of the image makes some drivers
+/// name its type again. The words never make a function's fields spill into its parameter block,
+/// which costs each draw or dispatch a block and each reader a load: a function whose fields fit
+/// without them and not with them queries its images. One that spills anyway takes them there.
+pub(crate) fn push_sizes(cx: &mut SelectCx<'_>) {
+    let slots = &cx.families.texture.slots;
+    let asked: BTreeMap<u32, SlotRef> = (slots.iter())
+        .filter(|(_, s)| s.uses.size)
+        .map(|(&index, s)| (index, s.slot))
+        .collect();
+    if asked.is_empty() {
+        return;
+    }
+    let mut push = cx.push.clone();
+    push.extend(asked.values().map(|&slot| PushField::TextureSize(slot)));
+    let (base, window) = (crate::lower::push::base(cx), cx.profile.push_window());
+    let spills = |fields| crate::lower::push::spills(cx.stage, base, window, fields);
+    if spills(&push) && !spills(&cx.push) {
+        return;
+    }
+    cx.push = push;
+    cx.families.texture.sizes = asked.into_keys().collect();
+}
+
 /// Mark a use of `image`.
 fn mark(cx: &mut SelectCx<'_>, image: ImageRef, f: impl FnOnce(&mut slot::Uses)) {
     let t = &mut cx.families.texture;
@@ -2501,6 +2538,9 @@ fn select_query(
             Some(crate::metal::format::ExtendedRange::Planes { .. })
         );
     mark(cx, image, |u| u.query = true);
+    if matches!(kind, QueryKind::Size { component: 0 | 1 }) {
+        reads_size(cx, image, shape);
+    }
     Ok(TextureStrategy::Query(QueryOp {
         image,
         kind,

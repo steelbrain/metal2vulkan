@@ -352,6 +352,12 @@ impl Tables {
         self.texture(slot).map_or(0, |t| t.level_count())
     }
 
+    /// The size word of the texture at slot `slot` (`FieldValue::TextureSize`), 0 where nothing is
+    /// bound.
+    pub(crate) fn texture_size(&self, slot: u32) -> u32 {
+        self.texture(slot).map_or(0, |t| t.size_word())
+    }
+
     /// The first of the level elements of the texture at slot `slot`, 0 where nothing is bound: a
     /// texture of several levels holds its run, which the draw's or dispatch's checks took.
     pub(crate) fn level_base(&self, slot: u32) -> u32 {

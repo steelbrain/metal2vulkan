@@ -887,6 +887,7 @@ codec_enum! {
         IndirectRecords,
         IndirectLayout,
         ConstantDataAddress,
+        TextureSize(f0),
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }

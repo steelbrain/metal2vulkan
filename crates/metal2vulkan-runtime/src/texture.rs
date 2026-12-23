@@ -10879,6 +10879,19 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// Its first level's width in bits 0-15 and its height in bits 16-31, as a function reads a
+    /// slot's size (`PushField::TextureSize`): its own where shaders reach it at an index, else 0,
+    /// as nil's, whose resource ID it pushes.
+    fn size_word(&self) -> u32 {
+        let inner = self.object();
+        let [width, height] =
+            [inner.descriptor.width, inner.descriptor.height].map(|side| side.min(0xffff));
+        match inner.index {
+            Some(_) => width | height << 16,
+            None => 0,
+        }
+    }
+
     /// The first element of the run of set 1's storage-texture array that holds its levels
     /// (`PushField::TextureLevelBase`): its run of level elements where it holds one
     /// ([`hold_levels`](Self::hold_levels)), else its own index, whose storage element is its one

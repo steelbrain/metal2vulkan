@@ -311,8 +311,8 @@ impl OffsetLayout {
 const ID_TABLES: usize = FRAGMENT + 1;
 
 /// Where the push range holds the resource ID of each texture and sampler slot from which a draw
-/// takes that ID and nothing else: another plain texture ([`crate::texture::TextureInner::plain`]),
-/// or another sampler state, at the slot moves those eight bytes alone. At a slot the functions do
+/// takes that ID, a texture's size beside it, and nothing else: another plain texture ([`crate::texture::TextureInner::plain`]),
+/// or another sampler state, at the slot moves those bytes alone. At a slot the functions do
 /// not name it moves nothing.
 pub(crate) struct IdLayout {
     /// Each slot's word of the push range, by table; [`UNNAMED`](Self::UNNAMED) for a slot its
@@ -322,13 +322,17 @@ pub(crate) struct IdLayout {
     /// attachment ([`Draws::in_place_textures`]).
     textures: [[u8; TEXTURE_SLOTS as usize]; ID_TABLES],
     samplers: [[u8; SAMPLER_SLOTS as usize]; ID_TABLES],
+    /// Each texture slot's word of the push range that holds its texture's size
+    /// ([`FieldValue::TextureSize`]), by table; [`UNNAMED`](Self::UNNAMED) where none does.
+    sizes: [[u8; TEXTURE_SLOTS as usize]; ID_TABLES],
 }
 
 /// What a draw takes of another plain texture, or of another sampler state, at a slot.
 #[derive(Clone, Copy)]
 pub(crate) enum IdPlace {
-    /// Its resource ID, at this byte of the push range.
-    Push(usize),
+    /// Its resource ID, at byte `id` of the push range, and a texture's size at byte `size`, where
+    /// its function reads it.
+    Push { id: usize, size: Option<usize> },
     /// Nothing: the functions do not name the slot.
     Unnamed,
 }
@@ -348,6 +352,7 @@ impl IdLayout {
         let mut layout = IdLayout {
             textures: [[Self::UNNAMED; TEXTURE_SLOTS as usize]; ID_TABLES],
             samplers: [[Self::UNNAMED; SAMPLER_SLOTS as usize]; ID_TABLES],
+            sizes: [[Self::UNNAMED; TEXTURE_SLOTS as usize]; ID_TABLES],
         };
         // The slots a field named so far, by table: the textures', then the samplers'.
         let mut named = [[0u128; ID_TABLES]; 2];
@@ -368,9 +373,16 @@ impl IdLayout {
             };
             let (slot, word) = match value {
                 FieldValue::TextureId(slot) => (slot, word),
+                FieldValue::TextureSize(slot) if word != Self::NOWHERE => {
+                    if let Some(held) = Self::slot_mut(&mut layout.sizes, table, slot) {
+                        *held = word;
+                    }
+                    continue;
+                }
                 FieldValue::IntegerChannels(slot)
                 | FieldValue::BicubicTexels(slot)
                 | FieldValue::TextureLevels(slot)
+                | FieldValue::TextureSize(slot)
                 | FieldValue::TextureLevelBase(slot)
                 | FieldValue::TextureRows(slot) => (slot, Self::NOWHERE),
                 FieldValue::SamplerId(slot) => {
@@ -416,13 +428,21 @@ impl IdLayout {
         match *words.get(table)?.get(slot as usize)? {
             Self::NOWHERE => None,
             Self::UNNAMED => Some(IdPlace::Unnamed),
-            word => Some(IdPlace::Push(4 * usize::from(word))),
+            word => Some(IdPlace::Push {
+                id: 4 * usize::from(word),
+                size: None,
+            }),
         }
     }
 
-    /// Where the ID of texture slot `slot` of `table` is.
+    /// Where the ID of texture slot `slot` of `table` is, and its size.
     pub(crate) fn texture(&self, table: usize, slot: u32) -> Option<IdPlace> {
-        Self::place(&self.textures, table, slot)
+        let mut place = Self::place(&self.textures, table, slot)?;
+        if let IdPlace::Push { size, .. } = &mut place {
+            let word = self.sizes[table][slot as usize];
+            *size = (word != Self::UNNAMED).then_some(4 * usize::from(word));
+        }
+        Some(place)
     }
 
     /// Where the ID of sampler slot `slot` of `table` is.

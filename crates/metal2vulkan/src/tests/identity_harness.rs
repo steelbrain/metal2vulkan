@@ -78,6 +78,7 @@ pub(crate) fn fills(field: PushField) -> bool {
             | PushField::SlotBindOffset(_)
             | PushField::ZeroAddress
             | PushField::ConstexprSampler(_)
+            | PushField::TextureSize(_)
     )
 }
 
@@ -95,7 +96,8 @@ pub(crate) fn address(buffers: &mut [Buffer]) {
 /// `SlotBindOffset` its bind offset (0 unless [`field_at`] names one),
 /// `ZeroAddress` the unmapped zero range, a texture or sampler slot's `SlotGuestBase` its
 /// resource ID in `ids`, and a constexpr sampler's element 1 of its sampler array (the
-/// interpreter's image model reads no sampler state). `None` for every other field.
+/// interpreter's image model reads no sampler state). A texture slot's `TextureSize` is 0, which
+/// the interpreter replaces by its image's (`spirv::interp`). `None` for every other field.
 pub(crate) fn field(
     field: PushField,
     buffers: &[Buffer],
@@ -145,6 +147,7 @@ pub(crate) fn field_at(
         PushField::SlotBindOffset(s) => bind(s).to_le_bytes().to_vec(),
         PushField::ZeroAddress => ZERO_UNMAPPED.to_le_bytes().to_vec(),
         PushField::ConstexprSampler(_) => 1u32.to_le_bytes().to_vec(),
+        PushField::TextureSize(_) => vec![0; 4],
         _ => return None,
     })
 }
@@ -324,7 +327,8 @@ impl Placed {
     }
 
     /// `res` completed for module `m` ([`bind`]) with these slots' resource IDs, texture slot
-    /// `t`'s carrying `word(t)`, and each slot's `PushField::TextureLevelBase` its first element.
+    /// `t`'s carrying `word(t)`, and each slot's `PushField::TextureLevelBase` its first element
+    /// and `PushField::TextureSize` the size of its image there.
     pub(crate) fn bind(
         &self,
         m: &TypedModule,
@@ -335,17 +339,33 @@ impl Placed {
             (self.images.first()).map_or(crate::pipeline::sym::Stage::Kernel, |i| i.slot.stage);
         let mut res = bind(m, res, &self.ids(stage, word));
         for member in m.push_members() {
-            let PushField::TextureLevelBase(slot) = member.field else {
-                continue;
+            let word = match member.field {
+                PushField::TextureLevelBase(slot) => {
+                    self.base.get(&slot.index).copied().unwrap_or(0)
+                }
+                PushField::TextureSize(slot) => self.size(slot.index),
+                _ => continue,
             };
-            let base = self.base.get(&slot.index).copied().unwrap_or(0);
             let at = member.offset as usize;
             if res.push.len() < at + 4 {
                 res.push.resize(at + 4, 0);
             }
-            res.push[at..at + 4].copy_from_slice(&base.to_le_bytes());
+            res.push[at..at + 4].copy_from_slice(&word.to_le_bytes());
         }
         res
+    }
+
+    /// The size word of texture slot `t`: its first image's width and, 16 bits up, its height; 0
+    /// where the slot holds none.
+    pub(crate) fn size(&self, t: u32) -> u32 {
+        let placed = self.images.iter().zip(&self.from);
+        let mut first = placed.filter_map(|(image, from)| {
+            let (_, slot, element) = (*from)?;
+            (slot.index == t && element == 0).then_some(image.extent)
+        });
+        first
+            .next()
+            .map_or(0, |[width, height, _]| width | height << 16)
     }
 
     /// The interpreter's images after a run, back in the caller's order with the caller's slots

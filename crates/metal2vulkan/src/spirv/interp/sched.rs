@@ -1187,7 +1187,7 @@ pub(super) fn run(
         bufs,
         push: Region::new(
             MemoryKind::PushConstant,
-            super::tail_push(m, res.push),
+            super::tail_push(m, super::size_push(m, &images, res.push)),
             false,
         ),
         images,

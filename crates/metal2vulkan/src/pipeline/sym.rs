@@ -613,6 +613,16 @@ pub enum PushField {
     /// (`StageModule::constant_data`), which the consumer keeps, unwritten, in memory of the
     /// pipeline's own for as long as the pipeline runs.
     ConstantDataAddress,
+    /// The size of the first level of the texture bound to the slot (`u32`): its width in bits
+    /// 0-15 and its height in bits 16-31, 0 where the slot's resource ID is nil. A view's is its own
+    /// first level's, a cube's a face's, a 1D texture's height 1. Sixteen bits hold any width or
+    /// height Metal gives a texture that is no texture buffer ([`PushField::TextureRows`]). A
+    /// function reads a slot's width or height here, and what it scales pixel coordinates by, in
+    /// place of a query of the image, but for a 3D texture's and a texture buffer's, and where the
+    /// words would be what makes its fields spill into a parameter block
+    /// (`lower::texture::push_sizes`). Late in the order, so of a function that spills anyway they
+    /// are among the first in the block.
+    TextureSize(SlotRef),
     // The check's fields come last in the order: what every access reads is placed ahead of what
     // only a checked access reads, so where a function's fields spill into its parameter block
     // they are the first to go.

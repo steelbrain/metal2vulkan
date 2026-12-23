@@ -2657,8 +2657,9 @@ impl RenderCommandEncoder {
         });
         if let Some(at) = self.plain_place(table, index).filter(|_| !odd) {
             let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
+            let size = lent.as_deref().map_or(0, |t| t.size_word());
             self.tables[table].replace_plain(index, lent);
-            self.push_id(at, id);
+            self.push_id(at, (id, size));
             return Ok(());
         }
         self.tables[table].set_texture(index, lent, odd);
@@ -2680,19 +2681,24 @@ impl RenderCommandEncoder {
         draws.ids.as_ref()?.texture(table, slot)
     }
 
-    /// Puts the resource ID `id` at its `place` in the push bytes, where they are filled: else the
-    /// next draw fills them from the tables. A slot no function names has none.
-    fn push_id(&mut self, place: IdPlace, id: u64) {
+    /// Puts the resource ID `id`, and a texture's `size` word where its function reads it, at their
+    /// `place` in the push bytes, where they are filled: else the next draw fills them from the
+    /// tables. A slot no function names has none.
+    fn push_id(&mut self, place: IdPlace, (id, size): (u64, u32)) {
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
         {
             self.patched = true;
         }
-        let IdPlace::Push(at) = place else {
+        let IdPlace::Push { id: at, size: word } = place else {
             return;
         };
         if self.push_filled {
             self.push[at..at + 8].copy_from_slice(&id.to_le_bytes());
             self.building().last_draw.pushes(at, 8);
+            if let Some(at) = word {
+                self.push[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                self.building().last_draw.pushes(at, 4);
+            }
         }
     }
 
@@ -2991,7 +2997,7 @@ impl RenderCommandEncoder {
             .and_then(|state| state.inner.compiled.draws.ids.as_ref())
             .and_then(|ids| ids.sampler(table, index));
         match at {
-            Some(at) => self.push_id(at, id),
+            Some(at) => self.push_id(at, (id, 0)),
             None => self.push_filled = false,
         }
         Ok(())
@@ -8398,6 +8404,10 @@ fn fill_push(
             FieldValue::TextureLevels(slot) => {
                 let count = tables.level_count(slot);
                 bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
+            }
+            FieldValue::TextureSize(slot) => {
+                let size = tables.texture_size(slot);
+                bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
             }
             FieldValue::TextureLevelBase(slot) => {
                 let first = tables.level_base(slot);

@@ -2648,6 +2648,10 @@ impl Parameters {
                     let count = table.level_count(slot);
                     bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
                 }
+                FieldValue::TextureSize(slot) => {
+                    let size = table.texture_size(slot);
+                    bytes[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                }
                 FieldValue::TextureLevelBase(slot) => {
                     let first = table.level_base(slot);
                     bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());

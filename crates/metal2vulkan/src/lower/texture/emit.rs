@@ -2227,8 +2227,18 @@ fn query_value(
             }
         }
         QueryKind::Size { component: c } => {
-            let s = size(fb)?;
-            let e = component(fb, s, c)?;
+            let pushed = match q.image {
+                ImageRef::Slot(index) => pushed_size(cx, fb, index)?,
+                ImageRef::Heap { .. } => None,
+            };
+            let e = match (pushed, c) {
+                (Some([width, _]), 0) => width,
+                (Some([_, height]), 1) => height,
+                _ => {
+                    let s = size(fb)?;
+                    component(fb, s, c)?
+                }
+            };
             match level {
                 Some(l) => level_extent(fb, e, l)?,
                 None => e,
@@ -2290,6 +2300,27 @@ fn query_value(
         QueryKind::NoLevels => u32s(fb, 1, 0)?,
         QueryKind::Samples => fb.query(ImageQuery::Samples, img)?,
     })
+}
+
+/// The width and height of the first level of the texture at slot `index`, from the slot's pushed
+/// word, where the function pushes it ([`super::push_sizes`]).
+pub(crate) fn pushed_size(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    index: u32,
+) -> BResult<Option<[SValue; 2]>> {
+    let texture = &cx.plan.families.texture;
+    let slot = match texture.sizes.contains(&index) {
+        true => texture.slots.get(&index).map(|s| s.slot),
+        false => None,
+    };
+    let Some(slot) = slot else { return Ok(None) };
+    let word = cx.push_field(fb, crate::pipeline::sym::PushField::TextureSize(slot))?;
+    let low = u32s(fb, 1, 0xffff)?;
+    let width = fb.binary(BinOp::BitwiseAnd, word, low)?;
+    let half = u32s(fb, 1, 16)?;
+    let height = fb.binary(BinOp::ShiftRightLogical, word, half)?;
+    Ok(Some([width, height]))
 }
 
 /// The extent Metal answers at level `l` of a texture whose first level's extent is `e`:

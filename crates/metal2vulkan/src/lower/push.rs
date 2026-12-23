@@ -217,11 +217,13 @@ pub const fn shape(f: PushField) -> FieldShape {
         PushField::IndirectSequence | PushField::IndirectBase | PushField::IndirectLayout => {
             FieldShape::U32
         }
-        // A texture's mipmap level count and its levels' first storage element, an acceleration
+        // A texture's mipmap level count, its first level's size and its levels' first storage
+        // element, an acceleration
         // structure's instance count, the render encoder's viewport count, the render pass's array
         // length, a kernel stage-in buffer's bound stride, a storage texture's integer channels'
         // widths, a bicubic slot's format treatment.
         PushField::TextureLevels(_)
+        | PushField::TextureSize(_)
         | PushField::TextureLevelBase(_)
         | PushField::TextureIntegerChannels(_)
         | PushField::BicubicTexels(_)

@@ -155,7 +155,7 @@ impl Run<'_> {
 }
 
 /// The push bytes of `plan`: each slot's level count at its field, its level views' first
-/// element `placed.base` names, and the fields `identity_harness::fills` names, over `buffers`
+/// element `placed.base` names, the size of its level 0, and the fields `identity_harness::fills` names, over `buffers`
 /// and the resource IDs `ids`.
 fn push_bytes(
     plan: &Plan,
@@ -177,6 +177,7 @@ fn push_bytes(
             let base = placed.base.get(&slot.index).copied().unwrap_or(0);
             Some(base.to_le_bytes().to_vec())
         }
+        PushField::TextureSize(slot) => Some(placed.size(slot.index).to_le_bytes().to_vec()),
         field if identity_harness::fills(field) => Some(
             identity_harness::field(field, buffers, ids)
                 .expect("filled")

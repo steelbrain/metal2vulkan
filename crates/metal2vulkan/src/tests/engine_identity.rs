@@ -690,23 +690,24 @@ fn a_constexpr_sampler_is_the_set_1_element_its_pushed_index_names() {
                 .filter(|f| *f != PushField::DispatchRegion)
                 .collect();
             fields.sort();
-            assert_eq!(
-                fields,
-                [
-                    PushField::SlotGuestBase(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index: 0
-                    }),
-                    PushField::SlotGuestBase(SlotRef {
-                        stage: Stage::Kernel,
-                        class: SlotClass::Texture,
-                        index: 1
-                    }),
-                    PushField::ConstexprSampler(c),
-                ],
-                "{stem}"
-            );
+            let slot = |index| SlotRef {
+                stage: Stage::Kernel,
+                class: SlotClass::Texture,
+                index,
+            };
+            let mut want = vec![
+                PushField::SlotGuestBase(slot(0)),
+                PushField::SlotGuestBase(slot(1)),
+                PushField::ConstexprSampler(c),
+                // The size of the texture the kernel writes, which it asks for.
+                PushField::TextureSize(slot(1)),
+            ];
+            // The pixel sampler's coordinate is scaled by its texture's size.
+            if words == pixel {
+                want.push(PushField::TextureSize(slot(0)));
+            }
+            want.sort();
+            assert_eq!(fields, want, "{stem}");
             (c.constexpr_sampler(p))
                 .unwrap_or_else(|e| panic!("{stem}: {e}"))
                 .expect("a constexpr sampler");
@@ -864,6 +865,8 @@ fn a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces() {
             PushField::SlotBounds(_) => Some(bounds_word(8, 0).to_vec()),
             PushField::DispatchRegion => Some(region_bytes([0; 3], L, L).expect("packs").to_vec()),
             PushField::TextureIntegerChannels(_) => Some(0u32.to_le_bytes().to_vec()),
+            // Both cubes' faces are 2 by 2.
+            PushField::TextureSize(_) => Some((2u32 | 2 << 16).to_le_bytes().to_vec()),
             _ => None,
         });
         let mut images: Vec<Image> = (0..C)
@@ -1967,6 +1970,13 @@ fn textures_at_their_resource_ids(ab: bool) {
                         continue;
                     }
                     PushField::ZeroAddress => ZERO_UNMAPPED,
+                    // The size of `src`, the one texture whose width the kernel asks, which the
+                    // count leaves out too.
+                    PushField::TextureSize(s) => {
+                        assert_eq!(s.index, 0, "{stem}: a size");
+                        push[o..o + 4].copy_from_slice(&(4u32 | 2 << 16).to_le_bytes());
+                        continue;
+                    }
                     _ => panic!("{stem}: unexpected push field {field:?}"),
                 };
                 push[o..o + 8].copy_from_slice(&bytes.to_le_bytes());

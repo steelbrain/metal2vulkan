@@ -10405,6 +10405,7 @@ variant	metal2vulkan::pipeline::PushField::TextureIntegerChannels	TextureInteger
 variant	metal2vulkan::pipeline::PushField::TextureLevelBase	TextureLevelBase(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureLevels	TextureLevels(SlotRef)
 variant	metal2vulkan::pipeline::PushField::TextureRows	TextureRows(SlotRef)
+variant	metal2vulkan::pipeline::PushField::TextureSize	TextureSize(SlotRef)
 variant	metal2vulkan::pipeline::PushField::VertexBufferStride	VertexBufferStride(u32)
 variant	metal2vulkan::pipeline::PushField::ViewportCount	ViewportCount
 variant	metal2vulkan::pipeline::PushField::ViewportFold	ViewportFold

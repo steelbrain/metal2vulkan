@@ -296,7 +296,12 @@ the runtime's, the command line's, the compile worker's and every validation too
   word from that ID. One sampled through a constexpr sampler samples the element at the index the
   consumer pushes for it (`PushField::ConstexprSampler`), where the consumer places the device
   sampler `CombinedSampler::constexpr_sampler` describes, normalized: the shader scales a pixel
-  sampler's coordinate. An integer write to a storage slot without a format saturates to the channel
+  sampler's coordinate. A texture slot's width and height, which a query answers and pixel
+  coordinates are scaled by, are the word the consumer pushes for it (`PushField::TextureSize`: the
+  width of the bound texture's first level in bits 0-15 and its height in bits 16-31, 0 for nil),
+  but for a 3D texture's, a texture buffer's and an argument buffer's texture's, and those of a
+  function the words would make spill into a parameter block: these the shader queries of the image.
+  An integer write to a storage slot without a format saturates to the channel
   widths the consumer pushes (`PushField::TextureIntegerChannels`). A sample of a 1D or 2D
   texture slot through a bicubic constexpr sampler, at normalized or pixel coordinates, reads how
   Metal's bicubic filter treats the bound texture's texels (its inner taps, its clamp and its border

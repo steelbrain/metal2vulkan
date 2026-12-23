@@ -2066,6 +2066,15 @@ fn select_one(
         cx.derivatives.insert(value);
     }
     let clamp_reference = clamps_reference(cx, compare, sampler)?;
+    // Pixel coordinates are scaled by the base level's size, and a pixel fetch clamped by it; an
+    // array's fetch asks the image, which has its layer count.
+    let sized = match &op {
+        SampleOp::PixelFetch { .. } => layer.is_none(),
+        _ => pixel != Pixel::None,
+    };
+    if sized {
+        crate::lower::texture::reads_size(cx, image, shape);
+    }
     let sampling = Sampling {
         source,
         padded,

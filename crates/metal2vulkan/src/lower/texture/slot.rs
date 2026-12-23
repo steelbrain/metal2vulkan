@@ -71,6 +71,9 @@ pub struct Uses {
     pub top_level: u64,
     /// Its level count is queried (`get_num_mip_levels` of a storage texture).
     pub levels: bool,
+    /// Its first level's width or height is read: by a query, or to scale pixel coordinates
+    /// ([`super::push_sizes`]).
+    pub size: bool,
     /// A cube's texels are fetched by face (an emulated linear cube sample): the slot is declared
     /// as the consumer's 2D-array view of its faces.
     pub faces: bool,
@@ -97,6 +100,7 @@ impl Uses {
             dynamic_level: self.dynamic_level || o.dynamic_level,
             top_level: self.top_level.max(o.top_level),
             levels: self.levels || o.levels,
+            size: self.size || o.size,
             faces: self.faces || o.faces,
             int_channels: self.int_channels || o.int_channels,
             through: self.through || o.through,

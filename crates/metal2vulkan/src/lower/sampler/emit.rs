@@ -802,10 +802,7 @@ fn sampled_native(
     if let (Pixel::Spec(n), Source::Combined(key)) = (s.pixel, s.source) {
         (coord, grad) = pair_scaled(cx, fb, s, (key, n), image, (coord, grad))?;
     } else if let Some(spec) = pixel_coordinates(cx, fb, s)? {
-        let img = fb.image(si)?;
-        let zero = fb.u32_value(0)?;
-        let size = fb.query(ImageQuery::SizeLod(zero), img)?;
-        let size_lanes = image.plane + u8::from(image.arrayed);
+        let (size, size_lanes) = base_size(cx, fb, s, si, image)?;
         let position = centre(cx, fb, s, image)?;
         (coord, grad) = scaled(
             fb,
@@ -1036,9 +1033,14 @@ fn pair_scaled(
     )?;
     let size_lanes = image.plane + u8::from(image.arrayed);
     let factor = cx.pixel_pair(fb, (key.texture, n, lanes, PAIR_FACTOR), |cx, fb| {
-        let (img, _) = identity_image(cx, fb, key)?;
-        let zero = fb.u32_value(0)?;
-        let size = fb.query(ImageQuery::SizeLod(zero), img)?;
+        let (size, size_lanes) = match pushed_plane(cx, fb, key.texture, lanes)? {
+            Some(size) => (size, lanes),
+            None => {
+                let (img, _) = identity_image(cx, fb, key)?;
+                let zero = fb.u32_value(0)?;
+                (fb.query(ImageQuery::SizeLod(zero), img)?, size_lanes)
+            }
+        };
         pair_factor(fb, pixel, size, (lanes, size_lanes))
     })?;
     let centred = match s.position {
@@ -1061,6 +1063,54 @@ fn pair_scaled(
         None => None,
     };
     Ok((coord, grad))
+}
+
+/// The base level's size `s` scales or clamps its plane coordinate by, and its components: the
+/// pushed one of its texture slot ([`pushed_plane`]), else image `image`'s, queried of sampled
+/// image `si`, its layer count with it.
+fn base_size(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    si: SValue,
+    image: super::CombinedImage,
+) -> BResult<(SValue, u8)> {
+    let slot = match s.source {
+        Source::Combined(key) => Some(key.texture),
+        Source::SlotSampler { key, .. } => Some(key.texture),
+        _ => None,
+    };
+    if let Some(slot) = slot {
+        if let Some(size) = pushed_plane(cx, fb, slot, s.lanes)? {
+            return Ok((size, s.lanes));
+        }
+    }
+    let img = fb.image(si)?;
+    let zero = fb.u32_value(0)?;
+    let size = fb.query(ImageQuery::SizeLod(zero), img)?;
+    Ok((size, image.plane + u8::from(image.arrayed)))
+}
+
+/// The pushed size of texture slot `texture`'s first level (`texture::pushed_size`) as `lanes`
+/// plane components, where the function pushes it.
+fn pushed_plane(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    texture: u32,
+    lanes: u8,
+) -> BResult<Option<SValue>> {
+    let Some([width, height]) = crate::lower::texture::pushed_size(cx, fb, texture)? else {
+        return Ok(None);
+    };
+    match lanes {
+        1 => Ok(Some(width)),
+        2 => {
+            let u32_ = fb.uint_ty(32)?;
+            let ty = fb.vec_of(u32_, 2)?;
+            fb.composite_construct(ty, &[width, height]).map(Some)
+        }
+        _ => Err(cx.fail("a pushed size of a texture of three plane axes")),
+    }
 }
 
 /// A pair's factor ([`pair_scaled`]) of `lanes` floats: `1 / N` of the level-0 size `size`
@@ -1855,7 +1905,14 @@ fn pixel_fetch(
 ) -> BResult<(SValue, SValue)> {
     let img = fb.image(si)?;
     let zero = fb.u32_value(0)?;
-    let size = fb.query(ImageQuery::SizeLod(zero), img)?;
+    // An array's layer count is asked of the image, and its size with it.
+    let (size, size_lanes) = match s.layer {
+        Some(_) => {
+            let size = fb.query(ImageQuery::SizeLod(zero), img)?;
+            (size, image.plane + u8::from(image.arrayed))
+        }
+        None => base_size(cx, fb, s, si, image)?,
+    };
     let u32_ = fb.uint_ty(32)?;
     let i32_ = fb.module().ty(SType::Int {
         width: 32,
@@ -1865,7 +1922,6 @@ fn pixel_fetch(
     let ivec = fb.vec_of(i32_, lanes)?;
     let uvec = fb.vec_of(u32_, lanes)?;
     // The plane components of the size, and of the constant 1.
-    let size_lanes = image.plane + u8::from(image.arrayed);
     let plane = match (lanes, size_lanes) {
         (l, n) if l == n => size,
         (1, _) => fb.composite_extract(size, &[0])?,
