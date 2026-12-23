@@ -487,7 +487,7 @@ fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_
                         "{name}: timed out waiting for {what}; the submit thread: {}; the \
                          completion thread: {}",
                         core.work.stall(),
-                        core.done.stall(&core.device)
+                        core.done.stall(core)
                     );
                 }
                 std::thread::sleep(Duration::from_millis(1));

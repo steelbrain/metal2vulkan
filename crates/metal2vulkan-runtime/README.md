@@ -5183,7 +5183,11 @@ same colour with the larger mantissas.
   a read's copy, ends the same way once the submit thread has ended its work. `CommandBufferError::DeviceLost { in_flight }` tells the command
   buffers that had passed `vkQueueSubmit2` from the rest. `Device::loss()` names the first loss's
   cause, a `DeviceLoss` of the Vulkan call that failed and its `VkResult`, from before any command
-  buffer ends `DeviceLost`; a later loss does not change it. A loss that the consumer's own Vulkan
+  buffer ends `DeviceLost`; a later loss does not change it. A lost device's driver may answer a
+  wait with success and read any value from a semaphore's counter (2^64-1, on one driver): a value
+  above every one rt's submissions were given is a loss too, not progress, so work that never ran
+  ends `DeviceLost`, an event it signals keeps its value, and a host wait for it answers the loss.
+  A loss that the consumer's own Vulkan
   call on the device returns (an acquire, a present or another swapchain call) can come before any
   call of the runtime's meets it: the consumer reports it with `Device::report_loss`, a
   `DeviceLoss` of its call's name and result, which the runtime takes as given and which ends the
@@ -5232,6 +5236,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps
 
+- A lost device whose driver answers every wait with success can have the command buffers of a
+  submission alone in flight end `Completed` though their work never ran: those that have no
+  timestamps (`Metrics::untimed_command_buffers`), and all of them where that driver also answers
+  the read of their timestamps with success. The next submission meets the loss.
 - A lost device is not recovered. After a loss, the device and everything made on it stay dead:
   its buffers, textures, heaps, pipeline states, queues and events, and every device address and
   resource ID it handed out. Every later commit ends `DeviceLost`. The consumer may make a new device

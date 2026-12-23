@@ -421,6 +421,11 @@ pub(crate) struct Core {
     /// returned, which loses the device as the driver's failure would.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_gpu_waits: std::sync::atomic::AtomicU32,
+    /// For the device tests: every timeline semaphore answers as a lost device's driver may, while
+    /// the device runs: a wait of timeout 0 succeeds, and the counter reads 2^64-1. On a CPU device
+    /// the timestamps of work not yet run read as not available too, as a GPU's do unaided.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) lost_answers: AtomicBool,
     /// For the device tests: how many more of the submit thread's `vkQueueSubmit2` calls fail as
     /// out of device memory, before the driver is called, once [`pass_submits`](Self::pass_submits)
     /// more have gone to the driver.
@@ -1409,6 +1414,8 @@ impl Device {
             fail_gpu_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_submits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            lost_answers: AtomicBool::new(false),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             pass_submits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]

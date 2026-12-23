@@ -364,7 +364,7 @@ pub(crate) mod on_device {
             }
             if now >= deadline {
                 let core = device.core();
-                let (completing, submitting) = (core.done.stall(&core.device), core.work.stall());
+                let (completing, submitting) = (core.done.stall(core), core.work.stall());
                 let (metrics, gauges) = (counters.metrics(), counters.gauges());
                 let recent = last.is_some_and(|at| now - at <= Duration::from_secs(10));
                 let at = last.map_or_else(
@@ -443,7 +443,7 @@ pub(crate) mod on_device {
             };
             assert!(submitting.contains(held), "{name}: {submitting}");
             assert!(submitting.ends_with("; not lost"), "{name}: {submitting}");
-            let completing = core.done.stall(&core.device);
+            let completing = core.done.stall(core);
             assert!(
                 completing.starts_with("in flight 0 command buffers"),
                 "{name}: {completing}"

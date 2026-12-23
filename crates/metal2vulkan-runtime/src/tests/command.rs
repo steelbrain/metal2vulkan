@@ -852,7 +852,7 @@ pub(crate) mod on_device {
             // SAFETY: the progress semaphore is the device's.
             let held = unsafe { core.device.get_semaphore_counter_value(progress) }
                 .unwrap_or_else(|error| panic!("{name}: the progress counter: {error}"));
-            let wait = |value| crate::complete::reached_by_wait(&core.device, progress, value);
+            let wait = |value| crate::complete::reached_by_wait(&core, progress, value);
             assert_eq!(
                 wait(held),
                 Ok(true),
@@ -6608,7 +6608,7 @@ pub(crate) mod on_device {
                     println!(
                         "{name}: the hold not staged: the busy work's last value {busy_last} not \
                          seen complete behind the gate in {SEEN:?}; {}",
-                        core.done.stall(&core.device)
+                        core.done.stall(core)
                     );
                     gate.open();
                 }

@@ -4193,6 +4193,7 @@ fn submit(
         // buffers and each copy-in ahead of the one that takes it: counted before the calls, as
         // each call is.
         (core.counters).runtime_command_buffers((uploads.len() + copy_ins.len()) as u64);
+        core.done.submitting(value);
         let mut lost = |result, timing| {
             timed = Some(timing);
             DeviceLoss::of("vkQueueSubmit2")(result)

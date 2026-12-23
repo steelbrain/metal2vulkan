@@ -181,7 +181,8 @@ pub enum CommandBufferError {
 pub struct DeviceLoss {
     /// The Vulkan command, such as `vkQueueSubmit2`.
     pub call: &'static str,
-    /// What it returned.
+    /// What it returned; `ERROR_DEVICE_LOST` too for a `vkGetSemaphoreCounterValue` whose value no
+    /// submission of the runtime's was given to signal, which only a lost device's driver answers.
     pub result: vk::Result,
     /// The device's fault report (`vkGetDeviceFaultInfoEXT`), which the runtime reads once, at
     /// the device's first loss, where that loss's result is `ERROR_DEVICE_LOST` and device

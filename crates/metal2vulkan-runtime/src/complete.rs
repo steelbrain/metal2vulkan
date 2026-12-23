@@ -23,6 +23,14 @@
 //! accesses). After it, host-coherent memory holds the writes for the host, and where the Shared
 //! memory type is not host-coherent, the flush then invalidate of `crate::coherence` makes them
 //! visible.
+//!
+//! **What a lost device's semaphores say.** Vulkan lets a host wait on a lost device answer
+//! success (Lost Device: "a return value of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"), and
+//! a driver was seen to read 2^64-1 from the counter of a lost device's timeline. So a value above
+//! the highest one a submission was given is no progress: it is a lost device ([`judge`]), and
+//! what it would complete ends with the loss. A round that reads the counter judges what it read.
+//! One that finds a single value in flight makes no call but the wait: it reads the counter only
+//! where a command buffer the wait reported complete lacks the timestamps its work writes.
 
 use crate::capture::CopyIn;
 use crate::command::{self, CbInner, CommandBufferError, DeviceLoss, Gpu, Handlers, Pending};
@@ -37,7 +45,7 @@ use crate::submit::{Ended, Finished, Upload};
 use crate::times::{self, Calibration, OwnEnd, Spans, Spent};
 use ash::vk;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{fence, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -89,6 +97,11 @@ pub(crate) struct Done {
     /// The highest progress value the completion thread has seen reached, or, at a loss, that
     /// the lost device's idle wait covered.
     completed: AtomicU64,
+    /// The highest progress value a submission was given, stored before its `vkQueueSubmit2`
+    /// ([`Done::submitting`]). It stays where that call failed or its work was withdrawn, so it
+    /// can be above every value the GPU was given to signal, never below one: [`judge`] is then
+    /// the more lenient, and takes no live device for a lost one.
+    submitted: AtomicU64,
     /// For the device tests: the step of its round the completion thread last entered
     /// ([`Done::enter`], [`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -203,6 +216,9 @@ impl Done {
     /// of the batch runs: the wait ends then, as the batch's completion where the semaphore
     /// reached `value`, else as the loss.
     ///
+    /// A lost device may answer the wait with success, so the counter is read once behind it: one
+    /// that reads as a lost device's ([`Done::read`]) ends the wait as the loss.
+    ///
     /// Err: [`Error::Vulkan`] (`VK_ERROR_DEVICE_LOST`) where the device is lost first.
     ///
     /// [`Work::flush`]: crate::submit::Work::flush
@@ -214,28 +230,26 @@ impl Done {
             .semaphores(&semaphores)
             .values(&values);
         let mut reached = false;
+        let answer = |reached: &mut bool, by: bool| {
+            *reached = by && self.lost_by_value(core).is_none();
+            match *reached {
+                true => Ok(()),
+                false => Err(vk::Result::ERROR_DEVICE_LOST),
+            }
+        };
         wait_through(core, || loop {
             // SAFETY: the progress semaphore is the device's, live while the core is.
             match unsafe {
                 core.device
                     .wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64)
             } {
-                Ok(()) => {
-                    reached = true;
-                    return Ok(());
-                }
+                Ok(()) => return answer(&mut reached, true),
                 // Past a loss, once nothing more is submitted and the device is idle as its
                 // driver answers, nothing of the batch runs.
                 Err(vk::Result::TIMEOUT) if core.work.lock().ended_at_loss() => {
                     core.wait_idle();
-                    reached = matches!(
-                        reached_by_wait(&core.device, self.progress, value),
-                        Ok(true)
-                    );
-                    return match reached {
-                        true => Ok(()),
-                        false => Err(vk::Result::ERROR_DEVICE_LOST),
-                    };
+                    let by = matches!(reached_by_wait(core, self.progress, value), Ok(true));
+                    return answer(&mut reached, by);
                 }
                 Err(vk::Result::TIMEOUT) => {}
                 Err(result) => return Err(result),
@@ -282,6 +296,7 @@ impl Done {
             progress,
             wake,
             completed: AtomicU64::new(0),
+            submitted: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             step: Mutex::new("none yet".to_owned()),
         })
@@ -308,6 +323,31 @@ impl Done {
     /// the lost device's idle wait covered.
     pub(crate) fn completed(&self) -> u64 {
         self.completed.load(Ordering::SeqCst)
+    }
+
+    /// From the submit thread, before the `vkQueueSubmit2` calls that signal the progress semaphore
+    /// up to `value`: no value the GPU signals is above the highest given here.
+    pub(crate) fn submitting(&self, value: u64) {
+        self.submitted.store(value, Ordering::Release);
+    }
+
+    /// The progress semaphore's counter, a value a submission was given ([`judge`]).
+    ///
+    /// Err: the loss a failed read names, or the lost device a value above every submission's is.
+    fn read(&self, core: &Core) -> Result<u64, DeviceLoss> {
+        let read =
+            counter(core, self.progress).map_err(DeviceLoss::of("vkGetSemaphoreCounterValue"))?;
+        // The counter is read before the highest value submitted, which was stored before the GPU
+        // had the work that signals it: a value read is never above it on a live device.
+        fence(Ordering::Acquire);
+        judge(self.submitted.load(Ordering::Relaxed), read)
+    }
+
+    /// The loss of a device whose progress semaphore reads as a lost device's, or whose driver
+    /// answers the read `VK_ERROR_DEVICE_LOST`, behind a wait on it that succeeded. A read that
+    /// fails otherwise says nothing, and the wait's answer stands.
+    fn lost_by_value(&self, core: &Core) -> Option<DeviceLoss> {
+        (self.read(core).err()).filter(|loss| loss.result == vk::Result::ERROR_DEVICE_LOST)
     }
 
     /// When the device's first loss came, against the completion thread's last completion before
@@ -365,7 +405,7 @@ impl Done {
     /// ([`Done::enter`]). Its lock is tried for a second: one held longer is named, not waited
     /// for.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn stall(&self, device: &ash::Device) -> String {
+    pub(crate) fn stall(&self, core: &Core) -> String {
         use std::sync::TryLockError;
         let deadline = Instant::now() + Duration::from_secs(1);
         let state = loop {
@@ -381,10 +421,7 @@ impl Done {
                 }
             }
         };
-        // SAFETY: both are timeline semaphores of the device.
-        let counter = |semaphore: vk::Semaphore| match unsafe {
-            device.get_semaphore_counter_value(semaphore)
-        } {
+        let counter = |semaphore: vk::Semaphore| match counter(core, semaphore) {
             Ok(value) => value.to_string(),
             Err(result) => format!("unread ({result:?})"),
         };
@@ -400,7 +437,7 @@ impl Done {
                     Item::CopyIn(_) => "a copy-in",
                     Item::Part => "a command buffer's part",
                 };
-                let reached = match reached_by_wait(device, self.progress, oldest.value) {
+                let reached = match reached_by_wait(core, self.progress, oldest.value) {
                     Ok(reached) => reached.to_string(),
                     Err(_) => "no: the wait failed, a loss".to_owned(),
                 };
@@ -754,6 +791,12 @@ impl Retiree {
     /// A completed command buffer's two timestamps, where it recorded both: the read does not
     /// wait (`readback::timestamps`), so a pair a cancelled submission never wrote reads as none.
     fn stamps(&self, core: &Core) -> Option<(u64, u64)> {
+        // For the device tests: a lost device's answer (`Core::lost_answers`). Lavapipe's read
+        // waits for the work the tests hold, where a driver answers that it wrote none.
+        #[cfg(all(test, m2v_cpu_icd))]
+        if core.lost_answers.load(Ordering::SeqCst) {
+            return None;
+        }
         match &self.item {
             Item::Command {
                 cb,
@@ -779,6 +822,18 @@ impl Retiree {
             1 => end,
             _ => end.saturating_sub(run),
         })
+    }
+
+    /// Whether it is a command buffer whose work, once it ran, wrote both its timestamps.
+    fn timed(&self) -> bool {
+        matches!(
+            self.item,
+            Item::Command {
+                error: None,
+                written: 2,
+                ..
+            }
+        )
     }
 
     /// In flight at a loss.
@@ -855,11 +910,36 @@ enum Seen {
     Behind(u64),
 }
 
+/// What `read`, a counter value of a timeline semaphore that only the runtime's submissions
+/// signal, says, `submitted` being the highest value one of them was given: progress, at or below
+/// it. A value above it no work signalled, so it is a lost device's (the module doc).
+///
+/// Err: that loss.
+pub(crate) fn judge(submitted: u64, read: u64) -> Result<u64, DeviceLoss> {
+    match read <= submitted {
+        true => Ok(read),
+        false => Err(DeviceLoss::of("vkGetSemaphoreCounterValue")(
+            vk::Result::ERROR_DEVICE_LOST,
+        )),
+    }
+}
+
+/// The counter of `semaphore`, a timeline semaphore of the device, as its driver answers it.
+pub(crate) fn counter(core: &Core, semaphore: vk::Semaphore) -> Result<u64, vk::Result> {
+    // For the device tests: a lost device's answer (`Core::lost_answers`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if core.lost_answers.load(Ordering::SeqCst) {
+        return Ok(u64::MAX);
+    }
+    // SAFETY: the semaphore is a timeline semaphore of the device.
+    unsafe { core.device.get_semaphore_counter_value(semaphore) }
+}
+
 /// Whether a host wait on `semaphore` for `value`, with a timeout of 0, reports it reached.
 ///
 /// Err: the loss a failed wait names.
 pub(crate) fn reached_by_wait(
-    device: &ash::Device,
+    core: &Core,
     semaphore: vk::Semaphore,
     value: u64,
 ) -> Result<bool, DeviceLoss> {
@@ -868,8 +948,13 @@ pub(crate) fn reached_by_wait(
     let wait = vk::SemaphoreWaitInfo::default()
         .semaphores(&semaphores)
         .values(&values);
+    // For the device tests: a lost device's answer (`Core::lost_answers`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if core.lost_answers.load(Ordering::SeqCst) {
+        return Ok(true);
+    }
     // SAFETY: the semaphore is a timeline semaphore of the device.
-    match unsafe { device.wait_semaphores(&wait, 0) } {
+    match unsafe { core.device.wait_semaphores(&wait, 0) } {
         Ok(()) => Ok(true),
         Err(vk::Result::TIMEOUT) => Ok(false),
         Err(result) => Err(DeviceLoss::of("vkWaitSemaphores")(result)),
@@ -903,6 +988,10 @@ pub(crate) fn run(core: Arc<Core>) {
     let mut state = done.lock();
     loop {
         let mut retire = std::mem::take(&mut state.ended);
+        // Those from here on retire from what was in flight.
+        let ended = retire.len();
+        // The last completion seen before this round's.
+        let last_reached = state.last_reached;
         let fired = std::mem::take(&mut state.fire);
         let mut fire: Vec<(Listener, u64)> = Vec::new();
         let mut newly_lost = None;
@@ -945,24 +1034,22 @@ pub(crate) fn run(core: Arc<Core>) {
                 // them"); the counter read states no such order. So nothing retires until a wait
                 // on its value, with a timeout of 0, says it is reached. With one value pending,
                 // that wait is the one call; with more, the counter read finds the highest value
-                // reached and the wait confirms it.
+                // reached and the wait confirms it. A value above every submission's is a lost
+                // device's (`Done::read`).
                 let (front, back) = (front.value, back.value);
                 let seen = match front == back {
-                    true => reached_by_wait(device, done.progress, front)
+                    true => reached_by_wait(&core, done.progress, front)
                         .map(|by| Seen::Reached(if by { front } else { 0 })),
-                    // SAFETY: the progress semaphore is the device's.
-                    false => unsafe { device.get_semaphore_counter_value(done.progress) }
-                        .map_err(DeviceLoss::of("vkGetSemaphoreCounterValue"))
-                        .and_then(|read| match read >= front {
-                            true => reached_by_wait(device, done.progress, read).map(|by| {
-                                if by {
-                                    Seen::Reached(read)
-                                } else {
-                                    Seen::Behind(read)
-                                }
-                            }),
-                            false => Ok(Seen::Reached(read)),
+                    false => done.read(&core).and_then(|read| match read >= front {
+                        true => reached_by_wait(&core, done.progress, read).map(|by| {
+                            if by {
+                                Seen::Reached(read)
+                            } else {
+                                Seen::Behind(read)
+                            }
                         }),
+                        false => Ok(Seen::Reached(read)),
+                    }),
                 };
                 match seen {
                     Ok(Seen::Reached(reached)) => {
@@ -971,7 +1058,6 @@ pub(crate) fn run(core: Arc<Core>) {
                         behind = None;
                         // Before the submit thread's mark is read (`Work::completed`).
                         done.completed.fetch_max(reached, Ordering::SeqCst);
-                        let before = retire.len();
                         while state
                             .flight
                             .front()
@@ -981,8 +1067,8 @@ pub(crate) fn run(core: Arc<Core>) {
                         }
                         // A round that took work: its time, with the command buffers still in
                         // flight, for a loss's timing (`Done::loss_timing`).
-                        if retire.len() > before {
-                            let commands = (retire[before..].iter())
+                        if retire.len() > ended {
+                            let commands = (retire[ended..].iter())
                                 .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
                                 .count();
                             state.cbs_in_flight -= commands as u64;
@@ -1005,10 +1091,17 @@ pub(crate) fn run(core: Arc<Core>) {
                 // Only a count a host wait confirmed is the event's (`EventInner::take_in`); a
                 // count read that none confirmed leaves the event watched, and the round's GPU
                 // wait below blocks on its next pending signal.
-                if state.watched[index].take_in(&mut fire) {
-                    index += 1;
-                } else {
-                    state.watched.swap_remove(index);
+                match state.watched[index].take_in(&mut fire) {
+                    Ok(true) => index += 1,
+                    Ok(false) => {
+                        state.watched.swap_remove(index);
+                    }
+                    // The next round ends the watched events' waits.
+                    Err(loss) => {
+                        state.lose(&core, None);
+                        newly_lost.get_or_insert(loss);
+                        break;
+                    }
                 }
             }
         }
@@ -1052,6 +1145,29 @@ pub(crate) fn run(core: Arc<Core>) {
             done.enter(format!("reading {} retirees' timestamps", retire.len()));
             let stamps: Vec<Option<(u64, u64)>> =
                 retire.iter().map(|retiree| retiree.stamps(&core)).collect();
+            // Work a wait reported complete that left no timestamps did not run, or its device
+            // cancelled it: the counter tells which, read only here, so a round of one value
+            // whose timestamps are there makes no call for it. On a lost device what the round
+            // took from flight without timestamps was in flight at the loss, and retires once
+            // the device is idle, as the next round's does.
+            let unrun = (retire.iter().zip(&stamps))
+                .any(|(retiree, stamps)| stamps.is_none() && retiree.timed());
+            if let Some(loss) = unrun.then(|| done.lost_by_value(&core)).flatten() {
+                let mut state = done.lock();
+                state.last_reached = last_reached;
+                state.lose(&core, None);
+                drop(state);
+                core.work.lose(fault::report(&core, loss));
+                core.wait_idle();
+                retire = (retire.into_iter().zip(&stamps).enumerate())
+                    .map(
+                        |(at, (retiree, stamps))| match at >= ended && stamps.is_none() {
+                            true => retiree.lost(),
+                            false => retiree,
+                        },
+                    )
+                    .collect();
+            }
             let stamped = times::host_time();
             let mut calibrated = stamped;
             if stamps.iter().any(Option::is_some)

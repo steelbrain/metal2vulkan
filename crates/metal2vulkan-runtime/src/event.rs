@@ -15,6 +15,8 @@
 //! A count of 64 bits does not wrap: at one signal a nanosecond it would take 2^64 ns, about 584
 //! years.
 
+use crate::command::DeviceLoss;
+use crate::complete;
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
 use crate::error::Error;
@@ -358,7 +360,7 @@ impl EventInner {
     /// Err: [`Error::Vulkan`] where the read or a wait fails.
     pub(crate) fn reached(&self, state: &EventState, lower: Option<u64>) -> Result<u64, Error> {
         let lower = lower.and_then(|value| state.count_reaching(value));
-        Ok(state.value_of(self.confirm(lower)?))
+        Ok(state.value_of(self.confirm(lower, || state.signals)?))
     }
 
     /// The semaphore's count a host wait confirmed: a counter read finds the count, and a wait on
@@ -367,8 +369,13 @@ impl EventInner {
     /// wait does not confirm the count read, `lower` is waited for instead where it lies between
     /// the two, and otherwise the highest count confirmed stands.
     ///
-    /// Err: [`Error::Vulkan`] where the read or a wait fails.
-    fn confirm(&self, lower: Option<u64>) -> Result<u64, Error> {
+    /// Only the runtime's submissions signal the semaphore, a host's set raising the floor alone, so
+    /// a count above the signals submitted is a lost device's (`complete::judge`). `signals` answers
+    /// them, asked after the count is read, as a signal is counted before it is submitted.
+    ///
+    /// Err: [`Error::Vulkan`] where the read or a wait fails, `VK_ERROR_DEVICE_LOST` for that
+    /// count too.
+    fn confirm(&self, lower: Option<u64>, signals: impl FnOnce() -> u64) -> Result<u64, Error> {
         let confirmed = self.confirmed.load(Ordering::Acquire);
         let read = self.counter()?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -378,17 +385,18 @@ impl EventInner {
         if read <= confirmed {
             return Ok(confirmed);
         }
+        let of = |loss: DeviceLoss| Error::Vulkan {
+            call: loss.call,
+            result: loss.result,
+        };
+        let read = complete::judge(signals(), read).map_err(of)?;
         let lower = lower.filter(|&lower| confirmed < lower && lower < read);
         for count in std::iter::once(read).chain(lower) {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             self.core
                 .counters
                 .event_read(crate::counters::event_step::WAIT);
-            let by = crate::complete::reached_by_wait(&self.core.device, self.semaphore, count)
-                .map_err(|loss| Error::Vulkan {
-                    call: loss.call,
-                    result: loss.result,
-                })?;
+            let by = complete::reached_by_wait(&self.core, self.semaphore, count).map_err(of)?;
             if by {
                 return Ok(self.confirmed.fetch_max(count, Ordering::AcqRel).max(count));
             }
@@ -407,8 +415,7 @@ impl EventInner {
     /// The semaphore's count now, as a counter read finds it: no host operation is ordered after
     /// the signal that raised it ([`confirm`](Self::confirm) is).
     fn counter(&self) -> Result<u64, Error> {
-        // SAFETY: the semaphore is a timeline semaphore of the device, live while `self` is.
-        unsafe { self.core.device.get_semaphore_counter_value(self.semaphore) }
+        complete::counter(&self.core, self.semaphore)
             .map_err(Error::vulkan("vkGetSemaphoreCounterValue"))
     }
 
@@ -417,9 +424,19 @@ impl EventInner {
     /// takes it in ([`observe`](Self::observe)): only a count a host wait confirmed is the event's.
     /// A count read that none confirmed leaves the event watched, and the round's GPU wait blocks
     /// on its next pending signal. Returns whether signals are still pending.
-    pub(crate) fn take_in(&self, fire: &mut Vec<(Listener, u64)>) -> bool {
+    ///
+    /// Err: the loss of a device that answers `VK_ERROR_DEVICE_LOST` or whose count is a lost
+    /// device's, with nothing taken in.
+    pub(crate) fn take_in(&self, fire: &mut Vec<(Listener, u64)>) -> Result<bool, DeviceLoss> {
         let next = self.next_pending();
-        self.observe(self.confirm(next).ok(), fire)
+        let count = match self.confirm(next, || lock(&self.state).signals) {
+            Err(Error::Vulkan {
+                call,
+                result: result @ vk::Result::ERROR_DEVICE_LOST,
+            }) => return Err(DeviceLoss::of(call)(result)),
+            count => count.ok(),
+        };
+        Ok(self.observe(count, fire))
     }
 
     /// On the completion thread: takes in the semaphore's `count`, where read: the signals it

@@ -445,7 +445,7 @@ mod on_device {
                     "{name}: timed out waiting for {what}; the submit thread: {}; the completion \
                      thread: {}",
                     core.work.stall(),
-                    core.done.stall(&core.device)
+                    core.done.stall(core)
                 );
             }
             thread::sleep(Duration::from_millis(1));
