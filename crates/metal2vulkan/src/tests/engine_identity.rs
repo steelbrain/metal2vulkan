@@ -140,7 +140,7 @@ use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Cause, Error, Feature, IdentityCause, Needs};
-use crate::library::Library;
+use crate::library::{FunctionArtifact, Library};
 use crate::lower::dispatch::{nonuniform_region_bytes, region_bytes, NONUNIFORM};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::memory::handles::Lookup;
@@ -343,6 +343,49 @@ fn a_buffer_kernel_reads_each_slot_at_its_pushed_device_address() {
     }
 }
 
+/// The buffers of one invocation of the kernel `a`, planned as `plan` and its module `module`, on
+/// profile `p`, after it ran: buffer slot `i` holds `bytes[i]` at device address `at[i].0`, bound
+/// at offset `at[i].1`. The kernel passes L3 first.
+fn run_slots(
+    stem: &str,
+    p: &DeviceProfile,
+    (a, plan, module): (&FunctionArtifact, &Plan, &TypedModule),
+    at: &[(u64, u64)],
+    bytes: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    link_and_validate(a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    let region = region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs");
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{stem}: {f:?} spilled");
+        };
+        let o = offset as usize;
+        match f.field {
+            PushField::SlotGuestBase(s) => {
+                let (address, bound) = at[s.index as usize];
+                push[o..o + 8].copy_from_slice(&slot_word(address + bound).to_le_bytes());
+            }
+            PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
+            _ => panic!("{stem}: unexpected push field {f:?}"),
+        }
+    }
+    let buffers = (at.iter().zip(bytes))
+        .map(|(&(address, _), bytes)| Buffer {
+            slot: None,
+            address: Some(address),
+            bytes: bytes.clone(),
+        })
+        .collect();
+    let res = Resources {
+        buffers,
+        push,
+        spec: local_size(1),
+    };
+    let got = run(module, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    got.buffers
+}
+
 /// A slot pointer used as a value under the identity domains is its Metal address, though the
 /// runtime pushes each buffer slot's address less 2^31 (`lower::access::SLOT_ADDRESS_BIAS`): two
 /// address compares add the bias back, and the loads beside them, one 4 bytes below its slot's
@@ -382,7 +425,6 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
     let words =
         |base: u32| -> Vec<u8> { (0..16u32).flat_map(|i| (base + i).to_le_bytes()).collect() };
     let bytes = [words(0x100), words(0x200), vec![0xEE; 20]];
-    let slot_address = |i: usize| at[i].0 + at[i].1;
     let mut want = 1u32.to_le_bytes().to_vec();
     want.extend_from_slice(&0u32.to_le_bytes());
     want.extend_from_slice(&bytes[1][12..16]);
@@ -393,40 +435,171 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
         let (a, plan, module) =
             compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         // A slot's first byte has the biased offset 0x80000000: the address takes it into its
-        // low word and the carry into its high word, never as a 64-bit add of a constant.
+        // low word and the carry into its high word, as no 64-bit add takes a constant with bit 31
+        // set.
         assert!(super::engine_handles::count(&a, crate::spv::Op::IAddCarry as u16) > 0);
         assert!(a.interface.descriptors.is_empty(), "{stem}");
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-        let region = region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs");
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("{stem}: {f:?} spilled");
+        let got = run_slots(stem, &p, (&a, &plan, &module), &at, &bytes);
+        assert_eq!(got[2], want, "{stem}: out");
+    }
+}
+
+/// Loads of one block at constant offsets of `%b0`, by what each kernel holds: its loads (each the
+/// byte offset, and whether it is an `i16` rather than an `i32`), the instructions after the load
+/// of index `.0`, and the device-address loads and pointers the translation reads them with.
+type JoinedLoads<'a> = (
+    &'a str,
+    &'a [(u32, bool)],
+    Option<(usize, &'a str)>,
+    (usize, usize),
+);
+const JOINED_LOADS: [JoinedLoads<'_>; 10] = [
+    ("three words of one unit", &[(4, false), (8, false), (12, false)], None, (1, 1)),
+    // The word between them is read, and none before the first or after the last.
+    ("two words with a gap", &[(4, false), (12, false)], None, (1, 1)),
+    // Its first unit's last three words are a word and a `uvec2`, and its other units whole.
+    (
+        "three units from their second word",
+        &[(4, false), (24, false), (44, false)],
+        None,
+        (4, 1),
+    ),
+    // A pointer reads at most 64 bytes, and the fifth unit's one load stays its own.
+    (
+        "five units",
+        &[(0, false), (16, false), (32, false), (48, false), (64, false)],
+        None,
+        (5, 2),
+    ),
+    ("two units apart", &[(0, false), (32, false)], None, (2, 2)),
+    ("two halves of a word", &[(4, true), (6, true)], None, (1, 1)),
+    ("a word and a half", &[(8, false), (14, true)], None, (1, 1)),
+    // The buffer ends inside the half's word.
+    ("a word and the half after it", &[(0, false), (4, true)], None, (2, 2)),
+    (
+        "the loads of two blocks",
+        &[(0, false), (4, false)],
+        Some((0, "  %c = icmp eq i32 %t, 0\n  br i1 %c, label %next, label %skip\nskip:\n  ret void\nnext:\n")),
+        (2, 2),
+    ),
+    // What a store of the kernel may reach is read where the program reads it.
+    (
+        "a store between them",
+        &[(0, false), (4, false)],
+        Some((0, "  %s = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 1\n  store i32 9, ptr addrspace(1) %s, align 4\n")),
+        (2, 3),
+    ),
+];
+
+/// Loads of one block at neighbouring constant offsets of a slot that nothing writes are read from
+/// one pointer, a 16-byte unit at a time ([`access::joined`](crate::lower::access::joined)): every
+/// kernel of [`JOINED_LOADS`] takes the loads and pointers it states, and computes what its loads
+/// read. The slot's buffer ends with the last byte the kernel loads, and it is bound 16 bytes below
+/// 4 GiB, so units past the first cross into the next 4 GiB.
+#[test]
+fn neighbouring_loads_of_a_block_are_read_from_one_pointer() {
+    use super::engine_pointer_memory::{assemble, kernel};
+    let name = "joined_loads";
+    let at = [(0xFFFF_FF00u64, 0xF0u64), (0x3_0000_2000, 0)];
+    for (what, loads, between, (want_loads, want_pointers)) in JOINED_LOADS {
+        let mut body = "  %a0 = add i32 0, 7\n".to_owned();
+        for (k, (offset, half)) in loads.iter().enumerate() {
+            let ty = if *half { "i16" } else { "i32" };
+            body += &format!(
+                "  %p{k} = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 {offset}\n  %l{k} = load {ty}, ptr addrspace(1) %p{k}, align {}\n",
+                if *half { 2 } else { 4 }
+            );
+            body += &match half {
+                true => format!("  %v{k} = zext i16 %l{k} to i32\n"),
+                false => format!("  %v{k} = add i32 %l{k}, 0\n"),
             };
-            let o = offset as usize;
-            match f.field {
-                PushField::SlotGuestBase(s) => {
-                    let word = slot_word(slot_address(s.index as usize));
-                    push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-                }
-                PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                _ => panic!("{stem}: unexpected push field {f:?}"),
+            body += &format!(
+                "  %m{k} = mul i32 %a{k}, 31\n  %a{} = add i32 %m{k}, %v{k}\n",
+                k + 1
+            );
+            if let Some((_, text)) = between.filter(|(after, _)| *after == k) {
+                body += text;
             }
         }
-        let buffers = (0..3)
-            .map(|i| Buffer {
-                slot: None,
-                address: Some(at[i].0),
-                bytes: bytes[i].clone(),
-            })
-            .collect();
-        let res = Resources {
-            buffers,
-            push,
-            spec: local_size(1),
+        body += &format!(
+            "  store i32 %a{}, ptr addrspace(1) %b1, align 4\n",
+            loads.len()
+        );
+        let Some(bc) = assemble(name, &kernel(name, 2, &body, "")) else {
+            return;
         };
-        let got = run(&module, &Config::default(), res).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert_eq!(got.buffers[2], want, "{stem}: out");
+        let end = loads.iter().map(|(o, half)| o + if *half { 2 } else { 4 });
+        let end = end.max().expect("loads");
+        let mut memory: Vec<u8> = (0..0xF0 + end).map(|i| (i * 37 + 11) as u8).collect();
+        let read = |memory: &[u8], o: u32, half: bool| {
+            let at = 0xF0 + o as usize;
+            match half {
+                true => u32::from(u16::from_le_bytes([memory[at], memory[at + 1]])),
+                false => u32::from_le_bytes(memory[at..at + 4].try_into().expect("a word")),
+            }
+        };
+        let bytes = [memory.clone(), vec![0xEE; 8]];
+        let mut want = 7u32;
+        for (k, (o, half)) in loads.iter().enumerate() {
+            want = want.wrapping_mul(31).wrapping_add(read(&memory, *o, *half));
+            if between.is_some_and(|(after, text)| after == k && text.contains("store")) {
+                memory[0xF4..0xF8].copy_from_slice(&9u32.to_le_bytes());
+            }
+        }
+        for stem in PROFILES {
+            let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+            let (a, plan, module) =
+                compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{stem}, {what}: {e}"));
+            let (read_only, writable, _) = device_address_loads(&a.module.words);
+            let pointers = super::engine_handles::count(&a, crate::spv::Op::ConvertUToPtr as u16);
+            // The kernel's own store to `%b1` takes a pointer too.
+            assert_eq!(
+                (read_only + writable, pointers - 1),
+                (want_loads, want_pointers),
+                "{stem}, {what}: the loads and pointers"
+            );
+            let got = run_slots(stem, &p, (&a, &plan, &module), &at, &bytes);
+            assert_eq!(got[0], memory, "{stem}, {what}: the slot's bytes");
+            assert_eq!(got[1][..4], want.to_le_bytes(), "{stem}, {what}: out");
+            assert_eq!(got[1][4..], [0xEE; 4], "{stem}, {what}: past out");
+        }
+    }
+}
+
+/// A load through a pointer the kernel selects between two at the same offset joins the load beside
+/// it: the memory plan proves the offset, whatever holds the pointer.
+#[test]
+fn a_load_through_a_selected_pointer_joins_at_its_one_offset() {
+    use super::engine_pointer_memory::{assemble, kernel};
+    let name = "joined_select";
+    let body = "  %c = icmp eq i32 %t, 0
+  %p = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 1
+  %q = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 4
+  %s = select i1 %c, ptr addrspace(1) %p, ptr addrspace(1) %q
+  %x = load i32, ptr addrspace(1) %s, align 4
+  %r = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 2
+  %y = load i32, ptr addrspace(1) %r, align 4
+  %m = mul i32 %x, 31
+  %a = add i32 %m, %y
+  store i32 %a, ptr addrspace(1) %b1, align 4
+";
+    let Some(bc) = assemble(name, &kernel(name, 2, body, "")) else {
+        return;
+    };
+    let at = [(0x1_0000_1000u64, 0), (0x3_0000_2000, 0)];
+    let words = [5u32, 7, 11];
+    let bytes = [
+        words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        vec![0xEE; 4],
+    ];
+    for stem in PROFILES {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        let (a, plan, module) =
+            compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (read_only, writable, _) = device_address_loads(&a.module.words);
+        assert_eq!(read_only + writable, 1, "{stem}: the loads");
+        let got = run_slots(stem, &p, (&a, &plan, &module), &at, &bytes);
+        assert_eq!(got[1], (7u32 * 31 + 11).to_le_bytes(), "{stem}: out");
     }
 }
 
