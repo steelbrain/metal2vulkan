@@ -1199,6 +1199,14 @@ engine/fragment_fetch.air.ll	fetch_ordered	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/fragment_fetch.ll	fetch_blend	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fragment_fetch.ll	fetch_scalar	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fragment_fetch.ll	fetch_ordered	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.air.ll	ffa_kernel	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.air.ll	ffa_cells	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.air.ll	ffa_both	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.air.ll	ffa_after_discard	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.ll	ffa_kernel	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.ll	ffa_cells	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.ll	ffa_both	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/fragment_float_atomics.ll	ffa_after_discard	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fragment_imageblock_views.air.ll	imageblock_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/fragment_imageblock_views.air.ll	imageblock_transition	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}
 engine/fragment_imageblock_views.air.ll	imageblock_accumulate	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}	Unsupported{Imageblocks; NotImplemented}

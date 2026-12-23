@@ -1,0 +1,222 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type <{ <4 x float>, <2 x float> }>
+%t6 = type %t4 (i32)
+%t7 = type float (i32)
+%t9 = type <4 x float> (<4 x float>, <2 x float>, ptr addrspace(1))
+%t11 = type <2 x i32> (<2 x float>)
+%t13 = type void (ptr addrspace(1))
+%t14 = type float (float)
+%t15 = type void ()
+%t17 = type float (ptr addrspace(1), float, i32, i32, i1)
+%t20 = type [2 x i32]
+%t21 = type [3 x <2 x float>]
+%t22 = type { float } ; "struct.metal::_atomic"
+c14 = %t20 [27, 3]
+c31 = <2 x float> [0x3FA66666, 0x3F333333]
+c33 = <2 x float> [0x40D33333, 0x3FF33333]
+c35 = <2 x float> [0x40066666, 0x40D9999A]
+c38 = <2 x float> [0x41000000, 0x41000000]
+c44 = <4 x float> [poison, poison, 0x0, 0x3F800000]
+c48 = <2 x i32> [0, 1]
+
+define %t6 @f0 "ffa_cells" memory(NoModRef, NoModRef, NoModRef) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" {
+bb0:
+  %i0 = alloca %t21, i32 1, align 8
+  %i1 = udiv i32 %a0, i32 3
+  %i2 = bitcast %i0 to ptr addrspace(0)
+  %i3 = getelementptr inbounds %t21, %i0, i64 0, i64 0
+  store <2 x float> c31, %i3, align 8
+  %i5 = getelementptr inbounds %t21, %i0, i64 0, i64 1
+  store <2 x float> c33, %i5, align 8
+  %i7 = getelementptr inbounds %t21, %i0, i64 0, i64 2
+  store <2 x float> c35, %i7, align 8
+  %i9 = and i32 %i1, i32 7
+  %i10 = tail call reassoc nnan ninf nsz arcp contract afn float @f1 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i9)
+  %i11 = insertelement <2 x float> undef, %i10, i64 0
+  %i12 = udiv i32 %a0, i32 24
+  %i13 = tail call reassoc nnan ninf nsz arcp contract afn float @f1 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i12)
+  %i14 = insertelement %i11, %i13, i64 1
+  %i15 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i14, <2 x float> c38
+  %i16 = urem i32 %a0, i32 3
+  %i17 = zext %i16 to i64
+  %i18 = getelementptr inbounds %t21, %i0, i64 0, %i17
+  %i19 = load <2 x float>, %i18, align 8
+  %i20 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i15, %i19
+  %i21 = extractelement %i20, i64 0
+  %i22 = fmul reassoc nnan ninf nsz arcp contract afn float %i21, float 0x3D000000
+  %i23 = fadd reassoc nnan ninf nsz arcp contract afn float %i22, float 0xBF800000
+  %i24 = extractelement %i20, i64 1
+  %i25 = fmul reassoc nnan ninf nsz arcp contract afn float %i24, float 0x3D000000
+  %i26 = fsub reassoc nnan ninf nsz arcp contract afn float float 0x3F800000, %i25
+  %i27 = insertelement <4 x float> c44, %i23, i64 0
+  %i28 = insertelement %i27, %i26, i64 1
+  %i29 = insertvalue %t4 undef %i28, 0
+  %i30 = insertvalue %i29 %i20, 1
+  ret %i30
+}
+
+declare %t7 @f1 "air.convert.f.f32.u.i32" memory(NoModRef, NoModRef, NoModRef)
+
+define %t9 @f2 "ffa_both" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a2( nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t22, %a2, i64 0, i32 0
+  %i1 = tail call reassoc nnan ninf nsz arcp contract afn float @f9 [air Atomic(Atomic { space: Global, op: Add, sign: None, ty: NumTy { elem: F32, lanes: 1 }, order: Relaxed, failure: None, scope: Device, volatile: true, fetch: true, flags: None, stated_volatile: true })](%i0, float 0x3F800000, i32 0, i32 2, i1 1) arg0( nocapture )
+  %i2 = getelementptr inbounds %t22, %a2, i64 1, i32 0
+  %i3 = tail call reassoc nnan ninf nsz arcp contract afn float @f10 [air Atomic(Atomic { space: Global, op: Sub, sign: None, ty: NumTy { elem: F32, lanes: 1 }, order: Relaxed, failure: None, scope: Device, volatile: true, fetch: true, flags: None, stated_volatile: true })](%i2, float 0x3F800000, i32 0, i32 2, i1 1) arg0( nocapture )
+  %i4 = extractelement %a1, i64 0
+  %i5 = tail call reassoc nnan ninf nsz arcp contract afn float @f6 [air Derivative(Derivative { op: Dfdx, fast: false, ty: NumTy { elem: F32, lanes: 1 } })](%i4) convergent
+  %i6 = extractelement %a1, i64 1
+  %i7 = tail call reassoc nnan ninf nsz arcp contract afn float @f7 [air Derivative(Derivative { op: Dfdy, fast: false, ty: NumTy { elem: F32, lanes: 1 } })](%i6) convergent
+  %i8 = insertelement <4 x float> c44, %i5, i64 0
+  %i9 = insertelement %i8, %i7, i64 1
+  ret %i9
+}
+
+define %t9 @f3 "ffa_after_discard" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a2( nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = shufflevector <2 x float> %a0, <4 x float> poison, <0, 1>
+  %i1 = tail call <2 x i32> @f4 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 2 }, dst_kind: Unsigned, src: NumTy { elem: F32, lanes: 2 }, src_kind: Float, src_fp8: None, rounding: None, saturate: false })](%i0)
+  %i2 = extractelement %i1, i64 0
+  %i3 = extractelement %i1, i64 1
+  %i4 = add i32 %i2, %i3
+  %i5 = urem i32 %i4, i32 3
+  %i6 = icmp eq %i5, i32 0
+  br %i6, bb1, bb2
+bb1:
+  tail call void @f8 [air Fragment(Discard)]()
+  br bb2
+bb2:
+  %i10 = getelementptr inbounds %t22, %a2, i64 0, i32 0
+  %i11 = tail call reassoc nnan ninf nsz arcp contract afn float @f9 [air Atomic(Atomic { space: Global, op: Add, sign: None, ty: NumTy { elem: F32, lanes: 1 }, order: Relaxed, failure: None, scope: Device, volatile: true, fetch: true, flags: None, stated_volatile: true })](%i10, float 0x3F800000, i32 0, i32 2, i1 1) arg0( nocapture )
+  %i12 = getelementptr inbounds %t22, %a2, i64 1, i32 0
+  %i13 = tail call reassoc nnan ninf nsz arcp contract afn float @f10 [air Atomic(Atomic { space: Global, op: Sub, sign: None, ty: NumTy { elem: F32, lanes: 1 }, order: Relaxed, failure: None, scope: Device, volatile: true, fetch: true, flags: None, stated_volatile: true })](%i12, float 0x3F800000, i32 0, i32 2, i1 1) arg0( nocapture )
+  %i14 = extractelement %a1, i64 0
+  %i15 = tail call reassoc nnan ninf nsz arcp contract afn float @f6 [air Derivative(Derivative { op: Dfdx, fast: false, ty: NumTy { elem: F32, lanes: 1 } })](%i14) convergent
+  %i16 = extractelement %a1, i64 1
+  %i17 = tail call reassoc nnan ninf nsz arcp contract afn float @f7 [air Derivative(Derivative { op: Dfdy, fast: false, ty: NumTy { elem: F32, lanes: 1 } })](%i16) convergent
+  %i18 = insertelement <4 x float> c44, %i15, i64 0
+  %i19 = insertelement %i18, %i17, i64 1
+  ret %i19
+}
+
+declare %t11 @f4 "air.convert.u.v2i32.f.v2f32" memory(NoModRef, NoModRef, NoModRef)
+
+define %t13 @f5 "ffa_kernel" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a0( nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = getelementptr inbounds %t22, %a0, i64 0, i32 0
+  %i1 = tail call reassoc nnan ninf nsz arcp contract afn float @f9 [air Atomic(Atomic { space: Global, op: Add, sign: None, ty: NumTy { elem: F32, lanes: 1 }, order: Relaxed, failure: None, scope: Device, volatile: true, fetch: true, flags: None, stated_volatile: true })](%i0, float 0x3F800000, i32 0, i32 2, i1 1) arg0( nocapture )
+  ret void
+}
+
+declare %t14 @f6 "air.dfdx.f32" convergent
+
+declare %t14 @f7 "air.dfdy.f32" convergent
+
+declare %t15 @f8 "air.discard_fragment"
+
+declare %t17 @f9 "air.atomic.global.add.f32" %a0( nocapture )
+
+declare %t17 @f10 "air.atomic.global.sub.f32" %a0( nocapture )
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.position"
+!md10 = !"air.arg_type_name"
+!md11 = !"float4"
+!md12 = !"air.arg_name"
+!md13 = !"position"
+!md14 = !"air.vertex_output"
+!md15 = !"generated(2atDv2_f)"
+!md16 = !"float2"
+!md17 = !"at"
+!md18 = !"air.vertex_id"
+!md19 = !"uint"
+!md20 = !"id"
+!md21 = !"air.render_target"
+!md22 = !"air.center"
+!md23 = !"air.no_perspective"
+!md24 = !"air.arg_unused"
+!md25 = !"air.fragment_input"
+!md26 = !"air.perspective"
+!md27 = !"air.buffer"
+!md28 = !"air.location_index"
+!md29 = !"air.read_write"
+!md30 = !"air.address_space"
+!md31 = !"air.struct_type_info"
+!md32 = !"float"
+!md33 = !"__s"
+!md34 = !"air.arg_type_size"
+!md35 = !"air.arg_type_align_size"
+!md36 = !"metal::_atomic"
+!md37 = !"words"
+!md38 = !"air.compile.denorms_disable"
+!md39 = !"air.compile.fast_math_enable"
+!md40 = !"air.compile.framebuffer_fetch_enable"
+!md41 = !"Apple metal version 32023.928 (metalfe-32023.928.1)"
+!md42 = !"Metal"
+!md43 = i32 2
+!md44 = %t20 c14
+!md45 = i32 1
+!md46 = i32 4
+!md47 = i32 7
+!md48 = i32 31
+!md49 = i32 128
+!md50 = i32 8
+!md51 = i32 16
+!md52 = ptr addrspace(0) @f0
+!md53 = i32 0
+!md54 = ptr addrspace(0) @f2
+!md55 = ptr addrspace(0) @f3
+!md56 = ptr addrspace(0) @f5
+!md57 = !{!md43, !md0, !md44}
+!md58 = !{!md45, !md1, !md46}
+!md59 = !{!md47, !md2, !md43}
+!md60 = !{!md47, !md3, !md48}
+!md61 = !{!md47, !md4, !md48}
+!md62 = !{!md47, !md5, !md48}
+!md63 = !{!md47, !md6, !md49}
+!md64 = !{!md47, !md7, !md50}
+!md65 = !{!md47, !md8, !md51}
+!md66 = !{!md9, !md10, !md11, !md12, !md13}
+!md67 = !{!md14, !md15, !md10, !md16, !md12, !md17}
+!md68 = !{!md66, !md67}
+!md69 = !{!md53, !md18, !md10, !md19, !md12, !md20}
+!md70 = !{!md69}
+!md71 = !{!md52, !md68, !md70}
+!md72 = !{!md21, !md53, !md53, !md10, !md11}
+!md73 = !{!md72}
+!md74 = !{!md53, !md9, !md22, !md23, !md10, !md11, !md12, !md13, !md24}
+!md75 = !{!md45, !md25, !md15, !md22, !md26, !md10, !md16, !md12, !md17}
+!md76 = !{!md53, !md46, !md53, !md32, !md33}
+!md77 = !{!md43, !md27, !md28, !md53, !md45, !md29, !md30, !md45, !md31, !md76, !md34, !md46, !md35, !md46, !md10, !md36, !md12, !md37}
+!md78 = !{!md74, !md75, !md77}
+!md79 = !{!md54, !md73, !md78}
+!md80 = !{!md53, !md9, !md22, !md23, !md10, !md11, !md12, !md13}
+!md81 = !{!md80, !md75, !md77}
+!md82 = !{!md55, !md73, !md81}
+!md83 = !{}
+!md84 = !{!md53, !md27, !md28, !md53, !md45, !md29, !md30, !md45, !md31, !md76, !md34, !md46, !md35, !md46, !md10, !md36, !md12, !md37}
+!md85 = !{!md84}
+!md86 = !{!md56, !md83, !md85}
+!md87 = !{!md38}
+!md88 = !{!md39}
+!md89 = !{!md40}
+!md90 = !{!md41}
+!md91 = !{!md43, !md50, !md53}
+!md92 = !{!md42, !md46, !md53, !md53}
+!"llvm.module.flags" = !{!md57, !md58, !md59, !md60, !md61, !md62, !md63, !md64, !md65}
+!"air.vertex" = !{!md71}
+!"air.fragment" = !{!md79, !md82}
+!"air.kernel" = !{!md86}
+!"air.compile_options" = !{!md87, !md88, !md89}
+!"llvm.ident" = !{!md90}
+!"air.version" = !{!md91}
+!"air.language_version" = !{!md92}
