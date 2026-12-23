@@ -1114,6 +1114,7 @@ labels! {
     SamplingUnwrittenBlocks = "sampling_unwritten_blocks",
     ScheduledQuiesce = "scheduled_quiesce",
     ScheduledQuiesceHeld = "scheduled_quiesce_held",
+    ScheduledQuiesceRead = "scheduled_quiesce_read",
     ScheduledRefusals = "scheduled_refusals",
     SecondQuiesce = "second_quiesce",
     SeededBeforeTheBody = "seeded_before_the_body",

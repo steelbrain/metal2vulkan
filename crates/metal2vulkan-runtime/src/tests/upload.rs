@@ -27,6 +27,8 @@
 //! - the first `replace_region` of a texture made before a commit, called after that commit, leaves
 //!   what the committed command buffer writes elsewhere in the texture: its slice, its level, and
 //!   its region of the same slice;
+//! - a `get_bytes` that has flushed its copy as a scheduled handler quiesces returns the texture's
+//!   bytes;
 //! - two copies into one texture in two uploads of one submission leave the later one's bytes;
 //! - the runtime's own command buffers (an upload, a Managed copy-in, an upload gone alone) are
 //!   counted as they go and timed as they retire;
@@ -870,6 +872,70 @@ mod on_device {
             assert!(wrong.is_empty(), "{name}: {wrong:?}");
             drop((queue, source));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A `get_bytes` whose copy is flushed while the submit thread runs a scheduled handler, after
+    /// its pass, and then a quiesce from that handler: the submit thread submits what is ready
+    /// before it ends ([`Device::quiesce`]), the copy among it, so the call returns the texture's
+    /// bytes. The command buffer whose handler it is waits for room in its queue, so its handler
+    /// runs once the pass that staged it is done.
+    #[test]
+    fn every_device_ends_a_read_flushed_before_a_quiesce_in_a_scheduled_handler() {
+        use std::sync::mpsc::channel;
+        each_device(Label::ScheduledQuiesceRead, |name, _, device| {
+            const SIDE: u32 = 16;
+            device
+                .grant_indices(IndexClass::Texture, 4096, 1)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let texture = (device.new_texture(&square(SIDE), Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            replace(name, &texture, SIDE, 0x5A);
+            let queue = device.new_command_queue(64).expect("a queue");
+            behind_busy(name, &device, &queue, |busy, _, _| {
+                let held = queue.command_buffer().expect("a command buffer");
+                (held.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+                let (entered, inside) = channel::<()>();
+                let (answered, answer) = channel();
+                let quiescing = device.clone();
+                (held.add_scheduled_handler(move |_| {
+                    let _ = entered.send(());
+                    let deadline = Instant::now() + PATIENCE;
+                    while !quiescing.core().work.flushing() && Instant::now() < deadline {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    let flushed = quiescing.core().work.flushing();
+                    let _ = answered.send((flushed, quiescing.quiesce(PATIENCE * 10)));
+                }))
+                .expect("a scheduled handler");
+                let (read, reads) = channel();
+                let reader = texture.clone();
+                thread::spawn(move || {
+                    let _ = inside.recv();
+                    let len = u64::from(SIDE * SIDE * 4);
+                    let mut bytes = vec![0; len as usize];
+                    let row = u64::from(SIDE * 4);
+                    let got = reader.get_bytes(&mut bytes, row, len, whole(SIDE), 0, 0);
+                    drop(reader);
+                    let _ = read.send(got.map(|()| bytes));
+                });
+                held.commit().expect("a commit");
+                assert_eq!(
+                    answer.recv_timeout(2 * PATIENCE),
+                    Ok((true, false)),
+                    "{name}: the read's flush, then false from a quiesce in a scheduled handler"
+                );
+                busy.open();
+                let bytes = (reads.recv_timeout(PATIENCE))
+                    .unwrap_or_else(|_| panic!("{name}: the read still waits past the quiesce"))
+                    .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+                assert!(
+                    bytes.iter().all(|&byte| byte == 0x5A),
+                    "{name}: the texture's bytes"
+                );
+                finished(name, &held);
+            });
+            drop((texture, queue, device));
         });
     }
 
