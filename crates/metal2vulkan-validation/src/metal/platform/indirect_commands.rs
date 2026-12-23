@@ -3,6 +3,7 @@
 use super::pipelines::NativePipeline;
 use super::{argument_encoder, argument_member, Buffer};
 use crate::case::AuthoredCase;
+use crate::metal::command_guard::CommandPolicyError;
 use crate::metal::indirect_command_descriptor;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -25,9 +26,7 @@ pub(super) struct NativeCommandResources {
 
 impl NativeCommandResources {
     /// Call only after producer completion, before observing or replaying its commands.
-    pub(super) fn validate_readback(
-        &self,
-    ) -> Result<(), metal2vulkan::bind::indirect_commands::CommandBufferError> {
+    pub(super) fn validate_readback(&self) -> Result<(), CommandPolicyError> {
         if let Some((expected, buffer)) = &self.policy {
             // Shared storage is host-readable, and completion ends GPU writes.
             let bytes = unsafe {
@@ -64,7 +63,6 @@ pub(super) fn make_indirect_commands(
 ) -> Result<NativeCommandResources, String> {
     let commands = allocate_command_resources(&case.command_buffers, |resource, descriptor| {
         // The count is a validated u32 and fits NSUInteger on supported macOS hosts.
-        // Native storage is opaque; the host-record stride is not its allocation size.
         // The host encodes commands into CPU-visible storage only; a buffer the host leaves alone
         // stays private, as before.
         let storage = if resource.commands.is_empty() {
@@ -101,13 +99,8 @@ pub(super) fn make_indirect_commands(
             .map(|((_, command), resource)| {
                 let id = std::num::NonZeroU64::new(command.gpuResourceID().to_raw())
                     .ok_or("Metal command buffer returned a zero resource ID")?;
-                crate::metal::command_guard::NativeCommandPolicy::new(
-                    id,
-                    &resource.descriptor.product(),
-                    resource.capacity,
-                    resource.inheritance(),
-                )
-                .map_err(|error| error.to_string())
+                crate::metal::command_guard::NativeCommandPolicy::new(id, resource)
+                    .map_err(|error| error.to_string())
             })
             .collect::<Result<Vec<_>, String>>()?;
         let expected = crate::metal::command_guard::NativeCommandPolicies::new(registrations)

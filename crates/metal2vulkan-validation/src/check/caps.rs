@@ -218,7 +218,7 @@ pub fn fragment_imageblock_cap_errors(
 
 /// Bytes the executors allocate for the case's resources: every literal `*_b64` payload in the
 /// manifest (so a new resource kind is counted without a new rule), plus storage that has no
-/// literal bytes: threadgroup memory, indirect command records, and device-buffer address tables.
+/// literal bytes: threadgroup memory, indirect commands, and device-buffer address tables.
 fn resource_bytes(case: &AuthoredCase) -> Result<u64, String> {
     let manifest =
         serde_json::to_value(case).map_err(|error| format!("serialize case: {error}"))?;

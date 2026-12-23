@@ -1,12 +1,16 @@
-//! Descriptor literals shared by native indirect-command creation and record replay.
+//! Descriptor literals of a case's indirect command buffers, and what the host encodes into and
+//! executes from them.
 
-use metal2vulkan::bind::indirect_commands::{
-    Action, Bindings, BufferBinding, BufferStage, CommandRecord, Inheritance, StateSource,
-    BINDING_COUNT, COMMAND_BUFFER_HEADER_BYTES, COMMAND_BYTES,
-};
-use metal2vulkan::metal::IndirectCommandType;
-use metal2vulkan::pipeline::CommandWrites;
 use serde::{Deserialize, Serialize};
+
+/// The most buffers of one stage a descriptor counts.
+const BINDING_COUNT: u32 = 32;
+/// The most threadgroup-memory lengths a command sets (`air.max_threadgroup_buffers`).
+const THREADGROUP_MEMORY_COUNT: u32 = 31;
+/// The bytes [`CommandBufferResource::record_storage_bytes`] counts for a command buffer, and for
+/// each of its commands.
+const COMMAND_BUFFER_BYTES: usize = 16;
+const COMMAND_BYTES: usize = 2248;
 
 /// An immutable authored pipeline template exposed through an argument-buffer handle.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,11 +62,9 @@ pub fn resolve_template(
 }
 
 /// What a command buffer allows, fixed when it is made (Metal's
-/// `MTLIndirectCommandBufferDescriptor`, as far as the record format needs it): a compute
-/// buffer's dispatch kinds, kernel-buffer and threadgroup-memory binding counts and dynamic
-/// strides, or a render buffer's draw kinds, vertex, fragment, object and mesh binding counts and
-/// dynamic strides. The case's own schema: [`product`](Self::product) is the record format's
-/// descriptor, which initializes, decodes and guards the records.
+/// `MTLIndirectCommandBufferDescriptor`): a compute buffer's dispatch kinds, kernel-buffer and
+/// threadgroup-memory binding counts and dynamic strides, or a render buffer's draw kinds, vertex,
+/// fragment, object and mesh binding counts and dynamic strides.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CommandDescriptor {
@@ -138,16 +140,9 @@ impl RenderDraws {
         *self == RenderDraws::default()
     }
 
-    /// The record format's draws of the same kinds.
-    pub fn product(self) -> metal2vulkan::bind::indirect_commands::RenderDraws {
-        metal2vulkan::bind::indirect_commands::RenderDraws {
-            primitives: self.primitives,
-            indexed: self.indexed,
-            patches: self.patches,
-            indexed_patches: self.indexed_patches,
-            mesh_threadgroups: self.mesh_threadgroups,
-            mesh_threads: self.mesh_threads,
-        }
+    /// Whether these allow no draw at all.
+    fn is_empty(self) -> bool {
+        !(self.primitives || self.indexed || self.patches || self.indexed_patches || self.mesh())
     }
 
     /// Whether these allow a mesh draw of either grid form.
@@ -180,73 +175,44 @@ pub enum ComputeDispatch {
 }
 
 impl CommandDescriptor {
-    /// Metal's command types of the same allowances (`MTLIndirectCommandBufferDescriptor`'s
-    /// `commandTypes`): a compute buffer's dispatch kinds, a render buffer's draw kinds.
-    pub fn command_types(&self) -> IndirectCommandType {
-        match *self {
-            Self::Compute { dispatch, .. } => match dispatch {
-                ComputeDispatch::Threadgroups => IndirectCommandType::CONCURRENT_DISPATCH,
-                ComputeDispatch::Threads => IndirectCommandType::CONCURRENT_DISPATCH_THREADS,
-                ComputeDispatch::Both => IndirectCommandType::CONCURRENT_DISPATCH
-                    .union(IndirectCommandType::CONCURRENT_DISPATCH_THREADS),
-            },
-            Self::Render { draws, .. } => [
-                (draws.primitives, IndirectCommandType::DRAW),
-                (draws.indexed, IndirectCommandType::DRAW_INDEXED),
-                (draws.patches, IndirectCommandType::DRAW_PATCHES),
-                (
-                    draws.indexed_patches,
-                    IndirectCommandType::DRAW_INDEXED_PATCHES,
-                ),
-                (
-                    draws.mesh_threadgroups,
-                    IndirectCommandType::DRAW_MESH_THREADGROUPS,
-                ),
-                (draws.mesh_threads, IndirectCommandType::DRAW_MESH_THREADS),
-            ]
-            .into_iter()
-            .filter(|&(allowed, _)| allowed)
-            .fold(IndirectCommandType::empty(), |types, (_, kind)| {
-                types.union(kind)
-            }),
-        }
-    }
-
-    /// The record format's descriptor of the same allowances.
-    pub fn product(&self) -> metal2vulkan::bind::indirect_commands::CommandDescriptor {
-        use metal2vulkan::bind::indirect_commands::{CommandDescriptor as D, ComputeDispatch as C};
-        match *self {
+    /// Refuse a render descriptor that allows no draw, and a count past what a command binds.
+    pub fn validate(&self) -> Result<(), String> {
+        let counts = match *self {
             Self::Compute {
-                dispatch,
                 max_buffer_bind_count,
                 max_threadgroup_memory_bind_count,
-                support_dynamic_attribute_stride,
-            } => D::Compute {
-                dispatch: match dispatch {
-                    ComputeDispatch::Threadgroups => C::Threadgroups,
-                    ComputeDispatch::Threads => C::Threads,
-                    ComputeDispatch::Both => C::Both,
-                },
-                max_buffer_bind_count,
-                max_threadgroup_memory_bind_count,
-                support_dynamic_attribute_stride,
-            },
+                ..
+            } => {
+                if max_threadgroup_memory_bind_count > THREADGROUP_MEMORY_COUNT {
+                    return Err(
+                        "indirect threadgroup-memory binding count exceeds the record ABI".into(),
+                    );
+                }
+                [max_buffer_bind_count, 0, 0, 0]
+            }
             Self::Render {
                 draws,
                 max_vertex_buffer_bind_count,
                 max_fragment_buffer_bind_count,
                 max_object_buffer_bind_count,
                 max_mesh_buffer_bind_count,
-                support_dynamic_attribute_stride,
-            } => D::Render {
-                draws: draws.product(),
-                max_vertex_buffer_bind_count,
-                max_fragment_buffer_bind_count,
-                max_object_buffer_bind_count,
-                max_mesh_buffer_bind_count,
-                support_dynamic_attribute_stride,
-            },
+                ..
+            } => {
+                if draws.is_empty() {
+                    return Err("a render command buffer descriptor allows no draw".into());
+                }
+                [
+                    max_vertex_buffer_bind_count,
+                    max_fragment_buffer_bind_count,
+                    max_object_buffer_bind_count,
+                    max_mesh_buffer_bind_count,
+                ]
+            }
+        };
+        if counts.into_iter().any(|count| count > BINDING_COUNT) {
+            return Err("indirect buffer binding count exceeds the record ABI".into());
         }
+        Ok(())
     }
 }
 
@@ -437,9 +403,8 @@ pub struct Execution {
     pub mesh_buffers: Vec<CommandBinding>,
 }
 
-/// The Metal primitive type of an authored primitive, as a draw's record holds it
-/// (`Action::DrawPrimitives::primitive_type`): the one mapping, which the Metal oracle's draws and
-/// the engine candidate's input assembly read too.
+/// The Metal primitive type of an authored primitive: the one mapping, which the Metal oracle's
+/// draws and the engine candidate's input assembly read.
 pub fn metal_primitive_type(
     primitive: crate::case::Primitive,
 ) -> metal2vulkan::metal::PrimitiveType {
@@ -454,119 +419,7 @@ pub fn metal_primitive_type(
     }
 }
 
-/// The Metal index type of an authored one (`MTLIndexType`), as an indexed draw's record holds it
-/// (`Action::DrawIndexedPrimitives::index_type`).
-pub fn metal_index_type(index_type: crate::case::IndexType) -> metal2vulkan::metal::IndexType {
-    use crate::case::IndexType as I;
-    use metal2vulkan::metal::IndexType as M;
-    match index_type {
-        I::Uint16 => M::UInt16,
-        I::Uint32 => M::UInt32,
-    }
-}
-
-/// The authored primitive of a record's Metal primitive type, `None` for a value that names none: a
-/// draw the GPU encoded with such a type fails its replay.
-pub fn authored_primitive(primitive_type: u32) -> Option<crate::case::Primitive> {
-    use crate::case::Primitive as P;
-    use metal2vulkan::metal::PrimitiveType as M;
-    Some(match M::try_from(primitive_type).ok()? {
-        M::Point => P::Point,
-        M::Line => P::Line,
-        M::LineStrip => P::LineStrip,
-        M::Triangle => P::Triangle,
-        M::TriangleStrip => P::TriangleStrip,
-    })
-}
-
 impl HostAction {
-    /// The action the host contract records, an indexed draw's index buffer and a patch draw's
-    /// patch index and factor buffers at the address `address` gives each case buffer plus its
-    /// offset (0 for no patch index buffer), a patch draw's factor scale 1.
-    pub fn action(self, address: &impl Fn(u32) -> Option<u64>) -> Result<Action, String> {
-        Ok(match self {
-            Self::DispatchThreadgroups {
-                grid,
-                threads_per_threadgroup,
-            } => Action::DispatchThreadgroups {
-                grid,
-                local_size: threads_per_threadgroup,
-            },
-            Self::DispatchThreads {
-                grid,
-                threads_per_threadgroup,
-            } => Action::DispatchThreads {
-                grid,
-                local_size: threads_per_threadgroup,
-            },
-            Self::DrawPrimitives {
-                primitive,
-                vertex_start,
-                vertex_count,
-                instance_count,
-                base_instance,
-            } => Action::DrawPrimitives {
-                primitive_type: metal_primitive_type(primitive).as_raw(),
-                vertex_start,
-                vertex_count,
-                instance_count,
-                base_instance,
-            },
-            Self::DrawIndexedPrimitives {
-                primitive,
-                index_count,
-                index_type,
-                index_buffer,
-                index_buffer_offset,
-                instance_count,
-                base_vertex,
-                base_instance,
-            } => Action::DrawIndexedPrimitives {
-                primitive_type: metal_primitive_type(primitive).as_raw(),
-                index_count,
-                index_type: metal_index_type(index_type).as_raw(),
-                index_buffer: address(index_buffer)
-                    .ok_or_else(|| format!("index buffer {index_buffer} has no address"))?
-                    + u64::from(index_buffer_offset),
-                instance_count,
-                base_vertex,
-                base_instance,
-            },
-            Self::DrawPatches {
-                control_points,
-                patch_start,
-                patch_count,
-                patch_index_buffer,
-                patch_index_buffer_offset,
-                instance_count,
-                base_instance,
-                factor_buffer,
-                factor_buffer_offset,
-                factor_instance_stride,
-            } => {
-                let at = |buffer: u32, offset: u32, what: &str| {
-                    address(buffer)
-                        .map(|address| address + u64::from(offset))
-                        .ok_or_else(|| format!("{what} buffer {buffer} has no address"))
-                };
-                Action::DrawPatches {
-                    control_points,
-                    patch_start,
-                    patch_count,
-                    patch_index_buffer: patch_index_buffer
-                        .map(|buffer| at(buffer, patch_index_buffer_offset, "patch index"))
-                        .transpose()?
-                        .unwrap_or(0),
-                    instance_count,
-                    base_instance,
-                    factor_buffer: at(factor_buffer, factor_buffer_offset, "factor")?,
-                    factor_instance_stride,
-                    factor_scale: 1.0f32.to_bits(),
-                }
-            }
-        })
-    }
-
     /// Check a render command's draw against what Metal's validation stops, and an indexed
     /// draw's index buffer and a patch draw's patch index and factor buffers against the case's
     /// buffers (`lengths`, by Metal index): a draw of no instances, an indexed draw of no
@@ -697,33 +550,6 @@ fn check_bindings(
     Ok(())
 }
 
-/// The `stage` buffer bindings of `bindings` with each address `address` gives its buffer.
-fn bound(
-    stage: BufferStage,
-    bindings: &[CommandBinding],
-    address: &impl Fn(u32) -> Option<u64>,
-    into: &mut Bindings,
-) -> Result<(), String> {
-    for binding in bindings {
-        let base = address(binding.buffer)
-            .ok_or_else(|| format!("buffer {} has no address", binding.buffer))?;
-        let set = BufferBinding {
-            address: base + u64::from(binding.offset),
-            attribute_stride: binding.attribute_stride.map(u64::from),
-        };
-        // A record's address below 2^32 is a nil buffer's offset: a case buffer there would bind
-        // nothing.
-        if !set.names_buffer() {
-            return Err(format!(
-                "buffer {} lies at {:#x}, below the addresses a record names a buffer at",
-                binding.buffer, set.address
-            ));
-        }
-        into.buffers_mut(stage)[binding.index as usize] = Some(set);
-    }
-    Ok(())
-}
-
 impl CommandBufferResource {
     /// Whether its commands are render commands, which run a render template, rather than compute
     /// commands, which run a compute template.
@@ -732,54 +558,6 @@ impl CommandBufferResource {
             CommandDescriptor::Render { .. } => true,
             CommandDescriptor::Compute { .. } => false,
         }
-    }
-
-    pub fn inheritance(&self) -> Inheritance {
-        Inheritance {
-            pipeline: if self.inherit_pipeline_state {
-                StateSource::Parent
-            } else {
-                StateSource::Command
-            },
-            buffers: if self.inherit_buffers {
-                StateSource::Parent
-            } else {
-                StateSource::Command
-            },
-        }
-    }
-
-    /// Initialize caller-owned candidate storage only after validating the authored contract.
-    pub fn initialize_records(&self, bytes: &mut [u8]) -> Result<(), String> {
-        self.record_storage_bytes()?;
-        metal2vulkan::bind::indirect_commands::CommandBuffer::initialize(
-            bytes,
-            self.capacity,
-            &self.descriptor.product(),
-            self.inheritance(),
-        )
-        .map_err(|error| error.to_string())
-    }
-
-    /// Validate the completed producer buffer and all selected descriptors before exposing a command.
-    /// Resource registration and pipeline/device checks are still required before submission.
-    pub fn validated_records<'a>(
-        &self,
-        bytes: &'a [u8],
-    ) -> Result<impl ExactSizeIterator<Item = CommandRecord> + 'a, String> {
-        if bytes.len() != self.record_storage_bytes()? {
-            return Err("indirect record storage does not match authored capacity".into());
-        }
-        let buffer = metal2vulkan::bind::indirect_commands::CommandBuffer::decode(
-            bytes,
-            &self.descriptor.product(),
-            self.inheritance(),
-        )
-        .map_err(|error| error.to_string())?;
-        let [start, end] = self.execution_range;
-        buffer
-            .records(start..end)
-            .map_err(|error| error.to_string())
     }
 
     /// Check what the host encodes and executes against the descriptor, the case's buffers
@@ -1001,151 +779,15 @@ impl CommandBufferResource {
                     ));
                 }
                 // The parent encoder's attribute strides on inherited buffers are not measured.
-                check_bindings(bindings, BINDING_COUNT as u32, false, lengths, what)?;
+                check_bindings(bindings, BINDING_COUNT, false, lengths, what)?;
             }
         }
         Ok(())
     }
 
-    /// Write the records the host encodes into the initialized record storage `bytes` (at least
-    /// [`Self::record_storage_bytes`] long), each buffer at the address `address` gives its case
-    /// buffer plus its offset.
-    pub fn encode_host_records(
-        &self,
-        bytes: &mut [u8],
-        address: impl Fn(u32) -> Option<u64>,
-    ) -> Result<(), String> {
-        let length = self.record_storage_bytes()?;
-        let bytes = bytes
-            .get_mut(..length)
-            .ok_or("the record storage is shorter than the authored capacity")?;
-        for (index, record) in self.host_records(address)? {
-            let at = COMMAND_BUFFER_HEADER_BYTES + index as usize * COMMAND_BYTES;
-            let slot = bytes
-                .get_mut(at..at + COMMAND_BYTES)
-                .ok_or("a host command is past its record storage")?;
-            record
-                .encode_into(slot)
-                .map_err(|error| format!("host command {index}: {error}"))?;
-        }
-        Ok(())
-    }
-
-    /// What the host's setters leave in the records, as the runtime's route of the CPU states it
-    /// for a record it edits: its action's operation and a draw's primitive type, its barrier
-    /// (`CommandRecord::writes`), and a pipeline state where it names one. A buffer the host sets
-    /// adds nothing, as the runtime's route adds nothing for it; where each buffer lies does not
-    /// enter.
-    pub fn host_writes(&self) -> Result<CommandWrites, String> {
-        let records = self.host_records(|_| Some(BufferBinding::MIN_BUFFER_ADDRESS))?;
-        Ok(records
-            .iter()
-            .fold(CommandWrites::NONE, |writes, (_, record)| {
-                let mut written = record.writes();
-                if record.bindings.pipeline.is_some() {
-                    written.operations |= CommandWrites::PIPELINE;
-                }
-                writes.union(written)
-            }))
-    }
-
-    /// The records the host encodes, by index, each buffer at the address `address` gives its case
-    /// buffer plus its offset.
-    fn host_records(
-        &self,
-        address: impl Fn(u32) -> Option<u64>,
-    ) -> Result<Vec<(u32, CommandRecord)>, String> {
-        self.commands
-            .iter()
-            .map(|command| {
-                let mut record = CommandRecord {
-                    action: command
-                        .action
-                        .map_or(Ok(Action::Empty), |action| action.action(&address))?,
-                    barrier: command.barrier,
-                    ..CommandRecord::default()
-                };
-                record.bindings.pipeline = command.pipeline.and_then(std::num::NonZeroU64::new);
-                bound(
-                    BufferStage::Kernel,
-                    &command.buffers,
-                    &address,
-                    &mut record.bindings,
-                )?;
-                bound(
-                    BufferStage::Vertex,
-                    &command.vertex_buffers,
-                    &address,
-                    &mut record.bindings,
-                )?;
-                bound(
-                    BufferStage::Fragment,
-                    &command.fragment_buffers,
-                    &address,
-                    &mut record.bindings,
-                )?;
-                for memory in &command.threadgroup_memory_lengths {
-                    record.threadgroup_memory_lengths[memory.index as usize] = memory.length;
-                }
-                if let Some(HostStageInRegion { origin, size }) = command.stage_in_region {
-                    record.stage_in_region =
-                        [origin[0], origin[1], origin[2], size[0], size[1], size[2]];
-                }
-                Ok((command.index, record))
-            })
-            .collect()
-    }
-
-    /// The parent encoder's state of the execution, each buffer at the address `address` gives its
-    /// case buffer plus its offset; `None` when the commands are not executed.
-    pub fn parent_bindings(
-        &self,
-        address: impl Fn(u32) -> Option<u64>,
-    ) -> Result<Option<Bindings>, String> {
-        let Some(execution) = &self.execute else {
-            return Ok(None);
-        };
-        let mut parent = Bindings::default();
-        parent.pipeline = execution
-            .pipeline
-            .as_ref()
-            .and_then(|template| std::num::NonZeroU64::new(template.token));
-        bound(
-            BufferStage::Kernel,
-            &execution.buffers,
-            &address,
-            &mut parent,
-        )?;
-        bound(
-            BufferStage::Vertex,
-            &execution.vertex_buffers,
-            &address,
-            &mut parent,
-        )?;
-        bound(
-            BufferStage::Fragment,
-            &execution.fragment_buffers,
-            &address,
-            &mut parent,
-        )?;
-        bound(
-            BufferStage::Object,
-            &execution.object_buffers,
-            &address,
-            &mut parent,
-        )?;
-        bound(
-            BufferStage::Mesh,
-            &execution.mesh_buffers,
-            &address,
-            &mut parent,
-        )?;
-        Ok(Some(parent))
-    }
-
-    /// Validate the literal and return its exact candidate allocation size without allocating.
+    /// Validate the literal and return the bytes a case's resource total counts for its commands.
     pub fn record_storage_bytes(&self) -> Result<usize, String> {
-        self.descriptor.product().validate()?;
+        self.descriptor.validate()?;
         let [start, end] = self.execution_range;
         if start > end || end > self.capacity {
             return Err("indirect execution range exceeds command capacity or is reversed".into());
@@ -1155,13 +797,8 @@ impl CommandBufferResource {
             .ok_or("indirect command-buffer handle field overflows its owner offset")?;
         usize::try_from(self.capacity)
             .ok()
-            .and_then(|capacity| {
-                capacity.checked_mul(metal2vulkan::bind::indirect_commands::COMMAND_BYTES)
-            })
-            .and_then(|bytes| {
-                bytes
-                    .checked_add(metal2vulkan::bind::indirect_commands::COMMAND_BUFFER_HEADER_BYTES)
-            })
+            .and_then(|capacity| capacity.checked_mul(COMMAND_BYTES))
+            .and_then(|bytes| bytes.checked_add(COMMAND_BUFFER_BYTES))
             .ok_or_else(|| "indirect command-buffer record storage size overflows".into())
     }
 }
@@ -1169,123 +806,16 @@ impl CommandBufferResource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use metal2vulkan::bind::indirect_commands::{Action, BufferStage};
-
-    /// A buffer slot set at `address` (below 2^32 a nil buffer's offset), at `attribute_stride`.
-    fn set(address: u64, attribute_stride: Option<u64>) -> Option<BufferBinding> {
-        Some(BufferBinding {
-            address,
-            attribute_stride,
-        })
-    }
 
     #[test]
-    fn descriptor_separates_command_families_and_checks_binding_boundaries() {
-        let descriptor = CommandDescriptor::Compute {
-            dispatch: ComputeDispatch::Threadgroups,
-            max_buffer_bind_count: 2,
-            max_threadgroup_memory_bind_count: 1,
-            support_dynamic_attribute_stride: false,
-        };
-        let mut record = CommandRecord {
-            action: Action::DispatchThreadgroups {
-                grid: [1; 3],
-                local_size: [1; 3],
-            },
-            ..CommandRecord::default()
-        };
-        record.bindings.buffers_mut(BufferStage::Kernel)[1] = set(64, None);
-        record.threadgroup_memory_lengths[0] = 16;
-        descriptor.product().validate_record(&record).unwrap();
-        record.bindings.buffers_mut(BufferStage::Kernel)[2] = set(64, None);
-        assert!(descriptor
-            .product()
-            .validate_record(&record)
-            .unwrap_err()
-            .contains("binding 2"));
-        record.bindings.buffers_mut(BufferStage::Kernel)[2] = None;
-        record.threadgroup_memory_lengths[1] = 16;
-        assert!(descriptor
-            .product()
-            .validate_record(&record)
-            .unwrap_err()
-            .contains("threadgroup"));
-        record.threadgroup_memory_lengths[1] = 0;
-        // A compute buffer's records hold a dispatch of either kind, as Metal runs a kernel's; a
-        // draw is the other family's.
-        record.action = Action::DispatchThreads {
-            grid: [1; 3],
-            local_size: [1; 3],
-        };
-        descriptor.product().validate_record(&record).unwrap();
-        record.action = Action::DrawPrimitives {
-            primitive_type: 3,
-            vertex_start: 0,
-            vertex_count: 3,
-            instance_count: 1,
-            base_instance: 0,
-        };
-        assert!(descriptor
-            .product()
-            .validate_record(&record)
-            .unwrap_err()
-            .contains("action"));
+    fn a_descriptor_of_one_family_admits_no_count_of_the_other() {
         assert!(serde_json::from_str::<CommandDescriptor>(
             r#"{"kind":"compute","dispatch":"both","max_buffer_bind_count":1,"max_threadgroup_memory_bind_count":0,"support_dynamic_attribute_stride":true,"max_vertex_buffer_bind_count":1}"#
         ).is_err());
     }
-    #[test]
-    fn render_descriptor_checks_stage_state_and_dynamic_stride() {
-        let mut record = CommandRecord {
-            action: Action::DrawPrimitives {
-                primitive_type: 3,
-                vertex_start: 0,
-                vertex_count: 3,
-                instance_count: 1,
-                base_instance: 0,
-            },
-            ..CommandRecord::default()
-        };
-        record.bindings.buffers_mut(BufferStage::Vertex)[0] = set(64, Some(16));
-        for enabled in [false, true] {
-            let descriptor = CommandDescriptor::Render {
-                draws: RenderDraws::default(),
-                max_vertex_buffer_bind_count: 1,
-                max_fragment_buffer_bind_count: 1,
-                max_object_buffer_bind_count: 0,
-                max_mesh_buffer_bind_count: 0,
-                support_dynamic_attribute_stride: enabled,
-            };
-            assert_eq!(
-                descriptor.product().validate_record(&record).is_ok(),
-                enabled
-            );
-        }
-        let descriptor = CommandDescriptor::Render {
-            draws: RenderDraws::default(),
-            max_vertex_buffer_bind_count: 1,
-            max_fragment_buffer_bind_count: 1,
-            max_object_buffer_bind_count: 0,
-            max_mesh_buffer_bind_count: 0,
-            support_dynamic_attribute_stride: true,
-        };
-        record.bindings.buffers_mut(BufferStage::Fragment)[0] = set(0, Some(16));
-        assert!(descriptor.product().validate_record(&record).is_err());
-        record.bindings.buffers_mut(BufferStage::Fragment)[0] = None;
-        for stage in [BufferStage::Kernel, BufferStage::Object] {
-            record.bindings.buffers_mut(stage)[0] = set(64, None);
-            assert!(descriptor.product().validate_record(&record).is_err());
-            record.bindings.buffers_mut(stage)[0] = None;
-        }
-        record.action = Action::DispatchThreads {
-            grid: [1; 3],
-            local_size: [1; 3],
-        };
-        assert!(descriptor.product().validate_record(&record).is_err());
-    }
 
     #[test]
-    fn descriptor_limits_reject_oversized_counts_before_indexing() {
+    fn descriptor_limits_reject_oversized_counts() {
         for descriptor in [
             CommandDescriptor::Compute {
                 dispatch: ComputeDispatch::Both,
@@ -1316,15 +846,11 @@ mod tests {
                 support_dynamic_attribute_stride: false,
             },
         ] {
-            assert!(descriptor
-                .product()
-                .validate_record(&CommandRecord::default())
-                .is_err());
+            assert!(descriptor.validate().is_err());
         }
     }
     #[test]
-    fn command_resource_checks_range_and_exact_record_allocation_size() {
-        use metal2vulkan::bind::indirect_commands::{COMMAND_BUFFER_HEADER_BYTES, COMMAND_BYTES};
+    fn command_resource_checks_range_and_counted_bytes() {
         let mut resource = CommandBufferResource {
             buffer_binding: 0,
             field_offset: 16,
@@ -1343,7 +869,7 @@ mod tests {
         };
         assert_eq!(
             resource.record_storage_bytes().unwrap(),
-            COMMAND_BUFFER_HEADER_BYTES + 3 * COMMAND_BYTES
+            COMMAND_BUFFER_BYTES + 3 * COMMAND_BYTES
         );
         for range in [[0, 0], [3, 3], [0, 3]] {
             resource.execution_range = range;
@@ -1360,7 +886,7 @@ mod tests {
         resource.capacity = 0;
         assert_eq!(
             resource.record_storage_bytes().unwrap(),
-            COMMAND_BUFFER_HEADER_BYTES
+            COMMAND_BUFFER_BYTES
         );
         let value = serde_json::to_value(&resource).unwrap();
         assert_eq!(
@@ -1370,54 +896,6 @@ mod tests {
         let mut missing = value;
         missing.as_object_mut().unwrap().remove("inherit_buffers");
         assert!(serde_json::from_value::<CommandBufferResource>(missing).is_err());
-    }
-    #[test]
-    fn completed_records_are_checked_before_any_command_is_exposed() {
-        use metal2vulkan::bind::indirect_commands::{COMMAND_BUFFER_HEADER_BYTES, COMMAND_BYTES};
-        let resource = CommandBufferResource {
-            buffer_binding: 0,
-            field_offset: 0,
-            capacity: 2,
-            execution_range: [0, 2],
-            inherit_pipeline_state: false,
-            inherit_buffers: false,
-            descriptor: CommandDescriptor::Compute {
-                dispatch: ComputeDispatch::Both,
-                max_buffer_bind_count: 0,
-                max_threadgroup_memory_bind_count: 0,
-                support_dynamic_attribute_stride: false,
-            },
-            commands: vec![],
-            execute: None,
-        };
-        let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-        resource.initialize_records(&mut bytes).unwrap();
-        assert_eq!(resource.validated_records(&bytes).unwrap().len(), 2);
-        let draw = CommandRecord {
-            action: Action::DrawPrimitives {
-                primitive_type: 3,
-                vertex_start: 0,
-                vertex_count: 3,
-                instance_count: 1,
-                base_instance: 0,
-            },
-            ..CommandRecord::default()
-        };
-        draw.encode_into(&mut bytes[COMMAND_BUFFER_HEADER_BYTES + COMMAND_BYTES..])
-            .unwrap();
-        assert!(
-            resource.validated_records(&bytes).is_err(),
-            "late invalid command rejects the whole selection"
-        );
-        assert!(resource
-            .validated_records(&bytes[..COMMAND_BUFFER_HEADER_BYTES + COMMAND_BYTES])
-            .is_err());
-        resource.initialize_records(&mut bytes).unwrap();
-        bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-        assert!(
-            resource.validated_records(&bytes).is_err(),
-            "producer faults cannot expose commands"
-        );
     }
     #[cfg(target_os = "macos")]
     #[test]
@@ -1466,84 +944,5 @@ mod tests {
         assert_eq!(descriptor.maxKernelBufferBindCount(), 0);
         assert_eq!(descriptor.maxKernelThreadgroupMemoryBindCount(), 0);
         assert!(!descriptor.supportDynamicAttributeStride());
-    }
-    #[test]
-    fn inherited_state_rejects_command_owned_values_independently() {
-        use metal2vulkan::bind::indirect_commands::COMMAND_BUFFER_HEADER_BYTES;
-        let mut resource = CommandBufferResource {
-            buffer_binding: 0,
-            field_offset: 0,
-            capacity: 1,
-            execution_range: [0, 1],
-            inherit_pipeline_state: true,
-            inherit_buffers: false,
-            descriptor: CommandDescriptor::Compute {
-                dispatch: ComputeDispatch::Both,
-                max_buffer_bind_count: 1,
-                max_threadgroup_memory_bind_count: 1,
-                support_dynamic_attribute_stride: false,
-            },
-            commands: vec![],
-            execute: None,
-        };
-        let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-        resource.initialize_records(&mut bytes).unwrap();
-        let mut record = CommandRecord::default();
-        record.bindings.pipeline = std::num::NonZeroU64::new(1);
-        record
-            .encode_into(&mut bytes[COMMAND_BUFFER_HEADER_BYTES..])
-            .unwrap();
-        assert!(resource.validated_records(&bytes).is_err());
-        resource.inherit_pipeline_state = false;
-        resource.inherit_buffers = true;
-        assert!(
-            resource.validated_records(&bytes).is_err(),
-            "policy changes require reinitialization"
-        );
-        resource.initialize_records(&mut bytes).unwrap();
-        record
-            .encode_into(&mut bytes[COMMAND_BUFFER_HEADER_BYTES..])
-            .unwrap();
-        assert!(resource.validated_records(&bytes).is_ok());
-        record.bindings.buffers_mut(BufferStage::Kernel)[0] = set(64, None);
-        record
-            .encode_into(&mut bytes[COMMAND_BUFFER_HEADER_BYTES..])
-            .unwrap();
-        assert!(resource.validated_records(&bytes).is_err());
-        record.bindings.buffers_mut(BufferStage::Kernel)[0] = None;
-        record.threadgroup_memory_lengths[0] = 16;
-        record
-            .encode_into(&mut bytes[COMMAND_BUFFER_HEADER_BYTES..])
-            .unwrap();
-        assert!(resource.validated_records(&bytes).is_ok());
-    }
-    #[test]
-    fn invalid_initialization_preserves_caller_storage() {
-        let mut resource = CommandBufferResource {
-            buffer_binding: 0,
-            field_offset: 0,
-            capacity: 1,
-            execution_range: [0, 1],
-            inherit_pipeline_state: false,
-            inherit_buffers: false,
-            descriptor: CommandDescriptor::Compute {
-                dispatch: ComputeDispatch::Both,
-                max_buffer_bind_count: 0,
-                max_threadgroup_memory_bind_count: 0,
-                support_dynamic_attribute_stride: false,
-            },
-            commands: vec![],
-            execute: None,
-        };
-        let mut bytes = vec![0xa5; resource.record_storage_bytes().unwrap()];
-        resource.execution_range = [0, 2];
-        assert!(resource.initialize_records(&mut bytes).is_err());
-        assert!(bytes.iter().all(|&byte| byte == 0xa5));
-        resource.execution_range = [0, 1];
-        let short = bytes.len() - 1;
-        assert!(resource.initialize_records(&mut bytes[..short]).is_err());
-        assert!(bytes.iter().all(|&byte| byte == 0xa5));
-        resource.initialize_records(&mut bytes).unwrap();
-        assert_eq!(resource.validated_records(&bytes).unwrap().len(), 1);
     }
 }

@@ -343,11 +343,11 @@ fn native_command_policy_storage_compiles_and_encodes_without_submission() {
         bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(
             policies.validate_readback(bytes),
-            Err(metal2vulkan::bind::indirect_commands::CommandBufferError::EncodingFault(1))
+            Err(crate::metal::command_guard::CommandPolicyError::EncodingFault(1))
         );
         assert_eq!(
             commands.validate_readback(),
-            Err(metal2vulkan::bind::indirect_commands::CommandBufferError::EncodingFault(1))
+            Err(crate::metal::command_guard::CommandPolicyError::EncodingFault(1))
         );
     }
 }

@@ -114,11 +114,11 @@ fn main() {
     // The product's runtime: the modules that act on a compiled pipeline after the compile, whose
     // behaviour C3's currency holds to `metal2vulkan::cache::RUNTIME_VERSION` beside an artifact's
     // content digest. That is `src/bind` (argument-buffer layouts, the texel decoders, rate maps,
-    // indirect-command records, the heap classes and status words),
+    // the heap classes and status words),
     // the device a run opens and what it enables (`src/device`,
     // `src/ash_interop`), the Vulkan and Metal vocabularies the runtime maps (`src/vk`,
     // `src/metal`, and the AIR front end's `metal2vulkan-air/src/metal`, whose `MTLDataType`
-    // `metal` re-exports), the record and table formats it writes (indirect commands, the rate
+    // `metal` re-exports), the table formats it writes (the rate
     // map, function tables; the rate map's and function table's words are the AIR front end's
     // `metal2vulkan-air/src/canon` formats), the wide roots, handles and the threadgroup regions'
     // alignment (`src/memory`), the dispatch-region encoding (`src/lower/dispatch.rs`, and the
@@ -155,9 +155,6 @@ fn main() {
         "metal2vulkan/src/device/requirements.rs",
         "metal2vulkan/src/device/subgroup.rs",
         "metal2vulkan/src/float16.rs",
-        "metal2vulkan/src/indirect_commands.rs",
-        "metal2vulkan/src/indirect_commands/descriptor.rs",
-        "metal2vulkan/src/indirect_commands/host.rs",
         "metal2vulkan/src/lower/dispatch.rs",
         "metal2vulkan/src/lower/users.rs",
         "metal2vulkan/src/lower/arith/exact_division.rs",

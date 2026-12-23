@@ -17,7 +17,7 @@ mod encoding;
 mod layout;
 mod llvm;
 mod policy;
-pub use policy::{NativeCommandPolicies, NativeCommandPolicy};
+pub use policy::{CommandPolicyError, NativeCommandPolicies, NativeCommandPolicy};
 
 /// Guard native setters without changing command handles or original resource layouts.
 ///
@@ -578,7 +578,7 @@ struct NativeCommandGuard {
     parameters: Vec<String>,
 }
 
-/// Build a typed native helper with the same descriptor checks as host-record producers.
+/// Build a typed native helper with the descriptor checks its operation requires.
 /// The module planner owns fresh global names and exact wrapper type spelling.
 fn native_command_guard(
     declaration: &str,

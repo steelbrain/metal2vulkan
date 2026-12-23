@@ -1,23 +1,25 @@
 //! What a guarded native setter checks before it encodes: each command-encoder operation's
-//! signature as a typed helper and the descriptor policy its write requires of the record header,
-//! emitted as LLVM text. Copied from the product's host-record format with the guard; the policy
-//! bits are the header bits `CommandDescriptor::encode_header` writes into the table
+//! signature as a typed helper and the descriptor policy its write requires of the policy header,
+//! emitted as LLVM text. The policy bits are the ones the table's headers are written with
 //! ([`super::NativeCommandPolicies`]), so the two cannot be read apart.
 
 use crate::air::calls::{BufferStage, CommandEncoderOperation};
 
-// The header's policy bits (`metal2vulkan::bind::indirect_commands`' descriptor encoding).
-const COMPUTE: u32 = 1;
-const RENDER: u32 = 2;
-const DRAW: u32 = 16;
-const DYNAMIC_STRIDE: u32 = 32;
-const INHERIT_PIPELINE: u32 = 64;
-const INHERIT_BUFFERS: u32 = 128;
-const DRAW_INDEXED: u32 = 256;
-const DRAW_PATCHES: u32 = 512;
-const DRAW_INDEXED_PATCHES: u32 = 1024;
-const DRAW_MESH_THREADGROUPS: u32 = 2048;
-const DRAW_MESH_THREADS: u32 = 4096;
+// The header's policy bits.
+pub(super) const COMPUTE: u32 = 1;
+pub(super) const RENDER: u32 = 2;
+/// The dispatch kinds' bits, which no operation's policy names.
+pub(super) const GROUPS: u32 = 4;
+pub(super) const THREADS: u32 = 8;
+pub(super) const DRAW: u32 = 16;
+pub(super) const DYNAMIC_STRIDE: u32 = 32;
+pub(super) const INHERIT_PIPELINE: u32 = 64;
+pub(super) const INHERIT_BUFFERS: u32 = 128;
+pub(super) const DRAW_INDEXED: u32 = 256;
+pub(super) const DRAW_PATCHES: u32 = 512;
+pub(super) const DRAW_INDEXED_PATCHES: u32 = 1024;
+pub(super) const DRAW_MESH_THREADGROUPS: u32 = 2048;
+pub(super) const DRAW_MESH_THREADS: u32 = 4096;
 
 /// The descriptor policy an encoder operation's write requires of the record header: its
 /// policy bits masked with `required | forbidden` equal `required`, and hold one of `any` where
@@ -30,8 +32,9 @@ pub(super) struct Policy {
     pub(super) required: u32,
     pub(super) forbidden: u32,
     /// The draw kinds of which the descriptor must allow one (0: no such check): those whose
-    /// Metal record holds the operation's draw, as the product's lowering checks them
-    /// (`indirect_commands::DrawKind::holders`).
+    /// Metal record holds the operation's draw. Metal sizes a buffer's records by the largest kind
+    /// it allows (probes on the M3 Max and an M4): a kernel's draw on a buffer of a larger kind of
+    /// its family runs as on its own, and on a smaller one it faults the GPU or draws nothing.
     pub(super) any: u32,
     pub(super) binding: Option<u8>,
     pub(super) dynamic_stride: bool,
@@ -319,37 +322,42 @@ fn emit_copy_checks(body: &mut String, typed: bool, valid: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use metal2vulkan::bind::indirect_commands::{
-        CommandDescriptor, ComputeDispatch, Inheritance, RenderDraws, StateSource,
+    use crate::case::indirect_commands::{
+        CommandBufferResource, CommandDescriptor, ComputeDispatch, RenderDraws,
     };
-
-    // The dispatch kinds' header bits, which no operation's policy names.
-    const GROUPS: u32 = 4;
-    const THREADS: u32 = 8;
+    use crate::metal::command_guard::policy::policy_header;
 
     fn word(header: &[u8], index: usize) -> u32 {
         u32::from_le_bytes(header[index * 4..index * 4 + 4].try_into().unwrap())
     }
 
-    /// The guard reads the header the product's `CommandDescriptor::encode_header` writes: the
-    /// capacity in word 0, the fault flag in word 1, the policy bits in word 2, and the binding
-    /// counts byte by byte in word 3 (`header_field`'s words, `Policy`'s bits and bytes). A change
-    /// to either side's encoding fails here instead of faulting every guarded write.
+    /// The guard reads the header `policy_header` writes: the capacity in word 0, the fault flag in
+    /// word 1, the policy bits in word 2, and the binding counts byte by byte in word 3
+    /// (`header_field`'s words, `Policy`'s bits and bytes). A change to either side's encoding
+    /// fails here instead of faulting every guarded write.
     #[test]
-    fn the_guard_reads_the_header_the_product_encodes() {
-        let sources = [StateSource::Command, StateSource::Parent];
-        for pipeline in sources {
-            for buffers in sources {
-                let inheritance = Inheritance { pipeline, buffers };
-                let inherited = if pipeline == StateSource::Parent {
+    fn the_guard_reads_the_header_the_table_holds() {
+        for inherit_pipeline_state in [false, true] {
+            for inherit_buffers in [false, true] {
+                let header_of = |capacity, descriptor| {
+                    policy_header(&CommandBufferResource {
+                        buffer_binding: 0,
+                        field_offset: 0,
+                        capacity,
+                        execution_range: [0, capacity],
+                        inherit_pipeline_state,
+                        inherit_buffers,
+                        descriptor,
+                        commands: vec![],
+                        execute: None,
+                    })
+                    .unwrap()
+                };
+                let inherited = if inherit_pipeline_state {
                     INHERIT_PIPELINE
                 } else {
                     0
-                } | if buffers == StateSource::Parent {
-                    INHERIT_BUFFERS
-                } else {
-                    0
-                };
+                } | if inherit_buffers { INHERIT_BUFFERS } else { 0 };
                 for dynamic in [false, true] {
                     let stride = if dynamic { DYNAMIC_STRIDE } else { 0 };
                     for (dispatch, bits) in [
@@ -357,14 +365,15 @@ mod tests {
                         (ComputeDispatch::Threads, THREADS),
                         (ComputeDispatch::Both, GROUPS | THREADS),
                     ] {
-                        let header = CommandDescriptor::Compute {
-                            dispatch,
-                            max_buffer_bind_count: 5,
-                            max_threadgroup_memory_bind_count: 3,
-                            support_dynamic_attribute_stride: dynamic,
-                        }
-                        .encode_header(7, inheritance)
-                        .unwrap();
+                        let header = header_of(
+                            7,
+                            CommandDescriptor::Compute {
+                                dispatch,
+                                max_buffer_bind_count: 5,
+                                max_threadgroup_memory_bind_count: 3,
+                                support_dynamic_attribute_stride: dynamic,
+                            },
+                        );
                         assert_eq!(word(&header, 0), 7);
                         assert_eq!(word(&header, 1), 0);
                         assert_eq!(word(&header, 2), COMPUTE | bits | stride | inherited);
@@ -381,23 +390,24 @@ mod tests {
                         (false, false, false, false, false, true),
                         (true, true, true, true, true, true),
                     ] {
-                        let header = CommandDescriptor::Render {
-                            draws: RenderDraws {
-                                primitives,
-                                indexed,
-                                patches,
-                                indexed_patches,
-                                mesh_threadgroups: groups,
-                                mesh_threads: threads,
+                        let header = header_of(
+                            9,
+                            CommandDescriptor::Render {
+                                draws: RenderDraws {
+                                    primitives,
+                                    indexed,
+                                    patches,
+                                    indexed_patches,
+                                    mesh_threadgroups: groups,
+                                    mesh_threads: threads,
+                                },
+                                max_vertex_buffer_bind_count: 6,
+                                max_fragment_buffer_bind_count: 4,
+                                max_object_buffer_bind_count: 2,
+                                max_mesh_buffer_bind_count: 5,
+                                support_dynamic_attribute_stride: dynamic,
                             },
-                            max_vertex_buffer_bind_count: 6,
-                            max_fragment_buffer_bind_count: 4,
-                            max_object_buffer_bind_count: 2,
-                            max_mesh_buffer_bind_count: 5,
-                            support_dynamic_attribute_stride: dynamic,
-                        }
-                        .encode_header(9, inheritance)
-                        .unwrap();
+                        );
                         let draws = [
                             (primitives, DRAW),
                             (indexed, DRAW_INDEXED),
@@ -441,13 +451,10 @@ mod tests {
                 .and_then(|policy| policy.binding),
             Some(3)
         );
-        // Each draw requires its own kind's bit, as the product's lowering does
-        // (`indirect_commands::CommandEncoderOperation::policy`).
         let required = |operation: CommandEncoderOperation| operation.policy().unwrap().required;
         let any = |operation: CommandEncoderOperation| operation.policy().unwrap().any;
-        // A draw requires a render descriptor that allows a kind whose records hold it, as the
-        // product's lowering does (`indirect_commands::CommandEncoderOperation::policy`); a
-        // dispatch, a compute one.
+        // A draw requires a render descriptor that allows a kind whose records hold it; a dispatch,
+        // a compute one.
         let patch_records = DRAW_PATCHES | DRAW_INDEXED_PATCHES;
         let mesh_records = DRAW_MESH_THREADGROUPS | DRAW_MESH_THREADS;
         assert_eq!(required(CommandEncoderOperation::Draw), RENDER);

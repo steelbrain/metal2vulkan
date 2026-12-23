@@ -536,7 +536,7 @@ fn qualify_outputs(initial: &[u8], outputs: Vec<Vec<u8>>) -> Result<Vec<u8>, Str
     Ok(output)
 }
 
-/// Build the native descriptor from the same literal checked by candidate record replay.
+/// Build the native descriptor from the case's literal, checked first.
 /// This creates a configuration object only; device allocation and submission are separate.
 #[cfg(target_os = "macos")]
 pub fn indirect_command_descriptor(

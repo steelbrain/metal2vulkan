@@ -1,27 +1,128 @@
-//! Native resource IDs paired with the shared descriptor policy header: the table a guarded
-//! producer looks its command buffer up in. Copied from the product with the guard.
+//! Native resource IDs paired with the policy header of their command buffer's descriptor: the
+//! table a guarded producer looks its command buffer up in.
 
-use metal2vulkan::bind::indirect_commands::{
-    CommandBufferError, CommandDescriptor, Inheritance, COMMAND_BUFFER_HEADER_BYTES,
+use super::encoding::{
+    COMPUTE, DRAW, DRAW_INDEXED, DRAW_INDEXED_PATCHES, DRAW_MESH_THREADGROUPS, DRAW_MESH_THREADS,
+    DRAW_PATCHES, DYNAMIC_STRIDE, GROUPS, INHERIT_BUFFERS, INHERIT_PIPELINE, RENDER, THREADS,
 };
+use crate::case::indirect_commands::{CommandBufferResource, CommandDescriptor, ComputeDispatch};
+use std::fmt;
 use std::num::NonZeroU64;
+
+/// A policy header's bytes: the capacity, the fault flag, the policy bits and the packed binding
+/// counts, a word each.
+const POLICY_HEADER_BYTES: usize = 16;
+
+/// Why a guard table was refused: its length, a descriptor or a registration, a policy its
+/// producer changed, or the fault a producer's refused write set.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandPolicyError {
+    Length,
+    Descriptor(String),
+    HeaderPolicyMismatch,
+    EncodingFault(u32),
+}
+
+impl fmt::Display for CommandPolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Length => {
+                f.write_str("command buffer length does not match its command capacity")
+            }
+            Self::Descriptor(error) => write!(f, "command descriptor: {error}"),
+            Self::HeaderPolicyMismatch => {
+                f.write_str("command buffer header does not match its descriptor")
+            }
+            Self::EncodingFault(flags) => {
+                write!(f, "command buffer encoding failed (flags {flags:#x})")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CommandPolicyError {}
+
+/// The policy header of `resource`: its capacity, a clear fault flag, and the policy bits and
+/// binding counts of its descriptor and inheritance.
+pub(super) fn policy_header(
+    resource: &CommandBufferResource,
+) -> Result<[u8; POLICY_HEADER_BYTES], CommandPolicyError> {
+    resource
+        .descriptor
+        .validate()
+        .map_err(CommandPolicyError::Descriptor)?;
+    let bit = |set: bool, bit: u32| if set { bit } else { 0 };
+    let (policy, counts, dynamic) = match resource.descriptor {
+        CommandDescriptor::Compute {
+            dispatch,
+            max_buffer_bind_count,
+            max_threadgroup_memory_bind_count,
+            support_dynamic_attribute_stride,
+        } => (
+            COMPUTE
+                | match dispatch {
+                    ComputeDispatch::Threadgroups => GROUPS,
+                    ComputeDispatch::Threads => THREADS,
+                    ComputeDispatch::Both => GROUPS | THREADS,
+                },
+            max_buffer_bind_count | (max_threadgroup_memory_bind_count << 24),
+            support_dynamic_attribute_stride,
+        ),
+        // A render descriptor's object and mesh counts take the kernel and threadgroup counts'
+        // bytes.
+        CommandDescriptor::Render {
+            draws,
+            max_vertex_buffer_bind_count,
+            max_fragment_buffer_bind_count,
+            max_object_buffer_bind_count,
+            max_mesh_buffer_bind_count,
+            support_dynamic_attribute_stride,
+        } => (
+            RENDER
+                | bit(draws.primitives, DRAW)
+                | bit(draws.indexed, DRAW_INDEXED)
+                | bit(draws.patches, DRAW_PATCHES)
+                | bit(draws.indexed_patches, DRAW_INDEXED_PATCHES)
+                | bit(draws.mesh_threadgroups, DRAW_MESH_THREADGROUPS)
+                | bit(draws.mesh_threads, DRAW_MESH_THREADS),
+            max_object_buffer_bind_count
+                | (max_vertex_buffer_bind_count << 8)
+                | (max_fragment_buffer_bind_count << 16)
+                | (max_mesh_buffer_bind_count << 24),
+            support_dynamic_attribute_stride,
+        ),
+    };
+    let policy = policy
+        | bit(dynamic, DYNAMIC_STRIDE)
+        | bit(resource.inherit_pipeline_state, INHERIT_PIPELINE)
+        | bit(resource.inherit_buffers, INHERIT_BUFFERS);
+    let mut header = [0; POLICY_HEADER_BYTES];
+    for (bytes, word) in
+        header
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([resource.capacity, 0, policy, counts])
+    {
+        bytes.copy_from_slice(&word.to_le_bytes());
+    }
+    Ok(header)
+}
 
 /// One native resource registration. Descriptor policy is checked before encoding.
 pub struct NativeCommandPolicy {
     resource_id: NonZeroU64,
-    header: [u8; COMMAND_BUFFER_HEADER_BYTES],
+    header: [u8; POLICY_HEADER_BYTES],
 }
 
 impl NativeCommandPolicy {
     pub fn new(
         resource_id: NonZeroU64,
-        descriptor: &CommandDescriptor,
-        capacity: u32,
-        inheritance: Inheritance,
-    ) -> Result<Self, CommandBufferError> {
+        resource: &CommandBufferResource,
+    ) -> Result<Self, CommandPolicyError> {
         Ok(Self {
             resource_id,
-            header: descriptor.encode_header(capacity, inheritance)?,
+            header: policy_header(resource)?,
         })
     }
 }
@@ -38,16 +139,16 @@ pub struct NativeCommandPolicies {
 
 impl NativeCommandPolicies {
     const HEADER_BYTES: usize = 8;
-    const RECORD_BYTES: usize = 8 + COMMAND_BUFFER_HEADER_BYTES;
+    const RECORD_BYTES: usize = 8 + POLICY_HEADER_BYTES;
 
-    pub fn new(mut policies: Vec<NativeCommandPolicy>) -> Result<Self, CommandBufferError> {
-        let count = u32::try_from(policies.len()).map_err(|_| CommandBufferError::Length)?;
+    pub fn new(mut policies: Vec<NativeCommandPolicy>) -> Result<Self, CommandPolicyError> {
+        let count = u32::try_from(policies.len()).map_err(|_| CommandPolicyError::Length)?;
         policies.sort_unstable_by_key(|policy| policy.resource_id);
         if policies
             .windows(2)
             .any(|pair| pair[0].resource_id == pair[1].resource_id)
         {
-            return Err(CommandBufferError::Descriptor(
+            return Err(CommandPolicyError::Descriptor(
                 "duplicate native resource ID".into(),
             ));
         }
@@ -55,11 +156,11 @@ impl NativeCommandPolicies {
             .len()
             .checked_mul(Self::RECORD_BYTES)
             .and_then(|size| size.checked_add(Self::HEADER_BYTES))
-            .ok_or(CommandBufferError::Length)?;
+            .ok_or(CommandPolicyError::Length)?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(size)
-            .map_err(|_| CommandBufferError::Length)?;
+            .map_err(|_| CommandPolicyError::Length)?;
         bytes.extend_from_slice(&0u32.to_le_bytes());
         bytes.extend_from_slice(&count.to_le_bytes());
         for policy in policies {
@@ -126,20 +227,20 @@ fault:
     }
 
     /// Reject lookup faults, per-resource encoding faults, and changes to immutable policy.
-    pub fn validate_readback(&self, bytes: &[u8]) -> Result<(), CommandBufferError> {
+    pub fn validate_readback(&self, bytes: &[u8]) -> Result<(), CommandPolicyError> {
         if bytes.len() != self.bytes.len() {
-            return Err(CommandBufferError::Length);
+            return Err(CommandPolicyError::Length);
         }
         for offset in std::iter::once(0)
             .chain((Self::HEADER_BYTES + 8 + 4..bytes.len()).step_by(Self::RECORD_BYTES))
         {
             let fault = u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
             if fault != 0 {
-                return Err(CommandBufferError::EncodingFault(fault));
+                return Err(CommandPolicyError::EncodingFault(fault));
             }
         }
         if bytes != self.bytes {
-            return Err(CommandBufferError::HeaderPolicyMismatch);
+            return Err(CommandPolicyError::HeaderPolicyMismatch);
         }
         Ok(())
     }
@@ -148,21 +249,25 @@ fault:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use metal2vulkan::bind::indirect_commands::{ComputeDispatch, StateSource};
 
     fn policy(id: u64) -> NativeCommandPolicy {
         NativeCommandPolicy::new(
             NonZeroU64::new(id).unwrap(),
-            &CommandDescriptor::Compute {
-                dispatch: ComputeDispatch::Both,
-                max_buffer_bind_count: 0,
-                max_threadgroup_memory_bind_count: 0,
-                support_dynamic_attribute_stride: false,
-            },
-            1,
-            Inheritance {
-                pipeline: StateSource::Command,
-                buffers: StateSource::Command,
+            &CommandBufferResource {
+                buffer_binding: 0,
+                field_offset: 0,
+                capacity: 1,
+                execution_range: [0, 1],
+                inherit_pipeline_state: false,
+                inherit_buffers: false,
+                descriptor: CommandDescriptor::Compute {
+                    dispatch: ComputeDispatch::Both,
+                    max_buffer_bind_count: 0,
+                    max_threadgroup_memory_bind_count: 0,
+                    support_dynamic_attribute_stride: false,
+                },
+                commands: vec![],
+                execute: None,
             },
         )
         .unwrap()
@@ -264,7 +369,7 @@ mod tests {
         }
         assert_eq!(
             table.validate_readback(&table.bytes()[1..]),
-            Err(CommandBufferError::Length)
+            Err(CommandPolicyError::Length)
         );
     }
 }

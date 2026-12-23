@@ -435,7 +435,7 @@ fn this_builds_product_fingerprint_is_the_walk_over_the_product() {
         assert!(product.contains(Path::new(root_file)), "{root_file}");
     }
     // A module every product build compiles, and two only tests compile, by their declarations.
-    assert!(product.contains(Path::new("src/indirect_commands/host.rs")));
+    assert!(product.contains(Path::new("src/memory/roots.rs")));
     assert!(!product.contains(Path::new("src/pipeline/testing.rs")));
     assert!(!product.contains(Path::new("src/pipeline/api_tests.rs")));
     // The front end's crate by its module tree, its test-only modules left out, named through the

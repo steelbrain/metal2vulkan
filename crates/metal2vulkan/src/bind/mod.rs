@@ -22,8 +22,7 @@
 //!   `rasterization_rate_map_decoder` reads.
 //! - [`SamplerDescriptor`] is `MTLSamplerDescriptor`.
 //! - [`Dispatch`], [`DrawCall`], [`IndexBufferRef`] and [`StageInRegion`] state a dispatch, a
-//!   draw, its index buffer and the compute encoder's stage-in region in Metal's terms;
-//!   [`indirect_commands`] lays out an indirect command buffer's records.
+//!   draw, its index buffer and the compute encoder's stage-in region in Metal's terms.
 //! - [`function_table_header`] and [`function_table_entry_offset`] lay out the words of a
 //!   visible-function table's buffer, which a `visible_function_table` argument reads.
 //!
@@ -36,7 +35,6 @@ pub(crate) mod dispatch;
 pub(crate) mod etc_decode;
 pub(crate) mod graphics;
 pub(crate) mod heap;
-pub mod indirect_commands;
 pub(crate) mod mesh_arguments;
 pub(crate) mod neutral;
 pub(crate) mod pvrtc_decode;

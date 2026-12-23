@@ -41,15 +41,13 @@ pub(crate) mod spv;
 pub(crate) mod structurize;
 pub mod vk;
 
-// Beside the API modules: the host command-record format (`indirect_commands`, which no lowering
-// reads; validation's case model and Metal executor reach it as `bind::indirect_commands`), the
-// half-precision conversions, the `METAL2VULKAN_*` registry (which the `metal2vulkan` binary reads,
-// so it is `pub` and hidden in every build), and, for the crate's tests and test support only, the
-// SPIR-V binary parser. The external-tool runner is the dev-tools crate's (`devtools/`).
+// Beside the API modules: the half-precision conversions, the `METAL2VULKAN_*` registry (which the
+// `metal2vulkan` binary reads, so it is `pub` and hidden in every build), and, for the crate's
+// tests and test support only, the SPIR-V binary parser. The external-tool runner is the dev-tools
+// crate's (`devtools/`).
 #[doc(hidden)]
 pub mod env_vars;
 pub(crate) mod float16;
-pub(crate) mod indirect_commands;
 // The FALLBACK repro bundles the `metal2vulkan` binary writes (under
 // feature `cli`): `pub` and hidden, as `env_vars` is, not API.
 #[cfg(feature = "cli")]

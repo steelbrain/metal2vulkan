@@ -1844,12 +1844,9 @@ note's entry in the precision-note catalogue).
 
 ### Indirect command buffers
 
-An indirect command buffer's commands are records in ordinary buffer storage
-(`bind::indirect_commands`): one format whatever the descriptor, written by the CPU. A function
-writes the render commands section 1 names, into the records `pipeline::IndirectDrawLayout`
-states, and is refused any other encoder operation,
-`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
-The translator replays no records.
+An indirect command buffer's commands are records in ordinary buffer storage. A function writes
+the render commands section 1 names, into the records `pipeline::IndirectDrawLayout` states, and is
+refused any other encoder operation, `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
 
 ## 7. Caching
 

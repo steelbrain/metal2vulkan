@@ -484,27 +484,6 @@ surface! {
         enum EtcTexels N;
         fn function_table_entry_offset;
         fn function_table_header;
-        mod indirect_commands;
-    }
-    "bind::indirect_commands" => metal2vulkan::bind::indirect_commands {
-        enum Action E;
-        struct Bindings O;
-        struct BufferBinding E;
-        enum BufferStage E;
-        struct CommandBuffer O;
-        enum CommandBufferError E;
-        enum CommandDescriptor E;
-        struct CommandRecord E;
-        enum ComputeDispatch E;
-        struct Inheritance E;
-        enum RecordError E;
-        struct RecordView<'static> O;
-        struct RenderDraws E;
-        enum StateSource E;
-        const BINDING_COUNT;
-        const COMMAND_BUFFER_HEADER_BYTES;
-        const COMMAND_BYTES;
-        const THREADGROUP_BUFFER_ARGUMENT_COUNT;
     }
     "cache" => metal2vulkan::cache {
         type Hash256;
@@ -1713,7 +1692,6 @@ fn scanned_modules() -> Vec<&'static str> {
         "reflection",
         "pipeline",
         "bind",
-        "bind::indirect_commands",
         "cache",
         "metal",
         "metal::format",

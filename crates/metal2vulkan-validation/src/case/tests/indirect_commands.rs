@@ -204,17 +204,14 @@ fn pipeline_handles_require_unique_tokens_and_hash_the_template() {
 
 /// What the host encodes and executes: a case without it keeps its identity, one with it changes
 /// it; each rule of the host state is checked against the descriptor, the case's buffers and
-/// tokens, and the stage; and the host's records and the parent state are what the literal states,
-/// decoded back through the host contract after the producer.
+/// tokens, and the stage.
 #[test]
-fn host_commands_and_executions_validate_and_encode_their_records() {
+fn host_commands_and_executions_validate() {
     use crate::case::indirect_commands::{
         CommandBinding, CommandBufferResource, CommandDescriptor, ComputeDispatch, Execution,
         HostAction, HostCommand, HostStageInRegion, PipelineResource, PipelineTemplate,
         ThreadgroupLength,
     };
-    use metal2vulkan::bind::indirect_commands::{Action, BufferStage};
-    use std::num::NonZeroU64;
     let mut case = example();
     case.case_id = "22".repeat(32);
     // A 512-byte buffer a command binds at offset 256.
@@ -554,7 +551,7 @@ fn host_commands_and_executions_validate_and_encode_their_records() {
     });
     rejects(&tile, "a tile function's commands");
 
-    // The host's records, written into initialized storage and decoded as the producer left them.
+    // An execution's parent buffers, inherited.
     let mut inherited = inherit(Some(parent.clone()));
     let resource = &mut inherited.command_buffers[0];
     resource.inherit_buffers = true;
@@ -566,98 +563,17 @@ fn host_commands_and_executions_validate_and_encode_their_records() {
         attribute_stride: None,
     }];
     inherited.validate_literal_resources().unwrap();
-    let address = |buffer: u32| (buffer == 1).then_some(0x1_0001_0000);
-    for (resource, buffers) in [
-        (&case.command_buffers[0], Some(0x1_0001_0100)),
-        (&inherited.command_buffers[0], None),
-    ] {
-        let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-        resource.initialize_records(&mut bytes).unwrap();
-        resource.encode_host_records(&mut bytes, address).unwrap();
-        let records = resource
-            .validated_records(&bytes)
-            .unwrap()
-            .collect::<Vec<_>>();
-        assert_eq!(records.len(), 4);
-        for (index, record) in records.iter().enumerate() {
-            if index != 1 {
-                assert_eq!(record.action, Action::Empty, "{index}");
-                continue;
-            }
-            assert_eq!(
-                record.action,
-                Action::DispatchThreads {
-                    grid: [4, 1, 1],
-                    local_size: [4, 1, 1],
-                }
-            );
-            assert!(record.barrier);
-            assert_eq!(record.threadgroup_memory_lengths[0], 32);
-            let kernel = record.bindings.buffers(BufferStage::Kernel);
-            match buffers {
-                Some(at) => {
-                    assert_eq!(record.bindings.pipeline, NonZeroU64::new(7));
-                    assert_eq!(kernel[1].map(|b| b.address), Some(at));
-                }
-                None => {
-                    assert_eq!(record.bindings.pipeline, None);
-                    assert!(kernel.iter().all(Option::is_none));
-                }
-            }
-        }
-    }
-    // The stride form's stride and the stage-in region, as the record holds them.
-    let resource = &strided.command_buffers[0];
-    let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let record = resource.validated_records(&bytes).unwrap().nth(1).unwrap();
-    let kernel = record.bindings.buffers(BufferStage::Kernel)[1].expect("a buffer set");
-    assert_eq!(
-        (kernel.address, kernel.attribute_stride),
-        (0x1_0001_0100, Some(12))
-    );
-    assert_eq!(record.stage_in_region, [1, 2, 3, 4, 5, 6]);
-    // The parent state: absent when nothing executes, else the parent's token and buffers.
-    assert_eq!(produced.parent_bindings(address), Ok(None));
-    let parent_state = inherited.command_buffers[0]
-        .parent_bindings(address)
-        .unwrap()
-        .unwrap();
-    assert_eq!(parent_state.pipeline, NonZeroU64::new(9));
-    assert_eq!(
-        parent_state.buffers(BufferStage::Kernel)[3].map(|b| b.address),
-        Some(0x1_0001_0100)
-    );
-    assert!(inherited.command_buffers[0]
-        .parent_bindings(|_| None)
-        .is_err());
-    // A buffer without an address, or storage shorter than the capacity, writes nothing.
-    let mut bytes = vec![0; case.command_buffers[0].record_storage_bytes().unwrap()];
-    case.command_buffers[0]
-        .initialize_records(&mut bytes)
-        .unwrap();
-    assert!(case.command_buffers[0]
-        .encode_host_records(&mut bytes, |_| None)
-        .is_err());
-    let short = bytes.len() - 1;
-    assert!(case.command_buffers[0]
-        .encode_host_records(&mut bytes[..short], address)
-        .is_err());
 }
 
 /// Host-encoded render commands: a draw, a render pipeline token, and vertex and fragment buffers,
-/// each checked against the render descriptor's counts and family, encoded into the records the
-/// host contract decodes, with the parent's vertex and fragment buffers.
+/// each checked against the render descriptor's counts and family, with the parent's vertex and
+/// fragment buffers.
 #[test]
-fn host_render_commands_validate_and_encode_their_records() {
+fn host_render_commands_validate() {
     use crate::case::indirect_commands::{
-        authored_primitive, metal_primitive_type, CommandBinding, CommandBufferResource,
-        CommandDescriptor, Execution, HostAction, HostCommand, HostStageInRegion, PipelineTemplate,
-        ThreadgroupLength,
+        CommandBinding, CommandBufferResource, CommandDescriptor, Execution, HostAction,
+        HostCommand, HostStageInRegion, PipelineTemplate, ThreadgroupLength,
     };
-    use metal2vulkan::bind::indirect_commands::{Action, BufferBinding, BufferStage};
-    use std::num::NonZeroU64;
     let mut case = example();
     case.case_id = "22".repeat(32);
     case.stage = Stage::Vertex;
@@ -842,92 +758,19 @@ fn host_render_commands_validate_and_encode_their_records() {
         &kernel_parent,
         "kernel buffers are no stage of the commands the execution runs",
     );
-
-    // The records: the draw at its slot with its bindings, the parent's vertex and fragment
-    // buffers, each decoded back through the host contract.
-    let address = |buffer: u32| (buffer == 1).then_some(0x1_0001_0000);
-    let resource = &case.command_buffers[0];
-    let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let records = resource
-        .validated_records(&bytes)
-        .unwrap()
-        .collect::<Vec<_>>();
-    assert_eq!(records[0].action, Action::Empty);
-    assert_eq!(
-        records[1].action,
-        Action::DrawPrimitives {
-            primitive_type: metal_primitive_type(Primitive::TriangleStrip).as_raw(),
-            vertex_start: 3,
-            vertex_count: 4,
-            instance_count: 2,
-            base_instance: 1,
-        }
-    );
-    assert_eq!(records[1].bindings.pipeline, None);
-    assert_eq!(
-        records[1].bindings.buffers(BufferStage::Vertex)[1],
-        Some(BufferBinding {
-            address: 0x1_0001_0100,
-            attribute_stride: None,
-        })
-    );
-    assert_eq!(
-        records[1].bindings.buffers(BufferStage::Fragment)[0].map(|b| b.address),
-        Some(0x1_0001_0000)
-    );
-    let resource = &vertex_stride.command_buffers[0];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let record = resource.validated_records(&bytes).unwrap().nth(1).unwrap();
-    let vertex = record.bindings.buffers(BufferStage::Vertex)[1].expect("a buffer set");
-    assert_eq!(
-        (vertex.address, vertex.attribute_stride),
-        (0x1_0001_0100, Some(8))
-    );
-    let parent = inherited.command_buffers[0]
-        .parent_bindings(address)
-        .unwrap()
-        .unwrap();
-    assert_eq!(parent.pipeline, NonZeroU64::new(9));
-    assert_eq!(
-        parent.buffers(BufferStage::Vertex)[4].map(|b| b.address),
-        Some(0x1_0001_0100)
-    );
-    assert_eq!(
-        parent.buffers(BufferStage::Fragment)[3].map(|b| b.address),
-        Some(0x1_0001_0000)
-    );
-    // Every authored primitive is the Metal primitive type its record holds, and back.
-    for primitive in [
-        Primitive::Point,
-        Primitive::Line,
-        Primitive::LineStrip,
-        Primitive::Triangle,
-        Primitive::TriangleStrip,
-    ] {
-        assert_eq!(
-            authored_primitive(metal_primitive_type(primitive).as_raw()),
-            Some(primitive)
-        );
-    }
-    assert_eq!(authored_primitive(5), None);
 }
 
 /// Host-encoded indexed draws: the descriptor names its draw kinds (absent, draws of primitives
 /// alone, so earlier cases keep their identities), a draw needs its kind, and an indexed draw's
 /// index buffer is a case buffer whose indices lie aligned inside it, as Metal's validation and the
-/// runtime's setter require; its record holds the buffer's address plus the offset, the Metal index
-/// type, and a signed base vertex.
+/// runtime's setter require.
 #[test]
-fn host_indexed_draws_validate_and_encode_their_records() {
+fn host_indexed_draws_validate() {
     use crate::case::indirect_commands::{
-        metal_primitive_type, CommandBufferResource, CommandDescriptor, Execution, HostAction,
-        HostCommand, PipelineTemplate, RenderDraws,
+        CommandBufferResource, CommandDescriptor, Execution, HostAction, HostCommand,
+        PipelineTemplate, RenderDraws,
     };
     use crate::case::IndexType;
-    use metal2vulkan::bind::indirect_commands::Action;
     let mut case = example();
     case.case_id = "22".repeat(32);
     case.stage = Stage::Vertex;
@@ -1125,64 +968,18 @@ fn host_indexed_draws_validate_and_encode_their_records() {
         }
     })(&mut last.command_buffers[0]);
     last.validate_literal_resources().unwrap();
-
-    // The record: the index buffer's address plus the offset, the Metal index type, a signed base
-    // vertex, under a header whose policy allows indexed draws alone.
-    let address = |buffer: u32| (buffer == 2).then_some(0x2_0000);
-    let resource = &case.command_buffers[0];
-    let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let records = resource
-        .validated_records(&bytes)
-        .unwrap()
-        .collect::<Vec<_>>();
-    assert_eq!(
-        records[0].action,
-        Action::DrawIndexedPrimitives {
-            primitive_type: metal_primitive_type(Primitive::Point).as_raw(),
-            index_count: 6,
-            index_type: 0,
-            index_buffer: 0x2_0004,
-            instance_count: 2,
-            base_vertex: -3,
-            base_instance: 1,
-        }
-    );
-    assert_eq!(
-        resource.descriptor.product(),
-        metal2vulkan::bind::indirect_commands::CommandDescriptor::Render {
-            draws: metal2vulkan::bind::indirect_commands::RenderDraws {
-                primitives: false,
-                indexed: true,
-                patches: false,
-                indexed_patches: false,
-                mesh_threadgroups: false,
-                mesh_threads: false,
-            },
-            max_vertex_buffer_bind_count: 2,
-            max_fragment_buffer_bind_count: 0,
-            max_object_buffer_bind_count: 0,
-            max_mesh_buffer_bind_count: 0,
-            support_dynamic_attribute_stride: false,
-        }
-    );
-    // An index buffer without an address writes nothing.
-    assert!(resource.encode_host_records(&mut bytes, |_| None).is_err());
 }
 
 /// Host-encoded patch draws: a draw needs its kind; its patch index buffer, where it names one, is
 /// a case buffer whose indices lie aligned inside it, and its factor buffer a case buffer at an
 /// offset and an instance stride that are multiples of 4, as Metal's validation and the runtime's
-/// setter require; its record holds each buffer's address plus its offset (0 for no patch index
-/// buffer) and the factor scale 1.
+/// setter require.
 #[test]
-fn host_patch_draws_validate_and_encode_their_records() {
+fn host_patch_draws_validate() {
     use crate::case::indirect_commands::{
         CommandBufferResource, CommandDescriptor, Execution, HostAction, HostCommand,
         PipelineTemplate, RenderDraws,
     };
-    use metal2vulkan::bind::indirect_commands::Action;
     let mut case = example();
     case.case_id = "23".repeat(32);
     case.stage = Stage::Vertex;
@@ -1386,53 +1183,6 @@ fn host_patch_draws_validate_and_encode_their_records() {
         }),
         "multiple of 4",
     );
-
-    // The record: each buffer's address plus its offset, the scale 1, under a header whose policy
-    // allows patch draws alone.
-    let address = |buffer: u32| match buffer {
-        2 => Some(0x2_0000),
-        3 => Some(0x3_0000),
-        _ => None,
-    };
-    let resource = &case.command_buffers[0];
-    let mut bytes = vec![0; resource.record_storage_bytes().unwrap()];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let records = resource
-        .validated_records(&bytes)
-        .unwrap()
-        .collect::<Vec<_>>();
-    assert_eq!(
-        records[0].action,
-        Action::DrawPatches {
-            control_points: 1,
-            patch_start: 1,
-            patch_count: 2,
-            patch_index_buffer: 0x2_000c,
-            instance_count: 2,
-            base_instance: 5,
-            factor_buffer: 0x3_0008,
-            factor_instance_stride: 16,
-            factor_scale: 1.0f32.to_bits(),
-        }
-    );
-    let mut unindexed_case = case.clone();
-    unindexed_case.command_buffers[0].commands[0].action = Some(unindexed);
-    let resource = &unindexed_case.command_buffers[0];
-    resource.initialize_records(&mut bytes).unwrap();
-    resource.encode_host_records(&mut bytes, address).unwrap();
-    let record = resource.validated_records(&bytes).unwrap().next().unwrap();
-    assert!(matches!(
-        record.action,
-        Action::DrawPatches {
-            patch_index_buffer: 0,
-            ..
-        }
-    ));
-    // A factor buffer without an address writes nothing.
-    assert!(resource
-        .encode_host_records(&mut bytes, |buffer| (buffer == 2).then_some(0x2_0000))
-        .is_err());
 }
 
 /// Executed command buffers run in key order on both executors: a case's identity sorts its command
@@ -1506,16 +1256,14 @@ fn executed_command_buffers_run_in_identity_order() {
 /// A render descriptor of mesh draws: its draw kinds and object and mesh counts serialize only
 /// where set, so the cases written before them keep their identities, and change a case's
 /// identity where set; an execution's parent object and mesh buffers are admitted only on a
-/// buffer that allows mesh draws and inherits buffers, and bind at their own stages; a
-/// host-encoded barrier needs mesh draws, and on a buffer of them is not modelled.
+/// buffer that allows mesh draws and inherits buffers; a host-encoded barrier needs mesh draws,
+/// and on a buffer of them is not modelled.
 #[test]
 fn mesh_draw_descriptors_keep_identities_and_admit_object_and_mesh_parents() {
     use crate::case::indirect_commands::{
         CommandBinding, CommandBufferResource, CommandDescriptor, Execution, HostCommand,
         PipelineTemplate, RenderDraws,
     };
-    use metal2vulkan::bind::indirect_commands::BufferStage;
-    use std::num::NonZeroU64;
     let mut case = example();
     case.case_id = "22".repeat(32);
     case.buffers = vec![
@@ -1621,22 +1369,6 @@ fn mesh_draw_descriptors_keep_identities_and_admit_object_and_mesh_parents() {
         *max_object_buffer_bind_count = 2;
     }
     assert_ne!(counted.computed_case_id().unwrap(), identity);
-
-    // The parent's object and mesh buffers bind at their own stages.
-    let address = |buffer: u32| (buffer == 1).then_some(0x2_0000_0000);
-    let state = case.command_buffers[0]
-        .parent_bindings(address)
-        .unwrap()
-        .unwrap();
-    assert_eq!(state.pipeline, NonZeroU64::new(4));
-    assert_eq!(
-        state.buffers(BufferStage::Object)[0].map(|b| b.address),
-        Some(0x2_0000_0100)
-    );
-    assert_eq!(
-        state.buffers(BufferStage::Mesh)[1].map(|b| b.address),
-        Some(0x2_0000_0100)
-    );
 
     let rejects = |change: &dyn Fn(&mut CommandBufferResource), what: &str| {
         let mut variant = case.clone();
