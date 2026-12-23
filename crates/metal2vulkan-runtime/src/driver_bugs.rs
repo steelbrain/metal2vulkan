@@ -226,6 +226,23 @@ const ROWS: &[Row] = rows! {
         versions: 0x8034_a003..,
         repro: "crates/metal2vulkan-devtools/examples/drawless_resolve_repro.rs",
     },
+    // lavapipe: `subpassLoad` of an input attachment reads layer 0 for the fragments of every
+    // layer where the subpass has no view mask, where Vulkan reads it at the fragment's layer
+    // (vkspec 1.4.366, `VkSubpassDescription`). At Mesa 26.2.4 all 256 texels of the repro's second
+    // layer read the first one's, `gl_Layer` right in both; an RTX 5080 Laptop GPU reads both
+    // right. By the driver's source, read and not built with a change: the read's layer is the
+    // view index, 0 without multiview (`try_lower_input_load`,
+    // src/gallium/frontends/lavapipe/lvp_nir_lower_input_attachments.c), and the same line stands
+    // in 26.3. Not measured: every other version, so the range is the whole of the driver, as a
+    // missed one draws a wrong picture and one too many costs a copy. No fixed driver is known, so
+    // the range stays open. There a pass of more than one layer has no input attachments
+    // (`render_pass::own_inputs`).
+    DriverBug {
+        bug: DriverBug::LayeredInputReads,
+        driver: vk::DriverId::MESA_LLVMPIPE,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/input_attachment_layer_repro.rs",
+    },
 };
 
 /// The bugs of the rows that apply to a driver of ID `driver` at version `version`, in the table's

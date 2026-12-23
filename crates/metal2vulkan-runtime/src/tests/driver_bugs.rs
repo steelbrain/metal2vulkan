@@ -43,7 +43,8 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 /// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; the
 /// raster-order writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each
 /// at every version, and the input attachment reads row on Qualcomm's from
-/// [`QUALCOMM_512_800_64`] and the drawless resolve row from [`QUALCOMM_512_842_3`].
+/// [`QUALCOMM_512_800_64`] and the drawless resolve row from [`QUALCOMM_512_842_3`]; and the
+/// layered input reads row on lavapipe at every version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
@@ -68,6 +69,7 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
         ],
         vk::DriverId::QUALCOMM_PROPRIETARY => &[DriverBug::RasterOrderWrites],
         MESA_KOSMICKRISP => &[DriverBug::IndirectPatchInstances],
+        vk::DriverId::MESA_LLVMPIPE => &[DriverBug::LayeredInputReads],
         _ => &[],
     }
 }
@@ -90,7 +92,8 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// GPUs. The drawless resolve row starts at 512.842.3 and stays open.
 /// The indirect patch instances row applies to KosmicKrisp at Mesa 26.3.1, where a later
 /// instance's patches ran on an earlier one's control points, and at every version below and past
-/// it, and not to MoltenVK's ID, which drives the same GPUs.
+/// it, and not to MoltenVK's ID, which drives the same GPUs. The layered input reads row applies to
+/// lavapipe at every version and to no other driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -209,8 +212,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// where it names NVIDIA's proprietary driver or Intel's for Windows, the raster-order writes row
 /// where it names Qualcomm's, the input attachment reads row there from 512.800.64,
 /// the drawless resolve row there from 512.842.3, the indirect
-/// patch instances row where it names KosmicKrisp, and no row elsewhere. Its capabilities line is
-/// printed, for the leg's log.
+/// patch instances row where it names KosmicKrisp, the layered input reads row where it names
+/// lavapipe, and no row elsewhere. Its capabilities line is printed, for the leg's log.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_of_the_cfgs_kind_holds_its_drivers_rows() {

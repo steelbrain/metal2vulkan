@@ -9281,6 +9281,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::CaptureReplay	CaptureReplay
 variant	metal2vulkan-runtime::floor::DriverBug::DrawlessResolve	DrawlessResolve
 variant	metal2vulkan-runtime::floor::DriverBug::IndirectPatchInstances	IndirectPatchInstances
 variant	metal2vulkan-runtime::floor::DriverBug::InputAttachmentReads	InputAttachmentReads
+variant	metal2vulkan-runtime::floor::DriverBug::LayeredInputReads	LayeredInputReads
 variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitch
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries

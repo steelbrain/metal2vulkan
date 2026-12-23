@@ -1521,6 +1521,13 @@ pub enum DriverBug {
     /// draws nothing. The encoder resolves such colours by `vkCmdResolveImage`
     /// where both images support the transfer in the attachment format.
     DrawlessResolve,
+    /// lavapipe (`VK_DRIVER_ID_MESA_LLVMPIPE`), every version: an input attachment of a layered
+    /// rendering without multiview is read at layer 0 by the fragments of every layer. Measured
+    /// at Mesa 26.2.4; the row holds every other version too, where the fault is not measured. A
+    /// pass of more than one layer takes no colour as its own input there: a fetch or a read of
+    /// one goes through a copy, and a state whose fragment function blends over such an input is
+    /// refused in it.
+    LayeredInputReads,
 }
 
 /// No Metal counterpart: one item of the floor that a device lacks.

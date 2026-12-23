@@ -1488,8 +1488,8 @@ impl Pass {
                 .map(|t| t.texture.hazard_id())
         });
         loop {
-            let no_inputs =
-                !device.core().capabilities.feedback_loop && !crate::render_pass::own_inputs(self);
+            let no_inputs = !device.core().capabilities.feedback_loop
+                && !crate::render_pass::own_inputs(device.core(), self);
             let mut swapped = false;
             for (i, slot) in self.colors.iter_mut().enumerate() {
                 let Some(t) = slot else { continue };

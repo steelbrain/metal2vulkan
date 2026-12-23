@@ -761,9 +761,11 @@ pub(crate) fn own_input(t: &Target) -> bool {
 }
 
 /// Whether `pass` renders through the own inputs form: each colour attachment (including any
-/// second plane) below [`IN_PLACE_COLORS`] is its own input ([`own_input`]).
-pub(crate) fn own_inputs(pass: &Pass) -> bool {
+/// second plane) below [`IN_PLACE_COLORS`] is its own input ([`own_input`]), and the driver reads
+/// an input at the layer the fragment renders (`DriverBug::LayeredInputReads`).
+pub(crate) fn own_inputs(core: &Core, pass: &Pass) -> bool {
     pass.input_colors().flatten().all(own_input)
+        && (pass.layers == 1 || !core.has_bug(crate::floor::DriverBug::LayeredInputReads))
 }
 
 /// Transient multisample colours, each resolved into a persistent texture. A copy out of a
@@ -1134,7 +1136,7 @@ pub(crate) fn begun(core: &Arc<Core>, pass: &Pass, defer: bool) -> Result<Begun,
         (push(into), mode(depth_resolve), mode(stencil_resolve))
     });
     // Of the own inputs form, each colour attachment (and second plane) below the bound is its own input.
-    let inputs = own_inputs(pass);
+    let inputs = own_inputs(core, pass);
     let bound = colors.len().min(IN_PLACE_COLORS as usize);
     let input_refs = inputs.then(|| colors[..bound].to_vec());
     let mut shape = Shape {

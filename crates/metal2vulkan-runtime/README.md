@@ -8657,7 +8657,10 @@ cache is answered compile-required on both.
   format query offers it beside the rest, a linear image in place (a texture over a buffer, a
   surface plane) where its linear tiling's features hold the colour attachment and its query
   offers it, its bytes still where they were, and its home is the general layout where it would
-  be the attachment layout. A drawable takes it where its swapchain's images do. A fragment
+  be the attachment layout. A drawable takes it where its swapchain's images do. On lavapipe a
+  pass of more than one layer has no inputs, by the driver-bug row
+  `floor::DriverBug::LayeredInputReads`: at Mesa 26.2.4 the fragments of every layer read layer 0
+  of one. A fragment
   function that needs an `RGB10A8_2P_XR10` alpha input has only the own inputs form.
   Every other render pipeline content makes its `VkPipeline`s against both forms of its
   attachment formats and samples, each make of one form's making the other form's of the same
