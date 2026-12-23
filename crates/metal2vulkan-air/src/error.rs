@@ -659,7 +659,7 @@ impl fmt::Display for Unsupported {
 }
 
 /// A Metal-level feature (or input construct) that was refused: the front end's own refusals
-/// ([`Unsupported`]) and the translator's share it.
+/// (`Unsupported`) and the translator's share it.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Feature {
