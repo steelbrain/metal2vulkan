@@ -31,9 +31,9 @@
 
 use super::{BlitCommandEncoder, BlitOption, BufferLayout, Side, Span, TexturePlace};
 use crate::buffer::{Buffer, BufferObject};
+use crate::command::Building;
 use crate::counters::{home_moves, Metric};
 use crate::error::{Error, Gap, Refusal, TextureBytesCause};
-use crate::hazard::Access;
 use crate::over::Reached;
 use crate::own::{sample_write, DrawKey, SampleRun};
 use crate::pipeline::PUSH_STAGES;
@@ -284,55 +284,8 @@ impl BlitCommandEncoder {
             }
         };
         let building = self.building();
-        // The copy's segment marks what it does and takes the copies back owed to it, as a copy
-        // command's does (`record_buffer_copies`).
-        building.open_segment()?;
-        building.keep_texture(texture);
-        building.keep(buffer);
-        let mut backs = Vec::new();
-        building.managed_reach(buffer, &mut backs);
-        building.managed_backs(backs)?;
-        match into_image {
-            true => building.wrote_texture_managed(texture),
-            false => building.wrote_managed(buffer),
-        }
-        let (into, out) = match into_image {
-            true => (Access::Write, Access::Read),
-            false => (Access::Read, Access::Write),
-        };
-        if building.aliased() {
-            building.places(|| {
-                [
-                    (texture.object().placement(), into),
-                    (buffer.object().placement(), out),
-                ]
-                .into_iter()
-            })?;
-        }
-        let overs = match into_image {
-            true => [
-                (Reached::Texture(texture.object()), Access::ReadWrite),
-                (Reached::Buffer(buffer.span()), Access::Read),
-            ],
-            false => [
-                (Reached::Texture(texture.object()), Access::Read),
-                (Reached::Buffer(buffer.span()), Access::ReadWrite),
-            ],
-        };
-        building.overs_before(overs, false)?;
-        let command = building.ordered_command()?;
-        building.overs_after(overs, false);
-        let host = match into_image {
-            true => texture.host_reads(),
-            false => buffer.is_shared(),
-        };
-        if host {
-            building.wrote_host();
-        }
-        match into_image {
-            true => building.wrote_texture(texture),
-            false => building.wrote_buffer(buffer),
-        }
+        let sides = (texture, Reached::Texture(texture.object()), buffer);
+        let command = building.copy_command(sides, into_image, Building::ordered_command)?;
         let earlier = [memory_barrier(Reach::Commands)];
         let device = &core.device;
         match work {
