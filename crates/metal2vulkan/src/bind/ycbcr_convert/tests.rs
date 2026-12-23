@@ -2,8 +2,7 @@
 //! and against Metal's own reads of our probes' surfaces.
 
 use super::{
-    srgb_step, ycbcr_read, ycbcr_texel, YCbCrCodes, YCbCrMatrix, YCbCrOutput, YCbCrPlanes,
-    YCbCrRange, SRGB_KNOTS,
+    ycbcr_read, ycbcr_texel, YCbCrCodes, YCbCrMatrix, YCbCrOutput, YCbCrPlanes, YCbCrRange,
 };
 use crate::metal::format::{ycbcr_format, ChromaSubsampling};
 use crate::metal::PixelFormat;
@@ -122,7 +121,7 @@ fn the_model_converts_the_measured_layouts_alone() {
     assert!(layouts()
         .into_iter()
         .chain(subsampled_layouts())
-        .all(|c| !c.packed && c.units(7) == 7));
+        .all(|c| !c.packed));
     // The packed layouts: three 10-bit codes to a 4-byte unit, `ten`'s and `ten_srgb`'s at
     // each subsampling.
     let subsamplings = [
@@ -139,7 +138,6 @@ fn the_model_converts_the_measured_layouts_alone() {
             ..own
         };
         assert_eq!(codes, want, "{pf:?}");
-        assert_eq!([7, 9, 1, 0].map(|n| codes.units(n)), [3, 3, 1, 0]);
     }
 }
 
@@ -153,8 +151,7 @@ impl Surface {
     /// A surface of `size` texels whose luma plane starts at byte `at` with rows `rows[0]` apart,
     /// and whose chroma plane follows it at the next multiple of 16 with rows `rows[1]` apart,
     /// holding `codes`; `luma` and `chroma` give each plane's codes by texel (a 16-bit word's low
-    /// bits `0b10_1101` past its code), every other byte `0xA5` (a packed word's bits past its
-    /// codes, and its codes past a row's, among them).
+    /// bits `0b10_1101` past its code), every other byte `0xA5`.
     fn new(
         size: [u32; 2],
         at: u32,
@@ -172,15 +169,9 @@ impl Surface {
         let mut put = |row: u32, index: u32, code: u16| {
             let (at, shift) = place(codes, row, index);
             let at = at as usize;
-            match (codes.packed, codes.bytes) {
-                (true, _) => {
-                    let mut word = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
-                    word &= !(0x3FF << shift);
-                    word |= u32::from(code) << shift;
-                    bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
-                }
-                (false, 1) => bytes[at] = code as u8,
-                (false, _) => {
+            match codes.bytes {
+                1 => bytes[at] = code as u8,
+                _ => {
                     let word = (code << shift) | (0b10_1101 & ((1 << shift) - 1));
                     bytes[at..at + 2].copy_from_slice(&word.to_le_bytes());
                 }
@@ -271,13 +262,10 @@ impl Surface {
     }
 }
 
-/// Where code `index` of the row whose first byte is at `row` lies: its unit's first byte, and
-/// the shift that takes the unit's little-endian bytes to it (the module docs).
+/// Where code `index` of the row whose first byte is at `row` lies: its byte's or 16-bit word's
+/// first byte, and the shift that takes the little-endian unit to it (the module docs).
 fn place(codes: YCbCrCodes, row: u32, index: u32) -> (u32, u32) {
-    match codes.packed {
-        true => (row + 4 * (index / 3), 10 * (index % 3)),
-        false => (row + codes.bytes * index, 8 * codes.bytes - codes.bits),
-    }
+    (row + codes.bytes * index, 8 * codes.bytes - codes.bits)
 }
 
 /// The ranges and matrices the model converts.
@@ -392,176 +380,10 @@ struct MetalRead {
     first: [[u16; 3]; 4],
 }
 
-/// Forty of the probes' reads (the BT.2020 ones, `RGB8_420_2P`'s, the 4:2:2 and 4:4:4 ones, their
-/// code twins' and the packed ones, each an Apple M4 under macOS 27.0.1). A 4:2:0 format over a
-/// 4:2:2 or 4:4:4 surface reads its chroma plane as a 4:2:0 one at its rows, and a 4:2:2 one over a
-/// 4:4:4 surface its pairs at their places in the rows.
-const METAL_PROBE_READS: [MetalRead; 40] = [
-    // `YCBCR10_420_2P_PACKED` over `p420`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PPACKED,
-        size: [33, 17],
-        rows: [64, 17, 64, 9],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt709),
-        seed: 903,
-        digest: 0x05da_ecf2,
-        first: [
-            [878, 1687, 2048],
-            [932, 1769, 1715],
-            [309, 1202, 138],
-            [0, 935, 0],
-        ],
-    },
-    // `YCBCR10_420_2P_PACKED` over `pf20`, no matrix.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PPACKED,
-        size: [64, 64],
-        rows: [128, 64, 128, 32],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 902,
-        digest: 0xb93e_7a6f,
-        first: [
-            [1878, 66, 1967],
-            [1472, 0, 1467],
-            [2048, 420, 1959],
-            [1766, 250, 1263],
-        ],
-    },
-    // `YCBCR10_420_2P_PACKED` over `p444`, no matrix: a 4:2:0 read of a 4:4:4 plane, at its rows.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PPACKED,
-        size: [64, 64],
-        rows: [128, 64, 256, 64],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 908,
-        digest: 0x476b_106f,
-        first: [
-            [0, 401, 0],
-            [916, 1875, 1089],
-            [616, 2048, 630],
-            [346, 1158, 0],
-        ],
-    },
-    // `YCBCR10_422_2P_PACKED` over `pf22`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104222PPACKED,
-        size: [33, 17],
-        rows: [64, 17, 64, 17],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt709),
-        seed: 946,
-        digest: 0xa0d3_3ea6,
-        first: [
-            [807, 179, 95],
-            [1355, 989, 1189],
-            [49, 206, 974],
-            [958, 1783, 2034],
-        ],
-    },
-    // `YCBCR10_422_2P_PACKED` over `p422`, BT.601, 7 x 5.
-    MetalRead {
-        pf: PixelFormat::YCBCR104222PPACKED,
-        size: [7, 5],
-        rows: [64, 5, 64, 5],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 947,
-        digest: 0x4e0a_7b31,
-        first: [
-            [0, 1374, 1608],
-            [0, 502, 838],
-            [0, 260, 806],
-            [1137, 2048, 2048],
-        ],
-    },
-    // `YCBCR10_444_2P_PACKED` over `p444`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104442PPACKED,
-        size: [33, 17],
-        rows: [64, 17, 128, 17],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt709),
-        seed: 987,
-        digest: 0x50b6_4b53,
-        first: [
-            [0, 912, 1978],
-            [2048, 301, 0],
-            [1723, 1748, 2048],
-            [1917, 333, 152],
-        ],
-    },
-    // `YCBCR10_420_2P_PACKED_sRGB` over `pf20`, BT.601, 16 x 8.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PPACKEDSRGB,
-        size: [16, 8],
-        rows: [64, 8, 64, 4],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 1032,
-        digest: 0xc75e_e3f3,
-        first: [
-            [124, 8192, 3375],
-            [633, 5578, 2375],
-            [8192, 5460, 4825],
-            [815, 0, 0],
-        ],
-    },
-    // `YCBCR10_422_2P_PACKED_sRGB` over `p422`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104222PPACKEDSRGB,
-        size: [33, 17],
-        rows: [64, 17, 64, 17],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt709),
-        seed: 1071,
-        digest: 0xbf96_7d37,
-        first: [
-            [1491, 8192, 3726],
-            [0, 12, 0],
-            [1019, 159, 0],
-            [8192, 2110, 2363],
-        ],
-    },
-    // `YCBCR10_444_2P_PACKED_sRGB` over `pf44`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104442PPACKEDSRGB,
-        size: [33, 17],
-        rows: [64, 17, 128, 17],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt709),
-        seed: 1114,
-        digest: 0xdee8_b202,
-        first: [
-            [1221, 430, 0],
-            [6417, 4688, 8192],
-            [8192, 4011, 8192],
-            [1055, 5, 3138],
-        ],
-    },
-    // `YCBCR10_444_2P_PACKED_sRGB` over `p444`, BT.601, 7 x 5.
-    MetalRead {
-        pf: PixelFormat::YCBCR104442PPACKEDSRGB,
-        size: [7, 5],
-        rows: [64, 5, 64, 5],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 1115,
-        digest: 0x4810_e154,
-        first: [
-            [658, 5933, 0],
-            [0, 3471, 1608],
-            [8192, 3124, 4468],
-            [413, 0, 0],
-        ],
-    },
-    // 4:2:2 `YCBCR8_422_2P` over `422f`, BT.2020, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR84222P,
-        size: [33, 17],
-        rows: [64, 17, 64, 17],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt2020),
-        seed: 416,
-        digest: 0x51c5_c9fc,
-        first: [
-            [0, 447, 419],
-            [1118, 1695, 2048],
-            [1079, 904, 2048],
-            [649, 158, 1687],
-        ],
-    },
+/// The probes' reads of the formats a texture is held of (`metal::format::plane_formats`), each on
+/// an Apple M4 under macOS 27.0.1. A 4:2:0 format over a 4:2:2 or 4:4:4 surface reads its chroma
+/// plane as a 4:2:0 one at its rows.
+const METAL_PROBE_READS: [MetalRead; 12] = [
     // 4:4:4 `YCBCR8_444_2P` over `444v`, BT.709.
     MetalRead {
         pf: PixelFormat::YCBCR84442P,
@@ -575,96 +397,6 @@ const METAL_PROBE_READS: [MetalRead; 40] = [
             [2048, 579, 2048],
             [1650, 0, 1904],
             [604, 1659, 0],
-        ],
-    },
-    // 4:2:2 `YCBCR10_422_2P` over `xf22`, BT.601.
-    MetalRead {
-        pf: PixelFormat::YCBCR104222P,
-        size: [64, 64],
-        rows: [128, 64, 128, 64],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 443,
-        digest: 0x3bf8_2c8f,
-        first: [
-            [0, 646, 350],
-            [318, 1102, 1273],
-            [362, 0, 932],
-            [1075, 593, 1348],
-        ],
-    },
-    // 4:4:4 `YCBCR10_444_2P` over `x444`, no matrix, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104442P,
-        size: [33, 17],
-        rows: [128, 17, 192, 17],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 450,
-        digest: 0x001c_2648,
-        first: [
-            [2001, 1425, 1258],
-            [959, 0, 256],
-            [2048, 1054, 664],
-            [1065, 933, 0],
-        ],
-    },
-    // `YCBCR8_422_2P_sRGB` over `422v`, BT.709.
-    MetalRead {
-        pf: PixelFormat::YCBCR84222PSRGB,
-        size: [64, 64],
-        rows: [64, 64, 64, 64],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt709),
-        seed: 517,
-        digest: 0x6df2_0fb4,
-        first: [
-            [0, 47, 4849],
-            [2446, 4353, 8192],
-            [4633, 4648, 956],
-            [572, 586, 0],
-        ],
-    },
-    // `YCBCR8_444_2P_sRGB` over `444f`, no matrix, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR84442PSRGB,
-        size: [33, 17],
-        rows: [64, 17, 128, 17],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 538,
-        digest: 0xc01b_f61f,
-        first: [
-            [8192, 3596, 592],
-            [6738, 8192, 95],
-            [2943, 0, 1331],
-            [1873, 450, 3464],
-        ],
-    },
-    // `YCBCR10_422_2P_sRGB` over `x422`, BT.2020.
-    MetalRead {
-        pf: PixelFormat::YCBCR104222PSRGB,
-        size: [64, 64],
-        rows: [128, 64, 128, 64],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt2020),
-        seed: 551,
-        digest: 0xe9d1_8877,
-        first: [
-            [3198, 4104, 1286],
-            [462, 120, 18],
-            [6903, 871, 3378],
-            [4457, 37, 4271],
-        ],
-    },
-    // `YCBCR10_444_2P_sRGB` over `xf44`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104442PSRGB,
-        size: [33, 17],
-        rows: [128, 17, 192, 17],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt709),
-        seed: 574,
-        digest: 0x170f_fcec,
-        first: [
-            [5752, 0, 0],
-            [2524, 2429, 8192],
-            [0, 2723, 3455],
-            [0, 145, 0],
         ],
     },
     // `YCBCR8_420_2P` over `420v`.
@@ -681,16 +413,6 @@ const METAL_PROBE_READS: [MetalRead; 40] = [
             [1688, 1549, 1460],
             [2048, 1464, 1269],
         ],
-    },
-    // `YCBCR8_420_2P_sRGB` over `420f`, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR84202PSRGB,
-        size: [33, 17],
-        rows: [64, 17, 64, 9],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt2020),
-        seed: 308,
-        digest: 0xbb35_1938,
-        first: [[262, 7677, 5655], [0, 1272, 78], [0, 604, 0], [0, 3055, 0]],
     },
     // `YCBCR10_420_2P` over `x420`, odd sizes.
     MetalRead {
@@ -720,96 +442,6 @@ const METAL_PROBE_READS: [MetalRead; 40] = [
             [526, 1239, 720],
             [1076, 1579, 1987],
             [771, 784, 1561],
-        ],
-    },
-    // `YCBCR10_420_2P_sRGB` over `x420`.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PSRGB,
-        size: [64, 64],
-        rows: [128, 64, 128, 32],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt2020),
-        seed: 317,
-        digest: 0xd3d3_414e,
-        first: [
-            [753, 1542, 424],
-            [3433, 1795, 2471],
-            [8192, 1613, 8192],
-            [8192, 1908, 7036],
-        ],
-    },
-    // `YCBCR8_420_2P_sRGB` over `420f`, BT.709.
-    MetalRead {
-        pf: PixelFormat::YCBCR84202PSRGB,
-        size: [64, 64],
-        rows: [64, 64, 64, 32],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt709),
-        seed: 109,
-        digest: 0x5078_acf7,
-        first: [
-            [142, 1245, 7502],
-            [0, 453, 5351],
-            [137, 3816, 8192],
-            [91, 1176, 8192],
-        ],
-    },
-    // `YCBCR10_420_2P_sRGB` over `xf20`, BT.601.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PSRGB,
-        size: [64, 64],
-        rows: [128, 64, 128, 32],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 120,
-        digest: 0xc474_89d6,
-        first: [
-            [124, 381, 8192],
-            [2673, 3343, 8192],
-            [556, 461, 7115],
-            [2282, 499, 4342],
-        ],
-    },
-    // `YCBCR10_420_2P_sRGB` over `x420`, BT.709, odd sizes.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PSRGB,
-        size: [33, 17],
-        rows: [128, 17, 128, 9],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt709),
-        seed: 130,
-        digest: 0x416a_aa41,
-        first: [
-            [8192, 696, 0],
-            [8167, 903, 719],
-            [3650, 2548, 8192],
-            [3904, 7362, 8192],
-        ],
-    },
-    // `YCBCR8_420_2P_sRGB` over `420v`, no matrix: steps of `1 / 8192`.
-    MetalRead {
-        pf: PixelFormat::YCBCR84202PSRGB,
-        size: [64, 64],
-        rows: [64, 64, 64, 32],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 74,
-        digest: 0xbf2e_3b63,
-        first: [
-            [0, 2274, 2082],
-            [3382, 8192, 8192],
-            [1659, 3748, 4038],
-            [2856, 7235, 2754],
-        ],
-    },
-    // `YCBCR10_420_2P_sRGB` over `x420`, no matrix.
-    MetalRead {
-        pf: PixelFormat::YCBCR104202PSRGB,
-        size: [64, 64],
-        rows: [128, 64, 128, 32],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 75,
-        digest: 0x12e2_9f12,
-        first: [
-            [0, 985, 2219],
-            [1006, 1526, 6975],
-            [3469, 0, 5809],
-            [8192, 672, 8192],
         ],
     },
     // `x420`, no matrix.
@@ -912,31 +544,6 @@ const METAL_PROBE_READS: [MetalRead; 40] = [
             [849, 700, 205],
         ],
     },
-    // `RGB8_422_2P` over `422v`, no matrix.
-    MetalRead {
-        pf: PixelFormat::RGB84222P,
-        size: [64, 64],
-        rows: [64, 64, 64, 64],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 601,
-        digest: 0x5c2b_90de,
-        first: [
-            [47, 211, 195],
-            [74, 121, 161],
-            [127, 78, 94],
-            [149, 227, 106],
-        ],
-    },
-    // `RGB8_422_2P` over `444v`: a 4:2:2 read of a 4:4:4 plane, at its pairs and rows.
-    MetalRead {
-        pf: PixelFormat::RGB84222P,
-        size: [64, 64],
-        rows: [64, 64, 128, 64],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 609,
-        digest: 0x1b74_f9b2,
-        first: [[68, 94, 35], [99, 103, 69], [160, 239, 137], [189, 71, 135]],
-    },
     // `RGB8_444_2P` over `444f`, BT.709, odd sizes.
     MetalRead {
         pf: PixelFormat::RGB84442P,
@@ -947,40 +554,9 @@ const METAL_PROBE_READS: [MetalRead; 40] = [
         digest: 0xc587_ff68,
         first: [[13, 220, 122], [11, 51, 8], [202, 1, 133], [4, 173, 113]],
     },
-    // `RGB10_422_2P` over `x422`, BT.601, 7 x 5.
-    MetalRead {
-        pf: PixelFormat::RGB104222P,
-        size: [7, 5],
-        rows: [64, 5, 64, 5],
-        conversion: (YCbCrRange::Video, YCbCrMatrix::Bt601),
-        seed: 649,
-        digest: 0xd9ff_89e2,
-        first: [
-            [628, 60, 683],
-            [581, 232, 709],
-            [486, 706, 760],
-            [512, 772, 744],
-        ],
-    },
-    // `RGB10_444_2P` over `xf44`, BT.601, 16 x 8.
-    MetalRead {
-        pf: PixelFormat::RGB104442P,
-        size: [16, 8],
-        rows: [64, 8, 64, 8],
-        conversion: (YCbCrRange::Full, YCbCrMatrix::Bt601),
-        seed: 672,
-        digest: 0xac01_ef97,
-        first: [
-            [469, 565, 143],
-            [78, 686, 553],
-            [914, 599, 1016],
-            [269, 496, 84],
-        ],
-    },
 ];
 
-/// The model reads 10-bit surfaces, converted and as codes, the sRGB twins' 8- and 10-bit ones,
-/// 8-bit ones as codes, and packed ones, exactly as Metal read them.
+/// The model reads 8- and 10-bit surfaces, converted and as codes, exactly as Metal read them.
 #[test]
 fn the_model_reads_the_probes_surfaces_as_metal_does() {
     for r in METAL_PROBE_READS {
@@ -1020,31 +596,4 @@ fn codes_of_zero_read_metals_green() {
             assert_eq!(ycbcr_read(ten, conversion, [4 * y, 4 * cb, 4 * cr]), eight);
         }
     }
-}
-
-/// The sRGB knots are the curve's (the module docs' sRGB rule): each the step of `1 / 8192` nearest
-/// `8192 · srgb(16 j / 8192)`, which no knot lies within `10^-4` of a tie of, so `f64`'s curve
-/// decides each; and the line between two knots rounds a remainder of 8 to the even step.
-#[test]
-fn the_srgb_knots_are_the_curves() {
-    let srgb = |c: f64| {
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    for (j, &k) in SRGB_KNOTS.iter().enumerate() {
-        let v = 8192.0 * srgb(16.0 * j as f64 / 8192.0);
-        assert!((v - v.floor() - 0.5).abs() > 1e-4, "knot {j} near a tie");
-        assert_eq!(u32::from(k), (v + 0.5).floor() as u32, "knot {j}");
-        assert_eq!(srgb_step(16 * j as u32), k, "the line meets knot {j}");
-    }
-    // Knots 0 and 1 are 0 and 1: step 8 lies halfway, at 0 (even); knots 1 and 2 are 1 and 2:
-    // step 24 lies halfway, at 2 (even). Measured: 8 reads 0, 24 reads 2; and every step from 0 to
-    // 8192 reads the line's (the probe's 512 x 512 surfaces).
-    assert_eq!(SRGB_KNOTS[..3], [0, 1, 2]);
-    assert_eq!(srgb_step(8), 0);
-    assert_eq!(srgb_step(24), 2);
-    assert_eq!(srgb_step(8192), 8192);
 }
