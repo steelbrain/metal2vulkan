@@ -343,6 +343,16 @@ impl PtrFact {
             align: 0,
         }
     }
+
+    /// The fact of a pointer that is either of two.
+    fn join(self, o: PtrFact, sets: &mut RootSets, m: &mut Meter) -> Result<PtrFact, Error> {
+        Ok(PtrFact {
+            roots: sets.join(self.roots, o.roots, m)?,
+            range: self.range.join(o.range),
+            shape: self.shape.join(o.shape),
+            align: self.align.min(o.align),
+        })
+    }
 }
 
 /// How many times a value's offsets may change before they widen to `Top`.
@@ -1891,12 +1901,7 @@ impl<'a> Cx<'a> {
     }
 
     fn join(&mut self, a: PtrFact, b: PtrFact, m: &mut Meter) -> Result<PtrFact, Error> {
-        Ok(PtrFact {
-            roots: self.sets.join(a.roots, b.roots, m)?,
-            range: a.range.join(b.range),
-            shape: a.shape.join(b.shape),
-            align: a.align.min(b.align),
-        })
+        a.join(b, &mut self.sets, m)
     }
 }
 
@@ -3044,13 +3049,7 @@ impl Walk<'_, '_> {
         m.charge(map_entry_bytes::<InstId, ()>())?;
         self.cx.cells.facts.accesses.insert(id);
         let slot = Slot::of(f.range);
-        let cells: Vec<InstId> = roots
-            .iter()
-            .filter_map(|r| match r {
-                Root::Alloca(a) => Some(*a),
-                _ => None,
-            })
-            .collect();
+        let cells = cells::allocas(roots);
         grow(&mut self.slots, cells.len(), m)?;
         for a in cells {
             self.slots.push((a, slot, v, id));
@@ -3100,7 +3099,7 @@ impl Walk<'_, '_> {
                     if rep.is_none() && !matches!(v, Value::Const(_)) {
                         rep = Some(v);
                     }
-                    groups.union(first, access);
+                    groups.union(first, access, m)?;
                     e += 1;
                 }
                 if let Some(rep) = rep {
@@ -3116,7 +3115,7 @@ impl Walk<'_, '_> {
                     match pools {
                         None => pools = Some((first, rep)),
                         Some((other, other_rep)) => {
-                            groups.union(other, first);
+                            groups.union(other, first, m)?;
                             if let (Some(a), Some(b)) = (other_rep, rep) {
                                 self.join_class(a, b, m)?;
                             } else if other_rep.is_none() {

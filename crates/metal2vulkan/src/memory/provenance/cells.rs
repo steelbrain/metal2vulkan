@@ -104,6 +104,7 @@ use crate::air::ir::{
 };
 use crate::budget::{tree_bytes, Meter};
 use crate::error::Error;
+use crate::memory::union_find::UnionFind;
 
 use super::{grow, map_entry_bytes, push_working, Cx, Extent, OffsetRange, PtrFact, Root};
 
@@ -145,7 +146,7 @@ impl CopyEnds {
 }
 
 /// The alloca roots of a forwarding pointer's root set.
-fn allocas(roots: &[Root]) -> Vec<InstId> {
+pub(super) fn allocas(roots: &[Root]) -> Vec<InstId> {
     roots
         .iter()
         .filter_map(|r| match r {
@@ -225,74 +226,47 @@ impl CellFacts {
     }
 }
 
-/// The union-find that forms the slot groups of the cell accesses ([`CellFacts::groups`]): each
-/// root is its group's smallest access, so a group's name does not depend on the union order.
+/// The slot groups of the cell accesses ([`CellFacts::groups`]) as they form.
 pub(crate) struct SlotGroups {
-    /// The accesses, sorted.
+    /// The accesses, sorted, and which of them share a group, by index.
     ids: Vec<InstId>,
-    parent: Vec<u32>,
-    /// Ledger bytes of `ids` and `parent`.
-    bytes: usize,
+    sets: UnionFind,
 }
 
 impl SlotGroups {
     pub(crate) fn new(accesses: &BTreeSet<InstId>, m: &mut Meter) -> Result<SlotGroups, Error> {
-        let n = accesses.len();
-        let bytes = n.saturating_mul(std::mem::size_of::<InstId>() + std::mem::size_of::<u32>());
-        m.charge(bytes)?;
-        let parent = (0..n)
-            .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
-            .collect();
+        m.charge(std::mem::size_of::<InstId>().saturating_mul(accesses.len()))?;
         Ok(SlotGroups {
             ids: accesses.iter().copied().collect(),
-            parent,
-            bytes,
+            sets: UnionFind::with_len(accesses.len(), m)?,
         })
     }
 
-    fn find(&mut self, mut i: usize) -> usize {
-        while let Some(&p) = self.parent.get(i) {
-            let p = p as usize;
-            if p == i {
-                break;
-            }
-            let grand = self.parent.get(p).copied().unwrap_or(p as u32);
-            if let Some(slot) = self.parent.get_mut(i) {
-                *slot = grand;
-            }
-            i = p;
-        }
-        i
-    }
-
     /// Put accesses `a` and `b` in one group (an id that is no access is ignored).
-    pub(crate) fn union(&mut self, a: InstId, b: InstId) {
-        let (Ok(i), Ok(j)) = (self.ids.binary_search(&a), self.ids.binary_search(&b)) else {
-            return;
-        };
-        let (ri, rj) = (self.find(i), self.find(j));
-        let (lo, hi) = (ri.min(rj), ri.max(rj));
-        if let (Some(slot), Ok(lo)) = (self.parent.get_mut(hi), u32::try_from(lo)) {
-            *slot = lo;
+    pub(crate) fn union(&mut self, a: InstId, b: InstId, m: &mut Meter) -> Result<(), Error> {
+        match (self.ids.binary_search(&a), self.ids.binary_search(&b)) {
+            (Ok(i), Ok(j)) => self.sets.union(i as u32, j as u32, m),
+            _ => Ok(()),
         }
     }
 
-    /// Each access's group, named by its smallest access.
+    /// Each access's group, named by its smallest access, so the name does not depend on the
+    /// order of the unions.
     pub(crate) fn finish(mut self, m: &mut Meter) -> Result<BTreeMap<InstId, InstId>, Error> {
-        m.charge(
-            self.ids
-                .len()
-                .saturating_mul(map_entry_bytes::<InstId, InstId>()),
-        )?;
+        let n = self.ids.len();
+        m.charge(n.saturating_mul(map_entry_bytes::<InstId, InstId>()))?;
+        let names_bytes = n.saturating_mul(std::mem::size_of::<Option<InstId>>());
+        m.charge(names_bytes)?;
+        let mut names: Vec<Option<InstId>> = vec![None; n];
         let mut out = BTreeMap::new();
-        for i in 0..self.ids.len() {
+        for (i, &a) in self.ids.iter().enumerate() {
             m.tick(1)?;
-            let root = self.find(i);
-            if let (Some(&a), Some(&r)) = (self.ids.get(i), self.ids.get(root)) {
-                out.insert(a, r);
+            let root = self.sets.find(i as u32, m)?;
+            if let Some(name) = names.get_mut(root as usize) {
+                out.insert(a, *name.get_or_insert(a));
             }
         }
-        m.release(self.bytes);
+        m.release(names_bytes + n * std::mem::size_of::<InstId>() + self.sets.charged());
         Ok(out)
     }
 }
@@ -408,13 +382,7 @@ impl Cx<'_> {
         if !self.cells.facts.forwards(roots) {
             return Ok(None);
         }
-        let cells: Vec<InstId> = roots
-            .iter()
-            .filter_map(|r| match r {
-                Root::Alloca(a) => Some(*a),
-                _ => None,
-            })
-            .collect();
+        let cells = allocas(roots);
         let slot = Slot::of(f.range);
         let mut out = PtrFact::BOTTOM;
         let mut zeroed = false;
@@ -429,12 +397,7 @@ impl Cx<'_> {
             for (&(_, s), x) in self.cells.contents.range(all) {
                 m.tick(1)?;
                 if pooled || slot == Slot::Any || s == Slot::Any || s == slot {
-                    out = PtrFact {
-                        roots: self.sets.join(out.roots, x.roots, m)?,
-                        range: out.range.join(x.range),
-                        shape: out.shape.join(x.shape),
-                        align: out.align.min(x.align),
-                    };
+                    out = out.join(*x, &mut self.sets, m)?;
                 }
             }
         }
@@ -448,6 +411,20 @@ impl Cx<'_> {
             out = PtrFact::at(s, 0);
         }
         Ok(Some(out))
+    }
+
+    /// Join `f` into slot `slot` of cell `a`; whether its contents grew.
+    fn hold(&mut self, a: InstId, slot: Slot, f: PtrFact, m: &mut Meter) -> Result<bool, Error> {
+        let old = self.cells.contents.get(&(a, slot)).copied();
+        let new = self.join(old.unwrap_or(PtrFact::BOTTOM), f, m)?;
+        if Some(new) == old {
+            return Ok(false);
+        }
+        if old.is_none() {
+            self.cells.charge(CONTENT_BYTES, m)?;
+        }
+        self.cells.contents.insert((a, slot), new);
+        Ok(true)
     }
 
     /// Join every stored pointer into the slots its store writes, and add each zero fill's bytes
@@ -475,13 +452,7 @@ impl Cx<'_> {
                 }
                 continue;
             }
-            let cells: Vec<InstId> = roots
-                .iter()
-                .filter_map(|r| match r {
-                    Root::Alloca(a) => Some(*a),
-                    _ => None,
-                })
-                .collect();
+            let cells = allocas(roots);
             let slot = Slot::of(pf.range);
             for a in cells {
                 // A pool keeps its pointers whatever their slots.
@@ -490,13 +461,7 @@ impl Cx<'_> {
                 } else {
                     slot
                 };
-                let old = self.cells.contents.get(&(a, slot)).copied();
-                let new = self.join(old.unwrap_or(PtrFact::BOTTOM), vf, m)?;
-                if Some(new) != old {
-                    if old.is_none() {
-                        self.cells.charge(CONTENT_BYTES, m)?;
-                    }
-                    self.cells.contents.insert((a, slot), new);
+                if self.hold(a, slot, vf, m)? {
                     grew.push(a);
                 }
             }
@@ -601,13 +566,7 @@ impl Cx<'_> {
                 let result = result.and_then(|()| {
                     for &b in &ends.dst {
                         for &(slot, x) in &moved {
-                            let old = self.cells.contents.get(&(b, slot)).copied();
-                            let new = self.join(old.unwrap_or(PtrFact::BOTTOM), x, m)?;
-                            if Some(new) != old {
-                                if old.is_none() {
-                                    self.cells.charge(CONTENT_BYTES, m)?;
-                                }
-                                self.cells.contents.insert((b, slot), new);
+                            if self.hold(b, slot, x, m)? {
                                 grow(grew, 1, m)?;
                                 grew.push(b);
                                 changed = true;
@@ -669,12 +628,7 @@ impl Cx<'_> {
             let mut held = PtrFact::BOTTOM;
             for (_, x) in self.cells.contents.range(all) {
                 m.tick(1)?;
-                held = PtrFact {
-                    roots: self.sets.join(held.roots, x.roots, m)?,
-                    range: held.range.join(x.range),
-                    shape: held.shape.join(x.shape),
-                    align: held.align.min(x.align),
-                };
+                held = held.join(*x, &mut self.sets, m)?;
             }
             self.leak(held, m)?;
             next = self.next_pool(Some(a));
@@ -685,13 +639,7 @@ impl Cx<'_> {
         let mut next = self.next_pool(None);
         while let Some(a) = next {
             m.tick(1)?;
-            let old = self.cells.contents.get(&(a, Slot::Any)).copied();
-            let new = self.join(old.unwrap_or(PtrFact::BOTTOM), leaked, m)?;
-            if Some(new) != old {
-                if old.is_none() {
-                    self.cells.charge(CONTENT_BYTES, m)?;
-                }
-                self.cells.contents.insert((a, Slot::Any), new);
+            if self.hold(a, Slot::Any, leaked, m)? {
                 grow(grew, 1, m)?;
                 grew.push(a);
             }
@@ -807,6 +755,18 @@ struct Use {
     zero: BTreeSet<(i64, i64)>,
     /// Reached otherwise than through its disciplined accesses.
     open: bool,
+}
+
+/// What is learnt about alloca `a`, charged when it is its first.
+fn use_of<'u>(
+    uses: &'u mut BTreeMap<InstId, Use>,
+    a: InstId,
+    m: &mut Meter,
+) -> Result<&'u mut Use, Error> {
+    if !uses.contains_key(&a) {
+        m.charge(map_entry_bytes::<InstId, Use>())?;
+    }
+    Ok(uses.entry(a).or_default())
 }
 
 /// List in [`Cells`] the pointer accesses forwarding reads: the stores, loads, copies and zero
@@ -1198,12 +1158,9 @@ impl Round {
                     if note_zeros(cx, uses, call, m)? {
                         continue;
                     }
-                    if let Some(copy) = slot_copy(cx, call, pointers, len, m)? {
+                    if let Some(copy) = slot_copy(cx, call, m)? {
                         for c in copy.0.src.iter().chain(&copy.0.dst) {
-                            if !uses.contains_key(c) {
-                                m.charge(map_entry_bytes::<InstId, Use>())?;
-                                uses.insert(*c, Use::default());
-                            }
+                            use_of(uses, *c, m)?;
                         }
                         push_working(&mut self.copies, copy, &mut self.grown, m)?;
                         continue;
@@ -1223,10 +1180,7 @@ impl Round {
             if let Some(ends) = copy_ends.get(&id) {
                 for e in ends {
                     for c in e.src.iter().chain(&e.dst) {
-                        if !uses.contains_key(c) {
-                            m.charge(map_entry_bytes::<InstId, Use>())?;
-                            uses.insert(*c, Use::default());
-                        }
+                        use_of(uses, *c, m)?;
                     }
                     push_working(
                         &mut self.copies,
@@ -1667,22 +1621,15 @@ fn bit_copies(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<(InstId, In
 fn slot_copy(
     cx: &mut Cx<'_>,
     call: &Call,
-    pointers: usize,
-    len: Option<u64>,
     m: &mut Meter,
 ) -> Result<Option<(CopyEnds, i64)>, Error> {
-    let (Some(len), 2, [dst, src, ..]) = (len, pointers, &call.args[..]) else {
+    let Some((dst, src, len)) = constant_copy(cx, call) else {
         return Ok(None);
     };
     let Ok(len) = i64::try_from(len) else {
         return Ok(None);
     };
-    if cx.space_of_value(*dst) != Some(AddrSpace::Thread)
-        || cx.space_of_value(*src) != Some(AddrSpace::Thread)
-    {
-        return Ok(None);
-    }
-    Ok(cx.copy_endpoints(*dst, *src, m)?.map(|ends| (ends, len)))
+    Ok(cx.copy_endpoints(dst, src, m)?.map(|ends| (ends, len)))
 }
 
 /// Settle the slot copies. A copy moves each source pointer slot that lies wholly inside its bytes
@@ -2014,10 +1961,7 @@ fn note_access(
     let lost = pointer && !cx.cells.facts.forwards(&roots);
     for r in roots {
         let Root::Alloca(a) = r else { continue };
-        if !uses.contains_key(&a) {
-            m.charge(map_entry_bytes::<InstId, Use>())?;
-        }
-        let u = uses.entry(a).or_default();
+        let u = use_of(uses, a, m)?;
         if lost {
             u.open = true;
         } else if pointer {
@@ -2099,10 +2043,7 @@ fn note_zeros(
         return Ok(false);
     };
     for a in cells {
-        if !uses.contains_key(&a) {
-            m.charge(map_entry_bytes::<InstId, Use>())?;
-        }
-        let u = uses.entry(a).or_default();
+        let u = use_of(uses, a, m)?;
         if !u.zero.contains(&(lo, hi)) {
             m.charge(tree_bytes(1, std::mem::size_of::<(i64, i64)>()))?;
             u.zero.insert((lo, hi));
@@ -2152,10 +2093,7 @@ fn note_data(
     }
     for r in roots {
         let Root::Alloca(a) = r else { continue };
-        if !uses.contains_key(&a) {
-            m.charge(map_entry_bytes::<InstId, Use>())?;
-        }
-        let u = uses.entry(a).or_default();
+        let u = use_of(uses, a, m)?;
         match Extent::of(f.range, len.map(super::Reach::at)) {
             Extent::Empty => {}
             Extent::Span { lo, hi } => {
@@ -2180,10 +2118,7 @@ fn open_roots(
     let f = cx.get(v, m)?;
     for r in cx.sets.get(f.roots).to_vec() {
         if let Root::Alloca(a) = r {
-            if !uses.contains_key(&a) {
-                m.charge(map_entry_bytes::<InstId, Use>())?;
-            }
-            uses.entry(a).or_default().open = true;
+            use_of(uses, a, m)?.open = true;
         }
     }
     Ok(())
