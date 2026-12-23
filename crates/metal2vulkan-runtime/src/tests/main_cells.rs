@@ -173,8 +173,8 @@ fn a_slot_in_both_masks_is_of_bgr10_xr_srgb_alone() {
     }
 }
 
-/// `Kinds` answers each kind of handle and each function's state as it was made of, and its handles
-/// alone are those of one of no slot.
+/// `Kinds` answers each kind of handle and each function's state as it was made of, its handles
+/// alone are those of one of no slot, and another state changes nothing else of it.
 #[test]
 fn kinds_hold_their_handles_beside_each_functions_state() {
     use crate::kernel_map::Kinds;
@@ -205,6 +205,12 @@ fn kinds_hold_their_handles_beside_each_functions_state() {
                 assert!(sampled.samples() && sampled.handles() == kinds);
                 assert_eq!(handles(sampled), handles(kinds));
                 assert_eq!([sampled.state(0), sampled.state(1)], [vertex, fragment]);
+                // A content that holds the map holds it under another state too, and one sampled
+                // under the state it holds is itself: a draw asks no more than that.
+                let mapping = kinds.extended(true).sampled([vertex, fragment]);
+                assert_eq!(mapping, sampled.extended(true));
+                assert_eq!(mapping.sampled([vertex, fragment]), mapping);
+                assert_eq!(mapping.sampled([fragment, vertex]).state(0), fragment);
             }
         }
     }
