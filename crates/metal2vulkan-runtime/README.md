@@ -5754,7 +5754,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   block's. `Counters::metrics`' `ring_writes` counts each block and each `set_bytes` copy. A
   dispatch after one of the same pipeline and argument tables fills only its grid's region, its
   stage-in region and its private arena's address again, and takes the block the last one wrote
-  unless one of those is in it.
+  unless one of those is in it. One before which only a bound buffer's offset moved fills them all,
+  and looks at that buffer's alignment and at nothing else bound, unless the kernel's variant holds
+  the buffer at one of the two offsets.
   `set_bytes` copies its bytes into the ring at the call, as Metal copies them. The ring is 2 MiB
   blocks of the floor's ring memory type (device-local, host-visible, coherent), split into 64 KiB
   chunks that a command buffer takes as it records and gives back when it retires; a block is made

@@ -347,12 +347,14 @@ pub struct ComputeCommandEncoder {
 /// buffer's device copy or writes a texture over one, and whether it writes memory the host may
 /// read. A dispatch after no change runs none of the scans.
 ///
-/// A change is the encoder's own call: a pipeline state set, or a buffer, an offset, bytes or a
-/// texture bound, or a resource declared. Nothing outside the encoder changes what a fact holds:
-/// each is of the objects bound (a buffer's device copy and storage, a texture's storage) and of
-/// the kernel, which do not change. What can change outside it between two dispatches, a Managed
-/// buffer's textures over its device copy and the textures over a buffer in images of their own
-/// that live, each dispatch looks at again where a fact says it may matter.
+/// A change is the encoder's own call: a pipeline state set, or a buffer, bytes or a texture bound,
+/// or a resource declared. A bound buffer moved to another offset changes how its slot is aligned
+/// alone, which the next dispatch looks at of the moved slots (`moved`): where the state's own
+/// module takes each before and after, the facts stay. Nothing outside the encoder changes what a
+/// fact holds: each is of the objects bound (a buffer's device copy and storage, a texture's
+/// storage) and of the kernel, which do not change. What can change outside it between two
+/// dispatches, a Managed buffer's textures over its device copy and the textures over a buffer in
+/// images of their own that live, each dispatch looks at again where a fact says it may matter.
 #[derive(Default)]
 struct DispatchFacts {
     /// The bound buffers are aligned as the state's kernels take them.
@@ -365,6 +367,12 @@ struct DispatchFacts {
     /// texture over one, bound or declared, or through an address outside the dispatch's
     /// resources.
     host: bool,
+    /// The buffer slots whose offset moved since the facts were found, bit `i` slot `i`.
+    moved: u32,
+    /// The buffer slots bound where the state's own module does not take them, which its variant
+    /// does (`LoweringInputs::word_bound_buffers`, `LoweringInputs::storage_constant_buffers`), bit
+    /// `i` slot `i`, found with the alignments: one of them moved may need another variant.
+    off_place: u32,
     /// The nil buffer's address where a buffer argument the kernels reach is bound to nothing
     /// (`Ring::nil`), else 0, and the zero range's where the kernels check a load (`Ring::zero`),
     /// else 0, found with the alignments.
@@ -614,6 +622,13 @@ impl ComputeCommandEncoder {
         self.facts = DispatchFacts::default();
     }
 
+    /// The buffer of slot `slot` moved to another offset: the next dispatch looks at the slot's
+    /// alignment again and fills its parameters.
+    fn moved(&mut self, slot: usize) {
+        self.facts.moved |= 1 << slot;
+        self.facts.filled = false;
+    }
+
     /// `setComputePipelineState:`. The command buffer keeps the state until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's state.
@@ -687,6 +702,7 @@ impl ComputeCommandEncoder {
         index: u32,
     ) -> Result<(), Error> {
         let slot = self.slot(index)?;
+        let mut moved = false;
         let bound = match buffer {
             Some(buffer) => {
                 // The same buffer at the same offset changes no dispatch's facts, whatever its
@@ -705,6 +721,8 @@ impl ComputeCommandEncoder {
                         return Ok(());
                     }
                 }
+                moved = matches!(&self.slots[slot], Slot::Buffer { buffer: held, .. }
+                    if held.address() == buffer.address());
                 let building = self.building();
                 if !buffer.is_of(building.device.core()) {
                     return Err(Error::Refused(Refusal::OtherDevice));
@@ -720,7 +738,10 @@ impl ComputeCommandEncoder {
             None => Slot::Empty,
         };
         self.slots[slot] = bound;
-        self.changed();
+        match moved {
+            true => self.moved(slot),
+            false => self.changed(),
+        }
         Ok(())
     }
 
@@ -969,7 +990,8 @@ impl ComputeCommandEncoder {
                 stride: kept,
                 ..
             } => {
-                // The slot's stride is a word of the push window alone; its offset is a fact too.
+                // The slot's stride is a word of the push window alone; its offset is its
+                // alignment too.
                 let moved = *bound != offset;
                 if *kept != stride {
                     *kept = stride;
@@ -977,7 +999,7 @@ impl ComputeCommandEncoder {
                 }
                 *bound = offset;
                 if moved {
-                    self.changed();
+                    self.moved(slot);
                 }
                 Ok(())
             }
@@ -1450,6 +1472,20 @@ impl ComputeCommandEncoder {
                 self.facts.aligned = false;
             }
         }
+        // A buffer moved from an offset the state's kernels take to another they take changes none
+        // of the facts; any other move may change the variant that runs.
+        let moved = self.facts.moved;
+        if moved != 0 {
+            self.facts.moved = 0;
+            let bases = self.core.bases;
+            let off = |interface: &Interface| moved_off_place(&self.slots, interface, bases, moved);
+            if moved & self.facts.off_place != 0
+                || off(interface)
+                || (self.facts.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface))
+            {
+                self.facts.aligned = false;
+            }
+        }
         // Every module of a state is the same function, with the same arguments and alignments,
         // so the whole module answers this check and the next, once after each change; a buffer
         // bound at a multiple of 4 below its argument's alignment is the variant's below.
@@ -1587,6 +1623,7 @@ impl ComputeCommandEncoder {
             // (`LoweringInputs::storage_constant_buffers`), but those bound below their argument's
             // alignment, which the variant reaches at their addresses.
             let constants = storage_constants(&self.slots, interface, self.core.bases) & !words;
+            self.facts.off_place = words | constants;
             let words = u64::from(words) | u64::from(constants) << 32;
             // The texture slots that take their textures' rows, which the content lowered for
             // texture rows reads, writes and sizes; but where that content reads the rows table of
@@ -2963,6 +3000,25 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
         }
     }
     mask
+}
+
+/// Whether a buffer of the slots `moved`, bit `i` slot `i`, is bound in `slots` where the module of
+/// `interface` does not take it: at an address off the alignment the module takes it to have
+/// ([`check_alignments`]), or where no uniform view the module reads it through holds it
+/// ([`storage_constants`]).
+fn moved_off_place(slots: &[Slot], interface: &Interface, bases: Bases, moved: u32) -> bool {
+    let off = |slot: u32, mask: u64| {
+        moved >> slot & 1 == 1
+            && matches!(slots.get(slot as usize), Some(Slot::Buffer { buffer, offset, .. })
+                if buffer.gpu_address().wrapping_add(*offset) & mask != 0)
+    };
+    interface.fields.iter().any(|field| match field.value {
+        FieldValue::BufferAddress { slot, mask } | FieldValue::BindOffset { slot, mask } => {
+            off(slot, mask)
+        }
+        _ => false,
+    }) || (interface.uniform_masks.iter()).any(|&(slot, mask)| off(slot, mask))
+        || storage_constants(slots, interface, bases) & moved != 0
 }
 
 /// The facts of a dispatch of `state` over `slots` where its kernel can reach no texture
