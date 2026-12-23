@@ -412,11 +412,6 @@ mod serde_round_trips {
             }],
             push: Vec::new(),
             reaches_command_buffers: true,
-            command_writes: CommandWrites {
-                operations: CommandWrites::DRAW | CommandWrites::RESET,
-                primitive_types: 0b1000,
-                kinds: CommandWrites::RENDER_COMMANDS,
-            },
             texture_writing_stages: vec![Stage::Vertex, Stage::Fragment],
             reads_unbound_resources: true,
             unbound_reading_stages: vec![Stage::Fragment],

@@ -1148,7 +1148,6 @@ fn pipeline_interface(ifaces: &[&StageInterface]) -> PipelineInterface {
             }
         }
         out.reaches_command_buffers |= i.reaches_command_buffers;
-        out.command_writes = out.command_writes.union(i.command_writes);
         if i.writes_textures {
             out.texture_writing_stages.push(i.stage);
         }

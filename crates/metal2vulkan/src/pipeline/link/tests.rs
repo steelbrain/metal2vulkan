@@ -150,7 +150,6 @@ pub(super) fn iface(
             primitive_builtins: 2,
         }),
         reaches_command_buffers: false,
-        command_writes: Default::default(),
         writes_textures: false,
         reads_unbound_resources: false,
         writes_unbound_resources: false,

@@ -377,7 +377,6 @@ surface! {
         enum BufferForm N;
         enum BufferKind N;
         struct BufferSlot N;
-        struct CommandWrites E;
         enum NumberedSampler N;
         enum PatchDomain N;
         struct PipelineInterface N;

@@ -12,28 +12,6 @@ assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_SYNC	pub const NO_SYNC: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::NO_UNWIND	pub const NO_UNWIND: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::SPECULATABLE	pub const SPECULATABLE: u32
 assoc-const	metal2vulkan-air::bitcode::EnumAttrs::WILL_RETURN	pub const WILL_RETURN: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::ALL_KINDS	pub const ALL_KINDS: u8
-assoc-const	metal2vulkan-air::canon::CommandWrites::ALL_OPERATIONS	pub const ALL_OPERATIONS: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::ALL_PRIMITIVE_TYPES	pub const ALL_PRIMITIVE_TYPES: u8
-assoc-const	metal2vulkan-air::canon::CommandWrites::ANY	pub const ANY: CommandWrites
-assoc-const	metal2vulkan-air::canon::CommandWrites::BARRIER	pub const BARRIER: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::BUFFER	pub const BUFFER: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::CLEAR_BARRIER	pub const CLEAR_BARRIER: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::COMPUTE_COMMANDS	pub const COMPUTE_COMMANDS: u8
-assoc-const	metal2vulkan-air::canon::CommandWrites::COPY	pub const COPY: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::DISPATCH	pub const DISPATCH: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::DRAW	pub const DRAW: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::DRAW_INDEXED	pub const DRAW_INDEXED: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::DRAW_MESH	pub const DRAW_MESH: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::DRAW_PATCHES	pub const DRAW_PATCHES: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::IMAGEBLOCK_SIZE	pub const IMAGEBLOCK_SIZE: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::NONE	pub const NONE: CommandWrites
-assoc-const	metal2vulkan-air::canon::CommandWrites::PIPELINE	pub const PIPELINE: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::RENDER_COMMANDS	pub const RENDER_COMMANDS: u8
-assoc-const	metal2vulkan-air::canon::CommandWrites::RENDER_STATE	pub const RENDER_STATE: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::RESET	pub const RESET: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::STAGE_IN_REGION	pub const STAGE_IN_REGION: u32
-assoc-const	metal2vulkan-air::canon::CommandWrites::THREADGROUP_MEMORY	pub const THREADGROUP_MEMORY: u32
 assoc-const	metal2vulkan-air::intrinsics::GlobalVar::ALL	pub const ALL: [(GlobalVar, &'static str, bool); 18]
 assoc-const	metal2vulkan-air::intrinsics::IntersectTags::NONE	pub const NONE: IntersectTags
 assoc-const	metal2vulkan-air::intrinsics::Sign::ALL	pub const ALL: [Sign; 2]
@@ -121,28 +99,6 @@ assoc-const	metal2vulkan::pipeline::AccessSet::READ	pub const READ: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::READ_WRITE	pub const READ_WRITE: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::UNUSED	pub const UNUSED: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::WRITE	pub const WRITE: AccessSet
-assoc-const	metal2vulkan::pipeline::CommandWrites::ALL_KINDS	pub const ALL_KINDS: u8
-assoc-const	metal2vulkan::pipeline::CommandWrites::ALL_OPERATIONS	pub const ALL_OPERATIONS: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::ALL_PRIMITIVE_TYPES	pub const ALL_PRIMITIVE_TYPES: u8
-assoc-const	metal2vulkan::pipeline::CommandWrites::ANY	pub const ANY: CommandWrites
-assoc-const	metal2vulkan::pipeline::CommandWrites::BARRIER	pub const BARRIER: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::BUFFER	pub const BUFFER: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::CLEAR_BARRIER	pub const CLEAR_BARRIER: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::COMPUTE_COMMANDS	pub const COMPUTE_COMMANDS: u8
-assoc-const	metal2vulkan::pipeline::CommandWrites::COPY	pub const COPY: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::DISPATCH	pub const DISPATCH: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::DRAW	pub const DRAW: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::DRAW_INDEXED	pub const DRAW_INDEXED: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::DRAW_MESH	pub const DRAW_MESH: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::DRAW_PATCHES	pub const DRAW_PATCHES: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::IMAGEBLOCK_SIZE	pub const IMAGEBLOCK_SIZE: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::NONE	pub const NONE: CommandWrites
-assoc-const	metal2vulkan::pipeline::CommandWrites::PIPELINE	pub const PIPELINE: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::RENDER_COMMANDS	pub const RENDER_COMMANDS: u8
-assoc-const	metal2vulkan::pipeline::CommandWrites::RENDER_STATE	pub const RENDER_STATE: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::RESET	pub const RESET: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::STAGE_IN_REGION	pub const STAGE_IN_REGION: u32
-assoc-const	metal2vulkan::pipeline::CommandWrites::THREADGROUP_MEMORY	pub const THREADGROUP_MEMORY: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	pub const CAPACITY_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	pub const COUNTS_AT: u32
 assoc-const	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	pub const FIRST_AT: u32
@@ -195,28 +151,6 @@ assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_SYNC	63
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::NO_UNWIND	18
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::SPECULATABLE	53
 assoc-const-value	metal2vulkan-air::bitcode::EnumAttrs::WILL_RETURN	61
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::ALL_KINDS	CommandWrites::RENDER_COMMANDS | CommandWrites::COMPUTE_COMMANDS
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::ALL_OPERATIONS	(1 <<15) - 1
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::ALL_PRIMITIVE_TYPES	0b1_1111
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::ANY	CommandWrites
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::BARRIER	1 <<7
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::BUFFER	1 <<6
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::CLEAR_BARRIER	1 <<8
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::COMPUTE_COMMANDS	1 <<1
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::COPY	1 <<14
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::DISPATCH	1 <<4
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::DRAW	1
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::DRAW_INDEXED	1 <<1
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::DRAW_MESH	1 <<3
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::DRAW_PATCHES	1 <<2
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::IMAGEBLOCK_SIZE	1 <<12
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::NONE	CommandWrites
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::PIPELINE	1 <<5
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::RENDER_COMMANDS	1
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::RENDER_STATE	1 <<9
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::RESET	1 <<13
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::STAGE_IN_REGION	1 <<11
-assoc-const-value	metal2vulkan-air::canon::CommandWrites::THREADGROUP_MEMORY	1 <<10
 assoc-const-value	metal2vulkan-air::intrinsics::GlobalVar::ALL	[(GlobalVar::ThreadPositionInGrid, "get_global_id", true), (GlobalVar::ThreadPositionInThreadgroup, "get_local_id", true), (GlobalVar::ThreadgroupPositionInGrid, "get_group_id", true), (GlobalVar::ThreadsPerThreadgroup, "get_local_size", true), (GlobalVar::ThreadsPerGrid, "get_global_size", true), (GlobalVar::ThreadgroupsPerGrid, "get_num_groups", true), (GlobalVar::DispatchThreadsPerThreadgroup, "get_dispatch_threads_per_threadgroup", true), (GlobalVar::ThreadIndexInThreadgroup, "get_local_linear_id", false), (GlobalVar::ThreadIndexInSimdgroup, "get_thread_index_in_simdgroup", false), (GlobalVar::SimdgroupIndexInThreadgroup, "get_simdgroup_index_in_threadgroup", false), (GlobalVar::SimdgroupsPerThreadgroup, "get_simdgroups_per_threadgroup", false), (GlobalVar::DispatchSimdgroupsPerThreadgroup, "get_dispatch_simdgroups_per_threadgroup", false), (GlobalVar::DispatchQuadgroupsPerThreadgroup, "get_dispatch_quadgroups_per_threadgroup", false), (GlobalVar::ThreadIndexInQuadgroup, "get_thread_index_in_quadgroup", false), (GlobalVar::QuadgroupIndexInThreadgroup, "get_quadgroup_index_in_threadgroup", false), (GlobalVar::QuadgroupsPerThreadgroup, "get_quadgroups_per_threadgroup", false), (GlobalVar::StageInGridOrigin, "get_stage_in_grid_origin", true), (GlobalVar::StageInGridSize, "get_stage_in_grid_size", true)]
 assoc-const-value	metal2vulkan-air::intrinsics::IntersectTags::NONE	IntersectTags
 assoc-const-value	metal2vulkan-air::intrinsics::Sign::ALL	[Sign::Signed, Sign::Unsigned]
@@ -304,28 +238,6 @@ assoc-const-value	metal2vulkan::pipeline::AccessSet::READ	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ_WRITE	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::UNUSED	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::WRITE	AccessSet
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::ALL_KINDS	CommandWrites::RENDER_COMMANDS | CommandWrites::COMPUTE_COMMANDS
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::ALL_OPERATIONS	(1 <<15) - 1
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::ALL_PRIMITIVE_TYPES	0b1_1111
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::ANY	CommandWrites
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::BARRIER	1 <<7
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::BUFFER	1 <<6
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::CLEAR_BARRIER	1 <<8
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::COMPUTE_COMMANDS	1 <<1
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::COPY	1 <<14
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::DISPATCH	1 <<4
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::DRAW	1
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::DRAW_INDEXED	1 <<1
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::DRAW_MESH	1 <<3
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::DRAW_PATCHES	1 <<2
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::IMAGEBLOCK_SIZE	1 <<12
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::NONE	CommandWrites
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::PIPELINE	1 <<5
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::RENDER_COMMANDS	1
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::RENDER_STATE	1 <<9
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::RESET	1 <<13
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::STAGE_IN_REGION	1 <<11
-assoc-const-value	metal2vulkan::pipeline::CommandWrites::THREADGROUP_MEMORY	1 <<10
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::CAPACITY_AT	8
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::COUNTS_AT	20
 assoc-const-value	metal2vulkan::pipeline::ExecutionCounts::FIRST_AT	16
@@ -1078,9 +990,6 @@ field	metal2vulkan-air::bitstream::Record.ops	pub ops: &'r [u64]
 field	metal2vulkan-air::budget::Budget.cancel	pub cancel: Option<CancelToken>
 field	metal2vulkan-air::budget::Budget.deadline	pub deadline: Option<Instant>
 field	metal2vulkan-air::canon::CallStack.depth	pub depth: u32
-field	metal2vulkan-air::canon::CommandWrites.kinds	pub kinds: u8
-field	metal2vulkan-air::canon::CommandWrites.operations	pub operations: u32
-field	metal2vulkan-air::canon::CommandWrites.primitive_types	pub primitive_types: u8
 field	metal2vulkan-air::canon::ConstantRead.asked	pub asked: bool
 field	metal2vulkan-air::canon::ConstantRead.index	pub index: u32
 field	metal2vulkan-air::container::ContainerConstant.data_type	pub data_type: u8
@@ -2592,9 +2501,6 @@ field	metal2vulkan::pipeline::ColorAttachmentState.write_mask	pub write_mask: vk
 field	metal2vulkan::pipeline::CombinedSampler.compare	pub compare: bool
 field	metal2vulkan::pipeline::CombinedSampler.integer	pub integer: bool
 field	metal2vulkan::pipeline::CombinedSampler.sampler	pub sampler: SamplerRef
-field	metal2vulkan::pipeline::CommandWrites.kinds	pub kinds: u8
-field	metal2vulkan::pipeline::CommandWrites.operations	pub operations: u32
-field	metal2vulkan::pipeline::CommandWrites.primitive_types	pub primitive_types: u8
 field	metal2vulkan::pipeline::CompileReport.ledger_peak	pub ledger_peak: u64
 field	metal2vulkan::pipeline::CompileReport.work_units	pub work_units: u64
 field	metal2vulkan::pipeline::ComputePipeline.dependencies	pub dependencies: Vec<RuntimeDependency>
@@ -2789,7 +2695,6 @@ field	metal2vulkan::pipeline::ModuleStats.loops	pub loops: u32
 field	metal2vulkan::pipeline::ModuleStats.reachable_blocks	pub reachable_blocks: u32
 field	metal2vulkan::pipeline::OwnDrawModules.fragment	pub fragment: Vec<u32>
 field	metal2vulkan::pipeline::OwnDrawModules.vertex	pub vertex: Vec<u32>
-field	metal2vulkan::pipeline::PipelineInterface.command_writes	pub command_writes: CommandWrites
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_images	pub handle_float_images: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_float_writes	pub handle_float_writes: bool
 field	metal2vulkan::pipeline::PipelineInterface.handle_image_writes	pub handle_image_writes: bool
@@ -5729,7 +5634,6 @@ macro-template	metal2vulkan::vk_bit!	( $(#[$meta:meta])* $name:ident($raw:ty) = 
 macro-template	metal2vulkan::vk_enum!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(transparent))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [$name] = &[$($name::$konst),*]; const NAMES: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn from_raw(raw: $raw) -> $name { $name(raw) } pub const fn as_raw(self) -> $raw { self.0 } pub fn name(self) -> Option<&'static str> { Self::NAMES.iter().find(|(v, _)| *v == self).map(|(_, n)| *n) } pub fn is_known(self) -> bool { self.name().is_some() } pub fn from_name(name: &str) -> Option<$name> { Self::NAMES .iter() .find(|(_, n)| *n == name) .map(|(v, _)| *v) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl ::std::fmt::Debug for $name { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { match self.name() { Some(name) => f.write_str(name), None => write!(f, "{}({})", $vk, self.0), } } } };
 macro-template	metal2vulkan::vk_flags!	( $(#[$meta:meta])* $name:ident($raw:ty) = $vk:literal { $($konst:ident = $value:literal, $vkname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(transparent)] #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[cfg_attr(feature = "serde", serde(transparent))] pub struct $name($raw); impl $name { $( #[doc = concat!("`", $vkname, "`.")] pub const $konst: $name = $name($value); )* pub const VK_NAME: &'static str = $vk; pub const KNOWN: &'static [($name, &'static str)] = &[$(($name::$konst, $vkname)),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn empty() -> $name { $name(0) } pub const fn from_raw(raw: $raw) -> $name { $name(raw) } pub const fn as_raw(self) -> $raw { self.0 } pub const fn known_bits() -> $name { let mut bits: $raw = 0; let mut i = 0; while i < Self::KNOWN.len() { let v = Self::KNOWN[i].0 .0; if v.count_ones() == 1 { bits |= v; } i += 1; } $name(bits) } pub fn name(self) -> Option<&'static str> { Self::KNOWN.iter().find(|(v, _)| *v == self).map(|(_, n)| *n) } } $crate::flags::flag_ops!($name); };
 method	metal2vulkan-air::Decoded::code	pub fn code(&self) -> Decoded
-method	metal2vulkan-air::Entry::command_writes	pub fn command_writes(&self) -> CommandWrites
 method	metal2vulkan-air::Entry::may_encode_indirect_commands	pub fn may_encode_indirect_commands(&self) -> bool
 method	metal2vulkan-air::Entry::may_write_textures	pub fn may_write_textures(&self) -> bool
 method	metal2vulkan-air::abi::AirAbi::check_container	pub fn check_container(&mut self, m: &Module, f: &LibraryFunction<'_>, meter: &mut Meter) -> Result<(), Error>
@@ -5805,9 +5709,6 @@ method	metal2vulkan-air::budget::Meter::weighted	pub fn weighted<T>(&mut self, s
 method	metal2vulkan-air::budget::Meter::with_caps	pub fn with_caps(budget: &Budget, work_cap: u64, byte_cap: u64) -> Meter
 method	metal2vulkan-air::budget::Meter::work	pub fn work(&self) -> u64
 method	metal2vulkan-air::budget::Spent::held	pub fn held(&self) -> u64
-method	metal2vulkan-air::canon::CommandWrites::is_empty	pub const fn is_empty(self) -> bool
-method	metal2vulkan-air::canon::CommandWrites::may	pub const fn may(self, bits: u32) -> bool
-method	metal2vulkan-air::canon::CommandWrites::union	pub const fn union(self, other: CommandWrites) -> CommandWrites
 method	metal2vulkan-air::container::FunctionStage::from_type_tag	pub fn from_type_tag(value: u8) -> FunctionStage
 method	metal2vulkan-air::container::Metallib::library_type	pub fn library_type(&self) -> LibraryType
 method	metal2vulkan-air::error::DiagName::new	pub fn new(name: impl Into<Box<str>>) -> DiagName
@@ -6801,9 +6702,6 @@ method	metal2vulkan::pipeline::ColorAttachmentState::new	pub fn new(format: vk::
 method	metal2vulkan::pipeline::CombinedSampler::constexpr_sampler	pub fn constexpr_sampler(&self, profile: &crate::device::DeviceProfile) -> Result<Option<vk::SamplerDesc>, crate::error::Error>
 method	metal2vulkan::pipeline::CombinedSampler::new	pub fn new(sampler: SamplerRef, compare: bool, integer: bool) -> CombinedSampler
 method	metal2vulkan::pipeline::CombinedSampler::sampler_use	pub fn sampler_use(&self) -> crate::metal::sampler::SamplerUse
-method	metal2vulkan::pipeline::CommandWrites::is_empty	pub const fn is_empty(self) -> bool
-method	metal2vulkan::pipeline::CommandWrites::may	pub const fn may(self, bits: u32) -> bool
-method	metal2vulkan::pipeline::CommandWrites::union	pub const fn union(self, other: CommandWrites) -> CommandWrites
 method	metal2vulkan::pipeline::ComputePipeline::content_digest	pub fn content_digest(&self) -> Hash256
 method	metal2vulkan::pipeline::ComputePipeline::footprint	pub fn footprint(&self) -> u64
 method	metal2vulkan::pipeline::ComputePipelineDescriptor::lowering_inputs	pub fn lowering_inputs(&self) -> LoweringInputs
@@ -7061,7 +6959,6 @@ struct	metal2vulkan-air::budget::Growth	#[derive(Clone, Copy, Debug, Default, Pa
 struct	metal2vulkan-air::budget::Meter	#[derive(Debug)] pub struct Meter
 struct	metal2vulkan-air::budget::Spent	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] pub struct Spent
 struct	metal2vulkan-air::canon::CallStack	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct CallStack
-struct	metal2vulkan-air::canon::CommandWrites	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct CommandWrites
 struct	metal2vulkan-air::canon::ConstantRead	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ConstantRead
 struct	metal2vulkan-air::container::ContainerConstant	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct ContainerConstant<'a>
 struct	metal2vulkan-air::container::DynamicLinkage	#[derive(Clone, Debug, Default, PartialEq, Eq)] pub struct DynamicLinkage<'a>
@@ -7330,7 +7227,6 @@ struct	metal2vulkan::pipeline::BufferSlot	#[cfg_attr(feature = "serde", derive(s
 struct	metal2vulkan::pipeline::ColorAttachmentDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentDescriptor
 struct	metal2vulkan::pipeline::ColorAttachmentState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct ColorAttachmentState
 struct	metal2vulkan::pipeline::CombinedSampler	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct CombinedSampler
-struct	metal2vulkan::pipeline::CommandWrites	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct CommandWrites
 struct	metal2vulkan::pipeline::CompileReport	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct CompileReport
 struct	metal2vulkan::pipeline::ComputePipeline	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipeline
 struct	metal2vulkan::pipeline::ComputePipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct ComputePipelineDescriptor

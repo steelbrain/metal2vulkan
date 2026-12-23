@@ -43,10 +43,10 @@ use crate::pipeline::graphics::{
     BlendState, ColorAttachmentState, GraphicsState, TessellationState,
 };
 use crate::pipeline::interface::{
-    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, MeshOutputShape, NumberedSampler,
-    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot,
-    SlotInterface, StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess,
-    TextureSlot, ThreadgroupArgument, Window,
+    AccessSet, BufferForm, BufferKind, BufferSlot, MeshOutputShape, NumberedSampler, PatchDomain,
+    PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerSlot, SlotInterface,
+    StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess, TextureSlot,
+    ThreadgroupArgument, Window,
 };
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
@@ -1036,9 +1036,8 @@ codec_enum! {
 // ---- Function interface (`pipeline::{interface, stage_io, facts, lower_inputs}`) ----
 
 codec_struct! {
-    CommandWrites { operations, primitive_types, kinds }
     StageInterface {
-        stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, command_writes, writes_textures,
+        stage, slots, threadgroup, push, descriptors, spec, io, tessellation, writes_memory, payload, reaches_command_buffers, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
         reaches_unbound_handles, numbered_samplers, own_pixel_textures,
         private_bytes, handle_float_images, handle_float_writes, in_place_colors,
@@ -1222,7 +1221,7 @@ codec_struct! {
     }
     PipelineInterface {
         slots, threadgroup, push,
-        reaches_command_buffers, command_writes, texture_writing_stages,
+        reaches_command_buffers, texture_writing_stages,
         reads_unbound_resources, unbound_reading_stages, writes_unbound_resources,
         unbound_storage_textures,
         reaches_unbound_handles, writes_memory, numbered_samplers, stage_in, handle_float_images,

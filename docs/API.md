@@ -1687,10 +1687,6 @@ for dependency in &pipeline.dependencies {
   the buffer's start, so the bytes before a bind offset stay reachable.
 - `interface.reaches_command_buffers` and `interface.texture_writing_stages` say, provably, which
   pipelines may touch an indirect command buffer and which stages may write a texture.
-  `interface.command_writes` (`CommandWrites`) says what its functions may write into the
-  records they reach: the indirect-command operations they may call, and the primitive types
-  their draws may pass (a draw's constant type, or all five where it is not a constant). A clear
-  bit is proven.
 - `interface.writes_memory` says, provably, whether a pipeline's functions write memory another
   invocation or a later command can read: a store to a buffer or through a device address, a
   texture write, or an atomic update. A compute pipeline without it has no effect a program can
