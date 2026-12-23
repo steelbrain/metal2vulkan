@@ -929,7 +929,6 @@ labels! {
     ManagedOverBeforeACapture = "managed_over_before_a_capture",
     ManagedOverHeldBeforeACapture = "managed_over_held_before_a_capture",
     ManagedOverInAnAbandonedGroup = "managed_over_in_an_abandoned_group",
-    ManagedOverInAGroupAtALoss = "managed_over_in_a_group_at_a_loss",
     ManagedOverPassingAGroup = "managed_over_passing_a_group",
     ManagedOverPassingOneHeldForRoom = "managed_over_passing_one_held_for_room",
     ManagedOverWrittenBeforeACapture = "managed_over_written_before_a_capture",

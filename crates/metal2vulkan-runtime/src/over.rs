@@ -797,15 +797,10 @@ struct Entry {
     /// takes none, while one numbered before it may run first and still takes its own.
     captured: Option<u64>,
     /// Submitted device work wrote it since its last copy back: the upload that leads a later
-    /// submission takes the copy.
+    /// submission takes the copy. A segment's submission makes it owed, unless a later command of
+    /// its own command buffer took the copy: the upload that leads that submission runs before the
+    /// segment, and one that never runs owes nothing.
     back: bool,
-    /// The segments that wrote it and are not yet submitted. The upload that leads a submission
-    /// runs before them, so it takes no copy back for their writes; each one's submission makes
-    /// the copy back owed to it, unless a later command of its own command buffer took it. One
-    /// that never runs (its command buffer never committed, or ended before it was submitted)
-    /// takes its count back (`crate::command::unpend`). Each such segment holds the texture
-    /// (`crate::command::Segment::managed_wrote`), so the count is 0 once the texture is released.
-    pending: u32,
     /// The texture is released: the entry lives for its copy back alone, and its id may name a
     /// texture made since, which a lookup by id finds instead.
     released: bool,
@@ -866,8 +861,7 @@ impl Entry {
 ///   drops it uncopied. So the released entries a buffer keeps are those released since the last
 ///   submission, counted in
 ///   [`Gauges::managed_overs_released`](crate::Gauges::managed_overs_released). A texture written
-///   only by a command buffer never committed owes nothing for that write: its drop takes the
-///   write's pending count back ([`unpend`](ManagedOvers::unpend)).
+///   only by a command buffer never committed owes nothing for that write.
 pub(crate) struct ManagedOvers {
     entries: Mutex<Vec<Entry>>,
     /// The entries' count, read without the lock.
@@ -1091,7 +1085,6 @@ impl ManagedOvers {
             into: true,
             captured: None,
             back: false,
-            pending: 0,
             released: false,
         });
         self.counted(&entries);
@@ -1100,17 +1093,15 @@ impl ManagedOvers {
     /// Texture `texture` is released: its entry goes, but for a copy back owed. Answers whether
     /// it stays for one, which the next submission takes
     /// ([`released_backs`](Self::released_backs)). Its drop calls this, which comes after every
-    /// write of it was settled or taken back: each segment that wrote it holds it
+    /// write of it was settled or never runs: each segment that wrote it holds it
     /// (`crate::command::Segment::managed_wrote`) until its submission settles the write
-    /// ([`settle`](Self::settle)) or the write never runs ([`unpend`](Self::unpend)). So no write
-    /// is pending, a released entry stays for a copy back alone, and a released entry is never
-    /// settled.
+    /// ([`settle`](Self::settle)) or its command buffer ends without it. So a released entry stays
+    /// for a copy back alone, and is never settled.
     pub(crate) fn release(&self, texture: u32) -> bool {
         let mut entries = lock(&self.entries);
         let mut stays = false;
         entries.retain_mut(|entry| {
             if entry.of(texture) {
-                debug_assert_eq!(entry.pending, 0, "a released texture's write pending");
                 entry.released = true;
                 stays = entry.back;
             }
@@ -1140,14 +1131,6 @@ impl ManagedOvers {
         took
     }
 
-    /// A segment not yet submitted wrote texture `texture` for the first time, which its
-    /// submission settles ([`ManagedOvers::settle`]).
-    pub(crate) fn pend(&self, texture: u32) {
-        if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
-            entry.pending += 1;
-        }
-    }
-
     /// A segment that wrote texture `texture` was submitted: the texture owes its copy back where
     /// `owes`, no later command of its command buffer having taken it, and each other texture
     /// whose range meets its owes its copy in, which takes that copy back first.
@@ -1156,7 +1139,6 @@ impl ManagedOvers {
         let Some(range) = (entries.iter_mut())
             .find(|entry| entry.of(texture))
             .map(|entry| {
-                entry.pending = entry.pending.saturating_sub(1);
                 entry.back |= owes;
                 entry.copy.range
             })
@@ -1168,15 +1150,6 @@ impl ManagedOvers {
                 entry.into = true;
                 entry.captured = None;
             }
-        }
-    }
-
-    /// A segment that wrote texture `texture` never runs: withdrawn from its submission
-    /// (`CommandBufferError::OutOfMemory`), ended before it was submitted, or of a command buffer
-    /// never committed. Its write settles, owing nothing.
-    pub(crate) fn unpend(&self, texture: u32) {
-        if let Some(entry) = lock(&self.entries).iter_mut().find(|e| e.of(texture)) {
-            entry.pending = entry.pending.saturating_sub(1);
         }
     }
 

@@ -3766,16 +3766,13 @@ impl Building {
     /// buffer before it signals an event, and from the segment's submission, where none of them
     /// took it, to the readers submitted after (`crate::over::ManagedOvers`).
     pub(crate) fn wrote_texture_managed(&mut self, texture: &impl TextureObject) {
-        let Some(buffer) = texture.managed_over() else {
+        if texture.managed_over().is_none() {
             return;
-        };
+        }
         let wrote = &mut self.last().managed_wrote;
         match wrote.iter_mut().find(|(kept, _)| kept.id() == texture.id()) {
             Some((_, owes)) => *owes = true,
-            None => {
-                wrote.push((Arc::clone(texture.object()), true));
-                buffer.over_entries().pend(texture.id());
-            }
+            None => wrote.push((Arc::clone(texture.object()), true)),
         }
     }
 
@@ -4137,18 +4134,6 @@ fn finish(inner: &CbInner) {
     }
 }
 
-/// The writes `segments` recorded of textures over a Managed buffer's device copy in an image of
-/// their own, which never run (their command buffer never committed, or ended before they were
-/// submitted): each owes nothing, so a texture's release keeps no image for one
-/// (`crate::over::ManagedOvers`).
-pub(crate) fn unpend(segments: &[Segment]) {
-    for (texture, _) in segments.iter().flat_map(|segment| &segment.managed_wrote) {
-        if let Some(buffer) = texture.managed_over() {
-            buffer.over_entries().unpend(texture.id());
-        }
-    }
-}
-
 impl Drop for CbInner {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(PoisonError::into_inner);
@@ -4174,7 +4159,6 @@ impl Drop for CbInner {
                 drawable.unacquire(*from_present, *generation);
             }
             let core = device.core();
-            unpend(&gpu.segments);
             gpu.clear().give_back(core);
             if let Some(pair) = stamps {
                 core.stamps.give_back(pair);

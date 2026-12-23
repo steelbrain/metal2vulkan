@@ -191,13 +191,12 @@ pub(crate) mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         BlitCommandEncoder, Block, BlockId, Buffer, BufferLayout, CommandBuffer,
-        CommandBufferError, CommandBufferStatus, ComputePipelineState, Device, DeviceLoss,
-        DispatchType, Error, ExportHandle, IndexBuffer, IndexClass, IndexType, MemoryClass,
-        PixelFormat, PrimitiveType, Refusal, Resource, ResourceUsage, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage, WHOLE_COPY_IN,
+        CommandBufferError, CommandBufferStatus, ComputePipelineState, Device, DispatchType, Error,
+        ExportHandle, IndexBuffer, IndexClass, IndexType, MemoryClass, PixelFormat, PrimitiveType,
+        Refusal, Resource, ResourceUsage, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, WHOLE_COPY_IN,
     };
     use ash::vk;
-    use std::sync::Arc;
     use std::time::Instant;
 
     const LEN: u64 = 64 << 10;
@@ -2938,57 +2937,6 @@ pub(crate) mod on_device {
             for block in [cpu, block] {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
-        });
-    }
-
-    /// A command buffer that wrote a texture over a Managed buffer in an image of its own
-    /// ([`over_texture`]) is in the group held as the consumer reports a loss: it never runs, and
-    /// its write is pending no more, so the texture's drop finds none (`ManagedOvers::release`,
-    /// whose check a build with debug assertions makes).
-    #[test]
-    fn every_device_drops_a_managed_texture_over_a_loss_left_unwritten_in_a_group() {
-        let label = Label::ManagedOverInAGroupAtALoss;
-        each_device_in_both_forms(label, |name, _, device| {
-            let cpu = (device.take_block(MemoryClass::Shared, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let (managed, _, texture, form) = over_texture(name, &device, cpu.id, true);
-            let mut arena = Arena::new(&device);
-            let pattern = arena.buffer();
-            let queue = device.new_command_queue(16).expect("a queue");
-            let mut kept = None;
-            behind_busy(name, &device, &queue, |_, _, _| {
-                let writes = queue.command_buffer().expect("a command buffer");
-                write_over(&writes, &texture, &pattern);
-                writes.commit().expect("a commit");
-                within("the write in the group held", || {
-                    device.core().work.in_flight(writes.queue()).1
-                });
-                device.report_loss(DeviceLoss {
-                    call: "vkQueuePresentKHR",
-                    result: vk::Result::ERROR_DEVICE_LOST,
-                    fault: None,
-                });
-                within("the submit thread's end", || {
-                    device.core().work.lock().submits_no_more()
-                });
-                kept = Some(writes);
-            });
-            let writes = kept.expect("the command buffer held");
-            finished(name, &writes);
-            assert!(
-                matches!(writes.error(), Some(CommandBufferError::DeviceLost { .. })),
-                "{name}: {:?}",
-                writes.error()
-            );
-            drop(writes);
-            // Here, on the test's own thread, its last handle goes.
-            within("the texture held by this handle alone", || {
-                Arc::strong_count(texture.object()) == 1
-            });
-            drop(texture);
-            println!("{label}: {name}: {form}; its texture dropped after the loss");
-            drop((managed, pattern, arena, queue));
-            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

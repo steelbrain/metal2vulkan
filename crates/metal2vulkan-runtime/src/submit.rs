@@ -3663,12 +3663,6 @@ fn end(
     };
     let mut ended = Vec::new();
     if let Some(group) = fifo.group {
-        // Its writes of textures over a Managed buffer's device copy never run.
-        for (texture, ..) in &group.wrote {
-            if let Some(buffer) = texture.managed_over() {
-                buffer.over_entries().unpend(texture.id());
-            }
-        }
         for (cb, pending, own) in group.finished {
             let error = own.unwrap_or_else(|| error(Some(&pending)));
             ended.push((cb, behind(pending), Some(error)));
@@ -4569,11 +4563,11 @@ fn submit(
     // device owes is noted once `Device::wait_idle` says it is idle
     // (`Device::settle_managed_copies`).
     for (texture, owes, seq) in wrote {
+        if first_withdrawn(&withdrawn, seq).is_some() {
+            continue;
+        }
         if let Some(buffer) = texture.managed_over() {
-            match first_withdrawn(&withdrawn, seq) {
-                Some(_) => buffer.over_entries().unpend(texture.id()),
-                None => buffer.over_entries().settle(texture.id(), owes),
-            }
+            buffer.over_entries().settle(texture.id(), owes);
         }
     }
     // A withdrawn command buffer that was to write such a texture whole spared it the copy in it

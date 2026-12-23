@@ -194,11 +194,9 @@ struct Retiree {
 
 impl Retiree {
     /// A command buffer that ended, at its own progress value, 0 where nothing of it is in flight:
-    /// `held` and `last` as the fields say, `last` its own value where it is `None`. Its segments
-    /// never submitted owe nothing for their writes from here on.
+    /// `held` and `last` as the fields say, `last` its own value where it is `None`.
     fn command((cb, pending, error): Ended, held: Option<u64>, last: Option<u64>) -> Retiree {
         let written = pending.stamps_written();
-        command::unpend(&pending.gpu.segments[pending.next..]);
         let Pending {
             value,
             gpu,
