@@ -403,10 +403,9 @@ mod on_device {
                 "{name}: no declaration finds a null element"
             );
             // Six encoders sample it, each there and back once. The passes into `slot`, `middle`
-            // and `again`, whose clears leave nothing of the layout before, bring each of them
-            // home once.
+            // and `again` take each of them from its home and back once.
             let sampled = if moves { 2 * 6 } else { 0 };
-            let passes = if device.core().unified_layouts { 0 } else { 3 };
+            let passes = if device.core().unified_layouts { 0 } else { 6 };
             assert_eq!(after.0 - before.0, sampled + passes, "{name}: the moves");
             println!(
                 "{name}: a target of RenderTarget usage read as it was rendered, moves {moves}"

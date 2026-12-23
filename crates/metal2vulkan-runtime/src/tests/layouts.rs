@@ -2906,14 +2906,13 @@ mod on_device {
     }
 
     /// A `Clear` pass over the whole of level 1 of slice 1 of a two-level, two-slice texture of
-    /// shader-read and render-target usage keeps the other three subresources' texels: where the
-    /// pass moves the image out of home, it moves that level and slice alone from the undefined
-    /// layout (`render_encoder::away_discards_old`). Each subresource first takes a `Clear` pass
-    /// of a colour of its own; the last pass clears level 1 of slice 1 to a fifth, and each
-    /// subresource then reads back its own colour. The last pass's first move of the image, where
-    /// it makes one (a device without unified image layouts, whose texture's home is not the
-    /// layout the pass renders in), is from the undefined layout; whether it made one is printed.
-    /// A barrier of the image between equal layouts moves nothing.
+    /// shader-read and render-target usage keeps the other three subresources' texels, and moves
+    /// nothing from the undefined layout. Each subresource first takes a `Clear` pass of a colour
+    /// of its own; the last pass clears level 1 of slice 1 to a fifth, and each subresource then
+    /// reads back its own colour. The last pass's moves of the image, where it makes any (a device
+    /// without unified image layouts, whose texture's home is not the layout the pass renders in),
+    /// are printed by their old layouts: the first is its home's. A barrier of the image between
+    /// equal layouts moves nothing.
     #[test]
     fn a_whole_level_clear_keeps_every_other_level_and_slice() {
         let _recording = Recording::start();
@@ -2975,9 +2974,8 @@ mod on_device {
                 .collect();
             println!("whole level clear: {name}: the last pass's moves of the image from {last:?}");
             assert!(
-                (last.first()).is_none_or(|&layout| layout == vk::ImageLayout::UNDEFINED.as_raw()),
-                "{name}: the last pass's first move of the image from the undefined layout (0): \
-                 {last:?}"
+                !last.contains(&vk::ImageLayout::UNDEFINED.as_raw()),
+                "{name}: the last pass moves the image from the undefined layout (0): {last:?}"
             );
             for (level, slice, red) in [(0, 0, 51), (0, 1, 102), (1, 0, 153), (1, 1, 255)] {
                 let [width, height] = [WIDTH >> level, HEIGHT >> level];

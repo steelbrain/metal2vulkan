@@ -438,7 +438,7 @@ mod on_device {
                 ("passes", 2),
                 ("barriers", 2 + copies + 3 * moves),
                 ("upload_barriers", copies),
-                ("home_moves", 3 * moves),
+                ("home_moves", 4 * moves),
                 ("managed_bytes_captured", 4096 * copies),
                 ("pushes", 1),
             ],
@@ -459,7 +459,7 @@ mod on_device {
             2 => vec![
                 ("passes", 2),
                 ("barriers", 2 + 3 * moves),
-                ("home_moves", 3 * moves),
+                ("home_moves", 4 * moves),
                 ("pushes", 2),
             ],
             // One after each of the four and the end's, and one before each that moves an image:
@@ -472,9 +472,9 @@ mod on_device {
             ],
             4 => {
                 let (barriers, home) = match (form.looped, form.moves) {
-                    (true, true) => (7, 1),
+                    (true, true) => (7, 2),
                     (true, false) => (5, 0),
-                    (false, true) => (7, 3),
+                    (false, true) => (7, 4),
                     (false, false) => (4, 0),
                 };
                 // Two of them between the three draws, where the pipeline does not order them.

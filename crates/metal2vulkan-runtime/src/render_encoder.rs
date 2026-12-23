@@ -2044,13 +2044,9 @@ fn begin(
         });
     }
     let mut away = InlineBarriers::new();
-    away.extend((pass.targets()).filter(|t| t.moves()).map(|t| {
-        let old = match away_discards_old(t, pass) {
-            true => vk::ImageLayout::UNDEFINED,
-            false => t.attachment.home,
-        };
-        t.barrier(old, t.layout)
-    }));
+    away.extend(
+        (pass.targets().filter(|t| t.moves())).map(|t| t.barrier(t.attachment.home, t.layout)),
+    );
     if pass.resolving {
         away.extend(
             (pass.resolves())
@@ -2071,7 +2067,9 @@ fn begin(
     }));
     let device = &core.device;
     // Each attachment is in its home layout between commands, which the barrier moves to the
-    // layout the pass names.
+    // layout the pass names, also where the pass clears it whole: its load operation says already
+    // that no texel is needed, and a move from the undefined layout has a driver set up the image's
+    // compression state, which the clear then sets up again.
     building.order(command, away.as_slice(), Metric::PassStartBarriers);
     building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
     // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
@@ -7759,13 +7757,11 @@ impl RenderCommandEncoder {
         }
         self.away_deferred = false;
         let mut away = InlineBarriers::new();
-        away.extend((self.pass.targets()).filter(|t| t.at_home).map(|t| {
-            let old = match away_discards_old(t, &self.pass) {
-                true => vk::ImageLayout::UNDEFINED,
-                false => t.attachment.home,
-            };
-            t.barrier(old, t.layout)
-        }));
+        away.extend(
+            (self.pass.targets())
+                .filter(|t| t.at_home)
+                .map(|t| t.barrier(t.attachment.home, t.layout)),
+        );
         if self.pass.resolving {
             away.extend(
                 (self.pass.resolves())
@@ -9199,57 +9195,6 @@ pub(crate) fn viewport_pixels(v: &Viewport, extent: [u32; 2]) -> [[u32; 2]; 2] {
         axis(v.origin_x, v.width, extent[0]),
         axis(v.origin_y, v.height, extent[1]),
     ]
-}
-
-/// Returns whether a target's pre-pass layout barrier can transition from
-/// `VK_IMAGE_LAYOUT_UNDEFINED` because all aspects of its subresource are overwritten (`CLEAR` or
-/// `DONT_CARE`) across the full extent of a non-3D, non-YCbCr attachment.
-fn away_discards_old(t: &Target, pass: &Pass) -> bool {
-    let image = t.attachment.image;
-    let depth_load = (pass.depth.as_ref())
-        .filter(|d| d.attachment.image == image)
-        .map(|d| d.load);
-    let stencil_load = (pass.stencil.as_ref())
-        .filter(|s| s.attachment.image == image)
-        .map(|s| s.load);
-    subresource_overwritten_on_away(
-        t.ycbcr.is_some(),
-        t.attachment.volume,
-        pass.reach == t.attachment.extent,
-        t.attachment.aspects,
-        t.load,
-        depth_load,
-        stencil_load,
-    )
-}
-
-/// Pure check behind [`away_discards_old`] for a target subresource's initial barrier.
-pub(crate) fn subresource_overwritten_on_away(
-    ycbcr: bool,
-    volume: bool,
-    extent_matches: bool,
-    aspects: vk::ImageAspectFlags,
-    target_load: vk::AttachmentLoadOp,
-    depth_load: Option<vk::AttachmentLoadOp>,
-    stencil_load: Option<vk::AttachmentLoadOp>,
-) -> bool {
-    let known =
-        vk::ImageAspectFlags::COLOR | vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
-    if ycbcr || volume || !extent_matches || aspects.is_empty() || !known.contains(aspects) {
-        return false;
-    }
-    let discarded = |op: vk::AttachmentLoadOp| {
-        matches!(
-            op,
-            vk::AttachmentLoadOp::CLEAR | vk::AttachmentLoadOp::DONT_CARE
-        )
-    };
-    let color_ok = !aspects.contains(vk::ImageAspectFlags::COLOR) || discarded(target_load);
-    let depth_ok =
-        !aspects.contains(vk::ImageAspectFlags::DEPTH) || depth_load.is_some_and(discarded);
-    let stencil_ok =
-        !aspects.contains(vk::ImageAspectFlags::STENCIL) || stencil_load.is_some_and(discarded);
-    color_ok && depth_ok && stencil_ok
 }
 
 /// Number of leading sRGB-encoded channels when `a` and `b` are 8-bit sRGB/UNORM twins with
