@@ -37,7 +37,7 @@ use crate::ir::{Inst, InstId, InstKind, ModuleParts, Type, TypeId, TypeTable, Va
 
 use super::devirt::{self, TableParam};
 use super::fold::Folder;
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, invariant, keep_read, scoped};
 
 #[cfg(test)]
 std::thread_local! {
@@ -602,34 +602,18 @@ fn unread(
     held: &mut usize,
 ) -> Result<Vec<bool>, Error> {
     let mut dead = filled(m, held, body.insts.len(), false)?;
-    let mut live: Vec<InstId> = Vec::new();
-    for (i, inst) in body.insts.iter() {
+    for (slot, inst) in dead.iter_mut().zip(body.insts.values()) {
         m.tick(1)?;
-        let carrier = carries(&inst.kind) && is_struct(types, inst.ty);
-        if let (true, Some(d)) = (carrier, dead.get_mut(i.index())) {
-            *d = true;
-        }
-        if !carrier && !p.subst.contains_key(&i) {
-            charge::<InstId>(1, m, held)?;
-            live.push(i);
-        }
+        *slot = carries(&inst.kind) && is_struct(types, inst.ty);
     }
-    let mut keep = |v: Value, live: &mut Vec<InstId>| {
-        if let Value::Inst(i) = v {
-            if let Some(d) = dead.get_mut(i.index()).filter(|d| **d) {
-                *d = false;
-                live.push(i);
-            }
-        }
-    };
     // What an instruction made for a struct value reads is a value the old body holds, but for the
     // struct itself, which an `extractvalue` made beside it reads; that struct is no carrier.
-    while let Some(i) = live.pop() {
-        m.tick(1)?;
-        if let Some(inst) = body.insts.get(i) {
-            inst.kind.for_each_value(|v| keep(v, &mut live));
+    let reads = |i: InstId, kind: &InstKind, read: &mut dyn FnMut(Value)| {
+        if !p.subst.contains_key(&i) {
+            kind.for_each_value(read);
         }
-    }
+    };
+    keep_read(body, &mut dead, reads, m)?;
     Ok(dead)
 }
 

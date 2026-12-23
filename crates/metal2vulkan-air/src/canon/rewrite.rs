@@ -18,6 +18,8 @@ use crate::error::Error;
 use crate::ir::{Block, BlockId, Body, ConstId, FuncId, Idx, Inst, InstId, InstKind, ModuleParts};
 use crate::ir::{Param, Type, TypeId, Value};
 
+use super::sccp::is_pure;
+
 /// What a pass keeps, deletes, and rewrites in one body.
 #[derive(Debug)]
 pub(super) struct BodyEdit {
@@ -152,6 +154,57 @@ pub(super) fn scoped<R>(
     let r = f(m, &mut held);
     m.release(held);
     r
+}
+
+/// Unmark, among the instructions of `body` that `gone` marks, every one that an instruction that
+/// stays reads, directly or through others, so no use that stays names one that goes. `reads` hands
+/// on the values an instruction that stays reads.
+pub(super) fn keep_read(
+    body: &Body,
+    gone: &mut [bool],
+    reads: impl Fn(InstId, &InstKind, &mut dyn FnMut(Value)),
+    m: &mut Meter,
+) -> Result<(), Error> {
+    scoped(m, |m, held| {
+        m.hold::<InstId>(held, body.insts.len())?;
+        let goes = |gone: &[bool], i: InstId| gone.get(i.index()).copied().unwrap_or(false);
+        let mut work: Vec<InstId> = body.insts.ids().filter(|&i| !goes(gone, i)).collect();
+        while let Some(id) = work.pop() {
+            m.tick(1)?;
+            let Some(inst) = body.insts.get(id) else {
+                continue;
+            };
+            reads(id, &inst.kind, &mut |v| {
+                let Value::Inst(j) = v else { return };
+                if let Some(g) = gone.get_mut(j.index()).filter(|g| **g) {
+                    *g = false;
+                    work.push(j);
+                }
+            });
+        }
+        Ok(())
+    })
+}
+
+/// The instructions of `body` that compute a value ([`is_pure`]) no instruction with an effect
+/// reads, directly or through others: a counter or an address whose uses were folded, which the
+/// deletion of unobserved code removes later.
+pub(super) fn unread_values(
+    body: &Body,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Vec<bool>, Error> {
+    let mut unread = filled(m, held, body.insts.len(), false)?;
+    for (slot, inst) in unread.iter_mut().zip(body.insts.values()) {
+        *slot = is_pure(&inst.kind);
+    }
+    keep_read(
+        body,
+        &mut unread,
+        |_, kind, read| kind.for_each_value(read),
+        m,
+    )?;
+    Ok(unread)
 }
 
 /// Build the body `edit` describes. `cmap` renames constant operands (identity for most passes).

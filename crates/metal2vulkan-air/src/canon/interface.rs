@@ -68,7 +68,7 @@ use std::sync::Arc;
 
 use crate::error::{Error, Feature, RequestError, Unsupported};
 
-use super::rewrite::{apply, invariant, scoped, BodyEdit};
+use super::rewrite::{apply, invariant, keep_read, scoped, BodyEdit};
 use super::sccp::{is_pure, FcState};
 use super::static_init;
 
@@ -1077,8 +1077,8 @@ pub(super) fn unobserved_code(
 }
 
 /// `body` without the instructions `gone` marks for deletion that no instruction that stays reads
-/// ([`kept_reads`]), each insert of `unread` that stays inserting `undef` of its value's type in
-/// place of its value; `None` where that deletes and rewrites nothing.
+/// ([`keep_read`]), each insert of `unread` ([`unread_inserts`]) that stays inserting `undef` of its
+/// value's type in place of its value, which it so no longer reads; `None` where that deletes and rewrites nothing.
 fn without_unobserved(
     body: &Body,
     mut gone: Vec<bool>,
@@ -1086,7 +1086,17 @@ fn without_unobserved(
     consts: &mut ConstTable,
     m: &mut Meter,
 ) -> Result<Option<Body>, Error> {
-    let deletes = kept_reads(body, &mut gone, unread, m)?;
+    let blanked = |i: InstId| unread.binary_search_by_key(&i, |(i, _)| *i).is_ok();
+    keep_read(
+        body,
+        &mut gone,
+        |i, kind, read| match kind {
+            InstKind::InsertValue { agg, .. } if blanked(i) => read(*agg),
+            kind => kind.for_each_value(read),
+        },
+        m,
+    )?;
+    let deletes = gone.contains(&true);
     let mut undef = Vec::new();
     for &(id, ty) in unread {
         m.tick(1)?;
@@ -1120,51 +1130,6 @@ fn without_unobserved(
         }
         apply(body, &edit, &|c| c, m).map(Some)
     })
-}
-
-/// Keep, among the instructions `gone` marks for deletion, every one an instruction that stays
-/// reads (transitively), so no surviving use names a deleted instruction. An insert of `unread`
-/// ([`unread_inserts`]) that stays reads only its aggregate: it inserts `undef` in place of its
-/// value. Whether any is still marked.
-fn kept_reads(
-    body: &Body,
-    gone: &mut [bool],
-    unread: &[(InstId, TypeId)],
-    m: &mut Meter,
-) -> Result<bool, Error> {
-    let bytes = gone.len() * std::mem::size_of::<InstId>();
-    m.charge(bytes)?;
-    let mut work: Vec<InstId> = body
-        .insts
-        .ids()
-        .filter(|id| !gone.get(id.index()).copied().unwrap_or(false))
-        .collect();
-    let mut keep = |v: Value, work: &mut Vec<InstId>| {
-        if let Value::Inst(j) = v {
-            if let Some(g) = gone.get_mut(j.index()) {
-                if *g {
-                    *g = false;
-                    work.push(j);
-                }
-            }
-        }
-    };
-    while let Some(id) = work.pop() {
-        m.tick(1)?;
-        let Some(inst) = body.insts.get(id) else {
-            continue;
-        };
-        match &inst.kind {
-            InstKind::InsertValue { agg, .. }
-                if unread.binary_search_by_key(&id, |(i, _)| *i).is_ok() =>
-            {
-                keep(*agg, &mut work);
-            }
-            kind => kind.for_each_value(|v| keep(v, &mut work)),
-        }
-    }
-    m.release(bytes);
-    Ok(gone.iter().any(|g| *g))
 }
 
 /// The `insertvalue` instructions of `body` whose inserted value the observation `o` does not

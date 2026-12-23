@@ -62,11 +62,11 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::Cfg;
 use crate::intrinsics::{AirIntrinsic, GroupOp, GroupScope, Math, MathFn, TexOp};
-use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, Idx, InstId, InstKind};
+use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, Idx, Inst, InstId, InstKind};
 use crate::ir::{ConstTable, TypeId, TypeTable, Value};
 use crate::ir::{Param, Type};
 
-use super::rewrite::{apply, scoped, BodyEdit};
+use super::rewrite::{apply, scoped, unread_values, BodyEdit};
 
 /// The most instructions Metal's backend speculates in a branch's arms, measured with arms of
 /// 32-bit integer arithmetic, comparisons and selects of values, `freeze`s and quad broadcasts.
@@ -165,11 +165,22 @@ struct Cx<'a> {
     /// The entry's parameter types and attributes.
     param_tys: &'a [TypeId],
     params: &'a [Param],
+    /// The values nothing with an effect reads ([`unread_values`]).
+    unread: &'a [bool],
 }
 
-impl Cx<'_> {
+impl<'a> Cx<'a> {
     fn preds(&self, b: BlockId) -> Vec<BlockId> {
         self.cfg.predecessors(b).collect()
+    }
+
+    /// The instructions of block `b` but the values nothing reads, which Metal's compiler deleted
+    /// before its backend counts an arm.
+    fn insts(&self, b: BlockId) -> impl Iterator<Item = &'a Inst> {
+        let unread = self.unread;
+        (self.body.block_insts(b))
+            .filter(move |(i, _)| !unread.get(i.index()).copied().unwrap_or(false))
+            .map(|(_, inst)| inst)
     }
 
     fn value_ty(&self, v: Value) -> Option<TypeId> {
@@ -339,7 +350,7 @@ impl Cx<'_> {
     /// selects they become where `joined` (a nested branch's join).
     fn block(&self, b: BlockId, joined: bool) -> Content {
         let mut c = Content::default();
-        for (_, i) in self.body.block_insts(b) {
+        for i in self.insts(b) {
             match &i.kind {
                 k if k.is_terminator() => {}
                 InstKind::Phi { .. } if joined => c.cost = c.cost.saturating_add(1),
@@ -450,10 +461,9 @@ impl Cx<'_> {
         // The values the arms join with: one or two measured, each a `select` the lowering takes
         // (a pointer's is not one).
         let joined: Vec<TypeId> = self
-            .body
-            .block_insts(join)
-            .filter(|(_, i)| matches!(i.kind, InstKind::Phi { .. }))
-            .map(|(_, i)| i.ty)
+            .insts(join)
+            .filter(|i| matches!(i.kind, InstKind::Phi { .. }))
+            .map(|i| i.ty)
             .collect();
         content.unmeasured |= joined.len() > 2
             || joined
@@ -799,13 +809,18 @@ pub(super) fn decisions(
     (param_tys, params): (&[TypeId], &[Param]),
     m: &mut Meter,
 ) -> Result<BTreeMap<BlockId, Decision>, Error> {
-    let found = analysed(body, (types, consts), (param_tys, params), m)?;
+    let found = scoped(m, |m, held| {
+        let unread = unread_values(body, m, held)?;
+        analysed(body, &unread, (types, consts), (param_tys, params), m)
+    })?;
     Ok(found.into_iter().map(|(b, f)| (b, f.decision)).collect())
 }
 
-/// The branches of `body` as Metal's backend folds them ([`folds`]), its CFG built and returned.
+/// The branches of `body` as Metal's backend folds them ([`folds`]), its CFG built and returned;
+/// `unread` its [`unread_values`].
 fn analysed(
     body: &Body,
+    unread: &[bool],
     (types, consts): (&TypeTable, &ConstTable),
     (param_tys, params): (&[TypeId], &[Param]),
     m: &mut Meter,
@@ -819,6 +834,7 @@ fn analysed(
             consts,
             param_tys,
             params,
+            unread,
         };
         folds(&cx, m)
     };
@@ -838,11 +854,44 @@ pub(super) fn expand(
     m: &mut Meter,
 ) -> Result<(Body, bool), Error> {
     // Only an arm's group operation makes either answer.
-    let groups = |i: &InstKind| matches!(i.air_call(), Some((_, AirIntrinsic::Group(g), _)) if speculated(g.scope, g.op));
-    if !body.insts.iter().any(|(_, i)| groups(&i.kind)) {
+    let moves = |inst: &Inst| match inst.kind.air_call() {
+        Some((_, AirIntrinsic::Group(g), _)) => speculated(g.scope, g.op),
+        _ => false,
+    };
+    if !body.insts.values().any(moves) {
         return Ok((body, false));
     }
-    let found = analysed(&body, (types, consts), (param_tys, params), m)?;
+    let (next, unmeasured) = scoped(m, |m, held| {
+        let unread = unread_values(&body, m, held)?;
+        speculated_in(
+            &body,
+            &unread,
+            (types, consts),
+            (param_tys, params),
+            m,
+            held,
+        )
+    })?;
+    Ok(match next {
+        Some(next) => {
+            body.release(m);
+            (next, unmeasured)
+        }
+        None => (body, unmeasured),
+    })
+}
+
+/// [`expand`] over a body that holds such an operation, `unread` its [`unread_values`]: the new body
+/// where a branch is speculated, which leaves those values out.
+fn speculated_in(
+    body: &Body,
+    unread: &[bool],
+    (types, consts): (&TypeTable, &ConstTable),
+    (param_tys, params): (&[TypeId], &[Param]),
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<(Option<Body>, bool), Error> {
+    let found = analysed(body, unread, (types, consts), (param_tys, params), m)?;
     let unmeasured = found
         .values()
         .any(|f| f.decision == Decision::Unknown && f.content.group);
@@ -861,16 +910,14 @@ pub(super) fn expand(
         })
         .collect();
     if outermost.is_empty() {
-        return Ok((body, unmeasured));
+        return Ok((None, unmeasured));
     }
     let value_ty = |v: Value| body.value_ty(consts, param_tys, v);
-    let next = scoped(m, |m, held| {
-        let mut edit = BodyEdit::keep_all(&body, m, held)?;
-        for f in &outermost {
-            flatten(&body, f, &mut edit, &value_ty);
-        }
-        apply(&body, &edit, &|c| c, m)
-    })?;
-    body.release(m);
-    Ok((next, unmeasured))
+    let mut edit = BodyEdit::keep_all(body, m, held)?;
+    // An arm's unread load would run in every lane.
+    edit.delete.copy_from_slice(unread);
+    for f in &outermost {
+        flatten(body, f, &mut edit, &value_ty);
+    }
+    Ok((Some(apply(body, &edit, &|c| c, m)?), unmeasured))
 }

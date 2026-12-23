@@ -9,8 +9,8 @@ use crate::error::{Error, Limit};
 use crate::graph::{Cfg, DomTree};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
-    AddrSpace, BinOp, BlockId, Body, ConstTable, FastMath, InstId, InstKind, IntPredicate, Param,
-    Type, TypeId, TypeTable, Value,
+    AddrSpace, BinOp, BlockId, Body, Const, ConstTable, FastMath, InstId, InstKind, IntPredicate,
+    Param, Type, TypeId, TypeTable, Value,
 };
 
 /// The types a body uses.
@@ -172,6 +172,16 @@ fn gep_out(f: &mut FunctionBuilder<'_>, t: &Types) -> Value {
             inbounds: true,
         },
     )
+}
+
+/// `x` through lane 0 of a vector: two instructions no measurement covers.
+fn lane(f: &mut FunctionBuilder<'_>, t: &Types, x: Value) -> Value {
+    let pair = f.module().vector(t.i32t, 2);
+    let zeros = Value::Const(f.module().constant(pair, Const::Null));
+    let idx = f.module().const_int(t.i32t, 0);
+    let (vec, elt) = (zeros, x);
+    let vec = f.push(pair, InstKind::InsertElement { vec, elt, idx });
+    f.push(t.i32t, InstKind::ExtractElement { vec, idx })
 }
 
 /// `r = 7777; if (t % 3 != 0) r = arm(); out[t] = r;`, the arm a block of its own.
@@ -644,16 +654,34 @@ fn a_body_without_such_an_operation_is_not_analysed() {
     assert_eq!(grouped, Err(Error::LimitExceeded(Limit::WorkUnits)));
 }
 
-/// An address computation in the arm: no measurement covers its count, so the arm is left.
+/// A vector operation in the arm: no measurement covers its count, so the arm is left.
 #[test]
 fn an_unmeasured_instruction_leaves_the_arm() {
+    let b = triangle(|f, t| {
+        let x = chain(f, t, 0);
+        let x = lane(f, t, x);
+        first(f, t, x)
+    });
+    assert_eq!(b.decisions(), [Decision::Unknown]);
+    assert_eq!(conditional_branches(&b.expanded()), 1);
+}
+
+/// An address computation in the arm that nothing reads, as SCCP leaves one whose load it folded:
+/// Metal's compiler has none left, so the arm is speculated as without it, and it goes.
+#[test]
+fn a_value_nothing_reads_leaves_the_arm_measured() {
     let b = triangle(|f, t| {
         gep_out(f, t);
         let x = chain(f, t, 0);
         first(f, t, x)
     });
-    assert_eq!(b.decisions(), [Decision::Unknown]);
-    assert_eq!(conditional_branches(&b.expanded()), 1);
+    assert_eq!(b.decisions(), [Decision::Speculated]);
+    let body = b.expanded();
+    assert_eq!(conditional_branches(&body), 0);
+    let addresses = body.insts.values();
+    let addresses = addresses.filter(|i| matches!(i.kind, InstKind::Gep { .. }));
+    assert_eq!(addresses.count(), 1, "the store's own address alone");
+    assert_defined_at_uses(&body);
 }
 
 /// An integer division by a variable in the arm: speculated, it would divide by zero where the
@@ -678,8 +706,8 @@ fn a_division_by_a_variable_leaves_the_arm() {
 #[test]
 fn only_an_unmeasured_branch_of_a_group_operation_is_reported() {
     let unmeasured_first = triangle(|f, t| {
-        gep_out(f, t);
         let x = chain(f, t, 0);
+        let x = lane(f, t, x);
         first(f, t, x)
     });
     let divided_first = triangle(|f, t| {
@@ -714,8 +742,8 @@ fn only_an_unmeasured_branch_of_a_group_operation_is_reported() {
         quad_sum(f, t, x)
     });
     let unmeasured_plain = triangle(|f, t| {
-        gep_out(f, t);
-        chain(f, t, 0)
+        let x = chain(f, t, 0);
+        lane(f, t, x)
     });
     for (what, b, decision) in [
         ("a measured arm", speculated, Decision::Speculated),
