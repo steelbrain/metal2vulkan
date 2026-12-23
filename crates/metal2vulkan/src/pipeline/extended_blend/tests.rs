@@ -228,10 +228,78 @@ fn srgb_blends_only_fetch_when_the_rgb_equation_reads_the_destination() {
                     (false, true) => Some(ShaderBlend::Fetch),
                     (false, false) => Some(ShaderBlend::Source),
                 };
-                assert_eq!(shader_blend(pf, &b), want, "{b:?}");
+                assert_eq!(shader_blend(pf, &b, false), want, "{b:?}");
                 assert_eq!(covered(pf, &b), replace, "{b:?}");
                 for linear in [PixelFormat::BGRA10XR, PixelFormat::RGB10A82PXR10] {
-                    assert_eq!(shader_blend(linear, &b), None, "{linear:?} {b:?}");
+                    assert_eq!(shader_blend(linear, &b, false), None, "{linear:?} {b:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Every factor pair and operation in each BGRA equation. Compare the shader
+/// choice with the independent code-space model and which factors need the destination.
+#[test]
+fn bgra10_xr_blends_in_the_function_only_when_the_codes_cannot() {
+    use BlendFactor as F;
+    use BlendOperation as O;
+    let pf = PixelFormat::BGRA10XR;
+    let source = |f| {
+        matches!(
+            f,
+            F::Zero
+                | F::One
+                | F::SourceColor
+                | F::OneMinusSourceColor
+                | F::SourceAlpha
+                | F::OneMinusSourceAlpha
+        )
+    };
+    let destination = |f| {
+        matches!(
+            f,
+            F::DestinationColor
+                | F::OneMinusDestinationColor
+                | F::DestinationAlpha
+                | F::OneMinusDestinationAlpha
+        )
+    };
+    let available = |f| source(f) || destination(f) || f == F::SourceAlphaSaturated;
+    let identity = blend(F::One, F::Zero, O::Add);
+    for &s in F::ALL {
+        for &d in F::ALL {
+            for &op in O::ALL {
+                let both = blend(s, d, op);
+                let (src, dst, op) = (both.source_rgb, both.destination_rgb, both.rgb_operation);
+                for alpha in [false, true] {
+                    let mut b = identity;
+                    if alpha {
+                        b.source_alpha = src;
+                        b.destination_alpha = dst;
+                        b.alpha_operation = op;
+                    } else {
+                        b.source_rgb = src;
+                        b.destination_rgb = dst;
+                        b.rgb_operation = op;
+                    }
+                    let extrema = matches!(op, O::Min | O::Max);
+                    let codes = extrema || (op != O::ReverseSubtract && source(src) && source(dst));
+                    assert_eq!(covered(pf, &b), codes, "{b:?}");
+                    for dual in [false, true] {
+                        let fixed = codes && (extrema || dual || matches!(dst, F::One | F::Zero));
+                        let want = if fixed || !available(src) || !available(dst) {
+                            None
+                        } else if dst != F::Zero
+                            || destination(src)
+                            || (src == F::SourceAlphaSaturated && !alpha)
+                        {
+                            Some(ShaderBlend::Fetch)
+                        } else {
+                            Some(ShaderBlend::Source)
+                        };
+                        assert_eq!(shader_blend(pf, &b, dual), want, "{b:?} dual {dual}");
+                    }
                 }
             }
         }
@@ -252,8 +320,11 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
     use BlendOperation as O;
     let pf = PixelFormat::BGR10XR;
     let dual = crate::pipeline::testing::profile("lavapipe").expect("profile");
-    let single = crate::pipeline::testing::profile_without("lavapipe", &[VkFeature::DualSrcBlend])
-        .expect("profile");
+    let single = crate::pipeline::testing::profile_without(
+        "lavapipe",
+        &[crate::device::VkFeature::DualSrcBlend],
+    )
+    .expect("profile");
     assert!(dual.fields().fragment.dual_src_blend);
     assert!(!single.fields().fragment.dual_src_blend);
     let mut candidates = 0;
@@ -270,7 +341,7 @@ fn bgr10_xr_blends_of_the_source_color_are_dual_source_or_the_functions() {
                     && matches!(dst, F::SourceColor | F::OneMinusSourceColor)
                     && folds(pf, src);
                 assert_eq!(
-                    shader_blend(pf, &b),
+                    shader_blend(pf, &b, false),
                     want.then_some(ShaderBlend::Fetch),
                     "{what}"
                 );

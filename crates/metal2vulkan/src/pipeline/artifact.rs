@@ -1812,9 +1812,9 @@ pub enum PrecisionNote {
     /// them. A consumer can order the input attachment reads of overlapping primitives within
     /// a draw with rasterization-order colour attachment access. The note remains because the
     /// draw may still take the texture path; it is not recorded where the module requires that
-    /// ordering, as `BGR10_XR`'s blend in the function does on a device without `dualSrcBlend` and
-    /// the attachment feedback loop, whose every draw then reads in order. A fetch without that ordering may read the texel
-    /// from before its draw, so
+    /// ordering, as a `BGR10_XR` or `BGRA10_XR` shader blend does when it needs the
+    /// destination on a device without the attachment feedback loop. A fetch without
+    /// that ordering may read the texel from before its draw, so
     /// overlapping read-modify-writes of one draw may leave one application. Exact for a draw
     /// whose primitives do not overlap at a pixel (one fullscreen triangle, a rectangle of two
     /// triangles, disjoint quads). A raster order group on the color input, or on a color output
@@ -2179,17 +2179,19 @@ pub enum PrecisionNote {
     /// difference: a difference is noted, which the note explains.
     RoundedSampleDepthCopy,
     /// A fragment function blends an XR attachment by more than storing the source
-    /// (`LoweringInputs::extended_unorm_colors`). For `BGR10_XR_sRGB`, and for `BGR10_XR` under a
-    /// color destination factor of the source's color or one minus it on a device without
-    /// `dualSrcBlend`, it blends linear values in `float`, decoding the destination when needed
-    /// (`ExtendedRangeFetch`; always, on `BGR10_XR`). On `BGR10_XR_sRGB` Metal rounds the decoded
+    /// (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in
+    /// `float` on `BGR10_XR_sRGB`, on either linear XR target when a second output would be
+    /// needed without `dualSrcBlend`, and on `BGRA10_XR` for equations outside the blend
+    /// of codes. It decodes the destination when needed (`ExtendedRangeFetch`). The alpha
+    /// equation on `BGRA10_XR` uses the clamped alpha values and writes a whole code.
+    /// On `BGR10_XR_sRGB` Metal rounds the decoded
     /// destination to its table's step and to `half`, a factor of one minus the source's alpha to
     /// `half` and the sum to `half`; the shader rounds the destination alone, to `half`, so a
     /// draw's code can differ from Metal's: at most 741 of the 8,192 texels of a recorded blend do,
     /// by at most 4 codes of red. Each draw encodes the result, so later draws see quantized codes where Metal's tile keeps `half` values. A fetch also carries its own
     /// ordering note.
     ///
-    /// Otherwise for `BGR10_XR`, and for `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the
+    /// Otherwise for `BGR10_XR` and `BGRA10_XR`, and for `RGB10A8_2P_XR10`, the device blends the
     /// image's UNORM codes, with a source term the function corrects so the blend is Metal's blend of the values
     /// (`pipeline::extended_blend`), in its own precision, and rounds the result to the field at
     /// every draw, where Metal blends `half` values and its tile keeps them through the pass;

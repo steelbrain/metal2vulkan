@@ -29,6 +29,9 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
   own input attachments.
   On affected Qualcomm drivers, single-sample passes keep colour input attachments in
   use through a second subpass so that reads under small scissors see earlier writes.
+  A `BGRA10_XR` attachment can blend in the fragment function when dual-source blending
+  is unavailable or the equation needs decoded values, including destination alpha.
+  A destination read uses the attachment feedback loop or an ordered colour input.
   Without the attachment feedback loop, a fragment function can read an `RGB10A8_2P_XR10`
   colour and its alpha where the subpass takes both planes as inputs below index 4.
   With the loop, a fragment function reads both of a surface's planes as its own attachment.

@@ -572,9 +572,8 @@ pub(crate) fn extended_range_colors(
         .collect()
 }
 
-/// Whether the fragment function computes the blend `b` of an attachment of `pf` on `p`, one it
-/// takes at all: every `BGR10_XR_sRGB` blend, and `BGR10_XR`'s of the source's color on a device
-/// without `dualSrcBlend` (`pipeline::extended_blend::takes_shader_blend`).
+/// Whether the fragment function handles the blend `b` on `p`. This includes all blends
+/// on `BGR10_XR_sRGB` and the linear XR blends selected by `takes_shader_blend`.
 fn blends_in_function(pf: metal::PixelFormat, b: &ExtendedUnormBlend, p: &DeviceProfile) -> bool {
     pf == metal::PixelFormat::BGR10XRSRGB
         || crate::pipeline::extended_blend::takes_shader_blend(pf, b, p).is_some()
@@ -594,7 +593,12 @@ fn extended_unorm_blend(
         .union(M::BLUE)
         .union(M::UNSPECIALIZED);
     let blend = c.blending_enabled.then(|| ExtendedUnormBlend::of(c))?;
-    let masked = (c.write_mask & rgb).is_empty();
+    let channels = if c.pixel_format == metal::PixelFormat::BGRA10XR {
+        rgb.union(M::ALPHA)
+    } else {
+        rgb
+    };
+    let masked = (c.write_mask & channels).is_empty();
     (!masked || !blends_in_function(c.pixel_format, &blend, p)).then_some(blend)
 }
 
@@ -631,9 +635,13 @@ pub(crate) fn extended_unorm_colors(
                     // Vulkan applies alpha to one after the fragment function. The
                     // sRGB blend runs inside it, so fold both RGB factors first, before
                     // deciding whether to fetch the destination. Only color 0 takes it.
-                    // `BGR10_XR`'s shader blend, on a device that takes it, runs inside it
-                    // too; the fold keeps it one, its destination factor untouched.
-                    if alpha_to_one && i == 0 && blends_in_function(c.pixel_format, &blend, p) {
+                    // A BGRA shader blend stores an encoded alpha. Link refuses
+                    // alpha to one there, since Vulkan would overwrite that code.
+                    if alpha_to_one
+                        && i == 0
+                        && c.pixel_format != metal::PixelFormat::BGRA10XR
+                        && blends_in_function(c.pixel_format, &blend, p)
+                    {
                         use metal::BlendFactor as F;
                         let opaque = |f| match f {
                             F::SourceAlpha => F::One,

@@ -408,9 +408,8 @@ fn facts(ext: VkExtension) -> ExtensionFacts {
         // Described, never enabled: the core reads none of its properties.
         E::ExtSampleLocations => fact(false, None, &[]),
         // Only the colour feature, where an ordered input can implement a blend in the fragment
-        // function (`closed`): a 32-bit float target's, or `BGR10_XR`'s of the source's color on a
-        // device without `dualSrcBlend`. A consumer may also enable it for its own framebuffer
-        // fetches.
+        // function (`closed`) on a 32-bit float, `BGR10_XR` or `BGRA10_XR` target. A consumer
+        // may also enable it for its own framebuffer fetches.
         E::ExtRasterizationOrderAttachmentAccess => fact(false, None, &[]),
         E::KhrDynamicRendering => fact(false, Some(3), &[]),
         // Object and mesh functions. `VK_KHR_spirv_1_4` is core at the 1.2 floor.
@@ -568,14 +567,18 @@ fn closed(
     api: ApiVersion,
     features: BTreeSet<VkFeature>,
     extensions: &BTreeSet<VkExtension>,
-    unblendable_float32: bool,
+    supports: impl Fn(vk::Format, FormatUsage) -> bool,
 ) -> EnableSet {
-    // Use only the colour member, on the path that renders through input attachments, only for a
-    // blend the fragment function computes over its ordered read there: where a renderable 32-bit
-    // float format lacks native blending, and `BGR10_XR`'s blend of the source's color on a device
-    // without `dualSrcBlend`.
+    // Only ordered colour input reads on the render pass path. Even with dual-source
+    // blending, a BGRA10_XR blend can need the decoded destination. Without it both
+    // linear XR formats can. A float target needs the read where it lacks native blending.
     let ordered_blend = !features.contains(&VkFeature::AttachmentFeedbackLoopLayout)
-        && (unblendable_float32 || !features.contains(&VkFeature::DualSrcBlend));
+        && (!features.contains(&VkFeature::DualSrcBlend)
+            || supports(vk::Format::R16G16B16A16_UNORM, FormatUsage::ColorAttachment)
+            || FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
+                supports(fmt, FormatUsage::ColorAttachment)
+                    && !supports(fmt, FormatUsage::ColorAttachmentBlend)
+            }));
     let requirements_available = |e: VkExtension| {
         let mut need = BTreeSet::from([e]);
         close_requirements(&mut need, api);
@@ -637,17 +640,11 @@ impl DeviceDescription {
     /// holds (VUID-VkDeviceCreateInfo-robustBufferAccess-10247).
     pub fn recommended_enables(&self) -> EnableSet {
         let features = co_enabled(self.features.iter().copied());
-        let unblendable_float32 = FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
-            self.formats.supports(fmt, FormatUsage::ColorAttachment)
-                && !self
-                    .formats
-                    .supports(fmt, FormatUsage::ColorAttachmentBlend)
-        });
         closed(
             self.api_version,
             features,
             &self.extensions,
-            unblendable_float32,
+            |fmt, usage| self.formats.supports(fmt, usage),
         )
     }
 
@@ -803,18 +800,11 @@ impl Device {
     pub fn required_enables(&self) -> EnableSet {
         let f = self.profile().fields();
         let features = co_enabled(f.enabled.features.iter().copied());
-        let unblendable_float32 = FLOAT32_COLOR_FORMATS.into_iter().any(|fmt| {
-            self.profile()
-                .supports_format(fmt, FormatUsage::ColorAttachment)
-                && !self
-                    .profile()
-                    .supports_format(fmt, FormatUsage::ColorAttachmentBlend)
-        });
         closed(
             f.api_version,
             features,
             &f.enabled.extensions,
-            unblendable_float32,
+            |fmt, usage| self.profile().supports_format(fmt, usage),
         )
     }
 }

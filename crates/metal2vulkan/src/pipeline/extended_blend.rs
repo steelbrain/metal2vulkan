@@ -7,17 +7,17 @@
 //! The function decodes the stored codes, blends, then encodes the result at each draw
 //! (`PrecisionNote::ExtendedRangeBlend`). Vulkan's blend is off.
 //!
-//! `BGR10_XR` blends in the fragment function too where its color's destination factor is the
-//! source's color or one minus it, added or subtracted, under a source factor the function folds
-//! ([`shader_blend`]), on a device without `dualSrcBlend` ([`takes_shader_blend`]): it reads the
-//! destination as `BGR10_XR_sRGB`'s does and needs no second output. The read is ordered within a
-//! draw where the device lacks the attachment feedback loop: it goes in place through the colour's
-//! input attachment of a subpass that orders input reads
-//! (`VK_EXT_rasterization_order_attachment_access`, which the function then requires,
-//! `lower::stage_io::extended_unorm_color`); a device with neither the loop nor that ordering
-//! refuses the blend, naming both. Through the loop, as every fetch through it, the read is
-//! ordered between draws alone (`PrecisionNote::UnorderedFetchWithinDraw`). A device with
-//! `dualSrcBlend` takes Vulkan's blend of those blends (below).
+//! On `BGR10_XR` and `BGRA10_XR` the function takes over a blend of the codes that would
+//! need a second output on a device without `dualSrcBlend` ([`takes_shader_blend`]). On
+//! `BGRA10_XR` it also computes equations that no blend of the codes can express, including
+//! destination alpha and color factors, saturated source alpha and reverse subtraction.
+//! It evaluates the color and alpha equations on decoded values and stores all four codes.
+//!
+//! A destination read for either linear format goes through the attachment feedback loop
+//! where enabled, ordered between draws (`PrecisionNote::UnorderedFetchWithinDraw`). Without
+//! the loop it goes through an input attachment ordered within the draw. The module requires
+//! `VK_EXT_rasterization_order_attachment_access` for the latter. A device with neither
+//! refuses the read, naming both. A source-only equation and a fully masked write need no read.
 //!
 //! **Linear attachments.**
 //!
@@ -41,13 +41,11 @@
 //!   on `BGRA10_XR` the source's alpha and one minus it, from a second output the function writes,
 //!   Metal's color and alpha in the image's channels (`LoweringInputs::rotated_factors`'s lanes,
 //!   Vulkan's `SRC1` factors, which need `dualSrcBlend` and an attachment below
-//!   `maxFragmentDualSrcAttachments`; on a device without `dualSrcBlend`, `BGR10_XR`'s source
-//!   color the function blends itself, above); on `BGR10_XR`, the destination alpha (1) and one
-//!   minus it (0).
-//! - **Refused** (`NotImplemented(Format)`): every other factor (a destination color, a
-//!   `BGRA10_XR` destination alpha, the blend color, a saturated source alpha Vulkan would read
-//!   against the image's alpha bits, and any factor of Metal's own second output, whose value
-//!   the correction would read beside the first output's), and a reverse subtraction.
+//!   `maxFragmentDualSrcAttachments`). On `BGR10_XR` the destination alpha is one and its
+//!   complement zero.
+//! - **Outside the blend of codes** are reverse subtraction and any other factors. The shader
+//!   covers the `BGRA10_XR` cases above. A blend requiring a blend constant or a factor of
+//!   Metal's own second output stays unsupported.
 //!
 //! `BGR10_XR`'s two alpha bits are padding whose value is 0, as Apple's documentation of the format
 //! (`MTLPixelFormat.bgr10_xr`) gives them; Metal's store on the measured device (below) writes them
@@ -78,8 +76,9 @@
 //! in `half` with a fused multiply-add, clamps the result to codes 0 to 1023, and rounds it to
 //! nearest even; the function clamps the source alike (`lower::stage_io::extended_unorm_color`).
 //! A blend that stores the source as it is (one and zero, added) is then Metal's exactly, and takes
-//! no Vulkan blend. Every other blend carries these static notes of the pipeline, from its factors
-//! and operations alone ([`notes`]):
+//! no Vulkan blend. For other blends the shader paths above carry `ExtendedRangeBlend` and
+//! the notes of any destination read. A Vulkan blend takes its notes from the factors
+//! and operations alone ([`notes`]).
 //!
 //! - `PrecisionNote::ExtendedRangeBlend`, on each: Vulkan blends the codes in its own precision and
 //!   rounds the result to the field at every draw, where Metal blends `half` values and its tile
@@ -95,9 +94,8 @@
 //!   alpha from the first output ([`lane_alpha`]): its two alpha bits are written as zeros, the
 //!   documented padding, where Metal's measured store writes ones.
 
-use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, FormatCause, Unsupported};
+use crate::error::{Error, Feature, FormatCause, Unsupported};
 use crate::metal::state::blend_factors;
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::artifact::PrecisionNote;
@@ -273,25 +271,25 @@ fn reads(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<([Read; 2], [vk::Ble
         true => operation(b.alpha_operation)?,
         false => vk::BlendOp::ADD,
     };
-    let mut terms = vec![(b.source_rgb, b.destination_rgb, b.rgb_operation, false)];
-    if four(pf) {
-        terms.push((b.source_alpha, b.destination_alpha, b.alpha_operation, true));
-    }
-    let mut out = [Read::Constant(vk::BlendFactor::ONE); 2];
-    for (i, &(src, dst, op, alpha)) in terms.iter().enumerate() {
+    let term = |src, dst, op, alpha| {
         if !weighs(op) {
-            continue;
+            Some(Read::Constant(vk::BlendFactor::ONE))
+        } else if folds(pf, src) {
+            read(pf, dst, alpha)
+        } else {
+            None
         }
-        if !folds(pf, src) {
-            return None;
-        }
-        out[i] = read(pf, dst, alpha)?;
-    }
-    Some((out, [rgb_op, alpha_op]))
+    };
+    let rgb = term(b.source_rgb, b.destination_rgb, b.rgb_operation, false)?;
+    let alpha = if four(pf) {
+        term(b.source_alpha, b.destination_alpha, b.alpha_operation, true)?
+    } else {
+        Read::Constant(vk::BlendFactor::ONE)
+    };
+    Some(([rgb, alpha], [rgb_op, alpha_op]))
 }
 
-/// Whether link blends an attachment of `pf` under Metal's blend `b` (the module docs): its
-/// factors and operations are covered. A blend a device lacks the features for is not told apart.
+/// Whether Vulkan can blend the codes, assuming dual-source blending is available.
 pub(crate) fn covered(pf: PixelFormat, b: &ExtendedUnormBlend) -> bool {
     plane_multiply(pf, b) || reads(pf, b).is_some()
 }
@@ -305,63 +303,81 @@ pub(crate) enum ShaderBlend {
     Fetch,
 }
 
-/// A nonlinear target blends decoded values. BGR10 has destination alpha one, so
-/// `OneMinusDestinationAlpha` and the saturated source alpha are zero for RGB.
-/// Min and max ignore the factors. A weighted term cannot read a blend constant or
-/// a second source here. Those factors are refused by [`reads`], as is any other
-/// non-replacing sRGB blend that would reach the fixed-function blend unit.
-///
-/// `BGR10_XR` can blend decoded values where its color term, added or subtracted under a source
-/// factor the function folds ([`folds`]), has the source's color or one minus it as its
-/// destination factor (the module docs): always with a fetch of the destination. Vulkan covers
-/// those blends too, through a second output; which form a device takes is
-/// [`takes_shader_blend`]'s.
-pub(crate) fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend) -> Option<ShaderBlend> {
+/// Whether a shader equation reads the destination. Min and max ignore both factors.
+/// The other operations take any factor built from these two colors. On a target
+/// without alpha, destination alpha is one and the saturated source alpha is zero.
+/// A blend constant or a second source is unavailable.
+fn equation(
+    (src, dst, op): (BlendFactor, BlendFactor, BlendOperation),
+    four: bool,
+    alpha: bool,
+) -> Option<bool> {
     use BlendFactor as F;
-    if pf == PixelFormat::BGR10XR {
-        let weighs = matches!(
-            b.rgb_operation,
-            BlendOperation::Add | BlendOperation::Subtract
-        );
-        let source_color = matches!(b.destination_rgb, F::SourceColor | F::OneMinusSourceColor);
-        return (weighs && source_color && folds(pf, b.source_rgb)).then_some(ShaderBlend::Fetch);
+    match op {
+        BlendOperation::Min | BlendOperation::Max => return Some(true),
+        BlendOperation::Unspecialized => return None,
+        BlendOperation::Add | BlendOperation::Subtract | BlendOperation::ReverseSubtract => {}
     }
-    if pf != PixelFormat::BGR10XRSRGB || b.stores_source(pf) {
-        return None;
-    }
-    let color = |f| matches!(f, F::DestinationColor | F::OneMinusDestinationColor);
-    let supported = |f| folds(pf, f) || color(f);
-    match b.rgb_operation {
-        BlendOperation::Min | BlendOperation::Max => Some(ShaderBlend::Fetch),
-        BlendOperation::Add | BlendOperation::Subtract | BlendOperation::ReverseSubtract
-            if supported(b.source_rgb) && supported(b.destination_rgb) =>
-        {
-            let zero = matches!(
-                b.destination_rgb,
-                F::Zero | F::OneMinusDestinationAlpha | F::SourceAlphaSaturated
-            );
-            Some(if zero && !color(b.source_rgb) {
-                ShaderBlend::Source
-            } else {
-                ShaderBlend::Fetch
-            })
-        }
+    let reads = |factor| match factor {
+        F::Zero
+        | F::One
+        | F::SourceColor
+        | F::OneMinusSourceColor
+        | F::SourceAlpha
+        | F::OneMinusSourceAlpha => Some(false),
+        F::DestinationColor | F::OneMinusDestinationColor => Some(true),
+        F::DestinationAlpha | F::OneMinusDestinationAlpha => Some(four),
+        F::SourceAlphaSaturated => Some(four && !alpha),
         _ => None,
-    }
+    };
+    let source_reads = reads(src)?;
+    reads(dst)?;
+    let zero = dst == F::Zero
+        || (!four && matches!(dst, F::OneMinusDestinationAlpha | F::SourceAlphaSaturated));
+    Some(source_reads || !zero)
 }
 
-/// The shader blend of `b` at an attachment of `pf` that the function computes on `p`
-/// ([`shader_blend`]): `BGR10_XR_sRGB`'s on every device; `BGR10_XR`'s on a device without
-/// `dualSrcBlend` alone, the one query that decides between the two forms of those blends, where
-/// a device with it takes Vulkan's blend reading the source's color from a second output
-/// ([`extended_blend`]).
+/// The shader blend of `b`. Keep the linear formats' Vulkan blend wherever
+/// possible. Both can require a second output for a destination factor, including
+/// the alpha equation on `BGRA10_XR`. With no such output the function fetches
+/// the destination. A `BGRA10_XR` blend outside the code-space equations and a
+/// nonlinear blend always run in the function, reading only what they need.
+fn shader_blend(pf: PixelFormat, b: &ExtendedUnormBlend, dual: bool) -> Option<ShaderBlend> {
+    if matches!(pf, PixelFormat::BGR10XR | PixelFormat::BGRA10XR) {
+        if let Some((terms, _)) = reads(pf, b) {
+            let second = terms.iter().any(|r| matches!(r, Read::Synthesized(..)));
+            return (!dual && second).then_some(ShaderBlend::Fetch);
+        }
+    }
+    if !four(pf) && (pf != PixelFormat::BGR10XRSRGB || b.stores_source(pf)) {
+        return None;
+    }
+    let rgb = equation(
+        (b.source_rgb, b.destination_rgb, b.rgb_operation),
+        four(pf),
+        false,
+    )?;
+    let alpha = four(pf)
+        && equation(
+            (b.source_alpha, b.destination_alpha, b.alpha_operation),
+            true,
+            true,
+        )?;
+    Some(if rgb || alpha {
+        ShaderBlend::Fetch
+    } else {
+        ShaderBlend::Source
+    })
+}
+
+/// The shader blend the function takes on this device. Only dual-source blending
+/// can provide the second output for a Vulkan blend of the codes.
 pub(crate) fn takes_shader_blend(
     pf: PixelFormat,
     b: &ExtendedUnormBlend,
     p: &DeviceProfile,
 ) -> Option<ShaderBlend> {
-    shader_blend(pf, b)
-        .filter(|_| pf != PixelFormat::BGR10XR || !p.fields().fragment.dual_src_blend)
+    shader_blend(pf, b, p.fields().fragment.dual_src_blend)
 }
 
 /// Whether Metal's blend `b` at an attachment of `pf` is the two-plane multiply:
@@ -479,12 +495,9 @@ pub(crate) fn notes(pf: PixelFormat, b: &ExtendedUnormBlend) -> Vec<PrecisionNot
 
 /// Vulkan's blend of attachment `a`, of `BGR10_XR` or `BGRA10_XR`, or of `RGB10A8_2P_XR10`'s color
 /// plane, on `p` (the module docs): `None` without blending or for a shader blend,
-/// `NotImplemented(Format)` where none
-/// is Metal's (naming `FormatCause::TwoPlaneBlend` for `RGB10A8_2P_XR10`),
-/// `Unsupported{DualSourceBlending, Feature(DualSrcBlend)}` where a second output gives it and
-/// the device has no dual-source blending (but a `BGR10_XR` blend the function then computes,
-/// [`takes_shader_blend`]), and the descriptor's own errors (a `BGR10_XR` shader blend's among
-/// them: a factor of Metal's own second output is not covered).
+/// `NotImplemented(Format)` where neither covers the blend (naming `FormatCause::TwoPlaneBlend`
+/// for `RGB10A8_2P_XR10`), and the descriptor's own errors. A blend of Metal's own second
+/// output still goes through the dual-source feature check.
 pub(crate) fn extended_blend(
     a: &ColorAttachmentDescriptor,
     p: &DeviceProfile,
@@ -496,7 +509,7 @@ pub(crate) fn extended_blend(
     let b = ExtendedUnormBlend::of(a);
     // The fragment stage is checked against this same blend by `color_writes::check`.
     // Its output already contains the encoded result, even on devices without dual source.
-    if pf == PixelFormat::BGR10XRSRGB && shader_blend(pf, &b).is_some() {
+    if pf == PixelFormat::BGR10XRSRGB && takes_shader_blend(pf, &b, p).is_some() {
         return Ok(None);
     }
     let Some(plain) = blend_factors(a, p)? else {
@@ -510,8 +523,7 @@ pub(crate) fn extended_blend(
     if plain.reads_second_output() {
         return Err(refused());
     }
-    // `BGR10_XR`'s blend of a destination factor of the source's color on a device without
-    // `dualSrcBlend`: the function's own.
+    // A shader blend already includes both terms in the encoded output.
     if takes_shader_blend(pf, &b, p).is_some() {
         return Ok(None);
     }
@@ -558,13 +570,8 @@ pub(crate) fn extended_blend(
         },
         alpha_op,
     };
-    if state.reads_second_output() && !p.fields().fragment.dual_src_blend {
-        return Err(Unsupported::needs(
-            Feature::DualSourceBlending,
-            Capability::Feature(VkFeature::DualSrcBlend),
-        )
-        .into());
-    }
+    // Without dual-source blending, a synthesized factor already took the shader blend.
+    debug_assert!(!state.reads_second_output() || p.fields().fragment.dual_src_blend);
     // The second output holds Metal's color and alpha in the image's channels.
     let lanes = synthesized.then(|| [2, 1, 0, 3].map(FactorLane::Output));
     Ok(Some(ExtendedBlend { state, lanes }))

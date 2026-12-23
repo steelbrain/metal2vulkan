@@ -157,7 +157,8 @@
 //!   (`VUID-VkPipelineMultisampleStateCreateInfo-alphaToOneEnable-00785`), so the pipeline's
 //!   requirements name the feature (`GraphicsState::multisample_features`) and a device without
 //!   it is refused `Unsupported{AlphaToOne, Feature(AlphaToOne)}`: a device gap, never a refusal
-//!   of the field itself.
+//!   of the field itself. A `BGRA10_XR` shader blend at color zero refuses this
+//!   combination (`NotImplemented(Format)`). A raw UNORM one would overwrite its alpha code.
 //! - **Vertex amplification**: `maxVertexAmplificationCount` above 1 makes a pipeline whose draws
 //!   may be multiview, which needs `multiview`; its draws of more amplifications than the device's
 //!   `maxMultiviewViewCount` are draws of one amplification each. A count of 0 is an invalid
@@ -429,7 +430,21 @@ pub fn graphics_state(
                         let written_here = written.contains(&(index as u32));
                         let blend = match written_here && color_writes::extended_unorm_blended(a, p)
                         {
-                            true => crate::pipeline::extended_blend::extended_blend(a, p)?,
+                            true => {
+                                let state = crate::pipeline::extended_blend::extended_blend(a, p)?;
+                                // After a shader blend, alpha holds a code. Vulkan's
+                                // alpha-to-one would replace it with a raw UNORM one.
+                                if index == 0
+                                    && r.alpha_to_one
+                                    && a.pixel_format == metal::PixelFormat::BGRA10XR
+                                    && state.is_none()
+                                {
+                                    return Err(
+                                        Unsupported::not_implemented(Feature::Format).into()
+                                    );
+                                }
+                                state
+                            }
                             false => None,
                         };
                         let mut usages = BTreeSet::from([FormatUsage::ColorAttachment]);

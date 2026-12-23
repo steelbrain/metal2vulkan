@@ -1266,7 +1266,7 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   Where the pipeline blends there, the function first clamps the output as Metal's blend clamps its
   source (measured: each color channel to the values of codes 0 and 1022, a NaN to code 0's, alpha
   to `[0, 1]`); a blend of one and zero, added, then stores the clamped output's codes, as Metal's
-  does. Another blend is Vulkan's blend of the codes with a source factor of one, the function
+  does. Where Vulkan can blend the codes it uses a source factor of one, the function
   writing `X = (Fs v + (1 - Fd) 384/510) 510/m` under an addition (`(1 + Fd)` under a
   subtraction, `v` alone under a minimum or a maximum), Metal's source factor folded and its
   destination factor Vulkan's: on `BGR10_XR`, the source's alpha from the first output's alpha lane
@@ -1275,29 +1275,34 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   0; or a constant (`BGR10_XR`'s destination alpha, 1). It carries
   `PrecisionNote::ExtendedRangeBlend`, and `PrecisionNote::ExtendedRangeBlendWindow` where `X` can
   leave `[0, 1]` for a source in Metal's range.
-  On a device without dual-source blending (`dualSrcBlend`, the one query between the two forms),
-  a `BGR10_XR` blend whose colour's destination factor is the source's colour or one minus it
-  (screen: `One` and `OneMinusSourceColor`), added or subtracted under a source factor the
-  function folds, is the function's own instead, with Vulkan's blend off: it reads the destination
-  as a read of the attachment does (above), blends the clamped output with it in `float` (alpha to
-  one folded into the factors, as on `BGR10_XR_sRGB`), and stores the result's code, clamped to
-  codes 0 to 1023, its two top bits ones. The read goes through the attachment feedback loop where
-  the device has it; else in place through the colour's input attachment of a subpass that orders
-  input reads within a draw (`VK_EXT_rasterization_order_attachment_access`, which the module
-  then requires, as a 32-bit float target's shader blend does, so the consumer makes no variant
-  without input attachments; `NeedsInput(OrderedColorInput)` where the variant gives the colour no such
-  input). A device with neither, and a colour from `IN_PLACE_COLORS` on without the loop, refuses
-  it (`Unsupported{FramebufferFetch}` at the attachment, needing either feature). It carries
-  `PrecisionNote::ExtendedRangeBlend`, `PrecisionNote::ExtendedRangeFetch` and the read's ordering
-  note, and no `ExtendedRangeBlendWindow`: no Vulkan clamp touches its terms. A device with
-  `dualSrcBlend` takes the blend of the codes above. `BGR10_XR`'s two top bits are padding whose value
+  Where this would need a second output and the device lacks `dualSrcBlend`, the fragment
+  function blends instead. This applies to a destination factor of the source's color or one
+  minus it on either linear format, and of the source's alpha or one minus it on `BGRA10_XR`.
+  A `BGRA10_XR` equation that needs the destination color or alpha as a factor, saturated
+  source alpha or reverse subtraction also runs in the function, with or without `dualSrcBlend`.
+  The function blends in `float` with Vulkan blending off. It evaluates color and alpha
+  separately and stores whole codes, 0 to 1023 for color and 384 to 894 for `BGRA10_XR` alpha.
+  The alpha factor of saturated source alpha is one. On `BGR10_XR` the function folds alpha
+  to one into the factors as on `BGR10_XR_sRGB` and writes the two top bits as ones.
+  On `BGRA10_XR` at color 0, alpha to one with a shader blend is refused
+  (`NotImplemented(Format)`). It would overwrite the alpha code after the function returns.
+  A source-only blend or a fully masked write needs no destination read. Otherwise the
+  function reads the destination as a color input does (above), through the attachment
+  feedback loop where enabled. Without the loop it requires an input attachment ordered
+  within the draw (`VK_EXT_rasterization_order_attachment_access`). The consumer supplies
+  that input in every variant (`NeedsInput(OrderedColorInput)` if missing). Without either
+  feature, or for a color from `IN_PLACE_COLORS` on without the loop, the read is refused
+  (`Unsupported{FramebufferFetch}` at the attachment).
+  A shader blend carries `PrecisionNote::ExtendedRangeBlend`. A read adds
+  `PrecisionNote::ExtendedRangeFetch` and the read's ordering note where applicable.
+  `ExtendedRangeBlendWindow` applies only where Vulkan blends the codes.
+  `BGR10_XR`'s two top bits are padding whose value
   is 0 by Apple's documentation of the format (`MTLPixelFormat.bgr10_xr`), and Metal's store on the
   measured device writes them as ones under every color mask, full or partial: a blend that reads
   the source's alpha from the first output writes them as zeros (alpha factors of zero), with
-  `PrecisionNote::ExtendedRangeDocumentedPadding`; every other store writes ones. A blend whose
-  factors read the destination's colour, `BGRA10_XR`'s destination alpha, the blend colour or a
-  second output of the function's own, or a reverse subtraction, is refused (`Unsupported{Format}`
-  at the color attachment).
+  `PrecisionNote::ExtendedRangeDocumentedPadding`. Every other store writes ones. A blend
+  needing a blend constant or a second output of the function's own is refused. On `BGR10_XR`
+  a destination color factor and reverse subtraction are also refused (`NotImplemented(Format)`).
   An `RGB10A8_2P_XR10` texture's own image is its color plane, `BGR10_XR`'s, and its second plane
   (`metal::format::second_plane`) an `R8_UNORM` image read with its byte in every lane, the element
   of set 2's array at the texture's index. A function lowered for it
@@ -2417,9 +2422,9 @@ category, and says what makes an operation carry the note and what may differ. E
   draw, so overlapping read-modify-writes of one draw may leave one application. The note is
   static, since the consumer chooses each draw's read as it records the draw, so it is recorded for
   the ordered reads too, but not where the module requires the ordering
-  (`rasterizationOrderColorAttachmentAccess` among its requirements): `BGR10_XR`'s blend in the
-  function on a device without `dualSrcBlend` and the attachment feedback loop, whose every draw
-  reads in order. Exact for a draw
+  (`rasterizationOrderColorAttachmentAccess` among its requirements). For example, without
+  the attachment feedback loop a `BGR10_XR` or `BGRA10_XR` shader blend that needs the
+  destination always reads in order. Exact for a draw
   whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
   color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-undefined-fetch-in-helpers` (precision).
@@ -2876,12 +2881,13 @@ category, and says what makes an operation carry the note and what may differ. E
   Metal's.
 - `metal2vulkan-degrade-extended-range-blend` (precision). `PrecisionNote::ExtendedRangeBlend`: A
   fragment function blends an XR color attachment by more than storing its source as it is
-  (`LoweringInputs::extended_unorm_colors`). On `BGR10_XR_sRGB`, and on `BGR10_XR` under a
-  colour destination factor of the source's colour or one minus it on a device without
-  `dualSrcBlend`, the shader blends in `float`,
-  source and destination each clamped to `[-0.7529, 1.2510]` in linear light,
-  and encodes the result at each draw. A destination read decodes those quantized codes
-  (`ExtendedRangeFetch`) and carries the usual fetch ordering note. On `BGR10_XR_sRGB` Metal rounds
+  (`LoweringInputs::extended_unorm_colors`). The shader blends linear values in `float` for
+  `BGR10_XR_sRGB`, for a linear XR blend that would need a second output on a device without
+  `dualSrcBlend`, and for `BGRA10_XR` equations outside Vulkan's blend of codes. It clamps
+  the source and destination colors to `[-0.7529, 1.2510]` and alpha to `[0, 1]` and encodes
+  the result at each draw. A `BGRA10_XR` store writes whole codes with six low bits zero.
+  A destination read decodes the quantized codes (`ExtendedRangeFetch`) and carries the usual
+  fetch ordering note where applicable. On `BGR10_XR_sRGB` Metal rounds
   the decoded destination to its table's step (`1 / 8192`) and then to `half`, ties away from zero,
   a factor of one minus the source's alpha to `half`, and the sum to `half`, which together give
   every texel an Apple M3 Max recorded; the shader rounds the destination alone, to `half` by the
@@ -2889,7 +2895,7 @@ category, and says what makes an operation carry the note and what may differ. E
   `-premul`, 584 and 713 differ on lavapipe, the AMD and Intel GPUs and KosmicKrisp, the largest
   differences 3 and 4 codes of red, and 682 and 741 on the NVIDIA GPUs. Overlapping fragments
   in a draw can see different results without ordered attachment reads.
-  Otherwise on `BGR10_XR`, and on `BGRA10_XR` and `RGB10A8_2P_XR10`, the device blends the image's
+  Otherwise on `BGR10_XR` and `BGRA10_XR`, and on `RGB10A8_2P_XR10`, the device blends the image's
   UNORM codes, with a source term the function corrects so the blend
   is Metal's blend of the values, in its own precision, and rounds the result to the field at every
   draw, where Metal blends `half` values and its tile keeps them through the pass;

@@ -441,8 +441,8 @@ fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
 /// channels in the image's (every venue blends dual-source), and `BGR10_XR` and
 /// `RGB10A8_2P_XR10`'s color plane from the first output's alpha lane, their alpha bits blended to
 /// zeros, `RGB10A8_2P_XR10`'s alpha plane blending Metal's alpha equation in red; a blend reading
-/// `BGRA10_XR`'s destination alpha is refused
-/// `NotImplemented(Format)`, and `RGB10A8_2P_XR10`'s naming `FormatCause::TwoPlaneBlend`.
+/// `BGRA10_XR`'s destination alpha fetches it where possible. Reading the other plane's
+/// alpha on `RGB10A8_2P_XR10` is refused naming `FormatCause::TwoPlaneBlend`.
 #[test]
 fn fragment_outputs_to_unorm_targets_write_codes() {
     use crate::metal::BlendFactor as F;
@@ -558,24 +558,32 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                     c.destination_alpha_blend_factor = factors[1];
                     let inputs = fragment_inputs(&r, &p);
                     let compiled = compile_with(&bc, entry, &p, &inputs);
-                    if (four || planes) && name == "destination-over" {
+                    if planes && name == "destination-over" {
                         let e = compiled.expect_err("refused");
                         assert!(is_format_refusal(&e), "{what}: {e:?}");
-                        if planes {
-                            assert!(
-                                matches!(&e, Error::Unsupported(u)
-                                    if u.cause == Some(Cause::Format(FormatCause::TwoPlaneBlend))),
-                                "{what}: {e:?}"
-                            );
+                        assert!(
+                            matches!(&e, Error::Unsupported(u)
+                                if u.cause == Some(Cause::Format(FormatCause::TwoPlaneBlend))),
+                            "{what}: {e:?}"
+                        );
+                        continue;
+                    }
+                    let destination_alpha = four && name == "destination-over";
+                    if destination_alpha && stem == "moltenvk-m3" {
+                        match compiled {
+                            Err(Error::Unsupported(u)) => {
+                                super::blended_pipelines::lacks_fetch(&u, &what)
+                            }
+                            other => panic!("{what}: {:?}", other.map(|_| ())),
                         }
                         continue;
                     }
+                    let shader = destination_alpha || pf == PixelFormat::BGR10XRSRGB;
                     let f = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
-                    // Vulkan blends the linear formats' codes, so the function stores none; the sRGB
-                    // twin's it blends and encodes itself.
+                    // Only a shader blend encodes the result in the function.
                     assert_eq!(
                         f.precision.contains(&PrecisionNote::DevicePackConversion),
-                        pf == PixelFormat::BGR10XRSRGB,
+                        shader,
                         "{what}"
                     );
                     let blend = ExtendedUnormBlend::of(r.color_attachments[0].as_ref().unwrap());
@@ -591,8 +599,8 @@ fn fragment_outputs_to_unorm_targets_write_codes() {
                         .unwrap_or_else(|e| panic!("{what}: link: {e}"));
                     let states = &l.graphics.as_ref().expect("graphics").color_attachments;
                     let a = states[0].expect("attachment");
-                    if pf == PixelFormat::BGR10XRSRGB {
-                        assert!(a.blend.is_none(), "{what}: nonlinear fixed-function blend");
+                    if shader {
+                        assert!(a.blend.is_none(), "{what}: a second blend");
                         assert!(
                             f.precision.contains(&PrecisionNote::ExtendedRangeFetch),
                             "{what}"
@@ -2118,6 +2126,95 @@ fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device
         }
     }
     crate::device::Device::from_queries(desc).unwrap()
+}
+
+/// Under both ways of reading the destination the BGRA shader blend uses one output,
+/// the current sample and the mask of the stored fields. A masked write reads nothing.
+/// Link cannot reuse a single-sample read at four samples or replace an encoded alpha
+/// with Vulkan's raw one. A blend constant and a second Metal output remain unavailable.
+#[test]
+fn bgra10_xr_shader_blends_observe_the_mask_and_sample_count() {
+    use crate::device::VkFeature;
+    use crate::metal::{BlendFactor as F, ColorWriteMask as M};
+    use crate::pipeline::PrecisionNote as Note;
+    use vk::ColorComponentFlags as C;
+    let Some(bc) = fixture() else { return };
+    for feedback in [false, true] {
+        let device = xr_device(false, feedback, true);
+        let p = device.profile();
+        let v = compile(&bc, "rt6_fill_vertex", p).expect("vertex");
+        for (mask, fields) in [(M::ALPHA, C::A), (M::RED, C::B), (M::NONE, C::empty())] {
+            let mut r = pipeline_of(PixelFormat::BGRA10XR, mask, true);
+            let color = r.color_attachments[0].as_mut().unwrap();
+            color.destination_rgb_blend_factor = F::OneMinusSourceAlpha;
+            color.destination_alpha_blend_factor = F::OneMinusSourceColor;
+            let read = !mask.is_empty();
+            for entry in ["rt6_fill_rgba16float", "rt6_fill_rgba32float"] {
+                let mut inputs = fragment_inputs(&r, p);
+                if !feedback {
+                    if read {
+                        assert!(matches!(
+                            compile_with(&bc, entry, p, &inputs),
+                            Err(Error::NeedsInput(RuntimeInput::OrderedColorInput))
+                        ));
+                    }
+                    inputs.input_attachments = crate::pipeline::color_writes::input_attachments(
+                        &r.color_attachments,
+                        false,
+                        p,
+                    );
+                }
+                for samples in [1, 4] {
+                    let mut draw = r.clone();
+                    draw.raster_sample_count = samples;
+                    inputs.multisampled = samples > 1;
+                    let f = compile_with(&bc, entry, p, &inputs).unwrap();
+                    let l = link(&[&v, &f], &render(&draw), p).expect("link");
+                    let a = l.graphics.as_ref().unwrap().color_attachments[0].unwrap();
+                    assert_eq!((a.write_mask, a.blend), (fields, None));
+                    assert!(f.interface.io.rotated_factors.is_empty());
+                    assert!(!f.requirements.features.contains(&VkFeature::DualSrcBlend));
+                    assert_eq!(
+                        f.requirements
+                            .features
+                            .contains(&VkFeature::RasterizationOrderColorAttachmentAccess),
+                        read && !feedback
+                    );
+                    assert_eq!(f.interface.in_place_colors.contains(&0), read && !feedback);
+                    assert_eq!(f.precision.contains(&Note::ExtendedRangeFetch), read);
+                    assert_eq!(f.precision.contains(&Note::ExtendedRangeBlend), read);
+                    assert_eq!(
+                        f.precision.contains(&Note::UnorderedFetchWithinDraw),
+                        read && feedback
+                    );
+                    assert!(!f.precision.contains(&Note::ExtendedRangeBlendWindow));
+                    let words = relocate(&f, &l.table).expect("relocation");
+                    check_words_valid(&words, &f.requirements, p).expect("L3");
+                    if read && samples == 1 {
+                        draw.raster_sample_count = 4;
+                        assert_eq!(
+                            link(&[&v, &f], &render(&draw), p).unwrap_err(),
+                            Error::NeedsInput(RuntimeInput::Multisampled)
+                        );
+                        draw.raster_sample_count = 1;
+                        draw.alpha_to_one = true;
+                        let error = link(&[&v, &f], &render(&draw), p).unwrap_err();
+                        assert!(is_format_refusal(&error), "{error:?}");
+                    }
+                }
+            }
+        }
+        for factor in [F::Source1Color, F::BlendColor, F::BlendAlpha] {
+            let mut r = pipeline_of(PixelFormat::BGRA10XR, M::ALL, true);
+            r.color_attachments[0]
+                .as_mut()
+                .unwrap()
+                .source_alpha_blend_factor = factor;
+            let error =
+                compile_with(&bc, "rt6_fill_rgba16float", p, &fragment_inputs(&r, p)).unwrap_err();
+            assert!(is_format_refusal(&error), "{factor:?}: {error:?}");
+        }
+    }
 }
 
 /// The blends of [`bgr10_xr_source_color_blends_are_dual_source_or_the_functions`]: screen,
