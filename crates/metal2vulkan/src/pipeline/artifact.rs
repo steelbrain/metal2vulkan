@@ -2242,7 +2242,7 @@ pub enum PrecisionNote {
     /// that may filter linearly is the device's bilinear sample of each plane by the program's
     /// sampler, a texel offset moving both planes' coordinate by as many luma texels, its sampled
     /// codes converted by the surface's range and matrix in `f32` with nothing rounded, or for an
-    /// `RGB*_2P` format taken as they are (`lower::texture::planes`). Metal filters its own texels
+    /// `RGB*_2P` format taken as they are, held to at most 1 (`lower::texture::planes`). Metal filters its own texels
     /// (`bind::ycbcr_convert`): a 4:2:0 texel's chroma is the `9 / 3 / 3 / 1` filter of the four
     /// nearest chroma texels, and a converted texel lies on the grid of `1 / 2048`, clamped to
     /// `[0, 1]`, before the filter. The addressing is each format's own, as Metal's, and a nearest
@@ -2260,7 +2260,7 @@ pub enum PrecisionNote {
     /// `RGB8_420_2P`, 0.00013 for `RGB8_444_2P` and 0.021 for `YCBCR8_444_2P` (on lavapipe 0.0083,
     /// 0.0027 and 0.0225). At a texel's centre a linear sample is within one code, or
     /// `1.022 / 2048`, of Metal's for those three formats (the runtime's byte-plane values
-    /// test). For `YCBCR8_420_2P` and `YCBCR10_420_2P` the bounds by surface are in
+    /// test). For `YCBCR8_420_2P`, `YCBCR10_420_2P` and `RGB10_420_2P` the bounds by surface are in
     /// `docs/API.md`.
     ///
     /// Validation derives no tolerance from it, and builds none, though one could bound the

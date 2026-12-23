@@ -198,8 +198,9 @@ pub enum FormatEmulation {
     /// the texture's two planes at the pass's end: an `RGB8_444_2P` or `RGB8_420_2P` texture by
     /// its draws ([`YCbCrDraw`](crate::pipeline::YCbCrDraw)), a `YCBCR8_420_2P`, `YCBCR8_444_2P`
     /// or `YCBCR10_420_2P` texture by its store kernel
-    /// ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). It holds no other
-    /// format as its planes ([`plane_formats`]), so it makes no texture of the others. Admitted for
+    /// ([`OwnKernel::YCbCrStore`](crate::pipeline::OwnKernel::YCbCrStore)). Of the
+    /// others it holds `RGB10_420_2P` alone as its planes ([`plane_formats`]), whose reads it builds
+    /// and whose pass it refuses at its start, and it makes no texture of the rest. Admitted for
     /// a color attachment and its blend, which Vulkan requires of the format on every device.
     YCbCrRendered,
     /// A pipeline's color attachment of a packed 10-bit two-plane YCbCr format whose pass is

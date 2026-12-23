@@ -808,7 +808,8 @@ fn codes_texel(
 /// The texel (a `vec4` of `f32`) of a format that reads its codes (`RGB*_2P`), of the sampled
 /// values `y`, `cb` and `cr` (`f32`s, the device's values of the planes' bytes where `eight`,
 /// else of their 16-bit words): red, green and blue the values of `Cr`, `Y` and `Cb` as the
-/// device filtered them, a 16-bit word's `65535 v / 64 / 1023`, alpha 1.
+/// device filtered them, a 16-bit word's `65535 v / 64 / 1023`, at most 1, which a word whose low
+/// six bits are set passes above code 1023, alpha 1.
 fn codes_values(
     fb: &mut FunctionBuilder<'_>,
     eight: Flag,
@@ -830,7 +831,9 @@ fn codes_values(
                 |fb| lanes(fb, f, &[unit; 4]),
                 |fb| lanes(fb, f, &[k, k, k, unit]),
             )?;
-            fb.binary(BinOp::FMul, v, scale)
+            let v = fb.binary(BinOp::FMul, v, scale)?;
+            let top = lanes(fb, f, &[unit; 4])?;
+            fb.glsl(GlslOp::FMin, &[v, top])
         }
     }
 }
