@@ -24,6 +24,8 @@
 //   uint-into-float[-fetch]     a `uint4` output into RGBA8Unorm.
 //   int-into-uint               an `int4` output into RGBA8Uint.
 //   uint-into-sint              a `uint4` output into RGBA8Sint.
+//   ushort-into-sint            a `ushort4` output into RGBA16Sint.
+//   short-into-sint             a `short4` output into RGBA16Sint (the control).
 //   fewer-components[-fetch]    a `float2` output into RGBA8Unorm (fetch: reading it `float2`).
 //   float-into-float            a `float4` output (the control).
 //   format-no-output            attachments 0 and 1, a function writing 0 alone.
@@ -121,6 +123,12 @@ static const Shape kShapes[] = {
      .function = "fragment int4 f(V in [[stage_in]]) { return int4(1, 2, 3, 4); }",
      .formats = {UINT, NONE}},
     {.name = "uint-into-sint", .function = UINT4, .formats = {MTLPixelFormatRGBA8Sint, NONE}},
+    {.name = "ushort-into-sint",
+     .function = "fragment ushort4 f(V in [[stage_in]]) { return ushort4(1, 2, 3, 4); }",
+     .formats = {MTLPixelFormatRGBA16Sint, NONE}},
+    {.name = "short-into-sint",
+     .function = "fragment short4 f(V in [[stage_in]]) { return short4(1, 2, 3, 4); }",
+     .formats = {MTLPixelFormatRGBA16Sint, NONE}},
     {.name = "uint-into-float-fetch",
      .function = "fragment uint4 f(V in [[stage_in]], uint4 c0 [[color(0)]]) { return c0 + 1u; }",
      .formats = {UNORM, NONE}},
