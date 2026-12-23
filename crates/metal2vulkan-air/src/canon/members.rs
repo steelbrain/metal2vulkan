@@ -369,12 +369,8 @@ fn plan(
         if is_struct(&parts.types, inst.ty) {
             continue;
         }
-        let ty = match *agg {
-            Value::Inst(a) => body.insts.get(a).map(|a| a.ty),
-            Value::Arg(a) => params.get(a.index()).copied(),
-            Value::Const(c) => parts.consts.ty(c),
-        }
-        .ok_or_else(|| invariant("a struct value out of range"))?;
+        let ty = (body.value_ty(&parts.consts, params, *agg))
+            .ok_or_else(|| invariant("a struct value out of range"))?;
         if holds_pointer(&parts.types, ty) {
             charge::<(InstId, Value, Box<[u32]>, TypeId)>(1, m, held)?;
             reads.push((i, *agg, indices.clone(), inst.ty));

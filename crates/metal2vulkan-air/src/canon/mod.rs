@@ -1028,15 +1028,8 @@ fn erased(
             .as_ref()
             .ok_or_else(|| invariant("the entry has no body"))?,
     };
-    let params: &[TypeId] = match parts.types.get(f.ty) {
-        Some(Type::Function { params, .. }) => params,
-        _ => &[],
-    };
-    let value_ty = |v: Value| match v {
-        Value::Arg(a) => params.get(a.index()).copied(),
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Const(c) => parts.consts.ty(c),
-    };
+    let params = parts.params(func).unwrap_or_default();
+    let value_ty = |v: Value| body.value_ty(&parts.consts, params, v);
     erase::erase_body(body, emap, &parts.consts, &value_ty, m)
 }
 

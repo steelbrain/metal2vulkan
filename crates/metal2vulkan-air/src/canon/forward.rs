@@ -62,7 +62,7 @@ use crate::ir::{AddrSpace, Const, Type, TypeId, TypeLayouts, Value};
 use crate::ir::{BlockId, Body, Callee, CastOp, Idx, Inst, InstId, InstKind, Layout, ModuleParts};
 
 use super::pieces::{gep_offset, int};
-use super::rewrite::{apply, filled, scoped, BodyEdit};
+use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
 
 /// The most rounds: a round removes the objects whose stores held the next round's addresses.
 pub(super) const ROUNDS: usize = 4;
@@ -145,11 +145,7 @@ struct Cx<'a> {
 impl Cx<'_> {
     /// The type of `v`.
     fn ty_of(&self, v: Value) -> Option<TypeId> {
-        match v {
-            Value::Inst(i) => self.body.insts.get(i).map(|n| n.ty),
-            Value::Arg(n) => self.params.get(n.index()).copied(),
-            Value::Const(k) => self.parts.consts.ty(k),
-        }
+        self.body.value_ty(&self.parts.consts, self.params, v)
     }
 }
 
@@ -251,16 +247,12 @@ fn plan(cx: Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Option<Body>, Err
 
     // The loads read as their store's value, and the objects nothing reads.
     let mut edit = BodyEdit::keep_all(body, m, held)?;
-    let mut starts: Vec<InstId> = Vec::new();
-    m.reserve(&mut starts, body.blocks.len())?;
-    *held += body.blocks.len() * std::mem::size_of::<InstId>();
-    starts.extend(body.blocks.iter().map(|(_, b)| b.start));
     let mut dom: Option<DomTree<BlockId>> = None;
     let mut changed = false;
     let r = (|| -> Result<(), Error> {
         for o in &objects {
             m.tick(1)?;
-            changed |= decide(cx, o, &starts, &mut dom, &mut edit, m)?;
+            changed |= decide(cx, o, &mut dom, &mut edit, m)?;
         }
         Ok(())
     })();
@@ -437,13 +429,11 @@ fn uses(
 }
 
 /// Read each load of object `o` that one dominating store wrote as its value, and remove `o`
-/// when no read of it is left (module docs). `starts` holds each block's first instruction; the
-/// dominator tree is built the first time a store and its load are in different blocks. Says
-/// whether `edit` changed.
+/// when no read of it is left (module docs). The dominator tree is built the first time a store and
+/// its load are in different blocks. Says whether `edit` changed.
 fn decide(
     cx: Cx<'_>,
     o: &Object,
-    starts: &[InstId],
     dom: &mut Option<DomTree<BlockId>>,
     edit: &mut BodyEdit,
     m: &mut Meter,
@@ -473,10 +463,6 @@ fn decide(
                 *b = if *b == NONE { k } else { MANY };
             }
         }
-        let block_of = |i: InstId| {
-            let k = starts.partition_point(|s| s.raw() <= i.raw());
-            BlockId::new(u32::try_from(k.saturating_sub(1)).unwrap_or(0))
-        };
         let mut changed = false;
         for &(load, at, ty) in &o.loads {
             m.tick(1)?;
@@ -497,7 +483,9 @@ fn decide(
                 read_left = true;
                 continue;
             };
-            let (sb, lb) = (block_of(store), block_of(load));
+            let (Some(sb), Some(lb)) = (cx.body.block_of(store), cx.body.block_of(load)) else {
+                return Err(invariant("an access in no block"));
+            };
             let dominates = if sb == lb {
                 store.raw() < load.raw()
             } else {

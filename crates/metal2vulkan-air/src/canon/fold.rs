@@ -94,51 +94,38 @@ pub(super) enum FloatClass {
     Other,
 }
 
-/// The stored width and mantissa width, in bits, of a float type.
-fn float_bits(ty: &Type) -> Option<(u8, u8)> {
-    Some(match ty {
-        Type::Half => (16, 10),
-        Type::BFloat => (16, 7),
-        Type::Float => (32, 23),
-        Type::Double => (64, 52),
-        _ => return None,
-    })
-}
-
-/// The float formats a static initializer's arithmetic is evaluated in (bfloat is not).
+/// A float type's stored bits: the sign on top, then the exponent, then the mantissa.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FloatFormat {
-    Half,
-    Float,
-    Double,
+struct FloatFormat {
+    width: u32,
+    mantissa: u32,
 }
 
 impl FloatFormat {
     fn of(ty: &Type) -> Option<FloatFormat> {
-        match ty {
-            Type::Half => Some(FloatFormat::Half),
-            Type::Float => Some(FloatFormat::Float),
-            Type::Double => Some(FloatFormat::Double),
-            _ => None,
-        }
+        let mantissa = match ty {
+            Type::Half => 10,
+            Type::BFloat => 7,
+            Type::Float => 23,
+            _ => 52,
+        };
+        let width = ty.float_bits()?;
+        Some(FloatFormat { width, mantissa })
+    }
+
+    /// The exponent's width.
+    fn exponent(self) -> u32 {
+        self.width - self.mantissa - 1
     }
 
     /// The least positive normal value.
     fn min_normal(self) -> f64 {
-        match self {
-            FloatFormat::Half => 2f64.powi(-14),
-            FloatFormat::Float => f64::from(f32::MIN_POSITIVE),
-            FloatFormat::Double => f64::MIN_POSITIVE,
-        }
+        2f64.powi(2 - (1 << (self.exponent() - 1)))
     }
 
     /// The sign bit of the stored bits.
     fn sign(self) -> u64 {
-        match self {
-            FloatFormat::Half => 1 << 15,
-            FloatFormat::Float => 1 << 31,
-            FloatFormat::Double => 1 << 63,
-        }
+        1 << (self.width - 1)
     }
 
     /// Whether `x` (a value of this format) is a zero, or finite and normal.
@@ -419,8 +406,8 @@ impl Folder<'_> {
     /// or finite and normal, and no divisor is a zero. The exact result is then a zero (of a zero
     /// operand, or an exact cancellation, `+0` under round to nearest even), an operand or its
     /// negation (a sum with a zero), or has to be finite and above the least normal value before
-    /// rounding. A zero has the sign IEEE 754 gives it, which `nsz` allows beside the other. The result is the exact value
-    /// rounded to nearest even: `float` and `double` in host IEEE arithmetic, `half` by rounding
+    /// rounding. A zero has the sign IEEE 754 gives it, which `nsz` allows beside the other. The
+    /// result is the exact value rounded to nearest even: `float` and `double` in host IEEE arithmetic, `half` by rounding
     /// the `double` result once more, which is innocuous for these operations (53 ≥ 2·11 + 2
     /// significand bits). Anything else is `None`.
     pub fn static_float_binop(
@@ -431,7 +418,7 @@ impl Folder<'_> {
         b: ConstId,
         m: &mut Meter,
     ) -> Result<Option<ConstId>, Error> {
-        let Some(format) = self.types.get(ty).and_then(FloatFormat::of) else {
+        let Some(format) = self.evaluated(ty) else {
             return Ok(None);
         };
         let (Some(x), Some(y)) = (self.float(a), self.float(b)) else {
@@ -465,9 +452,9 @@ impl Folder<'_> {
         } else if !beside_zero && (!exact.is_finite() || exact.abs() <= format.min_normal()) {
             return Ok(None);
         } else {
-            match format {
-                FloatFormat::Double => exact.to_bits(),
-                FloatFormat::Float => {
+            match format.width {
+                64 => exact.to_bits(),
+                32 => {
                     let (x, y) = (x as f32, y as f32);
                     let r = match op {
                         BinOp::FAdd => x + y,
@@ -480,7 +467,7 @@ impl Folder<'_> {
                     }
                     u64::from(r.to_bits())
                 }
-                FloatFormat::Half => match round_to_half(exact) {
+                _ => match round_to_half(exact) {
                     Some(h) => u64::from(h),
                     None => return Ok(None),
                 },
@@ -497,7 +484,7 @@ impl Folder<'_> {
         a: ConstId,
         m: &mut Meter,
     ) -> Result<Option<ConstId>, Error> {
-        let Some(format) = self.types.get(ty).and_then(FloatFormat::of) else {
+        let Some(format) = self.evaluated(ty) else {
             return Ok(None);
         };
         let Some(x) = self.float(a) else {
@@ -524,9 +511,9 @@ impl Folder<'_> {
         };
         match (self.types.get(ty), self.value(c)) {
             (Some(Type::Vector { elem, .. }), Some(Const::Null)) => {
-                Ok(match self.types.get(*elem).and_then(float_bits) {
-                    Some(_) => FloatClass::Zero,
-                    None => FloatClass::Other,
+                Ok(match self.types.get(*elem).is_some_and(Type::is_float) {
+                    true => FloatClass::Zero,
+                    false => FloatClass::Other,
                 })
             }
             (Some(Type::Vector { .. }), Some(Const::Aggregate(lanes))) => {
@@ -559,11 +546,7 @@ impl Folder<'_> {
 
     /// [`Folder::float_class`] of a scalar.
     fn scalar_class(&self, c: ConstId) -> FloatClass {
-        let Some((width, mant)) = self
-            .ty(c)
-            .and_then(|t| self.types.get(t))
-            .and_then(float_bits)
-        else {
+        let Some(format) = self.format(c) else {
             return FloatClass::Other;
         };
         let bits = match self.value(c) {
@@ -571,11 +554,11 @@ impl Folder<'_> {
             Some(Const::Float(bits)) => *bits,
             _ => return FloatClass::Other,
         };
-        let magnitude = bits & mask(u32::from(width - 1));
-        let exponent = mask(u32::from(width - 1)) & !mask(u32::from(mant));
+        let magnitude = bits & mask(format.width - 1);
+        let infinity = mask(format.width - 1) & !mask(format.mantissa);
         if magnitude == 0 {
             FloatClass::Zero
-        } else if magnitude & exponent == exponent && magnitude & mask(u32::from(mant)) != 0 {
+        } else if magnitude > infinity {
             FloatClass::Nan
         } else {
             FloatClass::Other
@@ -618,12 +601,10 @@ impl Folder<'_> {
         let (Some(ty), FloatClass::Nan) = (self.ty(c), self.scalar_class(c)) else {
             return Ok(None);
         };
-        let (Some((_, mant)), Some(Const::Float(bits))) =
-            (self.types.get(ty).and_then(float_bits), self.value(c))
-        else {
+        let (Some(format), Some(Const::Float(bits))) = (self.format(c), self.value(c)) else {
             return Ok(None);
         };
-        let bits = *bits | (1 << (mant - 1));
+        let bits = *bits | (1 << (format.mantissa - 1));
         self.mk(ty, Const::Float(bits), m).map(Some)
     }
 
@@ -674,13 +655,22 @@ impl Folder<'_> {
 
     /// Whether `x`, the value of the float constant `c`, is subnormal in `c`'s format.
     fn subnormal(&self, c: ConstId, x: f64) -> bool {
-        let min_normal = match self.ty(c).and_then(|t| self.types.get(t)) {
-            Some(Type::Half) => 2f64.powi(-14),
-            Some(Type::BFloat | Type::Float) => f64::from(f32::MIN_POSITIVE),
-            Some(Type::Double) => f64::MIN_POSITIVE,
-            _ => return false,
-        };
-        x != 0.0 && x.abs() < min_normal
+        let below = |f: FloatFormat| x != 0.0 && x.abs() < f.min_normal();
+        self.format(c).is_some_and(below)
+    }
+
+    /// The format of the float constant `c`.
+    fn format(&self, c: ConstId) -> Option<FloatFormat> {
+        self.types.get(self.ty(c)?).and_then(FloatFormat::of)
+    }
+
+    /// The format of float type `ty`, where a static initializer's arithmetic is evaluated in it: a
+    /// `bfloat`'s is not.
+    fn evaluated(&self, ty: TypeId) -> Option<FloatFormat> {
+        match self.types.get(ty)? {
+            Type::BFloat => None,
+            ty => FloatFormat::of(ty),
+        }
     }
 
     /// `op v to ty`.
@@ -980,13 +970,10 @@ impl Folder<'_> {
         } else {
             (false, v & mask(u32::from(w)))
         };
-        let (mant_bits, exp_bits) = match self.types.get(to) {
-            Some(Type::Half) => (10u32, 5u32),
-            Some(Type::Float) => (23, 8),
-            Some(Type::Double) => (52, 11),
-            _ => return Ok(None),
+        let Some(format) = self.evaluated(to) else {
+            return Ok(None);
         };
-        let bits = round_int_to_float(neg, mag, mant_bits, exp_bits);
+        let bits = round_int_to_float(neg, mag, format.mantissa, format.exponent());
         self.mk(to, Const::Float(bits), m).map(Some)
     }
 

@@ -413,11 +413,7 @@ impl<'a> Private<'a> {
 
     /// The type of `v`.
     fn ty(&self, v: Value) -> Option<TypeId> {
-        match v {
-            Value::Inst(i) => self.body.insts.get(i).map(|x| x.ty),
-            Value::Arg(a) => self.params.get(a.index()).copied(),
-            Value::Const(c) => self.consts.ty(c),
-        }
+        self.body.value_ty(self.consts, self.params, v)
     }
 
     /// A memory intrinsic's constant length operand.

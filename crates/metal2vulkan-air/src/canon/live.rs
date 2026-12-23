@@ -468,11 +468,7 @@ impl Run<'_> {
         held: &mut usize,
     ) -> Result<Option<Body>, Error> {
         let body = self.body;
-        let value_ty = |v: Value| match v {
-            Value::Arg(a) => params.get(a.index()).copied(),
-            Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-            Value::Const(c) => consts.ty(c),
-        };
+        let value_ty = |v: Value| body.value_ty(consts, params, v);
         let runs = |b: BlockId| self.way(b) != Way::None;
         if body.blocks.ids().all(runs) {
             return Ok(None);

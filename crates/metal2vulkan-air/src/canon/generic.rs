@@ -137,11 +137,7 @@ impl Cx<'_> {
     }
 
     fn ty(&self, v: Value) -> Option<TypeId> {
-        match v {
-            Value::Inst(i) => self.body.insts.get(i).map(|inst| inst.ty),
-            Value::Const(c) => self.parts.consts.ty(c),
-            Value::Arg(a) => self.params.get(a.index()).copied(),
-        }
+        self.body.value_ty(&self.parts.consts, self.params, v)
     }
 
     fn is_generic(&self, v: Value) -> bool {

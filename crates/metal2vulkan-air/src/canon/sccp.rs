@@ -1424,12 +1424,8 @@ impl<'b> Solver<'b> {
 
     /// The type of `v`, an instruction's value or a constant.
     fn value_ty(&self, v: Value, cx: &Context<'_>) -> Result<TypeId, Error> {
-        match v {
-            Value::Inst(i) => self.body.insts.get(i).map(|inst| inst.ty),
-            Value::Const(c) => cx.folder.consts.ty(c),
-            Value::Arg(_) => None,
-        }
-        .ok_or_else(|| invariant("an undefined value without a type"))
+        let ty = self.body.value_ty(cx.folder.consts, &[], v);
+        ty.ok_or_else(|| invariant("an undefined value without a type"))
     }
 
     /// `a op b` with one operand undefined, where the other can decide it: that operand when it

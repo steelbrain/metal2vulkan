@@ -366,11 +366,7 @@ pub(super) fn expand(
     m: &mut Meter,
 ) -> Result<Body, Error> {
     let params = entry_params(parts, func)?.to_vec();
-    let ty_of = |v: Value| match v {
-        Value::Inst(i) => body.insts.get(i).map(|n| n.ty),
-        Value::Arg(n) => params.get(n.index()).copied(),
-        Value::Const(k) => parts.consts.ty(k),
-    };
+    let ty_of = |v: Value| body.value_ty(&parts.consts, &params, v);
     let aggregate = |t: Option<TypeId>| {
         matches!(
             t.and_then(|t| parts.types.get(t)),

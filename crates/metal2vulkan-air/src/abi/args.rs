@@ -669,8 +669,8 @@ impl<'m> Cx<'m, '_> {
             a.allow(meter, site, &[])?;
             Ok(ParamRole::Builtin(b))
         };
-        let object = |meter: &mut Meter, allowed: &[Key]| -> Result<ObjectArg, Error> {
-            a.allow(meter, site, &[allowed, ACCESS])?;
+        let object = |meter: &mut Meter| -> Result<ObjectArg, Error> {
+            a.allow(meter, site, &[&[Key::LocationIndex], ACCESS])?;
             Ok(ObjectArg {
                 location: a.location(site)?,
                 access: a.access,
@@ -812,18 +812,14 @@ impl<'m> Cx<'m, '_> {
             }
             Key::InstanceAccelerationStructure => ParamRole::AccelerationStructure {
                 kind: AccelerationStructureKind::Instance,
-                arg: object(self.meter, &[Key::LocationIndex])?,
+                arg: object(self.meter)?,
             },
             Key::PrimitiveAccelerationStructure => ParamRole::AccelerationStructure {
                 kind: AccelerationStructureKind::Primitive,
-                arg: object(self.meter, &[Key::LocationIndex])?,
+                arg: object(self.meter)?,
             },
-            Key::VisibleFunctionTable => {
-                ParamRole::FunctionTable(object(self.meter, &[Key::LocationIndex])?)
-            }
-            Key::IntersectionFunctionTable => {
-                ParamRole::IntersectionTable(object(self.meter, &[Key::LocationIndex])?)
-            }
+            Key::VisibleFunctionTable => ParamRole::FunctionTable(object(self.meter)?),
+            Key::IntersectionFunctionTable => ParamRole::IntersectionTable(object(self.meter)?),
             Key::IndirectConstant
             | Key::CommandBuffer
             | Key::ComputePipelineState
@@ -842,16 +838,12 @@ impl<'m> Cx<'m, '_> {
                             location: a.location(site)?,
                         }
                     }
-                    Key::CommandBuffer => {
-                        ParamRole::CommandBuffer(object(self.meter, &[Key::LocationIndex])?)
-                    }
+                    Key::CommandBuffer => ParamRole::CommandBuffer(object(self.meter)?),
                     Key::ComputePipelineState => {
-                        ParamRole::ComputePipelineState(object(self.meter, &[Key::LocationIndex])?)
+                        ParamRole::ComputePipelineState(object(self.meter)?)
                     }
-                    Key::RenderPipelineState => {
-                        ParamRole::RenderPipelineState(object(self.meter, &[Key::LocationIndex])?)
-                    }
-                    _ => ParamRole::DepthStencilState(object(self.meter, &[Key::LocationIndex])?),
+                    Key::RenderPipelineState => ParamRole::RenderPipelineState(object(self.meter)?),
+                    _ => ParamRole::DepthStencilState(object(self.meter)?),
                 }
             }
             Key::StageIn | Key::VertexInput | Key::PatchInput if !indirect => {
