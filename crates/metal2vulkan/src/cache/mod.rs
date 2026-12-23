@@ -58,7 +58,7 @@ mod tests;
 /// unchanged version, and its bless records the version. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2520;
+pub const SEMANTICS_VERSION: u32 = 2521;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -216,17 +216,7 @@ impl VariantKey {
 
     /// Whether nothing needs a variant (the common path).
     pub fn is_empty(&self) -> bool {
-        self.storage_images.is_empty()
-            && !self.emulated_simdgroups
-            && !self.partial_threadgroups
-            && self.extended_range.is_empty()
-            && !self.region_viewports
-            && !self.depth_range_fold
-            && !self.viewport_fold
-            && !self.pulled_attributes
-            && !self.indirect_records
-            && !self.input_attachments
-            && !self.tile_image_attachments
+        *self == VariantKey::default()
     }
 
     /// The lowering inputs of the function of `stage` under this key. For every function: its

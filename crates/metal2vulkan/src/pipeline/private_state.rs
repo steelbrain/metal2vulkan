@@ -582,17 +582,12 @@ pub(crate) fn note_tile_store(d: &RenderPipelineDescriptor, modules: &mut [Stage
 }
 
 /// The text the key of the render pipeline `d` appends for its private state: empty at Metal's
-/// defaults and wherever only properties that change nothing differ, so every other pipeline
-/// keeps its key. A logic operation's attachments are already in `d` as it draws them
+/// defaults and wherever only properties that change nothing differ. A logic operation's attachments are already in `d` as it draws them
 /// ([`logic_operation`]), so only Vulkan's operation is added: copy and no-op key as the pipeline
 /// of those attachments.
 pub(crate) fn render_key_fields(d: &RenderPipelineDescriptor) -> String {
     let mut fields = match applied_masks(d) {
-        Some(m) if uniform(&m) => format!(" sample_mask {:#x}", m[0]),
-        Some(m) => format!(
-            " sample_masks {:#x} {:#x} {:#x} {:#x}",
-            m[0], m[1], m[2], m[3]
-        ),
+        Some(m) => format!(" sample_masks {m:?}"),
         None => String::new(),
     };
     if let Ok(Some(function)) = alpha_test(&d.private) {

@@ -1546,21 +1546,19 @@ fn tile_threads_within(limit: u32) -> u32 {
 }
 
 /// The tile descriptor fields the pipeline depends on: the attachment formats, the sample count,
-/// and a threadgroup limit when the descriptor sets one (its Metal info), so a descriptor without
-/// one keys as it did before the field. `threadgroup_size_matches_tile_size` is not one here: the
-/// tile function compiles under it (`LoweringInputs::threadgroup_size_matches_tile_size`), so its
-/// key is in the function's.
+/// the threadgroup limit (its Metal info) and the call stack depth (0 is Metal's default, 1).
+/// `threadgroup_size_matches_tile_size` is not one here: the tile function compiles under it
+/// (`LoweringInputs::threadgroup_size_matches_tile_size`), so its key is in the function's.
 fn tile_fields(d: &TileRenderPipelineDescriptor) -> String {
-    let (formats, samples) = (d.color_attachment_formats, d.raster_sample_count);
-    let fields = match d.max_total_threads_per_threadgroup {
-        None => format!("{:?}", (formats, samples)),
-        Some(limit) => format!("{:?}", (formats, samples, limit)),
-    };
-    // Appended only past Metal's default, so a default descriptor keeps its key.
-    match d.max_call_stack_depth {
-        0 | 1 => fields,
-        k => format!("{fields} max_call_stack_depth {k}"),
-    }
+    format!(
+        "{:?}",
+        (
+            d.color_attachment_formats,
+            d.raster_sample_count,
+            d.max_total_threads_per_threadgroup,
+            d.max_call_stack_depth.max(1),
+        )
+    )
 }
 
 /// The kernel of artifact `a` fetches each `[[stage_in]]` attribute as `d`'s stage-input
@@ -1637,43 +1635,34 @@ fn check_call_stack(a: &FunctionArtifact, given: u32) -> Result<(), Error> {
     Ok(())
 }
 
-/// The compute descriptor fields the artifact depends on (its Metal info).
+/// The compute descriptor fields the artifact depends on: its Metal info and the call stack depth
+/// (0 is Metal's default, 1).
 fn compute_fields(d: &ComputePipelineDescriptor) -> String {
-    let fields = format!(
+    format!(
         "{:?}",
         (
             d.stage_input.as_ref(),
             d.max_total_threads_per_threadgroup,
             d.threadgroup_size_is_multiple_of_execution_width,
             d.support_indirect_command_buffers,
+            d.max_call_stack_depth.max(1),
         )
-    );
-    // Appended only past Metal's default, so a default descriptor keeps its key.
-    match d.max_call_stack_depth {
-        0 | 1 => fields,
-        k => format!("{fields} max_call_stack_depth {k}"),
-    }
+    )
 }
 
 /// The render descriptor fields the artifact depends on: all of its fixed-function state (the
-/// artifact carries the vertex input and graphics state), not only what changes SPIR-V.
+/// artifact carries the vertex input and graphics state), not only what changes SPIR-V, with the
+/// call stack depths (0 is Metal's default, 1) and the private state.
 fn render_fields(d: &RenderPipelineDescriptor) -> String {
     let fields = format!(
         "{:?}",
         (
             RenderLinkInputs::from(d),
-            d.support_indirect_command_buffers
+            d.support_indirect_command_buffers,
+            d.max_vertex_call_stack_depth.max(1),
+            d.max_fragment_call_stack_depth.max(1),
         )
     );
-    // Appended only past Metal's defaults, so a default descriptor keeps its key.
-    let fields = match (
-        d.max_vertex_call_stack_depth,
-        d.max_fragment_call_stack_depth,
-    ) {
-        (0 | 1, 0 | 1) => fields,
-        (v, f) => format!("{fields} max_call_stack_depths {v} {f}"),
-    };
-    // The private state the artifact depends on, likewise only past Metal's defaults.
     fields + &crate::pipeline::private_state::render_key_fields(d)
 }
 
