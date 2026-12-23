@@ -216,6 +216,8 @@ struct Record {
     barriers: HashMap<vk::Device, u64>,
     /// Of those, each recorded device's on its submit thread ([`submit_thread_barriers`]).
     submit_barriers: HashMap<vk::Device, u64>,
+    /// The calls recorded for a device off its submit thread that name a global memory barrier.
+    global_barriers: HashMap<vk::Device, u64>,
     /// Each recorded device's image barriers that move an image out of its home layout or back
     /// ([`home_moves`]).
     home_moves: HashMap<vk::Device, u64>,
@@ -469,6 +471,12 @@ const SUBMIT_THREAD: &str = "m2v-submit";
 /// Of [`barriers`], those recorded for `device` on its submit thread so far.
 pub(crate) fn submit_thread_barriers(device: vk::Device) -> u64 {
     record().submit_barriers.get(&device).copied().unwrap_or(0)
+}
+
+/// Of [`barriers`], those recorded for `device` off its submit thread so far that name a global
+/// memory barrier: every write of the memory, not of images alone.
+pub(crate) fn global_barriers(device: vk::Device) -> u64 {
+    record().global_barriers.get(&device).copied().unwrap_or(0)
 }
 
 /// The image barriers recorded for `device` so far that move an image out of its home layout or
@@ -1193,6 +1201,9 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
     *record().barriers.entry(device).or_default() += 1;
     if thread::current().name() == Some(SUBMIT_THREAD) {
         *record().submit_barriers.entry(device).or_default() += 1;
+    // SAFETY: the caller's dependency info.
+    } else if unsafe { (*info).memory_barrier_count } > 0 {
+        *record().global_barriers.entry(device).or_default() += 1;
     }
     ordered(command_buffer, Ordered::Barrier);
     // SAFETY: the caller's dependency info and its image and buffer barriers.
