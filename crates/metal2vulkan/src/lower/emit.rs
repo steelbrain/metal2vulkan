@@ -229,6 +229,9 @@ pub struct EmitCx<'a> {
     /// The quad votes and lanes the open SPIR-V block's fragment quad operations made, which its
     /// later ones share (`simd::QuadSeen`).
     pub(crate) quad: Rc<RefCell<crate::lower::simd::QuadSeen>>,
+    /// The upper bounds of the integers and threadgroup offsets the emission has read
+    /// (`access::extent`).
+    pub(crate) extents: access::extent::Extents,
 }
 
 /// A value that is the same wherever an invocation computes it, so a block computes it once, and
@@ -328,6 +331,7 @@ impl<'a> EmitCx<'a> {
             xr_transfers: Default::default(),
             xr_filters: Default::default(),
             quad: Default::default(),
+            extents: Default::default(),
         }
     }
 

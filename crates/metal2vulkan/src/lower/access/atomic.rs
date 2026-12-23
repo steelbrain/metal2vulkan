@@ -128,6 +128,7 @@ use crate::spirv::ir::{
 };
 
 use super::emit::{prepare_atomic, Mem, Prepared, ViewMem};
+use super::extent;
 use super::local::{self, LocalAccess, LocalPtr};
 use super::{not_lowered, refuse, static_roots, AccessPlan, BufferReach, Target};
 use crate::error::LowerFamily;
@@ -1277,10 +1278,13 @@ pub fn emit(
                 // One the IR does not prove in range meets the arena's sink, and yields 0 past
                 // the end (`local::sunk`).
                 let (off, past) = match *contained {
-                    false => match local::sunk(fb, off, &decl, u64::from(bytes))? {
-                        Some((at, inb)) => (at, Some(inb)),
-                        None => (off, None),
-                    },
+                    false => {
+                        let most = extent::pointer(cx, fb.module(), *ptr)?;
+                        match local::sunk(cx, fb, (off, most), &decl, u64::from(bytes))? {
+                            Some((at, inb)) => (at, Some(inb)),
+                            None => (off, None),
+                        }
+                    }
                     true => (off, None),
                 };
                 let two = fb.u32_value(2)?;

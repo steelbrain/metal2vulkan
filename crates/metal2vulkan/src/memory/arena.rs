@@ -319,7 +319,7 @@ pub struct TgDecl {
 }
 
 /// A plain `u32` constant (the arena's sizes fit 32 bits: the limit check comes first).
-fn konst(mb: &mut ModuleBuilder, v: u64) -> BResult<ConstId> {
+pub(crate) fn konst(mb: &mut ModuleBuilder, v: u64) -> BResult<ConstId> {
     let ty = mb.uint_ty(32)?;
     mb.scalar_const(ty, v.min(u64::from(u32::MAX)))
 }
@@ -373,15 +373,24 @@ fn static_words(bytes: u64) -> u64 {
     bytes.max(MIN_ARENA_BYTES).div_ceil(4)
 }
 
-/// A `u32` of the threadgroup arena's declaration: a plain constant where every operand is one,
-/// else an `OpSpecConstantOp`.
-#[derive(Clone, Copy)]
-enum Word {
+/// A `u32` of the threadgroup arena's declaration, or of a bound on an offset into it
+/// (`lower::access::extent`): a plain constant where every operand is one, else an
+/// `OpSpecConstantOp`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Word {
     Plain(u64),
     Spec(ConstId),
 }
 
 impl Word {
+    /// The word constant `c` is.
+    pub(crate) fn of(mb: &ModuleBuilder, c: ConstId) -> Word {
+        match mb.consts().scalar_bits(c) {
+            Some(ConstBits(v)) => Word::Plain(v),
+            None => Word::Spec(c),
+        }
+    }
+
     fn id(self, mb: &mut ModuleBuilder) -> BResult<ConstId> {
         match self {
             Word::Plain(v) => konst(mb, v),
@@ -405,8 +414,31 @@ impl Word {
         Ok(Word::Spec(mb.spec_op(op, u32_, &[a, b])?))
     }
 
-    fn add(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
-        self.op(mb, SpecOp::IAdd, u64::saturating_add, v)
+    pub(crate) fn add(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        match v {
+            Word::Plain(0) => Ok(self),
+            _ => self.op(mb, SpecOp::IAdd, u64::saturating_add, v),
+        }
+    }
+
+    pub(crate) fn mul(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        match v {
+            Word::Plain(1) => Ok(self),
+            _ => self.op(mb, SpecOp::IMul, u64::saturating_mul, v),
+        }
+    }
+
+    /// `self >> bits`, `bits` below 32.
+    pub(crate) fn shr(self, mb: &mut ModuleBuilder, bits: u32) -> BResult<Word> {
+        match bits {
+            0 => Ok(self),
+            _ => self.op(
+                mb,
+                SpecOp::ShiftRightLogical,
+                |a, b| a >> b,
+                Word::Plain(u64::from(bits)),
+            ),
+        }
     }
 
     fn and(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
@@ -415,7 +447,7 @@ impl Word {
 
     /// `self - v`, which the arena's words never take below 0: a plain difference, or in `u32`'s
     /// wrapping arithmetic `self + v · (2^32 - 1)`.
-    fn sub(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+    pub(crate) fn sub(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
         match (self, v) {
             (Word::Plain(a), Word::Plain(b)) => Ok(Word::Plain(a.saturating_sub(b))),
             (_, Word::Plain(0)) => Ok(self),
@@ -433,18 +465,36 @@ impl Word {
     }
 
     /// The lesser of `self` and `v`.
-    fn min(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+    pub(crate) fn min(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
         if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
             return Ok(Word::Plain(a.min(b)));
         }
-        let (u32_, bool_) = (mb.uint_ty(32)?, mb.ty(Type::Bool)?);
+        let less = self.below(mb, v)?;
+        self.pick(mb, less, v)
+    }
+
+    /// The greater of `self` and `v`.
+    pub(crate) fn max(self, mb: &mut ModuleBuilder, v: Word) -> BResult<Word> {
+        if let (Word::Plain(a), Word::Plain(b)) = (self, v) {
+            return Ok(Word::Plain(a.max(b)));
+        }
+        let less = self.below(mb, v)?;
+        v.pick(mb, less, self)
+    }
+
+    /// `self` where `c` holds, else `v`.
+    fn pick(self, mb: &mut ModuleBuilder, c: ConstId, v: Word) -> BResult<Word> {
+        let u32_ = mb.uint_ty(32)?;
         let (a, b) = (self.id(mb)?, v.id(mb)?);
-        let less = mb.spec_op(SpecOp::ULessThan, bool_, &[a, b])?;
-        Ok(Word::Spec(mb.spec_op(
-            SpecOp::Select,
-            u32_,
-            &[less, a, b],
-        )?))
+        Ok(Word::Spec(mb.spec_op(SpecOp::Select, u32_, &[c, a, b])?))
+    }
+
+    /// The `bool` constant `self < v`, decided when the pipeline is made: one of the two is a
+    /// specialization constant.
+    pub(crate) fn below(self, mb: &mut ModuleBuilder, v: Word) -> BResult<ConstId> {
+        let bool_ = mb.ty(Type::Bool)?;
+        let (a, b) = (self.id(mb)?, v.id(mb)?);
+        mb.spec_op(SpecOp::ULessThan, bool_, &[a, b])
     }
 }
 
@@ -480,11 +530,7 @@ pub fn clamp_bound(
     array: ConstId,
     bytes: u64,
 ) -> BResult<ConstId> {
-    let word = |mb: &mut ModuleBuilder, c: ConstId| match mb.consts().scalar_bits(c) {
-        Some(ConstBits(v)) => Word::Plain(v),
-        None => Word::Spec(c),
-    };
-    let (end, array) = (word(mb, end), word(mb, array));
+    let (end, array) = (Word::of(mb, end), Word::of(mb, array));
     let last = array.sub(mb, Word::Plain(bytes))?;
     end.min(mb, last)?.id(mb)
 }

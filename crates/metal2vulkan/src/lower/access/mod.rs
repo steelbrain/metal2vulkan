@@ -101,6 +101,7 @@ pub mod cell;
 pub mod copy;
 pub mod dynamic;
 mod emit;
+pub(crate) mod extent;
 pub mod function_table;
 pub mod handle;
 pub mod icb;

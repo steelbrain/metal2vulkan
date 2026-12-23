@@ -892,17 +892,23 @@ through buffer arguments it reads at any index.
   the IR does not prove inside that end takes `umin(offset, sink)`, a sink of 32 bytes past the end
   (16 in an arena of `float`s), and a load or an atomic's result takes `select(in bounds, value,
   0)`: a store past the end meets the sink, which nothing reads as data, and a load past it reads
-  0, as Metal's does, with no branch. The proof is structural: a constant offset whose bytes end
+  0, as Metal's does, with no branch. The proof is the most the offset can be, read from the IR's
+  own operations: constants, the thread's place in its threadgroup (below the threadgroup's
+  size) and in its simdgroup, masks, shifts, sums, products, quotients and remainders by a constant,
+  minima, choices, and a loop counter's own test. It takes nothing from a promise a run can break
+  (`inbounds`, `nuw`, `!range`), so it holds in an undefined run too. An offset whose most ends
   inside an arena whose end is a plain constant (one without `[[threadgroup(n)]]` arguments or an
   imageblock) is the bare access; with arguments the end is a specialization constant, and a
-  constant offset's clamp and select fold when the pipeline is made. A load, store or atomic at a
+  `bool` one, whether the most the offset is at the pipeline's lengths and threadgroup size ends
+  inside, picks the bare access over the clamp and the select when the pipeline is made. A load,
+  store or atomic at a
   constant offset outside the arena is a zero load, no store, or an atomic that writes nothing and
   returns zero. A kernel-local threadgroup array that some access indexes at a run-time offset,
   and that the translator holds as a typed `Workgroup` object of its own (a nest of arrays over
   one scalar or vector of a power-of-two size), is flat: its variable is its leaves and one sink
   leaf after them, each access's index is its leaf (its byte offset over the leaf's size, so an
   index past an inner level reaches the next row's leaf, as in Metal's flat memory), which takes
-  `umin(leaf, leaves)`, a load's as a store's, so an access past the object reaches the sink leaf
+  `umin(leaf, leaves)` where the same proof does not bound it, a load's as a store's, so an access past the object reaches the sink leaf
   (section 10, Threadgroup memory); the sink leaf counts in the function's workgroup memory, and an object whose sink does not fit, or of any other
   type, is held in the arena instead.
   The arena's array is its end and its sink, within the bytes the device's limit leaves it beside

@@ -37,6 +37,7 @@ fn plan(form: LocalSizeForm, multi_region: bool) -> DispatchPlan {
         deep: false,
         private_arena: false,
         at_max: false,
+        threads: Some(1024),
     }
 }
 

@@ -522,6 +522,10 @@ pub struct DispatchPlan {
     /// made once at the pipeline's creation, and Metal's threadgroup of each draw is always the
     /// region's nominal size `L` within it (the module docs' threadgroups at the stated maximum).
     pub at_max: bool,
+    /// The most threads a kernel's threadgroup has on the device
+    /// (`maxComputeWorkGroupInvocations`), within which the pipeline's `sx · sy · sz` stays; `None`
+    /// for a tile, object or mesh function, whose threads the region or its tile lays out.
+    pub threads: Option<u32>,
 }
 
 /// The dispatch family's module-scope objects: the kernel's, when the plan has one.
@@ -696,6 +700,9 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
             cx.stage,
             crate::pipeline::sym::Stage::Object | crate::pipeline::sym::Stage::Mesh
         ),
+        threads: (cx.stage == crate::pipeline::sym::Stage::Kernel
+            && !crate::lower::access::tile::is_tile(cx))
+        .then(|| cx.profile.limits().max_compute_work_group_invocations),
     })
 }
 
@@ -1157,6 +1164,11 @@ pub fn nonuniform_region_bytes(base: [u32; 3], threads: [u32; 3], l: [u32; 3]) -
 pub type RegionFn<'a> = dyn FnMut(&mut FunctionBuilder<'_>) -> BResult<SValue> + 'a;
 
 impl KernelDecl {
+    /// Metal's threads per threadgroup, `sx, sy, sz`.
+    pub(crate) fn threadgroup(&self) -> [ConstId; 3] {
+        self.size
+    }
+
     /// Declare the kernel's specialization constants (`sx, sy, sz`, and `sn` or `MultiRegion`
     /// when the plan needs them), its `WorkgroupSize`, and the Vulkan builtins its builtins read.
     pub fn declare(

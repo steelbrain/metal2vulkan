@@ -54,10 +54,11 @@
 //! range takes the offset `umin(off, sink)`, so a store past the arena's end meets the sink, and a
 //! load, or an atomic's result, takes `select(inb, v, 0)` with `inb` the normative check against
 //! the end, so it reads 0 past it, as Metal on Apple silicon does ([`sunk`]); no branch. The proof
-//! is structural: a constant offset whose bytes end within an end that is a plain constant (an arena
-//! without `[[threadgroup(n)]]` regions or an imageblock); there the access is the bare one. With
-//! regions the end is a specialization constant, and a constant offset's clamp and select fold
-//! when the pipeline is made. A load, store or atomic at a constant offset outside the arena,
+//! is the most the offset is in any run, which the IR's own operations bound (`access::extent`):
+//! where its bytes end within an end that is a plain constant (an arena without
+//! `[[threadgroup(n)]]` regions or an imageblock) the access is the bare one. With regions the end
+//! is a specialization constant, and a `bool` one says whether they do, which picks the bare
+//! access over the clamp and the select when the pipeline is made. A load, store or atomic at a constant offset outside the arena,
 //! which lies outside every object in it and may lie past its words, where no access chain may
 //! index with a constant, is a zero load, no store, or an atomic that writes nothing and yields
 //! zero (the atomic in `atomic`). A dereference of a null private pointer (undefined in Metal)
@@ -71,8 +72,8 @@
 //! leaf (Metal's flat memory inside the object: an index past an inner level reaches the next
 //! row's leaf): the defining GEP's one dynamic operand plus a constant leaf where it is one, the
 //! constant-stride sum of its operands where it has several, and the pointer's offset over the
-//! leaf's size only where no GEP's operands give it ([`FlatIndex`]); it takes `umin(leaf, leaves)`, a
-//! load's as a store's, with no compare, select or branch ([`TypedAccess::sunk`]): a load past the
+//! leaf's size only where no GEP's operands give it ([`FlatIndex`]); it takes `umin(leaf, leaves)`
+//! where `access::extent` does not bound it below them, a load's as a store's, with no compare, select or branch ([`TypedAccess::sunk`]): a load past the
 //! object reads the sink leaf, whose value is unspecified. A constant index
 //! is in range by construction. Each other dynamic index is the defining `getelementptr`'s own
 //! operand where the GEP's dynamic indices line up one to one with the path's dynamic levels
@@ -141,6 +142,7 @@ use crate::spirv::ir::{
 };
 
 use super::emit::index_u32;
+use super::extent::{self, Extent, Inside};
 use super::{is_ptr_ty, not_lowered, operand, refuse, GepTerms, IndexForm};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
@@ -1966,16 +1968,32 @@ pub(crate) fn emit_access(
     stored: Option<SValue>,
 ) -> BResult<Option<SValue>> {
     let off = ptr_value(cx, fb, a.ptr)?;
-    emit_access_at(cx, fb, a, off, stored)
+    let most = match a.arena {
+        Arena::Threadgroup => extent::pointer(cx, fb.module(), a.ptr)?,
+        Arena::Private | Arena::Payload => None,
+    };
+    emit_bounded(cx, fb, a, (off, most), stored)
 }
 
-/// Load or store (`stored`) `a`'s leaf at arena byte offset `off` (`a.ptr`'s value, or that
-/// pointer displaced by a memory intrinsic), contained.
+/// Load or store (`stored`) `a`'s leaf at arena byte offset `off`, which is not `a.ptr`'s own (a
+/// memory intrinsic's, a tile's cell's), contained.
 pub(super) fn emit_access_at(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     a: &LocalAccess,
     off: SValue,
+    stored: Option<SValue>,
+) -> BResult<Option<SValue>> {
+    emit_bounded(cx, fb, a, (off, None), stored)
+}
+
+/// Load or store (`stored`) `a`'s leaf at arena byte offset `off`, contained; `most` bounds `off`
+/// where the IR does.
+fn emit_bounded(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    a: &LocalAccess,
+    (off, most): (SValue, Option<Extent>),
     stored: Option<SValue>,
 ) -> BResult<Option<SValue>> {
     let decl = decl_of(cx, fb, a.arena)?;
@@ -1997,7 +2015,7 @@ pub(super) fn emit_access_at(
     // The threadgroup arena's access the IR does not prove in range meets its sink, and a load
     // of it reads 0 past the end ([`sunk`]).
     let (off, past) = match a.contained {
-        false => match sunk(fb, off, &decl, u64::from(leaf.bytes))? {
+        false => match sunk(cx, fb, (off, most), &decl, u64::from(leaf.bytes))? {
             Some((at, inb)) => (at, Some(inb)),
             None => (off, None),
         },
@@ -2072,35 +2090,41 @@ pub(super) fn outside_arena(
 }
 
 /// The threadgroup arena's clamp of a `bytes`-byte access at `off` (`memory::arena`'s sink): `None`
-/// where the IR proves the access in range, a constant offset whose bytes end within the arena's
-/// end where that end is a plain constant (an arena without regions); else `umin(off, bound)`
-/// (`arena::clamp_bound`: the end, or at the device's limit the array's last `bytes` bytes), the
-/// offset the access takes, and the normative check of `off` against the end
-/// (`contain::in_bounds`), the condition under which a load keeps its value (it reads 0 past the
-/// end). Every other arena has no sink: `None`.
+/// where the IR proves the access in range, its offset at most `most` (`access::extent`) and the
+/// arena's end a plain constant past it; else `umin(off, bound)` (`arena::clamp_bound`: the end, or
+/// at the device's limit the array's last `bytes` bytes), the offset the access takes, and the
+/// normative check of `off` against the end (`contain::in_bounds`), the condition under which a
+/// load keeps its value (it reads 0 past the end). Where `most` or the end is a specialization
+/// constant, a `bool` one says whether the access is in range, and picks `off` itself over the
+/// clamp when the pipeline is made. Every other arena has no sink: `None`.
 pub(super) fn sunk(
+    cx: &EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
-    off: SValue,
+    (off, most): (SValue, Option<Extent>),
     decl: &ArenaDecl,
     bytes: u64,
 ) -> BResult<Option<(SValue, SValue)>> {
     let Some(array) = decl.array else {
         return Ok(None);
     };
-    if let (Some(o), Some(ConstBits(end))) = (
-        fb.const_scalar(off)?,
-        fb.module().consts().scalar_bits(decl.size),
-    ) {
-        if end >= bytes && o <= end - bytes {
-            return Ok(None);
-        }
-    }
+    let room = (cx.plan.families.access.local.tg.as_ref()).map_or(0, |t| t.room);
+    let bare = match extent::inside(fb.module(), most, bytes, decl.size, room)? {
+        Inside::Always => return Ok(None),
+        Inside::Where(c) => Some(fb.module().const_value(c)?),
+        Inside::Unknown => None,
+    };
     let bound = arena::clamp_bound(fb.module(), decl.size, array, bytes)?;
     let bound = fb.module().const_value(bound)?;
     let at = fb.glsl(GlslOp::UMin, &[off, bound])?;
     let end = fb.module().const_value(decl.size)?;
     let inb = contain::in_bounds(fb, off, end, bytes)?;
-    Ok(Some((at, inb)))
+    Ok(Some(match bare {
+        Some(bare) => (
+            fb.select(bare, off, at)?,
+            fb.binary(BinOp::LogicalOr, bare, inb)?,
+        ),
+        None => (at, inb),
+    }))
 }
 
 /// Load or store (`stored`) `a`'s leaf, whole `float` words, at byte offset `off` of an arena of
@@ -2182,6 +2206,23 @@ fn flat_leaf(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, fi: &FlatIndex) 
             let k = fb.u32_value(c)?;
             fb.binary(BinOp::IAdd, sum, k)
         }
+    }
+}
+
+/// The bound of the leaf a sunk access indexes (`access::extent`): its operands' where the
+/// defining GEP gives them, else its pointer's over the leaf's `stride` bytes.
+fn flat_extent(
+    cx: &mut EmitCx<'_>,
+    mb: &mut ModuleBuilder,
+    a: &TypedAccess,
+    stride: u32,
+) -> BResult<Option<Extent>> {
+    match &a.flat_index {
+        Some(fi) => extent::leaf(cx, mb, fi),
+        None => match extent::pointer(cx, mb, a.ptr)? {
+            Some(e) => e.div(mb, u64::from(stride)),
+            None => Ok(None),
+        },
     }
 }
 
@@ -2270,9 +2311,21 @@ fn chain_indices(
             continue;
         }
         if a.sunk() {
-            // The flat object's leaf, or the sink leaf past them, for a load as for a store.
+            // The flat object's leaf, or the sink leaf past them, for a load as for a store; the
+            // leaf itself where the IR bounds it below them.
             let len = fb.u32_value(d.len)?;
-            out.push(fb.glsl(GlslOp::UMin, &[idx, len])?);
+            let most = flat_extent(cx, fb.module(), a, d.stride)?;
+            let leaves = arena::konst(fb.module(), u64::from(d.len))?;
+            let leaf = match extent::inside(fb.module(), most, 1, leaves, u64::from(d.len))? {
+                Inside::Always => idx,
+                Inside::Where(bare) => {
+                    let bare = fb.module().const_value(bare)?;
+                    let at = fb.glsl(GlslOp::UMin, &[idx, len])?;
+                    fb.select(bare, idx, at)?
+                }
+                Inside::Unknown => fb.glsl(GlslOp::UMin, &[idx, len])?,
+            };
+            out.push(leaf);
             continue;
         }
         if !checked {

@@ -5605,10 +5605,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   answer: the limit above counts the lengths rounded to 16. A length whose step passes the limit
   runs at its own bytes, and a function's own threadgroup variables are not rounded, as no call sets
   their sizes. Tests: `tests::threadgroup_step`.
-- A threadgroup access whose index the translation does not prove in range is contained, and
-  the containment costs GPU time. A typed threadgroup object's flat index takes one `umin` to the
+- A threadgroup access whose index the translation does not prove in range at the dispatch's
+  threadgroup size and threadgroup memory lengths (docs/API.md, "Threadgroup memory", names what
+  it reads the proof from) is contained, and the containment costs GPU time. A typed threadgroup object's flat index takes one `umin` to the
   object's sink leaf, and an arena access one `umin` to the arena's sink, a load past the arena's
-  end reading 0 through a select; a proven index (a constant inside the end) stays bare. Against
+  end reading 0 through a select; a proven index stays bare. Against
   the same kernels without containment, on the harness's `threadgroup_scan` row (`block_scan`'s
   `sums[256]`, a typed object) and its `group_sums` kernel run as a one-off row at a 1,024-byte
   `[[threadgroup(0)]]` length (the arena), GPU p50 over three alternated rounds: the RTX 2080
