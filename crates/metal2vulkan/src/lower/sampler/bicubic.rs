@@ -56,16 +56,16 @@
 //! clamps, and a `half` result the device's narrowing of the `f32` sum (`arith::narrow::round`).
 //! Metal's own datapath (its fixed-point weight table, exact integer sums rounded half up onto the
 //! format's grid, its float accumulators and its `half` rounding of a half format's sum) is not
-//! reproduced: the sample records `PrecisionNote::BicubicFilterArithmetic`. An 8-bit sRGB
-//! texture's taps are the device's decode of its codes through the slot's sRGB view
-//! (`metal::texel_format`'s sRGB rule, `PrecisionNote::SrgbTexelDecode`), which the filter sums.
+//! reproduced: the sample records `PrecisionNote::BicubicFilterArithmetic`. A bicubic
+//! sample of an 8-bit sRGB texture is refused at the binding
+//! (`metal::format::bicubic_texels_word` answers no word for it).
 //!
 //! Everything else above is Metal's reading, except inferences:
 //! - The signed clamp's lower bound comes from the format's range (no reading went below `-1`).
 //! - The small-level and mirrored-axis rules of the formats our probes did not read
 //!   (all but `R8Unorm`, `RGBA8Unorm`, `RGBA16Float`, and `R32Float`) are their families'.
-//! - `RG8UnormSRGB`, never probed, takes its family's treatment. So do `RG8Unorm`, `RG8Snorm`,
-//!   `RG16Unorm`, `BGRA8Unorm`, and `A8Unorm`, which take the exact rule no case reads on them.
+//! - `RG8Unorm`, `RG8Snorm`, `RG16Unorm`, `BGRA8Unorm`, and `A8Unorm` take their families'
+//!   treatment, which no case reads on them.
 //! - `Depth32Float` is filtered as the 32-bit float formats are, by family: no case reads a
 //!   bicubic sum of it.
 //!

@@ -27,7 +27,7 @@
 //! **Metal's answers** (an Apple M3 Max under macOS 27.0.1, our own probe: 4096 random blocks of
 //! each format, every texel read as `float`, equal to this decode's in every channel): an 8-bit
 //! channel reads `c / 255`, an sRGB format's color channel the step of Metal's twelve-bit table
-//! (`lower::arith::srgb`, as BC1 to BC3's sRGB forms read, `metal::texel_format::srgb_coded`),
+//! (`lower::arith::srgb`, as BC1 to BC3's sRGB forms read),
 //! alpha `c / 255`; an unsigned 11-bit channel reads `c / 2047` and a signed one `c / 1023`,
 //! correctly rounded to `f32` (not the 16-bit code the specification widens them to).
 

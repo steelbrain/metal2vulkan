@@ -3154,7 +3154,6 @@ fn	metal2vulkan::metal::format::alpha_in_red_format	pub fn alpha_in_red_format(p
 fn	metal2vulkan::metal::format::aspects	pub fn aspects(pf: PixelFormat) -> Option<vk::ImageAspectFlags>
 fn	metal2vulkan::metal::format::bicubic_texels_word	pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<u32>
 fn	metal2vulkan::metal::format::block_extent	pub fn block_extent(pf: PixelFormat) -> Option<[u32; 2]>
-fn	metal2vulkan::metal::format::bound_texel_format	pub fn bound_texel_format(pf: PixelFormat) -> u32
 fn	metal2vulkan::metal::format::byte_format	pub fn byte_format(pf: PixelFormat) -> Option<vk::Format>
 fn	metal2vulkan::metal::format::clear_converted	pub fn clear_converted(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::color_record	pub fn color_record(formats: &[Option<PixelFormat>]) -> Option<Vec<Option<(u32, u32)>>>

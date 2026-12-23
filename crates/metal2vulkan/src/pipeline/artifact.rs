@@ -711,7 +711,7 @@ pub enum PrecisionNote {
     HalfTexelConversion,
     /// The module reads, samples, or gathers a texture with a `half` or `float` result through
     /// the device's sRGB decode, or decodes the device's filter of its codes, where the texture may
-    /// be bound in an 8-bit sRGB format (`metal::texel_format::srgb_coded`: the 8-bit sRGB formats
+    /// be bound in an 8-bit sRGB format (the 8-bit sRGB formats
     /// and the sRGB forms of BC1 to BC3, BC7, PVRTC, ETC2, EAC and ASTC). Metal decodes such a
     /// texel's color channels through its twelve-bit table (`k / 4095` for the code's step `k`)
     /// and its alpha as `c / 255`, and its filters sum the decoded steps. Wherever the device

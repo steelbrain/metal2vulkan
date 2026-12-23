@@ -163,12 +163,11 @@ pub enum FormatEmulation {
     /// `bind::ycbcr_convert`): `R16G16B16A16_SFLOAT` of a converted format's (a grid of `1/2048`),
     /// `R32G32B32A32_SFLOAT` of an `_sRGB` twin's (a grid of `1/8192`), and
     /// `A2B10G10R10_UNORM_PACK32` of the codes. Exact for a sampled image a function reads or
-    /// fetches from; a linear sample is the device's filter of the texels, noted, off their grid
-    /// (`metal::texel_format::PackedTexels::YCbCr2048` and `YCbCr8192`). Admitted for sampling
-    /// only: Metal drops a function's writes to a 4:2:0, 4:2:2 or packed format,
-    /// stores a 4:4:4 one's into both planes (refused here, `storage_choice`), and renders into
-    /// such a texture by an inverse conversion, for which a pipeline into one of [`ycbcr_renders`]
-    /// is made through [`FormatEmulation::YCbCrRendered`] (a packed one's too,
+    /// fetches from; a linear sample is the device's filter of the texels, noted, off their grid.
+    /// Admitted for sampling only: Metal drops a function's writes to a 4:2:0, 4:2:2 or packed
+    /// format, stores a 4:4:4 one's into both planes (refused here, `storage_choice`), and renders
+    /// into such a texture by an inverse conversion, for which a pipeline into one of
+    /// [`ycbcr_renders`] is made through [`FormatEmulation::YCbCrRendered`] (a packed one's too,
     /// [`ycbcr_pass_refused`]; the others are not modelled).
     YCbCr,
     /// `ARGB8Unorm`'s bytes (alpha, then red, green and blue) held in `R8G8B8A8_UNORM`, whose red,
@@ -235,7 +234,7 @@ pub enum FormatEmulation {
     /// the consumer decodes after each write. The candidate's format is the twin's view of compact
     /// texels, `R8G8B8A8_UNORM` (an `_sRGB` form's `R8G8B8A8_SRGB`), whose texels are 8-bit codes
     /// of Metal's values (a PVRTC, ETC2 or EAC format's own codes, an sRGB one's decoded by
-    /// the device through that view, `texel_format::srgb_coded`), an ASTC HDR format's
+    /// the device through that view), an ASTC HDR format's
     /// half-precision values, Metal's exactly (`R16G16B16A16_SFLOAT`), or an EAC 11-bit
     /// format's 16-bit normalized codes nearest Metal's values (`R16_UNORM`, `R16_SNORM` and their
     /// two-channel forms).
@@ -1905,22 +1904,12 @@ pub fn integer_channels_word(pf: PixelFormat) -> u32 {
 /// 8-bit sRGB codes, whose decode before the sum the identity domains do not establish: a
 /// consumer refuses a bicubic sample of such a texture.
 pub fn bicubic_texels_word(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<u32> {
-    if crate::metal::texel_format::srgb_coded(pf) {
-        return None;
-    }
     crate::metal::bicubic::texels(pf).map(|t| t.with_border(pf, swizzle).0)
 }
 
 /// The word `PushField::BicubicTexels` carries for a slot bound to nothing, whose neutral texture
 /// reads zero: every channel present, the sum unchanged, a four-channel format's border texels.
 pub const BICUBIC_TEXELS_UNBOUND: u32 = crate::metal::bicubic::BicubicTexels::NEUTRAL.0;
-
-/// The class of pixel format `pf` (`metal::texel_format::TexelFormat`'s word, as its `half`
-/// conversion takes it). It is that table's only caller: the table keeps what was measured of how
-/// Metal converts and filters each format's texels, and this is how a consumer reads it.
-pub fn bound_texel_format(pf: PixelFormat) -> u32 {
-    crate::metal::texel_format::texel_format(pf).0
-}
 
 /// The direct Vulkan format of `pf` (its first candidate), independent of any device: `None` for
 /// a format held only through its decoded twin's view ([`FormatEmulation::Decoded`], the PVRTC

@@ -176,7 +176,6 @@ fn main() {
         "metal2vulkan/src/metal/mod.rs",
         "metal2vulkan/src/metal/sampler.rs",
         "metal2vulkan/src/metal/state.rs",
-        "metal2vulkan/src/metal/texel_format.rs",
         "metal2vulkan/src/metal/vertex.rs",
         "metal2vulkan/src/pipeline/table.rs",
         "metal2vulkan/src/vk/generated.rs",

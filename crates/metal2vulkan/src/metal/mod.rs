@@ -13,9 +13,8 @@
 //! device's profile: [`format`](mod@format) (pixel formats, storage-image choices, texture view
 //! types), [`vertex`] (vertex formats and step functions), [`sampler`] (sampler descriptors), and
 //! [`state`] (blend, depth/stencil, topology, and index types). The hidden `bicubic` module states
-//! how Metal's bicubic filter treats a bound format's texels, and the hidden `texel_format` module
-//! how Metal converts a bound format's texels to a `half` result. Pipelines and binding plans use
-//! the same mappings.
+//! how Metal's bicubic filter treats a bound format's texels. Pipelines and binding plans use the
+//! same mappings.
 
 // `generated.rs` is produced from the macOS SDK headers by `scripts/regen-metal-enums/` (names
 // and values only; never hand-edited).
@@ -415,7 +414,6 @@ pub mod format;
 pub mod resource_word;
 pub mod sampler;
 pub mod state;
-pub(crate) mod texel_format;
 pub mod vertex;
 
 #[cfg(test)]

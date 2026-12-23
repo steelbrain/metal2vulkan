@@ -1239,7 +1239,7 @@ pub(crate) fn float_texel_notes(
 }
 
 /// A read, sample, or gather of `image` (shape `shape`) with a `half` or `float` result, which an
-/// 8-bit sRGB format bound to it would decode (`metal::texel_format`): of a sampled color texture
+/// 8-bit sRGB format bound to it would decode: of a sampled color texture
 /// (not a texture buffer, a depth texture, or a storage slot), whose bound format is never known,
 /// the access reads the device's decode through its view, and the module records
 /// `PrecisionNote::SrgbTexelDecode`.
@@ -1576,7 +1576,7 @@ pub(super) fn half_storage_facts(
 /// `RGB9E5Float` is written through its word alias, whose word is Metal's), as the clauses of
 /// [`stored_where`]: a heap element's where the stage's handles can name one, a slot's whose
 /// storage choice declares one, and a slot's declared without a format where the texture bound
-/// there is of the small floats' class (`metal::texel_format::PackedTexels::SmallFloat`).
+/// there is one.
 fn small_float_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<bool, Error> {
     stored_where(cx, image, |f| {
         f == crate::vk::Format::B10G11R11_UFLOAT_PACK32
@@ -1802,9 +1802,8 @@ fn mode_rounded_write(
 /// Where a write to `image` left to the device's conversion may store a half-float texel, as the
 /// clauses of [`stored_where`]: a heap element's where the stage's handles can name a 16-bit float
 /// texture, a slot's whose storage choice declares a half-float format
-/// does, and a slot's declared without a format does where the texture bound there is of a
-/// half-float class (`BicubicTexels::HALF` without a packed field, which the small floats' class
-/// carries).
+/// does, and a slot's declared without a format does where the texture bound there has half-float
+/// channels.
 fn may_store_half(cx: &SelectCx<'_>, image: ImageRef) -> Result<bool, Error> {
     use crate::vk::Format as F;
     stored_where(cx, image, |f| {

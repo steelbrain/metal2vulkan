@@ -953,7 +953,7 @@ fn compressed_extension_formats_follow_exposure() {
         // A PVRTC format's decoded twin, whose codes' format this device does not list; an ASTC
         // HDR format's, whose halves' format it does not list.
         if crate::bind::PvrtcDecode::of(pf).is_some() {
-            let codes = match crate::metal::texel_format::srgb_coded(pf) {
+            let codes = match srgb_raw_twin(pf).is_some() {
                 true => vk::Format::R8G8B8A8_SRGB,
                 false => vk::Format::R8G8B8A8_UNORM,
             };
@@ -2832,7 +2832,7 @@ fn the_srgb_straggler_is_held_for_copies_alone_and_keeps_its_footprint() {
         vk::Format::R8G8B8A8_SRGB.block().map(|b| b.class),
         argb.block().map(|b| b.class)
     );
-    assert!(!crate::metal::texel_format::srgb_coded(pf));
+    assert_eq!(srgb_raw_twin(pf), None);
 }
 
 /// `BGRA4Unorm`'s colour-attachment conversion, measured on an Apple M3 Max under macOS 27.0.1
@@ -2924,6 +2924,39 @@ fn the_packed_four_bit_straggler_converts_writes_through_a_half() {
     assert_eq!(half_unorm_code(-1.0, 4), 0);
     assert_eq!(half_unorm_code(f32::INFINITY, 4), 15);
     assert_eq!(half_unorm_code(f32::NEG_INFINITY, 4), 0);
+}
+
+/// An sRGB format's twin ([`srgb_raw_twin`]) is a format whose direct image format is the UNORM
+/// format of the sRGB format's own class: the same channels and bits, read as their codes. Every
+/// format whose block Vulkan calls sRGB has one but ASTC's, whose unorm form decodes the blocks
+/// otherwise; no other format has.
+#[test]
+fn an_srgb_format_s_twin_holds_its_codes() {
+    for &pf in PixelFormat::ALL {
+        let own = direct_format(pf).and_then(|f| f.block());
+        let Some(twin) = srgb_raw_twin(pf) else {
+            assert!(
+                own.is_none_or(|own| own.color != Some(crate::vk::NumericFormat::Srgb))
+                    || crate::bind::AstcDecode::of(pf).is_some(),
+                "{pf:?}"
+            );
+            continue;
+        };
+        let codes = direct_format(twin).and_then(|f| f.block());
+        // A PVRTC RGB format and its twin are held only through decoded twins.
+        let (own, codes) = match (own, codes) {
+            (Some(own), Some(codes)) => (own, codes),
+            (None, None) => continue,
+            _ => panic!("{pf:?}: one of the pair without a direct format"),
+        };
+        assert_eq!(own.color, Some(crate::vk::NumericFormat::Srgb), "{pf:?}");
+        assert_eq!(codes.color, Some(crate::vk::NumericFormat::Unorm), "{pf:?}");
+        assert_eq!(
+            (own.class, own.size, own.component_bits),
+            (codes.class, codes.size, codes.component_bits),
+            "{pf:?}"
+        );
+    }
 }
 
 /// An sRGB sibling is mutual and of one other format, linear to sRGB and back, for the 8-bit,

@@ -70,7 +70,6 @@ use crate::lower::emit::EmitCx;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::format::ExtendedRange;
 use crate::metal::sampler::SamplerWord;
-use crate::metal::texel_format::PackedTexels;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -1196,16 +1195,14 @@ fn tap(
 }
 
 /// The bits of `RG10Unorm_X12` where `green`, else of `R10Unorm_X6`, which the border texel reads:
-/// `EXACT`, `UNORM` and `RGB10A2Unorm`'s packed field, its channels, and Metal's border texels
-/// through them (`metal::sampler::border_texel`: a channel the format lacks reads 0, alpha 1).
+/// its channels, and Metal's border texels through them (`metal::sampler::border_texel`: a channel
+/// the format lacks reads 0, alpha 1).
 fn flags(green: bool) -> u32 {
     let (pf, channels) = match green {
         true => (PixelFormat::RG10UnormX12, 0b0011),
         false => (PixelFormat::R10UnormX6, 0b0001),
     };
-    let field = BicubicTexels::UNORM | PackedTexels::Rgb10A2.class().0;
-    let bits = BicubicTexels::EXACT | field | channels << BicubicTexels::PRESENT;
-    BicubicTexels(bits)
+    BicubicTexels(channels << BicubicTexels::PRESENT)
         .with_border(pf, TextureSwizzleChannels::DEFAULT)
         .0
 }
