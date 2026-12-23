@@ -1729,6 +1729,14 @@ impl Building {
         // The copy's segment marks what it does and takes the copies back owed to it, in a new one
         // past a signal.
         self.open_segment()?;
+        // A heap texture it writes that an alias's write left stale moves from undefined first,
+        // and a write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
+        // That may end the segment, so it goes before every mark.
+        if self.aliased() {
+            self.places(|| {
+                (touched.iter()).map(|&(resource, access)| (resource.placement(), access))
+            })?;
+        }
         for &(resource, _) in touched {
             match resource {
                 Touched::Buffer(buffer) => self.keep(buffer),
@@ -1754,13 +1762,6 @@ impl Building {
             if let (Touched::Texture(texture, _), true) = (resource, access.writes()) {
                 self.wrote_texture_managed(texture);
             }
-        }
-        // A heap texture it writes that an alias's write left stale moves from undefined first,
-        // and a write of a heap buffer leaves the textures over its bytes stale (`crate::alias`).
-        if self.aliased() {
-            self.places(|| {
-                (touched.iter()).map(|&(resource, access)| (resource.placement(), access))
-            })?;
         }
         let overs = || (touched.iter()).map(|&(resource, access)| (resource.reached(), access));
         self.overs_before(overs(), false)?;

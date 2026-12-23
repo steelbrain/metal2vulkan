@@ -31,6 +31,9 @@
 //!   events let another queue's command buffer read the buffer, which sees the write, or fill it,
 //!   whose bytes stand. A command buffer that clears such a texture and then lets another queue's
 //!   fill the buffer reads the filled bytes in it.
+//! - A blit into a Managed buffer whose heap check ends the segment before it, that segment in a
+//!   submission of its own: the texture over the device copy owes its copy in for the blit, and the
+//!   next command buffer reads the blit's bytes in it.
 //! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
 //!   ranges no two of which meet, each written and released with no reader of the device copy,
 //!   every second one released while its write waits unsubmitted behind an event wait, leave the
@@ -78,7 +81,7 @@ pub(crate) mod on_device {
     use crate::{
         Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         CommandQueue, ComputePipelineDescriptor, Device, DispatchType, Error, Event,
-        FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
         PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor, Resource,
         ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
         TextureType, TextureUsage,
@@ -801,6 +804,120 @@ pub(crate) mod on_device {
             drop((texture, second, scratch, written, target, synced, first));
             drop((buffer, kept, zero, out, arena, state, sum, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A blit of heap texture B into a Managed buffer, B placed over the bytes of A, which an earlier
+    /// command of the command buffer reads: B's check ends the segment, and the blit goes in the
+    /// next. The first segment fills a Shared buffer the second samples a texture over, so it goes
+    /// in a submission of its own (`Metrics::submissions` 2). The command buffer uses T, over the
+    /// Managed buffer's device copy in an image of its own, after the blit, so the second submission
+    /// takes the copy T owes. T owes its copy in for the blit itself, not for the segment before it:
+    /// the next command buffer reads the buffer's bytes in it.
+    #[test]
+    fn every_device_owes_a_copy_in_for_a_blit_whose_heap_check_ends_the_segment_before_it() {
+        each_device_in_both_forms(Label::OverManagedSplit, |name, _, device| {
+            if device.core().unified_memory() {
+                println!("over managed split: {name}: no device copy, the Shared rule");
+                return;
+            }
+            let pitch = pitch(&device);
+            let block = |class, len| {
+                (device.take_block(class, len)).unwrap_or_else(|e| panic!("{name}: {e}"))
+            };
+            let (cpu, shared, out) = (
+                block(MemoryClass::Shared, 1),
+                block(MemoryClass::Shared, 1),
+                block(MemoryClass::Shared, 1),
+            );
+            let private = block(MemoryClass::Private, MemoryClass::Private.block_len());
+            let managed =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let [filled, read] = [&shared, &out].map(|block| {
+                (device.new_buffer(block.id, 0, LEN, Some(0)))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            });
+            write(&filled, &[0; LEN as usize]);
+            write(&managed, &[0x11; LEN as usize]);
+            (managed.did_modify_range(0, LEN)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 4)).expect("a grant");
+            let [t, s] = [(&managed, 4096), (&filled, 4097)].map(|(buffer, index)| {
+                (buffer.new_texture(&descriptor(), Some(index), 0, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            });
+            assert!(t.managed_over().is_some(), "{name}: T over the device copy");
+            assert!(
+                s.copied_over().is_some(),
+                "{name}: S in an image of its own"
+            );
+            let heap = HeapRange {
+                block: private.id,
+                offset: 0,
+                len: MemoryClass::Private.block_len(),
+            };
+            let mut d = descriptor();
+            d.storage_mode = StorageMode::Private;
+            let [a, b] = [4098, 4099].map(|index| {
+                (device.new_heap_texture(&d, Some(index), heap, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            });
+            let source = plain(name, &device, &texels(0x5A));
+            let scratch = plain(name, &device, &texels(0));
+            let queue = device.new_command_queue(4).expect("a queue");
+            // A's texels, and the copies in T and S owe from their making.
+            run(name, &queue, |cb| {
+                blit(cb, &source, &a);
+                blit(cb, &t, &scratch);
+                blit(cb, &s, &scratch);
+            });
+            assert_eq!(image(name, &scratch), vec![0; TEXELS], "{name}: S's bytes");
+            let submissions = || device.counters().metrics().submissions;
+            let before = submissions();
+            run(name, &queue, |cb| {
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                (encoder.fill_buffer(&filled, 0..LEN, 0x33)).expect("a fill");
+                encoder.end_encoding();
+                blit(cb, &a, &scratch);
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                let layout = BufferLayout {
+                    offset: 0,
+                    bytes_per_row: pitch,
+                    bytes_per_image: 0,
+                };
+                (encoder.copy_from_texture_to_buffer(
+                    &b,
+                    TexturePlace::default(),
+                    [WIDTH, HEIGHT, 1],
+                    &managed,
+                    layout,
+                ))
+                .expect("a copy");
+                encoder.end_encoding();
+                assert_eq!(cb.alias_checks_for_test(), [0, 1], "{name}: B's check");
+                blit(cb, &s, &scratch);
+                blit(cb, &t, &scratch);
+            });
+            let took = submissions() - before;
+            run(name, &queue, |cb| {
+                blit(cb, &t, &scratch);
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                (encoder.copy_from_buffer_to_buffer(&managed, 0, &read, 0, LEN)).expect("a copy");
+                encoder.end_encoding();
+            });
+            let (now, buffer) = (image(name, &scratch), rows(&held(&read), 0, pitch));
+            let changed = buffer != [0x11; TEXELS];
+            println!(
+                "over managed split: {name}: {took} submissions, the buffer's bytes changed \
+                 {changed}, T holds them {}",
+                now == buffer
+            );
+            assert_eq!(took, 2, "{name}: the segments' submissions");
+            assert_eq!(now, buffer, "{name}: the blit's bytes in T");
+            drop((t, s, a, b, source, scratch, managed, filled, read, queue));
+            for block in [cpu, shared, out, private] {
+                (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
         });
     }
 
