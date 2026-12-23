@@ -20,15 +20,16 @@
 //! On a machine that has no layer, [`UNVALIDATED`] (`METAL2VULKAN_TEST_UNVALIDATED=1`, off by
 //! default) runs the device tests without it: [`instance`] then enables nothing and checks that
 //! every device lists no validation tool, no layer writes a log for the guard to check, and the
-//! process says once on its standard error that the run is unvalidated. The test of the layer's
-//! log itself skips.
+//! process says once on its standard error that the run is unvalidated. The tests of the layer's
+//! log itself skip.
 //!
 //! Where the job names a driver library in `M2V_DIRECT_DRIVER` (the Mesa Mac driver on the M3),
 //! [`instance`] loads it itself and gives it to the loader alone, through
 //! [`Instance::with_drivers`], as a consumer that ships its driver does; elsewhere the loader finds
 //! the drivers the job's `VK_DRIVER_FILES` names.
 //!
-//! Also here: a deliberately invalid call, which its log holds exactly.
+//! Also here: a deliberately invalid call and a deliberate hazard, each of which its log holds
+//! exactly.
 
 use crate::device::Teardowns;
 use crate::tests::devices_of_the_cfgs_kind;
@@ -462,7 +463,7 @@ mod on_device {
     use crate::device::lock;
     use crate::tests::devices_of_the_cfgs_kind;
     #[cfg(debug_assertions)]
-    use crate::MemoryClass;
+    use crate::{buffer::BufferObject, MemoryClass};
     use crate::{Device, DeviceOptions};
     use ash::vk;
     use std::sync::{Arc, Barrier};

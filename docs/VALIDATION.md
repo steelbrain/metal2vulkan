@@ -196,7 +196,10 @@ an instance lists must name an active validation tool (`vkGetPhysicalDeviceToolP
 the test fails: the loader ignores a layer it cannot find, so a run without the layer fails rather
 than passes. Once the instance is gone, the helper reads the log: any error or warning fails the
 test, each line printed with the test's name. One test makes a deliberately invalid call and
-checks that its log holds exactly that message. A test process opens one instance at a time, and
+checks that its log holds exactly that message, and one, in an unoptimised build, records two fills
+of one range with no barrier between them and checks the same of the hazard: the layer says nothing
+of a setting it does not know, so a version that named synchronization validation's otherwise would
+turn it off in silence. A test process opens one instance at a time, and
 the variables are set before it starts a thread: run the tests one at a time per process (nextest
 does; libtest's runner with `--test-threads=1`).
 
@@ -209,7 +212,7 @@ tool, and when the cache goes, after the test's devices, any message in the log 
 
 On a machine that has no layer, `METAL2VULKAN_TEST_UNVALIDATED=1` (off unless the value is `1`)
 runs the device tests without it: the helper enables nothing, every device must then list no
-validation tool, no layer message is checked, the test of the layer's log skips, and each test
+validation tool, no layer message is checked, the tests of the layer's log skip, and each test
 process writes `M2V-UNVALIDATED unvalidated run: ...` once to its standard error, past libtest's
 capture of a passing test's output.
 
