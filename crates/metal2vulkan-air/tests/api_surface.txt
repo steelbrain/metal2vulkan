@@ -350,7 +350,6 @@ intrinsics TexRole use(texture::TexRole)
 intrinsics Texture use(texture::Texture)
 intrinsics ThreadScope use(atomic::ThreadScope)
 intrinsics UNDECODED const
-intrinsics UNDECODED_FEATURES const
 intrinsics VectorData use(vector_data::VectorData)
 intrinsics VectorDataOp use(vector_data::VectorDataOp)
 intrinsics WorkItem use(stage::WorkItem)
@@ -358,7 +357,6 @@ intrinsics bind fn
 intrinsics classify fn
 intrinsics dropped_family use(llvm::dropped_family)
 intrinsics is_intrinsic_name fn
-intrinsics undecoded_family fn
 intrinsics undecoded_feature fn
 ir AddrSpace use(types::AddrSpace)
 ir Align use(inst::Align)

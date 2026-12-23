@@ -341,7 +341,7 @@ impl Calls {
                     Callee::Air { .. } | Callee::Llvm { .. } => self.decoded += 1,
                     Callee::UnknownIntrinsic(f) => {
                         let callee = callee_name(d, f);
-                        if crate::air::intrinsics::undecoded_family(&callee).is_none() {
+                        if !crate::air::intrinsics::is_undecoded(&callee) {
                             self.unlisted.push(format!("{}: {callee}", ll.display()));
                         }
                     }

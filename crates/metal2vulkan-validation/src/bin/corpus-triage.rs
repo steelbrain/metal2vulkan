@@ -1906,7 +1906,7 @@ fn audit_bitcode_reader(
     for (shape, count) in shapes {
         println!("bitcode-reader-shape\t{count}\t{shape}");
     }
-    let listed = |name: &str| metal2vulkan_air::intrinsics::undecoded_family(name).is_some();
+    let listed = |name: &str| metal2vulkan_air::intrinsics::is_undecoded(name);
     println!(
         "bitcode-reader-intrinsics\tair_calls={air_calls}\tllvm_calls={llvm_calls}\tunknown_calls={unknown_calls}\tunknown_names={}\tunlisted_names={}",
         unknown.len(),

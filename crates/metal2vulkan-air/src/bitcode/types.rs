@@ -37,12 +37,10 @@ pub struct BcType {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BitcodeTypes {
     entries: Vec<BcType>,
-    /// The bitcode return and parameter type indices of every function type, by bitcode index
-    /// (sorted).
-    fn_sigs: Vec<(u32, u32, Box<[u32]>)>,
-    /// The element of every array and vector, and the fields of every struct, by bitcode index
-    /// (sorted).
-    aggregates: Vec<(u32, Box<[u32]>)>,
+    /// The bitcode indices of the types each entry holds, by bitcode index (sorted), and whether
+    /// the entry is a function: an array's or vector's element, a struct's fields, a function's
+    /// return and then its parameters.
+    contained: Vec<(u32, bool, Box<[u32]>)>,
 }
 
 impl BitcodeTypes {
@@ -67,12 +65,12 @@ impl BitcodeTypes {
     /// The bitcode parameter type indices of the function type at `idx` (typed pointers kept,
     /// so a parameter's pointee is `pointee(params[i])`).
     pub fn params(&self, idx: u64) -> Option<&[u32]> {
-        self.sig(idx).map(|(p, _)| p)
+        self.signature(idx)?.get(1..)
     }
 
     /// The bitcode return type index of the function type at `idx`.
     pub fn ret(&self, idx: u64) -> Option<u32> {
-        self.sig(idx).map(|(_, r)| r)
+        self.signature(idx)?.first().copied()
     }
 
     /// Contained type `i` of the entry at `idx`, as LLVM's reader records it: a typed pointer's
@@ -83,26 +81,18 @@ impl BitcodeTypes {
         if let Some(p) = self.pointee(u64::from(idx)) {
             return (i == 0).then_some(p);
         }
-        if let Some((params, ret)) = self.sig(u64::from(idx)) {
-            return match i.checked_sub(1) {
-                None => Some(ret),
-                Some(p) => params.get(p).copied(),
-            };
-        }
-        let at = self
-            .aggregates
-            .binary_search_by_key(&idx, |(i, _)| *i)
-            .ok()?;
-        self.aggregates.get(at)?.1.get(i).copied()
+        self.row(idx)?.1.get(i).copied()
     }
 
-    fn sig(&self, idx: u64) -> Option<(&[u32], u32)> {
-        let idx = u32::try_from(idx).ok()?;
-        let at = self
-            .fn_sigs
-            .binary_search_by_key(&idx, |(i, _, _)| *i)
-            .ok()?;
-        self.fn_sigs.get(at).map(|(_, r, p)| (&**p, *r))
+    /// The return and parameter indices of the function type at `idx`.
+    fn signature(&self, idx: u64) -> Option<&[u32]> {
+        let (function, contained) = self.row(u32::try_from(idx).ok()?)?;
+        function.then_some(contained)
+    }
+
+    fn row(&self, idx: u32) -> Option<(bool, &[u32])> {
+        let at = self.contained.binary_search_by_key(&idx, |(i, ..)| *i);
+        self.contained.get(at.ok()?).map(|(_, f, c)| (*f, &**c))
     }
 
     /// The number of entries.
@@ -267,23 +257,21 @@ pub(crate) fn decode(
     let erased = intern_all(&raw, types, m, &at)?;
     let mut entries = Vec::new();
     m.reserve(&mut entries, raw.len())?;
-    let mut fn_sigs = Vec::new();
-    let mut aggregates = Vec::new();
+    let mut contained = Vec::new();
     for (i, (r, ty)) in raw.iter().zip(erased).enumerate() {
-        if let Raw::Function { ret, params, .. } = r {
-            m.grow(&mut fn_sigs, 1)?;
-            m.charge(std::mem::size_of_val::<[u32]>(params))?;
-            fn_sigs.push((i as u32, *ret, params.clone()));
-        }
-        let children = match r {
+        let children: Option<Box<[u32]>> = match r {
             Raw::Vector { elem, .. } | Raw::Array { elem, .. } => Some(Box::from([*elem])),
             Raw::Struct { fields, .. } => Some(fields.clone()),
+            Raw::Function { ret, params, .. } => {
+                let all = std::iter::once(ret).chain(params.iter());
+                Some(all.copied().collect())
+            }
             _ => None,
         };
         if let Some(children) = children {
-            m.grow(&mut aggregates, 1)?;
+            m.grow(&mut contained, 1)?;
             m.charge(std::mem::size_of_val::<[u32]>(&children))?;
-            aggregates.push((i as u32, children));
+            contained.push((i as u32, matches!(r, Raw::Function { .. }), children));
         }
         let pointee = match r {
             Raw::Ptr {
@@ -298,11 +286,7 @@ pub(crate) fn decode(
         };
         entries.push(BcType { ty, pointee });
     }
-    Ok(BitcodeTypes {
-        entries,
-        fn_sigs,
-        aggregates,
-    })
+    Ok(BitcodeTypes { entries, contained })
 }
 
 /// No type id: what LLVM's reader calls `InvalidTypeID`.

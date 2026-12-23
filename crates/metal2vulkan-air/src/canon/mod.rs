@@ -1357,7 +1357,7 @@ pub fn select<'a>(module: &Module, abi: &'a AirAbi, entry: &str) -> Result<&'a E
 /// not constants (`Callee::Unbound`) is `InvalidInput(Intrinsic(ImmediateNotConstant))`. Indirect calls devirtualization
 /// left (a function pointer loaded from memory or computed, a table that is no entry parameter),
 /// calls to functions this module does not define (linking), and unknown intrinsics of a typed
-/// family (`intrinsics::UNDECODED_FEATURES`) are refused as their features, not implemented yet;
+/// family (`intrinsics::undecoded_feature`) are refused as their features, not implemented yet;
 /// any other unknown intrinsic is `UnknownIntrinsic`. A call to a visible-function reference that
 /// linking did not resolve is refused by the stub's state: `NeedsInput(LinkedFunction)` when no
 /// linked function has its name, else the reason the linked function of that name cannot resolve it

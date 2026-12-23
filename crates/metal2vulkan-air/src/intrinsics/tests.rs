@@ -1212,7 +1212,7 @@ fn markers_are_dropped() {
 #[test]
 fn trap_is_listed_not_decoded() {
     assert_eq!(llvm("llvm.trap", Operand::Void, &[]), DeclClass::Unknown);
-    assert!(undecoded_family("llvm.trap").is_some());
+    assert!(is_undecoded("llvm.trap"));
 }
 
 #[test]

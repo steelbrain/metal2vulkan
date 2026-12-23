@@ -400,20 +400,27 @@ pub(super) const BASES: &[(&str, Base)] = &[
 /// textual disassembly use this to discount the calls decode removes.
 pub fn dropped_family(symbol: &str) -> Option<Dropped> {
     let rest = symbol.strip_prefix("llvm.")?;
-    if rest == AGX_YIELD {
-        return Some(Dropped::AgxYield);
+    match longest_base(rest)?.0 {
+        Base::Drop(dropped) => Some(dropped),
+        _ => None,
     }
-    BASES
-        .iter()
-        .filter_map(|&(name, base)| {
-            let r = rest.strip_prefix(name)?;
-            (r.is_empty() || r.starts_with('.')).then_some((name.len(), base))
-        })
-        .max_by_key(|&(len, _)| len)
-        .and_then(|(_, base)| match base {
-            Base::Drop(dropped) => Some(dropped),
-            _ => None,
-        })
+}
+
+/// The longest base that is the whole of `rest`, a name past `llvm.`, or followed by a `.`, with
+/// what follows it.
+fn longest_base(rest: &str) -> Option<(Base, Option<&str>)> {
+    if rest == AGX_YIELD {
+        return Some((Base::Drop(Dropped::AgxYield), None));
+    }
+    let matching = BASES.iter().filter_map(|&(name, base)| {
+        let r = rest.strip_prefix(name)?;
+        match r.strip_prefix('.') {
+            Some(suffix) => Some((name.len(), base, Some(suffix))),
+            None => r.is_empty().then_some((name.len(), base, None)),
+        }
+    });
+    let (_, base, suffix) = matching.max_by_key(|&(len, ..)| len)?;
+    Some((base, suffix))
 }
 
 impl LlvmFloatOp {
@@ -467,8 +474,8 @@ pub(super) fn parse(
     types: &TypeTable,
     fn_ty: TypeId,
 ) -> Result<Parsed, Fail> {
-    let (base, suffix) = if rest == AGX_YIELD {
-        (Base::Drop(Dropped::AgxYield), None)
+    let (base, suffix) = if let Some(found) = longest_base(rest) {
+        found
     } else if let Some(after) = rest.strip_prefix("agx") {
         let n = after.bytes().take_while(u8::is_ascii_digit).count();
         if let (Some(gen), Some(op)) = (
@@ -482,19 +489,7 @@ pub(super) fn parse(
         }
         return Err(Fail::Unknown);
     } else {
-        // The longest base that is the whole name or followed by a `.`.
-        BASES
-            .iter()
-            .filter_map(|&(name, base)| {
-                let r = rest.strip_prefix(name)?;
-                match r.strip_prefix('.') {
-                    Some(s) => Some((name.len(), base, Some(s))),
-                    None => r.is_empty().then_some((name.len(), base, None)),
-                }
-            })
-            .max_by_key(|&(len, _, _)| len)
-            .map(|(_, base, suffix)| (base, suffix))
-            .ok_or(Fail::Unknown)?
+        return Err(Fail::Unknown);
     };
     let Some(Type::Function {
         ret,

@@ -61,12 +61,12 @@ pub fn unrecognized_air_intrinsics(calls: &BTreeMap<String, usize>) -> BTreeMap<
 pub fn air_intrinsic_is_known(name: &str) -> bool {
     use metal2vulkan::Budget;
     use metal2vulkan_air::budget::Meter;
-    use metal2vulkan_air::intrinsics::{classify, undecoded_family, undecoded_feature, DeclClass};
+    use metal2vulkan_air::intrinsics::{classify, is_undecoded, undecoded_feature, DeclClass};
     use metal2vulkan_air::ir::{Symbols, Type, TypeTable};
     if !name.starts_with("air.") {
         return false;
     }
-    if undecoded_family(name).is_some() || undecoded_feature(name.as_bytes()).is_some() {
+    if is_undecoded(name) || undecoded_feature(name.as_bytes()).is_some() {
         return true;
     }
     let mut meter = Meter::new(&Budget::default());

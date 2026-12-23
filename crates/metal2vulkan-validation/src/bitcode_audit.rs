@@ -1038,7 +1038,7 @@ declare i32 @air.x(i32)
         assert!(air_calls > 800, "only {air_calls} air.* calls decoded");
         let unlisted: Vec<_> = unknown
             .keys()
-            .filter(|name| metal2vulkan_air::intrinsics::undecoded_family(name).is_none())
+            .filter(|name| !metal2vulkan_air::intrinsics::is_undecoded(name))
             .collect();
         assert!(
             unlisted.is_empty(),

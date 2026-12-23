@@ -33,9 +33,8 @@
 //! unknown, as does every other `llvm.*` name. [`UNDECODED`] lists the families and names
 //! among them this crate tells apart (`llvm.trap` the one `llvm.*` name), not every one Metal's
 //! headers declare, and the intrinsic census of the
-//! `bitcode-reader` audit reports every unknown name with row counts. [`UNDECODED_FEATURES`] names
-//! the undecoded families that belong to a typed feature not implemented yet (intersection function
-//! tables), so their calls are refused as that feature.
+//! `bitcode-reader` audit reports every unknown name with row counts. A listed family
+//! of a typed feature not implemented yet names it, so its calls are refused as that feature.
 
 mod atomic;
 mod convert;
@@ -310,17 +309,23 @@ impl AirIntrinsic {
 }
 
 /// The `air.*` families, and the `llvm.*` names, the decoder knows of but does not decode, each
-/// with the reason: their calls stay `Callee::UnknownIntrinsic`. This is the "listed" half of the
-/// census contract: every corpus name decodes or matches an entry here. Each entry is a name
-/// prefix.
-pub const UNDECODED: &[(&str, &str)] = &[
+/// a name prefix of the stable AIR ABI with the reason: their calls stay
+/// `Callee::UnknownIntrinsic`. This is the "listed" half of the census contract: every corpus name
+/// decodes or matches an entry here. An entry with a feature belongs to one not implemented yet: a
+/// call that survives canonicalization is refused as that feature ([`undecoded_feature`]) rather
+/// than as an unknown intrinsic.
+pub const UNDECODED: &[(&str, &str, Option<Feature>)] = &[
     (
         "air.function_constant_predicate",
         "no declaration observed in the corpus or the fixtures",
+        None,
     ),
+    // Binding an intersection function table, as its decoded sibling
+    // `air.set_buffer_intersection_function_table` is.
     (
         "air.set_intersection_function_table.",
         "no declaration observed in the corpus or the fixtures",
+        Some(Feature::IntersectionFunctionTable),
     ),
     // A conversion to an 8-bit float. On Apple M3 (AGXMetalG15X, macOS 26.7), Metal does not
     // compile one from a float (its compiler service is interrupted); one from an integer compiles
@@ -330,25 +335,42 @@ pub const UNDECODED: &[(&str, &str)] = &[
     // The prefixes cover the scalar destinations, the only ones observed; a vector destination
     // (`air.convert.f.v<N>f8<format>.`) matches none of them, so such a name would stay an unlisted
     // unknown intrinsic.
-    ("air.convert.f.f8e4m3.", FP8_NARROWING),
-    ("air.convert.f.f8e4m3fn.", FP8_NARROWING),
-    ("air.convert.f.f8e5m2.", FP8_NARROWING),
+    ("air.convert.f.f8e4m3.", FP8_NARROWING, None),
+    ("air.convert.f.f8e4m3fn.", FP8_NARROWING, None),
+    ("air.convert.f.f8e5m2.", FP8_NARROWING, None),
     // A multisample imageblock's operations: its sample count (`get_num_samples`), the colors its
     // pixel holds and each one's coverage mask (`get_num_colors`, `get_color_coverage_mask`), and
-    // a store to the samples a coverage mask names. Typed as [`UNDECODED_FEATURES`].
-    ("air.get_imageblock_samples", MULTISAMPLE_IMAGEBLOCK),
-    ("air.get_imageblock_num_colors", MULTISAMPLE_IMAGEBLOCK),
-    ("air.get_color_coverage_mask", MULTISAMPLE_IMAGEBLOCK),
+    // a store to the samples a coverage mask names.
+    (
+        "air.get_imageblock_samples",
+        MULTISAMPLE_IMAGEBLOCK,
+        Some(Feature::Imageblocks),
+    ),
+    (
+        "air.get_imageblock_num_colors",
+        MULTISAMPLE_IMAGEBLOCK,
+        Some(Feature::Imageblocks),
+    ),
+    (
+        "air.get_color_coverage_mask",
+        MULTISAMPLE_IMAGEBLOCK,
+        Some(Feature::Imageblocks),
+    ),
     (
         "air.store.implicit_imageblock.mask.",
         MULTISAMPLE_IMAGEBLOCK,
+        Some(Feature::Imageblocks),
     ),
     // An element's address and a stride of a tensor made in the function. [`undecoded_feature`]
     // types them, as it types every other operation of a tensor outside `matmul2d`'s.
-    ("air.get_data_pointer_private_tensor.", TENSOR_ELEMENTS),
-    ("air.get_stride_private_tensor.", TENSOR_ELEMENTS),
+    (
+        "air.get_data_pointer_private_tensor.",
+        TENSOR_ELEMENTS,
+        None,
+    ),
+    ("air.get_stride_private_tensor.", TENSOR_ELEMENTS, None),
     // MSL's `__builtin_trap`: a call, then `unreachable`.
-    ("llvm.trap", TRAP),
+    ("llvm.trap", TRAP, None),
 ];
 
 /// The reason the reads of a tensor's elements and strides are [`UNDECODED`].
@@ -371,43 +393,23 @@ const FP8_NARROWING: &str = "Metal on M3 (AGXMetalG15X, macOS 26.7) does not com
                              that are not fp8 encodings and ignore the format; MSL defines no \
                              air.convert narrowing rule; no device here can pin it";
 
-/// The [`UNDECODED`] entry `name` belongs to, if any.
-pub fn undecoded_family(name: &str) -> Option<&'static (&'static str, &'static str)> {
+/// Whether `name` belongs to an [`UNDECODED`] family.
+pub fn is_undecoded(name: &str) -> bool {
     UNDECODED
         .iter()
-        .find(|(prefix, _)| name.starts_with(prefix))
+        .any(|(prefix, ..)| name.starts_with(prefix))
 }
 
-/// The undecoded `air.*` families that belong to a typed feature not implemented yet, by the name
-/// prefix of the stable AIR ABI, with that feature. A call to one of them that survives
-/// canonicalization is refused as that feature (`NotImplemented`) rather than as an unknown
-/// intrinsic; so is a name of the ray tracing or the tensor families that does not decode
-/// ([`undecoded_feature`]); every other undecoded name stays `Feature::UnknownIntrinsic`. Every
-/// prefix here is also an [`UNDECODED`] prefix, so no such name ever decodes.
-pub const UNDECODED_FEATURES: &[(&str, Feature)] = &[
-    // Binding an intersection function table, as its decoded sibling
-    // `air.set_buffer_intersection_function_table` is.
-    (
-        "air.set_intersection_function_table.",
-        Feature::IntersectionFunctionTable,
-    ),
-    // A multisample imageblock's operations: imageblocks, on a single-sample pass only.
-    ("air.get_imageblock_samples", Feature::Imageblocks),
-    ("air.get_imageblock_num_colors", Feature::Imageblocks),
-    ("air.get_color_coverage_mask", Feature::Imageblocks),
-    ("air.store.implicit_imageblock.mask.", Feature::Imageblocks),
-];
-
-/// The typed feature of the undecoded intrinsic `name` ([`UNDECODED_FEATURES`]), if it belongs
-/// to such a family; `RayTracing` for an undecoded name of the ray tracing families (an
+/// The typed feature of the undecoded intrinsic `name`, if it belongs to an [`UNDECODED`] family that
+/// has one; `RayTracing` for an undecoded name of the ray tracing families (an
 /// intersector name the grammar rejects, or an `intersection_query` operation); `Tensors` for one
 /// of a tensor's operations outside `matmul2d`'s (`air.<op>_tensor[.<form>]*`: an element's
 /// address, a stride, a bound tensor's extent). `name` is a declaration's symbol bytes.
 pub fn undecoded_feature(name: &[u8]) -> Option<Feature> {
-    UNDECODED_FEATURES
+    UNDECODED
         .iter()
-        .find(|(prefix, _)| name.starts_with(prefix.as_bytes()))
-        .map(|(_, feature)| feature.clone())
+        .filter(|(prefix, ..)| name.starts_with(prefix.as_bytes()))
+        .find_map(|(_, _, feature)| feature.clone())
         .or_else(|| undecoded_ray_tracing(name).then_some(Feature::RayTracing))
         .or_else(|| undecoded_tensor(name).then_some(Feature::Tensors))
 }

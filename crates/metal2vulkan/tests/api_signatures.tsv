@@ -394,8 +394,7 @@ const	metal2vulkan-air::container::FAT_MAGIC_64	pub const FAT_MAGIC_64: [u8; 4]
 const	metal2vulkan-air::container::MTLB_MAGIC	pub const MTLB_MAGIC: [u8; 4]
 const	metal2vulkan-air::container::UNIVERSAL_MAGIC	pub const UNIVERSAL_MAGIC: [u8; 4]
 const	metal2vulkan-air::container::WRAPPER_MAGIC	pub const WRAPPER_MAGIC: [u8; 4]
-const	metal2vulkan-air::intrinsics::UNDECODED	pub const UNDECODED: &[(&str, &str)]
-const	metal2vulkan-air::intrinsics::UNDECODED_FEATURES	pub const UNDECODED_FEATURES: &[(&str, Feature)]
+const	metal2vulkan-air::intrinsics::UNDECODED	pub const UNDECODED: &[(&str, &str, Option<Feature>)]
 const	metal2vulkan-air::tensor_ops::DESCRIPTOR_BYTES	pub const DESCRIPTOR_BYTES: usize
 const	metal2vulkan-air::tensor_ops::PREFIX	pub const PREFIX: &[u8]
 const	metal2vulkan-air::tensor_ops::RESERVED_INDEX	pub const RESERVED_INDEX: u16
@@ -467,8 +466,7 @@ const-value	metal2vulkan-air::container::FAT_MAGIC_64	[0xCA, 0xFE, 0xBA, 0xBF]
 const-value	metal2vulkan-air::container::MTLB_MAGIC	*b"MTLB"
 const-value	metal2vulkan-air::container::UNIVERSAL_MAGIC	[0xCB, 0xFE, 0xBA, 0xBE]
 const-value	metal2vulkan-air::container::WRAPPER_MAGIC	[0xDE, 0xC0, 0x17, 0x0B]
-const-value	metal2vulkan-air::intrinsics::UNDECODED	&[("air.function_constant_predicate", "no declaration observed in the corpus or the fixtures"), ("air.set_intersection_function_table.", "no declaration observed in the corpus or the fixtures"), ("air.convert.f.f8e4m3.", FP8_NARROWING), ("air.convert.f.f8e4m3fn.", FP8_NARROWING), ("air.convert.f.f8e5m2.", FP8_NARROWING), ("air.get_imageblock_samples", MULTISAMPLE_IMAGEBLOCK), ("air.get_imageblock_num_colors", MULTISAMPLE_IMAGEBLOCK), ("air.get_color_coverage_mask", MULTISAMPLE_IMAGEBLOCK), ("air.store.implicit_imageblock.mask.", MULTISAMPLE_IMAGEBLOCK), ("air.get_data_pointer_private_tensor.", TENSOR_ELEMENTS), ("air.get_stride_private_tensor.", TENSOR_ELEMENTS), ("llvm.trap", TRAP)]
-const-value	metal2vulkan-air::intrinsics::UNDECODED_FEATURES	&[("air.set_intersection_function_table.", Feature::IntersectionFunctionTable), ("air.get_imageblock_samples", Feature::Imageblocks), ("air.get_imageblock_num_colors", Feature::Imageblocks), ("air.get_color_coverage_mask", Feature::Imageblocks), ("air.store.implicit_imageblock.mask.", Feature::Imageblocks)]
+const-value	metal2vulkan-air::intrinsics::UNDECODED	&[("air.function_constant_predicate", "no declaration observed in the corpus or the fixtures", None), ("air.set_intersection_function_table.", "no declaration observed in the corpus or the fixtures", Some(Feature::IntersectionFunctionTable)), ("air.convert.f.f8e4m3.", FP8_NARROWING, None), ("air.convert.f.f8e4m3fn.", FP8_NARROWING, None), ("air.convert.f.f8e5m2.", FP8_NARROWING, None), ("air.get_imageblock_samples", MULTISAMPLE_IMAGEBLOCK, Some(Feature::Imageblocks)), ("air.get_imageblock_num_colors", MULTISAMPLE_IMAGEBLOCK, Some(Feature::Imageblocks)), ("air.get_color_coverage_mask", MULTISAMPLE_IMAGEBLOCK, Some(Feature::Imageblocks)), ("air.store.implicit_imageblock.mask.", MULTISAMPLE_IMAGEBLOCK, Some(Feature::Imageblocks)), ("air.get_data_pointer_private_tensor.", TENSOR_ELEMENTS, None), ("air.get_stride_private_tensor.", TENSOR_ELEMENTS, None), ("llvm.trap", TRAP, None)]
 const-value	metal2vulkan-air::tensor_ops::DESCRIPTOR_BYTES	20
 const-value	metal2vulkan-air::tensor_ops::PREFIX	b"__tensorops_impl_matmul2d_op_"
 const-value	metal2vulkan-air::tensor_ops::RESERVED_INDEX	u16::MAX
@@ -3052,7 +3050,7 @@ fn	metal2vulkan-air::intrinsics::bind	pub fn bind(class: DeclClass, args: &[Valu
 fn	metal2vulkan-air::intrinsics::classify	pub fn classify(name: &[u8], sym: Sym, fn_ty: TypeId, types: &TypeTable) -> Option<DeclClass>
 fn	metal2vulkan-air::intrinsics::dropped_family	pub fn dropped_family(symbol: &str) -> Option<Dropped>
 fn	metal2vulkan-air::intrinsics::is_intrinsic_name	pub fn is_intrinsic_name(name: &[u8]) -> bool
-fn	metal2vulkan-air::intrinsics::undecoded_family	pub fn undecoded_family(name: &str) -> Option<&'static (&'static str, &'static str)>
+fn	metal2vulkan-air::intrinsics::is_undecoded	pub fn is_undecoded(name: &str) -> bool
 fn	metal2vulkan-air::intrinsics::undecoded_feature	pub fn undecoded_feature(name: &[u8]) -> Option<Feature>
 fn	metal2vulkan-air::specialize	pub fn specialize(d: Decoded, r: &SpecRequest, m: &mut Meter) -> Result<Entry, Error>
 fn	metal2vulkan-air::specialize_dynamic	pub fn specialize_dynamic(d: Decoded, r: &SpecRequest, (linked, dynamic): (&[LinkedModule], &DynamicLinks), m: &mut Meter) -> Result<Entry, Error>

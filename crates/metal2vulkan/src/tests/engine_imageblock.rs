@@ -696,14 +696,14 @@ fn a_cell_pointer_not_made_by_imageblock_data_is_refused_naming_it() {
 }
 
 /// The front end refuses four undecoded imageblock operations by feature, the multisample ones
-/// (`air::intrinsics::UNDECODED_FEATURES`), and the translator names each
+/// (`air::intrinsics::UNDECODED`), and the translator names each
 /// `ImageblockCause::MultisampleOperation`. Any other undecoded name is an unknown intrinsic,
 /// a refusal of its own that names no imageblock cause.
 #[test]
 fn the_front_end_s_imageblock_refusals_are_the_multisample_operations() {
-    let names: Vec<&str> = (crate::air::intrinsics::UNDECODED_FEATURES.iter())
-        .filter(|(_, feature)| *feature == Feature::Imageblocks)
-        .map(|(name, _)| *name)
+    let names: Vec<&str> = (crate::air::intrinsics::UNDECODED.iter())
+        .filter(|(.., feature)| *feature == Some(Feature::Imageblocks))
+        .map(|(name, ..)| *name)
         .collect();
     assert_eq!(
         names,

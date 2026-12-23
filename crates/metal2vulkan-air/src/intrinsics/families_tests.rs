@@ -3568,7 +3568,7 @@ fn known_families_decode_or_are_listed() {
         "llvm.trap",
     ];
     for name in names {
-        let listed = undecoded_family(name).is_some();
+        let listed = is_undecoded(name);
         let decodes = matches!(classify_self(name), DeclClass::Air(_));
         assert!(
             decodes != listed,
@@ -3576,7 +3576,7 @@ fn known_families_decode_or_are_listed() {
         );
     }
     // Every listed family has a name above.
-    for &(prefix, reason) in UNDECODED {
+    for (prefix, reason, _) in UNDECODED {
         assert!(!reason.is_empty());
         assert!(
             names.iter().any(|n| n.starts_with(prefix)),
@@ -3585,20 +3585,14 @@ fn known_families_decode_or_are_listed() {
     }
 }
 
-/// The typed undecoded families are undecoded `air.*` families, classified by their ABI prefix.
+/// The undecoded `air.*` families of a typed feature are classified by their ABI prefix.
 /// Binding an intersection function table is a function table (dynamic call), and a multisample
 /// imageblock's operations are imageblocks. Decoded siblings of these families (and ray
 /// intersection, decoded, the single-sample imageblock operations, and the render commands'
 /// barriers and object and mesh setters, decoded) and other undecoded names are not classified
 /// here.
 #[test]
-fn undecoded_features_are_undecoded_prefixes() {
-    for (prefix, _) in UNDECODED_FEATURES {
-        assert!(
-            UNDECODED.iter().any(|(listed, _)| listed == prefix),
-            "{prefix} is not an undecoded family"
-        );
-    }
+fn undecoded_names_of_a_feature_are_refused_as_it() {
     // Binding an intersection function table is that feature.
     let name = "air.set_intersection_function_table.p1i8";
     assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
