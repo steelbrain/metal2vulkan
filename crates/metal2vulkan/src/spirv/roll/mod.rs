@@ -82,11 +82,11 @@ use std::ops::Range;
 
 use crate::budget::Meter;
 use crate::error::{Error, InternalError, InternalKind};
-use crate::spirv::ids::{BlockId, ConstId, FuncId, GlobalId, TypeId, Value, VarId};
+use crate::spirv::ids::{BlockId, FuncId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    BinOp, Block, ConstBits, Constant, Contraction, Decl, GlobalKind, Inst, InstNode, LocalVar,
-    LoopMeta, MemAccess, Merge, Phi, Shape, StorageClass, Terminator, Type, TypedModule, Unrolling,
-    ValueDef, ValueOrigin,
+    BinOp, Block, ConstBits, Constant, Contraction, GlobalKind, Inst, InstNode, LocalVar, LoopMeta,
+    MemAccess, Merge, Phi, Shape, StorageClass, Terminator, Type, TypedModule, Unrolling,
+    ValueOrigin,
 };
 
 /// The entry's inlined size, in instructions ([`entry_weight`]), above which runs are rolled:
@@ -2189,53 +2189,20 @@ fn verify(
     }))
 }
 
-/// Intern type `t`, declaring it when new.
-fn ty(m: &mut TypedModule, t: Type) -> Result<TypeId, Error> {
-    let (id, fresh) = m.types.intern(t, &m.consts)?;
-    if fresh {
-        m.decls.push(Decl::Type(id));
-    }
-    Ok(id)
-}
-
-fn new_value(m: &mut TypedModule, ty: TypeId, origin: ValueOrigin) -> Result<Value, Error> {
-    let v = Value::new(u32::try_from(m.values.len()).map_err(|_| invariant("value ids"))?);
-    m.values.push(ValueDef { ty, origin });
-    Ok(v)
-}
-
-/// Plain constant `c`, declared when new.
-fn constant_id(m: &mut TypedModule, c: Constant) -> Result<ConstId, Error> {
-    let ty = c.ty();
-    let (id, fresh) = m.consts.intern(c, &m.types)?;
-    if fresh {
-        if id.index() != m.const_values.len() {
-            return Err(invariant("constant ids"));
-        }
-        let v = new_value(m, ty, ValueOrigin::Const(id))?;
-        m.const_values.push(v);
-        m.decls.push(Decl::Const(id));
-    }
-    Ok(id)
-}
-
 /// The value of plain constant `c`, declaring it when new.
 fn constant(m: &mut TypedModule, c: Constant) -> Result<Value, Error> {
-    let id = constant_id(m, c)?;
+    let id = m.constant(c)?;
     Ok(m.const_value(id)?)
 }
 
 /// A new `Function` variable of the entry holding `pointee`; its pointer.
 fn local(m: &mut TypedModule, entry: FuncId, pointee: TypeId) -> Result<Value, Error> {
-    let ptr_ty = ty(
-        m,
-        Type::Pointer {
-            class: StorageClass::Function,
-            pointee,
-        },
-    )?;
+    let ptr_ty = m.ty(Type::Pointer {
+        class: StorageClass::Function,
+        pointee,
+    })?;
     let var = VarId::new(u32::try_from(m.vars.len()).map_err(|_| invariant("variable ids"))?);
-    let value = new_value(m, ptr_ty, ValueOrigin::Var(var))?;
+    let value = m.new_value(ptr_ty, ValueOrigin::Var(var))?;
     m.vars.push(LocalVar {
         func: entry,
         pointee,
@@ -2266,7 +2233,7 @@ fn new_block(m: &mut TypedModule, func: FuncId) -> Result<BlockId, Error> {
 
 /// Append an instruction with a result of type `ty` to `b`.
 fn push(m: &mut TypedModule, b: BlockId, ty: TypeId, inst: Inst) -> Result<Value, Error> {
-    let r = new_value(m, ty, ValueOrigin::Inst(b))?;
+    let r = m.new_value(ty, ValueOrigin::Inst(b))?;
     block_mut(m, b)?.insts.push(InstNode {
         result: Some(r),
         inst,
@@ -2411,14 +2378,11 @@ fn stride_value(
 fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
     let k = plan.k;
     let entry = plan.func;
-    let u32_ = ty(
-        m,
-        Type::Int {
-            width: 32,
-            signed: false,
-        },
-    )?;
-    let bool_ = ty(m, Type::Bool)?;
+    let u32_ = m.ty(Type::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let bool_ = m.ty(Type::Bool)?;
     let mut trip = Vec::with_capacity(k + 1);
     for t in 0..=k {
         trip.push(constant(
@@ -2487,7 +2451,7 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
         let mut inst = node.inst.clone();
         inst.for_each_value_mut(|v| remap(&moved, v));
         let ty = m.value(*orig)?.ty;
-        let r = new_value(m, ty, ValueOrigin::Inst(plan.s))?;
+        let r = m.new_value(ty, ValueOrigin::Inst(plan.s))?;
         hoist.push(InstNode {
             result: Some(r),
             inst,
@@ -2500,7 +2464,7 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
         for inst in &lift.insts {
             let mut inst = inst.clone();
             inst.for_each_value_mut(|v| remap(&moved, v));
-            let r = new_value(m, lift.ty, ValueOrigin::Inst(plan.s))?;
+            let r = m.new_value(lift.ty, ValueOrigin::Inst(plan.s))?;
             hoist.push(InstNode {
                 result: Some(r),
                 inst,
@@ -2667,32 +2631,23 @@ fn apply(m: &mut TypedModule, plan: &Plan) -> Result<(), Error> {
     for (orig, r) in &moved {
         escapes.entry(*orig).or_insert(*r);
     }
-    let len = constant_id(
-        m,
-        Constant::Scalar {
-            ty: u32_,
-            bits: ConstBits(k as u64),
-        },
-    )?;
+    let len = m.constant(Constant::Scalar {
+        ty: u32_,
+        bits: ConstBits(k as u64),
+    })?;
     let mut reads: Vec<(Value, TypeId, Value, Vec<usize>)> = Vec::new();
     for (v0, trips) in &plan.carries {
         let elem = m.value(*v0)?.ty;
-        let arr = ty(
-            m,
-            Type::Array {
-                elem,
-                len,
-                stride: None,
-            },
-        )?;
+        let arr = m.ty(Type::Array {
+            elem,
+            len,
+            stride: None,
+        })?;
         let base = local(m, entry, arr)?;
-        let pel = ty(
-            m,
-            Type::Pointer {
-                class: StorageClass::Function,
-                pointee: elem,
-            },
-        )?;
+        let pel = m.ty(Type::Pointer {
+            class: StorageClass::Function,
+            pointee: elem,
+        })?;
         let at = push(
             m,
             plan.e,
@@ -3122,7 +3077,7 @@ fn split_by_trip(
     let mut again: HashMap<Value, Value> = HashMap::default();
     for (r, ty, inst) in &sampled {
         if rest.iter().any(|x| uses(&x.inst, *r)) {
-            let nr = new_value(m, *ty, ValueOrigin::Inst(y))?;
+            let nr = m.new_value(*ty, ValueOrigin::Inst(y))?;
             head.push(InstNode {
                 result: Some(nr),
                 inst: inst.clone(),

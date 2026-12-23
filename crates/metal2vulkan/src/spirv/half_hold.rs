@@ -50,7 +50,7 @@ use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::spirv::ids::{BlockId, ConstId, GlobalId, TypeId, Value, VarId};
 use crate::spirv::ir::{
     BinOp, ConstBits, ConstKind, Constant, Contraction, ConvOp, Decl, GlobalKind, GlslOp, Inst,
-    InstNode, Phi, StorageClass, Type, TypedModule, UnOp, ValueDef, ValueOrigin,
+    InstNode, Phi, StorageClass, Type, TypedModule, UnOp, ValueOrigin,
 };
 
 /// What [`hold`] changed.
@@ -649,15 +649,6 @@ fn analyse(m: &TypedModule, meter: &mut Meter, ledger: &mut usize) -> Result<Fac
     })
 }
 
-/// Intern type `t`, declaring it when new.
-fn ty(m: &mut TypedModule, t: Type) -> Result<TypeId, Error> {
-    let (id, fresh) = m.types.intern(t, &m.consts)?;
-    if fresh {
-        m.decls.push(Decl::Type(id));
-    }
-    Ok(id)
-}
-
 /// The 16-bit form of holdable type `t`, or of a pointer to one.
 fn narrow_type(m: &mut TypedModule, t: TypeId) -> Result<TypeId, Error> {
     let narrowed = match m.types.get(t)?.clone() {
@@ -677,28 +668,7 @@ fn narrow_type(m: &mut TypedModule, t: TypeId) -> Result<TypeId, Error> {
         },
         _ => return Err(invariant("a held value of a holdable type")),
     };
-    ty(m, narrowed)
-}
-
-fn new_value(m: &mut TypedModule, ty: TypeId, origin: ValueOrigin) -> Result<Value, Error> {
-    let v = Value::new(u32::try_from(m.values.len()).map_err(|_| invariant("value ids"))?);
-    m.values.push(ValueDef { ty, origin });
-    Ok(v)
-}
-
-/// Plain constant `c`, declared when new.
-fn constant_id(m: &mut TypedModule, c: Constant) -> Result<ConstId, Error> {
-    let ty = c.ty();
-    let (id, fresh) = m.consts.intern(c, &m.types)?;
-    if fresh {
-        if id.index() != m.const_values.len() {
-            return Err(invariant("constant ids"));
-        }
-        let v = new_value(m, ty, ValueOrigin::Const(id))?;
-        m.const_values.push(v);
-        m.decls.push(Decl::Const(id));
-    }
-    Ok(id)
+    Ok(m.ty(narrowed)?)
 }
 
 /// The 16-bit twin of constant `c`, a plain one of a holdable type with every lane a `half`.
@@ -731,7 +701,7 @@ fn twin_const(m: &mut TypedModule, c: ConstId) -> Result<ConstId, Error> {
             ty: narrow_type(m, ty)?,
         },
     };
-    constant_id(m, twin)
+    Ok(m.constant(twin)?)
 }
 
 /// The rewriting state: each exact half's and rounded value's 16-bit twin, and the twin that
@@ -793,7 +763,7 @@ fn widening(r: Value, t: Value) -> InstNode {
 fn twin_value(m: &mut TypedModule, r: Value, block: BlockId) -> Result<Value, Error> {
     let wide = m.value(r)?.ty;
     let t = narrow_type(m, wide)?;
-    new_value(m, t, ValueOrigin::Inst(block))
+    Ok(m.new_value(t, ValueOrigin::Inst(block))?)
 }
 
 /// Hold variable `root` at 16 bits: its type, its pointer's and its initializer's.
@@ -882,7 +852,7 @@ fn rebuild(
         }
         let wide = m.value(phi.result)?.ty;
         let t = narrow_type(m, wide)?;
-        let t = new_value(m, t, ValueOrigin::Phi(block))?;
+        let t = m.new_value(t, ValueOrigin::Phi(block))?;
         tw.twin.insert(phi.result, t);
         twin_phis.push(Phi {
             result: t,

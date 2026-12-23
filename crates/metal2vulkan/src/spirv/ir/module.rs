@@ -10,12 +10,12 @@ use crate::device::subgroup::SubgroupRequirement;
 use crate::pipeline::sym::{PushField, ResourceSlot, VaryingKey};
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, GlobalId, TypeId, Value, VarId};
-use crate::spirv::ir::constant::Consts;
+use crate::spirv::ir::constant::{Constant, Consts};
 use crate::spirv::ir::inst::{
     AtomicOp, BinOp, Contraction, ConvOp, DerivOp, GlslOp, GroupInst, ImageOperands, ImageQuery,
     ModelNeed, RayQueryInst, SampleForm, Scope, ScopeId, SemanticsId, TexelMemory, UnOp,
 };
-use crate::spirv::ir::types::{IoDir, StorageClass, Types};
+use crate::spirv::ir::types::{IoDir, StorageClass, Type, Types};
 
 /// Where an SSA value comes from.
 #[non_exhaustive]
@@ -1501,6 +1501,41 @@ impl TypedModule {
             Some(def) => Ok(def),
             None => Err(BuildError::Dangling(Dangling::Value(v))),
         }
+    }
+
+    /// Intern type `t`, declaring it when new.
+    pub(in crate::spirv) fn ty(&mut self, t: Type) -> BResult<TypeId> {
+        let (id, fresh) = self.types.intern(t, &self.consts)?;
+        if fresh {
+            self.decls.push(Decl::Type(id));
+        }
+        Ok(id)
+    }
+
+    /// A new value of type `ty`.
+    pub(in crate::spirv) fn new_value(
+        &mut self,
+        ty: TypeId,
+        origin: ValueOrigin,
+    ) -> BResult<Value> {
+        let v = u32::try_from(self.values.len()).map_err(|_| BuildError::IdSpaceExhausted)?;
+        self.values.push(ValueDef { ty, origin });
+        Ok(Value::new(v))
+    }
+
+    /// Plain constant `c`, declared with a value of its own when new.
+    pub(in crate::spirv) fn constant(&mut self, c: Constant) -> BResult<ConstId> {
+        let ty = c.ty();
+        let (id, fresh) = self.consts.intern(c, &self.types)?;
+        if fresh {
+            if id.index() != self.const_values.len() {
+                return Err(BuildError::Dangling(Dangling::Const(id)));
+            }
+            let v = self.new_value(ty, ValueOrigin::Const(id))?;
+            self.const_values.push(v);
+            self.decls.push(Decl::Const(id));
+        }
+        Ok(id)
     }
 
     /// Every value definition, indexed by [`Value`].
