@@ -5840,8 +5840,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   M3 Max copies them (probe `whole_surface_copies.m` in the conformance crate). Each is one
   `vkCmdCopyImage` of a region a level, its layers the slices, between one copy's two barriers,
   which move every slice and level: a cube of ten levels takes 2 barriers, where a copy of each
-  face and level takes 120. Within one image, while two resources of one heap share memory on
-  the device, and of one level and slice, each level and slice is a `copy_from_texture`. Slices
+  face and level takes 120. Within one image, of one level and slice, and, where either texture
+  lies in a heap, while two resources of one heap share memory on the device, each level and
+  slice is a `copy_from_texture`. Slices
   of one texture onto its own hold what their source held before the call, as the M3 Max leaves
   them. Counts of 0 copy nothing, wherever they start, as plain Metal does. Every slice and level
   is checked before one is recorded. Refused, as Metal's header and its validation layer rule

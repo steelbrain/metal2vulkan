@@ -485,9 +485,12 @@ impl BlitCommandEncoder {
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
         // A copy of each level and slice: within one image, where one barrier would move a slice
-        // both read and written to two layouts, and while a heap's resources share memory, where
-        // each copy marks its own use of it (`crate::alias`).
-        if same || self.building().aliased() {
+        // both read and written to two layouts, and, for a texture of a heap, while heap resources
+        // share memory, where each copy marks its own use of it (`crate::alias`).
+        let placed = [source, destination]
+            .into_iter()
+            .any(|texture| TextureObject::object(texture).placement().is_some());
+        if same || placed && self.building().aliased() {
             // One image's slices onto its own: the last first where they move up, so that none is
             // written before it is read.
             let up = same && first.to.layer > first.from.layer;
