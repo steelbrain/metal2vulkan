@@ -270,11 +270,9 @@ impl fmt::Display for UnpinnedCompile {
 impl fmt::Display for RateMapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RateMapError::ScreenExtent { extent } => write!(
-                f,
-                "screen extent {extent} is past {MAX_SCREEN_EXTENT}, or explicit tiles' is \
-                 past {MAX_COMPILED_EXTENT}"
-            ),
+            RateMapError::ScreenExtent { extent } => {
+                write!(f, "screen extent {extent} is past {MAX_SCREEN_EXTENT}")
+            }
             RateMapError::NoSamples { layer, axis } => {
                 write!(f, "layer {layer} axis {axis} has no quality sample")
             }
