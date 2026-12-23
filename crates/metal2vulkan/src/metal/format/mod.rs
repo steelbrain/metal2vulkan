@@ -573,28 +573,6 @@ impl ExtendedRange {
         )
     }
 
-    /// The forms an argument buffer's texture is read in (a heap element), in the order their heap
-    /// class indices follow (`metal::texel_format::heap_extended_base`): a function decodes such a
-    /// texture's raw texels, read through the heap's unsigned integer array. That array holds no
-    /// raw `_sRGB` form or two-plane form. Both `BGR10_XR` formats and `BGRA10_XR` use the
-    /// heap's sampled float class
-    /// ([`FormatEmulation::ExtendedRangeUnorm`]).
-    pub const HEAP_READ: [ExtendedRange; 5] = [
-        ExtendedRange::R10X6,
-        ExtendedRange::Rg10X12,
-        ExtendedRange::R16Bfloat,
-        ExtendedRange::Rg16Bfloat,
-        ExtendedRange::Rgba16Bfloat,
-    ];
-
-    /// This form's index in [`HEAP_READ`](Self::HEAP_READ), if a heap reads it.
-    pub fn heap_read(self) -> Option<u32> {
-        Self::HEAP_READ
-            .iter()
-            .position(|&f| f == self)
-            .and_then(|i| u32::try_from(i).ok())
-    }
-
     /// Whether the image holds Metal's bytes of each texel, which CPU copies, blits and views
     /// then move unchanged: every form but [`Planes`](Self::Planes), whose two planes share one
     /// image's texels.
@@ -2127,7 +2105,7 @@ pub fn second_plane_attachments(formats: &[Option<PixelFormat>]) -> Vec<(u32, u3
 /// binding), and the packed ones, `YCBCR10_444_2P_PACKED` and its `_sRGB` twin among them (the
 /// M3 Max under macOS 27.0.1, our probe `ycw` over `p444` and `pf44` surfaces: every byte of both
 /// planes kept, the command buffer completed; an Apple M4 stores them). A heap's storage class
-/// holds such a texture as its neutral (`bind::heap::fit`, an argument buffer's texture, whose
+/// holds such a texture as its neutral (an argument buffer's texture, whose
 /// writes Metal drops alike: the M3 Max under macOS 27.0.1, `YCBCR8_420_2P`), which the writes
 /// leave as Metal leaves the texture.
 ///

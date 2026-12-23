@@ -1,328 +1,56 @@
-//! The set-1 heap's classes, as the lowering reads them.
-//!
-//! The heap arrays on a profile are of the image classes the core can declare and the four
-//! sampler classes. The texture lowering declares one heap array per class a heap texture reaches,
-//! and link numbers them (set 1). The consumer writes the arrays; this module holds what the
-//! lowering decides from a class:
-//!
-//! - [`fit`]: how a texture fits a class's array: the Metal texture type's dimension,
-//!   arrayedness, and multisampling, a sample count above 1 exactly when multisampled, the numeric
-//!   type, a depth format for a depth-comparison class, `ShaderRead` usage for a sampled class and
-//!   `ShaderWrite` or Apple's private `BlockWritesOnly` for a storage one (Metal's validation takes
-//!   a write of either), which never holds a depth or stencil format. A storage class holds a
-//!   texture whose writes Metal drops (`metal::format::writes_dropped`) as its neutral
-//!   ([`Fit::Dropped`]), and a sampled float class holds a form a heap reads by its raw texels as
-//!   its neutral ([`Fit::Raw`]).
-//! - [`tier_read_gaps`]: Metal's contract defines a `read_write` read of its read-write tier
-//!   formats, so a function that reads a storage class through a handle is refused where one of
-//!   them would be held for its writes alone: on a device that reads storage without a format by
-//!   the formats' own bits alone (`DeviceProfile::storage_reads_by_format_bits`), a storage view
-//!   whose format lacks the read bit.
+//! What a storage class of the set-1 heap lacks for the reads Metal's contract defines
+//! ([`tier_read_gaps`]): a function that reads a storage class through a handle is refused where a
+//! texture of one of Metal's read-write tier formats would be held for its writes alone. That is
+//! on a device that reads storage without a format by the formats' own bits alone
+//! (`DeviceProfile::storage_reads_by_format_bits`), for a storage view whose format lacks the read
+//! bit.
 
-use crate::bind::state::{TextureFacts, TextureShape};
 use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
+use crate::error::Capability;
 use crate::metal::format::{
-    is_depth_stencil, sampled_type, storage_choice, vk_format, without_format_gaps, writes_dropped,
+    direct_format, sampled_type, storage_choice, vk_format, without_format_gaps, FormatEmulation,
     StorageUse,
 };
-use crate::metal::{self, TextureType};
+use crate::metal::PixelFormat;
 use crate::pipeline::lower_inputs::StorageImageClass;
-use crate::pipeline::sym::{ImageAccess, ImageDim, ImageHandleClass, SampledType};
+use crate::pipeline::sym::{ImageAccess, ImageDim, ImageHandleClass};
 use crate::vk;
-
-/// How a member fits a heap class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Fit {
-    /// The member is an element of the class's array.
-    Holds,
-    /// An unswizzled texture of a form a heap reads (`ExtendedRange::HEAP_READ`) in a sampled
-    /// float class: the class's array holds its neutral, and the unsigned integer class of its
-    /// shape holds its raw texels, which a function's read decodes by the form its handle's class
-    /// index names. A stage that samples heap textures does not read it so.
-    Raw,
-    /// It fits in everything but its numeric type.
-    NumericType,
-    /// A storage class's member whose writes Metal drops (`metal::format::writes_dropped`): the
-    /// class's array holds its neutral, which the writes leave as Metal leaves the texture.
-    Dropped,
-    /// It is another class's.
-    No,
-}
-
-/// The dimension, arrayedness, and multisampling of a Metal texture type.
-fn dims(t: TextureType) -> (ImageDim, bool, bool) {
-    use TextureType as T;
-    match t {
-        T::Type1D => (ImageDim::D1, false, false),
-        T::Type1DArray => (ImageDim::D1, true, false),
-        T::Type2D => (ImageDim::D2, false, false),
-        T::Type2DArray => (ImageDim::D2, true, false),
-        T::Type2DMultisample => (ImageDim::D2, false, true),
-        T::Type2DMultisampleArray => (ImageDim::D2, true, true),
-        T::Cube => (ImageDim::Cube, false, false),
-        T::CubeArray => (ImageDim::Cube, true, false),
-        T::Type3D => (ImageDim::D3, false, false),
-        T::TextureBuffer => (ImageDim::Buffer, false, false),
-    }
-}
-
-/// How a texture of view facts `shape` fits the heap array of `class` (the module docs). A class's
-/// storage format (`class.format`, `R32ui` / `R32i` for a texture atomic's) is not read here, so a
-/// member of another format of the class's numeric type fits it too, where the function does not
-/// run an atomic on it (Metal requires an atomic's texture to be `R32Uint` or `R32Sint`).
-pub(crate) fn fit(shape: &TextureShape, class: &ImageHandleClass) -> Fit {
-    let (texture_type, pixel_format, sample_count, usage) = match *shape {
-        TextureShape::Texture {
-            texture_type: TextureType::TextureBuffer,
-            pixel_format,
-            usage,
-            ..
-        } => return buffer_fit(pixel_format, usage, class),
-        TextureShape::Texture {
-            texture_type,
-            pixel_format,
-            sample_count,
-            usage,
-            ..
-        } => (texture_type, pixel_format, sample_count, usage),
-    };
-    let storage = class.access == ImageAccess::Storage;
-    // Metal's validation takes a write to a texture of `BlockWritesOnly` as one of `ShaderWrite`.
-    let needs = if storage {
-        metal::TextureUsage::SHADER_WRITE | metal::TextureUsage::BLOCK_WRITES_ONLY
-    } else {
-        metal::TextureUsage::SHADER_READ
-    };
-    let shaped = dims(texture_type) == (class.dim, class.arrayed, class.multisampled)
-        && class.dim != ImageDim::Buffer
-        && (sample_count > 1) == class.multisampled
-        && (!class.depth_compare || is_depth_stencil(pixel_format))
-        && usage.intersects(needs)
-        && !(storage && is_depth_stencil(pixel_format));
-    // A resident texture of a format the table holds no representation of (ASTC's 4x2 and 8x4
-    // footprints) fits no class: its element is the neutral, and nothing is refused, since the heap
-    // does not know which of its textures the function reads.
-    match sampled_type(pixel_format) {
-        _ if !shaped => Fit::No,
-        _ if storage && writes_dropped(pixel_format) => Fit::Dropped,
-        // A form a heap reads: its raw texels in the unsigned integer class, the neutral in the
-        // float one.
-        _ if raw_held(shape) && class.access == ImageAccess::Sampled => match class.sampled_type {
-            SampledType::Uint => Fit::Holds,
-            SampledType::Float => Fit::Raw,
-            _ => Fit::NumericType,
-        },
-        Some(t) if t == class.sampled_type => Fit::Holds,
-        Some(_) => Fit::NumericType,
-        None => Fit::No,
-    }
-}
-
-/// How a texture buffer of `pixel_format` and `usage` fits the heap array of `class`: a
-/// texel-buffer class of its numeric type holds it where its usage has the class's access, as an
-/// image class's member's must, and one of another numeric type fits it in everything but that.
-fn buffer_fit(
-    pixel_format: metal::PixelFormat,
-    usage: metal::TextureUsage,
-    class: &ImageHandleClass,
-) -> Fit {
-    let needs = match class.access {
-        ImageAccess::Storage => {
-            metal::TextureUsage::SHADER_WRITE | metal::TextureUsage::BLOCK_WRITES_ONLY
-        }
-        _ => metal::TextureUsage::SHADER_READ,
-    };
-    if class.dim != ImageDim::Buffer
-        || class.arrayed
-        || class.multisampled
-        || class.depth_compare
-        || !usage.intersects(needs)
-    {
-        return Fit::No;
-    }
-    match sampled_type(pixel_format) {
-        _ if class.access == ImageAccess::Storage && writes_dropped(pixel_format) => Fit::Dropped,
-        Some(t) if t == class.sampled_type => Fit::Holds,
-        Some(_) => Fit::NumericType,
-        None => Fit::No,
-    }
-}
-
-/// The format of the texel buffer view through which the texel-buffer class `class` holds a
-/// texture buffer of `pixel_format` and `swizzle` that fits it ([`buffer_fit`]): its direct
-/// format, which a uniform class's view takes as a slot's does and a storage class's formatless
-/// declaration serves for every access the device lets a heap make (`heap_storage_use`). A texel
-/// buffer view has no component mapping, so `None` for a swizzled texture buffer (a slot's read
-/// applies the swizzle in its function, a heap read does not), for a format the device views only
-/// through a converting or swizzled stand-in, and for one it cannot view for the class's usage or
-/// access without a format.
-fn member_texel_view(
-    profile: &DeviceProfile,
-    pixel_format: metal::PixelFormat,
-    swizzle: metal::TextureSwizzleChannels,
-    class: &ImageHandleClass,
-) -> Option<vk::Format> {
-    if !swizzle.is_default() {
-        return None;
-    }
-    let storage = class.access == ImageAccess::Storage;
-    let usage = match storage {
-        true => FormatUsage::StorageTexelBuffer,
-        false => FormatUsage::UniformTexelBuffer,
-    };
-    let m = vk_format(pixel_format, &[usage].into(), profile).ok()?;
-    if m.emulation != crate::metal::format::FormatEmulation::Direct {
-        return None;
-    }
-    if storage {
-        let images = &profile.fields().images;
-        let use_ = StorageUse::texel_buffer(
-            images.storage_read_without_format,
-            images.storage_write_without_format,
-        );
-        if !without_format_gaps(m.format, use_, profile).is_empty() {
-            return None;
-        }
-    }
-    Some(m.format)
-}
-
-/// Whether a member of facts `shape` is a texture a heap reads by its raw texels: an unswizzled
-/// texture of one sample, of a form of `ExtendedRange::HEAP_READ`.
-pub(crate) fn raw_held(shape: &TextureShape) -> bool {
-    let TextureShape::Texture {
-        pixel_format,
-        swizzle,
-        sample_count,
-        ..
-    } = *shape;
-    sample_count <= 1
-        && swizzle.is_default()
-        && crate::metal::format::ExtendedRange::of(pixel_format)
-            .and_then(crate::metal::format::ExtendedRange::heap_read)
-            .is_some()
-}
-
-/// The format of the view through which the storage heap array of `class` holds a member of
-/// facts `shape` on `profile`: the direct format (an `A8Unorm` texture held in red its
-/// `R8_UNORM` image), which the class's formatless declaration must serve. `None` where the
-/// array cannot view it: an extended-range format (its raw texels need its function's decode), a
-/// member whose storage choice or format the formatless declaration cannot serve (any alias: no
-/// heap access converts a member's texels), or an `A8Unorm` one held in red whose swizzle moves
-/// its alpha (its handle's class is not `A8Unorm`'s).
-fn member_storage_format(profile: &DeviceProfile, shape: &TextureShape) -> Option<vk::Format> {
-    let TextureShape::Texture { pixel_format, .. } = *shape;
-    if crate::metal::format::ExtendedRange::of(pixel_format).is_some()
-        || crate::metal::format::extended_unorm(pixel_format)
-    {
-        return None;
-    }
-    // The class does not say which accesses the function makes, so the member serves
-    // every access the device lets a heap make.
-    let use_ = heap_storage_use(profile);
-    let c = storage_choice(pixel_format, use_, profile).ok()?;
-    // The class's one formatless declaration cannot convert per element: a member is viewed
-    // through its own format.
-    let per_element = c.class == StorageImageClass::Identity;
-    let aliased = c.alias.is_some();
-    // An `A8Unorm` texture held in red (`StorageImageClass::AlphaInRed`): its `R8_UNORM`
-    // image, whose texels a heap access converts where the handle carries `A8Unorm`'s class
-    // (`metal::texel_format::heap_alpha_in_red_index`), which a swizzle that moves its alpha
-    // does not keep.
-    let alpha_in_red = c.class == StorageImageClass::AlphaInRed;
-    if alpha_in_red
-        && crate::metal::texel_format::heap_class_index(pixel_format, shape.swizzle())
-            != crate::metal::texel_format::heap_alpha_in_red_index()
-    {
-        return None;
-    }
-    if !(per_element || alpha_in_red) || aliased || c.x_channel {
-        return None;
-    }
-    let format = match alpha_in_red {
-        true => c.vk_format,
-        false => crate::metal::format::direct_format(pixel_format)?,
-    };
-    // The declaration names no format, so the member's format must serve those accesses
-    // without one. Where the formats' own bits alone grant a read, a member whose view's
-    // format lacks the read bit is held for its writes.
-    if !without_format_gaps(format, use_, profile).is_empty() {
-        return None;
-    }
-    Some(format)
-}
-
-/// What a storage view of `format` (`texel_buffer`: a texel buffer view) lacks for a read without a
-/// format on `profile` where the profile reads storage so by the formats' own bits alone
-/// (`DeviceProfile::storage_reads_by_format_bits`); empty on every other profile, whose storage
-/// arrays hold only views every access the device's features grant serves ([`heap_storage_use`]).
-fn storage_read_gaps(
-    profile: &DeviceProfile,
-    format: vk::Format,
-    texel_buffer: bool,
-) -> Vec<crate::error::Capability> {
-    if !profile.storage_reads_by_format_bits() {
-        return Vec::new();
-    }
-    let use_ = StorageUse {
-        texel_buffer,
-        read: true,
-        write: false,
-    };
-    without_format_gaps(format, use_, profile)
-}
 
 /// What `profile` lacks to read, without a format, the views through which a heap storage array of
 /// `class` holds textures of Metal's read-write tier formats on the profile
 /// (`device::metal::read_write_tier_formats`), whose `read_write` reads Metal's contract defines:
-/// each such view's [`storage_read_gaps`], so empty but where the profile reads storage without a
-/// format by the formats' own bits alone. A function that reads the array through a handle needs
-/// them (`lower::texture::slot`): without them it would read such a member as the null element.
-pub(crate) fn tier_read_gaps(
-    profile: &DeviceProfile,
-    class: &ImageHandleClass,
-) -> Vec<crate::error::Capability> {
-    use TextureType as T;
+/// for each view, the bit its format lacks. Empty but where the profile reads storage without a
+/// format by the formats' own bits alone: every other profile's storage arrays hold only views
+/// every access the device's features grant serves. A function that reads the array through a
+/// handle needs them (`lower::texture::slot`): without them it would read such a member as the
+/// null element.
+pub(crate) fn tier_read_gaps(profile: &DeviceProfile, class: &ImageHandleClass) -> Vec<Capability> {
     let mut gaps = Vec::new();
-    if !profile.storage_reads_by_format_bits() || class.access != ImageAccess::Storage {
+    // No tier format is a depth format, and no storage texture is multisampled.
+    if !profile.storage_reads_by_format_bits()
+        || class.access != ImageAccess::Storage
+        || class.multisampled
+        || class.depth_compare
+    {
         return gaps;
     }
-    let types = [
-        T::Type1D,
-        T::Type1DArray,
-        T::Type2D,
-        T::Type2DArray,
-        T::Type2DMultisample,
-        T::Type2DMultisampleArray,
-        T::Cube,
-        T::CubeArray,
-        T::Type3D,
-        T::TextureBuffer,
-    ];
-    let shape = (class.dim, class.arrayed, class.multisampled);
-    let Some(texture_type) = types.into_iter().find(|&t| dims(t) == shape) else {
-        return gaps;
+    let texel_buffer = class.dim == ImageDim::Buffer;
+    let read = StorageUse {
+        texel_buffer,
+        read: true,
+        write: false,
     };
     let tiers = crate::device::metal::read_write_tier_formats(profile);
     for &pixel_format in tiers.iter().flat_map(|tier| tier.iter()) {
-        let mut facts = TextureFacts::new(texture_type, pixel_format);
-        facts.usage = metal::TextureUsage::SHADER_READ | metal::TextureUsage::SHADER_WRITE;
-        let member = facts.shape();
-        if fit(&member, class) != Fit::Holds {
+        if sampled_type(pixel_format) != Some(class.sampled_type) {
             continue;
         }
-        let view = match class.dim {
-            ImageDim::Buffer => {
-                member_texel_view(profile, pixel_format, member.swizzle(), class).map(|f| (f, true))
-            }
-            _ => member_storage_format(profile, &member).map(|f| (f, false)),
-        };
         // A tier format the array cannot hold at all is not held for its writes either.
-        let Some((format, texel_buffer)) = view else {
+        let Some(format) = view_format(profile, pixel_format, texel_buffer) else {
             continue;
         };
-        for gap in storage_read_gaps(profile, format, texel_buffer) {
+        for gap in without_format_gaps(format, read, profile) {
             if !gaps.contains(&gap) {
                 gaps.push(gap);
             }
@@ -331,16 +59,35 @@ pub(crate) fn tier_read_gaps(
     gaps
 }
 
-/// The accesses a storage heap element may take: a read or a write through the class's
-/// formatless declaration wherever the device's `shaderStorageImage{Read,Write}WithoutFormat`
-/// allows one (the lowering refuses a heap access without its feature, `declare_heap`).
-fn heap_storage_use(profile: &DeviceProfile) -> StorageUse {
+/// The format of the view (`texel_buffer`: a texel buffer view) through which a storage heap array
+/// holds a texture of `pixel_format` on `profile`: its direct format, which the class's formatless
+/// declaration must serve for every access the device's
+/// `shaderStorageImage{Read,Write}WithoutFormat` lets a heap make, since the class does not say
+/// which the function makes. `None` where the array cannot view it: a format the device views
+/// through a stand-in, or one the declaration cannot serve.
+fn view_format(
+    profile: &DeviceProfile,
+    pixel_format: PixelFormat,
+    texel_buffer: bool,
+) -> Option<vk::Format> {
     let images = &profile.fields().images;
-    StorageUse::texture(
-        images.storage_read_without_format,
-        images.storage_write_without_format,
-    )
+    let use_ = StorageUse {
+        texel_buffer,
+        read: images.storage_read_without_format,
+        write: images.storage_write_without_format,
+    };
+    let format = if texel_buffer {
+        let usage = [FormatUsage::StorageTexelBuffer].into();
+        let m = vk_format(pixel_format, &usage, profile).ok()?;
+        (m.emulation == FormatEmulation::Direct).then_some(m.format)?
+    } else {
+        let c = storage_choice(pixel_format, use_, profile).ok()?;
+        if c.class != StorageImageClass::Identity || c.alias.is_some() || c.x_channel {
+            return None;
+        }
+        direct_format(pixel_format)?
+    };
+    without_format_gaps(format, use_, profile)
+        .is_empty()
+        .then_some(format)
 }
-
-#[cfg(test)]
-mod tests;

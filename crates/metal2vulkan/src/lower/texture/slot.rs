@@ -397,7 +397,7 @@ fn declare_heap_as(
     };
     let buffer = shape.dim == ImageDim::Buffer;
     // A depth texture read without comparison is a member of the float class of its shape: the
-    // binder holds a depth texture there through its depth-aspect view (`bind::heap::fit`), whose
+    // binder holds a depth texture there through its depth-aspect view, whose
     // texel's first component is the depth, and the class is declared without `Depth`, an operand
     // Vulkan ignores. A group compared anywhere is the depth-comparison class of its shape, as a
     // compared slot is (the depth-comparison classes, 2D and cube): the binder holds only depth

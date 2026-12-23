@@ -1586,10 +1586,9 @@ pub(super) fn half_storage_facts(
 
 /// Where a write to texture `image` may store into a packed small float format (`RG11B10Float`;
 /// `RGB9E5Float` is written through its word alias, whose word is Metal's), as the clauses of
-/// [`stored_where`]: a heap element's where the stage's handles can name one
-/// (`bind::heap::NAN_SMALL`), a slot's whose storage choice declares one, and a slot's declared
-/// without a format where the texture bound there is of the small floats' class
-/// (`metal::texel_format::PackedTexels::SmallFloat`).
+/// [`stored_where`]: a heap element's where the stage's handles can name one, a slot's whose
+/// storage choice declares one, and a slot's declared without a format where the texture bound
+/// there is of the small floats' class (`metal::texel_format::PackedTexels::SmallFloat`).
 fn small_float_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<bool, Error> {
     stored_where(cx, image, |f| {
         f == crate::vk::Format::B10G11R11_UFLOAT_PACK32

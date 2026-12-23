@@ -1,8 +1,5 @@
-//! What is bound, as Metal states it: a texture's facts ([`TextureFacts`]) and their
-//! [`TextureShape`], a sampler's descriptor ([`SamplerDescriptor`]) and its [`SamplerShape`], and
-//! a compute encoder's stage-in region ([`StageInRegion`]).
-
-use std::hash::Hash;
+//! What is bound, as Metal states it: a sampler's descriptor ([`SamplerDescriptor`]) and its
+//! [`SamplerShape`], and a compute encoder's stage-in region ([`StageInRegion`]).
 
 use crate::metal;
 
@@ -21,27 +18,6 @@ impl StageInRegion {
     /// The region of `size` threads from `origin`.
     pub fn new(origin: [u32; 3], size: [u32; 3]) -> StageInRegion {
         StageInRegion { origin, size }
-    }
-}
-
-impl TextureFacts {
-    /// The facts of an image texture that can change the variant, specialization or views a slot
-    /// binds it through (its view facts): the type, the pixel format, the sample count, the
-    /// usage, its level count, which decides a storage slot's level views
-    /// and pushed level count, and its swizzle.
-    /// Its array length only changes the view's subresource range, which is every layer.
-    ///
-    /// The level count is stated whatever the usage: plain Metal writes a texture made without
-    /// `ShaderWrite` at every level, through every write form, as one made with it.
-    pub fn shape(&self) -> TextureShape {
-        TextureShape::Texture {
-            texture_type: self.texture_type,
-            pixel_format: self.pixel_format,
-            sample_count: self.sample_count,
-            usage: self.usage,
-            mipmap_level_count: self.mipmap_level_count,
-            swizzle: self.swizzle,
-        }
     }
 }
 
@@ -72,39 +48,6 @@ impl SamplerDescriptor {
             linear: self.min_filter == metal::SamplerMinMagFilter::Linear
                 || self.mag_filter == metal::SamplerMinMagFilter::Linear
                 || self.mip_filter == metal::SamplerMipFilter::Linear,
-        }
-    }
-}
-
-/// The view facts of an image texture.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct TextureFacts {
-    pub texture_type: metal::TextureType,
-    pub pixel_format: metal::PixelFormat,
-    pub sample_count: u32,
-    pub usage: metal::TextureUsage,
-    pub array_length: u32,
-    pub mipmap_level_count: u32,
-    /// `MTLTexture.swizzle`: the source of each channel the texture's reads and samples return,
-    /// border texels included. A sample emulated by fetches reads its border taps through it, and
-    /// an opaque-black border the device replaces is checked against it.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub swizzle: metal::TextureSwizzleChannels,
-}
-
-impl TextureFacts {
-    /// A single-sample, single-level, single-layer texture.
-    pub fn new(texture_type: metal::TextureType, pixel_format: metal::PixelFormat) -> Self {
-        TextureFacts {
-            texture_type,
-            pixel_format,
-            sample_count: 1,
-            usage: metal::TextureUsage::SHADER_READ,
-            array_length: 1,
-            mipmap_level_count: 1,
-            swizzle: metal::TextureSwizzleChannels::DEFAULT,
         }
     }
 }
@@ -175,45 +118,6 @@ impl SamplerDescriptor {
 impl Default for SamplerDescriptor {
     fn default() -> SamplerDescriptor {
         SamplerDescriptor::new()
-    }
-}
-
-/// The level count of a texture shape stated without one.
-#[cfg(feature = "serde")]
-fn one_level() -> u32 {
-    1
-}
-
-/// The shape of a bound texture.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum TextureShape {
-    Texture {
-        texture_type: metal::TextureType,
-        pixel_format: metal::PixelFormat,
-        sample_count: u32,
-        /// Which views the texture admits: a heap writes a sampled view only of a
-        /// `ShaderRead` texture and a storage view only of a `ShaderWrite` or `BlockWritesOnly`
-        /// one.
-        usage: metal::TextureUsage,
-        /// The texture's `mipmapLevelCount` ([`TextureFacts::shape`]): a storage slot's level
-        /// views view each level, and a neutral past the last.
-        #[cfg_attr(feature = "serde", serde(default = "one_level"))]
-        mipmap_level_count: u32,
-        /// The texture's swizzle ([`TextureFacts::swizzle`]): the border taps of a sample emulated
-        /// by fetches read through it, and an opaque-black border the device replaces is checked
-        /// against it.
-        #[cfg_attr(feature = "serde", serde(default))]
-        swizzle: metal::TextureSwizzleChannels,
-    },
-}
-
-impl TextureShape {
-    /// The texture's swizzle.
-    pub(crate) fn swizzle(&self) -> metal::TextureSwizzleChannels {
-        let TextureShape::Texture { swizzle, .. } = *self;
-        swizzle
     }
 }
 

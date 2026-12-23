@@ -162,7 +162,6 @@ fn direct_formats_round_trip() {
                     extended_unorm(pf) && ExtendedRange::of(pf).is_none(),
                     "{pf:?}"
                 );
-                assert!(!crate::metal::texel_format::crosses_classes(pf), "{pf:?}");
                 assert_eq!(candidates.len(), 1, "{pf:?}");
                 assert_eq!(
                     write_conversion(pf),

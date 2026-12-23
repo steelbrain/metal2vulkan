@@ -166,16 +166,8 @@ impl TexelFormat {
     pub const CORNER: u32 = 24;
 
     /// Bits `PACKED` to `PACKED + 3`: the [`PackedTexels`] of a packed format, whose one texel a
-    /// read, a 2D gather, or a sample reading one texel converts from its codes, else 0. A heap
-    /// texture whose swizzle does not read as none takes [`OTHER`](Self::OTHER) instead
-    /// ([`heap_class`]).
+    /// read, a 2D gather, or a sample reading one texel converts from its codes, else 0.
     pub const PACKED: u32 = 28;
-
-    /// Whether the class states channels ([`BicubicTexels::PRESENT`]): a measured family's does,
-    /// a [`CubeCorner`] alone does not, so the binder states no border texel for it.
-    pub fn has_channels(self) -> bool {
-        self.0 >> BicubicTexels::PRESENT & 0xF != 0
-    }
 }
 
 /// How Metal's cube gather reads the tap past both edges of a face of a format outside the
@@ -476,176 +468,6 @@ fn two_plane_family(pf: PixelFormat, field: Option<PackedTexels>) -> u32 {
         .0
 }
 
-/// The class of a texture of pixel format `pf` made with `swizzle`, with the border texels of
-/// that swizzle where the class states its channels (a cube gather's corner alone states none):
-/// [`texel_format`]'s bits.
-pub fn with_border(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> TexelFormat {
-    match texel_format(pf) {
-        class if !class.has_channels() => class,
-        class => TexelFormat(BicubicTexels(class.0).with_border(pf, swizzle).0),
-    }
-}
-
-/// The class a heap texture of pixel format `pf` made with `swizzle` carries in its handle-table
-/// entry: a texture without a swizzle takes its slot's class ([`with_border`]); a swizzled one
-/// takes [`TexelFormat::OTHER`], whose texels the function leaves to the device, so the classes a
-/// heap names are few.
-pub fn heap_class(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> TexelFormat {
-    match reads_unswizzled(pf, swizzle) {
-        true => with_border(pf, swizzle),
-        false => TexelFormat::OTHER,
-    }
-}
-
-/// Whether a texture of pixel format `pf` made with `swizzle` reads every texel, border texels
-/// included, as one without a swizzle does: each channel from itself, or, for a channel `pf` lacks
-/// (its class's channels, else `metal::format::channels`), as the value it reads anyway (0 for
-/// red, green and blue, 1 for alpha). The runtime reads such a swizzle where a texture's alpha reads 1 (a two-plane YCbCr
-/// format's), which keeps the format's class: its field and family.
-pub fn reads_unswizzled(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> bool {
-    use crate::metal::TextureSwizzle as S;
-    // The class's channels where it states them (a two-plane format's, whatever this crate
-    // holds of it), else the format's.
-    let class = BicubicTexels(texel_format(pf).0);
-    let present = match TexelFormat(class.0).has_channels() {
-        true => std::array::from_fn(|c| class.has_channel(c as u32)),
-        false => crate::metal::format::channels(pf).unwrap_or([true; 4]),
-    };
-    let own = [S::Red, S::Green, S::Blue, S::Alpha];
-    let lacking = [S::Zero, S::Zero, S::Zero, S::One];
-    let sources = [swizzle.red, swizzle.green, swizzle.blue, swizzle.alpha];
-    (0..4).all(|c| sources[c] == own[c] || (!present[c] && sources[c] == lacking[c]))
-}
-
-/// The heap's class layout. First every class a heap texture can carry ([`heap_class`] of each
-/// pixel format without a swizzle), sorted and without repeats, so [`TexelFormat::OTHER`] (0) is
-/// first: a texture's handle-table entry names its class by its index here ([`heap_class_index`]).
-/// The binder and the function come from one build, whose `SEMANTICS_VERSION` changes with any
-/// class.
-///
-/// After them, from the extended base, one [`TexelFormat::OTHER`] per form of
-/// `ExtendedRange::HEAP_READ` in its order: the index of a heap texture of that form, whose texels
-/// a function decodes from its raw codes where the index names it.
-///
-/// After those, from the numeric base, two more `OTHER` entries: the index of a heap texture
-/// of a signed and of an unsigned integer color format ([`heap_numeric`]), which a read of another
-/// numeric class tests to read the texture in its own class; then, from the own-only base, the
-/// classes of the formats such a read does not take ([`crosses_classes`]: depth, stencil,
-/// extended-range and two-plane formats), sorted, `OTHER` first, each the class of its own, so only
-/// a crossing float format's texture names an own class.
-struct HeapLayout {
-    classes: Vec<u32>,
-    extended: u32,
-    numeric: u32,
-    own_only: u32,
-}
-
-/// The heap's class layout ([`HeapLayout`]), built once.
-fn heap_layout() -> &'static HeapLayout {
-    static LAYOUT: std::sync::OnceLock<HeapLayout> = std::sync::OnceLock::new();
-    LAYOUT.get_or_init(|| {
-        let sorted = |classes: Vec<u32>| {
-            let mut classes: Vec<u32> = std::iter::once(TexelFormat::OTHER.0)
-                .chain(classes)
-                .collect();
-            classes.sort_unstable();
-            classes.dedup();
-            classes
-        };
-        let of = |pf: PixelFormat| heap_class(pf, TextureSwizzleChannels::DEFAULT).0;
-        let mut classes = sorted(PixelFormat::ALL.iter().map(|&pf| of(pf)).collect());
-        let index = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
-        let extended = index(classes.len());
-        classes.extend(
-            crate::metal::format::ExtendedRange::HEAP_READ
-                .iter()
-                .map(|_| TexelFormat::OTHER.0),
-        );
-        let numeric = index(classes.len());
-        classes.extend([TexelFormat::OTHER.0; 2]);
-        let own_only = index(classes.len());
-        classes.extend(sorted(
-            PixelFormat::ALL
-                .iter()
-                .filter(|&&pf| !crosses_classes(pf))
-                .map(|&pf| of(pf))
-                .collect(),
-        ));
-        HeapLayout {
-            classes,
-            extended,
-            numeric,
-            own_only,
-        }
-    })
-}
-
-/// Whether Metal's read of a texture of `pf` in another numeric class than its format's is
-/// measured: a color format of the float, signed or unsigned integer class, not a depth, stencil,
-/// extended-range (bfloat included) or two-plane YCbCr one. A slot of another class takes such a
-/// texture under its cross-class variant, and a heap group's
-/// read of another class reads it in its own class ([`heap_numeric`]).
-pub fn crosses_classes(pf: PixelFormat) -> bool {
-    use crate::metal::format::{
-        extended_unorm, is_depth_stencil, sampled_type, ycbcr_format, ExtendedRange,
-    };
-    use crate::pipeline::sym::SampledType;
-    matches!(
-        sampled_type(pf),
-        Some(SampledType::Float | SampledType::Sint | SampledType::Uint)
-    ) && !is_depth_stencil(pf)
-        && ExtendedRange::of(pf).is_none()
-        && !extended_unorm(pf)
-        && ycbcr_format(pf).is_none()
-}
-
-/// The numeric class of `pf` where a heap texture of it carries a numeric marker
-/// (at the numeric base): `Sint` or `Uint` for an integer format a read of another class takes
-/// ([`crosses_classes`]), whatever its swizzle; `None` for every other format.
-pub fn heap_numeric(pf: PixelFormat) -> Option<crate::pipeline::sym::SampledType> {
-    use crate::pipeline::sym::SampledType;
-    match crate::metal::format::sampled_type(pf) {
-        Some(t @ (SampledType::Sint | SampledType::Uint)) if crosses_classes(pf) => Some(t),
-        _ => None,
-    }
-}
-
-/// The heap class index ([`heap_class_index`]) of `A8Unorm`'s class, which no other format's
-/// texture carries: a storage read or write through a heap handle carrying it converts the member's
-/// texels where the device holds such a texture's alpha in red (`metal::format::alpha_in_red`),
-/// which a heap's storage array views without a component mapping. A swizzled `A8Unorm` texture
-/// that reads as none carries it too; another swizzle's class is `OTHER`, which a heap's storage
-/// array does not hold there (`bind::heap`'s storage elements).
-pub fn heap_alpha_in_red_index() -> u32 {
-    heap_class_index(PixelFormat::A8Unorm, TextureSwizzleChannels::DEFAULT)
-}
-
-/// The index among the heap's classes of the class a heap texture of pixel format `pf` made with
-/// `swizzle` carries ([`heap_class`]); for an unswizzled texture of a form of
-/// `ExtendedRange::HEAP_READ`, that form's index past the extended base; for an integer color
-/// format, its numeric marker (past the numeric base), and for a format a read of another class
-/// does not take, its class among those past the own-only base.
-pub fn heap_class_index(pf: PixelFormat, swizzle: TextureSwizzleChannels) -> u32 {
-    let layout = heap_layout();
-    match heap_numeric(pf) {
-        Some(crate::pipeline::sym::SampledType::Sint) => return layout.numeric,
-        Some(_) => return layout.numeric + 1,
-        None => {}
-    }
-    let base = layout.extended;
-    let read = crate::metal::format::ExtendedRange::of(pf).and_then(|f| f.heap_read());
-    if let (Some(k), true) = (read, swizzle.is_default()) {
-        return base + k;
-    }
-    let (from, own) = match crosses_classes(pf) {
-        true => (0, &layout.classes[..layout.extended as usize]),
-        false => (layout.own_only, &layout.classes[layout.own_only as usize..]),
-    };
-    let class = heap_class(pf, swizzle).0;
-    own.binary_search(&class)
-        .map_or(from, |i| from + u32::try_from(i).unwrap_or(0))
-}
-
 /// Whether `pf`'s color channels are 8-bit sRGB codes, which Metal decodes through its twelve-bit
 /// table (module docs): the 8-bit sRGB formats, and the sRGB forms of BC1 to BC3, BC7, PVRTC, ETC2,
 /// EAC and ASTC, whose blocks decode to such codes.
@@ -830,6 +652,7 @@ mod tests {
     /// packed format's family and field beside it.
     #[test]
     fn a_cube_corner_alone_is_its_field() {
+        let has_channels = |class: TexelFormat| class.0 >> T::PRESENT & 0xF != 0;
         let mut seen = std::collections::BTreeSet::new();
         for &pf in PixelFormat::ALL {
             let Some(corner) = CubeCorner::of(pf) else {
@@ -844,7 +667,7 @@ mod tests {
                 None => class,
             };
             assert_eq!(alone, corner.class(), "{pf:?}");
-            assert!(!alone.has_channels(), "{pf:?}");
+            assert!(!has_channels(alone), "{pf:?}");
             seen.insert(corner as u32);
         }
         let every = [
@@ -870,144 +693,7 @@ mod tests {
             PixelFormat::R16Float,
         ] {
             assert_eq!(texel_format(pf).0 & CORNER_MASK, 0, "{pf:?}");
-            assert!(texel_format(pf).has_channels(), "{pf:?}");
-        }
-    }
-
-    /// The heap classes start with `OTHER`; each unswizzled format's index names its slot class
-    /// with its border texels, and a swizzled texture's names `OTHER`. An unswizzled texture of a
-    /// form a heap reads names that form past the base, an `OTHER` entry; a swizzled one
-    /// `OTHER`'s. An integer color format names its numeric marker; a format a read of another
-    /// class does not take, its class past the own-only base, so only a crossing float format's
-    /// texture names an own class (below the extended base).
-    #[test]
-    fn a_heap_texture_names_its_class_by_index() {
-        use crate::metal::format::ExtendedRange;
-        let classes = &heap_layout().classes;
-        let base = heap_layout().extended as usize;
-        assert_eq!(classes.first(), Some(&TexelFormat::OTHER.0));
-        assert!(classes[..base].windows(2).all(|w| w[0] < w[1]));
-        let numeric = heap_layout().numeric as usize;
-        assert_eq!(numeric, base + ExtendedRange::HEAP_READ.len());
-        let own_only = heap_layout().own_only as usize;
-        assert_eq!(own_only, numeric + 2);
-        assert!(classes[base..own_only]
-            .iter()
-            .all(|&c| c == TexelFormat::OTHER.0));
-        assert_eq!(classes.get(own_only), Some(&TexelFormat::OTHER.0));
-        assert!(classes[own_only..].windows(2).all(|w| w[0] < w[1]));
-        let swizzle = TextureSwizzleChannels::new(
-            crate::metal::TextureSwizzle::Blue,
-            crate::metal::TextureSwizzle::Green,
-            crate::metal::TextureSwizzle::Red,
-            crate::metal::TextureSwizzle::Alpha,
-        );
-        for &pf in PixelFormat::ALL {
-            let i = heap_class_index(pf, TextureSwizzleChannels::DEFAULT);
-            // An integer color format names its numeric marker, swizzled or not, and loses no
-            // class: its own is `OTHER`.
-            let marker = match heap_numeric(pf) {
-                Some(crate::pipeline::sym::SampledType::Sint) => Some(numeric),
-                Some(_) => Some(numeric + 1),
-                None => None,
-            };
-            if let Some(m) = marker {
-                assert_eq!(i as usize, m, "{pf:?}");
-                assert_eq!(heap_class_index(pf, swizzle) as usize, m, "{pf:?}");
-                assert_eq!(
-                    with_border(pf, TextureSwizzleChannels::DEFAULT),
-                    TexelFormat::OTHER,
-                    "{pf:?}"
-                );
-                continue;
-            }
-            match ExtendedRange::of(pf).and_then(ExtendedRange::heap_read) {
-                Some(k) => assert_eq!(i as usize, base + k as usize, "{pf:?}"),
-                None => {
-                    assert_eq!(
-                        classes[i as usize],
-                        with_border(pf, TextureSwizzleChannels::DEFAULT).0,
-                        "{pf:?}"
-                    );
-                    assert_eq!((i as usize) < base, crosses_classes(pf), "{pf:?}");
-                }
-            }
-            let swizzled = match crosses_classes(pf) {
-                true => 0,
-                false => own_only,
-            };
-            assert_eq!(heap_class_index(pf, swizzle) as usize, swizzled, "{pf:?}");
-        }
-        assert!(heap_numeric(PixelFormat::RGBA8Uint).is_some());
-        assert!(heap_numeric(PixelFormat::RGBA32Sint).is_some());
-        assert!(heap_numeric(PixelFormat::RGBX8Uint).is_some());
-        assert!(heap_numeric(PixelFormat::Stencil8).is_none());
-        for pf in [
-            PixelFormat::Stencil8,
-            PixelFormat::Depth32Float,
-            PixelFormat::Depth16Unorm,
-        ] {
-            let i = heap_class_index(pf, TextureSwizzleChannels::DEFAULT) as usize;
-            assert!(i >= own_only, "{pf:?}");
-        }
-        // The measured families each carry a class of their own.
-        let rgba8 = heap_class_index(PixelFormat::RGBA8Unorm, TextureSwizzleChannels::DEFAULT);
-        let r32 = heap_class_index(PixelFormat::R32Float, TextureSwizzleChannels::DEFAULT);
-        assert!(rgba8 != 0 && r32 != 0 && rgba8 != r32);
-    }
-
-    /// `A8Unorm`'s heap class index, which a heap storage access tests to convert a member held in
-    /// red, names no other format's texture, swizzled or not, nor `OTHER`.
-    #[test]
-    fn the_alpha_in_red_heap_class_is_a8_unorms_alone() {
-        use crate::metal::TextureSwizzle as S;
-        let a8 = heap_alpha_in_red_index();
-        assert_ne!(heap_layout().classes[a8 as usize], TexelFormat::OTHER.0);
-        let swizzles = [
-            TextureSwizzleChannels::DEFAULT,
-            TextureSwizzleChannels::new(S::Blue, S::Green, S::Red, S::Alpha),
-            TextureSwizzleChannels::new(S::Alpha, S::Alpha, S::Alpha, S::Alpha),
-            TextureSwizzleChannels::new(S::Red, S::Red, S::Red, S::One),
-        ];
-        for &pf in PixelFormat::ALL {
-            if pf == PixelFormat::A8Unorm {
-                continue;
-            }
-            for swizzle in swizzles {
-                assert_ne!(heap_class_index(pf, swizzle), a8, "{pf:?} {swizzle:?}");
-            }
-        }
-        let alpha_only = TextureSwizzleChannels::new(S::Zero, S::Zero, S::Zero, S::Alpha);
-        assert_eq!(heap_class_index(PixelFormat::A8Unorm, alpha_only), a8);
-        let moved = TextureSwizzleChannels::new(S::Alpha, S::Zero, S::Zero, S::One);
-        assert_ne!(heap_class_index(PixelFormat::A8Unorm, moved), a8);
-    }
-
-    /// The heap classes of the half-float family without a packed field are the unswizzled
-    /// half-float formats' and no other format's: `RGBX16Float`'s too, `RGBA16Float`'s texels with
-    /// three channels.
-    #[test]
-    fn a_heap_write_finds_the_half_formats_by_index() {
-        use crate::metal::bicubic::BicubicTexels;
-        let half: Vec<u32> = heap_layout()
-            .classes
-            .iter()
-            .enumerate()
-            .filter(|(_, &c)| {
-                c & (BicubicTexels::HALF | 0xF << TexelFormat::PACKED) == BicubicTexels::HALF
-            })
-            .filter_map(|(i, _)| u32::try_from(i).ok())
-            .collect();
-        let wanted = [
-            PixelFormat::R16Float,
-            PixelFormat::RG16Float,
-            PixelFormat::RGBA16Float,
-            PixelFormat::RGBX16Float,
-        ];
-        assert_eq!(half.len(), wanted.len(), "{half:?}");
-        for &pf in PixelFormat::ALL {
-            let i = heap_class_index(pf, TextureSwizzleChannels::DEFAULT);
-            assert_eq!(half.contains(&i), wanted.contains(&pf), "{pf:?}");
+            assert!(has_channels(texel_format(pf)), "{pf:?}");
         }
     }
 }
