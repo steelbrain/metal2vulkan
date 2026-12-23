@@ -94,7 +94,8 @@ impl Unordered {
     /// renderings' writes alone where it named every write; one between equal layouts of an image
     /// not held is left out. None at all where nothing is held and nothing moves. `None` where they
     /// are not enough: memory was written, or a move takes a part of what a rendering wrote of its
-    /// image.
+    /// image. A move that takes an image held is the only barrier of it, so it names every earlier
+    /// write (`MEMORY_WRITE`, after every command) even from the undefined layout.
     pub(crate) fn barriers(
         &self,
         moves: &[vk::ImageMemoryBarrier2<'static>],
@@ -105,6 +106,13 @@ impl Unordered {
         let mut barriers = InlineBarriers::new();
         for (image, range) in &self.images[..self.len] {
             let mut same = moves.iter().filter(|m| m.image == *image).peekable();
+            debug_assert!(
+                (same.clone()).all(|m| {
+                    m.src_access_mask.contains(vk::AccessFlags2::MEMORY_WRITE)
+                        && m.src_stage_mask == vk::PipelineStageFlags2::ALL_COMMANDS
+                }),
+                "a move of an image a rendering wrote names no write before it"
+            );
             if same.clone().any(|m| covers(&m.subresource_range, range)) {
                 continue;
             }

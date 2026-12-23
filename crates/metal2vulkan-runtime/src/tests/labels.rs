@@ -919,6 +919,7 @@ labels! {
     MeshState = "mesh_state",
     MeshStateDrawn = "mesh_state_drawn",
     MinLod = "min_lod",
+    MipmapRenderedLevel = "mipmap_rendered_level",
     Mipmaps = "mipmaps",
     MismatchedVaryings = "mismatched_varyings",
     MismatchedVaryingsHalfToFloat = "mismatched_varyings_half_to_float",

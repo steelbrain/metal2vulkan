@@ -8,7 +8,8 @@
 //!   `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE`: the filter is the device's), its first level
 //!   kept; the chain is one submission and its four barriers, besides the segment's end, its
 //!   first level's bytes uploaded and read back before it. A texture of one level records
-//!   nothing, and one of an integer format is `Refusal::MipmapFormat`.
+//!   nothing, and one of an integer format is `Refusal::MipmapFormat`. The chain waits for a pass
+//!   that rendered one of the levels it writes, which its own barrier over them names.
 
 use crate::blit::mipmapped;
 use crate::PixelFormat;
@@ -36,10 +37,13 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{image_barriers, Recording};
     use crate::{
-        BlitCommandEncoder, Device, Error, PixelFormat, Refusal, Region, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        BlitCommandEncoder, ClearColor, Device, Error, LoadAction, PixelFormat, Refusal, Region,
+        RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
+    use ash::vk;
 
     /// The texture's side, and its levels.
     const SIDE: u32 = 8;
@@ -80,6 +84,61 @@ mod on_device {
         finished(name, &command_buffer);
         assert_eq!(command_buffer.error(), None, "{name}");
         generated
+    }
+
+    /// Two passes clear level 0 green, then level 1 red, and the chain follows in their command
+    /// buffer: it writes level 1 behind the pass, so every level is green. Its barrier over the
+    /// levels it writes, which discards them, is the one that waits for the pass's write.
+    #[test]
+    fn every_device_makes_a_level_behind_the_pass_that_rendered_it() {
+        let _recording = Recording::start();
+        each_device(Label::MipmapRenderedLevel, |name, _, device| {
+            let handle = device.core().device.handle();
+            let mipmapped = texture(name, &device, PixelFormat::RGBA8Unorm, LEVELS);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            for (level, [red, green]) in [(0, [0.0, 1.0]), (1, [1.0, 0.0])] {
+                let mut d = RenderPassDescriptor::default();
+                let color = &mut d.color_attachments[0];
+                color.texture = Some(mipmapped.clone());
+                color.level = level;
+                color.load_action = LoadAction::Clear;
+                color.store_action = StoreAction::Store;
+                color.clear_color = ClearColor::new(red, green, 0.0, 1.0);
+                (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    .end_encoding();
+            }
+            let before = image_barriers(handle).len();
+            let mut encoder = (command_buffer.blit_command_encoder()).expect("an encoder");
+            (encoder.generate_mipmaps(&mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            encoder.end_encoding();
+            let recorded = image_barriers(handle);
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            for level in 0..LEVELS {
+                let bytes = level_bytes(name, &mipmapped, level);
+                assert!(
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|t| *t == [0, 255, 0, 255]),
+                    "{name}: level {level}: {bytes:?}"
+                );
+            }
+            let written: Vec<_> = (recorded[before..].iter())
+                .filter(|b| b.from == vk::ImageLayout::UNDEFINED && b.range.base_mip_level == 1)
+                .map(|b| b.writes)
+                .collect();
+            let writes = vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::MEMORY_WRITE;
+            assert!(
+                matches!(written[..], [waited] if waited.intersects(writes)),
+                "{name}: the barrier over the levels written waits for the pass's write: {:x?}",
+                written.iter().map(|w| w.as_raw()).collect::<Vec<_>>()
+            );
+        });
     }
 
     #[test]

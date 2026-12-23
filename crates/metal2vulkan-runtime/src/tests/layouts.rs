@@ -218,6 +218,8 @@ struct Record {
     submit_barriers: HashMap<vk::Device, u64>,
     /// The calls recorded for a device off its submit thread that name a global memory barrier.
     global_barriers: HashMap<vk::Device, u64>,
+    /// Each recorded device's image barriers, in the order recorded ([`image_barriers`]).
+    image_barriers: HashMap<vk::Device, Vec<ImageBarrier>>,
     /// Each recorded device's image barriers that move an image out of its home layout or back
     /// ([`home_moves`]).
     home_moves: HashMap<vk::Device, u64>,
@@ -477,6 +479,21 @@ pub(crate) fn submit_thread_barriers(device: vk::Device) -> u64 {
 /// memory barrier: every write of the memory, not of images alone.
 pub(crate) fn global_barriers(device: vk::Device) -> u64 {
     record().global_barriers.get(&device).copied().unwrap_or(0)
+}
+
+/// An image barrier as recorded: what it names, the layout it moves it from and the writes it
+/// waits for.
+#[derive(Clone, Copy)]
+pub(crate) struct ImageBarrier {
+    pub(crate) image: vk::Image,
+    pub(crate) range: vk::ImageSubresourceRange,
+    pub(crate) from: vk::ImageLayout,
+    pub(crate) writes: vk::AccessFlags2,
+}
+
+/// The image barriers recorded for `device` so far, in the order recorded.
+pub(crate) fn image_barriers(device: vk::Device) -> Vec<ImageBarrier> {
+    (record().image_barriers.get(&device).cloned()).unwrap_or_default()
 }
 
 /// The image barriers recorded for `device` so far that move an image out of its home layout or
@@ -1226,6 +1243,14 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
         .count() as u64;
     {
         let mut record = record();
+        (record.image_barriers.entry(device).or_default()).extend(barriers.iter().map(|b| {
+            ImageBarrier {
+                image: b.image,
+                range: b.subresource_range,
+                from: b.old_layout,
+                writes: b.src_access_mask,
+            }
+        }));
         *record.home_moves.entry(device).or_default() += crate::counters::home_moves(barriers);
         *record.feedback_moves.entry(device).or_default() += feedback;
     }

@@ -1604,7 +1604,8 @@ impl BlitCommandEncoder {
             texture.copy_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL),
         );
         let levels = d.mipmap_level_count;
-        // The first level is read; every other is written whole, its contents discarded.
+        // The first level is read; every other is written whole, its contents discarded, behind
+        // what a pass wrote of it (`Unordered::barriers`).
         let away = [
             texture
                 .levels_barrier(0..1, None, Some(read))
@@ -1615,7 +1616,7 @@ impl BlitCommandEncoder {
             texture
                 .levels_barrier(1..levels, Some(vk::ImageLayout::UNDEFINED), Some(write))
                 .src_stage_mask(S::ALL_COMMANDS)
-                .src_access_mask(A::NONE)
+                .src_access_mask(A::MEMORY_WRITE)
                 .dst_stage_mask(S::BLIT)
                 .dst_access_mask(A::TRANSFER_WRITE),
         ];
