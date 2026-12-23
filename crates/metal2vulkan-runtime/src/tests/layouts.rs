@@ -219,6 +219,8 @@ struct Record {
     submit_barriers: HashMap<vk::Device, u64>,
     /// The calls recorded for a device off its submit thread that name a global memory barrier.
     global_barriers: HashMap<vk::Device, u64>,
+    /// Those recorded on its submit thread that do ([`submit_thread_global_barriers`]).
+    submit_global_barriers: HashMap<vk::Device, u64>,
     /// Each recorded device's image barriers, in the order recorded ([`image_barriers`]).
     image_barriers: HashMap<vk::Device, Vec<ImageBarrier>>,
     /// The calls recorded for a device whose image barriers have the fragment stages alone wait
@@ -511,6 +513,11 @@ pub(crate) fn submit_thread_barriers(device: vk::Device) -> u64 {
 /// memory barrier: every write of the memory, not of images alone.
 pub(crate) fn global_barriers(device: vk::Device) -> u64 {
     record().global_barriers.get(&device).copied().unwrap_or(0)
+}
+
+/// Of [`submit_thread_barriers`], those that name a global memory barrier.
+pub(crate) fn submit_thread_global_barriers(device: vk::Device) -> u64 {
+    (record().submit_global_barriers.get(&device).copied()).unwrap_or(0)
 }
 
 /// An image barrier as recorded: the levels and layers it names, the layout it moves them from and
@@ -1260,11 +1267,13 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
 ) {
     let (device, driver) = driver_of(command_buffer);
     *record().barriers.entry(device).or_default() += 1;
+    // SAFETY: the caller's dependency info.
+    let global = u64::from(unsafe { (*info).memory_barrier_count } > 0);
     if thread::current().name() == Some(SUBMIT_THREAD) {
         *record().submit_barriers.entry(device).or_default() += 1;
-    // SAFETY: the caller's dependency info.
-    } else if unsafe { (*info).memory_barrier_count } > 0 {
-        *record().global_barriers.entry(device).or_default() += 1;
+        *(record().submit_global_barriers.entry(device)).or_default() += global;
+    } else {
+        *record().global_barriers.entry(device).or_default() += global;
     }
     ordered(command_buffer, Ordered::Barrier);
     // SAFETY: the caller's dependency info and its image and buffer barriers.

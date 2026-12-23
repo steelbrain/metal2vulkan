@@ -212,12 +212,12 @@ mod on_device {
             let closings = counters.closings();
             (generate(name, &device, &mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
             let after = counters.metrics();
-            // The chain's last barrier holds one global memory barrier beside its image barriers.
+            // The chain's last barrier is of its image alone, whose memory nothing else reaches.
             let closed = counters.closings();
             assert_eq!(
                 (closed.0 - closings.0, closed.1 - closings.1),
-                (1, 1),
-                "{name}: the chain's closing barrier and its global memory barrier"
+                (1, 0),
+                "{name}: the chain's closing barrier and its global memory barriers"
             );
             assert_eq!(
                 (

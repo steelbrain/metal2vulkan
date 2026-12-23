@@ -1127,6 +1127,7 @@ labels! {
     PassBarrierCopies = "pass_barrier_copies",
     PassBarrierEnd = "pass_barrier_end",
     PassBarrierHeap = "pass_barrier_heap",
+    PassBarrierImageCopies = "pass_barrier_image_copies",
     PassBarrierImages = "pass_barrier_images",
     PassBarrierMemory = "pass_barrier_memory",
     PassBarrierVertexReads = "pass_barrier_vertex_reads",

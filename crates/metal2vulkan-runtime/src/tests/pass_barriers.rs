@@ -19,6 +19,10 @@
 //! target placed in a heap whose bytes a buffer then writes, and the reverse; a pass's visibility
 //! results, which a blit copies.
 //!
+//! A copy into an image, which ends on a barrier of its own, names its images alone too where
+//! nothing else reaches the written one's memory, and all memory where a heap's resources or a
+//! buffer's readers may.
+//!
 //! `llvm-as` assembles the shaders; without it the tests that draw skip visibly.
 
 use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
@@ -828,6 +832,77 @@ mod on_device {
                     "{name}: {kind:?}: the samples of a whole target"
                 );
             }
+        });
+    }
+
+    /// Texels copied from a buffer into an image, on into another, on into one placed in a heap, on
+    /// into a third, and out into a buffer: the barriers after the three copies into images with
+    /// memory of their own name images alone, the other two all memory, and the texels arrive.
+    #[test]
+    fn every_device_ends_a_copy_into_an_image_with_a_barrier_of_images() {
+        each_device(Label::PassBarrierImageCopies, |name, _, device| {
+            let len = MemoryClass::Private.block_len();
+            let block = (device.take_block(MemoryClass::Private, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len,
+            };
+            const WIDE: u32 = 64;
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDE, WIDE);
+            d.usage = TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            (device.grant_indices(IndexClass::Texture, 4096, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let own = [4097, 4098, 4099].map(|index| {
+                (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            });
+            let placed = (device.new_heap_texture(&d, Some(4096), heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let bytes = u64::from(WIDE * WIDE * 4);
+            let given: Vec<u8> = (0..bytes).map(|i| (i * 7 + i / 256) as u8).collect();
+            let mut buffers = Buffers::sized(&device, MemoryClass::Shared.block_len());
+            let from = buffers.of(&device, &given);
+            let out = buffers.of(&device, &vec![0; bytes as usize]);
+            let layout = crate::BufferLayout {
+                offset: 0,
+                bytes_per_row: u64::from(WIDE * 4),
+                bytes_per_image: bytes,
+            };
+            let (at, size) = (crate::TexturePlace::default(), [WIDE, WIDE, 1]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+            let mut globals = Vec::new();
+            let mut ended = |result| {
+                done(name, result);
+                globals.push(device.counters().closings());
+            };
+            ended(Ok(()));
+            ended(blit.copy_from_buffer(&from, layout, size, &own[0], at));
+            ended(blit.copy_from_texture(&own[0], at, size, &own[1], at));
+            ended(blit.copy_from_texture(&own[1], at, size, &placed, at));
+            ended(blit.copy_from_texture(&placed, at, size, &own[2], at));
+            ended(blit.copy_from_texture_to_buffer(&own[2], at, size, &out, layout));
+            blit.end_encoding();
+            run(name, &cb);
+            let each: Vec<_> = (globals.windows(2))
+                .map(|pair| (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1))
+                .collect();
+            assert_eq!(
+                each,
+                [(1, 0), (1, 0), (1, 1), (1, 0), (1, 1)],
+                "{name}: each copy's last barrier, and the global memory barriers it holds"
+            );
+            let held = out.contents().expect("a Shared buffer");
+            // SAFETY: the buffer is alive, `bytes` long, and no pending command reaches it.
+            let held = unsafe { std::slice::from_raw_parts(held.as_ptr(), bytes as usize) };
+            assert!(held == given, "{name}: the texels, through four images");
+            drop((placed, own, from, out, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

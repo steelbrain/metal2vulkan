@@ -54,6 +54,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{submit_thread_global_barriers, Recording};
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandQueue, Device, Error, IndexClass, MemoryClass,
@@ -339,6 +340,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_a_tiled_texture_as_its_first_use_runs() {
+        let _recording = Recording::start();
         each_device(Label::TiledAtRun, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -387,7 +389,21 @@ mod on_device {
             // After `didModifyData`, a CPU write with no call before the next use is read.
             (texture.did_modify_data()).unwrap_or_else(|e| panic!("{name}: {e}"));
             write(&buffer, &c);
-            let held = holds(&read(name, &queue, &texture, &scratch), ROW, &values);
+            let handle = device.core().device.handle();
+            let globals = submit_thread_global_barriers(handle);
+            run(name, &queue, |command_buffer| {
+                blit(command_buffer, &texture, &scratch);
+            });
+            // The take leads its segment, behind the end barriers of what came before it. Counted
+            // ahead of the readback of `scratch`, whose upload ends on a global barrier.
+            assert_eq!(
+                submit_thread_global_barriers(handle) - globals,
+                0,
+                "{name}: the take's global memory barriers"
+            );
+            (scratch.image_bytes(&mut texels, ROW, whole(), 0, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let held = holds(&texels, ROW, &values);
             if held != "C" {
                 misses.push(format!(
                     "the use after did_modify_data and a later write: holds {held}, Metal's C"

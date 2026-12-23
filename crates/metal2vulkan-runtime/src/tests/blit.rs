@@ -1694,13 +1694,13 @@ pub(crate) mod on_device {
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);
             assert_eq!(command_buffer.error(), None, "{name}");
-            // The copy's last barrier holds one global memory barrier beside its image barriers:
-            // what it wrote is visible through any resource over the same bytes.
+            // The copy's last barrier is of its images alone: nothing else reaches the memory of
+            // the one it wrote.
             let closed = counters.closings();
             assert_eq!(
                 (closed.0 - closings.0, closed.1 - closings.1),
-                (1, 1),
-                "{name}: the copy's closing barrier and its global memory barrier"
+                (1, 0),
+                "{name}: the copy's closing barrier and its global memory barriers"
             );
             let after = counters.metrics();
             assert_eq!(
@@ -2878,13 +2878,13 @@ pub(crate) mod on_device {
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);
             assert_eq!(command_buffer.error(), None, "{name}");
-            // Each copy, into a texture or out of one, ends on one barrier that holds one global
-            // memory barrier beside its image barriers.
+            // Each copy ends on one barrier. Of the copy out of a texture, whose bytes a buffer
+            // takes, it holds one global memory barrier beside its image barrier.
             let copies = 3 + u64::from(bc1.is_some());
             let closed = device.counters().closings();
             assert_eq!(
                 (closed.0 - closings.0, closed.1 - closings.1),
-                (copies, copies),
+                (copies, 1),
                 "{name}: the copies' closing barriers and their global memory barriers"
             );
             let rows = (0..2).map(|y| (16 + y * 32, ((1 + y) * 6 + 1) * 4));
