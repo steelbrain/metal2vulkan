@@ -417,7 +417,9 @@ pub struct SimdPlan {
 }
 
 /// Whether every cross-lane operation of a function stays inside its quad: some group operation,
-/// each of quad scope, and no simdgroup-scope operation, multiply-add, barrier or fence. Such a
+/// each of quad scope and none a fill past its quad ([`group::wide_fill`]), and no simdgroup-scope
+/// operation, multiply-add, barrier or fence (a threadgroup barrier may order memory at that
+/// scope, `barrier::simdgroup_scope`). Such a
 /// function needs no 32-lane group: its quads are four aligned subgroup lanes at any subgroup
 /// size that is a multiple of 4 (Vulkan 9.27.9), and its simdgroup builtins derive from the
 /// linear index (`lower::dispatch`), whatever the subgroup size.
@@ -428,7 +430,7 @@ pub fn quad_only(strategy: &[Option<Strategy>]) -> bool {
     for s in strategy.iter().flatten() {
         match s {
             Strategy::Simd(SimdStrategy::Group(g)) => {
-                if g.scope != GroupScope::Quad {
+                if g.scope != GroupScope::Quad || group::wide_fill(g) {
                     return false;
                 }
                 quad = true;

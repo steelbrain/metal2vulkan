@@ -220,16 +220,21 @@ pub fn reads_lanes(g: &GroupPlan) -> bool {
     }
 }
 
-/// Whether `g` is a fragment's quad operation that reads only its own quad, as every one does but
-/// a fill by a constant modulo whose segment ([`constant_fill_width`]) is wider than the quad. It
-/// reads the quad through quad instructions alone ([`quad_votes`], [`quad_lanes`]).
-pub(super) fn fragment_quad(g: &GroupPlan) -> bool {
-    let wide = matches!(
+/// Whether `g` is a fill by a constant modulo whose segment ([`constant_fill_width`]) is wider than
+/// a quad, which reads past the quad in either scope.
+pub(super) fn wide_fill(g: &GroupPlan) -> bool {
+    matches!(
         (g.op, g.konst),
         (GroupOp::ShuffleAndFillUp | GroupOp::ShuffleAndFillDown, Some(m))
             if constant_fill_width(m) > 4
-    );
-    g.helpers && g.scope == GroupScope::Quad && !wide
+    )
+}
+
+/// Whether `g` is a fragment's quad operation that reads only its own quad, as every one does but
+/// a [`wide_fill`]. It reads the quad through quad instructions alone ([`quad_votes`],
+/// [`quad_lanes`]).
+pub(super) fn fragment_quad(g: &GroupPlan) -> bool {
+    g.helpers && g.scope == GroupScope::Quad && !wide_fill(g)
 }
 
 /// The census name of a group strategy. A float sum or product and a float prefix sum or product
