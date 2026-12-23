@@ -19,16 +19,18 @@ fn clear_empties_every_buffer_slot_and_count() {
         table.set_buffer(slot, Bound::Bytes(placed, 4, 0));
     }
     for slot in 0..TEXTURE_SLOTS {
-        table.set_texture(slot, None);
+        table.set_texture(slot, None, true);
     }
     for slot in 0..SAMPLER_SLOTS {
         table.set_sampler(slot, None);
     }
     table.copied = 3;
     table.memoryless = 0b101;
+    assert_eq!(table.odd_for_test(), u128::MAX);
     table.clear();
     assert_eq!(table.bound(), 0);
     assert_eq!((table.copied, table.memoryless), (0, 0));
+    assert_eq!(table.odd_for_test(), 0);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

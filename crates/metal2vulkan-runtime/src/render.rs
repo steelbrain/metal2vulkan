@@ -510,6 +510,9 @@ pub(crate) struct Draws {
     /// Each texture slot a function uses, with its function and the usage Metal asks of the
     /// texture bound there (`crate::pipeline::slot_usage`).
     pub(crate) usages: Vec<(usize, u32, TextureUsage)>,
+    /// The slots of `textures` a function reaches through a storage image or writes: of the texture
+    /// at any other slot a draw asks a shader-read usage alone.
+    pub(crate) stored: Vec<(usize, u32, Access)>,
     /// The texture slots each function samples, gathers or reads as `float` through a sampled
     /// image, bit `i` slot `i`: those whose texels a content with the map of extended-range
     /// textures maps (`Kinds::maps`).
@@ -621,6 +624,9 @@ pub(crate) struct Draws {
     pub(crate) offsets: Option<Box<OffsetLayout>>,
     /// Where such a draw's push range holds its textures' and its sampler states' IDs.
     pub(crate) ids: Option<Box<IdLayout>>,
+    /// A field is a storage texture's level count or first level element
+    /// ([`FieldValue::TextureLevels`], [`FieldValue::TextureLevelBase`]).
+    pub(crate) pushes_levels: bool,
     /// Each function's parameter block, where its fields spill past its share of the push range:
     /// its length, and the push offset of its address (`PushField::ArgumentTableAddress`).
     pub(crate) blocks: [Option<(u32, u32)>; TABLES],
@@ -2241,6 +2247,22 @@ fn draws(
     fetched.dedup();
     planes_fetched.sort_unstable();
     planes_fetched.dedup();
+    let read = |&(table, slot, access): &(usize, u32, Access)| {
+        let asked = (usages.iter()).find(|&&(of, at, _)| (of, at) == (table, slot));
+        access == Access::Read
+            && !storage_reads.contains(&(table, slot))
+            && asked.is_some_and(|&(.., asked)| asked == TextureUsage::SHADER_READ)
+    };
+    let stored = (textures.iter())
+        .filter(|used| !read(used))
+        .copied()
+        .collect();
+    let pushes_levels = (fields.iter()).any(|&(_, _, value)| {
+        matches!(
+            value,
+            FieldValue::TextureLevels(_) | FieldValue::TextureLevelBase(_)
+        )
+    });
     let pushed = blocks == [None; TABLES];
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
@@ -2250,6 +2272,7 @@ fn draws(
         queried,
         texel_buffers,
         usages,
+        stored,
         extended_slots,
         storage_reads,
         rows,
@@ -2278,6 +2301,7 @@ fn draws(
         push_len,
         fields,
         offsets,
+        pushes_levels,
         ids,
         blocks,
         first_instance_zero: divided && !nonzero_first_instance,

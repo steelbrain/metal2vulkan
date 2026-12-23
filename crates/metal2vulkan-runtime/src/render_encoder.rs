@@ -436,6 +436,18 @@ impl Facts {
         declared: &Declarations,
         aliases: &Aliases,
     ) -> Result<(), Error> {
+        #[cfg(debug_assertions)]
+        for &(table, slot, _) in &draws.textures {
+            let texture = tables[table].texture(slot);
+            let of = |texture: &Arc<TextureInner>| {
+                let hazard = texture.hazard_id();
+                texture.plain() && !pass.targets().any(|t| t.texture.hazard_id() == hazard)
+            };
+            assert!(
+                tables[table].is_odd(slot) || texture.is_none_or(of),
+                "a texture at slot {slot} not marked as one a draw asks more of"
+            );
+        }
         self.vertex.clear();
         for &DrawBinding {
             binding,
@@ -464,7 +476,13 @@ impl Facts {
             }
         }
         // Each texture the functions' slots reach, of the usage their access there asks.
-        for &(table, slot, asked) in &draws.usages {
+        let every = tables.iter().any(|table| table.odd != 0) || !draws.stored.is_empty();
+        let usages: &[_] = if every { &draws.usages } else { &[] };
+        for &(table, slot, asked) in usages {
+            // A plain texture has the usage a read asks.
+            if asked == crate::TextureUsage::SHADER_READ && !tables[table].is_odd(slot) {
+                continue;
+            }
             if let Some(texture) = tables[table].texture(slot) {
                 let stage = match table {
                     VERTEX => Stage::Vertex,
@@ -487,7 +505,7 @@ impl Facts {
                 }
             }
         }
-        for &(table, slot, access) in &draws.textures {
+        for &(table, slot, access) in &draws.stored {
             // A storage alias's view the content declares the slot as.
             if aliases.holds(table, slot) {
                 continue;
@@ -528,15 +546,10 @@ impl Facts {
                 texture.hold_levels()?;
             }
         }
-        self.levels = (draws.fields.iter()).any(|&(_, _, value)| {
-            matches!(
-                value,
-                FieldValue::TextureLevels(_) | FieldValue::TextureLevelBase(_)
-            )
-        });
+        self.levels = draws.pushes_levels;
         self.attachments = !draws.fetched.is_empty()
             || !draws.in_place_colors.is_empty()
-            || (draws.textures.iter()).any(|&(table, slot, _)| {
+            || odd_slots(draws, tables).any(|(table, slot, _)| {
                 tables[table].texture(slot).is_some_and(|texture| {
                     let hazard = texture.hazard_id();
                     pass.targets().any(|t| t.texture.hazard_id() == hazard)
@@ -547,7 +560,7 @@ impl Facts {
             .any(|&(table, slot, _)| tables[table].buffer(slot).is_some_and(copied))
             || (draws.bindings.iter())
                 .any(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index).is_some_and(copied))
-            || (draws.textures.iter()).any(|&(table, slot, access)| {
+            || (draws.stored.iter()).any(|&(table, slot, access)| {
                 access.writes()
                     && (tables[table].texture(slot))
                         .and_then(|texture| texture.over_buffer())
@@ -558,7 +571,7 @@ impl Facts {
             || (draws.buffers.iter()).any(|&(table, slot, access)| {
                 access.writes() && tables[table].buffer(slot).is_some_and(|b| b.is_shared())
             })
-            || (draws.textures.iter()).any(|&(table, slot, access)| {
+            || (draws.stored.iter()).any(|&(table, slot, access)| {
                 access.writes()
                     && tables[table]
                         .texture(slot)
@@ -741,6 +754,10 @@ pub(crate) struct Tables {
     /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
     /// whose function uses one fails its command buffer, as plain Metal's does.
     pub(crate) memoryless: u128,
+    /// The texture slots that hold a texture a draw may have to ask more of than its ID, bit `i`
+    /// slot `i`: one not known plain ([`TextureObject::plain`]), or of an image the encoder's pass
+    /// renders. A new kind of texture is one until its maker says otherwise.
+    odd: u128,
 }
 
 /// The slots of a function's [`Tables`] that may hold something.
@@ -765,6 +782,7 @@ impl Default for Tables {
             copied: 0,
             samples_away: 0,
             memoryless: 0,
+            odd: 0,
         }
     }
 }
@@ -801,6 +819,7 @@ impl Tables {
         self.copied = 0;
         self.samples_away = 0;
         self.memoryless = 0;
+        self.odd = 0;
     }
 
     /// Binds what `from`, tables of an encoder of another recording, binds, lent by `building`:
@@ -844,7 +863,7 @@ impl Tables {
             if let Some(texture) = &from.textures[slot as usize] {
                 // SAFETY: the caller's.
                 let lent = unsafe { building.lend_texture_object(texture) };
-                self.set_texture(slot, Some(lent));
+                self.set_texture(slot, Some(lent), true);
             }
         }
         while samplers != 0 {
@@ -857,6 +876,12 @@ impl Tables {
             }
         }
         bytes
+    }
+
+    /// For the tests: the slots marked [`odd`](Self::odd).
+    #[cfg(test)]
+    pub(crate) fn odd_for_test(&self) -> u128 {
+        self.odd
     }
 
     /// For the tests: the slots that hold something.
@@ -881,8 +906,8 @@ impl Tables {
     }
 
     /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
-    /// and marking the slot where it is of `Memoryless` storage.
-    pub(crate) fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
+    /// and marking the slot where it is of `Memoryless` storage, and where it is `odd`.
+    pub(crate) fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>, odd: bool) {
         self.filled.textures |= 1 << slot;
         let held = &mut self.textures[slot as usize];
         self.copied =
@@ -894,13 +919,26 @@ impl Tables {
             true => self.memoryless | bit,
             false => self.memoryless & !bit,
         };
+        self.odd = match odd {
+            true => self.odd | bit,
+            false => self.odd & !bit,
+        };
         *held = texture;
     }
 
-    /// Binds the plain `texture` ([`TextureObject::plain`]) at `slot`, which holds another plain
-    /// one: neither is of a kind the tables count.
+    /// Binds `texture` at `slot`: neither it nor what the slot holds is of a kind the tables count
+    /// or mark ([`odd`](Self::odd)).
     fn replace_plain(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
-        self.textures[slot as usize] = texture;
+        let held = &mut self.textures[slot as usize];
+        if held.is_none() {
+            self.filled.textures |= 1 << slot;
+        }
+        *held = texture;
+    }
+
+    /// Whether `slot` is marked [`odd`](Self::odd).
+    fn is_odd(&self, slot: u32) -> bool {
+        self.odd != 0 && self.odd >> slot & 1 == 1
     }
 
     /// The buffer bound at `slot`, where a buffer is.
@@ -948,6 +986,19 @@ impl Tables {
             Some(Bound::Empty) | None => [0; 8],
         }
     }
+}
+
+/// The slots of `draws` whose textures of `tables` a draw may have to ask more of than their IDs
+/// ([`Tables::odd`]).
+fn odd_slots<'a>(
+    draws: &'a Draws,
+    tables: &'a [Tables; TABLES],
+) -> impl Iterator<Item = (usize, u32, Access)> + 'a {
+    let slots: &[(usize, u32, Access)] = match tables.iter().any(|table| table.odd != 0) {
+        true => &draws.textures,
+        false => &[],
+    };
+    (slots.iter().copied()).filter(|&(table, slot, _)| tables[table].is_odd(slot))
 }
 
 /// On a failed check the caller discards both caches and runs the original checks,
@@ -2494,7 +2545,7 @@ impl RenderCommandEncoder {
         let mut extended = base.extended();
         let mut chroma = Chroma::default();
         let mut srgb = false;
-        for &(table, slot, _) in &draws.textures {
+        for (table, slot, _) in odd_slots(draws, &self.tables) {
             let Some(t) = self.tables[table].texture(slot) else {
                 continue;
             };
@@ -2549,7 +2600,7 @@ impl RenderCommandEncoder {
         // bound to a texture written through its storage alias, which the content declares as
         // the alias; a function the consumer compiled is refused such a slot (`Facts::find`).
         let mut aliases = Aliases::default();
-        for &(table, slot, access) in &draws.textures {
+        for (table, slot, access) in odd_slots(draws, &self.tables) {
             let stored = access.writes() || draws.storage_reads.contains(&(table, slot));
             let Some(texture) = self.tables[table].texture(slot) else {
                 continue;
@@ -2970,13 +3021,17 @@ impl RenderCommandEncoder {
             }
             None => None,
         };
-        if let Some(at) = self.plain_place(table, index, lent.as_deref()) {
+        let odd = lent.as_deref().is_some_and(|texture| {
+            let hazard = texture.hazard_id();
+            !texture.plain() || (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard)
+        });
+        if let Some(at) = self.plain_place(table, index).filter(|_| !odd) {
             let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
             self.tables[table].replace_plain(index, lent);
             self.push_id(at, id);
             return Ok(());
         }
-        self.tables[table].set_texture(index, lent);
+        self.tables[table].set_texture(index, lent, odd);
         self.memoryless = self.tables.iter().any(|t| t.memoryless != 0);
         self.samples_away = self.tables.iter().any(|t| t.samples_away != 0);
         self.changed();
@@ -2984,25 +3039,15 @@ impl RenderCommandEncoder {
     }
 
     /// Where the push bytes hold the ID of texture slot `slot` of `table`, where a draw takes
-    /// nothing else of `texture` in place of the one it holds: the facts held are of a content that
-    /// only reads the slot ([`Draws::ids`]) and of no attachment read, both textures are plain
-    /// ([`TextureObject::plain`]), and the pass renders no part of the new one.
-    fn plain_place(
-        &self,
-        table: usize,
-        slot: u32,
-        texture: Option<&Arc<TextureInner>>,
-    ) -> Option<usize> {
-        if !self.facts.held || self.facts.attachments {
+    /// nothing else of another texture that is not [`odd`](Tables::odd) in place of what the slot
+    /// holds: the facts held are of a content that only reads the slot ([`Draws::ids`]) and of no
+    /// attachment read, and what it holds is not odd either.
+    fn plain_place(&self, table: usize, slot: u32) -> Option<usize> {
+        if !self.facts.held || self.facts.attachments || self.tables[table].is_odd(slot) {
             return None;
         }
-        let texture = texture.filter(|texture| texture.plain())?;
-        self.tables[table].texture(slot).filter(|t| t.plain())?;
         let draws = &self.pipeline.as_ref()?.inner.compiled.draws;
-        let at = draws.ids.as_ref()?.texture(table, slot)?;
-        let hazard = texture.hazard_id();
-        let attached = (self.pass.targets()).any(|t| t.texture.hazard_id() == hazard);
-        (!attached).then_some(at)
+        draws.ids.as_ref()?.texture(table, slot)
     }
 
     /// Puts the resource ID `id` at byte `at` of the push bytes, where they are filled: else the
