@@ -1416,7 +1416,7 @@ struct Atomics {
     /// most of one.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     event_reads: [AtomicU64; 6],
-    /// Barriers that ended a blit of an image, and the global memory barriers they held, for the
+    /// Barriers that ended a blit, and the global memory barriers they held, for the
     /// tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     closings: [AtomicU64; 2],
@@ -2392,7 +2392,7 @@ impl Counters {
         self.atomics.takeovers.load(Relaxed)
     }
 
-    /// One more barrier that ended a blit of an image, holding `globals` global memory barriers.
+    /// One more barrier that ended a blit, holding `globals` global memory barriers.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn closed(&self, globals: u32) {
         let closings = &self.atomics.closings;
@@ -2400,7 +2400,7 @@ impl Counters {
         closings[1].fetch_add(u64::from(globals), Relaxed);
     }
 
-    /// The barriers that ended a blit of an image, and the global memory barriers they held.
+    /// The barriers that ended a blit, and the global memory barriers they held.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn closings(&self) -> (u64, u64) {
         let closings = &self.atomics.closings;

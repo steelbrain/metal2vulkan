@@ -198,16 +198,9 @@ impl BlitCommandEncoder {
     fn finish_fills(&mut self) {
         if let Some(run) = self.fills.take() {
             run.record(&self.core.device);
-            // SAFETY: parts and end close the run before any other recording or segment change.
-            unsafe {
-                self.core.device.cmd_pipeline_barrier2(
-                    run.command,
-                    &vk::DependencyInfo::default().memory_barriers(&[written()]),
-                );
-            }
             let building = self.building.as_deref_mut().expect("an open encoder");
-            building.count(Metric::BlitBarriers);
-            building.unordered().clear();
+            // SAFETY: parts and end close the run before any other recording or segment change.
+            unsafe { close(&self.core, building, run.command, &[]) };
         }
     }
 
@@ -375,7 +368,6 @@ impl BlitCommandEncoder {
         building.wrote_texture(destination);
         building.overs_after(overs, false);
         let (away, back) = (moves.away(), moves.back());
-        let between = [between()];
         let device = &core.device;
         let (named_read, named_write) = (source.copy_layout(read), destination.copy_layout(write));
         // SAFETY: the command buffer records outside any render pass and keeps both images until
@@ -386,9 +378,7 @@ impl BlitCommandEncoder {
             building.order(command, away, Metric::BlitBarriers);
             for (n, regions) in commands.enumerate() {
                 if n > 0 {
-                    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
-                    device.cmd_pipeline_barrier2(command, &dependency);
-                    building.count(Metric::BlitBarriers);
+                    between(core, building, command);
                 }
                 device.cmd_copy_image(
                     command,
@@ -399,10 +389,8 @@ impl BlitCommandEncoder {
                     regions.as_ref(),
                 );
             }
-            close(core, command, back);
+            close(core, building, command, back);
         }
-        building.count(Metric::BlitBarriers);
-        building.unordered().clear();
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
@@ -951,8 +939,6 @@ impl BlitCommandEncoder {
             building.wrote_host();
         }
         building.wrote_buffer(destination);
-        let between = [between()];
-        let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
         // it retires; the rest is the caller's.
@@ -960,19 +946,12 @@ impl BlitCommandEncoder {
             building.order(command, &[], Metric::BlitBarriers);
             for (n, region) in chunks.regions().enumerate() {
                 if n > 0 {
-                    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
-                    device.cmd_pipeline_barrier2(command, &dependency);
-                    building.count(Metric::BlitBarriers);
+                    between(core, building, command);
                 }
                 device.cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
             }
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().memory_barriers(&written),
-            );
+            close(core, building, command, &[]);
         }
-        building.count(Metric::BlitBarriers);
-        building.unordered().clear();
         Ok(())
     }
 
@@ -1184,7 +1163,6 @@ impl BlitCommandEncoder {
                 (&away_each, &back_each)
             }
         };
-        let between = [between()];
         let device = &core.device;
         let named = texture.copy_layout(layout);
         // SAFETY: the command buffer records outside any render pass and keeps the image and the
@@ -1197,9 +1175,7 @@ impl BlitCommandEncoder {
             for copy in copies {
                 for (n, slab) in copy.slabs().enumerate() {
                     if n > 0 {
-                        let dependency = vk::DependencyInfo::default().memory_barriers(&between);
-                        device.cmd_pipeline_barrier2(command, &dependency);
-                        building.count(Metric::BlitBarriers);
+                        between(core, building, command);
                     }
                     for region in slab {
                         match into_image {
@@ -1221,10 +1197,8 @@ impl BlitCommandEncoder {
                     }
                 }
             }
-            close(core, command, back);
+            close(core, building, command, back);
         }
-        building.count(Metric::BlitBarriers);
-        building.unordered().clear();
         building.count_by(Metric::HomeMoves, home_moves(away) + home_moves(back));
         Ok(())
     }
@@ -1378,27 +1352,18 @@ impl BlitCommandEncoder {
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
         let command = building.paying_command()?;
-        let between = [between()];
-        let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass; the rest is the caller's.
         unsafe {
             building.order(command, &[], Metric::BlitBarriers);
             for (n, regions) in copies.enumerate() {
                 if n > 0 {
-                    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
-                    device.cmd_pipeline_barrier2(command, &dependency);
-                    building.count(Metric::BlitBarriers);
+                    between(core, building, command);
                 }
                 device.cmd_copy_buffer(command, source, destination, &regions);
             }
-            device.cmd_pipeline_barrier2(
-                command,
-                &vk::DependencyInfo::default().memory_barriers(&written),
-            );
+            close(core, building, command, &[]);
         }
-        building.count(Metric::BlitBarriers);
-        building.unordered().clear();
         Ok(())
     }
 
@@ -1689,15 +1654,11 @@ impl BlitCommandEncoder {
                     command,
                     &vk::DependencyInfo::default().image_memory_barriers(&written),
                 );
+                building.count(Metric::BlitBarriers);
                 moved += home_moves(&written);
             }
-            close(core, command, &back);
+            close(core, building, command, &back);
         }
-        // The chain's barriers past its first: between each level and the next, and after it.
-        for _ in 1..levels {
-            building.count(Metric::BlitBarriers);
-        }
-        building.unordered().clear();
         building.count_by(Metric::HomeMoves, moved);
         Ok(())
     }
@@ -1795,7 +1756,6 @@ impl BlitCommandEncoder {
                     held.atom,
                 ));
             }
-            let written = [written()];
             let device = &core.device;
             // SAFETY: the command buffer records outside any render pass and keeps the buffer, its
             // block and its device copy until it retires; the copy's place and the buffer's range
@@ -1803,13 +1763,8 @@ impl BlitCommandEncoder {
             unsafe {
                 building.order(command, &[], Metric::BlitBarriers);
                 device.cmd_copy_buffer(command, from, to, &[region]);
-                device.cmd_pipeline_barrier2(
-                    command,
-                    &vk::DependencyInfo::default().memory_barriers(&written),
-                );
+                close(core, building, command, &[]);
             }
-            building.count(Metric::BlitBarriers);
-            building.unordered().clear();
         }
         Ok(())
     }
@@ -1866,44 +1821,53 @@ impl Drop for BlitCommandEncoder {
     }
 }
 
-/// The barrier between two slabs of a copy ([`Slabs`]) or two chunks of a copy between buffers
-/// ([`BufferChunks`]), copy stage to copy stage. No slab reads a byte an earlier one wrote, so
-/// every hazard between two is a write after a read, which the execution dependency orders. Each
-/// slab's writes are also made available and visible to the next one's (`TRANSFER_WRITE` on both
-/// sides). By the addressing of a copy between a buffer and an image (the Vulkan specification's
-/// "Copying Data Between Buffers and Images"), no two slabs of a copy write the same byte, as
-/// slabs across a region's rows each write a part of every row; Vulkan's synchronization
-/// validation reports two such slabs of a copy into a buffer as a write after a write all the
-/// same, and the memory dependency orders that.
-fn between() -> vk::MemoryBarrier2<'static> {
-    vk::MemoryBarrier2::default()
+/// Records and counts the barrier between two slabs of a copy ([`Slabs`]) or two chunks of a copy
+/// between buffers ([`BufferChunks`]), copy stage to copy stage. No slab reads a byte an earlier
+/// one wrote, so every hazard between two is a write after a read, which the execution dependency
+/// orders. Each slab's writes are also made available and visible to the next one's
+/// (`TRANSFER_WRITE` on both sides). By the addressing of a copy between a buffer and an image (the
+/// Vulkan specification's "Copying Data Between Buffers and Images"), no two slabs of a copy write
+/// the same byte, as slabs across a region's rows each write a part of every row; Vulkan's
+/// synchronization validation reports two such slabs of a copy into a buffer as a write after a
+/// write all the same, and the memory dependency orders that.
+///
+/// # Safety
+///
+/// `command` is recording outside any render pass.
+unsafe fn between(core: &Core, building: &mut Building, command: vk::CommandBuffer) {
+    let between = [vk::MemoryBarrier2::default()
         .src_stage_mask(vk::PipelineStageFlags2::COPY)
         .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
         .dst_stage_mask(vk::PipelineStageFlags2::COPY)
-        .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+        .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE)];
+    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
+    // SAFETY: the caller's contract.
+    unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };
+    building.count(Metric::BlitBarriers);
 }
 
-/// The barrier after a blit's write: the write visible to every later command.
-fn written() -> vk::MemoryBarrier2<'static> {
-    vk::MemoryBarrier2::default()
-        .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(crate::record::EVERY_ACCESS)
-}
-
-/// Records the barrier that ends a blit of an image: `back`, its subresources' moves home, with
-/// one global memory barrier ([`written`]) in the same call. An image barrier makes the blit's
-/// writes visible through that image alone; a heap texture's bytes may be another heap resource's
-/// too, and Vulkan's memory aliasing asks the barrier between two aliases' uses to reach every
-/// byte they share.
+/// Ends a blit: records and counts one barrier with a global memory barrier, which makes the
+/// blit's writes visible to every later command, and `back`, the moves home of an image's
+/// subresources; nothing recorded before it is left unordered. The global one stands beside an
+/// image's too: an image barrier makes the blit's writes visible through that image alone, a heap
+/// texture's bytes may be another heap resource's too, and Vulkan's memory aliasing asks the
+/// barrier between two aliases' uses to reach every byte they share.
 ///
 /// # Safety
 ///
 /// `command` is recording outside any render pass, and each subresource of `back` is in the
 /// layout its move starts from.
-unsafe fn close(core: &Core, command: vk::CommandBuffer, back: &[vk::ImageMemoryBarrier2<'_>]) {
-    let written = [written()];
+unsafe fn close(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    back: &[vk::ImageMemoryBarrier2<'_>],
+) {
+    let written = [vk::MemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
+        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .dst_access_mask(crate::record::EVERY_ACCESS)];
     let dependency = vk::DependencyInfo::default()
         .memory_barriers(&written)
         .image_memory_barriers(back);
@@ -1911,6 +1875,8 @@ unsafe fn close(core: &Core, command: vk::CommandBuffer, back: &[vk::ImageMemory
     unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     core.counters.closed(dependency.memory_barrier_count);
+    building.count(Metric::BlitBarriers);
+    building.unordered().clear();
 }
 
 /// One texture of a texture copy with a texture buffer on either side: the texture, the place the
